@@ -262,12 +262,20 @@ describe('snapshot containment guardrails', () => {
     expect(experimentalImportOffenders).toEqual([]);
 
     const transferCouplingPattern =
-      /\b(?:__CreateTransfer|__UpdateTransfer|__ReloadTransfer|__DestroyTransfer|__TransferFirstFrame|__TransferCommit|__TransferCommitResult|__TransferDisposed)\b/;
+      /\b(?:transferMode|enableTransferMode|warnRootRenderOnTransferPage|__CreateTransfer|__UpdateTransfer|__ReloadTransfer|__DestroyTransfer|__TransferFirstFrame|__TransferCommit|__TransferCommitResult|__TransferDisposed)\b/;
     const transferCouplingOffenders = mainlineSources
       .filter((file) => transferCouplingPattern.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(runtimeRoot, file));
+      .map((file) => toPosixPath(path.relative(runtimeRoot, file)));
 
     expect(transferCouplingOffenders).toEqual([]);
+
+    const deprecatedTransferSymbolAllowlist = new Set(['src/internal.ts', 'lazy/internal.js']);
+    const transferRegistryOffenders = mainlineSources
+      .filter((file) => !deprecatedTransferSymbolAllowlist.has(toPosixPath(path.relative(runtimeRoot, file))))
+      .filter((file) => /\bTransferRegistry\b/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => toPosixPath(path.relative(runtimeRoot, file)));
+
+    expect(transferRegistryOffenders).toEqual([]);
   });
 
   test('prevents transform output from referencing untracked old runtime source paths', () => {
