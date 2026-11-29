@@ -28,14 +28,6 @@ both files as CommonJS scripts. Expose functions through `module.exports` so
 the host can call them on the object returned by `lynx.loadScript`. Keep ES
 module `import` and `export` declarations in the host or build files.
 
-## LynXML script syntax
-
-Write both `<script thread="main">` and `<script thread="background">` in
-`math.lynxml` as CommonJS scripts. Avoid ES module `import` and `export`
-declarations in these blocks. Expose functions through `module.exports.add` on
-the main thread and `module.exports.multiply` on the background thread so the
-host can call them on the object returned by `lynx.loadScript`.
-
 ## Run in Android Lynx Explorer
 
 From the repository root, forward a port to the Android device and start the
