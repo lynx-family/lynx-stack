@@ -15,10 +15,9 @@ export default defineConfig({
   },
   plugins: [pluginReactLynx({ engineVersion: '3.9' })],
   environments: { lynx: {} },
-  dev: { writeToDisk: false },
   server: {
     port,
     strictPort: true,
-    publicDir: { name: 'dist', copyOnBuild: false },
+    publicDir: { name: 'dist-external-bundle' },
   },
 });

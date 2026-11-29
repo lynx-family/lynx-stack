@@ -1,8 +1,9 @@
 # LynXML external bundle with a ReactLynx host
 
-Rslib builds `math.lynxml` into the resource bundle `math.lynx.bundle`.
-Rsbuild builds the ReactLynx page, `host.lynx.bundle`. Both bundles are emitted
-in `dist/`. The page fetches the resource, calls `multiply` on the
+Rslib builds `math.lynxml` into `dist-external-bundle/math.lynx.bundle`.
+Rsbuild serves that directory during development. For production, it copies the
+resource into `dist/` alongside the ReactLynx page, `host.lynx.bundle`.
+The page fetches the resource, calls `multiply` on the
 background thread and `add` on the main thread, and adopts the `math:CSS`
 stylesheet. Both results, 42 and 13, appear in green.
 

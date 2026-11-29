@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rsbuild build && rslib build",
+    "build": "rslib build && rsbuild build",
     "dev": "rslib build && rsbuild dev"
   },
   "dependencies": {
