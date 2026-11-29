@@ -5,6 +5,7 @@
 ```ts
 
 import type { LibConfig } from '@rslib/core';
+import type { RsbuildPlugin } from '@rslib/core';
 import type { RslibConfig } from '@rslib/core';
 import type { Rspack } from '@rslib/core';
 
@@ -93,6 +94,9 @@ export type OutputConfig = Required<LibConfig>['output'] & {
     externals?: Externals;
     globalObject?: 'lynx' | 'globalThis';
 };
+
+// @public
+export function pluginInlineResources(resources: Record<string, Record<string, string>>, plugins: NonNullable<ExternalBundleLibConfig['plugins']>): RsbuildPlugin;
 
 // @public
 export const reactLynxExternalsPreset: Externals;

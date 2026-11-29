@@ -10,7 +10,7 @@ import { mountIsland } from '../main.js' with { runtime: 'shared' };
 import type { IslandResource } from './useIsland.js';
 
 interface MountedIsland<Props> {
-  entry: string;
+  entry: string | undefined;
   name: string;
   renderer: IslandRenderer<Props>;
   props: Props;

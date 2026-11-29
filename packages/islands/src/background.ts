@@ -13,7 +13,7 @@ const initialized = new Set<string>();
  * @public
  */
 export async function initializeIslandBackground(
-  entry: string,
+  entry: string | undefined,
   name: string,
 ): Promise<string> {
   'background only';

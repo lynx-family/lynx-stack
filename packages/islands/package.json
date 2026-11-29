@@ -1,7 +1,7 @@
 {
   "name": "@lynx-js/islands",
   "version": "0.0.1",
-  "description": "Embed UI across Lynx DSLs with a shared island lifecycle and runtime.",
+  "description": "Render inline and external islands across Lynx DSLs with a shared lifecycle and runtime.",
   "repository": {
     "type": "git",
     "url": "https://github.com/lynx-family/lynx-stack.git",

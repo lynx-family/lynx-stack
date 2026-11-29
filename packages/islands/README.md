@@ -1,6 +1,6 @@
 # @lynx-js/islands
 
-Embed UI written in one Lynx DSL inside a host written in another. The host owns the page and the island's container. The embedded renderer owns the native nodes inside that container.
+Render inline or external islands written in one Lynx DSL inside a host written in another. The host owns the page and the island's container. The island renderer owns the native nodes inside that container.
 
 The [Lynx Islands skill](./skills/lynx-islands/SKILL.md), available at `@lynx-js/islands/skill`, covers host integration and the renderer lifecycle across DSLs. For a `.lynxml` producer, see the [LynXML authoring guide](./skills/lynx-islands/references/lynxml.md).
 
@@ -18,13 +18,30 @@ import { Island } from '@lynx-js/islands/react';
 />;
 ```
 
-The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
+The required `entry` object identifies a logical entry by `name`. Set `url` for an external bundle or omit it for an entry compiled into the host. For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
 
 Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's serializable data and `onError` to handle loading or rendering errors.
 
 When the resource is ready, the island renders with the host's first frame. Preloading the bundle URL before opening the page makes this possible. A pending request lets the host display its first frame immediately. Both threads request the resource during render. Background initialization shares the request in its runtime and signals the renderer after the background entry has executed.
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Unmounting releases the current instance.
+
+## Inline an island in the host bundle
+
+Use the resource producer's plugins to compile entries for a native host. Each top-level key identifies a host entry in the Rsbuild configuration.
+
+```ts
+import { pluginInlineResources } from '@lynx-js/lynx-bundle-rslib-config';
+import { pluginLynx } from '@lynx-js/rsbuild-plugin';
+
+pluginInlineResources({ host: { card: './src/card.lynxml' } }, [pluginLynx()]);
+```
+
+Omit the bundle URL to mount the inline resource. The host initializes its background script on demand and adopts its stylesheet when the first instance mounts. See the [inline island example](../../examples/island-inline).
+
+```tsx
+<Island entry={{ name: 'card' }} props={{ title: 'Hello' }} />;
+```
 
 ## Island producers
 

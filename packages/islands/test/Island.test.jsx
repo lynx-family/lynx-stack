@@ -295,6 +295,43 @@ test('native content and CSS appear on the first frame and the same instance sur
   expect(renderer.dispose).toHaveBeenCalledTimes(1);
 });
 
+test('an inline entry renders from the host card before background initialization', async () => {
+  const { main, background, create, renderer } = setupFirstScreen();
+  const island = (
+    <Island
+      entry={{ name: 'card' }}
+      props={{ title: 'Inline' }}
+    />
+  );
+  const { container } = render(island, {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  const text = container.querySelector('text');
+  expect(text?.textContent).toBe('Inline');
+  expect(main.lynx.loadScript).toHaveBeenCalledWith('card__main-thread', {
+    bundleName: '__Card__',
+  });
+  expect(main.globalThis.__LoadStyleSheet).toHaveBeenCalledWith(
+    'card:CSS',
+    '__Card__',
+  );
+  expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
+
+  render(island, { isRerender: true });
+  await waitSchedule();
+  expect(background.loadScript).toHaveBeenCalledWith('card', {
+    bundleName: '__Card__',
+  });
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Inline',
+  });
+  expect(container.querySelector('text')).toBe(text);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(main.lynx.fetchBundle).not.toHaveBeenCalled();
+  expect(background.fetchBundle).not.toHaveBeenCalled();
+});
+
 test.each([
   [
     'pending',

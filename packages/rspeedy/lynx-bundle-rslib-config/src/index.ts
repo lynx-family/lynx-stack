@@ -28,3 +28,4 @@ export type {
 } from './externalBundleRslibConfig.js'
 export { MainThreadRuntimeWrapperWebpackPlugin } from './webpack/MainThreadRuntimeWrapperWebpackPlugin.js'
 export type { MainThreadRuntimeWrapperWebpackPluginOptions } from './webpack/MainThreadRuntimeWrapperWebpackPlugin.js'
+export { pluginInlineResources } from './inlineResources.js'

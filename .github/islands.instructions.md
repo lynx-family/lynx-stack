@@ -11,3 +11,5 @@ Load the logical background section (or its hashed name from `__sectionMap`) on 
 Verify first-frame rendering with the background thread disabled, then hydrate the same tree and check native node identity. Keep background-dependent interactions in the renderer's readiness callback so the initial render can run from props alone.
 
 When the React host changes `entry.url` or `entry.name`, keep its native view and replace its renderer. Test switches while a previous fetch is pending so a late result cannot mount a superseded renderer.
+
+For inline resources, use the host card identity on both threads and bypass the network fetch. Compile the resource with its producer DSL and keep its named scripts and optional stylesheet separate from the host's startup code. When a native host has no CSS of its own, emit an empty root CSS fragment (id 0) and its matching cssSource so it can adopt the inline stylesheet.

@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 /**
- * Host and renderer contracts for embedding UI from one Lynx DSL in another.
- * Host adapters prepare an external entry on the background thread and mount
+ * Host and renderer contracts for rendering inline and external islands across Lynx DSLs.
+ * Host adapters prepare an island entry on the background thread and mount
  * its renderer on the main thread. Each renderer owns its container contents.
  * @packageDocumentation
  */

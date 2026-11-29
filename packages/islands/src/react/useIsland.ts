@@ -8,7 +8,7 @@ import { initializeIslandBackground } from '../background.js';
 import { requestIslandBundle } from '../bundle.js';
 
 export interface IslandResource {
-  entry: string;
+  entry: string | undefined;
   name: string;
   bundleName: string | undefined;
   backgroundReady: boolean;
@@ -16,13 +16,13 @@ export interface IslandResource {
 }
 
 export function useIsland(
-  entry: string,
+  entry: string | undefined,
   name: string,
   onError?: (message: string) => void,
 ): IslandResource {
   const bundleName = requestIslandBundle(entry);
   const [initialized, setInitialized] = useState<
-    { entry: string; name: string }
+    { entry: string | undefined; name: string }
   >();
 
   const report = useCallback((message: string) => {
@@ -50,7 +50,7 @@ export function useIsland(
     entry,
     name,
     bundleName,
-    backgroundReady: initialized?.entry === entry && initialized.name === name,
+    backgroundReady: initialized?.name === name && initialized.entry === entry,
     report,
   };
 }

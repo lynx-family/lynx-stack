@@ -194,3 +194,22 @@ test('an island without CSS can mount, and a partially mounted renderer is dispo
   );
   assert.equal(disposed, true);
 });
+
+test('an inline island initializes once in the host card without fetching', async () => {
+  const loads = [];
+  globals({
+    lynx: {
+      fetchBundle: assert.fail,
+      loadScript(name, { bundleName }) {
+        loads.push([name, bundleName]);
+      },
+    },
+  });
+  assert.equal(requestIslandBundle(undefined), '__Card__');
+  const results = await Promise.all([
+    initializeIslandBackground(undefined, 'inline'),
+    initializeIslandBackground(undefined, 'inline'),
+  ]);
+  assert.deepEqual(results, ['__Card__', '__Card__']);
+  assert.deepEqual(loads, [['inline', '__Card__']]);
+});

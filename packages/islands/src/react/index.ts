@@ -2,6 +2,6 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-/** Embed islands in a ReactLynx host with the Island component. @packageDocumentation */
+/** Render inline and external islands in a ReactLynx host with the Island component. @packageDocumentation */
 export { Island } from './Island.jsx';
 export type { IslandEntry, IslandProps } from './Island.jsx';

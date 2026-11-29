@@ -10,17 +10,17 @@ import type { NodesRef, ViewProps } from '@lynx-js/types';
 import { useIsland } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
 
-/** Identifies a logical entry in an external island bundle. @public */
+/** Identifies a logical entry in the host card or an external bundle. @public */
 export interface IslandEntry {
-  /** URL of the external island bundle. */
-  url: string;
-  /** Logical entry name in the external bundle. */
+  /** URL of the external bundle. Omit to load inline sections from the host card. */
+  url?: string | undefined;
+  /** Logical name of the island entry. */
   name: string;
 }
 
-/** Inputs for an external island in a ReactLynx host. @public */
+/** Inputs for an inline or external island in a ReactLynx host. @public */
 export type IslandProps<Props> = Omit<ViewProps, 'children' | 'name'> & {
-  /** External bundle entry to render. */
+  /** Island entry to render. */
   entry: IslandEntry;
   /** Serializable data passed to this island instance. */
   props: Props;
@@ -29,7 +29,7 @@ export type IslandProps<Props> = Omit<ViewProps, 'children' | 'name'> & {
 };
 
 /**
- * Render a remote island in a ReactLynx view and dispose it on unmount.
+ * Render an inline or external island in a ReactLynx view and dispose it on unmount.
  * @example
  * ```tsx
  * <Island entry={{ url: bundleUrl, name: 'card' }} props={{ title: 'Hello' }} />

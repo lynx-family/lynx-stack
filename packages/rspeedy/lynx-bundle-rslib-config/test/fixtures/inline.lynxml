@@ -1,0 +1,10 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <style>.total { color: green; }</style>
+  <script thread="main">
+    module.exports.add = require('./plain-lib/index.ts').add;
+  </script>
+  <script thread="background">
+    module.exports.name = 'inline';
+  </script>
+</lynx>

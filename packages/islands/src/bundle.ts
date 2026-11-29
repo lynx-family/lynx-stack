@@ -14,18 +14,26 @@ const runtimeBundles = new WeakMap<
 >();
 
 /**
- * Request an external island on either thread and return its bundle name if
- * immediately available. A pending fetch returns undefined and warms the native cache.
+ * Request an island on either thread and return its bundle name if
+ * immediately available. Pass undefined for an inline entry in the host card.
+ * A pending external fetch returns undefined and warms the native cache.
  * @public
  */
-export function requestIslandBundle(entry: string): string | undefined {
+export function requestIslandBundle(
+  entry: string | undefined,
+): string | undefined {
   return fetchIslandBundle(entry);
 }
 
 export function fetchIslandBundle(
-  entry: string,
+  entry: string | undefined,
   listener?: BundleListener,
 ): string | undefined {
+  if (entry === undefined) {
+    const bundleName = '__Card__';
+    listener?.resolve(bundleName);
+    return bundleName;
+  }
   let bundles = runtimeBundles.get(lynx);
   if (!bundles) {
     bundles = new Map();
