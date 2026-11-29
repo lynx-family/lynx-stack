@@ -6,6 +6,14 @@ in `dist/`. The page fetches the resource, calls `multiply` on the
 background thread and `add` on the main thread, and adopts the `math:CSS`
 stylesheet. Both results, 42 and 13, appear in green.
 
+## LynXML script syntax
+
+Write both `<script thread="main">` and `<script thread="background">` in
+`math.lynxml` as CommonJS scripts. Avoid ES module `import` and `export`
+declarations in these blocks. Expose functions through `module.exports.add` on
+the main thread and `module.exports.multiply` on the background thread so the
+host can call them on the object returned by `lynx.loadScript`.
+
 ## Run in Android Lynx Explorer
 
 From the repository root, forward a port to the Android device and start the
