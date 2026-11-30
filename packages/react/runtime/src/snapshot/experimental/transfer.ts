@@ -25,15 +25,20 @@ import {
 } from '../../shared/render-constants.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxRetData } from '../../worklet-runtime/bindings/events.js';
+import { delayedEvents, delayedPublishEvent } from '../lifecycle/event/delayEvents.js';
 import { isRendering } from '../lifecycle/isRendering.js';
 import { genCommitTaskId, replaceCommitHook } from '../lifecycle/patch/commit.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { updateMainThread } from '../lifecycle/patch/updateMainThread.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
-import { enablePublishEvent } from '../lynx/tt.js';
+import { enablePublishEvent, publishEvent } from '../lynx/tt.js';
 import { hydrate as hydrateMainThread } from '../renderToOpcodes/hydrate.js';
 import { render as renderFirstFrame } from '../renderToOpcodes/index.js';
-import { BackgroundSnapshotInstance, hydrate } from '../snapshot/backgroundSnapshot.js';
+import {
+  BackgroundSnapshotInstance,
+  backgroundSnapshotInstanceManager,
+  hydrate,
+} from '../snapshot/backgroundSnapshot.js';
 import { __page, __pageId, setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance } from '../snapshot/snapshot.js';
 import { snapshotInstanceManager } from '../snapshot/snapshotInstanceManager.js';
@@ -95,6 +100,10 @@ function warnRootRenderOnTransferPage(): void {
   }
 }
 
+function eventSnapshotId(handlerName: string): number {
+  return Number(handlerName.split(':', 1)[0]);
+}
+
 const providers = new Map<string, ComponentProvider>();
 let initialized = false;
 
@@ -104,6 +113,7 @@ function initialize(): void {
   const frames = new Map<string, TransferFirstFrame>();
   const disposed = new Set<string>();
   const owners = new WeakMap<object, Instance>();
+  const backgroundOwners = new WeakMap<BackgroundSnapshotInstance, Instance>();
   const workletReturns = new Map<number, { instance: Instance; resolve: (value: unknown) => void }>();
   let nextWorkletReturnId = 0;
   const removers: (() => void)[] = [];
@@ -112,6 +122,22 @@ function initialize(): void {
   let pageReady = !mts;
   let active: Instance | undefined;
   let activeVersion: number | undefined;
+
+  function eventOwner(node: BackgroundSnapshotInstance | undefined): Instance | undefined {
+    if (!node) return undefined;
+    while (node.parentNode) node = node.parentNode;
+    return backgroundOwners.get(node);
+  }
+
+  function publishTransferEvent(handlerName: string, data: EventDataType): void {
+    const id = eventSnapshotId(handlerName);
+    const node = backgroundSnapshotInstanceManager.values.get(id);
+    if (eventOwner(node)) {
+      publishEvent(handlerName, data);
+    } else if (!node && id < 0) {
+      delayedPublishEvent(handlerName, data);
+    }
+  }
 
   function send(type: string, data: unknown) {
     const target = mts ? lynx.getJSContext() : lynx.getCoreContext();
@@ -248,6 +274,21 @@ function initialize(): void {
         if (instance.phase === 'hydrating') instance.phase = 'live';
       },
     );
+    if (delayedEvents?.length) {
+      const claimed = delayedEvents.splice(0).filter(event => {
+        const node = backgroundSnapshotInstanceManager.values.get(eventSnapshotId(event[0]));
+        if (eventOwner(node) === instance) return true;
+        delayedPublishEvent(...event);
+        return false;
+      });
+      for (const event of claimed) {
+        try {
+          publishEvent(...event);
+        } catch (error) {
+          lynx.reportError(error as Error);
+        }
+      }
+    }
   }
 
   function create(init: CreateTransferEvent) {
@@ -276,6 +317,7 @@ function initialize(): void {
       renderMain(instance);
     } else {
       instance.background = new BackgroundSnapshotInstance('root');
+      backgroundOwners.set(instance.background, instance);
       instance.firstFrameWorklets = [];
       renderBackground(instance);
       const frame = frames.get(init.transferId);
@@ -500,8 +542,11 @@ function initialize(): void {
         [DIFFED]: diffed,
       });
     });
-    // Events of hydrated instances dispatch directly; earlier events have no handler and are dropped.
-    enablePublishEvent();
+    // First-frame events use main-thread IDs that are only bound by background hydration.
+    const app = lynx.getApp();
+    app.publishEvent = publishTransferEvent;
+    app.publicComponentEvent = (_componentId, handlerName, data) => publishTransferEvent(handlerName, data);
+    removers.push(enablePublishEvent);
     const core = lynx.getCoreContext();
     removers.push(addReloadScopedEventListener<RunWorkletCtxRetData>(core, WorkletEvents.FunctionCallRet, data => {
       const call = workletReturns.get(data.resolveId);
@@ -528,7 +573,10 @@ function initialize(): void {
   listen(lynx.getNative(), '__DestroyLifetime', () => {
     instances.forEach(instance => dispose(instance.init, false));
     removers.splice(0).forEach(remove => remove());
-    if (!mts) replaceCommitHook();
+    if (!mts) {
+      if (delayedEvents) delayedEvents.length = 0;
+      replaceCommitHook();
+    }
   });
 }
 
