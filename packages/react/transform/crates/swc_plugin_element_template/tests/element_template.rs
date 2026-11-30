@@ -139,11 +139,20 @@ fn first_attribute_slots_len(code: &str) -> Option<usize> {
     fn visit_call_expr(&mut self, call: &CallExpr) {
       if let Callee::Expr(callee) = &call.callee {
         if let Expr::Member(member) = &**callee {
-          if matches!(&member.prop, MemberProp::Ident(name) if name.sym == "__etHost")
-            && self.0.is_none()
-          {
-            if let Expr::Array(array) = &*call.args[4].expr {
-              self.0 = Some(array.elems.len());
+          if let MemberProp::Ident(name) = &member.prop {
+            let slot_arg_index = match name.sym.as_ref() {
+              "__etHost" => Some(3),
+              "__etPlainHost" => Some(2),
+              _ => None,
+            };
+            if let Some(arg_index) = slot_arg_index {
+              if self.0.is_none() {
+                if let Some(arg) = call.args.get(arg_index) {
+                  if let Expr::Array(array) = &*arg.expr {
+                    self.0 = Some(array.elems.len());
+                  }
+                }
+              }
             }
           }
         }
@@ -696,9 +705,7 @@ fn should_not_use_snapshot_ref_transform_in_element_template_mode() {
   );
 
   assert!(code.contains(r#"import * as ReactLynxInternal from "@custom/react/internal""#));
-  assert!(code.contains(
-    "const _et_plans = ReactLynxInternal.__etAttrPlanBundle(globDynamicComponentEntry);"
-  ));
+  assert!(code.contains("const _et_plans = ReactLynxInternal.__etAttrPlanBundle(_et_bundle);"));
   assert!(code.contains("_et_plans._et_"));
   assert!(code.contains("= \"r0\";"));
   assert!(code.contains("viewRef"));
@@ -756,12 +763,18 @@ fn should_reuse_same_content_template_id_and_asset_in_one_module() {
   let template_id = &user_templates[0].template_id;
   assert_content_addressed_template_id(template_id);
   assert_eq!(
-    code.matches(&format!("const {template_id} =")).count(),
+    code.matches("const _et_bundle =").count(),
     1,
-    "same content should emit one template id const:\n{code}"
+    "module should emit one shared bundle const:\n{code}"
+  );
+  assert!(
+    !code.contains(&format!("const {template_id} =")),
+    "LEPUS target should not emit per-template id const:\n{code}"
   );
   assert_eq!(
-    code.matches(&format!("__etHost({template_id},")).count(),
+    code
+      .matches(&format!("__etPlainHost(\"{template_id}\","))
+      .count(),
     2,
     "both host calls should reference the reused template id exactly once each:\n{code}"
   );
@@ -1184,7 +1197,13 @@ fn should_lower_lepus_hosts_in_component_children_and_jsx_valued_props() {
     element_template_config(),
   );
   assert_eq!(user_templates(&templates).len(), 1, "{code}");
-  assert_eq!(code.matches(".__etHost(").count(), 3, "{code}");
+  assert_eq!(
+    code.matches(".__etPlainHost(").count() + code.matches(".__etHost(").count(),
+    3,
+    "{code}"
+  );
+  assert_eq!(code.matches(".__etPlainHost(").count(), 2, "{code}");
+  assert_eq!(code.matches(".__etHost(").count(), 1, "{code}");
   assert!(!code.contains("<_et_"), "{code}");
   assert!(!code.contains("attributeSlots="), "{code}");
   assert!(

@@ -431,7 +431,7 @@ describe('Compiled direct event background updates', () => {
     );
     expect(mainArtifact.code).not.toContain('loadWorkletRuntime');
     expect(mainArtifact.code).toMatch(
-      /const _et_plans = ReactLynxInternal\.__etAttrPlanBundle\(globDynamicComponentEntry\);\n_et_plans\._et_[0-9a-f]{12} = "m0";/,
+      /const _et_plans = ReactLynxInternal\.__etAttrPlanBundle\(_et_bundle\);\n_et_plans\._et_[0-9a-f]{12} = "m0";/,
     );
     expect(mainArtifact.code).not.toContain('registerWorkletOnBackground');
     expect(mainArtifact.code).not.toContain('transformToWorklet');

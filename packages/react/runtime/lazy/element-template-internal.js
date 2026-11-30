@@ -25,6 +25,7 @@ export const {
   __dynamicImport,
   __etAttrPlanBundle,
   __etHost,
+  __etPlainHost,
   __root,
   getRuntimeVersion,
   captureMainThreadObject,

@@ -7,18 +7,17 @@ import type { ETListItemPlatformInfo } from '../list/list.js';
 
 /** Compiler-owned first-screen data. Construction does not create native nodes. */
 export function __etHost(
-  type: string,
   templateKey: string,
   bundleUrl: string,
-  key: unknown,
-  attributeSlots: SerializableValue[] | undefined,
-  slotChildren: unknown[] | undefined,
-  __listItemPlatformInfo: ETListItemPlatformInfo | undefined,
+  key?: unknown,
+  attributeSlots?: SerializableValue[],
+  slotChildren?: unknown[],
+  __listItemPlatformInfo?: ETListItemPlatformInfo,
   // Set only when the compiler proves no attribute adapters or list-item setup are needed.
   plain?: true,
 ): ElementTemplateHost {
   const host: ElementTemplateHost = {
-    type,
+    type: templateKey,
     templateKey,
     bundleUrl,
     key,
@@ -30,6 +29,29 @@ export function __etHost(
   if (__DEV__) {
     // Preact debug formats host props in diagnostics such as duplicate keys.
     // The renderer consumes the compact fields in both development and production.
+    host.props = { attributeSlots, children: slotChildren };
+  }
+  return host;
+}
+
+/** Compact path for keyless templates with no attribute adapters or list-item metadata. */
+export function __etPlainHost(
+  templateKey: string,
+  bundleUrl: string,
+  attributeSlots?: SerializableValue[],
+  slotChildren?: unknown[],
+): ElementTemplateHost {
+  const host: ElementTemplateHost = {
+    type: templateKey,
+    templateKey,
+    bundleUrl,
+    key: undefined,
+    attributeSlots,
+    slotChildren,
+    __listItemPlatformInfo: undefined,
+    plain: true,
+  };
+  if (__DEV__) {
     host.props = { attributeSlots, children: slotChildren };
   }
   return host;
