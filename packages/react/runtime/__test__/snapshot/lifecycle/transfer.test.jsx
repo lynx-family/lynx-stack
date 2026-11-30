@@ -464,6 +464,48 @@ describe('transfer (background thread)', () => {
     }
   });
 
+  it('keeps an early component event for a later transfer when another frame finishes first', () => {
+    const received = vi.fn();
+    TransferRegistry.registerComponent('LaterCard', () => () => <view bindload={received} />);
+    const app = lynx.getApp();
+    app.publicComponentEvent('native-component', '-9701:0:', { type: 'load' });
+    try {
+      link.fire('__CreateTransfer', { transferId: 'earlier-card', componentName: 'LaterCard', initialProps: {} });
+      link.fire('__TransferFirstFrame', { transferId: 'earlier-card', snapshot: firstFrame(undefined, -9800) });
+      expect(received).not.toHaveBeenCalled();
+      link.fire('__CreateTransfer', { transferId: 'later-card', componentName: 'LaterCard', initialProps: {} });
+      link.fire('__TransferFirstFrame', { transferId: 'later-card', snapshot: firstFrame(undefined, -9700) });
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'load' });
+    } finally {
+      link.fire('__DestroyTransfer', { transferId: 'earlier-card' });
+      link.fire('__DestroyTransfer', { transferId: 'later-card' });
+    }
+  });
+
+  it('reports a replay error without dropping the next event', () => {
+    const received = vi.fn();
+    const error = new Error('before publish failed');
+    const app = lynx.getApp();
+    const previous = app.callBeforePublishEvent;
+    TransferRegistry.registerComponent('ReplayError', () => () => <view bindload={received} />);
+    try {
+      link.fire('__CreateTransfer', { transferId: 'replay-error', componentName: 'ReplayError', initialProps: {} });
+      const snapshot = firstFrame(undefined, -9900);
+      const handler = `${JSON.parse(snapshot).children[0].id}:0:`;
+      app.publishEvent(handler, { type: 'first' });
+      app.publishEvent(handler, { type: 'second' });
+      app.callBeforePublishEvent = vi.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      link.fire('__TransferFirstFrame', { transferId: 'replay-error', snapshot });
+      expect(reportError).toHaveBeenCalledWith(error);
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'second' });
+    } finally {
+      app.callBeforePublishEvent = previous;
+      link.fire('__DestroyTransfer', { transferId: 'replay-error' });
+    }
+  });
+
   it('removes its listeners and restores runtime hooks when the lifetime is destroyed', () => {
     native.fire('__DestroyLifetime', {});
     expect(link.count()).toBe(0);
