@@ -26,6 +26,11 @@ describe('assertChanges', () => {
     ).toThrow(TypeError);
     expect(() => assertChanges([{ type: 'rename', from: 'a', to: '..' }]))
       .toThrow(/Invalid path/);
+    // Another spelling of `src/a.ts`: a rename to it would remove the file.
+    for (const to of ['./src/a.ts', 'src//a.ts', '/src/a.ts', 'src/a.ts/']) {
+      expect(() => assertChanges([{ type: 'rename', from: 'src/a.ts', to }]))
+        .toThrow(/Invalid path/);
+    }
   });
 });
 
@@ -86,8 +91,8 @@ describe('applyChanges', () => {
     expect([...applied.removed]).toEqual([]);
   });
 
-  test('rename of a missing path or into itself throws', () => {
-    writeFiles(pfs, root, { 'a/b.ts': 'b' });
+  test('rename of a missing path, into itself or onto an ancestor throws', () => {
+    writeFiles(pfs, root, { 'a/b/c.ts': 'c', 'a/d.ts': 'd' });
     expect(() =>
       applyChanges(pfs, root, [{ type: 'rename', from: 'x', to: 'y' }])
     ).toThrow(
@@ -96,8 +101,14 @@ describe('applyChanges', () => {
     expect(() =>
       applyChanges(pfs, root, [{ type: 'rename', from: 'a', to: 'a/c' }])
     ).toThrow(
-      /into itself/,
+      /one contains the other/,
     );
+    expect(() =>
+      applyChanges(pfs, root, [{ type: 'rename', from: 'a/b', to: 'a' }])
+    ).toThrow(
+      /one contains the other/,
+    );
+    expect(listFiles(pfs, root)).toEqual(['a/b/c.ts', 'a/d.ts']);
   });
 
   test('rename replaces the target', () => {

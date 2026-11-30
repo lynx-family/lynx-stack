@@ -58,8 +58,8 @@ The plugin also keeps only the kit's own build-time constants (`__BUILTIN_PACKAG
 ## Scripts
 
 - `pnpm turbo build --filter=@lynx-js/web-bundle-kit`: build `dist/`.
-- `pnpm run test --project web-platform/web-bundle-kit`: unit tests of path checks, change application, diagnostics, the watch file system, the path mapping and the verbatim functions rewrite of the build scripts (paths run with `path.win32` too) and the Node.js built-ins (what each becomes, the exports of the overrides, and `createHash` against `node:crypto`).
-- `pnpm run test:type` (after a build of the plugins): type-checks the kit, its build scripts, the unit tests and the configs. The kit is not part of the root `tsc --build`, because its sources need the type declarations of the plugins, which only their build produces; CI runs it in the `test-type` job (`pnpm -r run test:type`).
+- `pnpm exec rstest run -c rstest.config.ts --project web-platform/web-bundle-kit`: unit tests of path checks, change application, diagnostics, the watch file system, the path mapping and the verbatim functions rewrite of the build scripts (paths run with `path.win32` too) and the Node.js built-ins (what each becomes, the exports of the overrides, and `createHash` against `node:crypto`).
+- `pnpm --filter @lynx-js/web-bundle-kit run test:type` (after a build of the plugins): type-checks the kit, its build scripts, the unit tests and the configs. The kit is not part of the root `tsc --build`, because its sources need the type declarations of the plugins, which only their build produces; CI runs it in the `test-type` job (`pnpm -r run test:type`).
 
 The kit has no browser tests of its own. The end-to-end tests of [`@lynx-js/web-preview-kit`](../web-preview-kit) run it in a Worker in Chromium: they build a two-card project with hot updates and render it.
 

@@ -16,7 +16,8 @@ pnpm turbo build --filter=@lynx-js/web-preview-kit
 The task depends on `@lynx-js/web-bundle-kit#build`, and the bundle kit's `dist/` is one of its inputs. The output, `dist/kit/`, is the page to deploy: `index.html`, `sw.js` (the Service Worker), `bundler-worker.js`, and `bundle-kit/`, a copy of the bundle kit's `dist/` (about 50 MB).
 
 ```bash
-pnpm run serve            # http://localhost:4210/, or: node scripts/serve.mjs <port>
+pnpm --filter @lynx-js/web-preview-kit run serve          # http://localhost:4210/
+pnpm --filter @lynx-js/web-preview-kit run serve 8080     # another port
 ```
 
 ## Embed

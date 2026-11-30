@@ -17,12 +17,15 @@ export interface ProjectFs {
 }
 
 /**
- * Throws a `TypeError` when a project-relative path leaves the project root:
- * it would reach the files of the kit and of other projects.
+ * Throws a `TypeError` when a project-relative path has a `..` segment, which
+ * would reach the files of the kit and of other projects, or a `.` or empty
+ * segment, with which two paths name the same file.
  */
 function assertPath(path: string): void {
-  if (path.split('/').includes('..')) {
-    throw new TypeError(`Invalid path: "${path}" must not have ".." segments`);
+  if (path.split('/').some((segment) => ['', '.', '..'].includes(segment))) {
+    throw new TypeError(
+      `Invalid path: "${path}" must not have empty, "." or ".." segments`,
+    );
   }
 }
 
@@ -105,8 +108,10 @@ export function applyChanges(
         if (!fs.existsSync(from)) {
           throw new Error(`Cannot rename "${change.from}": it does not exist`);
         }
-        if (to.startsWith(`${from}/`)) {
-          throw new Error(`Cannot rename "${change.from}" into itself`);
+        if (to.startsWith(`${from}/`) || from.startsWith(`${to}/`)) {
+          throw new Error(
+            `Cannot rename "${change.from}" to "${change.to}": one contains the other`,
+          );
         }
         const moved = filesUnder(fs, from);
         for (const file of filesUnder(fs, to)) drop(file);

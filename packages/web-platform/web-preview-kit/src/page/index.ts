@@ -91,8 +91,12 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   }
 });
 
-window.addEventListener('pagehide', () => {
-  void caches.delete(cacheName);
+// A page the browser keeps for back/forward navigation comes back with its
+// session, so it keeps its cache.
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) {
+    void caches.delete(cacheName);
+  }
 });
 
 const ready: ReadyMessage = { channel: PROTOCOL_CHANNEL, type: 'ready' };
