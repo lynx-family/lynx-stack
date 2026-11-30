@@ -6,7 +6,8 @@
   "scripts": {
     "build": "pnpm run build:resources && rsbuild build",
     "build:resources": "rslib build",
-    "dev": "pnpm run build:resources && rsbuild dev"
+    "dev": "pnpm run build:resources && rsbuild dev",
+    "dev:resources": "cross-env NODE_ENV=development rslib build --watch"
   },
   "dependencies": {
     "@lynx-js/react": "workspace:*"
@@ -16,6 +17,7 @@
     "@lynx-js/react-rsbuild-plugin": "workspace:*",
     "@lynx-js/rsbuild-plugin": "workspace:*",
     "@rsbuild/core": "catalog:rsbuild",
-    "@rslib/core": "catalog:rslib"
+    "@rslib/core": "catalog:rslib",
+    "cross-env": "^10.1.0"
   }
 }

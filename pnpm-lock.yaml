@@ -616,6 +616,9 @@ importers:
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
+      cross-env:
+        specifier: ^10.1.0
+        version: 10.1.0
 
   examples/motion:
     dependencies:

@@ -1,28 +1,39 @@
-/* global lynx, __MATH_BUNDLE_URL__ */
+/* global lynx, __MATH_BUNDLE_URL__, __FORMAT_BUNDLE_URL__ */
 import { runOnMainThread, useEffect, useState } from '@lynx-js/react';
 
-function formatSumOnMainThread(bundleName, a, b) {
+function formatSumOnMainThread(mathBundle, formatBundle, a, b) {
   'main thread';
-  const stylesheet = globalThis.__LoadStyleSheet('math:CSS', bundleName);
+  const stylesheet = globalThis.__LoadStyleSheet('math:CSS', mathBundle);
   if (stylesheet === null) throw new Error('Missing math:CSS section');
   globalThis.__AdoptStyleSheet(stylesheet);
-  const math = lynx.loadScript('math__main-thread', { bundleName });
-  const format = lynx.loadScript('format__main-thread', { bundleName });
+  const math = lynx.loadScript('math__main-thread', { bundleName: mathBundle });
+  const format = lynx.loadScript('format__main-thread', {
+    bundleName: formatBundle,
+  });
   return format.sumLabel(a, b, math.add(a, b));
+}
+
+async function fetchBundleName(url) {
+  'background only';
+  const response = await lynx.fetchBundle(url, {});
+  if (response.code !== 0) throw new Error(response.errorMsg);
+  return response.url;
 }
 
 async function loadResults() {
   'background only';
-  const response = await lynx.fetchBundle(__MATH_BUNDLE_URL__, {});
-  if (response.code !== 0) throw new Error(response.errorMsg);
-  const bundleName = response.url;
-  const math = lynx.loadScript('math', { bundleName });
-  const format = lynx.loadScript('format', { bundleName });
+  const [mathBundle, formatBundle] = await Promise.all([
+    fetchBundleName(__MATH_BUNDLE_URL__),
+    fetchBundleName(__FORMAT_BUNDLE_URL__),
+  ]);
+  const math = lynx.loadScript('math', { bundleName: mathBundle });
+  const format = lynx.loadScript('format', { bundleName: formatBundle });
   const a = 6;
   const b = 7;
   const productLabel = format.productLabel(a, b, math.multiply(a, b));
   const sumLabel = await runOnMainThread(formatSumOnMainThread)(
-    bundleName,
+    mathBundle,
+    formatBundle,
     a,
     b,
   );
@@ -46,7 +57,7 @@ export function App() {
             <text className='result positive'>{results.productLabel}</text>
           </>
         )
-        : <text className='result'>{error || 'Loading math bundle…'}</text>}
+        : <text className='result'>{error || 'Loading resources…'}</text>}
     </view>
   );
 }

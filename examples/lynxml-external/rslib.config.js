@@ -1,13 +1,18 @@
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
-export default defineExternalBundleRslibConfig({
-  id: 'math',
-  source: {
-    entry: {
-      math: './xml/math.lynxml',
-      format: './xml/format.lynxml',
-    },
-  },
-  plugins: [pluginLynx()],
-}, { engineVersion: '3.9' });
+export default {
+  lib: ['math', 'format'].map(name => {
+    const { lib: [lib], plugins } = defineExternalBundleRslibConfig({
+      id: name,
+      source: { entry: { [name]: `./xml/${name}.lynxml` } },
+      output: { distPath: { root: `dist-external-bundle/${name}` } },
+      plugins: [pluginLynx()],
+    }, { engineVersion: '3.9' });
+    return {
+      ...lib,
+      id: `lynx-${name}`,
+      plugins: [...lib.plugins, ...plugins],
+    };
+  }),
+};
