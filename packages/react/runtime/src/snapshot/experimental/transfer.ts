@@ -30,6 +30,7 @@ import { isRendering } from '../lifecycle/isRendering.js';
 import { genCommitTaskId, replaceCommitHook } from '../lifecycle/patch/commit.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { updateMainThread } from '../lifecycle/patch/updateMainThread.js';
+import { RefProxy } from '../lifecycle/ref/delay.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 import { enablePublishEvent, publishEvent } from '../lynx/tt.js';
 import { hydrate as hydrateMainThread } from '../renderToOpcodes/hydrate.js';
@@ -40,7 +41,9 @@ import {
   hydrate,
 } from '../snapshot/backgroundSnapshot.js';
 import { __page, __pageId, setupPage } from '../snapshot/definition.js';
+import { setSnapshotRefProxy } from '../snapshot/ref.js';
 import { SnapshotInstance } from '../snapshot/snapshot.js';
+import { hydrationMap } from '../snapshot/snapshotInstanceHydrationMap.js';
 import { snapshotInstanceManager } from '../snapshot/snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
 import { setMainThreadWorkletScheduler } from '../worklet/call/runOnMainThread.js';
@@ -78,6 +81,7 @@ interface Instance {
   element?: FiberElement;
   background?: BackgroundSnapshotInstance;
   firstFrameWorklets?: PendingMainThreadCall[] | undefined;
+  refTasks?: Map<number, (() => void)[]> | undefined;
   queue: Pending[];
   inFlight?: Pending | undefined;
 }
@@ -138,7 +142,7 @@ function initialize(): void {
   let active: Instance | undefined;
   let activeVersion: number | undefined;
 
-  function eventOwner(node: BackgroundSnapshotInstance | undefined): Instance | undefined {
+  function snapshotOwner(node: BackgroundSnapshotInstance | undefined): Instance | undefined {
     if (!node) return undefined;
     while (node.parentNode) node = node.parentNode;
     return backgroundOwners.get(node);
@@ -147,7 +151,7 @@ function initialize(): void {
   function publishTransferEvent(handlerName: string, data: EventDataType): void {
     const id = eventSnapshotId(handlerName);
     const node = backgroundSnapshotInstanceManager.values.get(id);
-    if (eventOwner(node)) {
+    if (snapshotOwner(node)) {
       publishEvent(handlerName, data);
     } else if (!node && id < 0) {
       delayedPublishEvent(handlerName, data);
@@ -226,6 +230,7 @@ function initialize(): void {
   }
   /** Releases the commits of an instance that will never be applied. */
   function release(instance: Instance) {
+    instance.refTasks = undefined;
     instance.firstFrameWorklets = undefined;
     for (const [id, call] of workletReturns) {
       if (call.instance === instance) workletReturns.delete(id);
@@ -295,7 +300,7 @@ function initialize(): void {
     if (delayedEvents?.length) {
       const claimed = delayedEvents.splice(0).filter(event => {
         const node = backgroundSnapshotInstanceManager.values.get(eventSnapshotId(event[0]));
-        if (eventOwner(node) === instance) return true;
+        if (snapshotOwner(node) === instance) return true;
         delayedPublishEvent(...event);
         return false;
       });
@@ -567,6 +572,37 @@ function initialize(): void {
     app.publishEvent = publishTransferEvent;
     app.publicComponentEvent = (_componentId, handlerName, data) => publishTransferEvent(handlerName, data);
     removers.push(enablePublishEvent);
+    function scheduleRefTask(id: number, task: () => void): void {
+      const node = backgroundSnapshotInstanceManager.values.get(hydrationMap.get(id) ?? id);
+      const instance = snapshotOwner(node);
+      if (!instance || instance.phase === 'disposed') return;
+      if (instance.phase === 'live' && !instance.inFlight && !instance.queue.length) {
+        task();
+        return;
+      }
+      const seq = Math.max(1, instance.seq);
+      const pending = instance.refTasks ??= new Map<number, (() => void)[]>();
+      const tasks = pending.get(seq) ?? [];
+      tasks.push(() => {
+        if (snapshotOwner(node) === instance) task();
+      });
+      pending.set(seq, tasks);
+    }
+    class TransferRefProxy extends RefProxy {
+      constructor(private readonly attr: [number, number], snapshotType?: string) {
+        super(attr, snapshotType);
+      }
+
+      protected override createProxyTarget(): RefProxy {
+        return new TransferRefProxy(this.attr);
+      }
+
+      protected override runOrDelay(task: () => void): void {
+        scheduleRefTask(this.attr[0], task);
+      }
+    }
+    setSnapshotRefProxy(TransferRefProxy);
+    removers.push(() => setSnapshotRefProxy());
     const core = lynx.getCoreContext();
     removers.push(addReloadScopedEventListener<RunWorkletCtxRetData>(core, WorkletEvents.FunctionCallRet, data => {
       const call = workletReturns.get(data.resolveId);
@@ -585,8 +621,23 @@ function initialize(): void {
       if (!instance || !item || item.packet.version !== result.version || item.packet.seq !== result.seq) return;
       instance.inFlight = undefined;
       item.finish();
-      if (result.status === 'applied') pump(instance);
-      else dispose(instance.init);
+      if (result.status !== 'applied') {
+        dispose(instance.init);
+        return;
+      }
+      const tasks = instance.refTasks?.get(result.seq);
+      instance.refTasks?.delete(result.seq);
+      if (tasks) {
+        for (const task of tasks) {
+          if (instance.phase !== 'live' || instance.version !== result.version) break;
+          try {
+            task();
+          } catch (error) {
+            lynx.reportError(error as Error);
+          }
+        }
+      }
+      pump(instance);
     });
   }
 
