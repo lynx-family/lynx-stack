@@ -665,18 +665,22 @@ export function createElementAPI(
         backgroundThread.markTiming('dispatch_end', pipelineId);
         backgroundThread.flushTimingInfo();
       }
-      let timingFlagsAll = timingFlags.concat(
-        wasmContext.take_timing_flags(),
-      );
+      const timingFlagsAll = page?.parentNode
+        ? timingFlags.concat(wasmContext.take_timing_flags())
+        : undefined;
       requestIdleCallbackImpl(() => {
         if (disposed) return;
-        mtsBinding.postTimingFlags(
-          timingFlagsAll,
-          pipelineId,
-        );
+        if (timingFlagsAll) {
+          mtsBinding.postTimingFlags(
+            timingFlagsAll,
+            pipelineId,
+          );
+        }
         wasmContext.gc();
       });
-      timingFlags.length = 0;
+      if (timingFlagsAll) {
+        timingFlags.length = 0;
+      }
       const enabledExposureElements = [
         ...mtsBinding.toBeEnabledElement,
       ];
