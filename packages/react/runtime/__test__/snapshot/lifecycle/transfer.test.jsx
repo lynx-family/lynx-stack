@@ -481,6 +481,28 @@ describe('transfer (background thread)', () => {
     link.fire('__TransferFirstFrame', { transferId: `other-${order}`, snapshot: JSON.stringify({ id: -10201 }) });
   });
 
+  it('drops a buffered event when the background no longer renders its first-frame target', () => {
+    const received = vi.fn();
+    TransferRegistry.registerComponent(
+      'RemovedTarget',
+      () => ({ visible }) => visible ? <view bindload={received} /> : null,
+    );
+    const transferId = 'removed-target';
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'RemovedTarget', initialProps: { visible: true } });
+      const snapshot = firstFrame(undefined, -10300);
+      const handler = `${JSON.parse(snapshot).children[0].id}:0:`;
+      lynx.getApp().publishEvent(handler, { type: 'load' });
+      link.fire('__UpdateTransfer', { transferId, props: { visible: false } });
+      link.fire('__TransferFirstFrame', { transferId, snapshot });
+      expect(commits(transferId)).toMatchObject([{ kind: 'hydrate' }]);
+      expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+      expect(received).not.toHaveBeenCalled();
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+    }
+  });
+
   it('keeps an early component event for a later transfer when another frame finishes first', () => {
     const received = vi.fn();
     TransferRegistry.registerComponent('LaterCard', () => () => <view bindload={received} />);

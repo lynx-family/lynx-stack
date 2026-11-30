@@ -104,14 +104,19 @@ function eventSnapshotId(handlerName: string): number {
   return Number(handlerName.split(':', 1)[0]);
 }
 
-function discardFrameEvents(frame: TransferFirstFrame): void {
-  if (!delayedEvents?.length) return;
+function frameSnapshotIds(root: SerializedSnapshotInstance): Set<number> {
   const ids = new Set<number>();
   function collect(node: SerializedSnapshotInstance): void {
     ids.add(node.id);
     node.children?.forEach(child => collect(child));
   }
-  collect(JSON.parse(frame.snapshot) as SerializedSnapshotInstance);
+  collect(root);
+  return ids;
+}
+
+function discardFrameEvents(frame: TransferFirstFrame): void {
+  if (!delayedEvents?.length) return;
+  const ids = frameSnapshotIds(JSON.parse(frame.snapshot) as SerializedSnapshotInstance);
   let kept = 0;
   for (const event of delayedEvents) {
     if (!ids.has(eventSnapshotId(event[0]))) delayedEvents[kept++] = event;
@@ -293,10 +298,12 @@ function initialize(): void {
       },
     );
     if (delayedEvents?.length) {
+      const frameIds = frameSnapshotIds(serialized);
       const claimed = delayedEvents.splice(0).filter(event => {
-        const node = backgroundSnapshotInstanceManager.values.get(eventSnapshotId(event[0]));
+        const id = eventSnapshotId(event[0]);
+        const node = backgroundSnapshotInstanceManager.values.get(id);
         if (eventOwner(node) === instance) return true;
-        delayedPublishEvent(...event);
+        if (!frameIds.has(id)) delayedPublishEvent(...event);
         return false;
       });
       for (const event of claimed) {
