@@ -497,6 +497,10 @@ describe('transfer (background thread)', () => {
       link.fire('__TransferFirstFrame', { transferId, snapshot });
       expect(commits(transferId)).toMatchObject([{ kind: 'hydrate' }]);
       expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+      lynx.getApp().publishEvent(handler, { type: 'before-ack' });
+      ack(transferId, 1);
+      lynx.getApp().publishEvent(handler, { type: 'after-ack' });
+      expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
       expect(received).not.toHaveBeenCalled();
     } finally {
       link.fire('__DestroyTransfer', { transferId });

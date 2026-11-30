@@ -78,6 +78,7 @@ interface Instance {
   element?: FiberElement;
   background?: BackgroundSnapshotInstance;
   firstFrameWorklets?: PendingMainThreadCall[] | undefined;
+  firstFrameIds?: Set<number> | undefined;
   queue: Pending[];
   inFlight?: Pending | undefined;
 }
@@ -155,6 +156,9 @@ function initialize(): void {
     if (eventOwner(node)) {
       publishEvent(handlerName, data);
     } else if (!node && id < 0) {
+      for (const instance of instances.values()) {
+        if (instance.firstFrameIds?.has(id)) return;
+      }
       delayedPublishEvent(handlerName, data);
     }
   }
@@ -231,6 +235,7 @@ function initialize(): void {
   }
   /** Releases the commits of an instance that will never be applied. */
   function release(instance: Instance) {
+    instance.firstFrameIds = undefined;
     instance.firstFrameWorklets = undefined;
     for (const [id, call] of workletReturns) {
       if (call.instance === instance) workletReturns.delete(id);
@@ -276,6 +281,7 @@ function initialize(): void {
     if (instance.phase !== 'waiting') return;
     instance.phase = 'hydrating';
     const serialized = JSON.parse(frame.snapshot) as SerializedSnapshotInstance;
+    const frameIds = instance.firstFrameIds = frameSnapshotIds(serialized);
     const snapshotPatch = withInstance(instance, () => hydrate(serialized, instance.background!));
     const patchList: PatchList = { patchList: [{ id: genCommitTaskId(), snapshotPatch }] };
     if (instance.firstFrameWorklets?.length) {
@@ -298,7 +304,6 @@ function initialize(): void {
       },
     );
     if (delayedEvents?.length) {
-      const frameIds = frameSnapshotIds(serialized);
       const claimed = delayedEvents.splice(0).filter(event => {
         const id = eventSnapshotId(event[0]);
         const node = backgroundSnapshotInstanceManager.values.get(id);
