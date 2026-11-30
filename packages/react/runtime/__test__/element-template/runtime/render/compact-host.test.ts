@@ -11,7 +11,6 @@ import { destroyAllElementTemplateListStates } from '../../../../src/element-tem
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import { createElementTemplatePage, setupPage } from '../../../../src/element-template/runtime/page/page.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -20,6 +19,7 @@ import { resetTemplateId } from '../../../../src/element-template/runtime/templa
 import { clearMainThreadDynamicAttrState } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 beforeEach(() => {
   globalThis.__MAIN_THREAD__ = true;
@@ -167,7 +167,7 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
     it('prepares compact host events and MTRefs without changing input attributes', () => {
       const mtRef = { _wvid: 123 };
       const attrs = [1, mtRef];
-      __etAttrPlanMap['__Card__:_et_compact_leaf'] = [0, adaptEventAttrSlot, 1, adaptMTRefAttrSlot];
+      setEtAttrPlan('__Card__:_et_compact_leaf', [0, adaptEventAttrSlot, 1, adaptMTRefAttrSlot]);
       const create = vi.spyOn(globalThis, '__CreateElementTemplate');
       const host = __etHost(
         '__Card__:_et_compact_leaf',

@@ -22,7 +22,6 @@ import { backgroundElementTemplateInstanceManager } from '../../../../src/elemen
 import { clearEventState, getEventHandlerForEventValue } from '../../../../src/element-template/prop-adapters/event.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
@@ -32,6 +31,7 @@ import {
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
 import { hydrateBackground } from '../../test-utils/debug/hydrate.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createTextNode(text: string): BackgroundElementTemplateInstance {
   return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [text]);
@@ -159,12 +159,12 @@ describe('BackgroundElementTemplateInstance', () => {
     const instance = new BackgroundElementTemplateInstance('_et_mts_attrs');
     const event = { _wkltId: 'tap' };
     const ref = { _wvid: 7 };
-    __etAttrPlanMap._et_mts_attrs = [
+    setEtAttrPlan('_et_mts_attrs', [
       0,
       adaptMTEventAttrSlot,
       1,
       adaptMTRefAttrSlot,
-    ];
+    ]);
     instance.markMaterializedByHydration();
     markElementTemplateHydrated();
     globalCommitContext.ops = [];
@@ -676,7 +676,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues lifetime cleanup when logically removing a hydrated list item', () => {
     const cleanup = vi.fn();
     const ref = vi.fn(() => cleanup);
-    __etAttrPlanMap._et_item_a = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_item_a', [0, adaptRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
     list.markMaterializedByHydration();
@@ -755,7 +755,7 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it('refreshes list item subtree membership when Suspense restores a descendant', () => {
-    __etAttrPlanMap._et_child = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_child', [0, adaptMTRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item');
     const detachedParent = new BackgroundElementTemplateInstance('div');
@@ -791,7 +791,7 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it('refreshes list item subtree membership when a descendant is removed', () => {
-    __etAttrPlanMap._et_child = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_child', [0, adaptMTRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item');
     const child = new BackgroundElementTemplateInstance('_et_child');
@@ -995,7 +995,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('queues direct ref attach when inserting a post-hydration template', () => {
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
@@ -1028,7 +1028,7 @@ describe('BackgroundElementTemplateInstance', () => {
     });
 
     it('sends only MTRef-capable handles with a structural insert', () => {
-      __etAttrPlanMap.child = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('child', [0, adaptMTRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('parent');
       parent.emitCreate();
       markElementTemplateHydrated();
@@ -1049,7 +1049,7 @@ describe('BackgroundElementTemplateInstance', () => {
       // to `emitCreate`). If `removeChild` unconditionally queues a cleanup,
       // the ref observes a spurious detach for an attach that never fired.
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       markElementTemplateHydrated();
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
@@ -1066,7 +1066,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('does not re-attach stable direct refs when moving an existing hydrated child', () => {
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const before = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
@@ -1098,7 +1098,7 @@ describe('BackgroundElementTemplateInstance', () => {
     });
 
     it.each(['compiled', 'list'])('checks only the moved subtree root for creation under a %s parent', (parentKind) => {
-      __etAttrPlanMap._et_leaf = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_leaf', [0, adaptMTRefAttrSlot]);
       const root = new BackgroundPageRootInstance();
       const parent = parentKind === 'list'
         ? new BackgroundListElementTemplateInstance()
@@ -1138,7 +1138,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('creates new descendants once when moving their materialized owner', () => {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref_leaf = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref_leaf', [0, adaptRefAttrSlot]);
       const root = new BackgroundPageRootInstance();
       const parent = new BackgroundElementTemplateInstance('_et_parent');
       const anchor = new BackgroundElementTemplateInstance('_et_anchor');
@@ -1699,7 +1699,7 @@ describe('BackgroundElementTemplateInstance', () => {
     it('queues direct ref cleanup when removing a hydrated subtree', () => {
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1728,7 +1728,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('queues direct object ref cleanup when removing a hydrated subtree', () => {
       const ref = { current: null };
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1751,7 +1751,7 @@ describe('BackgroundElementTemplateInstance', () => {
       const directRef = vi.fn();
       const cleanup = vi.fn();
       const spreadRef = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1780,7 +1780,7 @@ describe('BackgroundElementTemplateInstance', () => {
       const directGrandchildRef = vi.fn();
       const grandchildCleanup = vi.fn();
       const grandchildSpreadRef = vi.fn(() => grandchildCleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       const grandchild = new BackgroundElementTemplateInstance('view');
@@ -1825,7 +1825,7 @@ describe('BackgroundElementTemplateInstance', () => {
     it('does not repeat direct function ref cleanup for detached subtrees on destroy', () => {
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1865,7 +1865,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('cleans pre-hydration direct refs when removing a slot child before hydrate', () => {
       const ref = { current: null };
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       const childId = child.instanceId;
@@ -1891,7 +1891,7 @@ describe('BackgroundElementTemplateInstance', () => {
       // emitted at the end of `removeChild`, so callback ref cleanups fired twice.
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1949,7 +1949,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('clears direct object refs when removing from the root container', () => {
     const ref = { current: null };
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
@@ -2023,7 +2023,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('queues direct ref attach when preparing hydrated attribute slots', () => {
     const ref = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view', [ref]);
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
 
@@ -2039,7 +2039,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues direct ref changes without emitting native ops when marker is unchanged', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2063,7 +2063,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues spread ref attach/update/detach from raw ref identity', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2109,7 +2109,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues direct and spread refs independently in descriptor order', () => {
     const directRef = vi.fn();
     const spreadRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2146,7 +2146,7 @@ describe('BackgroundElementTemplateInstance', () => {
         .mockReturnValueOnce(cleanupB);
       const replacement = vi.fn(() => replacementCleanup);
       const slots = (value: unknown) => [kind === 'spread' ? { ref: value } : value];
-      __etAttrPlanMap.view = [0, kind === 'spread' ? adaptSpreadAttrSlot : adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, kind === 'spread' ? adaptSpreadAttrSlot : adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('root');
       const childA = new BackgroundElementTemplateInstance('view');
       const childB = new BackgroundElementTemplateInstance('view');
@@ -2243,7 +2243,7 @@ describe('BackgroundElementTemplateInstance', () => {
     const ref = vi.fn()
       .mockReturnValueOnce(directCleanup)
       .mockReturnValueOnce(spreadCleanup);
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2275,7 +2275,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('does not let explicit undefined spread refs detach sibling direct refs', () => {
     const directRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2292,7 +2292,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('keeps a stable direct ref attached while spread ref presence changes', () => {
     const ref = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2320,7 +2320,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues spread and later direct refs independently', () => {
     const spreadRef = vi.fn();
     const directRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot, 1, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot, 1, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
@@ -2558,7 +2558,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('keeps raw initial planned attribute slots for later native prepare', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view', [true]);
     instance.instanceId = -10;
 
@@ -2597,7 +2597,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('prepares event attribute slots after hydration and resolves the handler by event value', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2618,7 +2618,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('uses the latest raw event handler without patching native when the event value is unchanged', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2637,7 +2637,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('drops a stale handler when an event slot becomes a non-function marker', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2655,7 +2655,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('removes the raw event handler and patches null when the event slot is cleared', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2678,7 +2678,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('emits prepared event values instead of handler functions in create payloads', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
@@ -2701,7 +2701,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears event handlers owned by an instance when it is torn down', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
@@ -2714,7 +2714,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears event handlers when the background runtime is destroyed', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
@@ -2727,7 +2727,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('prepares spread event keys after hydration and registers handlers by event value', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2760,7 +2760,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('updates spread event handlers without patching native when the prepared spread value is unchanged', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2779,7 +2779,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('patches the whole spread slot when event keys change and cleans removed handlers', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
     markElementTemplateHydrated();
@@ -2806,7 +2806,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('emits prepared spread values instead of handler functions in create payloads', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();
@@ -2830,7 +2830,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears spread event handlers owned by an instance when it is torn down', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();
@@ -2843,7 +2843,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears spread event handlers when the background runtime is destroyed', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     markElementTemplateHydrated();
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();

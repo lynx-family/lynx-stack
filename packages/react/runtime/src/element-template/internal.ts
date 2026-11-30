@@ -52,15 +52,7 @@ export { transformToWorklet } from './runtime/template/main-thread-background-fu
 
 export { captureMainThreadObject } from '../core/capture-main-thread-object.js';
 
-export {
-  __etAttrPlanMap,
-  adaptEventAttrSlot,
-  adaptGestureAttrSlot,
-  adaptMTEventAttrSlot,
-  adaptMTRefAttrSlot,
-  adaptRefAttrSlot,
-  adaptSpreadAttrSlot,
-} from './runtime/template/attr-slot-plan.js';
+export { __etAttrPlanBundle } from './runtime/template/attr-slot-plan.js';
 export { __ElementTemplatePage } from './runtime/page/authored-page.js';
 
 export { __etHost } from './runtime/render/host.js';

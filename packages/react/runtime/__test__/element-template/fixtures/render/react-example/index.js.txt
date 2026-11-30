@@ -1,5 +1,7 @@
 import * as ReactLynxInternal from "@lynx-js/react/element-template/internal";
 import { useCallback, useEffect, useState } from '@lynx-js/react';
+const _et_plans = ReactLynxInternal.__etAttrPlanBundle(globDynamicComponentEntry);
+_et_plans._et_b2bb4db3b1ed = "e0";
 const arrow = './assets/arrow.png';
 const lynxLogo = './assets/lynx-logo.png';
 const reactLynxLogo = './assets/react-logo.png';
@@ -9,10 +11,6 @@ const _et_a51110b9901e_bundle = globDynamicComponentEntry;
 const _et_a51110b9901e = `${_et_a51110b9901e_bundle}:${"_et_a51110b9901e"}`;
 const _et_b2bb4db3b1ed_bundle = globDynamicComponentEntry;
 const _et_b2bb4db3b1ed = `${_et_b2bb4db3b1ed_bundle}:${"_et_b2bb4db3b1ed"}`;
-ReactLynxInternal.__etAttrPlanMap[_et_b2bb4db3b1ed] = [
-    0,
-    ReactLynxInternal.adaptEventAttrSlot
-];
 export function App() {
     const [alterLogo, setAlterLogo] = useState(false);
     useEffect(()=>{

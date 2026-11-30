@@ -23,12 +23,12 @@ import {
   initializeMainThreadDynamicAttrSlots,
 } from '../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { elementTemplateRegistry } from '../../../src/element-template/runtime/template/registry.js';
+import { setEtAttrPlan } from '../test-utils/attr-slot-plan.js';
 
 type LynxWithNative = typeof globalThis & {
   lynx: {
@@ -193,7 +193,7 @@ describe('mts-destroy', () => {
       },
     } as typeof globalThis.lynxWorkletImpl;
     elementTemplateRegistry.set(-1, registryRef);
-    __etAttrPlanMap._et_destroy = [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_destroy', [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(
       -1,
       '_et_destroy',
@@ -266,7 +266,7 @@ describe('mts-destroy', () => {
     };
     expect(reserveElementTemplateId()).toBe(-1);
     elementTemplateRegistry.set(-1, registryRef);
-    __etAttrPlanMap._et_throwing_destroy = [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_throwing_destroy', [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(
       -1,
       '_et_throwing_destroy',

@@ -11,19 +11,20 @@ import {
   resetEventStateForRuntime,
 } from '../../../../src/element-template/prop-adapters/event.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptSpreadAttrSlot,
   clearEtAttrPlanMap,
+  type EtAttrPlan,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 describe('ElementTemplate event bridge', () => {
   function createEventInstance(
     handleId: number,
-    attrPlan: typeof __etAttrPlanMap[string],
+    attrPlan: EtAttrPlan | undefined,
     rawSlots: unknown[],
   ): BackgroundElementTemplateInstance {
-    __etAttrPlanMap.view = attrPlan;
+    setEtAttrPlan('view', attrPlan);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
     instance.setAttribute('attributeSlots', rawSlots);

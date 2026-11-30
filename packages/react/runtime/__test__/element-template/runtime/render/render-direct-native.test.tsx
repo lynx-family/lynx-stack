@@ -14,12 +14,12 @@ import {
 import { resetTemplateId } from '../../../../src/element-template/runtime/template/handle.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 describe('direct renderer native contracts', () => {
   const createElementTemplate = vi.fn();
@@ -162,7 +162,7 @@ describe('direct renderer native contracts', () => {
     const parentAttributes = [handleTap, 'parent'];
     const itemAttributes = ['item'];
     const listAttributes = { id: 'feed', bindtap: handleTap };
-    __etAttrPlanMap._et_parent = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_parent', [0, adaptEventAttrSlot]);
     createElementTemplate.mockReturnValueOnce(itemRef).mockReturnValueOnce(parentRef);
     createTypedElementTemplate.mockReturnValueOnce(listRef);
 
@@ -324,12 +324,12 @@ describe('direct renderer native contracts', () => {
     const rootRef = { kind: 'root-ref' };
     const handleTap = vi.fn();
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_event = [
+    setEtAttrPlan('_et_event', [
       0,
       adaptEventAttrSlot,
       2,
       adaptEventAttrSlot,
-    ];
+    ]);
 
     const result = renderToElementTemplate(h('_et_event', { attributeSlots: [handleTap, 'title', 1] }));
 
@@ -348,7 +348,7 @@ describe('direct renderer native contracts', () => {
   it('prepares attr plans when a template has no dynamic attribute slots', () => {
     const rootRef = { kind: 'root-ref' };
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_event = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_event', [0, adaptEventAttrSlot]);
 
     renderToElementTemplate(h('_et_event', {}));
 
@@ -365,7 +365,7 @@ describe('direct renderer native contracts', () => {
   it('prepares empty direct event values as null before native create', () => {
     const rootRef = { kind: 'root-ref' };
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_event = [
+    setEtAttrPlan('_et_event', [
       0,
       adaptEventAttrSlot,
       1,
@@ -374,7 +374,7 @@ describe('direct renderer native contracts', () => {
       adaptEventAttrSlot,
       3,
       adaptEventAttrSlot,
-    ];
+    ]);
 
     renderToElementTemplate(h('_et_event', { attributeSlots: [null, undefined, false, true] }));
 
@@ -393,7 +393,7 @@ describe('direct renderer native contracts', () => {
     const rootRef = { kind: 'root-ref' };
     const ref = vi.fn();
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
 
     renderToElementTemplate(h('_et_ref', { attributeSlots: [ref] }));
 
@@ -412,7 +412,7 @@ describe('direct renderer native contracts', () => {
     const rootRef = { kind: 'root-ref' };
     const handleTap = vi.fn();
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
 
     renderToElementTemplate(
       h('_et_spread', {
@@ -442,7 +442,7 @@ describe('direct renderer native contracts', () => {
     const rootRef = { kind: 'root-ref' };
     const ref = vi.fn();
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
 
     renderToElementTemplate(
       h('_et_spread', { attributeSlots: [{ id: 'cta', ref, 'custom:ref': vi.fn(), 'worklet:ref': vi.fn() }] }),
@@ -463,7 +463,7 @@ describe('direct renderer native contracts', () => {
     const rootRef = { kind: 'root-ref' };
     const mtRef = { _wvid: 1 };
     createElementTemplate.mockReturnValue(rootRef);
-    __etAttrPlanMap['__Card__:_et_spread'] = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('__Card__:_et_spread', [0, adaptSpreadAttrSlot]);
 
     const rendered = renderToElementTemplate(
       h('__Card__:_et_spread', { attributeSlots: [{ id: 'cta', 'main-thread:ref': mtRef }] }),

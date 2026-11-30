@@ -158,19 +158,21 @@ fn assert_no_css_scope_attrs(template: &Value, message: &str) {
 }
 
 fn assert_attr_plan_assignment(code: &str, expected_entries: &str, message: &str) {
-  let marker = "ReactLynxInternal.__etAttrPlanMap[_et_";
+  let marker =
+    "const_et_plans=ReactLynxInternal.__etAttrPlanBundle(globDynamicComponentEntry);_et_plans._et_";
   let start = code
     .find(marker)
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let assignment = &code[start..];
-  let end = assignment
-    .find(';')
+  let rest = &code[start + marker.len()..];
+  let eq = rest
+    .find("=\"")
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let assignment = &assignment[..=end];
-  let hash_end = assignment[marker.len()..]
-    .find(']')
+  let hash = &rest[..eq];
+  let value_start = eq + 2;
+  let end = rest[value_start..]
+    .find("\";")
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let hash = &assignment[marker.len()..marker.len() + hash_end];
+  let entries = &rest[value_start..value_start + end];
 
   assert_eq!(hash.len(), 12, "{message}, got: {code}");
   assert!(
@@ -179,10 +181,7 @@ fn assert_attr_plan_assignment(code: &str, expected_entries: &str, message: &str
       .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()),
     "{message}, got: {code}"
   );
-  assert!(
-    assignment.ends_with(&format!("]=[{expected_entries}];")),
-    "{message}, got: {code}"
-  );
+  assert_eq!(entries, expected_entries, "{message}, got: {code}");
 }
 
 #[test]
@@ -200,7 +199,7 @@ fn should_emit_direct_event_attr_plan_for_js_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptEventAttrSlot,1,ReactLynxInternal.adaptEventAttrSlot",
+    "e0,e1",
     "direct event slots should register a sparse ET attr plan",
   );
   assert!(
@@ -228,7 +227,7 @@ fn should_emit_direct_event_attr_plan_for_lepus_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptEventAttrSlot,1,ReactLynxInternal.adaptEventAttrSlot",
+    "e0,e1",
     "direct event slots should register a sparse ET attr plan",
   );
   assert!(
@@ -252,7 +251,7 @@ fn should_emit_spread_attr_plan_with_ref_adapter() {
 
   assert_attr_plan_assignment(
     &code,
-    "1,ReactLynxInternal.adaptRefAttrSlot,2,ReactLynxInternal.adaptSpreadAttrSlot",
+    "r1,s2",
     "ref and spread slots should register ET attr adapters",
   );
   assert!(
@@ -276,7 +275,7 @@ fn should_emit_direct_main_thread_ref_attr_plan_for_js_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptMTRefAttrSlot",
+    "f0",
     "direct main-thread ref slots should register an ET MTRef attr plan",
   );
   assert!(
@@ -300,7 +299,7 @@ fn should_emit_direct_main_thread_ref_attr_plan_for_lepus_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptMTRefAttrSlot",
+    "f0",
     "direct main-thread ref slots should register an ET MTRef attr plan",
   );
   assert!(
@@ -325,7 +324,7 @@ fn should_emit_direct_gesture_attr_plan_for_both_targets() {
 
     assert_attr_plan_assignment(
       &code,
-      "0,ReactLynxInternal.adaptGestureAttrSlot",
+      "g0",
       "direct Gesture should use the same ET adapter on both targets",
     );
     let raw_value_transport = if target == TransformTarget::JS {
@@ -379,7 +378,7 @@ fn should_keep_gesture_targets_inside_one_compiled_template() {
     let code = without_whitespace(&code);
     assert_attr_plan_assignment(
       &code,
-      "1,ReactLynxInternal.adaptGestureAttrSlot,2,ReactLynxInternal.adaptGestureAttrSlot,4,ReactLynxInternal.adaptGestureAttrSlot",
+      "g1,g2,g4",
       "Gesture adapters must retain the slot identity of each target",
     );
     assert!(
@@ -834,7 +833,7 @@ fn should_keep_slot_descriptor_order_for_dynamic_attr_spread_event_and_ref() {
   let code = without_whitespace(&code);
   assert_attr_plan_assignment(
     &code,
-    "1,ReactLynxInternal.adaptSpreadAttrSlot,2,ReactLynxInternal.adaptEventAttrSlot,3,ReactLynxInternal.adaptRefAttrSlot",
+    "s1,e2,r3",
     "spread, direct event, and ref adapters should keep their descriptor slot order",
   );
 
@@ -868,21 +867,10 @@ fn should_keep_main_thread_attr_descriptor_keys_for_namespaced_attrs() {
     element_template_config(),
   );
   let code = without_whitespace(&code);
-  assert!(
-    code.contains("adaptMTEventAttrSlot"),
-    "main-thread event must use the ET MTEvent adapter, got: {code}"
-  );
-  assert!(
-    !code.contains("adaptEventAttrSlot"),
-    "main-thread event must not use the ordinary ET event adapter, got: {code}"
-  );
-  assert!(
-    !code.contains("adaptRefAttrSlot"),
-    "main-thread:ref must not be lowered as an ordinary ET ref adapter, got: {code}"
-  );
-  assert!(
-    code.contains("adaptMTRefAttrSlot"),
-    "main-thread:ref must use the ET MTRef adapter, got: {code}"
+  assert_attr_plan_assignment(
+    &code,
+    "m0,f1",
+    "main-thread event and ref must use the ET MTEvent/MTRef adapters",
   );
   assert!(
     code.contains(",void0,[handleTap,viewRef],void0,"),

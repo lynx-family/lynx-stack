@@ -13,7 +13,6 @@ import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events.js';
 import { reloadMainThread } from '../../../src/element-template/native/reload-main-thread.js';
 import { createElementTemplatePage, setupPage } from '../../../src/element-template/runtime/page/page.js';
 import {
-  __etAttrPlanMap,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../src/element-template/runtime/template/attr-slot-plan.js';
@@ -25,6 +24,7 @@ import {
 import { reloadBackground } from '../../../src/element-template/native/reload-background.js';
 import { resetElementTemplateMainThreadBackgroundFunctionRuntime } from '../../../src/element-template/runtime/template/main-thread-background-function.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
+import { setEtAttrPlan } from '../test-utils/attr-slot-plan.js';
 
 // ET ordinary reload retains the entry, but clears its background function table.
 // Queue a real MTS request, reload before BTS delivery, then deliver the request.
@@ -47,7 +47,7 @@ describe('ElementTemplate dual-thread communication delivery across ordinary rel
       void runOnBackground(Object.assign(() => {}, { _execId: 2, _jsFnId: 1 }))();
     });
     vi.stubGlobal('runWorklet', vi.fn(() => cleanup));
-    __etAttrPlanMap._reload_dual_thread = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_reload_dual_thread', [0, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(-1, '_reload_dual_thread', [
       { type: 'main-thread-ref', value: { _wkltId: 'ref-cleanup' } },
     ]);

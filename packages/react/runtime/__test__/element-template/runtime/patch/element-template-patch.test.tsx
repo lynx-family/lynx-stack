@@ -50,7 +50,6 @@ import {
   initializeMainThreadDynamicAttrSlots,
 } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -60,6 +59,7 @@ import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js'
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
 import { lastMock } from '../../test-utils/mock/mockNativePapi.js';
 import { serializeToJSX } from '../../test-utils/debug/serializer.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 declare const renderPage: () => void;
 
@@ -112,10 +112,13 @@ const MT_REF_TEMPLATE = '_et_mt_ref';
 const REF_TARGET = { id: 'materialized-ref-node' } as unknown as ElementRef;
 
 function registerMTEventSlotsForTemplate(templateType: string, ...slotIndexes: number[]): void {
-  __etAttrPlanMap[templateType] = slotIndexes.flatMap(slotIndex => [
-    slotIndex,
-    adaptMTEventAttrSlot,
-  ]);
+  setEtAttrPlan(
+    templateType,
+    slotIndexes.flatMap(slotIndex => [
+      slotIndex,
+      adaptMTEventAttrSlot,
+    ]),
+  );
 }
 
 function registerMTEventSlots(...slotIndexes: number[]): void {
@@ -123,10 +126,13 @@ function registerMTEventSlots(...slotIndexes: number[]): void {
 }
 
 function registerMTRefSlotsForTemplate(templateType: string, ...slotIndexes: number[]): void {
-  __etAttrPlanMap[templateType] = slotIndexes.flatMap(slotIndex => [
-    slotIndex,
-    adaptMTRefAttrSlot,
-  ]);
+  setEtAttrPlan(
+    templateType,
+    slotIndexes.flatMap(slotIndex => [
+      slotIndex,
+      adaptMTRefAttrSlot,
+    ]),
+  );
 }
 
 function registerMTRefSlots(...slotIndexes: number[]): void {
@@ -463,7 +469,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const ctx = { _wkltId: 'created' };
     // The transform keys the attr plan by the full `${entry}:${key}` tag; the
     // main card uses the `__Card__` sentinel (normalized from a null bundleUrl).
-    __etAttrPlanMap['__Card__:view'] = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:view', [0, adaptMTEventAttrSlot]);
     registerTemplates([{
       templateId: 'view',
       compiledTemplate: {
@@ -548,7 +554,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const handleId = 121;
     const ref = { _wvid: 7 };
     const { updateWorkletRef, restore } = installWorkletRefRuntime();
-    __etAttrPlanMap['__Card__:view'] = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:view', [0, adaptMTRefAttrSlot]);
     registerTemplates([{
       templateId: 'view',
       compiledTemplate: {
@@ -602,7 +608,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const { updateWorkletRef, restore } = installWorkletRefRuntime();
     const parentRef = {} as ElementTemplateHandle;
     elementTemplateRegistry.set(parentId, parentRef);
-    __etAttrPlanMap['__Card__:view'] = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:view', [0, adaptMTRefAttrSlot]);
     registerTemplates([{
       templateId: 'view',
       compiledTemplate: {
@@ -669,7 +675,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const ref = { _wvid: 71 };
     const { updateWorkletRef, restore } = installWorkletRefRuntime();
     elementTemplateRegistry.set(parentId, {} as ElementTemplateHandle);
-    __etAttrPlanMap['__Card__:view'] = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:view', [0, adaptMTRefAttrSlot]);
     registerTemplates([{
       templateId: 'view',
       compiledTemplate: {
@@ -2697,7 +2703,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const callbackRef = { _wkltId: 'item-cb', _execId: 701 };
     const objectRef = { _wvid: 901 };
     globalThis.runWorklet = vi.fn(() => callbackCleanup);
-    __etAttrPlanMap['__Card__:_et_item_ref'] = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:_et_item_ref', [0, adaptMTRefAttrSlot]);
 
     try {
       envManager.switchToMainThread();
