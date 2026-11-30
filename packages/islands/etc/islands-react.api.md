@@ -11,9 +11,14 @@ import type { ViewProps } from '@lynx-js/types';
 export const Island: <Props>(options: IslandProps<Props>) => ReactNode;
 
 // @public
-export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
-    entry: string;
+export interface IslandEntry {
     name: string;
+    url: string;
+}
+
+// @public
+export type IslandProps<Props> = Omit<ViewProps, 'children' | 'name'> & {
+    entry: IslandEntry;
     props: Props;
     onError?: (message: string) => void;
 };

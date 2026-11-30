@@ -26,8 +26,7 @@ test('native view attributes and events reach the same island container', () => 
         element?.setStyleProperty('width', '30px');
       }}
       id='card'
-      entry='https://example.com/cards.lynx.bundle'
-      name='card'
+      entry={{ url: 'https://example.com/cards.lynx.bundle', name: 'card' }}
       props={{ title: 'Hello' }}
       className='large'
       style={{ height: '40px' }}
@@ -49,8 +48,7 @@ test('native view attributes and events reach the same island container', () => 
   rerender(
     <Island
       id='updated'
-      entry='https://example.com/cards.lynx.bundle'
-      name='card'
+      entry={{ url: 'https://example.com/cards.lynx.bundle', name: 'card' }}
       props={{ title: 'Hi' }}
     />,
   );
@@ -80,7 +78,7 @@ test('the component loads its resource, updates its renderer and releases it on 
   main.globalThis.__LoadStyleSheet = () => null;
 
   const { rerender, unmount } = render(
-    <Island id='live' entry={url} name='live' props={{ count: 1 }} />,
+    <Island id='live' entry={{ url, name: 'live' }} props={{ count: 1 }} />,
   );
   await waitSchedule();
   expect(background.fetchBundle).toHaveBeenCalledTimes(1);
@@ -93,7 +91,9 @@ test('the component loads its resource, updates its renderer and releases it on 
   expect(renderer.render).toHaveBeenCalledWith('#live', { count: 1 });
   expect(lifecycle).toEqual(['initialized', 'ready']);
 
-  rerender(<Island id='live' entry={url} name='live' props={{ count: 2 }} />);
+  rerender(
+    <Island id='live' entry={{ url, name: 'live' }} props={{ count: 2 }} />,
+  );
   await waitSchedule();
   expect(renderer.update).toHaveBeenCalledWith({ count: 2 });
   expect(renderer.render).toHaveBeenCalledTimes(1);
@@ -114,7 +114,11 @@ test('a pending fetch reports failure to the latest error handler', async () => 
   const first = rstest.fn();
   const next = rstest.fn();
   const island = onError => (
-    <Island entry='pending-error' name='card' props={{}} onError={onError} />
+    <Island
+      entry={{ url: 'pending-error', name: 'card' }}
+      props={{}}
+      onError={onError}
+    />
   );
   const { rerender } = render(island(first));
   rerender(island(next));
@@ -128,7 +132,7 @@ test('a pending fetch reports failure to the latest error handler', async () => 
   );
 });
 
-test('switching the entry or name replaces only the renderer and ignores a superseded fetch', async () => {
+test('switching the bundle URL or logical name replaces only the renderer and ignores a superseded fetch', async () => {
   const main = globalThis.lynxTestingEnv.mainThread;
   const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
   const pending = new Map();
@@ -154,7 +158,7 @@ test('switching the entry or name replaces only the renderer and ignores a super
     },
   });
   const island = (entry, name) => (
-    <Island entry={entry} name={name} props={{}} />
+    <Island entry={{ url: entry, name }} props={{}} />
   );
   const { container, rerender, unmount } = render(island('first', 'one'));
   const root = container.firstChild;
@@ -231,8 +235,7 @@ function setupFirstScreen(entry, then) {
   main.lynx.loadScript = rstest.fn(() => ({ create }));
   const island = title => (
     <Island
-      entry={entry}
-      name='card'
+      entry={{ url: entry, name: 'card' }}
       props={{ title }}
     />
   );
@@ -348,8 +351,7 @@ test('changing only a host attribute leaves the mounted renderer alone', async (
   const props = { title: 'Visible' };
   const island = label => (
     <Island
-      entry={entry}
-      name='card'
+      entry={{ url: entry, name: 'card' }}
       props={props}
       accessibility-label={label}
     />

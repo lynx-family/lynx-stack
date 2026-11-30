@@ -10,8 +10,7 @@ export function App() {
       <Island
         id='math-island'
         accessibility-label='Math results'
-        entry={__MATH_BUNDLE_URL__}
-        name='math'
+        entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }}
         props={{ a: 6, b: 7 }}
         onError={setError}
       />

@@ -38,7 +38,7 @@ This `label.lynxml` accepts a string `title` prop and draws its entire UI from t
 </lynx>
 ```
 
-Build the file with `defineExternalBundleRslibConfig` and `pluginLynx()` using a named entry such as `source.entry = { label: './label.lynxml' }`. Match the build's `engineVersion` to the document. Pass the built bundle URL and the logical entry name to the host, for example `<Island entry={bundleUrl} name="label" props={{ title: 'Hello' }} />`. The host loads the main script and adopts the generated stylesheet.
+Build the file with `defineExternalBundleRslibConfig` and `pluginLynx()` using a named entry such as `source.entry = { label: './label.lynxml' }`. Match the build's `engineVersion` to the document. Pass the built bundle URL and the logical entry name to the host, for example `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} />`. The host loads the main script and adopts the generated stylesheet.
 
 ## Add background interaction
 

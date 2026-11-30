@@ -12,18 +12,19 @@ Install `@lynx-js/islands` alongside `@lynx-js/react` and use the ReactLynx adap
 import { Island } from '@lynx-js/islands/react';
 
 <Island
-  entry={bundleUrl}
-  name='card'
+  entry={{ url: bundleUrl, name: 'card' }}
   props={{ title: 'Hello' }}
   className='card'
 />;
 ```
 
+The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
+
 Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's serializable data and `onError` to handle loading or rendering errors.
 
 When the resource is ready, the island renders with the host's first frame. Preloading the bundle URL before opening the page makes this possible. A pending request lets the host display its first frame immediately. Both threads request the resource during render. Background initialization shares the request in its runtime and signals the renderer after the background entry has executed.
 
-Prop updates reuse the same renderer. Changing `entry` or `name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Unmounting releases the current instance.
+Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Unmounting releases the current instance.
 
 ## Island producers
 

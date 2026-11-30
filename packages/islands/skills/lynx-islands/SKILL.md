@@ -9,7 +9,7 @@ The host owns the container and its attributes. The producer owns the nodes it r
 
 ## Integrate an island into a host
 
-For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass the bundle URL as `entry`, the logical entry as `name`, and producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
+For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry={{ url: bundleUrl, name: 'card' }}` to identify the bundle and its logical entry, and pass producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
 
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.
 
