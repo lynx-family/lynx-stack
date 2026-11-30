@@ -109,7 +109,7 @@ function discardFrameEvents(frame: TransferFirstFrame): void {
   const ids = new Set<number>();
   function collect(node: SerializedSnapshotInstance): void {
     ids.add(node.id);
-    node.children?.forEach(collect);
+    node.children?.forEach(child => collect(child));
   }
   collect(JSON.parse(frame.snapshot) as SerializedSnapshotInstance);
   let kept = 0;
