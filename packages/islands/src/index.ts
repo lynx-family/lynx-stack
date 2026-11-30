@@ -8,6 +8,7 @@
  * its renderer on the main thread. Each renderer owns its container contents.
  * @packageDocumentation
  */
-export { prepareIsland } from './background.js';
+export { initializeIslandBackground } from './background.js';
+export { requestIslandBundle } from './bundle.js';
 export { mountIsland } from './main.js';
 export type { IslandModule, IslandRenderer } from './main.js';

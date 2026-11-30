@@ -19,11 +19,13 @@
     "./react": {
       "types": "./lib/react/index.d.ts",
       "default": "./lib/react/index.js"
-    }
+    },
+    "./skill": "./skills/lynx-islands/SKILL.md"
   },
   "files": [
     "lib",
     "!lib/**/*.js.map",
+    "skills",
     "README.md"
   ],
   "scripts": {

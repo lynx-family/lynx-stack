@@ -5,6 +5,9 @@
 ```ts
 
 // @public
+export function initializeIslandBackground(entry: string, name: string): Promise<string>;
+
+// @public
 export interface IslandModule<Props> {
     create(): IslandRenderer<Props>;
 }
@@ -12,6 +15,7 @@ export interface IslandModule<Props> {
 // @public
 export interface IslandRenderer<Props> {
     dispose(): void;
+    onBackgroundReady?(props: Props): void;
     render(containerSelector: string, props: Props): void;
     update(props: Props): void;
 }
@@ -20,6 +24,6 @@ export interface IslandRenderer<Props> {
 export function mountIsland<Props>(bundleName: string, name: string, container: string, props: Props): IslandRenderer<Props>;
 
 // @public
-export function prepareIsland(entry: string, name: string): Promise<string>;
+export function requestIslandBundle(entry: string): string | undefined;
 
 ```

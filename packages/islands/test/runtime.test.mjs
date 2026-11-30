@@ -6,7 +6,11 @@ import assert from 'node:assert/strict';
 
 import { afterEach, test } from '@rstest/core';
 
-import { mountIsland, prepareIsland } from '@lynx-js/islands';
+import {
+  initializeIslandBackground,
+  mountIsland,
+  requestIslandBundle,
+} from '@lynx-js/islands';
 
 const restorers = [];
 afterEach(() => {
@@ -23,6 +27,31 @@ function globals(values) {
     });
   }
 }
+
+test('a first-frame request can retry a miss and reuse a later success', () => {
+  let finish;
+  let fetches = 0;
+  globals({
+    lynx: {
+      fetchBundle() {
+        fetches++;
+        return {
+          then(resolve) {
+            finish = resolve;
+          },
+        };
+      },
+    },
+  });
+  assert.equal(requestIslandBundle('first-frame'), undefined);
+  assert.equal(requestIslandBundle('first-frame'), undefined);
+  assert.equal(fetches, 1);
+  finish({ code: 1, error_msg: 'offline' });
+  assert.equal(requestIslandBundle('first-frame'), undefined);
+  finish({ code: 0, url: 'resolved-first-frame' });
+  assert.equal(requestIslandBundle('first-frame'), 'resolved-first-frame');
+  assert.equal(fetches, 2);
+});
 
 test('concurrent consumers share the fetch and evaluate each resolved background section once', async () => {
   const fetches = [];
@@ -48,9 +77,10 @@ test('concurrent consumers share the fetch and evaluate each resolved background
       },
     },
   });
-  const first = prepareIsland('requested', 'math');
-  const second = prepareIsland('requested', 'math');
-  const third = prepareIsland('requested', 'card');
+  assert.equal(requestIslandBundle('requested'), undefined);
+  const first = initializeIslandBackground('requested', 'math');
+  const second = initializeIslandBackground('requested', 'math');
+  const third = initializeIslandBackground('requested', 'card');
   finish({ code: 0, url: 'resolved' });
   assert.equal(await first, await second);
   assert.equal(await third, 'resolved');
@@ -80,9 +110,12 @@ test('a failed fetch or script evaluation can be retried', async () => {
       },
     },
   });
-  await assert.rejects(prepareIsland('retry', 'math'), /offline/);
-  await assert.rejects(prepareIsland('retry', 'math'), /script failed/);
-  assert.equal(await prepareIsland('retry', 'math'), 'retried');
+  await assert.rejects(initializeIslandBackground('retry', 'math'), /offline/);
+  await assert.rejects(
+    initializeIslandBackground('retry', 'math'),
+    /script failed/,
+  );
+  assert.equal(await initializeIslandBackground('retry', 'math'), 'retried');
   assert.equal(fetches, 2);
   assert.equal(loads, 2);
 });

@@ -2,41 +2,24 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-const bundles = new Map<string, Promise<string>>();
+import { fetchIslandBundle } from './bundle.js';
+
 const initialized = new Set<string>();
 
 /**
- * Fetch an external resource and initialize its background entry for a host adapter.
- * Call on the background thread and pass the returned bundle identity to the main thread.
- * Concurrent calls share loading and failed loads can be retried.
+ * Initialize the logical entry on the background thread and resolve with its bundle name.
+ * Concurrent callers share the bundle fetch. Each entry runs once per resolved bundle.
+ * A failed fetch or script evaluation can be retried.
  * @public
  */
-export async function prepareIsland(
+export async function initializeIslandBackground(
   entry: string,
   name: string,
 ): Promise<string> {
   'background only';
-  let pending = bundles.get(entry);
-  if (!pending) {
-    pending = new Promise<string>((resolve, reject) => {
-      lynx.fetchBundle(entry, {}).then(info => {
-        if (info.code === 0 && info.url) {
-          resolve(info.url);
-        } else {
-          reject(
-            new Error(
-              `Failed to fetch ${entry} (${info.code}): ${info.error_msg}`,
-            ),
-          );
-        }
-      });
-    }).catch((error: unknown) => {
-      bundles.delete(entry);
-      throw error;
-    });
-    bundles.set(entry, pending);
-  }
-  const bundleName = await pending;
+  const bundleName = await new Promise<string>((resolve, reject) => {
+    fetchIslandBundle(entry, { resolve, reject });
+  });
   const key = JSON.stringify([bundleName, name]);
   if (!initialized.has(key)) {
     const host = lynx as typeof lynx & {

@@ -5,15 +5,15 @@ Rsbuild serves that directory during development. For production, it copies the
 resource into `dist/` alongside the ReactLynx page, `host.lynx.bundle`.
 The page fetches the resource, calls `multiply` on the
 background thread and `add` on the main thread, and adopts the `math:CSS`
-stylesheet. The host passes the bundle URL, entry name and operands to `<Island>`. The resource's main-thread renderer requests the product from its background script. Both results, 42 and 13, appear in green.
+stylesheet. When the resource is already available, the main-thread sum (13) appears with the host's first frame. Once the background listener is ready, the same renderer requests the product (42). Both results appear in green.
 
 ## LynXML script syntax
 
 Write both `<script thread="main">` and `<script thread="background">` in
 `math.lynxml` as CommonJS scripts. Avoid ES module `import` and `export`
-declarations in these blocks. Expose functions through `module.exports.add` on
-the main thread and `module.exports.multiply` on the background thread so the
-host can call them on the object returned by `lynx.loadScript`.
+declarations in these blocks. The main section exports `create` and `add`
+through `module.exports`. The background section exports `multiply` and
+registers the listener that handles multiplication requests.
 
 ## Run in Android Lynx Explorer
 

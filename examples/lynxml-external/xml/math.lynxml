@@ -9,6 +9,7 @@
       const background = lynx.getJSContext();
       let container, sum, product, reply;
       let revision = 0;
+      let ready = false;
 
       function row(pageId) {
         const text = __CreateText(pageId);
@@ -25,9 +26,11 @@
         __FlushElementTree();
       }
 
-      function update({ a, b }) {
+      function showSum({ a, b }) {
         __SetAttribute(sum.raw, 'text', `Main thread: add(${a}, ${b}) = ${add(a, b)}`);
-        __FlushElementTree();
+      }
+
+      function requestProduct({ a, b }) {
         background.dispatchEvent({ type: 'math:multiply', data: { a, b, reply, revision: ++revision } });
       }
 
@@ -39,12 +42,19 @@
           sum = row(pageId);
           product = row(pageId);
           reply = 'math:product:' + __GetElementUniqueID(sum.text);
-          background.addEventListener(reply, showProduct);
-          update(props);
+          showSum(props);
         },
-        update,
+        onBackgroundReady(props) {
+          ready = true;
+          background.addEventListener(reply, showProduct);
+          requestProduct(props);
+        },
+        update(props) {
+          showSum(props);
+          if (ready) requestProduct(props);
+        },
         dispose() {
-          if (reply) background.removeEventListener(reply, showProduct);
+          if (ready) background.removeEventListener(reply, showProduct);
           if (sum) __RemoveElement(container, sum.text);
           if (product) __RemoveElement(container, product.text);
           __FlushElementTree();

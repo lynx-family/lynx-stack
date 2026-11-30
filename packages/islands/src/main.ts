@@ -12,6 +12,8 @@ export interface IslandModule<Props> {
 export interface IslandRenderer<Props> {
   /** Attach the island's native nodes to the host view identified by the selector. */
   render(containerSelector: string, props: Props): void;
+  /** Start interactions once the background section is initialized and the renderer is mounted. Called once per instance with its latest props. */
+  onBackgroundReady?(props: Props): void;
   /** Apply the latest serializable props to the mounted nodes. */
   update(props: Props): void;
   /** Release the instance's nodes and listeners, including after a partial mount. */
@@ -25,9 +27,8 @@ const modules = new Map<string, IslandModule<unknown>>();
 
 /**
  * Mount an independent renderer into an existing native view on the main thread.
- * The host adapter supplies the bundle identity returned by prepareIsland, the logical
- * entry name, a selector for the container and the initial props. It owns subsequent
- * calls to update and dispose.
+ * The host adapter signals background readiness and forwards prop updates and disposal
+ * to the returned instance.
  * @public
  */
 export function mountIsland<Props>(
