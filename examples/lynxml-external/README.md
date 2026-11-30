@@ -1,19 +1,27 @@
 # LynXML external bundle with a ReactLynx host
 
-Rslib builds `math.lynxml` into `dist-external-bundle/math.lynx.bundle`.
-Rsbuild serves that directory during development. For production, it copies the
-resource into `dist/` alongside the ReactLynx page, `host.lynx.bundle`.
-The page fetches the resource, calls `multiply` on the
-background thread and `add` on the main thread, and adopts the `math:CSS`
-stylesheet. Both results, 42 and 13, appear in green.
+The [resource build](./rslib.config.js) uses
+`defineExternalBundleRslibConfig` to build both `.lynxml` files in
+`xml/` into `dist-external-bundle/math.lynx.bundle`. To build just the
+XML resources, run `pnpm --filter @lynx-js/example-lynxml-external build:resources`
+from the repository root. The ReactLynx host at `src/index.jsx` fetches the bundle once.
+
+| Source          | Main-thread section                      | Background section              | Stylesheet |
+| --------------- | ---------------------------------------- | ------------------------------- | ---------- |
+| `math.lynxml`   | `math__main-thread` exports `add`        | `math` exports `multiply`       | `math:CSS` |
+| `format.lynxml` | `format__main-thread` exports `sumLabel` | `format` exports `productLabel` | —          |
+
+Each thread uses `math` to calculate its result and `format` to label it. The
+main thread adopts `math:CSS`, so both results, 13 and 42, appear in green.
+Rsbuild serves the resource directory during development and copies the resource
+into `dist/` alongside the ReactLynx page, `host.lynx.bundle`, for production.
 
 ## LynXML script syntax
 
 Write both `<script thread="main">` and `<script thread="background">` in
-`math.lynxml` as CommonJS scripts. Avoid ES module `import` and `export`
-declarations in these blocks. Expose functions through `module.exports.add` on
-the main thread and `module.exports.multiply` on the background thread so the
-host can call them on the object returned by `lynx.loadScript`.
+both files as CommonJS scripts. Expose functions through `module.exports` so
+the host can call them on the object returned by `lynx.loadScript`. Keep ES
+module `import` and `export` declarations in the host or build files.
 
 ## Run in Android Lynx Explorer
 

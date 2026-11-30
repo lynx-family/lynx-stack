@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rslib build && rsbuild build",
-    "dev": "rslib build && rsbuild dev"
+    "build": "pnpm run build:resources && rsbuild build",
+    "build:resources": "rslib build",
+    "dev": "pnpm run build:resources && rsbuild dev"
   },
   "dependencies": {
     "@lynx-js/react": "workspace:*"

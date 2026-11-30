@@ -1562,7 +1562,7 @@ describe('without a DSL plugin', () => {
         entry: {
           math: path.resolve(
             __dirname,
-            '../../../../examples/lynxml-external/math.lynxml',
+            '../../../../examples/lynxml-external/xml/math.lynxml',
           ),
           minimal,
         },
