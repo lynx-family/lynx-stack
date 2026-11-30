@@ -104,6 +104,21 @@ function eventSnapshotId(handlerName: string): number {
   return Number(handlerName.split(':', 1)[0]);
 }
 
+function discardFrameEvents(frame: TransferFirstFrame): void {
+  if (!delayedEvents?.length) return;
+  const ids = new Set<number>();
+  function collect(node: SerializedSnapshotInstance): void {
+    ids.add(node.id);
+    node.children?.forEach(collect);
+  }
+  collect(JSON.parse(frame.snapshot) as SerializedSnapshotInstance);
+  let kept = 0;
+  for (const event of delayedEvents) {
+    if (!ids.has(eventSnapshotId(event[0]))) delayedEvents[kept++] = event;
+  }
+  delayedEvents.length = kept;
+}
+
 const providers = new Map<string, ComponentProvider>();
 let initialized = false;
 
@@ -244,7 +259,10 @@ function initialize(): void {
     pump(instance);
   }
   function acceptFrame(frame: TransferFirstFrame) {
-    if (disposed.has(frame.transferId)) return;
+    if (disposed.has(frame.transferId)) {
+      discardFrameEvents(frame);
+      return;
+    }
     const instance = instances.get(frame.transferId);
     if (!instance) {
       frames.set(frame.transferId, frame);
@@ -370,6 +388,8 @@ function initialize(): void {
   function dispose(scope: Scope, notify = true) {
     if (disposed.has(scope.transferId)) return;
     disposed.add(scope.transferId);
+    const frame = frames.get(scope.transferId);
+    if (frame) discardFrameEvents(frame);
     frames.delete(scope.transferId);
     const instance = instances.get(scope.transferId);
     if (instance) {

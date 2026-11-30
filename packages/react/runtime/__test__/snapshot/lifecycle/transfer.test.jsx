@@ -15,6 +15,7 @@ import { runOnMainThread, root, useState } from '../../../src/index';
 import { resetFunctionCallReturnListener } from '../../../src/core/thread-function-call/return-value';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { __root } from '../../../src/root';
+import { delayedEvents } from '../../../src/snapshot/lifecycle/event/delayEvents';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
@@ -462,6 +463,22 @@ describe('transfer (background thread)', () => {
     } finally {
       node.tearDown();
     }
+  });
+
+  it.each(['before', 'after'])('drops canceled events when the frame arrives %s disposal', order => {
+    const transferId = `cancel-${order}`;
+    const handler = '-10101:0:';
+    const other = '-10201:0:';
+    lynx.getApp().publishEvent(handler, { type: 'load' });
+    lynx.getApp().publishEvent(other, { type: 'load' });
+    const frame = { transferId, snapshot: JSON.stringify({ id: -10100, children: [{ id: -10101 }] }) };
+    if (order === 'before') link.fire('__TransferFirstFrame', frame);
+    link.fire('__DestroyTransfer', { transferId });
+    if (order === 'after') link.fire('__TransferFirstFrame', frame);
+    expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+    expect(delayedEvents.map(([name]) => name)).toContain(other);
+    link.fire('__DestroyTransfer', { transferId: `other-${order}` });
+    link.fire('__TransferFirstFrame', { transferId: `other-${order}`, snapshot: JSON.stringify({ id: -10201 }) });
   });
 
   it('keeps an early component event for a later transfer when another frame finishes first', () => {
