@@ -634,6 +634,32 @@ describe('transfer (background thread)', () => {
     }
   });
 
+  it('stops flushing ref queries if a native call destroys the transfer', () => {
+    const button = createRef();
+    TransferRegistry.registerComponent('DisposeDuringQuery', () => () => <view ref={button} />);
+    const transferId = 'dispose-during-query';
+    const { execLog } = lynx.createSelectorQuery().constructor;
+    const failure = new Error('native query failed');
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'DisposeDuringQuery', initialProps: {} });
+      const ref = button.current;
+      for (const method of ['first', 'second', 'third']) ref.invoke({ method }).exec();
+      execLog.mockClear();
+      execLog.mockImplementationOnce(() => {
+        throw failure;
+      }).mockImplementationOnce(() => link.fire('__DestroyTransfer', { transferId }));
+      link.fire('__TransferFirstFrame', { transferId, snapshot: firstFrame(undefined, -10000) });
+      ack(transferId, 1);
+      expect(reportError).toHaveBeenCalledWith(failure);
+      expect(execLog).toHaveBeenCalledTimes(2);
+      ref.invoke({ method: 'after-dispose' }).exec();
+      expect(execLog).toHaveBeenCalledTimes(2);
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+      execLog.mockReset();
+    }
+  });
+
   it('removes its listeners and restores runtime hooks when the lifetime is destroyed', () => {
     native.fire('__DestroyLifetime', {});
     expect(link.count()).toBe(0);
