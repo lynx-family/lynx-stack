@@ -57,7 +57,7 @@ pnpm run test:type
 
 The tests open the kit as the top-level page. A helper installed in the page (`tests/e2e/harness.ts`) connects with `window.postMessage`, sends requests and records events in `window.kit`.
 
-- `handshake.spec.ts`: `ready`, one `connect`, and another window that cannot connect.
+- `handshake.spec.ts`: `ready`, one `connect`, another window that cannot connect, and the caches of pages that are gone.
 - `preview.spec.ts`: one opened project shared by tests that run in order: the first build and card, CSS and TSX hot updates, an update the card cannot apply, a failed build and its fix, `preview.select`, `preview.reload`, `preview.setData`, `project.configure`, file and asset requests, a failing request, and `project.close`.
 
 Every test page records V8 coverage (`tests/e2e/coverage.ts`). The scripts are mapped to `dist/kit` by URL and converted with `v8-to-istanbul` through their source maps; the sources under `src/` are written to `packages/web-platform/.nyc_output/`. Playwright does not measure workers, so `src/worker/` and `src/sw/` are not in the report.

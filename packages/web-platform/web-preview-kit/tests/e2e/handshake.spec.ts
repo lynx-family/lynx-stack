@@ -61,3 +61,25 @@ test('another window cannot connect', async ({ page }) => {
     result: undefined,
   });
 });
+
+test('a page that starts deletes the caches of pages that are gone', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate(async () => {
+    // `alive` is the cache of a page that holds its lock; `gone` has no page.
+    await new Promise<void>((granted) => {
+      void navigator.locks.request('lynx-preview:alive', () => {
+        granted();
+        return new Promise(() => {});
+      });
+    });
+    for (const name of ['lynx-preview:alive', 'lynx-preview:gone', 'other']) {
+      await caches.open(name);
+    }
+  });
+  await loadKit(page);
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([
+    'lynx-preview:alive',
+    'other',
+  ]);
+});

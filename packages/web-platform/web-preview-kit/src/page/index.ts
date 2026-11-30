@@ -27,7 +27,8 @@ const instanceId = crypto.randomUUID();
 const publicPath =
   new URL(`${ASSET_PATH_SEGMENT}/${instanceId}/`, location.href)
     .href;
-const cacheName = `lynx-preview:${instanceId}`;
+const cachePrefix = 'lynx-preview:';
+const cacheName = `${cachePrefix}${instanceId}`;
 
 let port: MessagePort | undefined;
 
@@ -98,6 +99,24 @@ window.addEventListener('pagehide', (event) => {
     void caches.delete(cacheName);
   }
 });
+
+// This page holds a lock with the name of its cache for as long as it lives,
+// also while the browser keeps it for back/forward navigation. A cache with no
+// such lock was left by a page that ended without `pagehide`.
+void navigator.locks.request(cacheName, () => new Promise(() => {}));
+void (async () => {
+  // The names come first: a page has its lock before it creates its cache.
+  const names = await caches.keys();
+  const { held } = await navigator.locks.query();
+  for (const name of names) {
+    if (
+      name.startsWith(cachePrefix)
+      && !held!.some((lock) => lock.name === name)
+    ) {
+      void caches.delete(name);
+    }
+  }
+})();
 
 const ready: ReadyMessage = { channel: PROTOCOL_CHANNEL, type: 'ready' };
 window.parent.postMessage(ready, '*');
