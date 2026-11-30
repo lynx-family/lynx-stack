@@ -595,9 +595,7 @@ function initialize(): void {
       const seq = Math.max(1, instance.seq);
       const pending = instance.refTasks ??= new Map<number, (() => void)[]>();
       const tasks = pending.get(seq) ?? [];
-      tasks.push(() => {
-        if (snapshotOwner(node) === instance) task();
-      });
+      tasks.push(task);
       pending.set(seq, tasks);
     }
     class TransferRefProxy extends RefProxy {

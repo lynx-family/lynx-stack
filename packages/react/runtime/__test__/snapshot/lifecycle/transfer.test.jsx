@@ -620,11 +620,15 @@ describe('transfer (background thread)', () => {
       execLog.mockClear();
       buttons.left.current.invoke({ method: 'measureLeft' }).exec();
       buttons.right.current.invoke({ method: 'measureRight' }).exec();
+      link.fire('__UpdateTransfer', { transferId: 'right', props: { visible: false } });
+      expect(buttons.right.current).toBeNull();
       expect(execLog).not.toHaveBeenCalled();
       ack('right', 2);
       expect(execLog).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'invoke', [
         expect.objectContaining({ method: 'measureRight' }),
       ]);
+      expect(commits('right').at(-1)).toMatchObject({ kind: 'update', seq: 3 });
+      ack('right', 3);
       ack('left', 2, 'failed');
       expect(execLog).toHaveBeenCalledTimes(1);
     } finally {
