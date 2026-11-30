@@ -14,7 +14,7 @@ const formatBundleURL = new URL(
 
 export default defineConfig({
   source: {
-    entry: { host: './src/index.jsx' },
+    entry: { host: './src/index.jsx', external: './src/external.jsx' },
     define: {
       __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href),
       __FORMAT_BUNDLE_URL__: JSON.stringify(formatBundleURL.href),
