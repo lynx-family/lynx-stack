@@ -93,10 +93,12 @@ describe('background runtime startup', () => {
     expect(startBTS).toHaveBeenCalledTimes(1);
   });
 
-  test.each([
-    { isExternalBundle: true, isLazy: 'false' },
-    { isExternalBundle: false, isLazy: 'true' },
-  ] as const)(
+  test.each(
+    [
+      { isExternalBundle: true, isLazy: 'false' },
+      { isExternalBundle: false, isLazy: 'true' },
+    ] as const,
+  )(
     'does not start for a runtime-loaded variant of the entry URL: $isExternalBundle/$isLazy',
     async ({ isExternalBundle, isLazy }) => {
       const bundle = {
