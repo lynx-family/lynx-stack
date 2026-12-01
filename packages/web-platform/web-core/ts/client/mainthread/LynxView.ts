@@ -6,6 +6,7 @@ import type {
   Cloneable,
   I18nResourceTranslationOptions,
   InitI18nResources,
+  LynxGroupScope,
   MainThreadModule,
   NapiModulesCall,
   NapiModulesMap,
@@ -49,6 +50,7 @@ export interface BrowserConfig {
  * @property {NapiModulesCall} onNapiModulesCall [optional] the NapiModule value handler.
  * @property {string[]} injectStyleRules [optional] the css rules which will be injected into shadowroot. Each items will be inserted by `insertRule` method. @see https://developer.mozilla.org/docs/Web/API/CSSStyleSheet/insertRule
  * @property {number} lynxGroupId [optional] (attribute: "lynx-group-id") the background shared context id, which is used to share webworker between different lynx cards
+ * @property {"document" | "page"} lynxGroupScope [optional] (attribute: "lynx-group-scope") how far views with the same lynxGroupId share a webworker. "document" (default) shares it within one document, "page" also shares it between the same-origin frames of the top-level page
  * @property {InitI18nResources} initI18nResources [optional] the complete set of i18nResources that on the container side, which can be obtained synchronously by _I18nResourceTranslation
  *
  * @event error lynx card fired an error
@@ -443,6 +445,44 @@ export class LynxViewElement extends HTMLElement {
   }
 
   /**
+   * Selects how far views with the same `lynx-group-id` share a background
+   * worker.
+   *
+   * - `"document"` shares it between the views in this document.
+   * - `"page"` also shares it between the same-origin frames of a top-level
+   *   page. Other tabs never share it. Frames whose builds load different
+   *   worker scripts do not share it either.
+   *
+   * If all frames from this view up to the page are same-origin, the page owns
+   * a dedicated worker. Otherwise, such as when another site embeds several
+   * frames of this site, they use a shared worker. Its console is not part of
+   * the page's, and it needs `SharedWorker` support. If that is missing, or
+   * this frame is inside a shadow root of its parent, the view logs a warning
+   * and uses `"document"`.
+   *
+   * Reflects the `lynx-group-scope` attribute, and has no effect without
+   * `lynx-group-id`. The value is read once per view instance; changes require
+   * reloading the view.
+   *
+   * @defaultValue `"document"`
+   * @example
+   * ```html
+   * <lynx-view lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view>
+   * ```
+   */
+  get lynxGroupScope(): LynxGroupScope {
+    return (this.getAttribute('lynx-group-scope')
+      || 'document') as LynxGroupScope;
+  }
+  set lynxGroupScope(val: LynxGroupScope | undefined) {
+    if (val) {
+      this.setAttribute('lynx-group-scope', val);
+    } else {
+      this.removeAttribute('lynx-group-scope');
+    }
+  }
+
+  /**
    * @public
    * @method
    * update the `__initData` and trigger essential flow
@@ -704,6 +744,7 @@ export class LynxViewElement extends HTMLElement {
     this.#upgradeProperty('transformREM');
     this.#upgradeProperty('transformSP');
     this.#upgradeProperty('isProfiling');
+    this.#upgradeProperty('lynxGroupScope');
     if (this.url) {
       this.#url = this.url;
     }
