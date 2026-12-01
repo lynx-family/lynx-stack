@@ -135,6 +135,10 @@ jobs:
         --coverage
         --testTimeout=50000
         --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
   coverage-web-elements:
     needs: build-all
     uses: ./.github/workflows/workflow-test.yml

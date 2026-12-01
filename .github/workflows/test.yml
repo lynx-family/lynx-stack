@@ -434,6 +434,10 @@ jobs:
         --coverage
         --testTimeout=50000
         --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
   test-rstest-windows:
     needs: build-windows
     uses: ./.github/workflows/workflow-test.yml
@@ -452,6 +456,10 @@ jobs:
         --testTimeout=50000
         --hookTimeout=50000
         && pnpm --filter @lynx-js/genui-openui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
         --coverage
         --testTimeout=50000
         --hookTimeout=50000

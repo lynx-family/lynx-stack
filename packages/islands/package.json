@@ -1,0 +1,63 @@
+{
+  "name": "@lynx-js/islands",
+  "version": "0.0.1",
+  "description": "Embed UI across Lynx DSLs with a shared island lifecycle and runtime.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lynx-family/lynx-stack.git",
+    "directory": "packages/islands"
+  },
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json",
+    "./react": {
+      "types": "./lib/react/index.d.ts",
+      "default": "./lib/react/index.js"
+    },
+    "./skill": "./skills/lynx-islands/SKILL.md"
+  },
+  "files": [
+    "lib",
+    "!lib/**/*.js.map",
+    "!lib/**/*.jsx.map",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "api-extractor": "node scripts/api-extractor.mjs",
+    "build": "tsc6 --build tsconfig.build.json",
+    "test": "rstest run",
+    "test:type": "tsc6 --noEmit -p test/tsconfig.json"
+  },
+  "dependencies": {
+    "@lynx-js/type-element-api": "0.0.12"
+  },
+  "devDependencies": {
+    "@lynx-js/react": "workspace:*",
+    "@lynx-js/react-rsbuild-plugin": "workspace:*",
+    "@lynx-js/types": "4.1.0",
+    "@microsoft/api-extractor": "catalog:",
+    "@rstest/core": "catalog:rstest"
+  },
+  "peerDependencies": {
+    "@lynx-js/react": ">=0.128.0 <1",
+    "@lynx-js/types": "*"
+  },
+  "peerDependenciesMeta": {
+    "@lynx-js/react": {
+      "optional": true
+    },
+    "@lynx-js/types": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
