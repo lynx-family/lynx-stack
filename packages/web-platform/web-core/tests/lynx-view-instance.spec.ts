@@ -184,7 +184,11 @@ test.each([
     .mockImplementation(() => {});
   const lepusCode = { root: 'blob:external-root' };
   const sourceURL = new URL(url, 'https://example.com/app/index.html').href;
-  await instance.onMTSScriptsLoaded(url, false, { lepusCode, config, sourceURL });
+  await instance.onMTSScriptsLoaded(url, false, {
+    lepusCode,
+    config,
+    sourceURL,
+  });
 
   expect(instance.lepusCodeUrls.get(url)).toBe(lepusCode);
   expect(loadScript).not.toHaveBeenCalled();
@@ -206,7 +210,9 @@ test('executes the entry card root and starts its page lifecycle', async () => {
   rstest.stubGlobal('location', pageLocation);
   const loadScript = rstest.fn<JSRealm['loadScript']>(async () => {
     // Entry execution can load embedded chunks before fetchBundle resolves.
-    expect(instance.mainThreadGlobalThis.__LoadLepusChunk('chunk.js')).toBe(true);
+    expect(instance.mainThreadGlobalThis.__LoadLepusChunk('chunk.js')).toBe(
+      true,
+    );
   });
   const instance = createInstance(loadScript);
   const executePage = rstest.spyOn(instance, 'onMTSScriptsExecuted')
@@ -220,7 +226,10 @@ test('executes the entry card root and starts its page lifecycle', async () => {
   });
 
   expect(loadScript).toHaveBeenCalledTimes(1);
-  expect(loadScript).toHaveBeenCalledWith('blob:entry-root', `${sourceURL}/root`);
+  expect(loadScript).toHaveBeenCalledWith(
+    'blob:entry-root',
+    `${sourceURL}/root`,
+  );
   expect(instance.mtsRealm.loadScriptSync).toHaveBeenCalledWith(
     'blob:entry-chunk',
     `${sourceURL}/chunk.js`,
@@ -253,7 +262,10 @@ test('executes lazy roots from their fetch URL while preserving logical identity
   });
 
   await expect(instance.queryComponent(url)).resolves.toBe(exports);
-  expect(loadScript).toHaveBeenCalledWith('blob:lazy-root', `${sourceURL}/root`);
+  expect(loadScript).toHaveBeenCalledWith(
+    'blob:lazy-root',
+    `${sourceURL}/root`,
+  );
   expect(processEvalResult).toHaveBeenCalledWith(exports, url);
 });
 
@@ -268,23 +280,25 @@ const hotUpdateConfig: PageConfig = {
 };
 
 function hotUpdateBundle(isLazy: boolean): string {
-  return Buffer.from(encode({
-    styleInfo: {
-      '0': [{
-        type: 'StyleRule',
-        selectorText: { value: '.hmr-probe' },
-        style: [{ name: 'background-color', value: 'blue' }],
-        variables: {},
-      }],
-    },
-    manifest: {},
-    cardType: 'react',
-    appType: isLazy ? 'DynamicComponent' : 'card',
-    pageConfig: {},
-    lepusCode: {},
-    customSections: {},
-    elementTemplates: {},
-  } as unknown as Parameters<typeof encode>[0])).toString('base64');
+  return Buffer.from(encode(
+    {
+      styleInfo: {
+        '0': [{
+          type: 'StyleRule',
+          selectorText: { value: '.hmr-probe' },
+          style: [{ name: 'background-color', value: 'blue' }],
+          variables: {},
+        }],
+      },
+      manifest: {},
+      cardType: 'react',
+      appType: isLazy ? 'DynamicComponent' : 'card',
+      pageConfig: {},
+      lepusCode: {},
+      customSections: {},
+      elementTemplates: {},
+    } as unknown as Parameters<typeof encode>[0],
+  )).toString('base64');
 }
 
 function styleText(instance: LynxViewInstance): string {
@@ -294,11 +308,13 @@ function styleText(instance: LynxViewInstance): string {
   ).join('\n');
 }
 
-test.each([
-  ['QueryComponent lazy', true, 'QueryComponent', true],
-  ['FetchBundle lazy', true, 'FetchBundle', false],
-  ['external', false, undefined, false],
-] as const)(
+test.each(
+  [
+    ['QueryComponent lazy', true, 'QueryComponent', true],
+    ['FetchBundle lazy', true, 'FetchBundle', false],
+    ['external', false, undefined, false],
+  ] as const,
+)(
   'hot updates %s styles with the installed bundle config',
   async (_name, isLazy, lazyBundleFetcher, scoped) => {
     const instance = createInstance(rstest.fn(), hotUpdateConfig);

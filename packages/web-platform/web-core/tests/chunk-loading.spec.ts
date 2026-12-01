@@ -185,8 +185,10 @@ test('bundle execution selects its source URL by bundle kind', () => {
   try {
     const componentURL = 'https://cdn.example.com/components/card.web.bundle';
     const externalURL = 'https://cdn.example.com/remotes/catalog.web.bundle';
-    const { loadScript, registerBundle } =
-      createChunkLoading('app.web.bundle', 'react');
+    const { loadScript, registerBundle } = createChunkLoading(
+      'app.web.bundle',
+      'react',
+    );
     registerBundle(componentURL, { '/root': 'blob:card' });
     registerBundle(externalURL, { '/catalog': 'blob:catalog' }, true);
     const componentScript = loadScript('root', componentURL);
@@ -238,8 +240,10 @@ test('external bundle execution preserves global method receivers', () => {
 
   try {
     const bundleURL = 'https://cdn.example.com/remotes/catalog.web.bundle';
-    const { loadScript, registerBundle } =
-      createChunkLoading('app.web.bundle', 'react');
+    const { loadScript, registerBundle } = createChunkLoading(
+      'app.web.bundle',
+      'react',
+    );
     registerBundle(bundleURL, { '/catalog': 'blob:catalog' }, true);
     const script = loadScript('catalog', bundleURL);
 
@@ -348,11 +352,15 @@ describe('createChunkLoading', () => {
     );
 
     // Keep the non-configurable fixture off the actual shared Worker global.
-    Object.defineProperty(workerGlobal, 'globalThis', { value: isolatedGlobal });
+    Object.defineProperty(workerGlobal, 'globalThis', {
+      value: isolatedGlobal,
+    });
     try {
       expect(bundle.init({ tt: createTT({}) })).toBe(fixedFunction);
     } finally {
-      Object.defineProperty(workerGlobal, 'globalThis', { value: workerGlobal });
+      Object.defineProperty(workerGlobal, 'globalThis', {
+        value: workerGlobal,
+      });
     }
   });
 
@@ -379,12 +387,14 @@ describe('createChunkLoading', () => {
       const loader = createChunkLoading('/main.web.bundle', 'react');
       const callbacks = rstest.fn();
       const load = () =>
-        new Promise<[string | null, BundleInitReturnObj | undefined]>(resolve => {
-          loader.loadScriptAsync('async-chunk.js', (message, bundle) => {
-            callbacks(message, bundle);
-            resolve([message, bundle]);
-          });
-        });
+        new Promise<[string | null, BundleInitReturnObj | undefined]>(
+          resolve => {
+            loader.loadScriptAsync('async-chunk.js', (message, bundle) => {
+              callbacks(message, bundle);
+              resolve([message, bundle]);
+            });
+          },
+        );
 
       try {
         const [message, failedBundle] = await load();

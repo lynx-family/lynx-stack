@@ -2,13 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import './jsdom.js';
-import {
-  beforeEach,
-  describe,
-  expect,
-  rstest,
-  test,
-} from '@rstest/core';
+import { beforeEach, describe, expect, rstest, test } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import type { DecodedTemplate } from '../ts/types/DecodedTemplate.js';
 
@@ -102,7 +96,9 @@ describe('background runtime startup', () => {
     const error = new Error('Script registration failed');
     updateBTSChunk.mockRejectedValueOnce(error);
 
-    await expect(instance.onBTSScriptsLoaded(entryUrl, false, bundles[entryUrl]!))
+    await expect(
+      instance.onBTSScriptsLoaded(entryUrl, false, bundles[entryUrl]!),
+    )
       .rejects.toBe(error);
     await instance.onBTSScriptsLoaded(externalUrl, true, bundles[externalUrl]!);
 
@@ -116,7 +112,9 @@ describe('background runtime startup', () => {
       const sourceURL = 'https://example.com/app/remote.web.bundle';
       const backgroundCode = { '/background': 'blob:remote' };
       const bundle = { backgroundCode, sourceURL };
-      const pageLocation = new URL('https://example.com/after-fetch/index.html');
+      const pageLocation = new URL(
+        'https://example.com/after-fetch/index.html',
+      );
       rstest.stubGlobal('location', pageLocation);
       try {
         await instance.onBTSScriptsLoaded(url, isExternalBundle, bundle);

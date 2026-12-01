@@ -189,12 +189,15 @@ describe('createNativeApp', () => {
     const fetch = rstest.fn(async () => new Response(source));
     rstest.stubGlobal('location', new URL(workerURL));
     rstest.stubGlobal('fetch', fetch);
-    rstest.stubGlobal('XMLHttpRequest', class {
-      status = 200;
-      responseText = source;
-      open = open;
-      send() {}
-    });
+    rstest.stubGlobal(
+      'XMLHttpRequest',
+      class {
+        status = 200;
+        responseText = source;
+        open = open;
+        send() {}
+      },
+    );
 
     try {
       const { rpc, handlers } = createMainThreadRpc(rstest.fn());

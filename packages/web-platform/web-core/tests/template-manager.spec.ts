@@ -96,11 +96,12 @@ describe('Template Manager', () => {
         fetchStarted.resolve();
         return response.promise;
       });
-      const createInstance = () => ({
-        ...mockLynxViewInstance,
-        onMTSScriptsLoaded: rstest.fn(),
-        onBTSScriptsLoaded: rstest.fn(),
-      }) as unknown as LynxViewInstance;
+      const createInstance = () =>
+        ({
+          ...mockLynxViewInstance,
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        }) as unknown as LynxViewInstance;
       const load = (instance: LynxViewInstance) =>
         templateManager.fetchBundle(
           url,
@@ -120,10 +121,12 @@ describe('Template Manager', () => {
       pageLocation.pathname = '/before-worker/index.html';
       await fetchStarted.promise;
       pageLocation.pathname = '/during-fetch/index.html';
-      response.resolve(new Response(encode({
-        ...sampleTasm,
-        manifest: { '/background': 'module.exports = {};' },
-      })));
+      response.resolve(
+        new Response(encode({
+          ...sampleTasm,
+          manifest: { '/background': 'module.exports = {};' },
+        })),
+      );
       const bundle = await pending;
       expect(globalThis.fetch).toHaveBeenCalledWith(
         sourceURL,
@@ -465,20 +468,23 @@ describe('Template Manager', () => {
     'replays only present sections for a cached %s-thread-only bundle',
     async thread => {
       const url = `http://example.com/cached-${thread}-only.json`;
-      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(
-        JSON.stringify({
-          pageConfig: { cardType: 'react' },
-          ...(thread === 'main'
-            ? { lepusCode: { root: 'module.exports = {};' } }
-            : { manifest: { '/app-service.js': 'module.exports = {};' } }),
-        }),
-      ));
-      const createInstance = () => ({
-        ...mockLynxViewInstance,
-        onStyleInfoReady: rstest.fn(),
-        onMTSScriptsLoaded: rstest.fn(),
-        onBTSScriptsLoaded: rstest.fn(),
-      }) as unknown as LynxViewInstance;
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            pageConfig: { cardType: 'react' },
+            ...(thread === 'main'
+              ? { lepusCode: { root: 'module.exports = {};' } }
+              : { manifest: { '/app-service.js': 'module.exports = {};' } }),
+          }),
+        ),
+      );
+      const createInstance = () =>
+        ({
+          ...mockLynxViewInstance,
+          onStyleInfoReady: rstest.fn(),
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        }) as unknown as LynxViewInstance;
       const first = createInstance();
       const concurrent = createInstance();
       const load = (instance: LynxViewInstance) =>

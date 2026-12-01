@@ -114,7 +114,9 @@ export function createChunkLoading(
       ?.scripts[`/${sourceURL}`] ?? sourceURL;
     const response = await fetch(finalSourceURL);
     if (!response.ok) {
-      throw new Error(`Failed to load ${sourceURL}, status: ${response.status}`);
+      throw new Error(
+        `Failed to load ${sourceURL}, status: ${response.status}`,
+      );
     }
     return response.text();
   };
@@ -247,7 +249,12 @@ export function createChunkLoading(
             callback(error instanceof Error ? error.message : String(error)),
         );
     },
-    registerBundle: (url, scripts, isExternalBundle = false, sourceURL = url) => {
+    registerBundle: (
+      url,
+      scripts,
+      isExternalBundle = false,
+      sourceURL = url,
+    ) => {
       // Keep the logical bundle key and CSS scope, but execute beside the
       // page-resolved fetch URL rather than the Worker's own location.
       templateCache.set(url, { scripts, isExternalBundle, sourceURL });
