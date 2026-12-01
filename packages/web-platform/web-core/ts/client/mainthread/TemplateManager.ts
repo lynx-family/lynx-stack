@@ -256,7 +256,12 @@ export class TemplateManager {
     const previous = this.#sectionQueues.get(key) ?? Promise.resolve();
     const queued = previous.then(() =>
       this.#handleSection(msg, instancePromise, key, bundle)
-    );
+    ).catch(error => {
+      // A failed registration skips the remaining section handlers, but the
+      // worker has already created the scripts' Blob URLs for those messages.
+      this.#disposeScriptSection(msg);
+      throw error;
+    });
     this.#sectionQueues.set(key, queued);
     void queued.catch(() => {});
   }
@@ -320,14 +325,7 @@ export class TemplateManager {
     // A decode error can reject the load while this section awaits its view.
     // A retry owns a different bundle, even when it reuses the same cache key.
     if (!bundle || this.#loadingBundles.get(key) !== bundle) {
-      if (
-        label === TemplateSectionLabel.LepusCode
-        || label === TemplateSectionLabel.Manifest
-      ) {
-        for (const blobUrl of Object.values(data as Record<string, string>)) {
-          URL.revokeObjectURL(blobUrl);
-        }
-      }
+      this.#disposeScriptSection(msg);
       return;
     }
     switch (label) {
@@ -366,6 +364,17 @@ export class TemplateManager {
       }
       default:
         throw new Error(`Unknown section label: ${label}`);
+    }
+  }
+
+  #disposeScriptSection({ label, data }: SectionMessage) {
+    if (
+      label === TemplateSectionLabel.LepusCode
+      || label === TemplateSectionLabel.Manifest
+    ) {
+      for (const blobUrl of Object.values(data as Record<string, string>)) {
+        URL.revokeObjectURL(blobUrl);
+      }
     }
   }
 

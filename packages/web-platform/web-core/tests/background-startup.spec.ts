@@ -5,6 +5,7 @@ import './jsdom.js';
 import { beforeEach, describe, expect, rstest, test } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import type { DecodedTemplate } from '../ts/types/DecodedTemplate.js';
+import type { PageConfig } from '../ts/types/PageConfig.js';
 
 const entryUrl = 'http://localhost/entry.web.bundle';
 const externalUrl = 'http://localhost/external.web.bundle';
@@ -91,6 +92,31 @@ describe('background runtime startup', () => {
     );
     expect(startBTS).toHaveBeenCalledTimes(1);
   });
+
+  test.each([
+    { isExternalBundle: true, isLazy: 'false' },
+    { isExternalBundle: false, isLazy: 'true' },
+  ] as const)(
+    'does not start for a runtime-loaded variant of the entry URL: $isExternalBundle/$isLazy',
+    async ({ isExternalBundle, isLazy }) => {
+      const bundle = {
+        backgroundCode: { '/background': 'blob:runtime-loaded' },
+        config: { isLazy } as PageConfig,
+      };
+      await instance.onBTSScriptsLoaded(entryUrl, isExternalBundle, bundle);
+
+      expect(updateBTSChunk).toHaveBeenCalledWith(
+        entryUrl,
+        bundle.backgroundCode,
+        isExternalBundle,
+        entryUrl,
+      );
+      expect(startBTS).not.toHaveBeenCalled();
+
+      await instance.onBTSScriptsLoaded(entryUrl, false, bundles[entryUrl]!);
+      expect(startBTS).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test('does not start when entry script registration fails', async () => {
     const error = new Error('Script registration failed');

@@ -592,6 +592,67 @@ describe('Template Manager', () => {
     }
   });
 
+  test.each(['configuration', 'style'] as const)(
+    'disposes queued script Blob URLs after %s registration fails',
+    async failure => {
+      const url = `http://example.com/failed-${failure}-registration.json`;
+      const json = JSON.stringify({
+        ...sampleTasm,
+        manifest: { '/app-service.js': 'module.exports = "background";' },
+      });
+      rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+        new Response(json)
+      );
+      const error = new Error('Section registration failed');
+      const fail = () => {
+        throw error;
+      };
+      const instance = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: failure === 'configuration' ? fail : rstest.fn(),
+        onStyleInfoReady: failure === 'style' ? fail : rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const messages = rstest.spyOn(globalThis, 'postMessage');
+      try {
+        await expect(templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          false,
+          false,
+          false,
+          false,
+        )).rejects.toBe(error);
+        const failedBlobURLs = messages.mock.calls.flatMap(([message]) => {
+          const msg = message as MainMessage;
+          return msg.type === 'section' && msg.url === url
+              && (msg.label === TemplateSectionLabel.LepusCode
+                || msg.label === TemplateSectionLabel.Manifest)
+            ? Object.values(msg.data as Record<string, string>)
+            : [];
+        });
+        expect(failedBlobURLs).toHaveLength(2);
+        for (const blobURL of failedBlobURLs) {
+          expect(resolveObjectURL(blobURL)).toBeUndefined();
+        }
+        expect(templateManager.getBundle(url)).toBeUndefined();
+
+        const retried = await templateManager.fetchBundle(
+          url,
+          Promise.resolve(mockLynxViewInstance),
+          false,
+          false,
+          false,
+          false,
+        );
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(retried.lepusCode?.['root']).toBeDefined();
+        expect(retried.backgroundCode?.['/app-service.js']).toBeDefined();
+      } finally {
+        messages.mockRestore();
+      }
+    },
+  );
+
   test('should exchange worker-level heartbreak ack messages', async () => {
     const postMessageSpy = rstest.spyOn(globalThis, 'postMessage');
 

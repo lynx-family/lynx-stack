@@ -355,7 +355,11 @@ export class LynxViewInstance implements AsyncDisposable {
     );
     // External and lazy bundles can finish before the entry manifest arrives.
     // Only the entry bundle may start its app-service module.
-    if (url === this.templateUrl) {
+    if (
+      url === this.templateUrl
+      && !isExternalBundle
+      && bundle.config?.isLazy !== 'true'
+    ) {
       this.backgroundThread.startBTS();
     }
   }

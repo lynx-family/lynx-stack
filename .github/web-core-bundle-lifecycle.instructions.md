@@ -4,6 +4,8 @@ applyTo: "packages/web-platform/web-core/ts/client/{mainthread/TemplateManager.t
 
 Tie queued decode sections to the decoded bundle object for that attempt. A worker error can reject a load before its view becomes ready; its queued sections must not mutate a retry that reuses the same cache key. Dispose unpublished script Blob URLs when discarding these sections.
 
+If a section handler rejects, dispose the script Blob URLs of every later queued section even though its handler is skipped. Those URLs already exist in the Worker but have not entered the bundle maps, so bundle cleanup alone cannot release them. Preserve the first registration error and allow a fresh attempt to load the same URL.
+
 Keep cold, concurrent, and cached bundle registration consistent. Only invoke stylesheet, main-thread, and background-thread handlers for sections present in the decoded bundle.
 
 The asynchronous background chunk loader must invoke its callback once on fetch, response-body, HTTP, or JavaScript compilation failure. Keep callback invocation outside the read/compile rejection handler so an application callback exception does not cause a second callback.
