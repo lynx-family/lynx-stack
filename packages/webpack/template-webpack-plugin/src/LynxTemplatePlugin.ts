@@ -972,17 +972,6 @@ class LynxTemplatePluginImpl {
     Record<string, ChunkGroup[]>
   >();
 
-  static #getChunkGroupFiles(
-    compilation: Compilation,
-    chunkGroups: ChunkGroup[],
-  ) {
-    // Merged chunk groups may share chunks, so dedupe the files.
-    return Array.from(new Set(chunkGroups.flatMap(cg => cg.getFiles())))
-      .filter(chunkFile =>
-        predicateNonHotModuleReplacementAsset(chunkFile, compilation)
-      );
-  }
-
   static #chunkGroupCanEmitJavaScript(
     compilation: Compilation,
     chunkGroup: ChunkGroup,
@@ -1238,11 +1227,12 @@ class LynxTemplatePluginImpl {
             return Promise.resolve();
           }
 
-          const chunkFiles = LynxTemplatePluginImpl.#getChunkGroupFiles(
-            compilation,
-            chunkGroups,
+          const hasAssets = chunkGroups.some(group =>
+            group.getFiles().some(chunkFile =>
+              predicateNonHotModuleReplacementAsset(chunkFile, compilation)
+            )
           );
-          if (chunkFiles.length === 0) {
+          if (!hasAssets) {
             return Promise.resolve();
           }
 

@@ -79,19 +79,15 @@ export function createBackgroundLynx(
         } finally {
           runtimeGlobal.globDynamicComponentEntry = previousEntry;
         }
-        return new Promise((resolve, reject) => {
-          try {
-            const payload = host === undefined
-              ? { url: source }
-              : { url: source, host };
-            nativeApp.callLepusMethod(
-              PREPARE_LAZY_BUNDLE_MTS,
-              payload,
-              () => resolve(exports),
-            );
-          } catch (error) {
-            reject(error);
-          }
+        return new Promise(resolve => {
+          const payload = host === undefined
+            ? { url: source }
+            : { url: source, host };
+          nativeApp.callLepusMethod(
+            PREPARE_LAZY_BUNDLE_MTS,
+            payload,
+            () => resolve(exports),
+          );
         });
       },
     );

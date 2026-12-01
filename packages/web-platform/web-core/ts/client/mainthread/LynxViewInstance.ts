@@ -447,8 +447,8 @@ export class LynxViewInstance implements AsyncDisposable {
       url,
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
-        // External containers ship global styles; lazy components retain their
-        // URL scope and callable main-thread wrapper.
+        // Preserve lazy components' callable main-thread wrappers. Their CSS
+        // scope is determined by the encoded lazyBundleFetcher.
         isLazy: isLazyBundle ? 'true' : 'false',
         // Mark the bundle external so the decode worker wraps its mts
         // (`lepusCode`) chunks with a CommonJS `module`/`exports` env.
