@@ -8,8 +8,6 @@
  * This is the mirror of background's {@link BackgroundSnapshotInstance}:
  */
 
-import type { Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
-
 import { DEFAULT_CSS_ID, DEFAULT_ENTRY_NAME } from './constants.js';
 import { createCloneSnapshot, createRuntimeSnapshot, snapshotManager } from './definition.js';
 import type { Snapshot } from './definition.js';
@@ -28,6 +26,8 @@ import type { SnapshotCreator } from './snapshotCreatorMap.js';
 import { snapshotInstanceManager } from './snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
+import { takeWorkletRefBindings } from './workletRef.js';
+import type { WorkletRefSlot, WorkletRefSlotKey } from './workletRef.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { ListUpdateInfoRecording } from '../list/listUpdateInfo.js';
@@ -142,7 +142,7 @@ export class SnapshotInstance {
   // when removing dynamic parts, the slot index will not change
   // cause there would be a wrapper to keep the slot index stable
   __current_slot_index = 0;
-  __worklet_ref_set?: Set<WorkletRefImpl<any> | Worklet>;
+  __worklet_refs?: Map<WorkletRefSlotKey, WorkletRefSlot> | undefined;
   __listItemPlatformInfo?: PlatformInfo;
   __extraProps?: Record<string, unknown> | undefined;
   __slotIndex: number = 0;
@@ -311,6 +311,7 @@ export class SnapshotInstance {
 
     a.__elements = this.__elements;
     a.__element_root = this.__element_root;
+    takeWorkletRefBindings(this, a);
 
     this.__elements = undefined;
     this.__element_root = undefined;
@@ -508,7 +509,7 @@ export class SnapshotInstance {
 
       // Native elements may be recycled later, but React-owned worklet refs end
       // at the logical removal boundary.
-      unref(child, true);
+      unref(child);
       this.__removeChild(child);
       traverseSnapshotInstance(child, v => {
         clearTransientChildPropRefs(v, removedSnapshots);
@@ -519,7 +520,7 @@ export class SnapshotInstance {
       return;
     }
 
-    unref(child, true);
+    unref(child);
     if (this.__elements) {
       const [, elementIndex] = __snapshot_def.slot[typeof child.__slotIndex === 'number' ? child.__slotIndex : 0]!;
       __RemoveElement(this.__elements[elementIndex]!, child.__element_root!);

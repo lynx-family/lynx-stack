@@ -8,6 +8,7 @@ import { SnapshotInstance, snapshotInstanceManager } from '../../src/snapshot';
 import { __root } from '../../src/root';
 import { globalEnvManager } from './utils/envManager';
 import { gRecycleMap, gSignMap } from '../../src/snapshot/list/list';
+import { applyRefQueue } from '../../src/snapshot/snapshot/workletRef';
 
 const HOLE = null;
 
@@ -5029,11 +5030,12 @@ describe('nested list element ownership after outer row reuse', () => {
 describe('list worklet ref lifecycle', () => {
   it('unrefs worklet refs when a list child is logically removed', () => {
     const listSnapshot = __SNAPSHOT__(<list>{HOLE}</list>);
-    const itemSnapshot = __SNAPSHOT__(<list-item />);
+    const itemSnapshot = __SNAPSHOT__(<list-item main-thread:ref={HOLE} />);
     const list = new SnapshotInstance(listSnapshot);
     const item = new SnapshotInstance(itemSnapshot);
     const replacement = new SnapshotInstance(itemSnapshot);
     const workletRef = { _wvid: 1 };
+    const replacementRef = { _wvid: 2 };
     const updateWorkletRef = vi.fn();
     const previousWorkletImpl = globalThis.lynxWorkletImpl;
 
@@ -5046,18 +5048,26 @@ describe('list worklet ref lifecycle', () => {
     };
 
     try {
-      item.__worklet_ref_set = new Set([workletRef]);
+      item.setAttribute(0, workletRef);
+      item.ensureElements();
+      applyRefQueue();
+      expect(updateWorkletRef).toHaveBeenCalledTimes(1);
+      expect(updateWorkletRef).toHaveBeenCalledWith(workletRef, item.__element_root);
+
       __pendingListUpdates.runWithoutUpdates(() => {
         list.insertBefore(item);
         list.removeChild(item);
       });
 
-      expect(updateWorkletRef).toHaveBeenCalledTimes(1);
-      expect(updateWorkletRef).toHaveBeenCalledWith(workletRef, null);
+      expect(updateWorkletRef).toHaveBeenCalledTimes(2);
+      expect(updateWorkletRef).toHaveBeenLastCalledWith(workletRef, null);
 
-      // A recycled native element may still be hydrated later.
+      // A recycled native element may still be hydrated later without double-detaching the removed item's ref.
+      replacement.setAttribute(0, replacementRef);
       hydrate(item, replacement);
-      expect(updateWorkletRef).toHaveBeenCalledTimes(1);
+      applyRefQueue();
+      expect(updateWorkletRef).toHaveBeenCalledTimes(3);
+      expect(updateWorkletRef).toHaveBeenLastCalledWith(replacementRef, replacement.__element_root);
     } finally {
       globalThis.lynxWorkletImpl = previousWorkletImpl;
     }

@@ -10,6 +10,7 @@ import { DynamicPartType } from '../snapshot/dynamicPartType.js';
 import type { PlatformInfo } from '../snapshot/platformInfo.js';
 import { unref } from '../snapshot/ref.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
+import { reconcileHydratedWorkletRefs, runWhileHydratingRefs } from '../snapshot/workletRef.js';
 
 const UNREACHABLE_ITEM_KEY_NOT_FOUND = 'UNREACHABLE_ITEM_KEY_NOT_FOUND';
 
@@ -157,8 +158,10 @@ export function diffArrayAction<T, K>(
   return result;
 }
 
+export type HydrationRefMode = 'reattach' | 'preserve';
+
 export interface HydrationOptions {
-  skipUnRef?: boolean;
+  refMode?: HydrationRefMode;
   swap?: Record<number, number>;
 }
 
@@ -166,24 +169,24 @@ export function hydrate(before: SnapshotInstance, after: SnapshotInstance, optio
   after.__elements = before.__elements;
   after.__element_root = before.__element_root;
 
-  if (!(options?.skipUnRef)) {
-    unref(before, false);
-  }
-
   let swap;
   if ((swap = options?.swap)) {
     swap[before.__id] = after.__id;
   }
 
   __pendingListUpdates.runWithoutUpdates(() => {
-    after.__values?.forEach((value, index) => {
-      const old = before.__values![index];
-      if (value !== old) {
-        after.__values![index] = old;
-        after.setAttribute(index, value);
-      }
+    runWhileHydratingRefs(() => {
+      after.__values?.forEach((value, index) => {
+        const old = before.__values![index];
+        if (value !== old) {
+          after.__values![index] = old;
+          after.setAttribute(index, value);
+        }
+      });
     });
   });
+
+  reconcileHydratedWorkletRefs(before, after, options?.refMode ?? 'reattach');
 
   const { slot } = after.__snapshot_def;
 
@@ -255,6 +258,7 @@ export function hydrate(before: SnapshotInstance, after: SnapshotInstance, optio
             return node;
           },
           node => {
+            unref(node);
             __RemoveElement(
               before.__elements![elementIndex]!,
               node.__element_root!,
@@ -336,6 +340,7 @@ export function hydrate(before: SnapshotInstance, after: SnapshotInstance, optio
         );
 
         for (const i of diffResult.r) {
+          unref(filteredBeforeChildNodes[i]!);
           removals.push(i);
         }
         for (const i in diffResult.i) {

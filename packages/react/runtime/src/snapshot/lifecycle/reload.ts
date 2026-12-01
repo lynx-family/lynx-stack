@@ -28,8 +28,9 @@ import { LifecycleConstant } from '../lifecycle/constant.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 import { hydrate } from '../renderToOpcodes/hydrate.js';
 import { __page, setupPage } from '../snapshot/definition.js';
+import { unref } from '../snapshot/ref.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../snapshot/snapshot.js';
-import { applyRefQueue } from '../snapshot/workletRef.js';
+import { applyRefQueue, setRecordDeclaredRefs } from '../snapshot/workletRef.js';
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
 import { shouldDelayUiOps } from './ref/delay.js';
 
@@ -37,6 +38,11 @@ function reloadMainThread(data: unknown, options: UpdatePageOption): void {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::reloadMainThread');
   }
+
+  // Detach mounted bindings before `resetWorkletRuntimeForReload` clears
+  // first-screen negative-ID ref maps and retires the previous worklet epoch.
+  const oldRoot = __root;
+  unref(oldRoot as SnapshotInstance);
 
   resetWorkletRuntimeForReload();
   resetFunctionCallReturnListener();
@@ -50,7 +56,6 @@ function reloadMainThread(data: unknown, options: UpdatePageOption): void {
   __pendingListUpdates.clearAttachedLists();
   clearFirstScreenEventIdSwap();
 
-  const oldRoot = __root;
   if (canReEvalMainThreadEntry()) {
     reEvalMainThreadEntry<MainThreadReloadHandoff>({ oldRoot: oldRoot as SnapshotInstance, page: __page, options });
     return;
@@ -68,6 +73,7 @@ interface MainThreadReloadHandoff {
 
 function completeMainThreadReload({ oldRoot, page, options }: MainThreadReloadHandoff): void {
   setupPage(page);
+  setRecordDeclaredRefs(!firstScreenSync.isSynced);
   finishMainThreadReload(oldRoot, options);
 }
 
@@ -75,9 +81,7 @@ installMainThreadReloadCompleter(completeMainThreadReload);
 
 function finishMainThreadReload(oldRoot: SnapshotInstance, options: UpdatePageOption): void {
   renderMainThread();
-  hydrate(oldRoot, __root as SnapshotInstance, {
-    skipUnRef: true,
-  });
+  hydrate(oldRoot, __root as SnapshotInstance);
 
   // always call this before `__FlushElementTree`
   __pendingListUpdates.flush();

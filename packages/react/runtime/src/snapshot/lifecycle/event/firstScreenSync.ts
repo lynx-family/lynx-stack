@@ -6,6 +6,7 @@ import { isProcessingDefaultData } from '../../../core/lynx-data-processors.js';
 import { __root } from '../../../root.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
+import { setRecordDeclaredRefs } from '../../snapshot/workletRef.js';
 
 // Initialized once at module load (`renderPage` runs once per runtime and does
 // not reset), so a ready mark set before `renderPage` (e.g. in `defaultDataProcessor`)
@@ -24,6 +25,7 @@ const firstScreenSync: {
 
 function syncFirstScreen(): void {
   firstScreenSync.isSynced = true;
+  setRecordDeclaredRefs(false);
 
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::serializeRoot');
@@ -88,6 +90,7 @@ function resetFirstScreenSyncState(): void {
   firstScreenSync.eventIdSwap = {};
   firstScreenSync.isMarkedReady = false;
   firstScreenSync.isTreeReady = false;
+  setRecordDeclaredRefs(true);
 }
 
 /**

@@ -41,11 +41,15 @@ import {
   hydrate,
 } from '../snapshot/backgroundSnapshot.js';
 import { __page, __pageId, setupPage } from '../snapshot/definition.js';
-import { setSnapshotRefProxy } from '../snapshot/ref.js';
+import { snapshotDestroyList } from '../snapshot/list.js';
+import { setSnapshotRefProxy, unref } from '../snapshot/ref.js';
 import { SnapshotInstance } from '../snapshot/snapshot.js';
 import { hydrationMap } from '../snapshot/snapshotInstanceHydrationMap.js';
 import { snapshotInstanceManager } from '../snapshot/snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
+import { traverseSnapshotInstance } from '../snapshot/utils.js';
+import { cancelRefQueue, createRefQueue, withRefQueue } from '../snapshot/workletRef.js';
+import type { RefQueue } from '../snapshot/workletRef.js';
 import { setMainThreadWorkletScheduler } from '../worklet/call/runOnMainThread.js';
 
 type TransferProps = Record<string, unknown>;
@@ -78,6 +82,7 @@ interface Instance {
   version: number;
   seq: number;
   main?: SnapshotInstance;
+  refQueue?: RefQueue | undefined;
   element?: FiberElement;
   background?: BackgroundSnapshotInstance;
   firstFrameWorklets?: PendingMainThreadCall[] | undefined;
@@ -94,6 +99,18 @@ interface EventTarget {
 function forgetIds(node: SnapshotInstance): void {
   snapshotInstanceManager.values.delete(node.__id);
   node.childNodes.forEach(child => forgetIds(child));
+}
+
+function teardownTree(node: SnapshotInstance): void {
+  unref(node);
+  traverseSnapshotInstance(node, v => {
+    if (v.__snapshot_def.isListHolder) {
+      __pendingListUpdates.clear(v.__id);
+      snapshotDestroyList(v);
+    }
+    snapshotInstanceManager.values.delete(v.__id);
+  });
+  node.tearDown();
 }
 
 function warnRootRenderOnTransferPage(): void {
@@ -213,6 +230,10 @@ function initialize(): void {
   /** Renders the first frame; later frames take over the elements of the previous one, like a template reload. */
   function renderMain(instance: Instance) {
     const previous = instance.main;
+    const previousRefQueue = instance.refQueue;
+    const refQueue = createRefQueue();
+    instance.refQueue = refQueue;
+    if (previousRefQueue) cancelRefQueue(previousRefQueue);
     const root = new SnapshotInstance('root');
     if (!previous) {
       root.__elements = [instance.element!];
@@ -220,20 +241,22 @@ function initialize(): void {
       instance.main = root;
     }
     try {
-      withInstance(instance, () => {
-        renderFirstFrame(createElement(instance.Component, instance.props), undefined, root);
+      withRefQueue(refQueue, () => {
+        withInstance(instance, () => {
+          renderFirstFrame(createElement(instance.Component, instance.props), undefined, root);
+        });
+        if (previous) {
+          hydrateMainThread(previous, root);
+          forgetIds(previous);
+          instance.main = root;
+        }
+        __pendingListUpdates.flush();
       });
     } catch (error) {
-      if (previous) forgetIds(root);
+      if (instance.main !== root) teardownTree(root);
       dispose(instance.init);
       throw error;
     }
-    if (previous) {
-      hydrateMainThread(previous, root, { skipUnRef: true });
-      forgetIds(previous);
-      instance.main = root;
-    }
-    __pendingListUpdates.flush();
     __FlushElementTree(__page, {});
     send('__TransferFirstFrame', { transferId: instance.init.transferId, snapshot: JSON.stringify(root) });
   }
@@ -412,9 +435,12 @@ function initialize(): void {
     if (instance) {
       instance.phase = 'disposed';
       release(instance);
+      if (instance.refQueue) {
+        cancelRefQueue(instance.refQueue);
+        instance.refQueue = undefined;
+      }
       if (instance.main) {
-        forgetIds(instance.main);
-        instance.main.removeChildren();
+        teardownTree(instance.main);
         __RemoveElement(__page, instance.element!);
         __FlushElementTree(__page, {});
       } else if (instance.background) {
@@ -501,7 +527,9 @@ function initialize(): void {
         try {
           if (packet.seq !== instance.seq + 1) throw new Error('Transfer commit sequence mismatch');
           if (packet.patchOptions.isHydration) keepDelayedBackgroundCalls();
-          updateMainThread({ data: JSON.stringify(packet.patchList), patchOptions: packet.patchOptions });
+          withRefQueue(instance.refQueue!, () => {
+            updateMainThread({ data: JSON.stringify(packet.patchList), patchOptions: packet.patchOptions });
+          });
           instance.seq = packet.seq;
           status = 'applied';
         } catch (error) {
