@@ -1671,13 +1671,13 @@ describe('without a DSL plugin', () => {
       ])
       for (const { source, globals } of sections) {
         expect(source).toBeTypeOf('string')
-        const module = { exports: {} as { getPublicPath(): string } }
+        const bundleModule = { exports: {} as { getPublicPath(): string } }
         runInNewContext(source!, {
           ...globals,
-          module,
-          exports: module.exports,
+          module: bundleModule,
+          exports: bundleModule.exports,
         })
-        expect(new URL('chunk.js', module.exports.getPublicPath()).href)
+        expect(new URL('chunk.js', bundleModule.exports.getPublicPath()).href)
           .toBe('https://cdn.example.com/assets/chunk.js')
       }
     },
