@@ -3,26 +3,56 @@
 // LICENSE file in the root directory of this source tree.
 import type { MainThread } from '@lynx-js/types';
 
+const ELEMENT_COMPT_BRAND = Symbol.for('@lynx-js/motion/ElementCompt');
+
 interface StyleObject {
   [key: string]: string | ((property: string, value: string) => void);
-  setProperty(property: string, value: string): void;
+  setProperty: (property: string, value: string) => void;
+}
+
+export interface ComputedStyleObject {
+  [key: string]: string | ((property: string) => string);
+  getPropertyValue: (property: string) => string;
+}
+
+function toCssPropertyName(name: string): string {
+  if (name.startsWith('--')) {
+    return name;
+  }
+  return name.replace(/[A-Z]/g, match => `-${match.toLowerCase()}`);
 }
 
 export class ElementCompt {
   private element: MainThread.Element;
 
-  constructor(element: MainThread.Element) {
-    this.element = element;
+  static [Symbol.hasInstance](instance: unknown): boolean {
+    return Boolean(
+      instance
+        && typeof instance === 'object'
+        && ELEMENT_COMPT_BRAND in instance,
+    );
   }
 
-  public getComputedStyle(): Record<string, string> {
-    const styleObject: Record<string, string> = {};
+  constructor(element: MainThread.Element) {
+    this.element = element;
+    Object.defineProperty(this, ELEMENT_COMPT_BRAND, { value: true });
+  }
+
+  public getComputedStyle(): ComputedStyleObject {
+    const styleObject = {
+      getPropertyValue: (property: string) =>
+        this.readStyleWithFallback(property),
+    } as ComputedStyleObject;
 
     return new Proxy(styleObject, {
       get: (_target, prop) => {
-        // @ts-expect-error Expected
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-        return __GetComputedStyleByKey(this.element.element, prop as string);
+        if (prop === 'getPropertyValue') {
+          return styleObject.getPropertyValue;
+        }
+        if (typeof prop !== 'string') {
+          return undefined;
+        }
+        return this.readStyleWithFallback(prop);
       },
     });
   }
@@ -32,9 +62,10 @@ export class ElementCompt {
 
     styleObject.setProperty = (property: string, value: string) => {
       if (property === 'transform' && value === 'none') {
-        return this.element.setStyleProperty('transform', 'scale(1, 1)');
+        this.element.setStyleProperty('transform', 'scale(1, 1)');
+        return;
       }
-      this.element.setStyleProperty(property, value);
+      this.element.setStyleProperty(toCssPropertyName(property), String(value));
     };
     return new Proxy(styleObject, {
       set: (target, prop, value) => {
@@ -43,15 +74,19 @@ export class ElementCompt {
             this.element.setStyleProperty('transform', 'scale(1, 1)');
             return true;
           }
-          this.element.setStyleProperty(prop, String(value));
+          this.element.setStyleProperty(toCssPropertyName(prop), String(value));
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           target[prop] = value;
         }
         return true;
       },
       get: (_target, prop) => {
-        if (typeof prop === 'string' && prop !== 'setProperty') {
-          return this.getStyleProperty(prop);
+        // motion-dom writes CSS custom properties via style.setProperty('--x', value).
+        if (prop === 'setProperty') {
+          return styleObject.setProperty;
+        }
+        if (typeof prop === 'string') {
+          return this.readStyleWithFallback(prop);
         }
         return undefined;
       },
@@ -67,6 +102,17 @@ export class ElementCompt {
     // @ts-expect-error Expected
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     return __GetComputedStyleByKey(this.element.element, name);
+  }
+
+  private readStyleWithFallback(name: string): string {
+    const cssName = toCssPropertyName(name);
+    if (cssName !== name) {
+      const kebabValue = this.getStyleProperty(cssName);
+      if (kebabValue) {
+        return kebabValue;
+      }
+    }
+    return this.getStyleProperty(name);
   }
 
   // Common style properties
@@ -159,6 +205,14 @@ export class ElementCompt {
   }
   set bottom(value: string) {
     this.element.setStyleProperty('bottom', value);
+  }
+
+  get offsetWidth(): number {
+    return Number.parseFloat(this.getStyleProperty('width')) || 0;
+  }
+
+  get offsetHeight(): number {
+    return Number.parseFloat(this.getStyleProperty('height')) || 0;
   }
 
   public getBoundingClientRect(): {

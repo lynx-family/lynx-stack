@@ -4,9 +4,18 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { runOnMainThread, useEffect, useMainThreadRef } from '@lynx-js/react';
+import {
+  runOnMainThread,
+  useEffect,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 import { act, render } from '@lynx-js/react/testing-library';
 
+import {
+  motionValueType,
+  useMotionValue,
+} from '../src/hooks/useMotionValue.js';
 import {
   useMotionValueRef,
   useMotionValueRefEvent,
@@ -406,6 +415,54 @@ describe('Hooks', () => {
 
       delete (globalThis as any).__LISTENER_1;
       delete (globalThis as any).__LISTENER_2;
+    });
+  });
+
+  describe('useMotionValue', () => {
+    test('creates a stable MainThreadObject handle and hydrates a live MotionValue on MTS', async () => {
+      const handles: unknown[] = [];
+      let rerenderTrigger: ((next: number) => void) | undefined;
+      let observed: { initial: number; updated: number } | null = null;
+
+      const App = () => {
+        const [step, setStep] = useState(0);
+        rerenderTrigger = setStep;
+        const x = useMotionValue(step === 0 ? 12 : 99);
+        if (__BACKGROUND__) {
+          handles.push(x);
+        }
+
+        useEffect(() => {
+          void runOnMainThread(() => {
+            'main thread';
+            const initial = x.get();
+            x.set(48);
+            return { initial, updated: x.get() };
+          })().then((result) => {
+            observed = result;
+          });
+        }, []);
+
+        return <view data-step={String(step)} />;
+      };
+
+      render(<App />, {
+        enableMainThread: true,
+        enableBackgroundThread: true,
+      });
+
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 40));
+      });
+
+      act(() => {
+        rerenderTrigger?.(1);
+      });
+
+      expect(handles.length).toBeGreaterThanOrEqual(2);
+      expect(Object.is(handles[0], handles[1])).toBe(true);
+      expect(motionValueType.downcast(handles[0])?.creationPayload).toBe(12);
+      expect(observed).toEqual({ initial: 12, updated: 48 });
     });
   });
 });

@@ -10,9 +10,32 @@ npm install @lynx-js/motion
 
 ## Usage
 
-### Basic Animation
+### Declarative Components
 
-Currently, `@lynx-js/motion` supports imperative animations using the `animate` function on the main thread.
+`@lynx-js/motion` provides declarative ReactLynx components (`motion.view`, `motion.text`, `motion.image`, and `motion.create(Component)`) and `useMotionValue` backed by `MainThreadObject` handles (requires `@lynx-js/react >= 0.127.0`).
+
+```tsx
+import { motion, useMotionValue } from '@lynx-js/motion';
+
+export function PressableCard() {
+  const x = useMotionValue(0);
+
+  return (
+    <motion.view
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileTap={{ scale: 0.96 }}
+      whileHover={{ scale: 1.02 }}
+      transition={{ duration: 0.2 }}
+      style={{ x, width: '160px', height: '96px', backgroundColor: '#2563eb' }}
+    />
+  );
+}
+```
+
+### Imperative Animation
+
+`@lynx-js/motion` also supports imperative animations using the `animate` function on the main thread.
 
 ```tsx
 import { animate } from '@lynx-js/motion';
