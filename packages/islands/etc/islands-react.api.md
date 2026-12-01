@@ -17,7 +17,7 @@ export interface IslandEntry {
 }
 
 // @public
-export type IslandProps<Props> = Omit<ViewProps, 'children' | 'name'> & {
+export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
     onError?: (message: string) => void;

@@ -4,8 +4,19 @@
 
 ```ts
 
+import type { ElementRef } from '@lynx-js/type-element-api';
+
 // @public
-export function initializeIslandBackground(entry: string, name: string): Promise<string>;
+export function initializeIslandBackground(url: string, name: string): Promise<string>;
+
+// @public
+export function initializeIslandBackground(url: string, name: string, isActive: () => boolean): Promise<string | undefined>;
+
+// @public
+export interface IslandEntry {
+    name: string;
+    url: string;
+}
 
 // @public
 export interface IslandModule<Props> {
@@ -13,17 +24,24 @@ export interface IslandModule<Props> {
 }
 
 // @public
+export interface IslandRenderContext {
+    readonly container: ElementRef;
+    readonly page: ElementRef;
+    readonly pageId: number;
+}
+
+// @public
 export interface IslandRenderer<Props> {
     dispose(): void;
     onBackgroundReady?(props: Props): void;
-    render(containerSelector: string, props: Props): void;
+    render(context: IslandRenderContext, props: Props): void;
     update(props: Props): void;
 }
 
 // @public
-export function mountIsland<Props>(bundleName: string, name: string, container: string, props: Props): IslandRenderer<Props>;
+export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props): IslandRenderer<Props>;
 
 // @public
-export function requestIslandBundle(entry: string): string | undefined;
+export function requestIslandBundle(url: string): string | undefined;
 
 ```

@@ -7,28 +7,34 @@ description: Use @lynx-js/islands to embed UI across Lynx DSLs. Apply when consu
 
 The host owns the container and its attributes. The producer owns the nodes it renders inside that container. Agree on a logical entry name and serializable props so each side can use its own DSL.
 
+Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply to the host page, and events share the page context. The host forwards `className` as supplied. Producers can choose their own CSS class prefix and should version their event names. Supply JSON-serializable props and a background section, which can be an empty module for a purely visual island.
+
 ## Integrate an island into a host
 
 For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry={{ url: bundleUrl, name: 'card' }}` to identify the bundle and its logical entry, and pass producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
 
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.
 
-1. During render, call `requestIslandBundle(entry)`. When the main thread gets a bundle name immediately, mount as soon as the container exists so the island can appear in the host's first frame. On a cache miss, commit the container and keep loading.
-2. On the background thread, call `initializeIslandBackground(entry, name)`. When it resolves, deliver the resolved bundle name and readiness to the main thread. Ignore completions for a container that has unmounted or switched entries.
-3. On the main thread, call `mountIsland(bundleName, name, selector, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady` once with the latest props. Forward prop changes to `update` and call `dispose` on removal or replacement.
+1. During render, call `requestIslandBundle(url)`. When the main thread gets a bundle name immediately, mount as soon as the container exists so the island can appear in the host's first frame. On a cache miss, commit the container and keep loading.
+2. On the background thread, call `initializeIslandBackground(url, name, () => active)`. Set `active` to false when the container unmounts or switches entries. The runtime checks it after the shared download and returns `undefined` for an inactive caller. Deliver the resolved bundle name and readiness to the main thread only while the container is still active.
+3. On the main thread, call `mountIsland(bundleName, name, container, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady` once with the latest props. Forward prop changes to `update` and call `dispose` on removal or replacement.
+
+Other active consumers and later mounts can reuse the download. The two-argument form of `initializeIslandBackground` explicitly requests evaluation once the bundle is available.
 
 ## Implement a producer
 
 Keep the producer's source format and build tooling native to its DSL. For a logical entry named `card`, the external bundle provides a background section `card` (or its mapping in `__sectionMap`), a main-thread section `card__main-thread` and an optional stylesheet `card:CSS`.
 
-The compiled main-thread module exports `create()`. Return a fresh renderer per call. Keep node handles, listeners and interaction state on that instance so two hosts can mount the same module independently. TypeScript producers can use the exported `IslandModule<Props>` and `IslandRenderer<Props>` types.
+The compiled main-thread module exports `create()`. Return a fresh renderer per call. Keep node handles, listeners and interaction state on that instance so two hosts can mount the same module independently. TypeScript producers can use the exported `IslandModule<Props>`, `IslandRenderer<Props>`, and `IslandRenderContext` types.
 
-| Renderer method            | Producer responsibility                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `render(selector, props)`  | Mount into the existing host container. Create first-frame content synchronously from the initial props.    |
-| `update(props)`            | Apply the latest props to the same instance. Updates can arrive while background initialization is pending. |
-| `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.            |
-| `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.       |
+The host passes a native container to the runtime, which reads the current page at mount time and calls `render(context, props)`. The context supplies the native `page`, its `pageId`, and the resolved `container`. Keep these handles on the main thread and release producer-held references when disposing the instance.
+
+| Renderer method            | Producer responsibility                                                                                                                             |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `render(context, props)`   | Mount into `context.container`, using `context.pageId` when creating native nodes. Create first-frame content synchronously from the initial props. |
+| `update(props)`            | Apply the latest props to the same instance. Updates can arrive while background initialization is pending.                                         |
+| `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.                                                    |
+| `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                               |
 
 For a producer written in `.lynxml`, use the [LynXML authoring guide](./references/lynxml.md) for the document structure, script syntax and a complete renderer.
 

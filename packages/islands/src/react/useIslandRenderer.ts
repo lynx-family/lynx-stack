@@ -3,24 +3,198 @@
 // LICENSE file in the root directory of this source tree.
 
 import { runOnBackground, useMainThreadRef, useRef } from '@lynx-js/react';
+import type { ElementRef } from '@lynx-js/type-element-api';
 import type { MainThread, ViewProps } from '@lynx-js/types';
 
-import type { IslandRenderer } from '../main.js';
 import { mountIsland } from '../main.js' with { runtime: 'shared' };
+import type { IslandRenderer } from '../main.js';
 import type { IslandResource } from './useIsland.js';
 
 interface MountedIsland<Props> {
-  entry: string;
+  url: string;
   name: string;
   renderer: IslandRenderer<Props>;
   props: Props;
   propsRevision: number;
-  backgroundNotified: boolean;
+  firstScreen: boolean;
+  notified: boolean;
+}
+
+interface IslandContainer<Props> {
+  attach(
+    element: MainThread.Element,
+    input: ContainerInput<Props>,
+    report: (error: unknown) => void,
+  ): () => void;
+}
+
+interface ContainerInput<Props> {
+  url: string;
+  name: string;
+  props: Props;
+  mainRef: ViewProps['main-thread:ref'];
+  bundleName: string | undefined;
+  backgroundReady: boolean;
+  firstScreen: boolean;
+  propsRevision: number;
+  refRevision: number;
+}
+
+function createIslandContainer<Props>(): IslandContainer<Props> {
+  'main thread';
+  let containerId: number | undefined;
+  let release: ((report?: (error: unknown) => void) => void) | undefined;
+  let lease: object | undefined;
+  let instance: MountedIsland<Props> | undefined;
+  let refRevision: number | undefined;
+  let unbind: (() => void) | undefined;
+
+  function bindContainer(
+    container: ElementRef,
+    report: (error: unknown) => void,
+  ): void {
+    const nextId = globalThis.__GetElementUniqueID(container);
+    if (containerId === nextId) return;
+    release?.();
+    // Snapshot may reuse the view and skip the previous ref cleanup on reload.
+    const registryKey = Symbol.for('@lynx-js/islands/container-releases');
+    const host = lynx as typeof lynx & {
+      [registryKey]?: Map<number, () => void>;
+    };
+    const releases = host[registryKey] ??= new Map();
+    releases.get(nextId)?.();
+    containerId = nextId;
+    release = (reportCleanup = report) => {
+      releases.delete(nextId);
+      const previousUnbind = unbind;
+      const previousInstance = instance;
+      containerId = undefined;
+      release = undefined;
+      instance = undefined;
+      unbind = undefined;
+      refRevision = undefined;
+      lease = undefined;
+      try {
+        previousUnbind?.();
+      } catch (error) {
+        reportCleanup(error);
+      }
+      try {
+        previousInstance?.renderer.dispose();
+      } catch (error) {
+        reportCleanup(error);
+      }
+    };
+    releases.set(nextId, release);
+  }
+
+  function bindRef(
+    element: MainThread.Element,
+    input: ContainerInput<Props>,
+    report: (error: unknown) => void,
+  ): void {
+    if (refRevision === input.refRevision) return;
+    try {
+      unbind?.();
+    } catch (error) {
+      report(error);
+    }
+    unbind = undefined;
+    refRevision = input.refRevision;
+    const ref = input.mainRef;
+    try {
+      if (typeof ref === 'function') {
+        unbind = () => {
+          ref(null);
+        };
+        const cleanup = ref(element);
+        if (typeof cleanup === 'function') unbind = cleanup;
+      } else if (ref) {
+        ref.current = element;
+        unbind = () => {
+          ref.current = null;
+        };
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  function updateRenderer(
+    container: ElementRef,
+    input: ContainerInput<Props>,
+    report: (error: unknown) => void,
+  ): void {
+    if (
+      instance && (instance.url !== input.url || instance.name !== input.name)
+    ) {
+      const previous = instance.renderer;
+      instance = undefined;
+      try {
+        previous.dispose();
+      } catch (error) {
+        report(error);
+      }
+    }
+    try {
+      if (!instance && input.bundleName) {
+        instance = {
+          url: input.url,
+          name: input.name,
+          renderer: mountIsland(
+            input.bundleName,
+            input.name,
+            container,
+            input.props,
+          ),
+          props: input.props,
+          propsRevision: input.propsRevision,
+          firstScreen: input.firstScreen,
+          notified: false,
+        };
+      } else if (instance) {
+        const hydrating = instance.firstScreen && !input.firstScreen;
+        const changed = hydrating
+          ? JSON.stringify(instance.props) !== JSON.stringify(input.props)
+          : instance.propsRevision !== input.propsRevision;
+        if (changed) instance.renderer.update(input.props);
+        instance.props = input.props;
+        instance.propsRevision = input.propsRevision;
+        instance.firstScreen = input.firstScreen;
+      }
+      if (instance && input.backgroundReady && !instance.notified) {
+        instance.notified = true;
+        instance.renderer.onBackgroundReady?.(input.props);
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  return {
+    attach(element, input, report) {
+      // ReactLynx's main-thread ref wraps the native handle in a non-enumerable getter.
+      const container =
+        (element as MainThread.Element & { readonly element: ElementRef })
+          .element;
+      bindContainer(container, report);
+      bindRef(element, input, report);
+      updateRenderer(container, input, report);
+
+      // A ref replacement reattaches in the same commit. Only the last lease can unmount.
+      const currentLease = {};
+      lease = currentLease;
+      return () => {
+        void Promise.resolve().then(() => {
+          if (lease === currentLease) release?.(report);
+        });
+      };
+    },
+  };
 }
 
 export function useIslandRenderer<Props>({
-  id,
-  entry,
+  url,
   name,
   props,
   mainRef,
@@ -28,79 +202,40 @@ export function useIslandRenderer<Props>({
   backgroundReady,
   report,
 }: IslandResource & {
-  id: string;
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
 }): (element: MainThread.Element | null) => (() => void) | undefined {
-  // A native view attribute can resend the whole ref closure, including a
-  // fresh copy of unchanged props. Track their identity before serialization.
-  const tracked = useRef({ props, revision: 0 }).current;
+  // Compare identities before worklet captures are serialized for the main thread.
+  const tracked =
+    useRef({ props, propsRevision: 0, mainRef, refRevision: 0 }).current;
   if (!Object.is(tracked.props, props)) {
     tracked.props = props;
-    tracked.revision++;
+    tracked.propsRevision++;
   }
-  const propsRevision = tracked.revision;
-  const state = useMainThreadRef<
-    { instance?: MountedIsland<Props>; revision: number }
-  >({ revision: 0 });
-
-  return function attach(element) {
+  if (tracked.mainRef !== mainRef) {
+    tracked.mainRef = mainRef;
+    tracked.refRevision++;
+  }
+  const { propsRevision, refRevision } = tracked;
+  const firstScreen = __MAIN_THREAD__;
+  const containerRef = useMainThreadRef<IslandContainer<Props>>();
+  return element => {
     'main thread';
-    const slot = state.current;
-    const revision = ++slot.revision;
     if (!element) return undefined;
-    const cleanupRef = typeof mainRef === 'function'
-      ? mainRef(element)
-      : undefined;
-    if (mainRef && typeof mainRef !== 'function') mainRef.current = element;
-    try {
-      let instance = slot.instance;
-      if (instance && (instance.entry !== entry || instance.name !== name)) {
-        delete slot.instance;
-        instance.renderer.dispose();
-        instance = undefined;
-      }
-      if (!instance && bundleName) {
-        instance = {
-          entry,
-          name,
-          renderer: mountIsland(bundleName, name, '#' + id, props),
-          props,
-          propsRevision,
-          backgroundNotified: false,
-        };
-        slot.instance = instance;
-      } else if (instance && instance.props !== props) {
-        // Hydration transfers a new copy of the initial serializable props.
-        const changed = instance.backgroundNotified
-          ? instance.propsRevision !== propsRevision
-          : JSON.stringify(instance.props) !== JSON.stringify(props);
-        if (changed) {
-          instance.renderer.update(props);
-        }
-        instance.props = props;
-        instance.propsRevision = propsRevision;
-      }
-      if (backgroundReady && instance && !instance.backgroundNotified) {
-        instance.backgroundNotified = true;
-        instance.renderer.onBackgroundReady?.(props);
-      }
-    } catch (error) {
-      void runOnBackground(report)(String(error));
-    }
-    return () => {
-      // A props update replaces the ref on the same view in the same commit.
-      // Wait for that handoff before disposing an instance on actual unmount.
-      void Promise.resolve().then(() => {
-        if (slot.revision === revision) {
-          const instance = slot.instance;
-          delete slot.instance;
-          instance?.renderer.dispose();
-        }
-      }).catch(error => lynx.reportError(String(error)));
-      if (typeof cleanupRef === 'function') cleanupRef();
-      else if (typeof mainRef === 'function') mainRef(null);
-      else if (mainRef) mainRef.current = null;
-    };
+    const container = containerRef.current ??= createIslandContainer<Props>();
+    const reportOnBackground = runOnBackground(report);
+    return container.attach(element, {
+      url,
+      name,
+      props,
+      mainRef,
+      bundleName,
+      backgroundReady,
+      firstScreen,
+      propsRevision,
+      refRevision,
+    }, error => {
+      void reportOnBackground(String(error));
+    });
   };
 }

@@ -35,10 +35,7 @@
       }
 
       return {
-        render(selector, props) {
-          const page = __GetPageElement();
-          container = __QuerySelector(page, selector, {});
-          const pageId = __GetElementUniqueID(page);
+        render({ container, pageId }, props) {
           sum = row(pageId);
           product = row(pageId);
           reply = 'math:product:' + __GetElementUniqueID(sum.text);

@@ -7,31 +7,22 @@ interface BundleListener {
   reject(error: unknown): void;
 }
 
-// Native bundle names belong to the Lynx runtime that resolved them.
-const runtimeBundles = new WeakMap<
-  typeof lynx,
-  Map<string, string | BundleListener[]>
->();
+const bundles = new Map<string, string | BundleListener[]>();
 
 /**
  * Request an external island on either thread and return its bundle name if
  * immediately available. A pending fetch returns undefined and warms the native cache.
  * @public
  */
-export function requestIslandBundle(entry: string): string | undefined {
-  return fetchIslandBundle(entry);
+export function requestIslandBundle(url: string): string | undefined {
+  return fetchIslandBundle(url);
 }
 
 export function fetchIslandBundle(
-  entry: string,
+  url: string,
   listener?: BundleListener,
 ): string | undefined {
-  let bundles = runtimeBundles.get(lynx);
-  if (!bundles) {
-    bundles = new Map();
-    runtimeBundles.set(lynx, bundles);
-  }
-  const cached = bundles.get(entry);
+  const cached = bundles.get(url);
   if (typeof cached === 'string') {
     listener?.resolve(cached);
     return cached;
@@ -42,26 +33,28 @@ export function fetchIslandBundle(
   }
 
   const listeners = listener ? [listener] : [];
-  bundles.set(entry, listeners);
+  bundles.set(url, listeners);
   const fail = (error: unknown): void => {
-    bundles.delete(entry);
+    if (bundles.get(url) !== listeners) return;
+    bundles.delete(url);
     for (const waiter of listeners) waiter.reject(error);
   };
 
   // A cache hit invokes the native callback before fetchIslandBundle returns.
   let ready: string | undefined;
   try {
-    lynx.fetchBundle(entry, {}).then(info => {
+    lynx.fetchBundle(url, {}).then(info => {
+      if (bundles.get(url) !== listeners) return;
       if (info?.code !== 0 || !info.url) {
         fail(
           new Error(
-            `Failed to fetch ${entry} (${info?.code}): ${info?.error_msg}`,
+            `Failed to fetch ${url} (${info?.code}): ${info?.error_msg}`,
           ),
         );
         return;
       }
       ready = info.url;
-      bundles.set(entry, info.url);
+      bundles.set(url, info.url);
       for (const waiter of listeners) waiter.resolve(info.url);
     });
   } catch (error) {

@@ -6,7 +6,7 @@
     "outDir": "lib",
     "jsx": "preserve",
     "jsxImportSource": "@lynx-js/react",
-    "types": ["@lynx-js/types"],
+    "types": ["@lynx-js/types", "@lynx-js/type-element-api"],
   },
   "include": ["src"],
 }

@@ -11,4 +11,9 @@
 export { initializeIslandBackground } from './background.js';
 export { requestIslandBundle } from './bundle.js';
 export { mountIsland } from './main.js';
-export type { IslandModule, IslandRenderer } from './main.js';
+export type {
+  IslandModule,
+  IslandRenderContext,
+  IslandRenderer,
+} from './main.js';
+export type { IslandEntry } from './entry.js';

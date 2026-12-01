@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { expect, rstest, test } from '@rstest/core';
+import { beforeEach, expect, rstest, test } from '@rstest/core';
 
 import { Island } from '@lynx-js/islands/react';
 import {
@@ -10,6 +10,33 @@ import {
   render,
   waitSchedule,
 } from '@lynx-js/react/testing-library';
+
+const bundleModules = rstest.hoisted(() => ({
+  main: undefined,
+  background: undefined,
+}));
+
+// The testing environment switches threads in one Node module registry.
+// Evaluate a separate bundle module for each thread, as the host does.
+rstest.mock('../lib/bundle.js', () => ({
+  requestIslandBundle(url) {
+    const bundle = globalThis.__MAIN_THREAD__
+      ? bundleModules.main
+      : bundleModules.background;
+    return bundle.requestIslandBundle(url);
+  },
+  fetchIslandBundle(url, listener) {
+    return bundleModules.background.fetchIslandBundle(url, listener);
+  },
+}));
+
+beforeEach(async () => {
+  rstest.resetModules();
+  [bundleModules.main, bundleModules.background] = await Promise.all([
+    import('../lib/bundle.js?main-thread'),
+    import('../lib/bundle.js?background-thread'),
+  ]);
+});
 
 test('native view attributes and events reach the same island container', () => {
   // Keep the resource pending while testing the host view itself.
@@ -55,6 +82,7 @@ test('native view attributes and events reach the same island container', () => 
   expect(container.firstChild).toBe(root);
   expect(root.id).toBe('updated');
   expect(root.getAttribute('accessibility-label')).toBeNull();
+  expect(root.className).toBe('');
 });
 
 test('the component loads its resource, updates its renderer and releases it on unmount', async () => {
@@ -88,7 +116,13 @@ test('the component loads its resource, updates its renderer and releases it on 
   expect(main.lynx.loadScript).toHaveBeenCalledWith('live__main-thread', {
     bundleName: url,
   });
-  expect(renderer.render).toHaveBeenCalledWith('#live', { count: 1 });
+  const [context, initialProps] = renderer.render.mock.calls[0];
+  expect(initialProps).toEqual({ count: 1 });
+  expect(context.page).toBe(main.elementTree.root);
+  expect(context.container).toBe(main.elementTree.root.querySelector('#live'));
+  expect(context.pageId).toBe(
+    main.elementTree.__GetElementUniqueID(main.elementTree.root),
+  );
   expect(lifecycle).toEqual(['initialized', 'ready']);
 
   rerender(
@@ -101,6 +135,72 @@ test('the component loads its resource, updates its renderer and releases it on 
   unmount();
   await waitSchedule();
   expect(renderer.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('removing one island leaves the other container and renderer active', async () => {
+  const url = 'independent-containers';
+  const main = globalThis.lynxTestingEnv.mainThread;
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  background.fetchBundle = () => Promise.resolve({ code: 0, url });
+  background.loadScript = rstest.fn();
+  main.globalThis.__LoadStyleSheet = () => null;
+  const renderers = [];
+  main.lynx.loadScript = rstest.fn(() => ({
+    create() {
+      const renderer = {
+        render: rstest.fn(),
+        update: rstest.fn(),
+        onBackgroundReady: rstest.fn(),
+        dispose: rstest.fn(),
+      };
+      renderers.push(renderer);
+      return renderer;
+    },
+  }));
+  const leftProps = { count: 1 };
+  const rightProps = { count: 2 };
+  const ui = (showLeft, props) => (
+    <view>
+      {showLeft && (
+        <Island
+          key='left'
+          id='left'
+          entry={{ url, name: 'card' }}
+          props={leftProps}
+        />
+      )}
+      <Island
+        key='right'
+        id='right'
+        entry={{ url, name: 'card' }}
+        props={props}
+      />
+    </view>
+  );
+  const { container, rerender, unmount } = render(ui(true, rightProps));
+  await waitSchedule();
+  expect(renderers).toHaveLength(2);
+  expect(main.lynx.loadScript).toHaveBeenCalledTimes(1);
+  const [left, right] = renderers;
+  const rightNode = container.querySelector('#right');
+  expect(left.render.mock.calls[0][0].container).toBe(
+    container.querySelector('#left'),
+  );
+  expect(right.render.mock.calls[0][0].container).toBe(rightNode);
+
+  rerender(ui(false, { count: 3 }));
+  await waitSchedule();
+  expect(left.dispose).toHaveBeenCalledTimes(1);
+  expect(right.dispose).not.toHaveBeenCalled();
+  expect(right.update).toHaveBeenCalledExactlyOnceWith({ count: 3 });
+  expect(right.render).toHaveBeenCalledTimes(1);
+  expect(right.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('#right')).toBe(rightNode);
+
+  unmount();
+  await waitSchedule();
+  expect(left.dispose).toHaveBeenCalledTimes(1);
+  expect(right.dispose).toHaveBeenCalledTimes(1);
 });
 
 test('a pending fetch reports failure to the latest error handler', async () => {
@@ -174,13 +274,11 @@ test('switching the bundle URL or logical name replaces only the renderer and ig
   await waitSchedule();
   expect(lifecycle.splice(0)).toEqual([['dispose', 'first', 'one']]);
   rerender(island('last', 'one'));
-  await waitSchedule();
   pending.get('pending')();
   pending.get('last')();
   await waitSchedule();
-  expect(
-    lifecycle.filter(event => event[0] === 'render' || event[0] === 'ready'),
-  ).toEqual([
+  expect(lifecycle).toEqual([
+    ['initialize', 'last', 'one'],
     ['render', 'last', 'one'],
     ['ready', 'last', 'one'],
   ]);
@@ -221,8 +319,8 @@ function setupFirstScreen(entry, then) {
   main.globalThis.__AdoptStyleSheet = rstest.fn();
   let text;
   const renderer = {
-    render: rstest.fn((selector, { title }) => {
-      const root = tree.__QuerySelector(tree.root, selector, {});
+    render: rstest.fn((context, { title }) => {
+      const root = context.container;
       text = tree.__CreateElement('text', 0);
       tree.__SetAttribute(text, 'text', title);
       tree.__AppendElement(root, text);
@@ -249,6 +347,52 @@ function setupFirstScreen(entry, then) {
   };
 }
 
+test('unmounting during a fetch leaves the cached bundle unevaluated until a later mount', async () => {
+  const url = 'unmount-before-fetch';
+  const { background, island, finish } = setupFirstScreen(url, () => undefined);
+  const { rerender } = render(island('First'));
+  await waitSchedule();
+  rerender(<view />);
+  await waitSchedule();
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(background.loadScript).not.toHaveBeenCalled();
+
+  rerender(island('Second'));
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).toHaveBeenCalledExactlyOnceWith('card', {
+    bundleName: url,
+  });
+});
+
+test('a remaining island initializes the shared pending entry once', async () => {
+  const url = 'shared-pending-entry';
+  const { background, island, renderer, finish } = setupFirstScreen(
+    url,
+    () => undefined,
+  );
+  const ui = showFirst => (
+    <view>
+      {showFirst && island('First')}
+      {island('Second')}
+    </view>
+  );
+  const { rerender } = render(ui(true));
+  await waitSchedule();
+  rerender(ui(false));
+  await waitSchedule();
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).toHaveBeenCalledExactlyOnceWith('card', {
+    bundleName: url,
+  });
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Second',
+  });
+});
+
 test('native content and CSS appear on the first frame and the same instance survives hydration', async () => {
   const entry = 'https://example.com/first-frame';
   const resolved = entry + '.bundle';
@@ -261,6 +405,12 @@ test('native content and CSS appear on the first frame and the same instance sur
   });
   const text = container.querySelector('text');
   expect(text?.textContent).toBe('First');
+  const [context] = renderer.render.mock.calls[0];
+  expect(context.page).toBe(main.elementTree.root);
+  expect(context.container).toBe(container.firstChild);
+  expect(context.pageId).toBe(
+    main.elementTree.__GetElementUniqueID(main.elementTree.root),
+  );
   expect(main.lynx.fetchBundle).toHaveBeenCalledWith(entry, {});
   expect(main.globalThis.__LoadStyleSheet).toHaveBeenCalledWith(
     'card:CSS',
@@ -325,7 +475,7 @@ test.each([
   },
 );
 
-test('unmounting a first-frame island cancels its pending background handoff', async () => {
+test('unmounting a first-frame island disposes its renderer and skips pending background evaluation', async () => {
   const entry = 'https://example.com/unmounted';
   const { island, renderer, finish } = setupFirstScreen(
     entry,
@@ -338,6 +488,8 @@ test('unmounting a first-frame island cancels its pending background handoff', a
   unmount();
   finish({ code: 0, url: entry });
   await waitSchedule();
+  expect(globalThis.lynxTestingEnv.backgroundThread.lynx.loadScript).not
+    .toHaveBeenCalled();
   expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
   expect(renderer.dispose).toHaveBeenCalledTimes(1);
 });
@@ -372,4 +524,198 @@ test('changing only a host attribute leaves the mounted renderer alone', async (
   expect(renderer.render).toHaveBeenCalledTimes(1);
   expect(renderer.update).not.toHaveBeenCalled();
   expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
+
+test('a failed request can retry during render and reports to the latest error handler', async () => {
+  let finish;
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  background.fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      finish = resolve;
+    },
+  }));
+  const first = rstest.fn();
+  const next = rstest.fn();
+  const view = report => (
+    <Island
+      entry={{ url: 'rejected', name: 'card' }}
+      props={{}}
+      onError={message => report(message)}
+    />
+  );
+  const { rerender } = render(view(first));
+  rerender(view(next));
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  rerender(view(next));
+  await waitSchedule();
+  expect(next).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('offline'),
+  );
+  expect(first).not.toHaveBeenCalled();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
+});
+
+test('a cold island displays its main section even if background evaluation throws', async () => {
+  const { main, background, renderer, finish } = setupFirstScreen(
+    'cold-script',
+    () => undefined,
+  );
+  background.loadScript = () => {
+    throw Error('script failed');
+  };
+  const onError = rstest.fn();
+  const { container } = render(
+    <Island
+      id='bad:id'
+      entry={{ url: 'cold-script', name: 'card' }}
+      props={{ title: 'Visible' }}
+      onError={onError}
+    />,
+  );
+  finish({ code: 0, url: 'resolved-cold' });
+  await waitSchedule();
+  expect(container.firstChild.id).toBe('bad:id');
+  expect(container.querySelector('text')?.textContent).toBe('Visible');
+  expect(main.lynx.loadScript).toHaveBeenCalledTimes(1);
+  expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: script failed');
+});
+
+test('duplicate and empty host ids target independent native containers', () => {
+  const url = 'duplicate-host';
+  const { main } = setupFirstScreen(url, resolve => resolve({ code: 0, url }));
+  const query = rstest.spyOn(main.globalThis, '__QuerySelector');
+  const ids = ['a.b:c', 'a.b:c', ''];
+  const { container } = render(
+    <view>
+      {ids.map((id, i) => (
+        <Island
+          key={i}
+          id={id}
+          entry={{ url, name: 'card' }}
+          props={{ title: String(i) }}
+        />
+      ))}
+    </view>,
+    { enableMainThread: true, enableBackgroundThread: false },
+  );
+  const nodes = Array.from(container.firstChild.children);
+  expect(nodes.map(node => node.id)).toEqual(ids);
+  expect(nodes.map(node => node.textContent)).toEqual(['0', '1', '2']);
+  expect(nodes.every(node => !node.hasAttribute('lynx-island-owner'))).toBe(
+    true,
+  );
+  expect(query).not.toHaveBeenCalled();
+});
+
+test('a first-screen snapshot rebuild releases the previous owner of the reused view', () => {
+  const url = 'rebuild';
+  const { island, renderer } = setupFirstScreen(
+    url,
+    resolve => resolve({ code: 0, url }),
+  );
+  renderer.dispose.mockImplementation(() => {
+    globalThis.lynxTestingEnv.mainThread.elementTree.root.querySelector('text')
+      ?.remove();
+  });
+  const { container } = render(island('Visible'), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  const view = container.firstChild;
+  globalThis.lynxTestingEnv.switchToMainThread();
+  globalThis.updatePage({}, { reloadTemplate: true });
+  expect(container.firstChild).toBe(view);
+  expect(view.querySelectorAll('text')).toHaveLength(1);
+  expect(renderer.dispose).toHaveBeenCalledTimes(1);
+  expect(renderer.render).toHaveBeenCalledTimes(2);
+});
+
+function countRefBindings(element) {
+  'main thread';
+  const count = Number(element.getAttribute('ref-count') ?? 0);
+  element.setAttribute('ref-count', count + 1);
+  return () => element.setAttribute('released', 'yes');
+}
+
+test('a stable user ref stays bound through prop updates and unbinds once on unmount', async () => {
+  const url = 'stable-ref';
+  const { finish, renderer } = setupFirstScreen(
+    url,
+    resolve => resolve({ code: 0, url }),
+  );
+  const ui = title => (
+    <Island
+      main-thread:ref={countRefBindings}
+      entry={{ url, name: 'card' }}
+      props={{ title }}
+    />
+  );
+  const { container, rerender, unmount } = render(ui('First'), {
+    enableMainThread: true,
+  });
+  const node = container.firstChild;
+  rerender(ui('Second'));
+  await waitSchedule();
+  rerender(ui('Second'));
+  await waitSchedule();
+  expect(renderer.update).toHaveBeenCalledTimes(2);
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(node.getAttribute('ref-count')).toBe('1');
+  expect(node.getAttribute('released')).toBeNull();
+  unmount();
+  await waitSchedule();
+  expect(node.getAttribute('released')).toBe('yes');
+});
+
+function throwingRef(element) {
+  'main thread';
+  if (element) throw Error('ref attach');
+  throw Error('ref cleanup');
+}
+
+test('ref and disposal errors are reported without interrupting entry replacement or unmount', async () => {
+  const { main, background, renderer } = setupFirstScreen(
+    'throwing-ref',
+    () => undefined,
+  );
+  background.fetchBundle = url => Promise.resolve({ code: 0, url });
+  const next = { render: rstest.fn(), dispose: rstest.fn() };
+  main.lynx.loadScript = section => ({
+    create: () => section === 'one__main-thread' ? renderer : next,
+  });
+  renderer.dispose.mockImplementation(() => {
+    throw Error('old disposal');
+  });
+  const errors = [];
+  const ui = name => (
+    <Island
+      main-thread:ref={throwingRef}
+      entry={{ url: 'throwing-ref', name }}
+      props={{ title: name }}
+      onError={message => errors.push(message)}
+    />
+  );
+  const { rerender } = render(ui('one'));
+  await waitSchedule();
+  rerender(ui('two'));
+  await waitSchedule();
+  expect(renderer.dispose).toHaveBeenCalledTimes(1);
+  expect(next.render).toHaveBeenCalledTimes(1);
+  // Keep the host page alive and run its queued cleanup on the simulated main thread.
+  rerender(<view />);
+  globalThis.lynxTestingEnv.switchToMainThread();
+  await Promise.resolve();
+  globalThis.lynxTestingEnv.switchToBackgroundThread();
+  await waitSchedule();
+  expect(next.dispose).toHaveBeenCalledTimes(1);
+  expect(errors).toEqual(
+    expect.arrayContaining([
+      'Error: ref attach',
+      'Error: old disposal',
+      'Error: ref cleanup',
+    ]),
+  );
 });

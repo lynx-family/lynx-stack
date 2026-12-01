@@ -4,17 +4,20 @@
 
 import assert from 'node:assert/strict';
 
-import { afterEach, test } from '@rstest/core';
+import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 
-import {
-  initializeIslandBackground,
-  mountIsland,
-  requestIslandBundle,
-} from '@lynx-js/islands';
+let initializeIslandBackground;
+let mountIsland;
+let requestIslandBundle;
+
+function loadRuntime() {
+  rstest.resetModules();
+  return import('@lynx-js/islands');
+}
 
 const restorers = [];
 afterEach(() => {
-  for (const restore of restorers.splice(0)) restore();
+  for (const restore of restorers.splice(0).reverse()) restore();
 });
 
 function globals(values) {
@@ -27,6 +30,17 @@ function globals(values) {
     });
   }
 }
+
+beforeEach(async () => {
+  ({ initializeIslandBackground, mountIsland, requestIslandBundle } =
+    await loadRuntime());
+  const page = { id: 0 };
+  globals({
+    __GetPageElement: () => page,
+    __GetElementUniqueID: element => element.id,
+    __QuerySelector: assert.fail,
+  });
+});
 
 test('a first-frame request can retry a miss and reuse a later success', () => {
   let finish;
@@ -78,10 +92,18 @@ test('concurrent consumers share the fetch and evaluate each resolved background
     },
   });
   assert.equal(requestIslandBundle('requested'), undefined);
+  let active = true;
+  const superseded = initializeIslandBackground(
+    'requested',
+    'old',
+    () => active,
+  );
   const first = initializeIslandBackground('requested', 'math');
   const second = initializeIslandBackground('requested', 'math');
   const third = initializeIslandBackground('requested', 'card');
+  active = false;
   finish({ code: 0, url: 'resolved' });
+  assert.equal(await superseded, undefined);
   assert.equal(await first, await second);
   assert.equal(await third, 'resolved');
   assert.deepEqual(fetches, ['requested']);
@@ -131,8 +153,8 @@ test('two mounts share script and CSS and own independent renderers', () => {
           create() {
             const id = ++count;
             return {
-              render(selector, props) {
-                calls.push([id, selector, props]);
+              render({ container }, props) {
+                calls.push([id, container, props]);
               },
               update(props) {
                 calls.push([id, props]);
@@ -153,8 +175,10 @@ test('two mounts share script and CSS and own independent renderers', () => {
       calls.push(['adopt', sheet]);
     },
   });
-  const first = mountIsland('resource', 'math', '#one', 'A');
-  const second = mountIsland('resource', 'math', '#two', 'B');
+  const one = { id: 1 };
+  const two = { id: 2 };
+  const first = mountIsland('resource', 'math', one, 'A');
+  const second = mountIsland('resource', 'math', two, 'B');
   first.update('C');
   first.dispose();
   second.update('D');
@@ -162,8 +186,8 @@ test('two mounts share script and CSS and own independent renderers', () => {
     ['math__main-thread', 'resource'],
     ['math:CSS', 'resource'],
     ['adopt', 0],
-    [1, '#one', 'A'],
-    [2, '#two', 'B'],
+    [1, one, 'A'],
+    [2, two, 'B'],
     [1, 'C'],
     [1, 'dispose'],
     [2, 'D'],
@@ -189,8 +213,179 @@ test('an island without CSS can mount, and a partially mounted renderer is dispo
     __AdoptStyleSheet: assert.fail,
   });
   assert.throws(
-    () => mountIsland('no-css', 'card', '#one', {}),
+    () => mountIsland('no-css', 'card', {}, {}),
     /render failed/,
   );
   assert.equal(disposed, true);
+});
+
+test('a rejected Web fetch releases every waiter and preserves the Web error message on retry', async () => {
+  let attempts = 0;
+  const failure = new Error('RPC disconnected');
+  globals({
+    lynx: {
+      fetchBundle() {
+        attempts++;
+        if (attempts === 1) return Promise.reject(failure);
+        if (attempts === 2) {
+          return Promise.resolve({ code: -1, errorMsg: 'Web timeout' });
+        }
+        return Promise.resolve({ code: 0, url: 'ready' });
+      },
+      loadScript: () => undefined,
+    },
+  });
+  requestIslandBundle('web');
+  await Promise.all([
+    assert.rejects(initializeIslandBackground('web', 'one'), failure),
+    assert.rejects(initializeIslandBackground('web', 'two'), failure),
+  ]);
+  await assert.rejects(initializeIslandBackground('web', 'two'), /Web timeout/);
+  assert.equal(await initializeIslandBackground('web', 'two'), 'ready');
+  assert.equal(attempts, 3);
+});
+
+test('re-evaluating the modules resets bundle, section and stylesheet caches', async () => {
+  for (let i = 0; i < 2; i++) {
+    const runtime = await loadRuntime();
+    const fetches = [];
+    const loads = [];
+    globals({
+      lynx: {
+        fetchBundle: url => {
+          fetches.push(url);
+          return Promise.resolve({ code: 0, url });
+        },
+        loadScript(name, { bundleName }) {
+          loads.push([bundleName, name]);
+          return { create: () => ({ render: () => undefined }) };
+        },
+      },
+      __LoadStyleSheet: (name, url) => [url, name],
+      __AdoptStyleSheet: sheet => loads.push(sheet),
+    });
+    for (const [url, name] of [['x:y', 'z'], ['x', 'y:z'], ['x:y', 'z']]) {
+      await runtime.initializeIslandBackground(url, name);
+      runtime.mountIsland(url, name, {}, {});
+    }
+    assert.deepEqual(fetches, ['x:y', 'x']);
+    assert.deepEqual(loads, [
+      ['x:y', 'z'],
+      ['x:y', 'z__main-thread'],
+      ['x:y', 'z:CSS'],
+      ['x', 'y:z'],
+      ['x', 'y:z__main-thread'],
+      ['x', 'y:z:CSS'],
+    ]);
+  }
+});
+
+test('without stylesheet APIs a renderer can mount and rollback preserves its original error', () => {
+  const errors = [];
+  globals({
+    lynx: {
+      loadScript: () => ({
+        create: () => ({
+          render(_context, fail) {
+            if (fail) throw Error('render failed');
+          },
+          dispose() {
+            throw Error('cleanup failed');
+          },
+        }),
+      }),
+      reportError: error => errors.push(String(error)),
+    },
+    __LoadStyleSheet: undefined,
+    __AdoptStyleSheet: undefined,
+  });
+  mountIsland('web-card', 'card', {}, false);
+  assert.throws(
+    () => mountIsland('web-card', 'card', {}, true),
+    /render failed/,
+  );
+  assert.deepEqual(errors, ['Error: cleanup failed']);
+});
+
+test('mount context uses the current page and each resolved container without caching handles', () => {
+  const firstPage = { id: 0 };
+  const nextPage = { id: 9 };
+  const firstContainer = { owner: 'first' };
+  const nextContainer = { owner: 'next' };
+  let page = firstPage;
+  let loads = 0;
+  const contexts = [];
+  globals({
+    lynx: {
+      loadScript() {
+        loads++;
+        return {
+          create: () => ({
+            render(...args) {
+              contexts.push(args);
+            },
+          }),
+        };
+      },
+    },
+    __GetPageElement: () => page,
+    __GetElementUniqueID: element => element.id,
+    __LoadStyleSheet: undefined,
+    __AdoptStyleSheet: undefined,
+  });
+  mountIsland('context', 'card', firstContainer, { title: 'First' });
+  page = nextPage;
+  mountIsland('context', 'card', nextContainer, { title: 'Next' });
+  assert.deepEqual(contexts, [
+    [{
+      page: firstPage,
+      pageId: 0,
+      container: firstContainer,
+    }, { title: 'First' }],
+    [{
+      page: nextPage,
+      pageId: 9,
+      container: nextContainer,
+    }, { title: 'Next' }],
+  ]);
+  assert.equal(loads, 1);
+});
+
+test('a missing mount page or container disposes the renderer before its render method runs', () => {
+  for (const missing of ['page', 'container']) {
+    let renders = 0;
+    let disposals = 0;
+    const page = { id: 0 };
+    globals({
+      lynx: {
+        loadScript: () => ({
+          create: () => ({
+            render() {
+              renders++;
+            },
+            dispose() {
+              disposals++;
+            },
+          }),
+        }),
+      },
+      __GetPageElement: () => missing === 'page' ? undefined : page,
+      __LoadStyleSheet: undefined,
+      __AdoptStyleSheet: undefined,
+    });
+    assert.throws(
+      () =>
+        mountIsland(
+          'missing-' + missing,
+          'card',
+          missing === 'container' ? null : {},
+          {},
+        ),
+      missing === 'page'
+        ? /without a host page/
+        : /without a container/,
+    );
+    assert.equal(renders, 0);
+    assert.equal(disposals, 1);
+  }
 });

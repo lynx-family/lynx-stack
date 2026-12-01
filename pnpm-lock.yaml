@@ -393,8 +393,8 @@ importers:
         specifier: ^0.0.1
         version: 0.0.1
       '@lynx-js/type-element-api':
-        specifier: 0.0.9
-        version: 0.0.9
+        specifier: 0.0.12
+        version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -1394,8 +1394,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/type-element-api':
-        specifier: 0.0.9
-        version: 0.0.9
+        specifier: 0.0.12
+        version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -1919,6 +1919,10 @@ importers:
         version: 0.2.1(@rsbuild/core@2.3.3(core-js@3.50.0))(i18next-cli@1.67.7(@swc/helpers@0.5.24)(@types/node@24.13.3)(react-dom@19.3.0(react@19.3.0))(typescript@6.0.3))(rollup@4.62.2)
 
   packages/islands:
+    dependencies:
+      '@lynx-js/type-element-api':
+        specifier: 0.0.12
+        version: 0.0.12
     devDependencies:
       '@lynx-js/react':
         specifier: workspace:*
@@ -2230,8 +2234,8 @@ importers:
         specifier: 0.1.4
         version: 0.1.4
       '@lynx-js/type-element-api':
-        specifier: 0.0.9
-        version: 0.0.9
+        specifier: 0.0.12
+        version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -2804,6 +2808,9 @@ importers:
       '@lynx-js/i18next-translation-dedupe':
         specifier: workspace:*
         version: link:../../i18n/i18next-translation-dedupe
+      '@lynx-js/islands':
+        specifier: workspace:*
+        version: link:../../islands
       '@lynx-js/kitten-lynx-test-infra':
         specifier: workspace:*
         version: link:../../testing-library/kitten-lynx
@@ -5543,8 +5550,8 @@ packages:
   '@lynx-js/type-config@4.4.0':
     resolution: {integrity: sha512-6AgFnH7QxYCY3kkc6A303puqEe0UCW2E3KaW+HqSqR6O4sSYXawr9faPgwl496/WQNWkx3AY3/OO/nLBhibSbw==}
 
-  '@lynx-js/type-element-api@0.0.9':
-    resolution: {integrity: sha512-CXTLnUPYwGlkJVPKx7wYafY1AyOp4TlAfZtTPWLeAW48lUDKBdcN0/uAVULogK/P+E1OwBZ8kDaw1/iMh9WQbw==}
+  '@lynx-js/type-element-api@0.0.12':
+    resolution: {integrity: sha512-y5SZrlI9+Gqhpx1Ik3ys6drGx5OJtQfZ6ypNHtw+kZi/v7Mue6Hlogb89CFCkZl5eELd14F/TYlC01dvbN/gdw==}
 
   '@lynx-js/types@4.1.0':
     resolution: {integrity: sha512-WLWnMpGZMrjffSR62PYesSfjD0RWumPyT21iMTi7GySGkOSOGdv4q4wWkarg8zNI7SxcCFM6kpXFhyIERADBPQ==}
@@ -15706,7 +15713,7 @@ snapshots:
 
   '@lynx-js/type-config@4.4.0': {}
 
-  '@lynx-js/type-element-api@0.0.9': {}
+  '@lynx-js/type-element-api@0.0.12': {}
 
   '@lynx-js/types@4.1.0':
     dependencies:

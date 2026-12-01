@@ -25,13 +25,18 @@
   "files": [
     "lib",
     "!lib/**/*.js.map",
+    "!lib/**/*.jsx.map",
     "skills",
     "README.md"
   ],
   "scripts": {
     "api-extractor": "node scripts/api-extractor.mjs",
     "build": "tsc6 --build tsconfig.build.json",
-    "test": "rstest run"
+    "test": "rstest run",
+    "test:type": "tsc6 --noEmit -p test/tsconfig.json"
+  },
+  "dependencies": {
+    "@lynx-js/type-element-api": "0.0.12"
   },
   "devDependencies": {
     "@lynx-js/react": "workspace:*",
@@ -41,7 +46,7 @@
     "@rstest/core": "catalog:rstest"
   },
   "peerDependencies": {
-    "@lynx-js/react": ">=0.127.0 <1",
+    "@lynx-js/react": ">=0.128.0 <1",
     "@lynx-js/types": "*"
   },
   "peerDependenciesMeta": {

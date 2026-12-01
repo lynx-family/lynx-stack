@@ -20,29 +20,41 @@ import { Island } from '@lynx-js/islands/react';
 
 The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
 
-Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's serializable data and `onError` to handle loading or rendering errors.
+Native hosts require Lynx SDK 3.7 or later with `lynx.fetchBundle` and `lynx.loadScript`. On Lynx for Web, the client loads external styles with the bundle. Server-side rendering of external islands is unsupported. With a custom Rsbuild `source.include`, include `@lynx-js/islands` so `pluginReactLynx` transforms its JSX and main-thread functions.
 
-When the resource is ready, the island renders with the host's first frame. Preloading the bundle URL before opening the page makes this possible. A pending request lets the host display its first frame immediately. Both threads request the resource during render. Background initialization shares the request in its runtime and signals the renderer after the background entry has executed.
+Load bundle URLs from trusted producers. Their scripts execute in the host's runtimes, adopted styles affect the page, and events share the page context. The host forwards `className` as supplied. Producers can choose a CSS class prefix when they need style isolation. Use versioned event names for independently deployed producers.
+
+Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's JSON-serializable data and `onError` to handle loading or rendering errors.
+
+Island content can appear in the host's first frame only when the bundle is immediately available during render, for example after preloading the bundle URL before opening the page. Unlike a ReactLynx dynamic component import with `mode: 'sync'`, `Island` never calls `wait()` to block for an uncached bundle. If the request is pending, the host displays its first frame without the island content; provide a host placeholder when needed.
+
+Both threads request the resource during render. The background thread shares the download and evaluates the entry once for islands still waiting for it. If every island switches entries or unmounts during the download, the bundle stays cached for a later mount. An entry that has already executed keeps its page-level listeners for their registered lifetime.
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Unmounting releases the current instance.
 
 ## Island producers
 
-The contract applies to the compiled module. An island can originate from JavaScript, TypeScript, LynXML or another DSL whose compiler emits compatible Lynx sections. The external bundle contains the background entry `<name>`, the main-thread entry `<name>__main-thread`, and optionally `<name>:CSS`. The loader honors the producer's background `__sectionMap`. The external bundle Rslib preset emits this layout for dual-thread entries.
+The contract applies to the compiled module. An island can originate from JavaScript, TypeScript, LynXML or another DSL whose compiler emits compatible Lynx sections. The external bundle contains the background entry `<name>`, the main-thread entry `<name>__main-thread`, and optionally `<name>:CSS`. Provide a background section even for a purely visual island. An empty module is sufficient. A background script failure is reported through `onError`; a loaded main-thread renderer can still display its initial props. The loader honors the producer's background `__sectionMap`. The external bundle Rslib preset emits this layout for dual-thread entries.
 
-The main-thread entry exports a `create()` factory that returns an independent renderer for each mount. Implement `render(selector, props)` to attach to the host view, `update(props)` to apply new data, and `dispose()` to release owned nodes and listeners. Commit native changes using the producer DSL's rendering mechanism. A Vanilla implementation can call `__FlushElementTree()`.
+An ordinary external module or an existing ReactLynx dynamic component can be used with `Island` only if it also implements this producer contract. `Island` does not perform the dynamic-component loader's snapshot preparation or establish its context for nested imports. Use an external import for module exports, `lazy` for ReactLynx dynamic components, and `Island` for producers that implement the lifecycle below.
 
-For first-frame rendering, create visible nodes from the initial props in `render` and let the host flush them. Implement the optional renderer method `onBackgroundReady(props)` when an interaction depends on listeners registered by the background entry. The adapter calls it once on the main thread after that entry has executed, with the latest props. The math example starts its multiplication request here. A producer that draws a Canvas in a background animation callback presents those pixels when the callback runs.
+The main-thread entry exports a `create()` factory that returns an independent renderer for each mount. Implement `render(context, props)` to attach to the host view, `update(props)` to apply new data, and `dispose()` to release owned nodes and listeners. The runtime supplies an `IslandRenderContext` containing the current native `page`, its `pageId`, and the resolved `container`. Use `context.pageId` to create page-owned nodes and append them to `context.container`. These handles stay on the main thread.
+
+The runtime resolves these handles on every mount and reports a missing page or container before calling the renderer. It does not cache native page handles across reloads. Commit native changes using the producer DSL's rendering mechanism. A Vanilla implementation can call `__FlushElementTree()`.
+
+For first-frame rendering, create visible nodes from the initial props in `render` and let the host flush them. Implement the optional renderer method `onBackgroundReady(props)` when an interaction depends on listeners registered by the background entry. The adapter calls it once on the main thread after that entry has executed, with the latest props. It does not wait for asynchronous setup started by the entry to settle. Producers that depend on that setup must queue requests until it finishes or signal readiness separately. The math example starts its multiplication request here. A producer that draws a Canvas in a background animation callback presents those pixels when the callback runs.
 
 ## Other hosts
 
 The root entry point provides three functions for implementing a host adapter in another DSL.
 
-| Thread     | API                                              | When to use it                                                                                                                                                         |
-| ---------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Either     | `requestIslandBundle(entry)`                     | During first render. Returns the bundle name immediately if ready, or `undefined` while loading.                                                                       |
-| Background | `initializeIslandBackground(entry, name)`        | Resolves with the bundle name after evaluating the logical background entry. Concurrent calls share the fetch and each entry initializes once.                         |
-| Main       | `mountIsland(bundleName, name, selector, props)` | Once the bundle name and native container are available. Each container gets an independent renderer, while instances share module evaluation and stylesheet adoption. |
+| Thread     | API                                               | When to use it                                                                                                                                                         |
+| ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Either     | `requestIslandBundle(url)`                        | During first render. Returns the bundle name immediately if ready, or `undefined` while loading.                                                                       |
+| Background | `initializeIslandBackground(url, name)`           | Resolves with the bundle name after evaluating the logical background entry. Concurrent calls share the fetch and each entry initializes once.                         |
+| Main       | `mountIsland(bundleName, name, container, props)` | Once the bundle name and native container are available. Each container gets an independent renderer, while instances share module evaluation and stylesheet adoption. |
+
+For a host with a mount lifecycle, pass a third argument to `initializeIslandBackground(url, name, isActive)`. The runtime checks `isActive()` after the shared download. An inactive caller receives `undefined` and skips evaluation. Other callers can still use the same bundle.
 
 When background initialization completes, pass the resolved name to the main thread and mount any instance still waiting. Call `onBackgroundReady?.(props)` once on the mounted renderer, using the latest props. Forward later prop changes to `update` and call `dispose` on unmount. Use a new resource URL for a new deployment.
 

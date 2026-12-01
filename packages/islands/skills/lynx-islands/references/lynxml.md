@@ -16,10 +16,8 @@ This `label.lynxml` accepts a string `title` prop and draws its entire UI from t
     module.exports.create = function () {
       let container, label, raw;
       return {
-        render(selector, props) {
-          const page = __GetPageElement();
-          container = __QuerySelector(page, selector, {});
-          const text = __CreateText(__GetElementUniqueID(page));
+        render({ container, pageId }, props) {
+          const text = __CreateText(pageId);
           __SetClasses(text, 'island-label');
           raw = __CreateRawText(props.title);
           __AppendElement(text, raw);
