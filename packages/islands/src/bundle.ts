@@ -7,7 +7,10 @@ interface BundleListener {
   reject(error: unknown): void;
 }
 
-const bundles = new Map<string, string | BundleListener[]>();
+const bundles = new Map<
+  string,
+  string | BundleListener[] | { error: unknown }
+>();
 
 /**
  * Request an external island on either thread and return its bundle name if
@@ -28,7 +31,8 @@ export function fetchIslandBundle(
     return cached;
   }
   if (cached) {
-    if (listener) cached.push(listener);
+    if ('error' in cached) listener?.reject(cached.error);
+    else if (listener) cached.push(listener);
     return undefined;
   }
 
@@ -36,27 +40,29 @@ export function fetchIslandBundle(
   bundles.set(url, listeners);
   const fail = (error: unknown): void => {
     if (bundles.get(url) !== listeners) return;
-    bundles.delete(url);
+    bundles.set(url, { error });
     for (const waiter of listeners) waiter.reject(error);
   };
 
   // A cache hit invokes the native callback before fetchIslandBundle returns.
   let ready: string | undefined;
   try {
-    lynx.fetchBundle(url, {}).then(info => {
+    const response = lynx.fetchBundle(url, {}) as
+      | ReturnType<typeof lynx.fetchBundle>
+      | Promise<{ url: string; code: number; errorMsg: string }>;
+    const completion = response.then(info => {
       if (bundles.get(url) !== listeners) return;
       if (info?.code !== 0 || !info.url) {
-        fail(
-          new Error(
-            `Failed to fetch ${url} (${info?.code}): ${info?.error_msg}`,
-          ),
-        );
+        const reason = info
+          && ('errorMsg' in info ? info.errorMsg : info.error_msg);
+        fail(new Error(`Failed to fetch ${url} (${info?.code}): ${reason}`));
         return;
       }
       ready = info.url;
       bundles.set(url, info.url);
       for (const waiter of listeners) waiter.resolve(info.url);
     });
+    completion?.catch(fail);
   } catch (error) {
     fail(error);
   }

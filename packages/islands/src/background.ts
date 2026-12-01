@@ -9,7 +9,7 @@ const initializedBundles = new Map<string, Set<string>>();
 /**
  * Initialize the logical entry on the background thread and resolve with its bundle name.
  * Concurrent callers share the bundle fetch. Each entry runs once per resolved bundle.
- * A failed fetch or script evaluation can be retried.
+ * The runtime caches download failures by URL.
  * @public
  */
 export function initializeIslandBackground(

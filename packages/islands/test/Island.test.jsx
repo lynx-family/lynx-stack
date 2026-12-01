@@ -526,7 +526,7 @@ test('changing only a host attribute leaves the mounted renderer alone', async (
   expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
 });
 
-test('a failed request can retry during render and reports to the latest error handler', async () => {
+test('a failed download reports once to the latest error handler and stays failed on rerender', async () => {
   let finish;
   const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
   background.fetchBundle = rstest.fn(() => ({
@@ -536,6 +536,7 @@ test('a failed request can retry during render and reports to the latest error h
   }));
   const first = rstest.fn();
   const next = rstest.fn();
+  background.loadScript = rstest.fn();
   const view = report => (
     <Island
       entry={{ url: 'rejected', name: 'card' }}
@@ -553,7 +554,8 @@ test('a failed request can retry during render and reports to the latest error h
     expect.stringContaining('offline'),
   );
   expect(first).not.toHaveBeenCalled();
-  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).not.toHaveBeenCalled();
 });
 
 test('a cold island displays its main section even if background evaluation throws', async () => {

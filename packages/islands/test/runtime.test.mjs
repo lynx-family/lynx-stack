@@ -42,7 +42,7 @@ beforeEach(async () => {
   });
 });
 
-test('a first-frame request can retry a miss and reuse a later success', () => {
+test('a first-frame request keeps a failed download cached', () => {
   let finish;
   let fetches = 0;
   globals({
@@ -62,9 +62,7 @@ test('a first-frame request can retry a miss and reuse a later success', () => {
   assert.equal(fetches, 1);
   finish({ code: 1, error_msg: 'offline' });
   assert.equal(requestIslandBundle('first-frame'), undefined);
-  finish({ code: 0, url: 'resolved-first-frame' });
-  assert.equal(requestIslandBundle('first-frame'), 'resolved-first-frame');
-  assert.equal(fetches, 2);
+  assert.equal(fetches, 1);
 });
 
 test('concurrent consumers share the fetch and evaluate each resolved background section once', async () => {
@@ -110,7 +108,7 @@ test('concurrent consumers share the fetch and evaluate each resolved background
   assert.deepEqual(sections, [['math.123', 'resolved'], ['card', 'resolved']]);
 });
 
-test('a failed fetch or script evaluation can be retried', async () => {
+test('a failed URL stays failed while a new URL initializes independently', async () => {
   let fetches = 0;
   let loads = 0;
   globals({
@@ -133,11 +131,12 @@ test('a failed fetch or script evaluation can be retried', async () => {
     },
   });
   await assert.rejects(initializeIslandBackground('retry', 'math'), /offline/);
+  await assert.rejects(initializeIslandBackground('retry', 'math'), /offline/);
   await assert.rejects(
-    initializeIslandBackground('retry', 'math'),
+    initializeIslandBackground('other', 'math'),
     /script failed/,
   );
-  assert.equal(await initializeIslandBackground('retry', 'math'), 'retried');
+  assert.equal(await initializeIslandBackground('other', 'math'), 'retried');
   assert.equal(fetches, 2);
   assert.equal(loads, 2);
 });
@@ -219,7 +218,7 @@ test('an island without CSS can mount, and a partially mounted renderer is dispo
   assert.equal(disposed, true);
 });
 
-test('a rejected Web fetch releases every waiter and preserves the Web error message on retry', async () => {
+test('a rejected Web fetch reaches pending and later callers with the original error', async () => {
   let attempts = 0;
   const failure = new Error('RPC disconnected');
   globals({
@@ -240,8 +239,16 @@ test('a rejected Web fetch releases every waiter and preserves the Web error mes
     assert.rejects(initializeIslandBackground('web', 'one'), failure),
     assert.rejects(initializeIslandBackground('web', 'two'), failure),
   ]);
-  await assert.rejects(initializeIslandBackground('web', 'two'), /Web timeout/);
-  assert.equal(await initializeIslandBackground('web', 'two'), 'ready');
+  await assert.rejects(initializeIslandBackground('web', 'two'), failure);
+  await assert.rejects(
+    initializeIslandBackground('timeout', 'two'),
+    /Web timeout/,
+  );
+  await assert.rejects(
+    initializeIslandBackground('timeout', 'two'),
+    /Web timeout/,
+  );
+  assert.equal(await initializeIslandBackground('fresh', 'two'), 'ready');
   assert.equal(attempts, 3);
 });
 

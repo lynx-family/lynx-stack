@@ -840,7 +840,7 @@
   "Initial JSON values keyed by Query assignment name, usually from getQueryDefaults.": "以 Query 赋值名称为键的初始 JSON 值，通常来自 getQueryDefaults。",
   "Initial persisted state. $-prefixed keys hydrate reactive bindings.": "初始的持久化状态。以 $ 开头的键会用于初始化响应式绑定。",
   "Initialize the background entry if the caller still needs it after the shared download.": "共享下载完成后，如果调用方仍需要该后台入口，则初始化它。",
-  "Initialize the logical entry on the background thread and resolve with its bundle name.\nConcurrent callers share the bundle fetch. Each entry runs once per resolved bundle.\nA failed fetch or script evaluation can be retried.": "在后台线程初始化逻辑入口并返回资源包标识。并发调用共享同一次资源请求，每个入口在同一个已解析的资源包中只执行一次。获取资源或执行脚本失败后均可重试。",
+  "Initialize the logical entry on the background thread and resolve with its bundle name.\nConcurrent callers share the bundle fetch. Each entry runs once per resolved bundle.\nThe runtime caches download failures by URL.": "在后台线程初始化逻辑入口并返回资源包标识。并发调用共享同一次资源请求，每个入口在同一个已解析的资源包中只执行一次。运行时按 URL 缓存下载错误。",
   "Initializes a new `ElementNode` instance to represent a Lynx Component or Tag.": "初始化一个新的 `ElementNode` 实例，用于表示一个 Lynx Component 或 Tag。",
   "Initializes a new `KittenLynxView` instance.": "初始化一个新的 `KittenLynxView` 实例。",
   "Inject content into the bottom of each JavaScript, CSS or declaration file.": "向每个 JavaScript、CSS 或声明文件的底部注入内容。",
