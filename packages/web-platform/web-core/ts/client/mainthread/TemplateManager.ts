@@ -57,8 +57,8 @@ export class TemplateManager {
     transformSP: boolean,
     overrideConfig?: Record<string, string>,
   ): Promise<DecodedTemplate> {
-    const isLazy = overrideConfig?.isLazy;
-    const isExternalBundle = overrideConfig?.isExternalBundle;
+    const isLazy = overrideConfig?.['isLazy'];
+    const isExternalBundle = overrideConfig?.['isExternalBundle'];
     // Decode modes and CSS transforms change executable wrappers or styles.
     // Other overrides belong to the first load of that decoding variant.
     const key = !transformVW && !transformVH && !transformREM && !transformSP
