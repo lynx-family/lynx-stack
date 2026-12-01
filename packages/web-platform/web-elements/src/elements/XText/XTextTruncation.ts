@@ -21,6 +21,10 @@ type NodeInfo = {
 type RectInfo = { rect: DOMRect; rectIndex: number } & NodeInfo;
 type RawLineInfo = RectInfo[];
 type LynxLineInfo = { start: number; end: number };
+type TextLayoutEventDetail = {
+  lineCount: number;
+  lines: (LynxLineInfo & { ellipsisCount: number })[];
+};
 type RangePosition = { container: Node; offset: number };
 
 const clamp = (value: number, min: number, max: number) =>
@@ -81,7 +85,6 @@ export class XTextTruncation
   #mutationObserver?: MutationObserver;
   #resizeObserver?: ResizeObserver;
   #inplaceEllipsisNode?: Node;
-  #textMeasure?: TextRenderingMeasureTool;
   #firstResizeObserverCallback = false;
   // attribute status
   #maxLength = NaN;
@@ -175,11 +178,10 @@ export class XTextTruncation
     }
     await document.fonts.ready;
     const parentBondingRect = this.#getInnerBox().getBoundingClientRect();
-    this.#textMeasure = new TextRenderingMeasureTool(
+    const measure = new TextRenderingMeasureTool(
       this.#dom,
       parentBondingRect,
     );
-    const measure = this.#textMeasure!;
     const maxLengthMeasureResult = !isNaN(this.#maxLength)
       ? measure.getNodeInfoByCharIndex(this.#maxLength)
       : undefined;
@@ -188,6 +190,11 @@ export class XTextTruncation
       ? measure.getLineInfo(this.#maxLine)
         ? measure.getLineInfo(this.#maxLine - 1)
         : undefined
+      : undefined;
+    // The line offsets are based on the original text, so all the lines must be
+    // measured before the inline-truncation is shown or the text is truncated.
+    const layoutEventLines = this.#enableLayoutEvent
+      ? this.#measureLines(measure, maxLengthEndAt)
       : undefined;
     let maxLineEndAt = Infinity;
     let ellipsisLength = 3;
@@ -294,7 +301,7 @@ export class XTextTruncation
         }
         this.#dom.setAttribute(XTextTruncation.exceedMathLengthAttribute, '');
       }
-      this.#sendLayoutEvent(truncateAt);
+      if (layoutEventLines) this.#sendLayoutEvent(layoutEventLines, truncateAt);
     }
   }
 
@@ -371,59 +378,42 @@ export class XTextTruncation
     this.#enableLayoutEvent = status;
   }
 
-  #sendLayoutEvent(truncateAt?: number) {
-    if (!this.#enableLayoutEvent) return;
-    const detail = new Proxy(this, {
-      get(that, property): any {
-        if (property === 'lineCount') {
-          if (!that.#textMeasure) {
-            that.#textMeasure = new TextRenderingMeasureTool(
-              that.#dom,
-              that.#dom.getBoundingClientRect(),
-            );
-          }
-          return that.#textMeasure.getLineCount();
-        } else if (property === 'lines') {
-          // event.detail.lines
-          return new Proxy(that, {
-            get(that, lineIndex): any {
-              // event.detail.lines[num]
-              const lineIndexNum = parseFloat(lineIndex.toString());
-              if (!isNaN(lineIndexNum)) {
-                if (!that.#textMeasure) {
-                  that.#textMeasure = new TextRenderingMeasureTool(
-                    that.#dom,
-                    that.#dom.getBoundingClientRect(),
-                  );
-                }
-                const lineInfo = that.#textMeasure.getLineInfo(lineIndexNum);
-                if (lineInfo) {
-                  return new Proxy(lineInfo, {
-                    get(lineInfo, property): any {
-                      // event.detail.lines[num].(<start>, <end>, <ellipsisCount>)
-                      switch (property) {
-                        case 'start':
-                        case 'end':
-                          return lineInfo[property];
-                        case 'ellipsisCount':
-                          if (
-                            truncateAt !== undefined
-                            && truncateAt >= lineInfo.start
-                            && truncateAt < lineInfo.end
-                          ) {
-                            return lineInfo.end - truncateAt;
-                          }
-                          return 0;
-                      }
-                    },
-                  });
-                }
-              }
-            },
-          });
-        }
-      },
-    });
+  /**
+   * Eagerly measures the lines within `text-maxline`, up to the line containing
+   * the character at `endAt`.
+   *
+   * **NOTE: this is expensive.** Only call it when the layout event is enabled.
+   */
+  #measureLines(
+    measure: TextRenderingMeasureTool,
+    endAt = Infinity,
+  ): LynxLineInfo[] {
+    const maxLine = isNaN(this.#maxLine) ? Infinity : this.#maxLine;
+    const lines: LynxLineInfo[] = [];
+    let lineInfo: LynxLineInfo | void;
+    while (
+      lines.length < maxLine
+      && (lineInfo = measure.getLineInfo(lines.length))
+      && lineInfo.start <= endAt
+    ) {
+      lines.push(lineInfo);
+    }
+    return lines;
+  }
+
+  /**
+   * The detail must be a plain JSON object, since it is posted to the
+   * background thread by the structured clone algorithm.
+   */
+  #sendLayoutEvent(measuredLines: LynxLineInfo[], truncateAt = Infinity) {
+    const lines = measuredLines
+      .filter(({ start }) => start <= truncateAt)
+      .map(({ start, end }) => ({
+        start,
+        end,
+        ellipsisCount: Math.max(end - truncateAt, 0),
+      }));
+    const detail: TextLayoutEventDetail = { lineCount: lines.length, lines };
     this.#dom.dispatchEvent(
       new CustomEvent('layout', { ...commonComponentEventSetting, detail }),
     );
@@ -440,7 +430,12 @@ export class XTextTruncation
     );
     this._handleAttributeChange();
     boostedQueueMicrotask(() => {
-      this.#sendLayoutEvent();
+      if (!this.#enableLayoutEvent) return;
+      const measure = new TextRenderingMeasureTool(
+        this.#dom,
+        this.#getInnerBox().getBoundingClientRect(),
+      );
+      this.#sendLayoutEvent(this.#measureLines(measure));
     });
   }
 }
@@ -463,14 +458,21 @@ class TextRenderingMeasureTool {
       const textNode = lastRectInfo.node as Text;
       const measurementRange = document.createRange();
       measurementRange.selectNode(textNode);
-      for (let charIndex = 0; charIndex < textNode.data.length; charIndex++) {
-        measurementRange.setEnd(textNode, charIndex);
+      // Once the range fills the target rect, extending it further only affects
+      // the following rects. So binary search for the first filling position.
+      let left = 0;
+      let right = textNode.data.length;
+      while (left < right) {
+        const mid = Math.floor((left + right) / 2);
+        measurementRange.setEnd(textNode, mid);
         const targetRect = measurementRange.getClientRects().item(rectIndex);
         if (targetRect && targetRect.right === rect.right) {
-          return charIndex;
+          right = mid;
+        } else {
+          left = mid + 1;
         }
       }
-      return textNode.data.length;
+      return left;
     } else {
       return 1;
     }
@@ -480,9 +482,8 @@ class TextRenderingMeasureTool {
     const { left: containerLeft } = this.#domRect;
     const lastLineInfo = this.#lazyLinesInfo[this.#lazyLinesInfo.length - 1];
     const lastNodeInfo = lastLineInfo?.[lastLineInfo.length - 1];
-    const nextNodeIndex = lastNodeInfo?.nodeIndex
-      ? lastNodeInfo?.nodeIndex + 1
-      : 0;
+    // The first node's index is 0, so do not test the index by its truthiness.
+    const nextNodeIndex = lastNodeInfo ? lastNodeInfo.nodeIndex + 1 : 0;
     for (
       let nodeIndex: number = nextNodeIndex,
         currentNodeInfo: NodeInfo | undefined;
@@ -541,24 +542,16 @@ class TextRenderingMeasureTool {
       }
     }
   }
-  /**
-   * **NOTE: this is expensive.**
-   * @returns
-   */
-  getLineCount() {
-    this.#genLinesInfoUntil(Infinity);
-    return this.#lazyLinesInfo.length;
-  }
   getLineInfo(lineIndex: number): LynxLineInfo | void {
     this.#genLinesInfoUntil(lineIndex + 1);
     if (lineIndex < this.#lazyLinesInfo.length) {
       // get caught info first
       const pervLineInfo = lineIndex > 0
-        ? this.#cachedLineInfo[lineIndex - 1] ?? {}
+        ? this.#cachedLineInfo[lineIndex - 1] ??= {}
         : undefined;
-      const currentLineInfo = this.#cachedLineInfo[lineIndex] ?? {};
+      const currentLineInfo = this.#cachedLineInfo[lineIndex] ??= {};
       const nextLineInfo = lineIndex < this.#lazyLinesInfo.length - 1
-        ? this.#cachedLineInfo[lineIndex + 1] ?? {}
+        ? this.#cachedLineInfo[lineIndex + 1] ??= {}
         : undefined;
       if (currentLineInfo.start === undefined) {
         // can't be firstline since the first line's start is already initialized at the constructor.

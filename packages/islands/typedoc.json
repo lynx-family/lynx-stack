@@ -1,0 +1,7 @@
+{
+  "entryPoints": [
+    "./src/index.ts",
+    "./src/react/index.ts"
+  ],
+  "tsconfig": "./tsconfig.build.json"
+}

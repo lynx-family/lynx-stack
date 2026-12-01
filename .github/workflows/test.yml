@@ -69,6 +69,8 @@ jobs:
         run: node .github/scripts/check-new-packages-published.cjs origin/main
       - name: Preact Dedupe Check
         run: node .github/scripts/check-single-preact-instance.cjs
+      - name: Internal Keyword Check
+        run: node .github/scripts/check-no-internal-keywords.cjs
       - name: API Check
         run: pnpm turbo api-extractor
       - name: Changeset Check
@@ -432,6 +434,10 @@ jobs:
         --coverage
         --testTimeout=50000
         --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
   test-rstest-windows:
     needs: build-windows
     uses: ./.github/workflows/workflow-test.yml
@@ -450,6 +456,10 @@ jobs:
         --testTimeout=50000
         --hookTimeout=50000
         && pnpm --filter @lynx-js/genui-openui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
         --coverage
         --testTimeout=50000
         --hookTimeout=50000

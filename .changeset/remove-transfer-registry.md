@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Remove the experimental `TransferRegistry` export from `@lynx-js/react/internal` and its associated transfer runtime and examples while the transfer protocol continues to evolve outside the core runtime.
+Remove `@lynx-js/react/experimental/transfer`, the `TransferRegistry` re-export from `@lynx-js/react/internal`, and the associated runtime and examples. The transfer protocol is no longer part of the core ReactLynx runtime.

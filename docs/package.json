@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/lynx-stack-docs",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "The Lynx Stack API reference as MDX pages: the build configuration, the Rsbuild plugins, ReactLynx and every @lynx-js package.",
   "keywords": [
     "Lynx",
@@ -50,6 +50,7 @@
     "@lynx-js/genui-reactlynx": "workspace:*",
     "@lynx-js/gesture-runtime": "workspace:*",
     "@lynx-js/i18next-translation-dedupe": "workspace:*",
+    "@lynx-js/islands": "workspace:*",
     "@lynx-js/kitten-lynx-test-infra": "workspace:*",
     "@lynx-js/lynx-bundle-rslib-config": "workspace:*",
     "@lynx-js/lynx-xml": "workspace:*",

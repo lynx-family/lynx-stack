@@ -5,6 +5,7 @@ packages:
   - packages/genui
   - packages/genui/*
   - packages/i18n/*
+  - packages/islands
   - packages/lynx/*
   - packages/lynx-xml
   - packages/repl
@@ -117,7 +118,7 @@ peerDependencyRules:
 
 # Default catalogs
 catalog:
-  "@microsoft/api-extractor": "7.59.4"
+  "@microsoft/api-extractor": "7.60.1"
   typescript: &typescript-version "6.0.3"
 
 catalogs:
@@ -147,10 +148,10 @@ catalogs:
 
   # Rspack monorepo packages
   rspack:
-    "@rspack/cli": "2.3.3"
-    "@rspack/core": "2.3.3"
+    "@rspack/cli": "2.3.4"
+    "@rspack/core": "2.3.4"
     "@rspack/dev-server": "2.2.2"
-    "@rspack/test-tools": "2.3.3"
+    "@rspack/test-tools": "2.3.4"
 
   # Rstest monorepo packages
   rstest:

@@ -2,6 +2,8 @@
 applyTo: "packages/react/runtime/**"
 ---
 
+Keep the transfer protocol outside the ReactLynx runtime. Do not re-export `TransferRegistry` from the eager or lazy internal entrypoints or add transfer-only hooks to page rendering, worklet dispatch, or ref handling.
+
 When updating runtime snapshot tests for preview preact builds that carry named children props like `$0` and slot-index semantics, keep `list` host snapshots isolated from surrounding `view`/`text` snapshots by creating a standalone `__SNAPSHOT__(<list>{HOLE}</list>)` and inserting it into the outer snapshot.
 To cover SSR hydration of coalesced list snapshots, use a `*.legacy-slot.test.jsx` fixture and assert that the list slot has a nonzero element index. List callbacks and recycling maps must use the element selected by `slot[0][1]`, while `__element_root` remains `__elements[0]` for parent insertion and removal. Clear all three native list callbacks before SSR hydration so callbacks from the server render cannot mask a missing or misplaced callback binding.
 Element Template List registers only `component-at-index` and `enqueue-component`; do not register `component-at-indexes`. Keep first-screen creation, typed patch creation and attribute updates, transform contracts, and teardown test expectations aligned with these two callbacks. Snapshot List still uses its batch callback and the shared `ComponentAtIndexesCallback` declarations.

@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/web-core",
-  "version": "0.26.9",
+  "version": "0.27.0",
   "description": "The Web Platform of Lynx / Lynx for Web",
   "repository": {
     "type": "git",
@@ -18,6 +18,7 @@
     },
     "./encode": {
       "types": "./dist/encode/index.d.ts",
+      "browser": "./dist/encode/index.js",
       "import": "./dist/encode_prod/index.js",
       "default": "./dist/encode_prod/index.js"
     },

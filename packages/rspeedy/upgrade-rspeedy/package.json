@@ -1,6 +1,6 @@
 {
   "name": "upgrade-rspeedy",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "description": "Upgrade Rspeedy-related packages",
   "keywords": [
     "webpack",
@@ -48,6 +48,7 @@
     "@lynx-js/genui": "workspace:*",
     "@lynx-js/gesture-runtime": "workspace:*",
     "@lynx-js/i18next-translation-dedupe": "workspace:*",
+    "@lynx-js/islands": "workspace:*",
     "@lynx-js/kitten-lynx-test-infra": "workspace:*",
     "@lynx-js/lynx-bundle-rslib-config": "workspace:*",
     "@lynx-js/lynx-runtime": "workspace:*",
