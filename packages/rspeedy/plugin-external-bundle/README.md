@@ -246,3 +246,26 @@ remain asynchronous even when the callback returns `false`. Existing boolean
 options retain their behavior. External bundles that consume this ReactLynx
 namespace must also use `output.externalsPresets.reactlynx: { async: true }` in
 `defineExternalBundleRslibConfig` so subpath imports await the namespace.
+
+### Load externals with a custom loader
+
+Use `loader` to compute the URL of each external bundle, for example to pick a
+CDN or fall back to another host on retry. The path is relative to the project
+root, and the module is bundled into the app, so it can import configuration:
+
+```js
+pluginExternalBundle({
+  externalsPresets: { reactlynx: true },
+  loader: './src/external-loader.js',
+})
+```
+
+```js
+// src/external-loader.js
+export default function loader(req) {
+  return req.url.replace('cdn-a.example', 'cdn-b.example')
+}
+```
+
+The loader receives `{ url }` and returns a string, or a Promise of one for an
+asynchronous external.
