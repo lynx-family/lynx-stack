@@ -353,7 +353,8 @@ test('hot updates entry styles using the view\'s template config', async () => {
     const css = styleText(instance);
     expect(css).toContain('.hmr-probe');
     expect(css).toContain('background-color:blue');
-    expect(css).not.toContain('l-e-name');
+    expect(css).toContain('.hmr-probe:not([l-e-name])');
+    expect(css).not.toContain(`l-e-name="${instance.templateUrl}"`);
   } finally {
     await instance[Symbol.asyncDispose]();
   }
@@ -389,7 +390,8 @@ test('keeps hot update scope independent for views loading the same URL', async 
     expect(styleText(scoped)).toContain('background-color:blue');
     expect(styleText(unscoped)).toContain('background-color:blue');
     expect(styleText(scoped)).toContain(`l-e-name="${url}"`);
-    expect(styleText(unscoped)).not.toContain('l-e-name');
+    expect(styleText(unscoped)).toContain('.hmr-probe:not([l-e-name])');
+    expect(styleText(unscoped)).not.toContain(`l-e-name="${url}"`);
   } finally {
     await scoped[Symbol.asyncDispose]();
     await unscoped[Symbol.asyncDispose]();
