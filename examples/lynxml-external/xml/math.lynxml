@@ -35,7 +35,8 @@
       }
 
       return {
-        render({ container, pageId }, props) {
+        render({ container: hostContainer, pageId }, props) {
+          container = hostContainer;
           sum = row(pageId);
           product = row(pageId);
           reply = 'math:product:' + __GetElementUniqueID(sum.text);
