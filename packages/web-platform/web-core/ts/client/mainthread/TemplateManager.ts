@@ -54,23 +54,28 @@ export class TemplateManager {
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
+    transformSP: boolean,
     overrideConfig?: Record<string, string>,
   ): Promise<DecodedTemplate> {
-    const key = !transformVW && !transformVH && !transformREM
-        && !Object.keys(overrideConfig ?? {}).length
+    const isLazy = overrideConfig?.isLazy;
+    const isExternalBundle = overrideConfig?.isExternalBundle;
+    // Decode modes and CSS transforms change executable wrappers or styles.
+    // Other overrides belong to the first load of that decoding variant.
+    const key = !transformVW && !transformVH && !transformREM && !transformSP
+        && isLazy === undefined && isExternalBundle === undefined
       ? url
       : JSON.stringify([
         url,
         transformVW,
         transformVH,
         transformREM,
-        Object.entries(overrideConfig ?? {}).sort(([a], [b]) =>
-          a.localeCompare(b)
-        ),
+        transformSP,
+        isLazy,
+        isExternalBundle,
       ]);
-    if (this.#bundles.has(key)) {
-      return (async () => {
-        const bundle = this.#bundles.get(key)!;
+    const cached = this.#bundles.get(key) ?? this.#loadingPromises.get(key);
+    if (cached) {
+      return Promise.resolve(cached).then(async bundle => {
         const config = (bundle?.config || {}) as PageConfig;
         const lynxViewInstance = await lynxViewInstancePromise;
         if (lynxViewInstance.templateUrl === url) {
@@ -78,39 +83,23 @@ export class TemplateManager {
         }
         lynxViewInstance.backgroundThread.markTiming('decode_start');
         lynxViewInstance.onPageConfigReady(config);
-        lynxViewInstance.onStyleInfoReady(url, bundle);
-        await lynxViewInstance.onMTSScriptsLoaded(
-          url,
-          config.isLazy === 'true',
-          bundle,
-        );
-        await lynxViewInstance.onBTSScriptsLoaded(
-          url,
-          config.isExternalBundle === 'true',
-          bundle,
-        );
-        return bundle;
-      })();
-    } else if (this.#loadingPromises.has(key)) {
-      return this.#loadingPromises.get(key)!.then(async bundle => {
-        const config = (bundle?.config || {}) as PageConfig;
-        const lynxViewInstance = await lynxViewInstancePromise;
-        if (lynxViewInstance.templateUrl === url) {
-          lynxViewInstance.template = bundle;
+        if (bundle.styleSheet) {
+          lynxViewInstance.onStyleInfoReady(url, bundle);
         }
-        lynxViewInstance.backgroundThread.markTiming('decode_start');
-        lynxViewInstance.onPageConfigReady(config);
-        lynxViewInstance.onStyleInfoReady(url, bundle);
-        await lynxViewInstance.onMTSScriptsLoaded(
-          url,
-          config.isLazy === 'true',
-          bundle,
-        );
-        await lynxViewInstance.onBTSScriptsLoaded(
-          url,
-          config.isExternalBundle === 'true',
-          bundle,
-        );
+        if (bundle.lepusCode) {
+          await lynxViewInstance.onMTSScriptsLoaded(
+            url,
+            config.isLazy === 'true',
+            bundle,
+          );
+        }
+        if (bundle.backgroundCode) {
+          await lynxViewInstance.onBTSScriptsLoaded(
+            url,
+            config.isExternalBundle === 'true',
+            bundle,
+          );
+        }
         return bundle;
       });
     } else {
@@ -121,6 +110,7 @@ export class TemplateManager {
         transformVW,
         transformVH,
         transformREM,
+        transformSP,
         overrideConfig,
         key,
       );
@@ -135,9 +125,12 @@ export class TemplateManager {
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
+    transformSP: boolean,
     overrideConfig?: Partial<PageConfig>,
     key = url,
   ): Promise<DecodedTemplate> {
+    const fetchUrl = new URL(url, location.href).href;
+    this.#loadingBundles.get(key)!.sourceURL = fetchUrl;
     const currentTime = performance.now() + performance.timeOrigin;
     lynxViewInstancePromise.then((instance) => {
       instance.backgroundThread.markTiming(
@@ -153,10 +146,11 @@ export class TemplateManager {
     const msg: LoadTemplateMessage = {
       type: 'load',
       url,
-      fetchUrl: (new URL(url, location.href)).toString(),
+      fetchUrl,
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       overrideConfig,
       decodeKey: key,
     };
@@ -258,9 +252,10 @@ export class TemplateManager {
     instancePromise: Promise<LynxViewInstance>,
     key: string,
   ) {
+    const bundle = this.#loadingBundles.get(key);
     const previous = this.#sectionQueues.get(key) ?? Promise.resolve();
     const queued = previous.then(() =>
-      this.#handleSection(msg, instancePromise, key)
+      this.#handleSection(msg, instancePromise, key, bundle)
     );
     this.#sectionQueues.set(key, queued);
     void queued.catch(() => {});
@@ -312,6 +307,7 @@ export class TemplateManager {
     msg: SectionMessage,
     instancePromise: Promise<LynxViewInstance>,
     key: string,
+    bundle: DecodedTemplate | undefined,
   ) {
     const [
       instance,
@@ -321,6 +317,19 @@ export class TemplateManager {
       wasm.then((wasm) => (wasm.wasmInstance.StyleSheetResource)),
     ]);
     const { label, data, url } = msg;
+    // A decode error can reject the load while this section awaits its view.
+    // A retry owns a different bundle, even when it reuses the same cache key.
+    if (!bundle || this.#loadingBundles.get(key) !== bundle) {
+      if (
+        label === TemplateSectionLabel.LepusCode
+        || label === TemplateSectionLabel.Manifest
+      ) {
+        for (const blobUrl of Object.values(data as Record<string, string>)) {
+          URL.revokeObjectURL(blobUrl);
+        }
+      }
+      return;
+    }
     switch (label) {
       case TemplateSectionLabel.Configurations: {
         instance.backgroundThread.markTiming('decode_start');
@@ -336,11 +345,8 @@ export class TemplateManager {
           new Uint8Array(data as ArrayBuffer),
           document,
         );
-        const bundle = this.#loadingBundles.get(key);
-        if (bundle) {
-          bundle.styleSheet = resource;
-        }
-        instance.onStyleInfoReady(url, bundle!);
+        bundle.styleSheet = resource;
+        instance.onStyleInfoReady(url, bundle);
         break;
       }
       case TemplateSectionLabel.LepusCode: {

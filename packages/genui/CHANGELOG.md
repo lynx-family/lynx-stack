@@ -1,5 +1,86 @@
 # @lynx-js/genui
 
+## 0.9.0
+
+### Minor Changes
+
+- Apply every `MessageStore` mutation in the order it was made, and stop repeating work that changes nothing. ([#4414](https://github.com/lynx-family/lynx-stack/pull/4414))
+
+  - `push` no longer copies the buffer; `getSnapshot()` builds its frozen array on demand. `<A2UI>` applies messages when the store reports them instead of re-rendering its shell for every push.
+  - A rejected `replace` is reported once. Its appended tail is still ignored until a corrected `replace` or a `clear`, but later pushes no longer re-evaluate the rejected snapshot or resend its errors.
+  - Swapping `messageStore` for another non-null store reconciles to the new store's contents, as `replace` does, instead of skipping its first messages.
+  - A component definition or data value identical to the current one is a no-op. Template instances are rebuilt only when their items or their template change, and instances whose item is gone are released.
+  - Components may arrive in any order across messages: a parent renders a child once both exist. Nested templates expand against each item.
+  - A `@call` returning a new non-JSON object on every call no longer causes a render loop, and a failing expression is reported once per agent update instead of on every evaluation.
+  - A surface that names no catalog uses the catalog passed to `<A2UI>`; a surface that names an unregistered catalog reports `VALIDATION_FAILED` once.
+  - A malformed message is reported and skipped without discarding the messages after it.
+
+  `MessageProcessor.registerCatalog` accepts `{ default: true }`, and `NodeRendererProps` is exported.
+- Add `messageStore.replace(fullMessages)` for streams that end with a complete response. Reconcile final state while retaining unchanged components and local input on unchanged server fields, remove missing state, and continue consuming subsequent `push` calls. Replacement snapshots do not replay RPC calls or responses. ([#4404](https://github.com/lynx-family/lynx-stack/pull/4404))
+
+  Rejected replacements report errors and leave the live state and consumption cursor unchanged; appended messages wait for a corrected replacement or a buffer clear. `MessageProcessor.replaceMessages` returns whether it accepted the snapshot. Fix messages being skipped when `clear()` and `push()` occur in the same batch.
+
+  Match array entries by unique `id` or `key` to preserve local edits through server insertions, deletions, and reordering. Arrays without usable identities merge by index when all three lengths agree; otherwise they use the server array. Recognize child references from catalog schemas or built-in child fields instead of treating every matching string as a component ID.
+
+  Use `replace([])` to clear rendered surfaces; `clear()` retains its buffer-only behavior. Preserve existing `push` lifecycle behavior: deleting the active surface leaves a blank renderer, and switching surfaces does not force a subtree remount.
+
+### Patch Changes
+
+- Updated dependencies [[`0bc72b7`](https://github.com/lynx-family/lynx-stack/commit/0bc72b732eb417d747010b48193d51736ffbae8f), [`39d0f11`](https://github.com/lynx-family/lynx-stack/commit/39d0f11480245f9beb3583f1f4781d3cf7912eb4)]:
+  - @lynx-js/react-rsbuild-plugin@0.22.5
+  - @lynx-js/react-signals@0.0.7
+  - @lynx-js/config-rsbuild-plugin@0.3.0
+  - @lynx-js/rsbuild-plugin@0.2.1
+
+## 0.8.1
+
+### Patch Changes
+
+- Fix an A2UI render loop when a component receives an array of objects or a synchronous `@call` returns a fresh array or object with unchanged contents. ([#4386](https://github.com/lynx-family/lynx-stack/pull/4386))
+
+- Updated dependency `@rsbuild/core` to `2.3.3`. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+  Updated dependency `@rspack/lite-tapable` to `1.3.0`.
+- Updated dependencies [[`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`a15eef3`](https://github.com/lynx-family/lynx-stack/commit/a15eef3aafec495999f65f95d27c55a545bd44c1), [`60fcc06`](https://github.com/lynx-family/lynx-stack/commit/60fcc06984cdb7ffcdc281cc649e70aacfee2399)]:
+  - @lynx-js/config-rsbuild-plugin@0.3.0
+  - @lynx-js/react-rsbuild-plugin@0.22.4
+  - @lynx-js/rsbuild-plugin@0.2.0
+  - @lynx-js/react-signals@0.0.7
+
+## 0.8.0
+
+### Minor Changes
+
+- **Breaking change:** Migrate the ReactLynx renderer and GenUI server to A2UI v1.0 only. Reject older protocol messages and action requests; regenerate existing v0.9 streams and send versioned action envelopes. Replace imports from `@lynx-js/genui/a2ui/0.9` with `@lynx-js/genui/a2ui` or `@lynx-js/genui/a2ui/1.0`. Support inline surface initialization, typed data-model replacement and deletion, structured validation results, and catalog-scoped function messages. Preserve v1.0 state when compacting snapshots and expose an `onMessage` callback for protocol events and transport metadata. ([#3933](https://github.com/lynx-family/lynx-stack/pull/3933))
+
+  Catalog serialization now requires component manifests and emits catalog IDs, discriminators, and standard union definitions. Preserve validation logic composition, system-function interpolation, and resolved action userMessage values.
+
+  Align the client, server, catalogs, prompts, examples, and snapshots with the current A2UI 1.0 wire contract (`version: "1.0"`, `@path`, `@call`, and prefixed component envelope fields). Remove the older Web SDK dependency and protocol aliases; enforce function permissions, argument validation, correlated RPC errors, and composition rules.
+
+### Patch Changes
+
+- Allow `A2UI` to receive `messageStore={null}` and render nothing without calling `renderEmpty`. Passing a store afterward starts a new rendering session and processes buffered and subsequent messages. Switching back to null unsubscribes from the store and clears the rendered surface. `renderEmpty` applies only to a non-null store with no surface ready yet. ([#3933](https://github.com/lynx-family/lynx-stack/pull/3933))
+
+- Fix A2UI schema validation initialization in the Lynx Web runtime. Fix CLI version output in published packages and preserve pkg.pr.new dependency URLs when creating projects from a preview release. Print the pnpm install flag needed for preview URL dependencies. ([#3933](https://github.com/lynx-family/lynx-stack/pull/3933))
+
+- Fix A2UI native bundle loading by removing BigInt operations and the global URL dependency from the bundled schema validator while preserving exact decimal multipleOf checks. Invalidate the schema build cache when dependency patches change. ([#4346](https://github.com/lynx-family/lynx-stack/pull/4346))
+
+  Make A2UI number, currency, date, and plural formatting work without Intl. Remove DateTimeInput's replaceAll dependency and add createBasicFunctions for per-catalog native URL navigation callbacks. Report unavailable navigation instead of silently ignoring it.
+- Updated dependencies [[`3ff5a02`](https://github.com/lynx-family/lynx-stack/commit/3ff5a0282f904f44fb1425e051a1251feeb87255)]:
+  - @lynx-js/rsbuild-plugin@0.1.9
+  - @lynx-js/react-rsbuild-plugin@0.22.3
+  - @lynx-js/react-signals@0.0.7
+  - @lynx-js/config-rsbuild-plugin@0.2.5
+
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [[`d995d6c`](https://github.com/lynx-family/lynx-stack/commit/d995d6c95ece6e0d52147ac71b73aaec94c1dd54)]:
+  - @lynx-js/react-rsbuild-plugin@0.22.2
+  - @lynx-js/react-signals@0.0.7
+  - @lynx-js/config-rsbuild-plugin@0.2.5
+  - @lynx-js/rsbuild-plugin@0.1.8
+
 ## 0.7.2
 
 ### Patch Changes

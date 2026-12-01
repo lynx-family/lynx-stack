@@ -10,13 +10,15 @@ import { afterEach, expect, rstest, test } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import type { LynxViewElement } from '../ts/client/mainthread/LynxView.js';
 import { templateManager } from '../ts/client/mainthread/TemplateManager.js';
-import type { JSRealm } from '../ts/types/index.js';
+import { encode } from '../ts/encode/webEncoder.js';
+import type { JSRealm, PageConfig } from '../ts/types/index.js';
 
 const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
 const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
 
 afterEach(() => {
   rstest.restoreAllMocks();
+  rstest.unstubAllGlobals();
   if (originalRequestAnimationFrame) {
     globalThis.requestAnimationFrame = originalRequestAnimationFrame;
   } else {
@@ -29,7 +31,10 @@ afterEach(() => {
   }
 });
 
-function createInstance(loadScript: JSRealm['loadScript']) {
+function createInstance(
+  loadScript: JSRealm['loadScript'],
+  config = {} as PageConfig,
+) {
   const parentDom = document.createElement('div') as LynxViewElement;
   const rootDom = parentDom.attachShadow({ mode: 'open' });
   const globalWindow = {} as typeof globalThis;
@@ -45,7 +50,7 @@ function createInstance(loadScript: JSRealm['loadScript']) {
     false,
     undefined,
   );
-  instance.onPageConfigReady({});
+  instance.onPageConfigReady(config);
   return instance;
 }
 
@@ -163,4 +168,214 @@ test('a rejected external load can be retried', async () => {
   });
 
   expect(fetchBundle).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  { url: 'remote.web.bundle', config: { isExternalBundle: 'true' } },
+  { url: 'app.web.bundle', config: { isExternalBundle: 'true' } },
+  { url: 'legacy-external.web.bundle', config: {} },
+])('registers external root sections for on-demand execution: $url', async ({
+  url,
+  config,
+}) => {
+  const loadScript = rstest.fn();
+  const instance = createInstance(loadScript);
+  const executePage = rstest.spyOn(instance, 'onMTSScriptsExecuted')
+    .mockImplementation(() => {});
+  const lepusCode = { root: 'blob:external-root' };
+  const sourceURL = new URL(url, 'https://example.com/app/index.html').href;
+  await instance.onMTSScriptsLoaded(url, false, { lepusCode, config, sourceURL });
+
+  expect(instance.lepusCodeUrls.get(url)).toBe(lepusCode);
+  expect(loadScript).not.toHaveBeenCalled();
+  expect(executePage).not.toHaveBeenCalled();
+
+  const exports = { external: true };
+  rstest.mocked(instance.mtsRealm.loadScriptSync).mockReturnValue(exports);
+  expect(instance.mainThreadGlobalThis.lynx.loadScript('root', {
+    bundleName: url,
+  })).toBe(exports);
+  expect(instance.mtsRealm.loadScriptSync).toHaveBeenCalledWith(
+    'blob:external-root',
+    sourceURL,
+  );
+});
+
+test('executes the entry card root and starts its page lifecycle', async () => {
+  const pageLocation = new URL('https://example.com/after-fetch/index.html');
+  rstest.stubGlobal('location', pageLocation);
+  const loadScript = rstest.fn<JSRealm['loadScript']>(async () => {
+    // Entry execution can load embedded chunks before fetchBundle resolves.
+    expect(instance.mainThreadGlobalThis.__LoadLepusChunk('chunk.js')).toBe(true);
+  });
+  const instance = createInstance(loadScript);
+  const executePage = rstest.spyOn(instance, 'onMTSScriptsExecuted')
+    .mockImplementation(() => {});
+  const sourceURL = 'https://example.com/app/app.web.bundle';
+
+  await instance.onMTSScriptsLoaded(instance.templateUrl, false, {
+    sourceURL,
+    config: { isExternalBundle: 'false' },
+    lepusCode: { root: 'blob:entry-root', 'chunk.js': 'blob:entry-chunk' },
+  });
+
+  expect(loadScript).toHaveBeenCalledTimes(1);
+  expect(loadScript).toHaveBeenCalledWith('blob:entry-root', `${sourceURL}/root`);
+  expect(instance.mtsRealm.loadScriptSync).toHaveBeenCalledWith(
+    'blob:entry-chunk',
+    `${sourceURL}/chunk.js`,
+  );
+  expect(executePage).toHaveBeenCalledTimes(1);
+
+  pageLocation.pathname = '/after-registration/index.html';
+  instance.mainThreadGlobalThis.__LoadLepusChunk('chunk.js');
+  expect(instance.mtsRealm.loadScriptSync).toHaveBeenLastCalledWith(
+    'blob:entry-chunk',
+    `${sourceURL}/chunk.js`,
+  );
+});
+
+test('executes lazy roots from their fetch URL while preserving logical identity', async () => {
+  const url = './catalog.web.bundle';
+  const sourceURL = 'https://example.com/app/catalog.web.bundle';
+  rstest.stubGlobal(
+    'location',
+    new URL('https://example.com/navigated/index.html'),
+  );
+  const exports = { ids: ['catalog'], modules: {} };
+  const loadScript = rstest.fn(async () => exports);
+  const instance = createInstance(loadScript);
+  const processEvalResult = rstest.fn((result: unknown) => result);
+  instance.mainThreadGlobalThis.processEvalResult = processEvalResult;
+  rstest.spyOn(templateManager, 'fetchBundle').mockResolvedValue({
+    sourceURL,
+    lepusCode: { root: 'blob:lazy-root' },
+  });
+
+  await expect(instance.queryComponent(url)).resolves.toBe(exports);
+  expect(loadScript).toHaveBeenCalledWith('blob:lazy-root', `${sourceURL}/root`);
+  expect(processEvalResult).toHaveBeenCalledWith(exports, url);
+});
+
+const hotUpdateConfig: PageConfig = {
+  enableCSSSelector: 'true',
+  enableRemoveCSSScope: 'false',
+  defaultDisplayLinear: 'false',
+  defaultOverflowVisible: 'false',
+  enableJSDataProcessor: 'false',
+  isLazy: 'false',
+  cardType: 'react',
+};
+
+function hotUpdateBundle(isLazy: boolean): string {
+  return Buffer.from(encode({
+    styleInfo: {
+      '0': [{
+        type: 'StyleRule',
+        selectorText: { value: '.hmr-probe' },
+        style: [{ name: 'background-color', value: 'blue' }],
+        variables: {},
+      }],
+    },
+    manifest: {},
+    cardType: 'react',
+    appType: isLazy ? 'DynamicComponent' : 'card',
+    pageConfig: {},
+    lepusCode: {},
+    customSections: {},
+    elementTemplates: {},
+  } as unknown as Parameters<typeof encode>[0])).toString('base64');
+}
+
+function styleText(instance: LynxViewInstance): string {
+  return Array.from(
+    instance.rootDom.querySelectorAll('style'),
+    style => style.textContent ?? '',
+  ).join('\n');
+}
+
+test.each([
+  ['QueryComponent lazy', true, 'QueryComponent', true],
+  ['FetchBundle lazy', true, 'FetchBundle', false],
+  ['external', false, undefined, false],
+] as const)(
+  'hot updates %s styles with the installed bundle config',
+  async (_name, isLazy, lazyBundleFetcher, scoped) => {
+    const instance = createInstance(rstest.fn(), hotUpdateConfig);
+    const url = 'https://cdn.example.com/hmr.web.bundle';
+    rstest.spyOn(templateManager, 'fetchBundle').mockResolvedValue({
+      config: {
+        ...hotUpdateConfig,
+        isLazy: isLazy ? 'true' : 'false',
+        isExternalBundle: isLazy ? 'false' : 'true',
+        ...(lazyBundleFetcher === undefined ? {} : { lazyBundleFetcher }),
+      },
+    });
+
+    try {
+      await expect(instance.loadExternalBundle(url, { isLazyBundle: isLazy }))
+        .resolves.toMatchObject({ code: 0 });
+      instance.replaceStyleSheetWithBase64(hotUpdateBundle(isLazy), url);
+
+      const css = styleText(instance);
+      expect(css).toContain('.hmr-probe');
+      expect(css).toContain('background-color:blue');
+      expect(css.includes(`l-e-name="${url}"`)).toBe(scoped);
+    } finally {
+      await instance[Symbol.asyncDispose]();
+    }
+  },
+);
+
+test('hot updates entry styles using the view\'s template config', async () => {
+  const instance = createInstance(rstest.fn(), hotUpdateConfig);
+  instance.template = { config: hotUpdateConfig };
+
+  try {
+    instance.replaceStyleSheetWithBase64(hotUpdateBundle(false));
+
+    const css = styleText(instance);
+    expect(css).toContain('.hmr-probe');
+    expect(css).toContain('background-color:blue');
+    expect(css).not.toContain('l-e-name');
+  } finally {
+    await instance[Symbol.asyncDispose]();
+  }
+});
+
+test('keeps hot update scope independent for views loading the same URL', async () => {
+  const scoped = createInstance(rstest.fn(), hotUpdateConfig);
+  const unscoped = createInstance(rstest.fn(), hotUpdateConfig);
+  const url = 'https://cdn.example.com/shared-hmr.web.bundle';
+  rstest.spyOn(templateManager, 'fetchBundle')
+    .mockResolvedValueOnce({
+      config: {
+        ...hotUpdateConfig,
+        isLazy: 'true',
+        lazyBundleFetcher: 'QueryComponent',
+      },
+    })
+    .mockResolvedValueOnce({
+      config: {
+        ...hotUpdateConfig,
+        isLazy: 'true',
+        lazyBundleFetcher: 'FetchBundle',
+      },
+    });
+
+  try {
+    await scoped.loadExternalBundle(url, { isLazyBundle: true });
+    await unscoped.loadExternalBundle(url, { isLazyBundle: true });
+    const update = hotUpdateBundle(true);
+    scoped.replaceStyleSheetWithBase64(update, url);
+    unscoped.replaceStyleSheetWithBase64(update, url);
+
+    expect(styleText(scoped)).toContain('background-color:blue');
+    expect(styleText(unscoped)).toContain('background-color:blue');
+    expect(styleText(scoped)).toContain(`l-e-name="${url}"`);
+    expect(styleText(unscoped)).not.toContain('l-e-name');
+  } finally {
+    await scoped[Symbol.asyncDispose]();
+    await unscoped[Symbol.asyncDispose]();
+  }
 });

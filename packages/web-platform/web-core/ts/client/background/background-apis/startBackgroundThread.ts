@@ -18,11 +18,13 @@ export function startBackgroundThread(
     mainThreadMessagePort,
     napiModulesMap,
     nativeModulesMap,
+    nativeModulesInitData,
     initData,
     globalProps,
     customSections,
     cardType,
     entryTemplateUrl,
+    isProfiling,
   } = startMessage;
   const mainThreadPort = mainThreadMessagePort;
   const mainThreadRpc = new Rpc(mainThreadPort, 'bg-to-main');
@@ -34,6 +36,8 @@ export function startBackgroundThread(
     nativeModulesMap,
     entryTemplateUrl,
     cardType,
+    isProfiling,
+    nativeModulesInitData,
   );
   const lynxCore = import(
     /* webpackChunkName: "lynx-core-chunk" */

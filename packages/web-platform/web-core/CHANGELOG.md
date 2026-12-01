@@ -1,5 +1,61 @@
 # @lynx-js/web-core
 
+## 0.27.0
+
+### Minor Changes
+
+- Add `lynxView.sendNativeModuleEvent(moduleName, data)` and `context.setEventHandler(handler)` on `NativeModuleContext` to push per-view, per-module structured-cloneable events from the main thread to background native modules. ([#4411](https://github.com/lynx-family/lynx-stack/pull/4411))
+
+- Add an optional `nativeModulesInitData` property on `lynx-view` to pass per-module structured-cloneable initial data via the 3rd context argument (`{ initData }`) to background native module factories without changing `nativeModulesMap`. ([#4405](https://github.com/lynx-family/lynx-stack/pull/4405))
+
+### Patch Changes
+
+- Resolve `@lynx-js/web-core/encode` to the unbundled encoder under the `browser` condition. A browser bundle now loads its wasm through the bundler instead of `node:fs`, so `WebEncodePlugin` can encode web bundles in the browser through `@rspack/browser`. Node.js keeps using the prebuilt `dist/encode_prod`. ([#4426](https://github.com/lynx-family/lynx-stack/pull/4426))
+
+- Add an opt-in `sp` unit transform. Set the `transform-sp` attribute or the `transformSP` property on `<lynx-view>` to rewrite `sp` lengths in stylesheets and inline styles to `calc(N * var(--sp-unit))`. `--sp-unit` defaults to `1px`; set it on the `<lynx-view>` to follow the system font scale. ([#4395](https://github.com/lynx-family/lynx-stack/pull/4395))
+
+  ```html
+  <lynx-view url="https://example.com/template.js" transform-sp="true" style="--sp-unit: 1.3px"></lynx-view>
+  ```
+- Updated dependencies [[`113c47d`](https://github.com/lynx-family/lynx-stack/commit/113c47de28f42569fc2ae8491b4b7ad58d9086e7)]:
+  - @lynx-js/web-elements@0.12.20
+  - @lynx-js/web-worker-rpc@0.27.0
+
+## 0.26.9
+
+### Patch Changes
+
+- Extract the single-file Lynx XML parser into the `@lynx-js/lynx-xml/parser` entry point and use it in the Web encoder. ([#4394](https://github.com/lynx-family/lynx-stack/pull/4394))
+
+  Add `@lynx-js/lynx-xml` to the packages supported by `upgrade-rspeedy`.
+- Preserve outer CommonJS exports when a main-thread script synchronously loads another external bundle chunk. ([#4354](https://github.com/lynx-family/lynx-stack/pull/4354))
+- Updated dependencies [[`a7bd55e`](https://github.com/lynx-family/lynx-stack/commit/a7bd55eb0265bb8e9ec72e0e904ae73d5b6804f7), [`12bd999`](https://github.com/lynx-family/lynx-stack/commit/12bd999852d7594a7dca98513ab8d7adbbb4bd38), [`84b0e5b`](https://github.com/lynx-family/lynx-stack/commit/84b0e5b14bac15de0728b3c93f7540ff5ea3178c)]:
+  - @lynx-js/lynx-xml@0.1.0
+  - @lynx-js/web-elements@0.12.19
+  - @lynx-js/web-worker-rpc@0.26.9
+
+## 0.26.8
+
+### Patch Changes
+
+- Support querying `id`, `dataset`, and `tag` with `NodesRef.fields()` from background-thread code, including ReactLynx `useEffect` callbacks. ([#4336](https://github.com/lynx-family/lynx-stack/pull/4336))
+
+- Support synchronous main-thread `lynx.module(name)` calls through host-provided `lynx-view.mainThreadModules`. ([#4343](https://github.com/lynx-family/lynx-stack/pull/4343))
+
+- Add the `is-profiling` attribute and `isProfiling` property to `<lynx-view>`. `lynx.performance.isProfileRecording()` now returns `true` only when profiling is explicitly enabled for the view and browser User Timing is available. Profiling is off by default. Configure it before loading the view; changes require reloading the view. ([#4330](https://github.com/lynx-family/lynx-stack/pull/4330))
+- Updated dependencies [[`a619bb3`](https://github.com/lynx-family/lynx-stack/commit/a619bb3344a4cdf0f145a34f3dca44ef71ee05d2)]:
+  - @lynx-js/web-elements@0.12.18
+  - @lynx-js/web-worker-rpc@0.26.8
+
+## 0.26.7
+
+### Patch Changes
+
+- Subtract the lynx-view top-left offset from mouse event clientX/clientY, matching the normalization already applied to x/y. Preserve pageX/pageY as document coordinates. ([#4273](https://github.com/lynx-family/lynx-stack/pull/4273))
+- Updated dependencies [[`27d5db9`](https://github.com/lynx-family/lynx-stack/commit/27d5db9e179f4d782f4aa96136dcf51446a9b17a)]:
+  - @lynx-js/web-elements@0.12.17
+  - @lynx-js/web-worker-rpc@0.26.7
+
 ## 0.26.6
 
 ### Patch Changes

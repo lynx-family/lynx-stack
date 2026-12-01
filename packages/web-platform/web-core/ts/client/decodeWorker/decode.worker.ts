@@ -198,6 +198,7 @@ self.onmessage = async (
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
     } = data;
     const send = (message: MainMessage, transfer?: Transferable[]) => {
       postMessage({ ...message, decodeKey: data.decodeKey }, transfer ?? []);
@@ -218,6 +219,7 @@ self.onmessage = async (
         transformVW,
         transformVH,
         transformREM,
+        transformSP,
         overrideConfig,
         send,
       );
@@ -235,6 +237,7 @@ async function handleStream(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig: Partial<PageConfig> | undefined,
   send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
@@ -259,6 +262,7 @@ async function handleStream(
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       overrideConfig,
       send,
     );
@@ -286,6 +290,7 @@ async function handleStream(
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       overrideConfig,
       send,
     );
@@ -358,6 +363,7 @@ async function handleStream(
           transformVW,
           transformVH,
           transformREM,
+          transformSP,
         );
         send(
           {
@@ -501,6 +507,7 @@ async function handleMarkup(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig: Partial<PageConfig> | undefined,
   send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
@@ -542,6 +549,7 @@ async function handleMarkup(
     transformVW,
     transformVH,
     transformREM,
+    transformSP,
     overrideConfig,
     send,
   );
@@ -553,6 +561,7 @@ async function handleJSON(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig: Partial<PageConfig> | undefined,
   send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
@@ -591,6 +600,7 @@ async function handleJSON(
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       getCSSScopeEntry(config, url),
     );
     send(

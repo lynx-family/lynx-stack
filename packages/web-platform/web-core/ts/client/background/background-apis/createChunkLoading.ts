@@ -27,6 +27,11 @@ function createExecutionGlobal(sourceURL: string): typeof globalThis {
       if (typeof value !== 'function') {
         return value;
       }
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, property);
+      if (descriptor?.configurable === false && descriptor.writable === false) {
+        // Proxy invariants require the exact value of an immutable own property.
+        return value;
+      }
 
       let callable = callableCache.get(value);
       if (callable === undefined) {
@@ -55,11 +60,18 @@ export function createChunkLoading(
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
   loadScriptAsync: NativeApp['loadScriptAsync'];
-  markExternalBundle: (url: string) => void;
-  templateCache: Map<string, Record<string, string>>;
+  registerBundle: (
+    url: string,
+    scripts: Record<string, string>,
+    isExternalBundle?: boolean,
+    sourceURL?: string,
+  ) => void;
 } {
-  const templateCache = new Map<string, Record<string, string>>();
-  const externalBundles = new Set<string>();
+  const templateCache = new Map<string, {
+    scripts: Record<string, string>;
+    isExternalBundle: boolean;
+    sourceURL: string;
+  }>();
   const resolveTemplateURL = (templateURL?: string) =>
     !templateURL || templateURL === '__Card__'
       ? entryTemplateUrl
@@ -69,11 +81,12 @@ export function createChunkLoading(
     templateURL?: string,
   ) => {
     const resolvedTemplateURL = resolveTemplateURL(templateURL);
-    if (externalBundles.has(resolvedTemplateURL)) {
-      return resolvedTemplateURL;
+    const bundle = templateCache.get(resolvedTemplateURL);
+    if (bundle?.isExternalBundle) {
+      return bundle.sourceURL;
     }
-    return templateCache.get(resolvedTemplateURL)?.[`/${sourceURL}`]
-      ? getExecutionSourceURL(resolvedTemplateURL, sourceURL)
+    return bundle?.scripts[`/${sourceURL}`]
+      ? getExecutionSourceURL(bundle.sourceURL, sourceURL)
       : sourceURL;
   };
   const readScript: NativeApp['readScript'] = (
@@ -82,7 +95,7 @@ export function createChunkLoading(
   ) => {
     const resolvedTemplateURL = resolveTemplateURL(templateUrl);
     const finalSourceURL = templateCache.get(resolvedTemplateURL)
-      ?.[`/${sourceURL}`] ?? sourceURL;
+      ?.scripts[`/${sourceURL}`] ?? sourceURL;
     const xhr = new XMLHttpRequest();
     xhr.open('GET', finalSourceURL, false);
     xhr.send(null);
@@ -98,20 +111,12 @@ export function createChunkLoading(
   ) => Promise<string> = async (sourceURL, templateUrl) => {
     const resolvedTemplateURL = resolveTemplateURL(templateUrl);
     const finalSourceURL = templateCache.get(resolvedTemplateURL)
-      ?.[`/${sourceURL}`] ?? sourceURL;
-    return new Promise((resolve, reject) => {
-      fetch(finalSourceURL).then((response) => {
-        if (response.ok) {
-          response.text().then((text) => resolve(text), reject);
-        } else {
-          reject(
-            new Error(
-              `Failed to load ${sourceURL}, status: ${response.status}`,
-            ),
-          );
-        }
-      }, reject);
-    });
+      ?.scripts[`/${sourceURL}`] ?? sourceURL;
+    const response = await fetch(finalSourceURL);
+    if (!response.ok) {
+      throw new Error(`Failed to load ${sourceURL}, status: ${response.status}`);
+    }
+    return response.text();
   };
   const createBundleInitReturnObj = (
     jsContent: string,
@@ -224,18 +229,28 @@ export function createChunkLoading(
         resolveExecutionSourceURL(sourceURL, templateUrl),
       );
     },
-    loadScriptAsync: async (sourceURL, callback, templateUrl: string) => {
-      readScriptAsync(sourceURL, templateUrl).then((jsContent) => {
-        callback(
-          null,
+    loadScriptAsync: (sourceURL, callback, templateUrl: string) => {
+      const executionSourceURL = resolveExecutionSourceURL(
+        sourceURL,
+        templateUrl,
+      );
+      void readScriptAsync(sourceURL, templateUrl)
+        .then((jsContent) =>
           createBundleInitReturnObj(
             jsContent,
-            resolveExecutionSourceURL(sourceURL, templateUrl),
-          ),
+            executionSourceURL,
+          )
+        )
+        .then(
+          bundle => callback(null, bundle),
+          error =>
+            callback(error instanceof Error ? error.message : String(error)),
         );
-      });
     },
-    markExternalBundle: url => externalBundles.add(url),
-    templateCache,
+    registerBundle: (url, scripts, isExternalBundle = false, sourceURL = url) => {
+      // Keep the logical bundle key and CSS scope, but execute beside the
+      // page-resolved fetch URL rather than the Worker's own location.
+      templateCache.set(url, { scripts, isExternalBundle, sourceURL });
+    },
   };
 }

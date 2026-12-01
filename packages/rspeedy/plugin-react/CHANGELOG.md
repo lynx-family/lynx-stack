@@ -1,5 +1,67 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.5
+
+### Patch Changes
+
+- Align Element Template runtime aliases and compiler-injected entry specifiers across `@lynx-js/react`, `@lynx-js/react-alias-rsbuild-plugin`, `@lynx-js/react-rsbuild-plugin`, and `@lynx-js/react-webpack-plugin`: ([#4419](https://github.com/lynx-family/lynx-stack/pull/4419))
+
+  - Export `./element-template/experimental/lazy/import` from `@lynx-js/react` (with fallback to `runtime/lazy/element-template-import.js` on older peers).
+  - Alias `@lynx-js/react/lepus$` and `@lynx-js/react/element-template/jsx-(dev-)runtime$` consistently across layers and read `lazy`/`elementTemplate` options lazily during `modifyBundlerChain`.
+  - Route Element Template `compat`, `worklet`, `dynamicImport`, `Defines`, and testing-loader `jsxImportSource` to explicit Element Template runtime entries.
+- Keep `loadScript` exports reuse disabled when opting into entry re-evaluation on reload. This prevents older hosts from using another template's cached exports on the initial load. ([#4424](https://github.com/lynx-family/lynx-stack/pull/4424))
+- Updated dependencies [[`0bc72b7`](https://github.com/lynx-family/lynx-stack/commit/0bc72b732eb417d747010b48193d51736ffbae8f), [`13b405d`](https://github.com/lynx-family/lynx-stack/commit/13b405d9ff13d01171879f55d9a757ae99dcee56), [`04df63c`](https://github.com/lynx-family/lynx-stack/commit/04df63cde670db0399e8628fa58438855b36d628)]:
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.5
+  - @lynx-js/react-webpack-plugin@0.15.3
+  - @lynx-js/template-webpack-plugin@0.16.10
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/rsbuild-plugin@0.2.1
+
+## 0.22.4
+
+### Patch Changes
+
+- Add `@lynx-js/rspeedy` `^0.19.0` to the peer dependency range. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+- Updated dependencies [[`48baa42`](https://github.com/lynx-family/lynx-stack/commit/48baa42d6483b4e2877e607301d8be51484aaf61), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`9eda4ad`](https://github.com/lynx-family/lynx-stack/commit/9eda4ade2617354a659f43aa0490d8bc9fd526c5), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`a15eef3`](https://github.com/lynx-family/lynx-stack/commit/a15eef3aafec495999f65f95d27c55a545bd44c1)]:
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.9
+  - @lynx-js/react-webpack-plugin@0.15.2
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.4
+  - @lynx-js/rsbuild-plugin@0.2.0
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.3
+
+### Patch Changes
+
+- Support opt-in Rsbuild polyfills for Lynx builds. Install `core-js` in the application and set `output.polyfill` to `usage` or `entry` to enable them. ([#4257](https://github.com/lynx-family/lynx-stack/pull/4257))
+- Updated dependencies [[`3ff5a02`](https://github.com/lynx-family/lynx-stack/commit/3ff5a0282f904f44fb1425e051a1251feeb87255)]:
+  - @lynx-js/rsbuild-plugin@0.1.9
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.3
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.6
+  - @lynx-js/react-webpack-plugin@0.15.1
+  - @lynx-js/template-webpack-plugin@0.16.8
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.2
+
+### Patch Changes
+
+- Read GlobalProps mode from the host page's runtime configuration so lazy and external bundles use the host's mode. Preserve the `__GLOBAL_PROPS_MODE__` definition for historical consumers and retain the existing `globalPropsMode` build option. Hosts must inject the runtime mode to enable event mode in the new runtime. ([#4300](https://github.com/lynx-family/lynx-stack/pull/4300))
+- Updated dependencies [[`7813f88`](https://github.com/lynx-family/lynx-stack/commit/7813f88fa2699abd239fb699e9500ae530c6e44e), [`a5159b3`](https://github.com/lynx-family/lynx-stack/commit/a5159b333471d821daf2c1707a0cffd4411bc301), [`018ad6c`](https://github.com/lynx-family/lynx-stack/commit/018ad6c894b8eaf450db40b2b4c08157a4a0a902)]:
+  - @lynx-js/react-webpack-plugin@0.15.1
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/template-webpack-plugin@0.16.7
+  - @lynx-js/runtime-config-webpack-plugin@0.0.3
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.2
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.6
+  - @lynx-js/rsbuild-plugin@0.1.8
+
 ## 0.22.1
 
 ### Patch Changes

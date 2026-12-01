@@ -423,25 +423,6 @@ fn should_only_adapt_direct_gesture_in_main_thread_namespace() {
 }
 
 #[test]
-fn should_disable_flatten_for_direct_main_thread_ref_targets() {
-  let template = first_user_template_json(
-    r#"
-      <view main-thread:ref={mainThreadRef} />
-    "#,
-  );
-
-  let attrs = template["attributesArray"]
-    .as_array()
-    .expect("attributesArray");
-  assert!(
-    attrs.iter().any(|attr| {
-      attr["kind"] == "static" && attr["key"] == "flatten" && attr["value"] == false
-    }),
-    "main-thread:ref target should carry create-time flatten=false descriptor, got: {template:?}",
-  );
-}
-
-#[test]
 fn should_inject_css_scope_attr_for_element_template_subtree() {
   let (code, template) = first_user_template_json_with_code(
     r#"
@@ -723,6 +704,41 @@ fn should_keep_static_attribute_values_out_of_et_attribute_slots() {
   assert!(
     code.contains(",void0,[1e400,cls],void0,void0,true)"),
     "overflowed numeric literals should stay observable via ET attribute slots, got: {code}"
+  );
+}
+
+#[test]
+fn should_pass_timing_flags_to_native_as_plain_attributes() {
+  for input in [
+    r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
+    r#"<text __lynx_timing_flag={"__lynx_timing_actual_fmp"} />"#,
+  ] {
+    let template = first_user_template_json(input);
+    assert_eq!(
+      template["attributesArray"],
+      serde_json::json!([{
+        "kind": "static",
+        "key": "__lynx_timing_flag",
+        "value": "__lynx_timing_actual_fmp"
+      }]),
+    );
+  }
+
+  let (code, template) = first_user_template_json_with_code(
+    r#"<text __lynx_timing_flag={flag} />"#,
+    element_template_config(),
+  );
+  assert_eq!(
+    template["attributesArray"],
+    serde_json::json!([{
+      "kind": "slot",
+      "key": "__lynx_timing_flag",
+      "attrSlotIndex": 0.0
+    }]),
+  );
+  assert!(
+    without_whitespace(&code).contains(",[flag],"),
+    "Expected the raw timing flag in the attribute slot, got: {code}"
   );
 }
 

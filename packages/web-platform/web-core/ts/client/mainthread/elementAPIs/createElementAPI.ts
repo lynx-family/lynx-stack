@@ -86,6 +86,7 @@ export function createElementAPI(
   transform_vw: boolean,
   transform_vh: boolean,
   transform_rem: boolean,
+  transform_sp: boolean,
   config_enable_css_inheritance = false,
 ): ElementPAPIs {
   let wasmContext = new MainThreadWasmContext(
@@ -363,6 +364,7 @@ export function createElementAPI(
               transform_vw,
               transform_vh,
               transform_rem,
+              transform_sp,
             )
           ) {
             element.setAttribute('style', value);
@@ -382,6 +384,7 @@ export function createElementAPI(
             transform_vw,
             transform_vh,
             transform_rem,
+            transform_sp,
           );
         }
       }
@@ -662,18 +665,22 @@ export function createElementAPI(
         backgroundThread.markTiming('dispatch_end', pipelineId);
         backgroundThread.flushTimingInfo();
       }
-      let timingFlagsAll = timingFlags.concat(
-        wasmContext.take_timing_flags(),
-      );
+      const timingFlagsAll = page?.parentNode
+        ? timingFlags.concat(wasmContext.take_timing_flags())
+        : undefined;
       requestIdleCallbackImpl(() => {
         if (disposed) return;
-        mtsBinding.postTimingFlags(
-          timingFlagsAll,
-          pipelineId,
-        );
+        if (timingFlagsAll) {
+          mtsBinding.postTimingFlags(
+            timingFlagsAll,
+            pipelineId,
+          );
+        }
         wasmContext.gc();
       });
-      timingFlags.length = 0;
+      if (timingFlagsAll) {
+        timingFlags.length = 0;
+      }
       const enabledExposureElements = [
         ...mtsBinding.toBeEnabledElement,
       ];

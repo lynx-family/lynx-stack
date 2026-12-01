@@ -1,5 +1,29 @@
 # @lynx-js/lynx-stack-docs
 
+## 0.0.8
+
+### Patch Changes
+
+- Update the API reference for this release.
+
+## 0.0.7
+
+### Patch Changes
+
+- Update the API reference for this release.
+
+## 0.0.6
+
+### Patch Changes
+
+- Update the API reference for this release.
+
+## 0.0.5
+
+### Patch Changes
+
+- Use English TypeDoc category names in both locales so API paths align and default categories merge with existing English groups. Keep Chinese prose translated, and fail generation when English and Chinese API page paths differ. ([#4289](https://github.com/lynx-family/lynx-stack/pull/4289))
+
 ## 0.0.4
 
 ### Patch Changes

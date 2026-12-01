@@ -6,6 +6,7 @@ packages:
   - packages/genui/*
   - packages/i18n/*
   - packages/lynx/*
+  - packages/lynx-xml
   - packages/repl
   - packages/react
   - packages/react-signals
@@ -37,9 +38,6 @@ optimisticRepeatInstall: true
 publicHoistPattern: []
 resolutionMode: "lowest-direct"
 strictPeerDependencies: true
-
-# Temporary for PR #3043 preview validation; remove before merge.
-blockExoticSubdeps: false
 
 # Treat workspace topology and filter mistakes as hard errors.
 disallowWorkspaceCycles: true
@@ -78,10 +76,6 @@ minimumReleaseAgeStrict: true
 
 peerDependencyRules:
   allowedVersions:
-    # Temporary compatibility exceptions for the PR #3043 Rspack preview.
-    "sass-loader>@rspack/core": "https://pkg.pr.new/web-infra-dev/rspack/@rspack/core@44017e21f108fa7abec1c3631a3a7efc7a8f334b"
-    "css-loader>@rspack/core": "https://pkg.pr.new/web-infra-dev/rspack/@rspack/core@44017e21f108fa7abec1c3631a3a7efc7a8f334b"
-    "@rspack/test-tools>@rspack/core": "https://pkg.pr.new/web-infra-dev/rspack/@rspack/core@44017e21f108fa7abec1c3631a3a7efc7a8f334b"
     # These unreleased workspace implementations still carry their previous
     # release versions. Remove the scoped exceptions after release versioning;
     # the published peers must continue to require React ^0.128.0.
@@ -123,14 +117,14 @@ peerDependencyRules:
 
 # Default catalogs
 catalog:
-  "@microsoft/api-extractor": "7.59.4"
+  "@microsoft/api-extractor": "7.60.1"
   typescript: &typescript-version "6.0.3"
 
 catalogs:
   # Packages vendored from the Lynx toolchain.
   lynxjs:
-    preact: "npm:@lynx-js/internal-preact@11.0.0-rc.1-20260903085447-f95471a"
-    "@lynx-js/preact-devtools": "5.0.1-20260827072047-5f77e12"
+    preact: "npm:@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422"
+    "@lynx-js/preact-devtools": "5.0.1-20261123125323-a3af24e"
 
   adb:
     "@yume-chan/adb": ^2.6.4
@@ -145,25 +139,25 @@ catalogs:
 
   # Rsbuild monorepo packages
   rsbuild:
-    "@rsbuild/core": "2.2.9"
+    "@rsbuild/core": "2.3.3"
 
   # Rslib monorepo packages
   rslib:
-    "@rslib/core": "1.0.2"
+    "@rslib/core": "1.0.7"
 
   # Rspack monorepo packages
   rspack:
-    "@rspack/cli": "https://pkg.pr.new/web-infra-dev/rspack/@rspack/cli@44017e21f108fa7abec1c3631a3a7efc7a8f334b"
-    "@rspack/core": "https://pkg.pr.new/web-infra-dev/rspack/@rspack/core@44017e21f108fa7abec1c3631a3a7efc7a8f334b"
-    "@rspack/dev-server": "2.2.1"
-    "@rspack/test-tools": "2.2.7"
+    "@rspack/cli": "2.3.4"
+    "@rspack/core": "2.3.4"
+    "@rspack/dev-server": "2.2.2"
+    "@rspack/test-tools": "2.3.4"
 
   # Rstest monorepo packages
   rstest:
-    "@rstest/adapter-rsbuild": "0.12.1"
-    "@rstest/adapter-rslib": "0.12.1"
-    "@rstest/coverage-istanbul": "0.12.1"
-    "@rstest/core": "0.12.1"
+    "@rstest/adapter-rsbuild": "0.12.6"
+    "@rstest/adapter-rslib": "0.12.6"
+    "@rstest/coverage-istanbul": "0.12.6"
+    "@rstest/core": "0.12.6"
 
 overrides:
   # Published @lynx-js/lynx-ui-* (pulled in by packages/genui/a2ui) peer-depend on
@@ -194,6 +188,7 @@ packageExtensions:
       wast-loader: ^1.14.1
 
 patchedDependencies:
+  "@cfworker/json-schema@4.1.4": patches/@cfworker__json-schema@4.1.4.patch
   "@napi-rs/cli@2.18.4": "patches/@napi-rs__cli@2.18.4.patch"
   "@rollup/plugin-typescript": "patches/@rollup__plugin-typescript.patch"
 

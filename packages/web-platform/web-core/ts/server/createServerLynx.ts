@@ -13,6 +13,8 @@ export function createServerLynx(
 ): MainThreadLynx {
   let pipelineIdInc = 0;
   return {
+    // SSR has no host view from which to resolve main-thread modules.
+    module: () => undefined,
     performance: {
       _generatePipelineOptions: () => ({
         pipelineID: `_pipeline_ssr_` + (pipelineIdInc++),
@@ -30,6 +32,12 @@ export function createServerLynx(
     getJSContext() {
       // Return a basic mock for SSR
       return {} as any;
+    },
+    getDevtool() {
+      // SSR renders once, so there are no CSS hot updates to apply.
+      return {
+        replaceStyleSheetByIdWithBase64: () => {},
+      };
     },
     getEngine() {
       // SSR renders the first frame only; there is no engine lifetime to

@@ -1,5 +1,31 @@
 # @lynx-js/web-elements
 
+## 0.12.20
+
+### Patch Changes
+
+- Avoid mutating light DOM in `RawTextAttributes` while disconnected so `cloneNode(false)` on `<raw-text>` and `<x-text>` does not append duplicate text nodes. ([#4403](https://github.com/lynx-family/lynx-stack/pull/4403))
+
+## 0.12.19
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.4.18`. ([#4373](https://github.com/lynx-family/lynx-stack/pull/4373))
+
+- Updated dependency `markdown-it` to `^15.0.3`. ([#4203](https://github.com/lynx-family/lynx-stack/pull/4203))
+
+## 0.12.18
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.4.17`. ([#4181](https://github.com/lynx-family/lynx-stack/pull/4181))
+
+## 0.12.17
+
+### Patch Changes
+
+- Fix `x-image` ignoring `object-fit` and the `aspectFit`/`aspectFill` modes when `auto-size` is enabled. ([#4288](https://github.com/lynx-family/lynx-stack/pull/4288))
+
 ## 0.12.16
 
 ### Patch Changes

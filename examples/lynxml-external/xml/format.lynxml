@@ -1,0 +1,13 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <script thread="main">
+    module.exports.sumLabel = function (a, b, result) {
+      return 'Main thread: add(' + a + ', ' + b + ') = ' + result;
+    };
+  </script>
+  <script thread="background">
+    module.exports.productLabel = function (a, b, result) {
+      return 'Background thread: multiply(' + a + ', ' + b + ') = ' + result;
+    };
+  </script>
+</lynx>

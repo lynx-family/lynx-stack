@@ -8,6 +8,7 @@ import type {
   CloneableObject,
   LynxCrossThreadEvent,
   InvokeCallbackRes,
+  FieldsCallbackRes,
   ElementAnimationOptions,
   ExternalBundleResponse,
   FetchBundleOptions,
@@ -121,6 +122,18 @@ export const getPathInfoEndpoint = createRpcEndpoint<
   InvokeCallbackRes
 >('__getPathInfo', false, true);
 
+export const getFieldsEndpoint = createRpcEndpoint<
+  [
+    type: IdentifierType,
+    identifier: string,
+    component_id: string,
+    first_only: boolean,
+    fields: string[],
+    root_unique_id: number | undefined,
+  ],
+  FieldsCallbackRes
+>('__getFields', false, true);
+
 export const nativeModulesCallEndpoint = createRpcEndpoint<
   [name: string, data: Cloneable, moduleName: string],
   any
@@ -182,6 +195,11 @@ export const dispatchNapiModuleEndpoint = createRpcEndpoint<
   [data: Cloneable],
   void
 >('dispatchNapiModule', false, false);
+
+export const dispatchNativeModuleEventEndpoint = createRpcEndpoint<
+  [moduleName: string, data: unknown],
+  void
+>('dispatchNativeModuleEvent', false, false);
 export const dispatchCoreContextOnBackgroundEndpoint = createRpcEndpoint<
   [{
     type: string;
@@ -249,7 +267,12 @@ export const fetchExternalBundleEndpoint = createRpcEndpoint<
 >('fetchExternalBundle', false, true);
 
 export const updateBTSChunkEndpoint = createRpcEndpoint<
-  [/** url */ string, Record<string, string>, isExternalBundle: boolean],
+  [
+    url: string,
+    scripts: Record<string, string>,
+    isExternalBundle: boolean,
+    sourceURL?: string,
+  ],
   void
 >('updateBTSChunkEndpoint', false, true);
 

@@ -1,5 +1,37 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.16.10
+
+### Patch Changes
+
+- Create the TASM encode worker pool (`LynxEncodePlugin.encodePool`) on first use instead of when the package is imported. A build with no native Lynx bundle, such as one with only a `web` environment, no longer starts encode worker threads. The package can also be imported where `tinypool` and `worker_threads` are not available, such as in the browser through `@rspack/browser`. ([#4426](https://github.com/lynx-family/lynx-stack/pull/4426))
+- Updated dependencies [[`04df63c`](https://github.com/lynx-family/lynx-stack/commit/04df63cde670db0399e8628fa58438855b36d628), [`8fd5903`](https://github.com/lynx-family/lynx-stack/commit/8fd59031e55378d388bc6220bb87a85e0f7d40b9), [`63bcbfc`](https://github.com/lynx-family/lynx-stack/commit/63bcbfccfa408fa651967f119cbf83152a2d08a2), [`d2100d9`](https://github.com/lynx-family/lynx-stack/commit/d2100d914e73f9562103a0979cf2846462045dc3)]:
+  - @lynx-js/web-core@0.27.0
+
+## 0.16.9
+
+### Patch Changes
+
+- Updated dependency `@rsbuild/core` to `2.3.3`. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+  Updated dependency `@rspack/lite-tapable` to `1.3.0`.
+- Updated dependencies [[`a7bd55e`](https://github.com/lynx-family/lynx-stack/commit/a7bd55eb0265bb8e9ec72e0e904ae73d5b6804f7), [`731dd5c`](https://github.com/lynx-family/lynx-stack/commit/731dd5ccb989b38f5ded9cd7796e64c8117c88f8)]:
+  - @lynx-js/web-core@0.26.9
+
+## 0.16.8
+
+### Patch Changes
+
+- Updated dependencies [[`5de33e9`](https://github.com/lynx-family/lynx-stack/commit/5de33e96b457d9e111766c9475feb5088fbae187), [`7f055ac`](https://github.com/lynx-family/lynx-stack/commit/7f055aceff542255fa217b3e42880faf2b0ca5be), [`eba90ce`](https://github.com/lynx-family/lynx-stack/commit/eba90ce861b94e277de96bc9274dba7ebb935d1a)]:
+  - @lynx-js/web-core@0.26.8
+
+## 0.16.7
+
+### Patch Changes
+
+- Support lazy bundles when `splitChunks` creates common async chunks. ([#4079](https://github.com/lynx-family/lynx-stack/pull/4079))
+- Updated dependencies [[`62e0a54`](https://github.com/lynx-family/lynx-stack/commit/62e0a5456040e942967a10dbc6d10d7d1f712b66)]:
+  - @lynx-js/web-core@0.26.7
+
 ## 0.16.6
 
 ### Patch Changes

@@ -1,36 +1,27 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import * as v0_9 from '@a2ui/web_core/v0_9';
 
-import {
-  memo,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useSyncExternalStore,
-} from '@lynx-js/react';
+import { memo, useEffect, useMemo, useReducer, useRef } from '@lynx-js/react';
 import type { MemoExoticComponent, ReactNode } from '@lynx-js/react';
 
 import { A2UIProvider } from './A2UIProvider.jsx';
 import { A2UIRenderer } from './A2UIRenderer.jsx';
 import type { UnsupportedInfo } from './A2UIRenderer.jsx';
+import {
+  applyProcessorUpdate,
+  attachMessageStore,
+  createA2UISessionState,
+  drainMessages,
+} from './A2UISession.js';
+import type { A2UISessionState } from './A2UISession.js';
 import type { Catalog, CatalogInput } from '../catalog/defineCatalog.js';
 import { defineCatalog } from '../catalog/defineCatalog.js';
-import { MessageProcessor } from '../store/MessageProcessor.js';
 import type { MessageStore } from '../store/MessageStore.js';
-import { createResource } from '../store/Resource.js';
 import type {
-  Resource,
-  ResourceInfo,
+  RendererToAgentMessage,
   UserActionPayload,
 } from '../store/types.js';
-
-// Mark v0_9 used so the namespace import doesn't get pruned. Kept around so
-// future enhancements (typed protocol message guards) don't need a fresh
-// import diff.
-void v0_9;
 
 /**
  * Props for the all-in-one A2UI ReactLynx renderer.
@@ -38,16 +29,26 @@ void v0_9;
 export interface A2UIProps {
   /**
    * The raw-message buffer the developer pushes protocol messages into.
-   * `<A2UI>` subscribes via `useSyncExternalStore` and processes new
-   * messages incrementally.
+   * `<A2UI>` subscribes to it and applies every `push`, `replace` and
+   * `clear` in the order it was made.
+   *
+   * Pass `null` to render nothing and end the current rendering session,
+   * without calling `renderEmpty`. Passing a store afterward starts a new
+   * session and processes all messages already in that store.
    *
    * The internal `MessageProcessor` (surfaces, signals, resources) is
-   * created once per mount and is **not reset** if `messageStore` is
-   * later replaced with a different instance. Pass a `key` prop derived
-   * from the store's identity if you want a fresh session, e.g.
+   * retained while `messageStore` stays non-null. Replacing the store
+   * directly with a different instance reconciles the rendered state to the
+   * new store's contents, as `replace` does: unchanged components stay
+   * mounted and RPC messages already in that store are not replayed. Pass a
+   * `key` prop derived from the store's identity if you want a fresh
+   * session instead, e.g.
    * `<A2UI key={turnId} messageStore={turnStore} ... />`.
+   *
+   * @example
+   * <A2UI messageStore={store ?? null} catalogs={catalogs} />
    */
-  messageStore: MessageStore;
+  messageStore: MessageStore | null;
   /**
    * Components the renderer is allowed to instantiate. Each item is either
    * a bare component (name read from `displayName ?? name`) or a tuple
@@ -62,6 +63,13 @@ export interface A2UIProps {
    * the renderer never awaits this.
    */
   onAction?: (action: UserActionPayload) => void;
+  /** Exact protocol catalog id; defaults to the built-in Lynx catalog id. */
+  catalogId?: string;
+  /** Forward v1.0 wire events and metadata; push responses into messageStore. */
+  onMessage?: (
+    message: RendererToAgentMessage,
+    metadata: Record<string, unknown>,
+  ) => void | Promise<void>;
   /**
    * Optional class name applied to the top-level `surface-${surfaceId}`
    * view for the active surface. Use this when theme switching is
@@ -76,7 +84,7 @@ export interface A2UIProps {
     children: ReactNode,
     ctx: { surfaceId: string },
   ) => ReactNode;
-  /** Render before the first `beginRendering` arrives from the buffer. */
+  /** Render when a non-null messageStore has no surface ready yet. */
   renderEmpty?: () => ReactNode;
   /** Render while the active resource is pending. */
   renderFallback?: () => ReactNode;
@@ -86,17 +94,9 @@ export interface A2UIProps {
   renderUnsupported?: (info: UnsupportedInfo) => ReactNode;
 }
 
-interface InternalSession {
-  processor: MessageProcessor;
-  resources: Map<string, Resource>;
-  activeMessageId: string | null;
-  /** How many messages from the buffer have been processed so far. */
-  processedCount: number;
-}
-
 /**
  * The all-in-one A2UI component. Owns a `MessageProcessor` internally,
- * processes raw messages from the buffer on each render, and renders
+ * applies raw messages from the buffer as they arrive, and renders
  * the most recent `beginRendering` surface tree.
  *
  * @example
@@ -115,10 +115,21 @@ interface InternalSession {
  * />
  */
 function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
+  if (props.messageStore === null) {
+    return null;
+  }
+  return <A2UISession {...props} messageStore={props.messageStore} />;
+}
+
+function A2UISession(
+  props: A2UIProps & { messageStore: MessageStore },
+): ReactNode {
   const {
     messageStore,
     catalogs,
     onAction,
+    onMessage,
+    catalogId = 'https://unpkg.com/@lynx-js/genui/a2ui/dist/catalog.json',
     wrapSurface,
     renderEmpty,
     renderFallback,
@@ -129,6 +140,8 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
 
   // Keep the latest onAction in a ref so the once-mounted processor.onEvent
   // listener always calls the up-to-date prop without re-binding.
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
   const onActionRef = useRef<typeof onAction>(onAction);
 
   useEffect(() => {
@@ -136,14 +149,12 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
   }, [onAction]);
 
   // Per-instance session. Created once; mutated as messages arrive.
-  const sessionRef = useRef<InternalSession | null>(null);
-  sessionRef.current ??= {
-    processor: new MessageProcessor(),
-    resources: new Map(),
-    activeMessageId: null,
-    processedCount: 0,
-  };
+  const sessionRef = useRef<A2UISessionState | null>(null);
+  sessionRef.current ??= createA2UISessionState();
   const session = sessionRef.current;
+  const catalog = useMemo<Catalog>(() => defineCatalog(catalogs), [catalogs]);
+  // Also the catalog for surfaces that name none, which the schema allows.
+  session.processor.registerCatalog(catalogId, catalog, { default: true });
 
   // Counter used to force a re-render whenever the processor emits an
   // update (new beginRendering, surfaceUpdate that mutated the active
@@ -152,13 +163,6 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
   // this is just for the activeResource pointer + first paint.
   const [, forceUpdate] = useReducer((n: number) => n + 1, 0);
 
-  // Subscribe to the developer's raw buffer.
-  const messages = useSyncExternalStore(
-    messageStore.subscribe,
-    messageStore.getSnapshot,
-    messageStore.getSnapshot,
-  );
-
   // One-time wiring of processor → resource bookkeeping + onAction
   // dispatch. The processor instance itself is stable across renders.
 
@@ -166,63 +170,29 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
     const proc = session.processor;
 
     const offUpdate = proc.onUpdate((data) => {
-      const { type, surfaceId, messageId } = data as {
-        type: string;
-        surfaceId: string;
-        messageId: string;
-        targetId?: string;
-      };
-      const surface = proc.getOrCreateSurface(surfaceId);
-
-      if (type === 'beginRendering') {
-        let resource = session.resources.get(messageId);
-        if (!resource) {
-          resource = createResource<ResourceInfo>(messageId);
-          session.resources.set(messageId, resource);
-        }
-        resource.complete({ type: 'beginRendering', surfaceId, surface });
-        session.activeMessageId = messageId;
-        forceUpdate();
-      } else if (type === 'surfaceUpdate') {
-        const updates =
-          (data as { updates?: ReadonlyArray<{ id?: string }> }).updates ?? [];
-        for (const update of updates) {
-          if (!update.id) continue;
-          const r = surface.resources.get(update.id);
-          r?.complete({
-            type: 'surfaceUpdate',
-            surfaceId,
-            surface,
-            component: update as ResourceInfo['component'] & object,
-          } as ResourceInfo);
-        }
-      } else if (type === 'deleteSurface') {
-        const targetId = (data as { targetId?: string }).targetId
-          ?? surface.rootComponentId;
-        if (targetId && surface.resources.has(targetId)) {
-          surface.resources.get(targetId)!.complete({
-            type: 'deleteSurface',
-            surfaceId,
-            surface,
-          });
-        }
+      if (applyProcessorUpdate(session, data)) {
         forceUpdate();
       }
     });
 
-    const offEvent = proc.onEvent(({ message, resolve }) => {
-      // Empty resolve — there is no "response" channel from the renderer
-      // back into the protocol. Responses arrive via the buffer.
-      resolve([]);
-      if (
-        typeof message === 'object' && message !== null
-        && 'userAction' in message
-        && (message as { userAction: unknown }).userAction
-      ) {
-        const action =
-          (message as { userAction: UserActionPayload }).userAction;
+    const offEvent = proc.onEvent(({ message, resolve, reject }) => {
+      // Acknowledge transport completion; protocol responses arrive via the buffer.
+      try {
+        const pending = onMessageRef.current?.(
+          message as RendererToAgentMessage,
+          proc.getDataModelMetadata(),
+        );
+        void Promise.resolve(pending).then(() => resolve([]), error => {
+          console.error('[a2ui] onMessage handler rejected:', error);
+          reject(error);
+        });
+      } catch (e) {
+        console.error('[a2ui] onMessage handler threw:', e);
+        reject(e);
+      }
+      if ('action' in message) {
         try {
-          onActionRef.current?.(action);
+          onActionRef.current?.(message['action'] as UserActionPayload);
         } catch (e) {
           console.error('[a2ui] onAction handler threw:', e);
         }
@@ -235,23 +205,18 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
     };
   }, [session]);
 
-  // Process any new messages in the buffer.
-
+  // Follow the developer's buffer. Messages are applied as soon as the store
+  // reports them, without re-rendering this shell for every push; the shell
+  // re-renders only when the active surface changes.
   useEffect(() => {
-    if (messages.length === session.processedCount) return;
-    const slice = messages.slice(
-      session.processedCount,
-    );
-    session.processedCount = messages.length;
-    if (slice.length > 0) {
-      session.processor.processMessages(slice);
-    }
-  }, [messages, session]);
-
-  const catalog = useMemo<Catalog>(
-    () => defineCatalog(catalogs),
-    [catalogs],
-  );
+    attachMessageStore(session, messageStore);
+    const drain = () => {
+      if (drainMessages(session)) forceUpdate();
+    };
+    const unsubscribe = messageStore.subscribe(drain);
+    drain();
+    return unsubscribe;
+  }, [messageStore, session]);
 
   const activeResource = session.activeMessageId
     ? (session.resources.get(session.activeMessageId) ?? null)
@@ -272,7 +237,7 @@ function A2UIImpl(props: A2UIProps): import('@lynx-js/react').ReactNode {
 
   return (
     <A2UIProvider processor={session.processor} catalog={catalog}>
-      <A2UIRenderer {...rendererProps} />
+      <A2UIRenderer key={session.replacementRevision} {...rendererProps} />
     </A2UIProvider>
   );
 }

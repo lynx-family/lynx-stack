@@ -61,7 +61,7 @@ import {
   enqueueDelayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../../../src/core/thread-function-call/main-thread.js';
-import { runOnMainThread } from '../../../../src/element-template/runtime/template/main-thread-function.js';
+import { runOnMainThread } from '../../../../src/element-template/background/main-thread-function.js';
 import { resetFunctionCallReturnListener } from '../../../../src/core/thread-function-call/return-value.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 
@@ -426,11 +426,8 @@ describe('ElementTemplate hydration listener', () => {
         {
           tag: 'list',
           attributes: { id: 'feed' },
-          childSlots: null,
+          childSlots: [[createSerializedTemplate(-2, '_et_list_item')]],
           uid: -1,
-          options: {
-            listChildren: [createSerializedTemplate(-2, '_et_list_item')],
-          },
         } satisfies SerializedTypedListNode,
       ]);
 
@@ -488,6 +485,7 @@ describe('ElementTemplate hydration listener', () => {
           null,
           ['after'],
           [],
+          null,
           ElementTemplateUpdateOps.insertNode,
           0,
           0,
@@ -533,6 +531,7 @@ describe('ElementTemplate hydration listener', () => {
         null,
         [],
         [],
+        null,
         ElementTemplateUpdateOps.insertNode,
         0,
         0,

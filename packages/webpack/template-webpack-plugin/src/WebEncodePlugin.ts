@@ -125,8 +125,13 @@ export class WebEncodePlugin {
           // web runtime has no section lookup: it reads the main thread from
           // `lepusCode` and the background from `manifest`, so the sections
           // are routed into those slots. A card keeps its fixed entry.
+          const externalMode =
+            encodeOptions.compilerOptions['isExternalBundle'];
           const slots = encodeOptions.lepusCode === undefined
-            ? routeSections(encodeOptions.customSections ?? {})
+            ? routeSections(
+              encodeOptions.customSections ?? {},
+              externalMode === true || externalMode === 'true',
+            )
             : {
               styleInfo: (encodeOptions['css'] as {
                 cssMap: Record<string, LynxStyleNode[]>;
@@ -210,11 +215,13 @@ export class WebEncodePlugin {
  * only selects the slot, the section stays raw source. A `CSS` section is stored
  * in `StyleInfo` and retained as a named custom section. Structured
  * metadata remains in custom sections; background source moves to the manifest.
+ * External bundles use explicit tags because their section names are arbitrary.
  *
  * @public
  */
 export function routeSections(
   customSections: NonNullable<EncodeOptions['customSections']>,
+  isExternalBundle = false,
 ): Pick<TasmJSONInfo, 'styleInfo' | 'lepusCode' | 'manifest'> & {
   customSections: NonNullable<EncodeOptions['customSections']>;
 } {
@@ -232,7 +239,8 @@ export function routeSections(
       remainingSections[name] = section;
     } else if (
       section.encoding === 'JsBytecode'
-      || (name === 'main-thread' && typeof section.content === 'string')
+      || (!isExternalBundle && name === 'main-thread'
+        && typeof section.content === 'string')
     ) {
       lepusCode[name] = section.content as string;
     } else if (typeof section.content === 'string') {

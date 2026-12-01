@@ -50,4 +50,19 @@ describe('WebEncodePlugin: routes the sections of a bundle without a root', () =
       },
     });
   });
+
+  test('keeps an external background entry named main-thread in the manifest', () => {
+    expect(routeSections({
+      'main-thread': { content: 'background source' },
+      'main-thread__main-thread': {
+        encoding: 'JsBytecode',
+        content: 'main-thread source',
+      },
+    }, true)).toStrictEqual({
+      styleInfo: {},
+      manifest: { '/main-thread': 'background source' },
+      lepusCode: { 'main-thread__main-thread': 'main-thread source' },
+      customSections: {},
+    });
+  });
 });

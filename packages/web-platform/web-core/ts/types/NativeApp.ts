@@ -44,6 +44,12 @@ export type NativeLynx = ExternalBundleLynxAPIs & {
   getDevtool(): LynxContextEventTarget;
   getCustomSectionSync(key: string): CloneableObject;
   getCustomSection(key: string): Promise<CloneableObject>;
+  /**
+   * The entry of each chunk, by chunk id. The runtime wrapper of a native
+   * bundle fills it in development; a web bundle has no such wrapper, so
+   * web-core provides it, empty.
+   */
+  __chunk_entries__?: Record<string, string | undefined>;
 };
 
 export type LynxPerformance = {
@@ -108,6 +114,11 @@ export interface InvokeCallbackRes {
   data?: unknown;
 }
 
+export interface FieldsCallbackRes {
+  data: Record<string, unknown> | Record<string, unknown>[] | null;
+  status: { code: ErrorCode; data: string };
+}
+
 export interface NativeApp {
   id: string;
 
@@ -165,6 +176,16 @@ export interface NativeApp {
     component_id: string,
     first_only: boolean,
     callback: (ret: InvokeCallbackRes) => void,
+    root_unique_id?: number,
+  ) => void;
+
+  getFields: (
+    type: IdentifierType,
+    identifier: string,
+    component_id: string,
+    first_only: boolean,
+    fields: string[],
+    callback: (ret: FieldsCallbackRes) => void,
     root_unique_id?: number,
   ) => void;
 

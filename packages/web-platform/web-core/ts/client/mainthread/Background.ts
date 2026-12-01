@@ -10,6 +10,7 @@ import {
   dispatchDevtoolEventOnBackgroundEndpoint,
   dispatchDevtoolEventOnMainThreadEndpoint,
   dispatchJSContextOnMainThreadEndpoint,
+  dispatchNativeModuleEventEndpoint,
   disposeEndpoint,
   markTimingEndpoint,
   postTimingFlagsEndpoint,
@@ -43,6 +44,7 @@ import type { LynxViewInstance } from './LynxViewInstance.js';
 import { registerInvokeUIMethodHandler } from './crossThreadHandlers/registerInvokeUIMethodHandler.js';
 import { registerNativePropsHandler } from './crossThreadHandlers/registerSetNativePropsHandler.js';
 import { registerGetPathInfoHandler } from './crossThreadHandlers/registerGetPathInfoHandler.js';
+import { registerGetFieldsHandler } from './crossThreadHandlers/registerGetFieldsHandler.js';
 import { registerSelectComponentHandler } from './crossThreadHandlers/registerSelectComponentHandler.js';
 import { registerTriggerComponentEventHandler } from './crossThreadHandlers/registerTriggerComponentEventHandler.js';
 import { registerTriggerElementMethodEndpointHandler } from './crossThreadHandlers/registerTriggerElementMethodEndpointHandler.js';
@@ -82,6 +84,9 @@ export class BackgroundThread implements AsyncDisposable {
   readonly sendGlobalEvent: RpcCallType<typeof sendGlobalEventEndpoint>;
   readonly sendDevtoolEvent: RpcCallType<
     typeof dispatchDevtoolEventOnBackgroundEndpoint
+  >;
+  readonly sendNativeModuleEvent: RpcCallType<
+    typeof dispatchNativeModuleEventEndpoint
   >;
   readonly publicComponentEvent: RpcCallType<
     typeof publicComponentEventEndpoint
@@ -127,6 +132,9 @@ export class BackgroundThread implements AsyncDisposable {
     this.sendGlobalEvent = this.#rpc.createCall(sendGlobalEventEndpoint);
     this.sendDevtoolEvent = this.#rpc.createCall(
       dispatchDevtoolEventOnBackgroundEndpoint,
+    );
+    this.sendNativeModuleEvent = this.#rpc.createCall(
+      dispatchNativeModuleEventEndpoint,
     );
     this.publicComponentEvent = this.#rpc.createCall(
       publicComponentEventEndpoint,
@@ -180,8 +188,10 @@ export class BackgroundThread implements AsyncDisposable {
         cardType,
         customSections,
         nativeModulesMap,
+        nativeModulesInitData: this.#lynxViewInstance.nativeModulesInitData,
         napiModulesMap,
         entryTemplateUrl: this.#lynxViewInstance.templateUrl,
+        isProfiling: this.#lynxViewInstance.isProfiling,
       } as WorkerStartMessage,
       [messageChannel.port2],
     );
@@ -293,6 +303,7 @@ export class BackgroundThread implements AsyncDisposable {
     );
     registerReloadHandler(this.#rpc, this.#lynxViewInstance);
     registerGetPathInfoHandler(this.#rpc, this.#lynxViewInstance);
+    registerGetFieldsHandler(this.#rpc, this.#lynxViewInstance);
     registerInvokeUIMethodHandler(this.#rpc, this.#lynxViewInstance);
     registerNapiModulesCallHandler(this.#rpc, this.#lynxViewInstance);
     registerNativeModulesCallHandler(this.#rpc, this.#lynxViewInstance);

@@ -3,7 +3,6 @@
 // LICENSE file in the root directory of this source tree.
 import './jsdom.js';
 import {
-  afterEach,
   beforeEach,
   describe,
   expect,
@@ -11,15 +10,15 @@ import {
   test,
 } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
-import { templateManager } from '../ts/client/mainthread/TemplateManager.js';
+import type { DecodedTemplate } from '../ts/types/DecodedTemplate.js';
 
 const entryUrl = 'http://localhost/entry.web.bundle';
 const externalUrl = 'http://localhost/external.web.bundle';
 const lazyUrl = 'http://localhost/lazy.web.bundle';
-const scripts: Record<string, Record<string, string>> = {
-  [entryUrl]: { '/app-service.js': 'blob:entry' },
-  [externalUrl]: { '/shared.js': 'blob:shared' },
-  [lazyUrl]: { '/app-service.js': 'blob:lazy' },
+const bundles: Record<string, DecodedTemplate> = {
+  [entryUrl]: { backgroundCode: { '/app-service.js': 'blob:entry' } },
+  [externalUrl]: { backgroundCode: { '/shared.js': 'blob:shared' } },
+  [lazyUrl]: { backgroundCode: { '/app-service.js': 'blob:lazy' } },
 };
 
 describe('background runtime startup', () => {
@@ -32,9 +31,6 @@ describe('background runtime startup', () => {
   beforeEach(() => {
     updateBTSChunk.mockReset().mockResolvedValue(undefined);
     startBTS.mockReset();
-    rstest.spyOn(templateManager, 'getBundle').mockImplementation((url) => ({
-      backgroundCode: scripts[url]!,
-    }));
     // Exercise the real callback without creating a Worker or WASM context.
     instance = Object.create(LynxViewInstance.prototype) as LynxViewInstance;
     Object.assign(instance, {
@@ -43,21 +39,27 @@ describe('background runtime startup', () => {
     });
   });
 
-  afterEach(() => {
-    rstest.restoreAllMocks();
-  });
-
-  test.each([externalUrl, lazyUrl])(
+  test.each([[externalUrl, true], [lazyUrl, false]] as const)(
     'registers %s without starting the entry runtime early',
-    async (url) => {
-      await instance.onBTSScriptsLoaded(url);
+    async (url, isExternalBundle) => {
+      await instance.onBTSScriptsLoaded(url, isExternalBundle, bundles[url]!);
 
-      expect(updateBTSChunk).toHaveBeenCalledWith(url, scripts[url]);
+      expect(updateBTSChunk).toHaveBeenCalledWith(
+        url,
+        bundles[url]!.backgroundCode,
+        isExternalBundle,
+        url,
+      );
       expect(startBTS).not.toHaveBeenCalled();
 
-      await instance.onBTSScriptsLoaded(entryUrl);
+      await instance.onBTSScriptsLoaded(entryUrl, false, bundles[entryUrl]!);
 
-      expect(updateBTSChunk).toHaveBeenCalledWith(entryUrl, scripts[entryUrl]);
+      expect(updateBTSChunk).toHaveBeenCalledWith(
+        entryUrl,
+        bundles[entryUrl]!.backgroundCode,
+        false,
+        entryUrl,
+      );
       expect(startBTS).toHaveBeenCalledTimes(1);
     },
   );
@@ -68,17 +70,31 @@ describe('background runtime startup', () => {
       url === entryUrl ? registration.promise : Promise.resolve()
     );
 
-    const entryLoaded = instance.onBTSScriptsLoaded(entryUrl);
-    await instance.onBTSScriptsLoaded(externalUrl);
-    expect(updateBTSChunk).toHaveBeenCalledWith(entryUrl, scripts[entryUrl]);
+    const entryLoaded = instance.onBTSScriptsLoaded(
+      entryUrl,
+      false,
+      bundles[entryUrl]!,
+    );
+    await instance.onBTSScriptsLoaded(externalUrl, true, bundles[externalUrl]!);
+    expect(updateBTSChunk).toHaveBeenCalledWith(
+      entryUrl,
+      bundles[entryUrl]!.backgroundCode,
+      false,
+      entryUrl,
+    );
     expect(startBTS).not.toHaveBeenCalled();
 
     registration.resolve();
     await entryLoaded;
     expect(startBTS).toHaveBeenCalledTimes(1);
 
-    await instance.onBTSScriptsLoaded(lazyUrl);
-    expect(updateBTSChunk).toHaveBeenCalledWith(lazyUrl, scripts[lazyUrl]);
+    await instance.onBTSScriptsLoaded(lazyUrl, false, bundles[lazyUrl]!);
+    expect(updateBTSChunk).toHaveBeenCalledWith(
+      lazyUrl,
+      bundles[lazyUrl]!.backgroundCode,
+      false,
+      lazyUrl,
+    );
     expect(startBTS).toHaveBeenCalledTimes(1);
   });
 
@@ -86,9 +102,59 @@ describe('background runtime startup', () => {
     const error = new Error('Script registration failed');
     updateBTSChunk.mockRejectedValueOnce(error);
 
-    await expect(instance.onBTSScriptsLoaded(entryUrl)).rejects.toBe(error);
-    await instance.onBTSScriptsLoaded(externalUrl);
+    await expect(instance.onBTSScriptsLoaded(entryUrl, false, bundles[entryUrl]!))
+      .rejects.toBe(error);
+    await instance.onBTSScriptsLoaded(externalUrl, true, bundles[externalUrl]!);
 
     expect(startBTS).not.toHaveBeenCalled();
   });
+
+  test.each([false, true])(
+    'preserves the fetched source URL after page navigation and replay (external: %s)',
+    async isExternalBundle => {
+      const url = './remote.web.bundle';
+      const sourceURL = 'https://example.com/app/remote.web.bundle';
+      const backgroundCode = { '/background': 'blob:remote' };
+      const bundle = { backgroundCode, sourceURL };
+      const pageLocation = new URL('https://example.com/after-fetch/index.html');
+      rstest.stubGlobal('location', pageLocation);
+      try {
+        await instance.onBTSScriptsLoaded(url, isExternalBundle, bundle);
+        pageLocation.pathname = '/cached-replay/index.html';
+        await instance.onBTSScriptsLoaded(url, isExternalBundle, bundle);
+        expect(updateBTSChunk.mock.calls).toEqual([
+          [url, backgroundCode, isExternalBundle, sourceURL],
+          [url, backgroundCode, isExternalBundle, sourceURL],
+        ]);
+      } finally {
+        rstest.unstubAllGlobals();
+      }
+    },
+  );
+
+  test.each([false, true])(
+    'resolves background execution URLs against the page (external: %s)',
+    async isExternalBundle => {
+      const url = './remote.web.bundle';
+      const backgroundCode = { '/background': 'blob:remote' };
+      rstest.stubGlobal(
+        'location',
+        new URL('https://example.com/app/index.html'),
+      );
+      try {
+        await instance.onBTSScriptsLoaded(url, isExternalBundle, {
+          backgroundCode,
+        });
+        expect(updateBTSChunk).toHaveBeenCalledWith(
+          url,
+          backgroundCode,
+          isExternalBundle,
+          'https://example.com/app/remote.web.bundle',
+        );
+        expect(startBTS).not.toHaveBeenCalled();
+      } finally {
+        rstest.unstubAllGlobals();
+      }
+    },
+  );
 });

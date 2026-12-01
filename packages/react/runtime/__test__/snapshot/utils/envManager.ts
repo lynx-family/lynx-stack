@@ -100,6 +100,13 @@ export class EnvManager {
     // `renderPage` no longer resets the first-screen state (it is initialized once
     // at module load), so reset it here for test isolation across tests.
     resetFirstScreenSyncState();
+    const workletImpl = this.target.lynxWorkletImpl;
+    if (workletImpl?._jsFunctionLifecycleManager?.recreate) {
+      workletImpl._jsFunctionLifecycleManager = workletImpl._jsFunctionLifecycleManager.recreate();
+    }
+    workletImpl?._runOnBackgroundDelayImpl?.clearDelayedBackgroundFunctions?.();
+    workletImpl?._refImpl?.clearFirstScreenWorkletRefMap?.();
+    workletImpl?._eventDelayImpl?.clearDelayedWorklets?.(true);
     getJSModule('GlobalEventEmitter')?.clear();
     this.switchToBackground();
     this.switchToMainThread();

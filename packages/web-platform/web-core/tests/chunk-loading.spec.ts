@@ -185,11 +185,10 @@ test('bundle execution selects its source URL by bundle kind', () => {
   try {
     const componentURL = 'https://cdn.example.com/components/card.web.bundle';
     const externalURL = 'https://cdn.example.com/remotes/catalog.web.bundle';
-    const { loadScript, markExternalBundle, templateCache } =
+    const { loadScript, registerBundle } =
       createChunkLoading('app.web.bundle', 'react');
-    templateCache.set(componentURL, { '/root': 'blob:card' });
-    templateCache.set(externalURL, { '/catalog': 'blob:catalog' });
-    markExternalBundle(externalURL);
+    registerBundle(componentURL, { '/root': 'blob:card' });
+    registerBundle(externalURL, { '/catalog': 'blob:catalog' }, true);
     const componentScript = loadScript('root', componentURL);
     const externalScript = loadScript('catalog', externalURL);
 
@@ -239,10 +238,9 @@ test('external bundle execution preserves global method receivers', () => {
 
   try {
     const bundleURL = 'https://cdn.example.com/remotes/catalog.web.bundle';
-    const { loadScript, markExternalBundle, templateCache } =
+    const { loadScript, registerBundle } =
       createChunkLoading('app.web.bundle', 'react');
-    templateCache.set(bundleURL, { '/catalog': 'blob:catalog' });
-    markExternalBundle(bundleURL);
+    registerBundle(bundleURL, { '/catalog': 'blob:catalog' }, true);
     const script = loadScript('catalog', bundleURL);
 
     expect(
@@ -338,6 +336,73 @@ type BundleExports = {
 };
 
 describe('createChunkLoading', () => {
+  test('preserves immutable global functions during bundle execution', () => {
+    const workerGlobal = globalThis;
+    const isolatedGlobal = Object.create(workerGlobal) as typeof globalThis;
+    const fixedFunction = () => 'fixed';
+    Object.defineProperty(isolatedGlobal, '__lynxReadonlyFunction', {
+      value: fixedFunction,
+    });
+    const bundle = loadSyncBundle(
+      'module.exports = globalThis.__lynxReadonlyFunction;',
+    );
+
+    // Keep the non-configurable fixture off the actual shared Worker global.
+    Object.defineProperty(workerGlobal, 'globalThis', { value: isolatedGlobal });
+    try {
+      expect(bundle.init({ tt: createTT({}) })).toBe(fixedFunction);
+    } finally {
+      Object.defineProperty(workerGlobal, 'globalThis', { value: workerGlobal });
+    }
+  });
+
+  test.each(['network', 'http', 'body', 'syntax'] as const)(
+    'reports an asynchronous %s failure once and allows a retry',
+    async failure => {
+      const originalFetch = globalThis.fetch;
+      const fetch = rstest.fn<typeof globalThis.fetch>();
+      globalThis.fetch = fetch;
+      if (failure === 'network') {
+        fetch.mockRejectedValueOnce(new Error('network unavailable'));
+      } else if (failure === 'http') {
+        fetch.mockResolvedValueOnce(new Response('', { status: 503 }));
+      } else if (failure === 'body') {
+        fetch.mockResolvedValueOnce({
+          ok: true,
+          text: () => Promise.reject(new Error('body interrupted')),
+        } as Response);
+      } else {
+        fetch.mockResolvedValueOnce(new Response('module.exports = ;'));
+      }
+      fetch.mockResolvedValueOnce(new Response('module.exports = "retry-ok";'));
+
+      const loader = createChunkLoading('/main.web.bundle', 'react');
+      const callbacks = rstest.fn();
+      const load = () =>
+        new Promise<[string | null, BundleInitReturnObj | undefined]>(resolve => {
+          loader.loadScriptAsync('async-chunk.js', (message, bundle) => {
+            callbacks(message, bundle);
+            resolve([message, bundle]);
+          });
+        });
+
+      try {
+        const [message, failedBundle] = await load();
+        expect(message).toEqual(expect.any(String));
+        expect(message).not.toBe('');
+        expect(failedBundle).toBeUndefined();
+        expect(callbacks).toHaveBeenCalledTimes(1);
+
+        const [retryMessage, bundle] = await load();
+        expect(retryMessage).toBeNull();
+        expect(bundle!.init({ tt: createTT({}) })).toBe('retry-ok');
+        expect(callbacks).toHaveBeenCalledTimes(2);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    },
+  );
+
   test('injects a view-scoped console without changing the Worker console', () => {
     const bundle = loadSyncBundle(bundleSource);
     const pageAConsole = { log: rstest.fn() };

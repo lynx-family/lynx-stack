@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { onFunctionCall } from './return-value.js';
-import { isSdkVersionGt } from '../../utils.js';
+import { isSdkVersionGt } from '../../shared/version.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import type { Worklet } from '../../worklet-runtime/bindings/types.js';
@@ -13,8 +13,15 @@ import { isMtsEnabled } from '../mts-capability.js';
 import { dispatchReloadScopedEvent } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed } from '../runtime-destroy.js';
 
-interface RunOnMainThreadOptions {
+export interface PendingMainThreadCall {
+  worklet: Worklet;
+  params: unknown[];
+  resolve: (value: any) => void;
+}
+
+export interface RunOnMainThreadOptions {
   shouldDispatchRunOnMainThreadDirectly: () => boolean;
+  scheduleMainThreadWorklet?: ((call: PendingMainThreadCall) => boolean) | undefined;
 }
 
 export type RunOnMainThread = <R, Fn extends (...args: any[]) => R>(fn: Fn) => (...args: Parameters<Fn>) => Promise<R>;
@@ -48,6 +55,8 @@ export function createRunOnMainThread(
       return new Promise((resolve) => {
         if (isRuntimeDestroyed()) return;
         const worklet = fn as unknown as Worklet;
+        if (options.scheduleMainThreadWorklet?.({ worklet, params, resolve })) return;
+
         prepareMainThreadFunctionCtx(worklet);
         const data = {
           worklet,
@@ -70,7 +79,7 @@ function isRunOnBackgroundSupported(): boolean {
   return isSdkVersionGt(2, 15);
 }
 
-function prepareMainThreadFunctionCtx(worklet: unknown): void {
+export function prepareMainThreadFunctionCtx(worklet: unknown): void {
   if (isMainThreadFunction(worklet) && isRunOnBackgroundSupported()) {
     registerBackgroundFunctionCtx(worklet);
   }

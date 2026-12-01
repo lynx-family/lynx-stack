@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/react",
-  "version": "0.129.1",
+  "version": "0.129.5",
   "description": "ReactLynx is a framework for developing Lynx applications with familiar React.",
   "repository": {
     "type": "git",
@@ -32,6 +32,10 @@
       "types": "./runtime/lib/core/lynx/lazy-bundle.d.ts",
       "default": "./runtime/lib/core/lynx/lazy-bundle.js"
     },
+    "./experimental/transfer": {
+      "types": "./runtime/lib/snapshot/experimental/transfer.d.ts",
+      "default": "./runtime/lib/snapshot/experimental/transfer.js"
+    },
     "./internal": {
       "types": "./runtime/lib/internal.d.ts",
       "lazy": "./runtime/lazy/internal.js",
@@ -50,6 +54,10 @@
       "types": "./runtime/lib/element-template/internal.d.ts",
       "lazy": "./runtime/lazy/element-template-internal.js",
       "default": "./runtime/lib/element-template/internal.js"
+    },
+    "./element-template/experimental/lazy/import": {
+      "types": "./runtime/lazy/import.d.ts",
+      "default": "./runtime/lazy/element-template-import.js"
     },
     "./element-template/jsx-runtime": {
       "types": "./runtime/lib/element-template/jsx-runtime/index.d.ts",
@@ -101,6 +109,7 @@
       "default": "./components/lib/index.js"
     },
     "./transform": {
+      "browser": "./transform/cjs/browser.cjs",
       "require": "./transform/cjs/main.cjs",
       "import": {
         "types": "./transform/index.d.ts",
@@ -154,6 +163,9 @@
       "experimental/lazy/load": [
         "./runtime/lib/core/lynx/lazy-bundle.d.ts"
       ],
+      "experimental/transfer": [
+        "./runtime/lib/snapshot/experimental/transfer.d.ts"
+      ],
       "hooks": [
         "./runtime/lib/core/hooks/react.d.ts"
       ],
@@ -171,6 +183,9 @@
       ],
       "element-template/internal": [
         "./runtime/lib/element-template/internal.d.ts"
+      ],
+      "element-template/experimental/lazy/import": [
+        "./runtime/lazy/import.d.ts"
       ],
       "element-template/jsx-runtime": [
         "./runtime/lib/element-template/jsx-runtime/index.d.ts"

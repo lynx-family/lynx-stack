@@ -12,6 +12,7 @@ import type {
   JSRealm,
   MainThreadGlobalThis,
   NapiModulesMap,
+  NativeModulesInitData,
   NativeModulesMap,
   PageConfig,
   DecodedTemplate,
@@ -22,6 +23,8 @@ import {
   systemInfoBase,
 } from '../../constants.js';
 import { getExecutionSourceURL } from '../executionSourceURL.js';
+import { getCSSScopeEntry } from '../decodeWorker/getCSSScopeEntry.js';
+import { createStyleSheetResourceFromBundle } from './hotUpdateStyleSheet.js';
 import { BackgroundThread } from './Background.js';
 import { BoundingClientRectService } from './BoundingClientRectService.js';
 import { I18nManager } from './I18n.js';
@@ -74,6 +77,8 @@ export class LynxViewInstance implements AsyncDisposable {
   readonly mainThreadGlobalThis: MainThreadGlobalThis;
   readonly mtsWasmBinding: WASMJSBinding;
   readonly backgroundThread: BackgroundThread;
+  readonly isProfiling: boolean;
+  readonly nativeModulesInitData: NativeModulesInitData | undefined;
   readonly i18nManager: I18nManager;
   readonly exposureServices: ExposureServices;
   readonly intersectionObserverService: IntersectionObserverService;
@@ -92,6 +97,7 @@ export class LynxViewInstance implements AsyncDisposable {
     Promise<ExternalBundleResponse>
   >();
   #bundleDecodeQueue = new Map<string, Promise<DecodedTemplate>>();
+  #decodedBundles = new Map<string, DecodedTemplate>();
   template?: DecodedTemplate;
   #pageConfig?: PageConfig;
   #nativeModulesMap: NativeModulesMap;
@@ -126,8 +132,11 @@ export class LynxViewInstance implements AsyncDisposable {
     private readonly transformVW: boolean = false,
     private readonly transformVH: boolean = false,
     private readonly transformREM: boolean = false,
+    private readonly transformSP: boolean = false,
     browserConfig?: Record<string, any>,
   ) {
+    this.isProfiling = parentDom.isProfiling;
+    this.nativeModulesInitData = parentDom.nativeModulesInitData;
     this.systemInfo = createSystemInfo(browserConfig);
     if (!isSSR) {
       this.rootDom.append(linkElement.cloneNode(false));
@@ -176,6 +185,7 @@ export class LynxViewInstance implements AsyncDisposable {
         this.transformVW,
         this.transformVH,
         this.transformREM,
+        this.transformSP,
         config['enableCSSInheritance'] === 'true',
       ),
       createMainThreadGlobalAPIs(
@@ -199,24 +209,81 @@ export class LynxViewInstance implements AsyncDisposable {
     }
   }
 
+  /** The last bundle passed to `replaceStyleSheetWithBase64`, per entry url. */
+  readonly #replacedStyleSheets = new Map<string, string>();
+
+  /**
+   * Replaces the style sheets of the card, or of the lazy bundle `entry`, with
+   * the StyleInfo of `base64Bundle`: a web bundle that the CSS hot update of
+   * `@lynx-js/css-extract-webpack-plugin` encodes from all the CSS of that
+   * template.
+   */
+  replaceStyleSheetWithBase64(base64Bundle: string, entry?: string): void {
+    const entryName =
+      !entry || entry === '__Card__' || entry === this.templateUrl
+        ? undefined
+        : entry;
+    const entryUrl = entryName ?? this.templateUrl;
+    // The CSS hot update runtime calls this for each changed CSS id and for
+    // each of its dependencies, all with the same bundle.
+    if (this.#replacedStyleSheets.get(entryUrl) === base64Bundle) {
+      return;
+    }
+    const wasmContext = this.mtsWasmBinding.wasmContext;
+    if (!wasmContext) {
+      return;
+    }
+    // A URL can have multiple decoded variants. Use the bundle installed in
+    // this view, whose mode and transforms also apply to its hot updates.
+    const bundle = entryName === undefined
+      ? this.template
+      : this.#decodedBundles.get(entryUrl);
+    const config = bundle?.config;
+    const resource = createStyleSheetResourceFromBundle(
+      base64Bundle,
+      getCSSScopeEntry(config ?? {}, entryUrl),
+      config?.isLazy === 'true',
+      config?.enableCSSSelector === 'true',
+      this.transformVW,
+      this.transformVH,
+      this.transformREM,
+      this.transformSP,
+    );
+    if (!resource) {
+      return;
+    }
+    try {
+      wasmContext.replace_style_sheet(resource, entryName);
+    } finally {
+      // The style manager keeps its own copy.
+      resource.free();
+    }
+    this.#replacedStyleSheets.set(entryUrl, base64Bundle);
+  }
+
   async onMTSScriptsLoaded(
     currentUrl: string,
     isLazy: boolean,
     bundle: DecodedTemplate,
   ) {
     this.backgroundThread.markTiming('lepus_execute_start');
+    this.#decodedBundles.set(currentUrl, bundle);
     const urlMap = bundle.lepusCode as Record<string, string>;
     this.lepusCodeUrls.set(
       currentUrl,
       urlMap,
     );
-    // External bundles register their mts chunks here (so `lynx.loadScript` can
-    // load them on demand) but have no `root` chunk to auto-execute, so the
-    // `urlMap['root']` guard skips the page render for them.
-    if (!isLazy && urlMap && urlMap['root']) {
+    // External section names are arbitrary, including `root`. Register them
+    // for `lynx.loadScript`, but only the entry card starts the page lifecycle.
+    if (
+      currentUrl === this.templateUrl
+      && !isLazy
+      && bundle.config?.isExternalBundle !== 'true'
+      && urlMap?.['root']
+    ) {
       await this.mtsRealm.loadScript(
         urlMap['root'],
-        getExecutionSourceURL(currentUrl, 'root'),
+        getExecutionSourceURL(this.getBundleSourceURL(currentUrl), 'root'),
       );
       this.onMTSScriptsExecuted();
     }
@@ -284,12 +351,19 @@ export class LynxViewInstance implements AsyncDisposable {
       url,
       btsUrls,
       isExternalBundle,
+      bundle.sourceURL ?? new URL(url, location.href).href,
     );
     // External and lazy bundles can finish before the entry manifest arrives.
     // Only the entry bundle may start its app-service module.
     if (url === this.templateUrl) {
       this.backgroundThread.startBTS();
     }
+  }
+
+  getBundleSourceURL(url: string): string {
+    const bundle = this.#decodedBundles.get(url)
+      ?? (url === this.templateUrl ? this.template : undefined);
+    return bundle?.sourceURL ?? new URL(url, location.href).href;
   }
 
   loadUnknownElement(tagName: string) {
@@ -326,7 +400,10 @@ export class LynxViewInstance implements AsyncDisposable {
         }
         let lepusRootChunkExport = await this.mtsRealm.loadScript(
           rootUrl,
-          getExecutionSourceURL(url, 'root'),
+          getExecutionSourceURL(
+            bundle.sourceURL ?? this.getBundleSourceURL(url),
+            'root',
+          ),
         );
         lepusRootChunkExport = this.mainThreadGlobalThis.processEvalResult?.(
           lepusRootChunkExport,
@@ -401,9 +478,15 @@ export class LynxViewInstance implements AsyncDisposable {
           this.transformVW,
           this.transformVH,
           this.transformREM,
+          this.transformSP,
           overrideConfig,
         )
-      );
+      ).then(bundle => {
+        this.#decodedBundles.set(url, bundle);
+        // A different decode mode can replace the same URL's styles.
+        this.#replacedStyleSheets.delete(url);
+        return bundle;
+      });
     this.#bundleDecodeQueue.set(url, promise);
     void promise.then(
       () => this.#removeBundleDecode(url, promise),

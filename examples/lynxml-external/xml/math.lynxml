@@ -1,0 +1,10 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <style>.positive { color: green; }</style>
+  <script thread="main">
+    module.exports.add = function (a, b) { return a + b; };
+  </script>
+  <script thread="background">
+    module.exports.multiply = function (a, b) { return a * b; };
+  </script>
+</lynx>

@@ -6,9 +6,11 @@ import type {
   Cloneable,
   I18nResourceTranslationOptions,
   InitI18nResources,
+  MainThreadModule,
   NapiModulesCall,
   NapiModulesMap,
   NativeModulesCall,
+  NativeModulesInitData,
   NativeModulesMap,
 } from '../../types/index.js';
 import { lynxDisposedAttribute } from '../../constants.js';
@@ -39,6 +41,7 @@ export interface BrowserConfig {
  * @property {NativeModulesMap} nativeModulesMap [optional] use to customize NativeModules. key is module-name, value is esm url.
  * A `LynxConsoleModule` whose factory returns a Console-like object provides
  * the lexical `console` for this view's background bundles.
+ * @property {NativeModulesInitData} nativeModulesInitData [optional] per-module structured-cloneable initial data passed via the 3rd context argument (`{ initData }`) to background NativeModules factories.
  * @property {NativeModulesCall} onNativeModulesCall [optional] the NativeModules value handler. Arguments will be cached before this property is assigned.
  * @property {"auto" | null} height [optional] (attribute: "height") set it to "auto" for height auto-sizing
  * @property {"auto" | null} width [optional] (attribute: "width") set it to "auto" for width auto-sizing
@@ -81,6 +84,7 @@ export class LynxViewElement extends HTMLElement {
     'transform-vw',
     'transform-vh',
     'transform-rem',
+    'transform-sp',
   ];
   /**
    * @private
@@ -92,6 +96,31 @@ export class LynxViewElement extends HTMLElement {
 
   #connected = false;
   #url?: string;
+
+  /**
+   * Enables profiling for this view when browser User Timing is available.
+   *
+   * Reflects the `is-profiling` attribute. An absent attribute or the value
+   * `"false"` disables profiling. Set this before loading the view. The value
+   * is read once per view instance; changes require reloading the view.
+   *
+   * @defaultValue false
+   * @example
+   * ```html
+   * <lynx-view is-profiling url="https://example.com/main.web.bundle"></lynx-view>
+   * ```
+   */
+  get isProfiling(): boolean {
+    const value = this.getAttribute('is-profiling');
+    return value !== null && value !== 'false';
+  }
+  set isProfiling(value: boolean) {
+    if (value) {
+      this.setAttribute('is-profiling', '');
+    } else {
+      this.removeAttribute('is-profiling');
+    }
+  }
 
   /**
    * Resolves image source and placeholder URLs before loading them.
@@ -118,6 +147,41 @@ export class LynxViewElement extends HTMLElement {
    * the lexical `console` for this view's background bundles.
    */
   nativeModulesMap: NativeModulesMap | undefined;
+
+  /**
+   * Per-module structured-cloneable initial data passed synchronously via the
+   * 3rd context argument (`{ initData }`) to background native module
+   * factories (`nativeModulesMap`).
+   *
+   * Set this property before loading the view. The value is read once per view
+   * instance; changes require reloading the view.
+   *
+   * @defaultValue undefined
+   */
+  nativeModulesInitData: NativeModulesInitData | undefined;
+
+  /**
+   * Host-provided modules exposed synchronously through main-thread `lynx.module(name)`.
+   *
+   * Set this property before loading the view for first-frame calls. Each lookup
+   * reads the current map, so replacing or removing modules takes effect on the
+   * next lookup. The host controls which methods are available and keeps any
+   * shared data in sync with the background thread.
+   *
+   * @defaultValue undefined
+   * @example
+   * ```ts
+   * view.mainThreadModules = {
+   *   DeviceInfo: {
+   *     invoke(method) {
+   *       if (method === 'getPlatform') return 'web';
+   *       throw new Error(`Unknown method: ${method}`);
+   *     },
+   *   },
+   * };
+   * ```
+   */
+  mainThreadModules: Record<string, MainThreadModule> | undefined;
 
   /**
    * @param
@@ -203,6 +267,24 @@ export class LynxViewElement extends HTMLElement {
       this.setAttribute('transform-rem', '');
     } else {
       this.removeAttribute('transform-rem');
+    }
+  }
+
+  #transformSP: boolean = false;
+  /**
+   * @public
+   * @property transformSP
+   * Enable evaluating sp unit to the current CSS var(--sp-unit)
+   */
+  get transformSP(): boolean {
+    return this.#transformSP;
+  }
+  set transformSP(val: boolean) {
+    this.#transformSP = val;
+    if (val) {
+      this.setAttribute('transform-sp', '');
+    } else {
+      this.removeAttribute('transform-sp');
     }
   }
 
@@ -410,6 +492,17 @@ export class LynxViewElement extends HTMLElement {
   /**
    * @public
    * @method
+   * send a structured-cloneable event to a background native module registered
+   * in `nativeModulesMap`, which can be received via `context.setEventHandler(handler)`
+   * in the module factory.
+   */
+  sendNativeModuleEvent(moduleName: string, data: unknown) {
+    this.#instance?.backgroundThread.sendNativeModuleEvent(moduleName, data);
+  }
+
+  /**
+   * @public
+   * @method
    * reload the current page
    */
   reload() {
@@ -463,6 +556,9 @@ export class LynxViewElement extends HTMLElement {
           break;
         case 'transform-rem':
           this.transformREM = newValue !== 'false' && newValue !== null;
+          break;
+        case 'transform-sp':
+          this.transformSP = newValue !== 'false' && newValue !== null;
           break;
       }
     }
@@ -561,6 +657,7 @@ export class LynxViewElement extends HTMLElement {
               this.transformVW,
               this.transformVH,
               this.transformREM,
+              this.transformSP,
               this.browserConfig,
             );
           });
@@ -570,6 +667,7 @@ export class LynxViewElement extends HTMLElement {
             this.transformVW,
             this.transformVH,
             this.transformREM,
+            this.transformSP,
             undefined, // overrideConfig
           );
 
@@ -604,6 +702,8 @@ export class LynxViewElement extends HTMLElement {
     this.#upgradeProperty('transformVW');
     this.#upgradeProperty('transformVH');
     this.#upgradeProperty('transformREM');
+    this.#upgradeProperty('transformSP');
+    this.#upgradeProperty('isProfiling');
     if (this.url) {
       this.#url = this.url;
     }

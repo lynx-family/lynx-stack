@@ -23,16 +23,30 @@ function createMainThreadLynx(
   const setIntervalBrowserImpl = setInterval;
   const clearIntervalBrowserImpl = clearInterval;
   return {
+    module(name) {
+      return lynxViewInstance.parentDom.mainThreadModules?.[name];
+    },
     performance: createMainThreadLynxPerformance(
       lynxViewInstance.backgroundThread.markTiming.bind(
         lynxViewInstance.backgroundThread,
       ),
+      lynxViewInstance.isProfiling,
     ),
     getJSContext() {
       return lynxViewInstance.backgroundThread.jsContext;
     },
     getEngine() {
       return lynxViewInstance.engineContext;
+    },
+    getDevtool() {
+      return {
+        // A web bundle keeps one style sheet per entry, and the CSS hot
+        // update bundle holds all the CSS of its template, so the whole
+        // entry is replaced whatever `cssId` is.
+        replaceStyleSheetByIdWithBase64(_cssId, base64Bundle, entry) {
+          lynxViewInstance.replaceStyleSheetWithBase64(base64Bundle, entry);
+        },
+      };
     },
     requestAnimationFrame(cb: FrameRequestCallback) {
       return requestAnimationFrameBrowserImpl(cb);
@@ -73,7 +87,7 @@ function createMainThreadLynx(
       }
       return lynxViewInstance.mtsRealm!.loadScriptSync(
         blobUrl,
-        options.bundleName,
+        lynxViewInstance.getBundleSourceURL(options.bundleName),
       );
     },
   };
@@ -110,7 +124,10 @@ export function createMainThreadGlobalAPIs(
         } else {
           lynxViewInstance.mtsRealm!.loadScriptSync(
             chunkURL,
-            getExecutionSourceURL(entryUrl, path),
+            getExecutionSourceURL(
+              lynxViewInstance.getBundleSourceURL(entryUrl),
+              path,
+            ),
           );
         }
         return true;
