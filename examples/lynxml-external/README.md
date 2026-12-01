@@ -4,29 +4,34 @@ The [resource build](./rslib.config.js) uses
 `defineExternalBundleRslibConfig` to build each `.lynxml` file in
 `xml/` into its own native bundle. To build just the
 XML resources, run `pnpm --filter @lynx-js/example-lynxml-external build:resources`
-from the repository root. The [ReactLynx host](./src/App.jsx) fetches both bundles in parallel.
+from the repository root.
+
+The [ReactLynx host](./src/App.jsx) mounts the math renderer with
+`<Island entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }} props={{ a: 6, b: 7 }} />`.
+When the resource is ready, the sum (13) appears in the host's first frame.
+The same renderer requests the product (42) when its background listener is ready.
+The Island adapter adopts the math stylesheet, so both results appear in green.
 
 To debug the XML resources, start the host with `dev`, then run
 `pnpm --filter @lynx-js/example-lynxml-external dev:resources` in a second terminal.
 It watches both XML files and rebuilds the changed resource with readable scripts.
 Reload the host in Explorer to see the change.
 
-| Bundle               | Main-thread section                      | Background section              | Stylesheet |
-| -------------------- | ---------------------------------------- | ------------------------------- | ---------- |
-| `math.lynx.bundle`   | `math__main-thread` exports `add`        | `math` exports `multiply`       | `math:CSS` |
-| `format.lynx.bundle` | `format__main-thread` exports `sumLabel` | `format` exports `productLabel` | —          |
+| Bundle               | Main-thread section                            | Background section              | Stylesheet |
+| -------------------- | ---------------------------------------------- | ------------------------------- | ---------- |
+| `math.lynx.bundle`   | `math__main-thread` exports `create` and `add` | `math` exports `multiply`       | `math:CSS` |
+| `format.lynx.bundle` | `format__main-thread` exports `sumLabel`       | `format` exports `productLabel` | —          |
 
-Each thread uses `math` to calculate its result and `format` to label it. The
-main thread adopts `math:CSS`, so both results, 13 and 42, appear in green.
+The `format` bundle is a separate library of label-formatting functions.
 Rsbuild serves both resource directories during development and copies both bundles
-into `dist/` alongside the ReactLynx page, `host.lynx.bundle`, for production.
+into `dist/` alongside `host.lynx.bundle` for production.
 
 ## LynXML script syntax
 
 Write both `<script thread="main">` and `<script thread="background">` in
-both files as CommonJS scripts. Expose functions through `module.exports` so
-the host can call them on the object returned by `lynx.loadScript`. Keep ES
-module `import` and `export` declarations in the host or build files.
+both files as CommonJS scripts. Use `module.exports` for their exports.
+The math main section exports the Island renderer factory `create`.
+Keep ES module `import` and `export` declarations in the host or build files.
 
 ## Run in Android Lynx Explorer
 
@@ -49,7 +54,7 @@ adb shell am start -W -n com.lynx.explorer/.LynxViewShellActivity \
 
 For a production build, run `pnpm --filter @lynx-js/example-lynxml-external build`
 and serve `examples/lynxml-external/dist` on the selected port.
-The ReactLynx host uses `source.define` to inject both absolute bundle URLs.
+The ReactLynx host uses `source.define` to inject the math bundle URL.
 The default uses `localhost` and `PORT` for `adb reverse`. Set
-`LYNXML_MATH_BUNDLE_URL` or `LYNXML_FORMAT_BUNDLE_URL` before building or
-starting the dev server to point either resource to another server or directory.
+`LYNXML_MATH_BUNDLE_URL` before building or starting the dev server to load
+the math resource from another server or directory.

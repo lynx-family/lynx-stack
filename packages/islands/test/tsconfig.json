@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.build.json",
+  "compilerOptions": {
+    "composite": false,
+    "rootDir": ".",
+    "isolatedDeclarations": false,
+  },
+  "include": ["consumer.tsx"],
+}

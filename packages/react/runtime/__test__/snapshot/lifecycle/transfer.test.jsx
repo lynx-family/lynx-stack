@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 // Background side of the transfer protocol. The first `registerComponent` fixes
 // the thread, so the main thread side lives in `transfer.mts.test.jsx`.
-import { options, render } from 'preact';
+import { createRef, options, render } from 'preact';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ import { runOnMainThread, root, useState } from '../../../src/index';
 import { resetFunctionCallReturnListener } from '../../../src/core/thread-function-call/return-value';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { __root } from '../../../src/root';
+import { delayedEvents } from '../../../src/snapshot/lifecycle/event/delayEvents';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
@@ -65,10 +66,10 @@ function Page() {
 }
 
 /** Serializes the newest transfer root the way the main thread first frame would. */
-function firstFrame(rootId) {
+function firstFrame(rootId, nextId) {
   const roots = [...backgroundSnapshotInstanceManager.values.values()].filter(si => si.type === 'root');
   const toJSON = si => ({
-    id: si.__id,
+    id: nextId === undefined ? si.__id : nextId--,
     type: si.type,
     values: si.__values,
     children: si.childNodes.length ? si.childNodes.map(toJSON) : undefined,
@@ -147,10 +148,8 @@ describe('transfer (background thread)', () => {
     ack('1', 1, 'applied', 1);
 
     // Events dispatch directly to the hydrated handlers.
-    const view = [...backgroundSnapshotInstanceManager.values.values()].find(si =>
-      typeof si.__values?.[0] === 'function'
-    );
-    lynx.getApp().publishEvent(`${view.__id}:0:`, { type: 'tap' });
+    const viewId = JSON.parse(frame).children[0].id;
+    lynx.getApp().publishEvent(`${viewId}:0:`, { type: 'tap' });
     expect(taps).toBe(1);
   });
 
@@ -405,6 +404,264 @@ describe('transfer (background thread)', () => {
     await waitSchedule();
     expect(commits('s')).toHaveLength(sent);
     expect(mounts).toBe(2);
+  });
+
+  it('replays a native first-frame event delivered before background hydration', () => {
+    const received = vi.fn();
+    TransferRegistry.registerComponent('FirstFrameEvent', () => () => <view bindload={received} />);
+    const transferId = 'first-frame-event';
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'FirstFrameEvent', initialProps: {} });
+      const frame = firstFrame(undefined, -9000);
+      const viewId = JSON.parse(frame).children[0].id;
+      lynx.getApp().publishEvent(`${viewId}:0:`, { type: 'load' });
+      expect(received).not.toHaveBeenCalled();
+      link.fire('__TransferFirstFrame', { transferId, snapshot: frame });
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'load' });
+      ack(transferId, 1);
+      expect(received).toHaveBeenCalledTimes(1);
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+    }
+  });
+
+  it('replays only the events owned by the transfer that hydrates', () => {
+    const received = [];
+    TransferRegistry.registerComponent(
+      'OwnedEvent',
+      ({ transferId }) => () => <view bindload={event => received.push([transferId, event.type])} />,
+    );
+    function createFrame(transferId, nextId) {
+      link.fire('__CreateTransfer', { transferId, componentName: 'OwnedEvent', initialProps: {} });
+      const snapshot = firstFrame(undefined, nextId);
+      return { snapshot, handler: `${JSON.parse(snapshot).children[0].id}:0:` };
+    }
+    try {
+      const first = createFrame('first', -9100);
+      const second = createFrame('second', -9200);
+      lynx.getApp().publishEvent(first.handler, { type: 'load' });
+      lynx.getApp().publishEvent(second.handler, { type: 'load' });
+      expect(received).toEqual([]);
+      link.fire('__TransferFirstFrame', { transferId: 'second', snapshot: second.snapshot });
+      expect(received).toEqual([['second', 'load']]);
+      lynx.getApp().publishEvent(second.handler, { type: 'tap' });
+      link.fire('__TransferFirstFrame', { transferId: 'first', snapshot: first.snapshot });
+      expect(received).toEqual([['second', 'load'], ['second', 'tap'], ['first', 'load']]);
+    } finally {
+      link.fire('__DestroyTransfer', { transferId: 'first' });
+      link.fire('__DestroyTransfer', { transferId: 'second' });
+    }
+  });
+
+  it('does not dispatch to a registered snapshot outside a transfer root', () => {
+    const node = new BackgroundSnapshotInstance('view');
+    const handler = vi.fn();
+    node.__values = [handler];
+    try {
+      lynx.getApp().publishEvent(`${node.__id}:0:`, { type: 'tap' });
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      node.tearDown();
+    }
+  });
+
+  it.each(['before', 'after'])('drops canceled events when the frame arrives %s disposal', order => {
+    const transferId = `cancel-${order}`;
+    const handler = '-10101:0:';
+    const other = '-10201:0:';
+    lynx.getApp().publishEvent(handler, { type: 'load' });
+    lynx.getApp().publishEvent(other, { type: 'load' });
+    const frame = { transferId, snapshot: JSON.stringify({ id: -10100, children: [{ id: -10101 }] }) };
+    if (order === 'before') link.fire('__TransferFirstFrame', frame);
+    link.fire('__DestroyTransfer', { transferId });
+    if (order === 'after') link.fire('__TransferFirstFrame', frame);
+    expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+    expect(delayedEvents.map(([name]) => name)).toContain(other);
+    link.fire('__DestroyTransfer', { transferId: `other-${order}` });
+    link.fire('__TransferFirstFrame', { transferId: `other-${order}`, snapshot: JSON.stringify({ id: -10201 }) });
+  });
+
+  it('drops a buffered event when the background no longer renders its first-frame target', () => {
+    const received = vi.fn();
+    TransferRegistry.registerComponent(
+      'RemovedTarget',
+      () => ({ visible }) => visible ? <view bindload={received} /> : null,
+    );
+    const transferId = 'removed-target';
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'RemovedTarget', initialProps: { visible: true } });
+      const snapshot = firstFrame(undefined, -10300);
+      const handler = `${JSON.parse(snapshot).children[0].id}:0:`;
+      lynx.getApp().publishEvent(handler, { type: 'load' });
+      link.fire('__UpdateTransfer', { transferId, props: { visible: false } });
+      link.fire('__TransferFirstFrame', { transferId, snapshot });
+      expect(commits(transferId)).toMatchObject([{ kind: 'hydrate' }]);
+      expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+      lynx.getApp().publishEvent(handler, { type: 'before-ack' });
+      ack(transferId, 1);
+      lynx.getApp().publishEvent(handler, { type: 'after-ack' });
+      expect(delayedEvents.map(([name]) => name)).not.toContain(handler);
+      expect(received).not.toHaveBeenCalled();
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+    }
+  });
+
+  it('keeps an early component event for a later transfer when another frame finishes first', () => {
+    const received = vi.fn();
+    TransferRegistry.registerComponent('LaterCard', () => () => <view bindload={received} />);
+    const app = lynx.getApp();
+    app.publicComponentEvent('native-component', '-9701:0:', { type: 'load' });
+    try {
+      link.fire('__CreateTransfer', { transferId: 'earlier-card', componentName: 'LaterCard', initialProps: {} });
+      link.fire('__TransferFirstFrame', { transferId: 'earlier-card', snapshot: firstFrame(undefined, -9800) });
+      expect(received).not.toHaveBeenCalled();
+      link.fire('__CreateTransfer', { transferId: 'later-card', componentName: 'LaterCard', initialProps: {} });
+      link.fire('__TransferFirstFrame', { transferId: 'later-card', snapshot: firstFrame(undefined, -9700) });
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'load' });
+    } finally {
+      link.fire('__DestroyTransfer', { transferId: 'earlier-card' });
+      link.fire('__DestroyTransfer', { transferId: 'later-card' });
+    }
+  });
+
+  it('reports a replay error without dropping the next event', () => {
+    const received = vi.fn();
+    const error = new Error('before publish failed');
+    const app = lynx.getApp();
+    const previous = app.callBeforePublishEvent;
+    TransferRegistry.registerComponent('ReplayError', () => () => <view bindload={received} />);
+    try {
+      link.fire('__CreateTransfer', { transferId: 'replay-error', componentName: 'ReplayError', initialProps: {} });
+      const snapshot = firstFrame(undefined, -9900);
+      const handler = `${JSON.parse(snapshot).children[0].id}:0:`;
+      app.publishEvent(handler, { type: 'first' });
+      app.publishEvent(handler, { type: 'second' });
+      app.callBeforePublishEvent = vi.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      link.fire('__TransferFirstFrame', { transferId: 'replay-error', snapshot });
+      expect(reportError).toHaveBeenCalledWith(error);
+      expect(received).toHaveBeenCalledExactlyOnceWith({ type: 'second' });
+    } finally {
+      app.callBeforePublishEvent = previous;
+      link.fire('__DestroyTransfer', { transferId: 'replay-error' });
+    }
+  });
+
+  it('defers a ref measurement requested before the first frame until the hydration commit is applied', () => {
+    const button = createRef();
+    TransferRegistry.registerComponent('EarlyMeasureButton', () => () => <view ref={button} />);
+    const transferId = 'early-measure-button';
+    const { execLog } = lynx.createSelectorQuery().constructor;
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'EarlyMeasureButton', initialProps: {} });
+      execLog.mockClear();
+      button.current.invoke({ method: 'boundingClientRect' }).exec();
+      expect(execLog).not.toHaveBeenCalled();
+
+      const snapshot = firstFrame(undefined, -9400);
+      link.fire('__TransferFirstFrame', { transferId, snapshot });
+      expect(commits(transferId)).toMatchObject([{ kind: 'hydrate', seq: 1 }]);
+      expect(execLog).not.toHaveBeenCalled();
+
+      ack(transferId, 1);
+      expect(execLog).toHaveBeenCalledExactlyOnceWith(
+        `[react-ref-${JSON.parse(snapshot).children[0].id}-0]`,
+        'invoke',
+        [expect.objectContaining({ method: 'boundingClientRect' })],
+      );
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+      execLog.mockClear();
+    }
+  });
+
+  it('sends a ref measurement requested after the transfer hydration commit is applied', () => {
+    const button = createRef();
+    TransferRegistry.registerComponent('MeasureButton', () => () => <view ref={button} />);
+    const transferId = 'measure-button';
+    const { execLog } = lynx.createSelectorQuery().constructor;
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'MeasureButton', initialProps: {} });
+      const snapshot = firstFrame(undefined, -9300);
+      link.fire('__TransferFirstFrame', { transferId, snapshot });
+      expect(commits(transferId)).toMatchObject([{ kind: 'hydrate', seq: 1 }]);
+      ack(transferId, 1);
+
+      execLog.mockClear();
+      button.current.invoke({ method: 'boundingClientRect' }).exec();
+      expect(execLog).toHaveBeenCalledExactlyOnceWith(
+        `[react-ref-${JSON.parse(snapshot).children[0].id}-0]`,
+        'invoke',
+        [expect.objectContaining({ method: 'boundingClientRect' })],
+      );
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+      execLog.mockClear();
+    }
+  });
+
+  it('releases ref queries only for the owning transfer and applied commit', () => {
+    const buttons = { left: createRef(), right: createRef() };
+    TransferRegistry.registerComponent(
+      'UpdatedButton',
+      ({ transferId }) => ({ visible }) => visible ? <view ref={buttons[transferId]} /> : null,
+    );
+    const { execLog } = lynx.createSelectorQuery().constructor;
+    try {
+      for (const [transferId, rootId] of [['left', -9500], ['right', -9600]]) {
+        link.fire('__CreateTransfer', { transferId, componentName: 'UpdatedButton', initialProps: { visible: false } });
+        link.fire('__TransferFirstFrame', { transferId, snapshot: firstFrame(undefined, rootId) });
+        ack(transferId, 1);
+        link.fire('__UpdateTransfer', { transferId, props: { visible: true } });
+        expect(commits(transferId).at(-1)).toMatchObject({ kind: 'update', seq: 2 });
+      }
+      execLog.mockClear();
+      buttons.left.current.invoke({ method: 'measureLeft' }).exec();
+      buttons.right.current.invoke({ method: 'measureRight' }).exec();
+      link.fire('__UpdateTransfer', { transferId: 'right', props: { visible: false } });
+      expect(buttons.right.current).toBeNull();
+      expect(execLog).not.toHaveBeenCalled();
+      ack('right', 2);
+      expect(execLog).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'invoke', [
+        expect.objectContaining({ method: 'measureRight' }),
+      ]);
+      expect(commits('right').at(-1)).toMatchObject({ kind: 'update', seq: 3 });
+      ack('right', 3);
+      ack('left', 2, 'failed');
+      expect(execLog).toHaveBeenCalledTimes(1);
+    } finally {
+      link.fire('__DestroyTransfer', { transferId: 'left' });
+      link.fire('__DestroyTransfer', { transferId: 'right' });
+      execLog.mockClear();
+    }
+  });
+
+  it('stops flushing ref queries if a native call destroys the transfer', () => {
+    const button = createRef();
+    TransferRegistry.registerComponent('DisposeDuringQuery', () => () => <view ref={button} />);
+    const transferId = 'dispose-during-query';
+    const { execLog } = lynx.createSelectorQuery().constructor;
+    const failure = new Error('native query failed');
+    try {
+      link.fire('__CreateTransfer', { transferId, componentName: 'DisposeDuringQuery', initialProps: {} });
+      const ref = button.current;
+      for (const method of ['first', 'second', 'third']) ref.invoke({ method }).exec();
+      execLog.mockClear();
+      execLog.mockImplementationOnce(() => {
+        throw failure;
+      }).mockImplementationOnce(() => link.fire('__DestroyTransfer', { transferId }));
+      link.fire('__TransferFirstFrame', { transferId, snapshot: firstFrame(undefined, -10000) });
+      ack(transferId, 1);
+      expect(reportError).toHaveBeenCalledWith(failure);
+      expect(execLog).toHaveBeenCalledTimes(2);
+      ref.invoke({ method: 'after-dispose' }).exec();
+      expect(execLog).toHaveBeenCalledTimes(2);
+    } finally {
+      link.fire('__DestroyTransfer', { transferId });
+      execLog.mockReset();
+    }
   });
 
   it('removes its listeners and restores runtime hooks when the lifetime is destroyed', () => {

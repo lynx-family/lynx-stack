@@ -57,7 +57,7 @@ export default defineConfig({
     'packages/genui/html/rstest.config.ts',
     'packages/genui/lynx-xml/rstest.config.ts',
     'packages/genui/mcp-apps/rstest.config.ts',
-    // A2UI and OpenUI's ReactLynx compiler changes shared bundler transforms.
+    // The ReactLynx compiler used by Islands, A2UI and OpenUI changes shared bundler transforms.
     // CI runs those projects separately after this aggregate suite (see test.yml).
     'packages/genui/playground/rstest.config.ts',
     'packages/genui/reactlynx/rstest.config.ts',

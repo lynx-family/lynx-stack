@@ -5,6 +5,7 @@ packages:
   - packages/genui
   - packages/genui/*
   - packages/i18n/*
+  - packages/islands
   - packages/lynx/*
   - packages/lynx-xml
   - packages/repl

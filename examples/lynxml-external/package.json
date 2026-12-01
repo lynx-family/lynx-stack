@@ -10,6 +10,7 @@
     "dev:resources": "cross-env NODE_ENV=development rslib build --watch"
   },
   "dependencies": {
+    "@lynx-js/islands": "workspace:*",
     "@lynx-js/react": "workspace:*"
   },
   "devDependencies": {

@@ -2970,10 +2970,24 @@ test.describe('reactlynx3 tests', () => {
       );
 
       test('basic-element-text-bindlayout', async ({ page }, { title }) => {
-        test.skip(true, 'the text layout event should be improved'); // FIXME
         await goto(page, title);
-        await wait(100);
-        await diffScreenShot(page, 'text', 'bindlayout');
+        const result = page.locator('#detail');
+        await expect(result).toHaveText(/lineCount/);
+        const detail = JSON.parse((await result.textContent())!);
+        expect(Object.keys(detail).sort()).toEqual(['lineCount', 'lines']);
+        expect(detail.lineCount).toBeGreaterThan(1);
+        expect(detail.lines).toHaveLength(detail.lineCount);
+        for (const line of detail.lines) {
+          expect(line).toEqual({
+            start: expect.any(Number),
+            end: expect.any(Number),
+            ellipsisCount: 0,
+          });
+        }
+        expect(detail.lines[0].start).toBe(0);
+        expect(detail.lines.at(-1).end).toBe(
+          'bind-layout-a-long-long-string'.length,
+        );
       });
 
       test(
