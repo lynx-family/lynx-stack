@@ -305,8 +305,7 @@ function emitInRealm(target, type, payload) {
     expect(b.hasGlobalLeak).toBe(false);
     expect(sharedSandbox['LynxRuntime']).toBeUndefined();
 
-    expect(a.page.getId()).toBe('card-a');
-    expect(b.page.getId()).toBe('card-b');
+    expect(a.page).not.toBe(b.page);
     const aInitCopy = a.page.getInitData<
       { staticKey: string; count: number }
     >();

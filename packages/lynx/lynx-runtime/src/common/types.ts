@@ -127,8 +127,6 @@ export interface BTSPageRuntime {
     pipeline: string | PipelineOptions | undefined,
     timingKey: string,
   ): void;
-  /** Host ID captured at binding; empty when the host provides no ID. */
-  getId(this: void): string;
   /**
    * Detached records and arrays for mutable DSL state; opaque values remain shared.
    * Overlays the current round's processed initial or `onReload` `TemplateData`
@@ -178,12 +176,6 @@ export interface BTSPageRuntime {
     this: void,
     listener: (data: Readonly<T>, options: Readonly<BTSReloadOptions>) => void,
   ): Unsubscribe;
-  onConfigChanged<T = Record<string, unknown>>(
-    this: void,
-    listener: (config: Readonly<T>) => void,
-  ): Unsubscribe;
-  onEnterForeground(this: void, listener: () => void): Unsubscribe;
-  onEnterBackground(this: void, listener: () => void): Unsubscribe;
   /**
    * Subscribe to host global events delivered to this page's `GlobalEventEmitter`
    * (such as client `sendGlobalEvent`, `exposure` / `disexposure`, and

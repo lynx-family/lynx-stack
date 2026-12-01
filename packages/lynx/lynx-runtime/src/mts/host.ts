@@ -157,36 +157,24 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
 
   const engine = host.lynx?.getEngine?.();
   if (engine) {
-    engine.addEventListener(
-      NATIVE_EVENT_RENDER_PAGE,
-      (event: HostMessageEvent<unknown[]>) => {
+    const listen = <TOptions>(
+      type: string,
+      handler: (
+        data?: Record<string, unknown> | null,
+        options?: TOptions,
+      ) => void,
+    ): void => {
+      engine.addEventListener(type, (event: HostMessageEvent<unknown[]>) => {
         const [data, options] = event.data;
-        onRenderInput(
+        handler(
           data as Record<string, unknown> | null | undefined,
-          options as MTSRenderOptions | undefined,
+          options as TOptions | undefined,
         );
-      },
-    );
-    engine.addEventListener(
-      NATIVE_EVENT_UPDATE_PAGE,
-      (event: HostMessageEvent<unknown[]>) => {
-        const [data, options] = event.data;
-        onUpdateInput(
-          data as Record<string, unknown> | null | undefined,
-          options as MTSReloadOptions | undefined,
-        );
-      },
-    );
-    engine.addEventListener(
-      NATIVE_EVENT_UPDATE_GLOBAL_PROPS,
-      (event: HostMessageEvent<unknown[]>) => {
-        const [data, options] = event.data;
-        onGlobalPropsInput(
-          data as Record<string, unknown> | null | undefined,
-          options as MTSFlushContext | undefined,
-        );
-      },
-    );
+      });
+    };
+    listen(NATIVE_EVENT_RENDER_PAGE, onRenderInput);
+    listen(NATIVE_EVENT_UPDATE_PAGE, onUpdateInput);
+    listen(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, onGlobalPropsInput);
   }
 
   if (nativeProxy) {
@@ -245,9 +233,7 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
 export function getAliveMTSState(host: HostGlobalScope): MTSHostState {
   const state = initMTSHostState(host);
   if (state.destroyed) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/mts] Cannot register or activate a capability on a destroying or destroyed host. Check isDestroyed() before registering in async callbacks.',
-    );
+    throw new Error('[lynx-runtime/mts] host destroying or destroyed');
   }
   return state;
 }

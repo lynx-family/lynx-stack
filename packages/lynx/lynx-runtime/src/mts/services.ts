@@ -30,9 +30,7 @@ function getJSContext(
   if (!proxy) {
     proxy = host.lynx?.getJSContext?.();
     if (!proxy) {
-      throw new Error(
-        '[@lynx-js/lynx-runtime/mts] Message communication requires lynx.getJSContext(). Ensure the MTS host context is initialized before calling sendMessage() or onMessage().',
-      );
+      throw new Error('[lynx-runtime/mts] requires lynx.getJSContext()');
     }
     state.jsContext = proxy;
   }

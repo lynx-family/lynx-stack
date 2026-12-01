@@ -61,7 +61,7 @@ matrix. Peer messaging still requires the corresponding host ContextProxy.
 
 - `@lynx-js/lynx-runtime`: Shared TypeScript types only (`BTSPageRuntime`, `BTSEventHandler`, `CreatedPipelineOptions`, `CreatePipelineOptions`, `LynxSystemInfo`, `MTSFlushContext`, `MTSFlushOptions`, `MTSReloadOptions`, `MTSRenderOptions`, `MTSUpdateOptions`, `BTSUpdateOptions`, `BTSReloadOptions`, `PipelineOptions`, `Unsubscribe`). The package declares `"sideEffects": false`, and runtime entrypoints are imported from `/mts` or `/bts` with zero module-evaluation side effects so bundlers can tree-shake unused imports cleanly. In dual-thread shared files, import types from `@lynx-js/lynx-runtime` and guard runtime calls to `/mts` or `/bts` behind compile-time thread constants (such as `__LEPUS__` / `__JS__`) so dead-code elimination removes cross-thread references before module-graph resolution.
 - `@lynx-js/lynx-runtime/mts`: Main-thread (Lepus) host lifecycle, data flow, single-owner hooks, peer communication, page-level flush and host services (`isDestroyed`, `getInitData`, `getGlobalProps`, `getSystemInfo`, `onRenderPage`, `onUpdateData`, `onReload`, `onGlobalPropsChanged`, `setDataProcessor`, `setPageDataGetter`, `sendMessage`, `onMessage`, `flushElementTree`, `createPipeline`, `markTiming`, `onDestroy`).
-- `@lynx-js/lynx-runtime/bts`: Background-thread (JS) page binding entrypoint (`bindPage(): BTSPageRuntime`). All BTS page capabilities (`isDestroyed`, `getId`, `getInitData`, `getGlobalProps`, `getSystemInfo`, `onUpdateData`, `onGlobalPropsChanged`, `onReload`, `onConfigChanged`, `onEnterForeground`, `onEnterBackground`, `onGlobalEvent`, `setEventHandler`, `sendMessage`, `onMessage`, `createPipeline`, `markTiming`, `onDestroy`) are accessed on the bound `BTSPageRuntime` handle, ensuring deterministic page ownership across synchronous and asynchronous work.
+- `@lynx-js/lynx-runtime/bts`: Background-thread (JS) page binding entrypoint (`bindPage(): BTSPageRuntime`). All BTS page capabilities (`isDestroyed`, `getInitData`, `getGlobalProps`, `getSystemInfo`, `onUpdateData`, `onGlobalPropsChanged`, `onReload`, `onGlobalEvent`, `setEventHandler`, `sendMessage`, `onMessage`, `createPipeline`, `markTiming`, `onDestroy`) are accessed on the bound `BTSPageRuntime` handle, ensuring deterministic page ownership across synchronous and asynchronous work.
 - `@lynx-js/lynx-runtime/iife/mts` & `@lynx-js/lynx-runtime/iife/bts`: Prebuilt, minified, self-contained ES2017 (matching Rspeedy's default syntax target) classic IIFE scripts for build-free `.lynxml` documents. Inline `/iife/mts` at the top of `<script thread="main">` and `/iife/bts` at the top of `<script thread="background">`; each declares a script-scoped `var LynxRuntime` binding with the corresponding thread's exports without triggering CommonJS module wrapper detection (`module`/`exports`) or leaking across cards in shared BTS contexts.
 - `@lynx-js/lynx-runtime/skill`: Version-matched agent skill (`skills/lynx-runtime/SKILL.md`) covering ESM and `.lynxml` usage patterns, classic-script pitfalls, and `node:vm` testing notes.
 
@@ -131,9 +131,8 @@ idempotent no-op disposer and relies on whole-page context teardown (whereas BTS
 `bindPage()` synchronously during page bootstrap and retain the returned
 `BTSPageRuntime` handle for all subsequent asynchronous work on that page.
 
-Other BTS notifications (`onUpdateData`, `onConfigChanged`, `onEnterForeground`,
-`onEnterBackground`), `onGlobalEvent`, `onMessage`, and `setEventHandler` attach
-lazily on first use.
+Other BTS capabilities (`onUpdateData`, `onGlobalEvent`, `onMessage`, and
+`setEventHandler`) attach lazily on first use.
 
 The bound handle remains readable throughout any pre-existing host destroy handler
 and all Runtime `onDestroy` callbacks, even after the host detaches the page.
@@ -349,7 +348,5 @@ queue (requires `REACT_NODIFF` bundle DSL on Native, used by Rspeedy/ReactLynx,
   DSL state; opaque objects (`Date`, typed arrays, class instances) remain shared by
   reference.
 - `getGlobalProps()`, `getSystemInfo()`, and all notification payloads
-  (`onRenderPage`, `onUpdateData`, `onReload`, `onGlobalPropsChanged`,
-  `onConfigChanged`) are typed as `Readonly<...>` and must not be mutated in place.
-- `page.getId()` returns the host identifier captured at binding (`appGUID`, then
-  `nativeAppId`, or `""` when absent).
+  (`onRenderPage`, `onUpdateData`, `onReload`, `onGlobalPropsChanged`) are typed
+  as `Readonly<...>` and must not be mutated in place.
