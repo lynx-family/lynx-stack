@@ -35,7 +35,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "typescript": "catalog:typescript6"
   },
   "engines": {
     "node": "^20 || ^22 || ^24"

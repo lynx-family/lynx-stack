@@ -35,7 +35,7 @@
     "api-extractor": "node scripts/api-extractor.mjs",
     "build": "rslib",
     "test": "rstest",
-    "test:type": "tsc6 --noEmit"
+    "test:type": "pnpm -w run tsc7 -p packages/rspeedy/plugin-config --noEmit"
   },
   "dependencies": {
     "@lynx-js/type-config": "4.4.0"

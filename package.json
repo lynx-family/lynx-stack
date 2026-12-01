@@ -7,9 +7,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "tsc6 --build",
+    "build": "pnpm run tsc7 --build && pnpm run build:validators",
+    "build:validators": "pnpm --filter @lynx-js/rspeedy --filter @lynx-js/config-rsbuild-plugin --filter @lynx-js/react-rsbuild-plugin exec tsc6 -p tsconfig.typia.json",
     "prepare": "husky && ts-patch install",
-    "test": "vitest"
+    "test": "vitest",
+    "tsc7": "node node_modules/@typescript/native/bin/tsc"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,cjs,mjs,css,sass,scss,less,html,yml,yaml,rs,toml,md,json}": [
@@ -62,7 +64,7 @@
     "sort-package-json": "^3.7.1",
     "ts-patch": "^4.0.1",
     "turbo": "^2.10.8",
-    "typescript": "catalog:",
+    "typescript": "catalog:typescript6",
     "typescript-eslint": "^8.71.1",
     "vitest": "^3.2.7",
     "yaml": "^2.9.0"
