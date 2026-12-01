@@ -21,6 +21,7 @@ import {
   rstest,
 } from '@rstest/core'
 
+import { pluginIslands } from '@lynx-js/islands/rsbuild'
 import { LAYERS, pluginReactLynx } from '@lynx-js/react-rsbuild-plugin'
 import { pluginLynx } from '@lynx-js/rsbuild-plugin'
 import {
@@ -1556,19 +1557,20 @@ describe('without a DSL plugin', () => {
       <script thread="main">export const marker = "minimal";</script>
     </lynx>`,
     )
-
+    const example = path.resolve(
+      __dirname,
+      '../../../../examples/lynxml-external/xml',
+    )
     await build(defineExternalBundleRslibConfig({
       source: {
         entry: {
-          math: path.resolve(
-            __dirname,
-            '../../../../examples/lynxml-external/xml/math.lynxml',
-          ),
+          math: path.join(example, 'math.lynxml'),
+          label: path.join(example, 'label.lynxml'),
           minimal,
         },
       },
       id: 'resources',
-      plugins: [pluginLynx()],
+      plugins: [pluginLynx(), pluginIslands()],
       output: { distPath: { root: path.join(root, 'dist') } },
     }, { engineVersion: '3.9', enableJsBytecode: false }))
 
@@ -1577,6 +1579,8 @@ describe('without a DSL plugin', () => {
     )
     const sections = decoded['custom-sections']
     expect(Object.keys(sections).sort()).toEqual([
+      'label',
+      'label__main-thread',
       'math',
       'math:CSS',
       'math__main-thread',
@@ -1586,12 +1590,48 @@ describe('without a DSL plugin', () => {
     expect(sections['math:CSS']).toEqual(
       expect.arrayContaining([expect.any(Number)]),
     )
-    const host = {}
+    const host = {
+      lynx: { getJSContext: () => ({}) },
+      __CreateText: () => ({}),
+      __CreateRawText: (title: string) => title,
+      __AppendElement: rstest.fn(),
+      __SetAttribute: rstest.fn(),
+      __RemoveElement: rstest.fn(),
+    }
     const script = sections['math__main-thread']!
     const math = runInNewContext(script, host) as {
       add(a: number, b: number): number
+      create(): { render: unknown }
     }
     expect(math.add(6, 7)).toBe(13)
+    expect(math.create().render).toBeTypeOf('function')
+    const label = runInNewContext(sections['label__main-thread']!, host) as {
+      create(): {
+        render(
+          context: { pageId: number, container: object },
+          props: { title: string },
+        ): void
+        update(props: { title: string }): void
+        dispose(): void
+      }
+    }
+    const first = label.create()
+    const second = label.create()
+    const firstContainer = { id: 1 }
+    first.render({ pageId: 1, container: firstContainer }, { title: 'first' })
+    second.render({ pageId: 1, container: { id: 2 } }, { title: 'second' })
+    first.dispose()
+    second.update({ title: 'updated' })
+    expect(host.__RemoveElement).toHaveBeenCalledWith(
+      firstContainer,
+      expect.anything(),
+    )
+    expect(host.__SetAttribute).toHaveBeenCalledWith(
+      'second',
+      'text',
+      'updated',
+    )
+    expect(host).not.toHaveProperty('registerIsland')
     // A second evaluation in the same host must not redeclare any globals.
     expect(() => {
       runInNewContext(script, host)
@@ -1600,6 +1640,66 @@ describe('without a DSL plugin', () => {
       .toMatchObject({
         marker: 'minimal',
       })
+  })
+
+  it('defines __ISLAND__ on both threads only in the opted-in Rslib environment', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'island-flag-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const entry = path.join(root, 'probe.lynxml')
+    await fs.promises.writeFile(
+      entry,
+      `<lynx engine-version="3.9">
+      <script thread="main">require('./probe.js');</script>
+      <script thread="background">require('./probe.js');</script>
+    </lynx>`,
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'probe.js'),
+      'recordMode(typeof __ISLAND__ !== \'undefined\' && __ISLAND__);',
+    )
+
+    const environments = ['island', 'ordinary']
+    await build({
+      lib: environments.flatMap(id => {
+        const config = defineExternalBundleRslibConfig({
+          id,
+          source: { entry: { probe: entry } },
+          output: { distPath: { root: path.join(root, id) } },
+          plugins: id === 'island'
+            ? [pluginLynx(), pluginIslands()]
+            : [pluginLynx()],
+        }, { engineVersion: '3.9', enableJsBytecode: false })
+        return config.lib.map(lib => ({
+          ...lib,
+          id,
+          plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
+        }))
+      }),
+    })
+
+    for (const id of environments) {
+      const { 'custom-sections': sections } = await decodeTemplate(
+        path.join(root, id, `${id}.lynx.bundle`),
+      )
+      const recordMode = rstest.fn()
+      const host = {
+        recordMode,
+        tt: {
+          define(
+            _name: string,
+            factory: (require: undefined, module: object) => void,
+          ) {
+            factory(undefined, { exports: {} })
+          },
+          require: () => undefined,
+        },
+      }
+      runInNewContext(sections['probe__main-thread']!, host)
+      runInNewContext(sections['probe']!, host)
+      const isIsland = id === 'island'
+      expect(recordMode.mock.calls).toEqual([[isIsland], [isIsland]])
+      expect(host).not.toHaveProperty('__ISLAND__')
+    }
   })
 
   it('builds a web bundle with `pluginLynx` alone', async () => {

@@ -23,3 +23,7 @@ Keep pending bundle requests and evaluated sections in module-level maps, follow
 Pass the native container handle to `mountIsland` and read the current page on every mount. The React adapter gets the handle from the main-thread ref and uses the native element ID to find the previous renderer on reload. Keep the handles on the main thread and pass them to `render(context, props)` through `IslandRenderContext`. Cover missing page or container cleanup, first-frame hydration, and reused-view identity.
 
 Use `@lynx-js/type-element-api` for main-thread Element PAPI globals such as `__LoadStyleSheet` and `__AdoptStyleSheet`. Include it in `tsconfig.build.json`'s `types` array so main-thread source uses the published stylesheet handle type without local declarations.
+
+Keep LynXML registration in the optional Islands build plugin. Apply it to main-thread external bundle entry modules and expose each factory as the module’s existing `create` export. The generic LynXML loader owns script and CSS extraction.
+
+Scope the `__ISLAND__` build flag to Rslib environments using `pluginIslands()`. Both thread scripts and their bundled dependencies share this flag.

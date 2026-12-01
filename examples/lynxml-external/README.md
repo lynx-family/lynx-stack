@@ -14,23 +14,29 @@ The Island adapter adopts the math stylesheet, so both results appear in green.
 
 To debug the XML resources, start the host with `dev`, then run
 `pnpm --filter @lynx-js/example-lynxml-external dev:resources` in a second terminal.
-It watches both XML files and rebuilds the changed resource with readable scripts.
+It watches the XML files and rebuilds the changed resource with readable scripts.
 Reload the host in Explorer to see the change.
 
 | Bundle               | Main-thread section                            | Background section              | Stylesheet |
 | -------------------- | ---------------------------------------------- | ------------------------------- | ---------- |
 | `math.lynx.bundle`   | `math__main-thread` exports `create` and `add` | `math` exports `multiply`       | `math:CSS` |
 | `format.lynx.bundle` | `format__main-thread` exports `sumLabel`       | `format` exports `productLabel` | —          |
+| `label.lynx.bundle`  | `label__main-thread` exports `create`          | Empty                           | —          |
 
 The `format` bundle is a separate library of label-formatting functions.
-Rsbuild serves both resource directories during development and copies both bundles
+Rsbuild serves the resource directories during development and copies the bundles
 into `dist/` alongside `host.lynx.bundle` for production.
 
 ## LynXML script syntax
 
-Write both `<script thread="main">` and `<script thread="background">` in
-both files as CommonJS scripts. Use `module.exports` for their exports.
-The math main section exports the Island renderer factory `create`.
+The [label entry](./xml/label.lynxml) calls `registerIsland(factory)` in its
+main script when `__ISLAND__` is true. The Rslib configuration applies
+`pluginIslands()` from `@lynx-js/islands/rsbuild` to the label and math bundles.
+The plugin defines the boolean flag at build time for both threads.
+The host calls the factory for each mounted instance. The
+[math entry](./xml/math.lynxml) exposes the same factory through
+`module.exports.create` and exports `add` separately. Its background script
+registers its request listener when the entry loads.
 Keep ES module `import` and `export` declarations in the host or build files.
 
 ## Run in Android Lynx Explorer

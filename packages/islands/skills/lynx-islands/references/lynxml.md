@@ -1,8 +1,10 @@
 # Author a LynXML island
 
-Implement the [island producer contract](../SKILL.md#implement-a-producer) by exporting `module.exports.create` from the main script.
+Apply `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` and call `registerIsland(factory)` in the main script of a LynXML external bundle. The build exposes the factory as the module's `create` export, implementing the [island producer contract](../SKILL.md#implement-a-producer). The host calls the factory once per mount. Existing scripts can also assign `module.exports.create` directly.
 
 ## Write the document
+
+The plugin defines `__ISLAND__` as `true` in both thread scripts. In source shared with other builds, use `typeof __ISLAND__ !== 'undefined' && __ISLAND__` to detect an Island build.
 
 Use a `.lynxml` file with a `<lynx engine-version="…">` root and one `<script thread="main">`. Add at most one `<style>` and one `<script thread="background">` as needed. Write CommonJS in both script blocks. Use `module.exports` for exports and keep ES module `import` and `export` declarations in the host or build files. The parser reads raw script and CSS text and rejects CDATA. If the file has a stylesheet, leave `require` unshadowed in the background script so the loader can register the CSS dependency.
 
@@ -13,7 +15,7 @@ This `label.lynxml` accepts a string `title` prop and draws its entire UI from t
 <lynx engine-version="3.9">
   <style>.island-label { color: green; }</style>
   <script thread="main">
-    module.exports.create = function () {
+    registerIsland(function () {
       let container, label, raw;
       return {
         render({ container: hostContainer, pageId }, props) {
@@ -32,7 +34,7 @@ This `label.lynxml` accepts a string `title` prop and draws its entire UI from t
           if (label) __RemoveElement(container, label);
         },
       };
-    };
+    });
   </script>
 </lynx>
 ```

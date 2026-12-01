@@ -14,7 +14,11 @@ const baseConfigPath = fileURLToPath(
 const localBuild = process.argv.includes('--local');
 mkdirSync(new URL('../etc/', import.meta.url), { recursive: true });
 
-const reports = { index: 'islands', 'react/index': 'islands-react' };
+const reports = {
+  index: 'islands',
+  'react/index': 'islands-react',
+  'rsbuild/index': 'islands-rsbuild',
+};
 for (const [entry, name] of Object.entries(reports)) {
   const configObject = ExtractorConfig.loadFile(baseConfigPath);
   configObject.projectFolder = projectFolder;
