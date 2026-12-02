@@ -19,10 +19,23 @@ import { LAYERS } from '@lynx-js/react-webpack-plugin'
 import { createStubRspeedy as createRspeedy } from './createRspeedy.js'
 import { getLoaderOptions } from './getLoaderOptions.js'
 import { pluginStubRspeedyAPI } from './stub-rspeedy-api.plugin.js'
+import type { CachedPreprocessorLoaderOptions } from '../src/loaders/cached-preprocessor-loader.js'
 import { pluginReactLynx } from '../src/pluginReactLynx.js'
 
 const CSS_REGEXP = /\.css$/.toString()
 const SASS_REGEXP = /\.s(?:a|c)ss$/.toString()
+
+function expectWrappedSassLoader(rule: Rspack.RuleSetRule | undefined): void {
+  expect({ module: { rules: [rule] } }).toHaveLoader(
+    /cached-preprocessor-loader/,
+  )
+  expect(
+    getLoaderOptions<CachedPreprocessorLoaderOptions>(
+      { module: { rules: [rule] } },
+      /cached-preprocessor-loader/,
+    )?.loader,
+  ).toMatch(/sass-loader/)
+}
 
 function findRule(
   config: Rspack.Configuration | undefined,
@@ -268,9 +281,7 @@ describe('Plugins - CSS', () => {
       expect({ module: { rules: [backgroundRule] } }).not.toHaveLoader(
         /ignore-css-loader/,
       )
-      expect({ module: { rules: [backgroundRule] } }).toHaveLoader(
-        /sass-loader/,
-      )
+      expectWrappedSassLoader(backgroundRule)
     })
 
     test('Use css-loader for main-thread layer', async () => {
@@ -497,9 +508,7 @@ describe('Plugins - CSS', () => {
       expect({ module: { rules: [mainThreadRule] } }).toHaveLoader(
         /ignore-css-loader/,
       )
-      expect({ module: { rules: [mainThreadRule] } }).toHaveLoader(
-        /sass-loader/,
-      )
+      expectWrappedSassLoader(mainThreadRule)
     })
 
     test('Use type-css-module-loader for main-thread layer', async () => {
@@ -529,9 +538,7 @@ describe('Plugins - CSS', () => {
 
       expect(mainThreadRule).not.toBeUndefined()
 
-      expect({ module: { rules: [mainThreadRule] } }).toHaveLoader(
-        /sass-loader/,
-      )
+      expectWrappedSassLoader(mainThreadRule)
       expect({ module: { rules: [mainThreadRule] } }).not.toHaveLoader(
         /plugin-typed-css-modules/,
       )
@@ -613,9 +620,7 @@ describe('Plugins - CSS', () => {
 
       expect(mainThreadRule).not.toBeUndefined()
 
-      expect({ module: { rules: [mainThreadRule] } }).toHaveLoader(
-        /sass-loader/,
-      )
+      expectWrappedSassLoader(mainThreadRule)
       expect({ module: { rules: [mainThreadRule] } }).toHaveLoader(
         /[\\/]css-loader[\\/]/,
       )

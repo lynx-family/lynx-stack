@@ -29,6 +29,8 @@ import {
   LynxTemplatePlugin,
 } from '@lynx-js/template-webpack-plugin'
 
+import { createLynxmlHost } from './lynxml-host.js'
+import type { LabelModule } from './lynxml-host.js'
 import { decodeTemplate } from './utils.js'
 import {
   LAYERS as DEFAULT_LAYERS,
@@ -1571,7 +1573,7 @@ describe('without a DSL plugin', () => {
       },
       id: 'resources',
       plugins: [pluginLynx(), pluginIslands()],
-      output: { distPath: { root: path.join(root, 'dist') } },
+      output: { minify: true, distPath: { root: path.join(root, 'dist') } },
     }, { engineVersion: '3.9', enableJsBytecode: false }))
 
     const decoded = await decodeTemplate(
@@ -1580,6 +1582,7 @@ describe('without a DSL plugin', () => {
     const sections = decoded['custom-sections']
     expect(Object.keys(sections).sort()).toEqual([
       'label',
+      'label:CSS',
       'label__main-thread',
       'math',
       'math:CSS',
@@ -1588,6 +1591,9 @@ describe('without a DSL plugin', () => {
       'minimal__main-thread',
     ])
     expect(sections['math:CSS']).toEqual(
+      expect.arrayContaining([expect.any(Number)]),
+    )
+    expect(sections['label:CSS']).toEqual(
       expect.arrayContaining([expect.any(Number)]),
     )
     const host = {
@@ -1605,33 +1611,72 @@ describe('without a DSL plugin', () => {
     }
     expect(math.add(6, 7)).toBe(13)
     expect(math.create().render).toBeTypeOf('function')
-    const label = runInNewContext(sections['label__main-thread']!, host) as {
-      create(): {
-        render(
-          context: { pageId: number, container: object },
-          props: { title: string },
-        ): void
-        update(props: { title: string }): void
-        dispose(): void
-      }
+    const labelScript = sections['label__main-thread']!
+    expect(labelScript).not.toContain('[@lynx-js/lynx-runtime/mts]')
+    expect(labelScript).not.toMatch(
+      /__CreatePage|__RenderPage|__UpdatePage|__DestroyLifetime|Hello from standalone LynXML|preview-/,
+    )
+    expect(sections['label']).not.toContain('preview-')
+    for (const backgroundFirst of [false, true]) {
+      const labelHost = createLynxmlHost()
+      if (backgroundFirst) labelHost.runBackground(sections['label']!)
+      const label = labelHost.runMain(labelScript) as LabelModule
+      const first = label.create()
+      const second = label.create()
+      const firstContainer = labelHost.node()
+      const secondContainer = labelHost.node()
+      first.render({ pageId: 1, container: firstContainer }, { title: 'first' })
+      second.render({ pageId: 1, container: secondContainer }, {
+        title: 'second',
+      })
+      expect(labelHost.rows(firstContainer)).toEqual([
+        'first',
+        'Background thread: waiting',
+      ])
+      expect(labelHost.pending).toHaveLength(0)
+      first.update({ title: 'before readiness' })
+      if (!backgroundFirst) labelHost.runBackground(sections['label']!)
+      first.onBackgroundReady({ title: 'before readiness' })
+      second.onBackgroundReady({ title: 'second' })
+      labelHost.drain()
+      expect(labelHost.rows(firstContainer)).toEqual([
+        'before readiness',
+        'Background thread: BEFORE READINESS',
+      ])
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'second',
+        'Background thread: SECOND',
+      ])
+
+      second.update({ title: 'older' })
+      second.update({ title: 'latest' })
+      labelHost.pending.shift()!()
+      labelHost.pending.shift()!()
+      labelHost.pending.pop()!()
+      labelHost.pending.shift()!()
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'latest',
+        'Background thread: LATEST',
+      ])
+
+      first.update({ title: 'disposed before reply' })
+      labelHost.pending.shift()!()
+      first.dispose()
+      labelHost.flush.mockClear()
+      labelHost.drain()
+      expect(labelHost.rows(firstContainer)).toEqual([])
+      expect(labelHost.mainMessages.count()).toBe(1)
+      expect(labelHost.flush).not.toHaveBeenCalled()
+      second.update({ title: 'still mounted' })
+      labelHost.drain()
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'still mounted',
+        'Background thread: STILL MOUNTED',
+      ])
+      second.dispose()
+      expect(labelHost.mainMessages.count()).toBe(0)
+      expect(labelHost.runMain('typeof registerIsland')).toBe('undefined')
     }
-    const first = label.create()
-    const second = label.create()
-    const firstContainer = { id: 1 }
-    first.render({ pageId: 1, container: firstContainer }, { title: 'first' })
-    second.render({ pageId: 1, container: { id: 2 } }, { title: 'second' })
-    first.dispose()
-    second.update({ title: 'updated' })
-    expect(host.__RemoveElement).toHaveBeenCalledWith(
-      firstContainer,
-      expect.anything(),
-    )
-    expect(host.__SetAttribute).toHaveBeenCalledWith(
-      'second',
-      'text',
-      'updated',
-    )
-    expect(host).not.toHaveProperty('registerIsland')
     // A second evaluation in the same host must not redeclare any globals.
     expect(() => {
       runInNewContext(script, host)
@@ -1655,7 +1700,11 @@ describe('without a DSL plugin', () => {
     )
     await fs.promises.writeFile(
       path.join(root, 'probe.js'),
-      'recordMode(typeof __ISLAND__ !== \'undefined\' && __ISLAND__);',
+      `if (typeof __ISLAND__ !== 'undefined' && __ISLAND__) {
+        recordMode(__ISLAND__);
+      } else {
+        recordStandaloneMode();
+      }`,
     )
 
     const environments = ['island', 'ordinary']
@@ -1664,12 +1713,12 @@ describe('without a DSL plugin', () => {
         const config = defineExternalBundleRslibConfig({
           id,
           source: { entry: { probe: entry } },
-          output: { distPath: { root: path.join(root, id) } },
+          output: { minify: true, distPath: { root: path.join(root, id) } },
           plugins: id === 'island'
             ? [pluginLynx(), pluginIslands()]
             : [pluginLynx()],
         }, { engineVersion: '3.9', enableJsBytecode: false })
-        return config.lib.map(lib => ({
+        return config.lib!.map(lib => ({
           ...lib,
           id,
           plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
@@ -1681,9 +1730,10 @@ describe('without a DSL plugin', () => {
       const { 'custom-sections': sections } = await decodeTemplate(
         path.join(root, id, `${id}.lynx.bundle`),
       )
-      const recordMode = rstest.fn()
+      const recordMode = rstest.fn<(isIsland: boolean) => void>()
       const host = {
         recordMode,
+        recordStandaloneMode: () => recordMode(false),
         tt: {
           define(
             _name: string,
@@ -1698,6 +1748,12 @@ describe('without a DSL plugin', () => {
       runInNewContext(sections['probe']!, host)
       const isIsland = id === 'island'
       expect(recordMode.mock.calls).toEqual([[isIsland], [isIsland]])
+      if (isIsland) {
+        expect(sections['probe__main-thread']).not.toContain(
+          'recordStandaloneMode',
+        )
+        expect(sections['probe']).not.toContain('recordStandaloneMode')
+      }
       expect(host).not.toHaveProperty('__ISLAND__')
     }
   })
