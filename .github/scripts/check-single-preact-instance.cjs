@@ -5,22 +5,46 @@
 // LICENSE file in the root directory of this source tree.
 const { readFileSync } = require('node:fs');
 
-const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
-const found = lockfile.match(/^ {2}'?preact@[^:]*:/gm) ?? [];
+const { parseAllDocuments } = require('yaml');
 
-if (found.length > 0) {
-  console.error(
-    `A standalone \`preact\` package appeared in pnpm-lock.yaml:\n\n${
-      found.map((line) => `  ${line.trim()}`).join('\n')
-    }\n\nEvery \`preact\` specifier must resolve to the vendored`
-      + ' `@lynx-js/internal-preact` (the `lynxjs` catalog in'
-      + ' pnpm-workspace.yaml), or two preact module instances exist at'
-      + ' runtime. Alias `preact: "catalog:lynxjs"` in the package that'
-      + ' pulled it in.',
-  );
+// pnpm may store the package-manager lock and the workspace lock in separate YAML documents.
+const lockfiles = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8')).map(
+  document => {
+    if (document.errors.length > 0) throw document.errors[0];
+    return document.toJS();
+  },
+);
+const vendor = '@lynx-js/internal-preact';
+const catalog = lockfiles.find(lock => lock.catalogs?.lynxjs?.preact)?.catalogs
+  .lynxjs.preact;
+const preview =
+  /^https:\/\/pkg\.pr\.new\/lynx-family\/internal-preact\/preact@[0-9a-f]{7,40}$/;
+
+let expected;
+if (catalog?.specifier?.startsWith(`npm:${vendor}@`)) {
+  expected = `${vendor}@${catalog.version}`;
+} else if (
+  catalog && catalog.specifier === catalog.version
+  && preview.test(catalog.version)
+) {
+  expected = `preact@${catalog.version}`;
+} else {
   throw new Error(
-    `${found.length} standalone preact instance(s) in pnpm-lock.yaml.`,
+    'The lynxjs catalog must resolve preact to the vendored registry package or its pinned preview.',
   );
 }
 
-console.info('All preact specifiers resolve to @lynx-js/internal-preact.');
+for (const section of ['packages', 'snapshots']) {
+  const entries = lockfiles.flatMap(lock => Object.keys(lock[section] ?? {}))
+    .filter(key => key.startsWith('preact@') || key.startsWith(`${vendor}@`));
+  // A snapshot may append its peer dependencies or patch hash to the package ID.
+  if (entries.length !== 1 || entries[0].split('(')[0] !== expected) {
+    throw new Error(
+      `Expected only ${expected} in lockfile ${section}. Found ${
+        entries.join(', ') || 'none'
+      }.`,
+    );
+  }
+}
+
+console.info(`All preact specifiers resolve to ${expected}.`);
