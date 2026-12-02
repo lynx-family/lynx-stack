@@ -223,7 +223,7 @@ export interface ExternalValue {
    *
    * Pass `{ expr }` to evaluate a JavaScript expression at runtime. The
    * expression must evaluate synchronously to a library name, subpath array,
-   * or `undefined` (to fall back to the request key).
+   * or `null`/`undefined` (to fall back to the request key).
    *
    * @defaultValue `undefined`
    *
@@ -324,12 +324,13 @@ function validateExternals(externals: Record<string, ExternalValue>): void {
   for (const [request, external] of Object.entries(externals)) {
     if (isLibraryNameExpr(external.libraryName)) {
       const { expr } = external.libraryName;
-      if (!expr.trim()) {
+      if (typeof expr !== 'string' || !expr.trim()) {
         throw new Error(
           `ExternalsLoadingPlugin requires a non-empty \`libraryName.expr\` for external "${request}".`,
         );
       }
-      compileFunction(`return (\n${expr}\n);`);
+      // Parse the expression as a parenthesized call argument, as emitted below.
+      compileFunction(`return select((\n${expr}\n));`);
       continue;
     }
 
@@ -813,10 +814,15 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         const libraryName = externals[request]?.libraryName ?? request;
         if (isLibraryNameExpr(libraryName)) {
           const globals = getLynxExternalGlobal(globalObject);
-          const expr = `((target = ${JSON.stringify(request)}) => {
-  const names = Array.isArray(target) ? target : [target];
-  const library = ${globals}[names[0]];
-  const pick = value => names.slice(1).reduce((v, key) => v[key], value);
+          const expr = `((target) => {
+  const names = Array.isArray(target) ? target : [target ?? ${
+            JSON.stringify(request)
+          }];
+  const library = ${globals}?.[names[0]];
+  const pick = value => {
+    if (value === undefined) throw new Error('External library "' + names[0] + '" is not available.');
+    return names.slice(1).reduce((v, key) => v[key], value);
+  };
   return ${isAsync ? 'Promise.resolve(library).then(pick)' : 'pick(library)'};
 })((\n${libraryName.expr}\n))`;
           return callback(undefined, expr, isAsync ? 'promise' : 'var');

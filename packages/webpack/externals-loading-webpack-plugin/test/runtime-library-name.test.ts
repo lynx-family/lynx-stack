@@ -243,33 +243,42 @@ describe('runtime libraryName expression', () => {
     },
   );
 
-  it('rejects empty or invalid libraryName.expr', () => {
-    expect(
-      () =>
-        new ExternalsLoadingPlugin({
-          mainThreadLayer: 'main-thread',
-          backgroundLayer: 'background',
-          externals: {
-            'pkg-empty': {
-              libraryName: { expr: '   ' },
-              background: { sectionPath: '' },
-            },
-          },
-        }),
-    ).toThrow(/non-empty `libraryName\.expr`/);
+  it('uses the request key for a null selection and identifies missing libraries', async () => {
+    const code = await compile({
+      pkg: {
+        libraryName: { expr: 'lynx.__globalProps.target' },
+        background: { sectionPath: '' },
+        mainThread: { sectionPath: '' },
+      },
+    }, 'globalThis.__load = () => import("pkg").then(m => m.default);');
+    for (const layer of Object.values(code)) {
+      const load = (target: unknown) => {
+        const env = run(layer, {
+          globalProps: { target },
+          hostGlobals: { pkg: 'default' },
+        });
+        return (env.sandbox['__load'] as () => Promise<unknown>)();
+      };
+      await expect(load(null)).resolves.toBe('default');
+      await expect(load(['Missing', 'Sub'])).rejects.toThrow(/Missing/);
+    }
+  });
 
-    expect(
-      () =>
-        new ExternalsLoadingPlugin({
-          mainThreadLayer: 'main-thread',
-          backgroundLayer: 'background',
-          externals: {
-            'pkg-invalid': {
-              libraryName: { expr: 'if (true) {' },
-              background: { sectionPath: '' },
-            },
-          },
-        }),
-    ).toThrow(SyntaxError);
+  it.each(
+    [
+      [undefined, /non-empty `libraryName\.expr`/],
+      [123, /non-empty `libraryName\.expr`/],
+      ['   ', /non-empty `libraryName\.expr`/],
+      ['if (true) {', SyntaxError],
+      ['1); (2', SyntaxError],
+    ] as const,
+  )('rejects invalid libraryName.expr: %j', (expr, error) => {
+    expect(() =>
+      new ExternalsLoadingPlugin({
+        mainThreadLayer: 'main-thread',
+        backgroundLayer: 'background',
+        externals: { pkg: { libraryName: { expr: expr as string } } },
+      })
+    ).toThrow(error);
   });
 });
