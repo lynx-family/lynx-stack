@@ -6,7 +6,7 @@ import { createContext, h, options } from 'preact';
 import { useContext, useId, useState } from '@lynx-js/react/lepus/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { __etHost } from '../../../../src/element-template/runtime/render/host.js';
+import { __etHost, __etPlainHost } from '../../../../src/element-template/runtime/render/host.js';
 import { destroyAllElementTemplateListStates } from '../../../../src/element-template/runtime/list/list.js';
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import { createElementTemplatePage, setupPage } from '../../../../src/element-template/runtime/page/page.js';
@@ -66,7 +66,6 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
       const create = vi.spyOn(globalThis, '__CreateElementTemplate');
       const attrs = ['leaf'];
       const leaf = __etHost(
-        '__Card__:_et_compact_leaf',
         '_et_compact_leaf',
         '__Card__',
         'key',
@@ -77,16 +76,9 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
       );
       const children = [leaf];
       const slots = [, children, false];
-      const host = __etHost(
-        '__Card__:_et_compact_root',
-        '_et_compact_root',
-        '__Card__',
-        undefined,
-        undefined,
-        slots,
-        undefined,
-        plain,
-      );
+      const host = plain
+        ? __etPlainHost('_et_compact_root', '__Card__', undefined, slots)
+        : __etHost('_et_compact_root', '__Card__', undefined, undefined, slots);
       expect(create).not.toHaveBeenCalled();
       expect(leaf.key).toBe('key');
       expect(leaf).not.toHaveProperty('props');
@@ -117,30 +109,19 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
         ids.push(useId());
         const context = useContext(Context);
         const [state] = useState(value);
-        return __etHost(
-          '__Card__:_et_compact_leaf',
-          '_et_compact_leaf',
-          '__Card__',
-          undefined,
-          [context + state],
-          undefined,
-          undefined,
-          plain,
-        );
+        return plain
+          ? __etPlainHost('_et_compact_leaf', '__Card__', [context + state])
+          : __etHost('_et_compact_leaf', '__Card__', undefined, [context + state]);
       }
-      const host = __etHost(
-        '__Card__:_et_compact_root',
-        '_et_compact_root',
-        '__Card__',
-        undefined,
-        undefined,
-        [[
+      const host = plain
+        ? __etPlainHost('_et_compact_root', '__Card__', undefined, [[
           h(Child, { value: 'a' }),
           h(Child, { value: 'b' }),
-        ]],
-        undefined,
-        plain,
-      );
+        ]])
+        : __etHost('_et_compact_root', '__Card__', undefined, undefined, [[
+          h(Child, { value: 'a' }),
+          h(Child, { value: 'b' }),
+        ]]);
       const afterDiff = vi.fn();
       const previousDiffed = options.diffed;
       options.diffed = afterDiff;
@@ -170,26 +151,14 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
       setEtAttrPlan('__Card__:_et_compact_leaf', [0, adaptEventAttrSlot, 1, adaptMTRefAttrSlot]);
       const create = vi.spyOn(globalThis, '__CreateElementTemplate');
       const host = __etHost(
-        '__Card__:_et_compact_leaf',
         '_et_compact_leaf',
         '__Card__',
         undefined,
         attrs,
-        undefined,
-        undefined,
       );
-      const parent = __etHost(
-        '__Card__:_et_compact_root',
-        '_et_compact_root',
-        '__Card__',
-        undefined,
-        undefined,
-        [[
-          host,
-        ]],
-        undefined,
-        plain,
-      );
+      const parent = plain
+        ? __etPlainHost('_et_compact_root', '__Card__', undefined, [[host]])
+        : __etHost('_et_compact_root', '__Card__', undefined, undefined, [[host]]);
       const result = renderToElementTemplate(parent);
       expect(create.mock.calls[0]!.slice(0, 3)).toEqual(['_et_compact_leaf', null, ['-1:0:', null]]);
       expect(result.rootSubtreeHandles).toEqual([[{ uid: -1, ref: create.mock.results[0]!.value }]]);

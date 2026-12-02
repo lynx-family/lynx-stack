@@ -158,8 +158,7 @@ fn assert_no_css_scope_attrs(template: &Value, message: &str) {
 }
 
 fn assert_attr_plan_assignment(code: &str, expected_entries: &str, message: &str) {
-  let marker =
-    "const_et_plans=ReactLynxInternal.__etAttrPlanBundle(globDynamicComponentEntry);_et_plans._et_";
+  let marker = "const_et_plans=ReactLynxInternal.__etAttrPlanBundle(_et_bundle);_et_plans._et_";
   let start = code
     .find(marker)
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
@@ -231,7 +230,7 @@ fn should_emit_direct_event_attr_plan_for_lepus_target() {
     "direct event slots should register a sparse ET attr plan",
   );
   assert!(
-    code.contains(",void0,[1,1],void0,void0)"),
+    code.contains(",void0,[1,1])"),
     "LEPUS target should keep event markers in attributeSlots before runtime preparation, got: {code}"
   );
 }
@@ -303,7 +302,7 @@ fn should_emit_direct_main_thread_ref_attr_plan_for_lepus_target() {
     "direct main-thread ref slots should register an ET MTRef attr plan",
   );
   assert!(
-    code.contains(",void0,[mainThreadRef],void0,void0)"),
+    code.contains(",void0,[mainThreadRef])"),
     "LEPUS target should keep raw main-thread refs in attributeSlots before runtime preparation, got: {code}"
   );
 }
@@ -330,7 +329,7 @@ fn should_emit_direct_gesture_attr_plan_for_both_targets() {
     let raw_value_transport = if target == TransformTarget::JS {
       "attributeSlots={[composedGesture]}"
     } else {
-      ",void0,[composedGesture],void0,void0)"
+      ",void0,[composedGesture])"
     };
     assert!(
       code.contains(raw_value_transport),
@@ -701,7 +700,11 @@ fn should_keep_static_attribute_values_out_of_et_attribute_slots() {
   assert_eq!(attr_by_key("class")["attrSlotIndex"].as_f64(), Some(1.0));
   let code = without_whitespace(&code);
   assert!(
-    code.contains(",void0,[1e400,cls],void0,void0,true)"),
+    code.contains("__etPlainHost(\"_et_"),
+    "overflowed numeric literals should stay observable via ET attribute slots, got: {code}"
+  );
+  assert!(
+    code.contains(",_et_bundle,[1e400,cls])"),
     "overflowed numeric literals should stay observable via ET attribute slots, got: {code}"
   );
 }
@@ -736,7 +739,7 @@ fn should_pass_timing_flags_to_native_as_plain_attributes() {
     }]),
   );
   assert!(
-    without_whitespace(&code).contains(",[flag],"),
+    without_whitespace(&code).contains(",[flag])"),
     "Expected the raw timing flag in the attribute slot, got: {code}"
   );
 }
@@ -873,7 +876,7 @@ fn should_keep_main_thread_attr_descriptor_keys_for_namespaced_attrs() {
     "main-thread event and ref must use the ET MTEvent/MTRef adapters",
   );
   assert!(
-    code.contains(",void0,[handleTap,viewRef],void0,"),
+    code.contains(",void0,[handleTap,viewRef])"),
     "default LEPUS target should keep raw main-thread refs in attributeSlots before runtime preparation, got: {code}"
   );
 
@@ -1121,7 +1124,7 @@ fn should_specialize_only_adapter_free_lepus_hosts_without_list_item_metadata() 
         },
       );
       assert_eq!(
-        without_whitespace(&code).contains(",void0,true)"),
+        without_whitespace(&code).contains(".__etPlainHost("),
         plain && target == TransformTarget::LEPUS,
         "{input}: {code}"
       );
