@@ -19,11 +19,11 @@ const bundleModules = rstest.hoisted(() => ({
 // The testing environment switches threads in one Node module registry.
 // Evaluate a separate bundle module for each thread, as the host does.
 rstest.mock('../lib/bundle.js', () => ({
-  requestIslandBundle(url) {
+  requestIslandBundle(url, mode) {
     const bundle = globalThis.__MAIN_THREAD__
       ? bundleModules.main
       : bundleModules.background;
-    return bundle.requestIslandBundle(url);
+    return bundle.requestIslandBundle(url, mode);
   },
   fetchIslandBundle(url, listener) {
     return bundleModules.background.fetchIslandBundle(url, listener);
@@ -303,7 +303,7 @@ test('switching the bundle URL or logical name replaces only the renderer and ig
   expect(lifecycle.pop()).toEqual(['dispose', 'last', 'two']);
 });
 
-function setupFirstScreen(entry, then) {
+function setupFirstScreen(entry, then, wait) {
   const main = globalThis.lynxTestingEnv.mainThread;
   const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
   const tree = main.elementTree;
@@ -314,7 +314,7 @@ function setupFirstScreen(entry, then) {
     },
   }));
   background.loadScript = rstest.fn();
-  main.lynx.fetchBundle = rstest.fn(() => ({ then }));
+  main.lynx.fetchBundle = rstest.fn(() => ({ then, wait }));
   main.globalThis.__LoadStyleSheet = rstest.fn(() => 'sheet');
   main.globalThis.__AdoptStyleSheet = rstest.fn();
   let text;
@@ -331,9 +331,9 @@ function setupFirstScreen(entry, then) {
   };
   const create = rstest.fn(() => renderer);
   main.lynx.loadScript = rstest.fn(() => ({ create }));
-  const island = title => (
+  const island = (title, mode) => (
     <Island
-      entry={{ url: entry, name: 'card' }}
+      entry={{ url: entry, name: 'card', mode }}
       props={{ title }}
     />
   );
@@ -393,56 +393,128 @@ test('a remaining island initializes the shared pending entry once', async () =>
   });
 });
 
-test('native content and CSS appear on the first frame and the same instance survives hydration', async () => {
-  const entry = 'https://example.com/first-frame';
-  const resolved = entry + '.bundle';
-  const ready = resolve => resolve({ code: 0, url: resolved });
-  const { island, main, background, create, renderer, finish } =
-    setupFirstScreen(entry, ready);
-  const { container } = render(island('First'), {
-    enableMainThread: true,
-    enableBackgroundThread: false,
-  });
-  const text = container.querySelector('text');
-  expect(text?.textContent).toBe('First');
-  const [context] = renderer.render.mock.calls[0];
-  expect(context.page).toBe(main.elementTree.root);
-  expect(context.container).toBe(container.firstChild);
-  expect(context.pageId).toBe(
-    main.elementTree.__GetElementUniqueID(main.elementTree.root),
-  );
-  expect(main.lynx.fetchBundle).toHaveBeenCalledWith(entry, {});
-  expect(main.globalThis.__LoadStyleSheet).toHaveBeenCalledWith(
-    'card:CSS',
-    resolved,
-  );
-  expect(main.globalThis.__AdoptStyleSheet).toHaveBeenCalledWith('sheet');
-  expect(background.fetchBundle).not.toHaveBeenCalled();
-  expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
+test.each(['cached', 'sync'])(
+  '%s content and CSS appear on the first frame and the same instance survives hydration',
+  async kind => {
+    const entry = 'https://example.com/first-frame-' + kind;
+    const resolved = entry + '.bundle';
+    const wait = rstest.fn(() => ({ code: 0, url: resolved }));
+    const ready = kind === 'cached'
+      ? resolve => resolve({ code: 0, url: resolved })
+      : () => undefined;
+    const mode = kind === 'sync' ? 'sync' : undefined;
+    const { island, main, background, create, renderer, finish } =
+      setupFirstScreen(entry, ready, wait);
+    const { container } = render(island('First', mode), {
+      enableMainThread: true,
+      enableBackgroundThread: false,
+    });
+    const text = container.querySelector('text');
+    expect(text?.textContent).toBe('First');
+    const [context] = renderer.render.mock.calls[0];
+    expect(context.page).toBe(main.elementTree.root);
+    expect(context.container).toBe(container.firstChild);
+    expect(context.pageId).toBe(
+      main.elementTree.__GetElementUniqueID(main.elementTree.root),
+    );
+    expect(main.lynx.fetchBundle).toHaveBeenCalledWith(entry, {});
+    expect(main.globalThis.__LoadStyleSheet).toHaveBeenCalledWith(
+      'card:CSS',
+      resolved,
+    );
+    expect(main.globalThis.__AdoptStyleSheet).toHaveBeenCalledWith('sheet');
+    expect(background.fetchBundle).not.toHaveBeenCalled();
+    expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
+    expect(wait).toHaveBeenCalledTimes(kind === 'sync' ? 1 : 0);
+    if (kind === 'sync') expect(wait).toHaveBeenCalledWith(5);
 
-  const { rerender, unmount } = render(island('First'), { isRerender: true });
+    const { rerender, unmount } = render(island('First', mode), {
+      isRerender: true,
+    });
+    await waitSchedule();
+    expect(container.querySelector('text')).toBe(text);
+    expect(renderer.update).not.toHaveBeenCalled();
+    rerender(island('Latest', mode));
+    await waitSchedule();
+    expect(text.textContent).toBe('Latest');
+    finish({ code: 0, url: resolved });
+    await waitSchedule();
+    expect(background.loadScript).toHaveBeenCalledWith('card', {
+      bundleName: resolved,
+    });
+    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+      title: 'Latest',
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(main.lynx.fetchBundle).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('text')).toBe(text);
+    expect(renderer.dispose).not.toHaveBeenCalled();
+    unmount();
+    await waitSchedule();
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('switching a pending entry to sync waits on its request and preserves the container', async () => {
+  const url = 'mode-switch';
+  const { island, background, renderer, main } = setupFirstScreen(
+    url,
+    () => undefined,
+  );
+  const wait = rstest.fn(() => ({ code: 0, url }));
+  background.fetchBundle = rstest.fn(() => ({ then: () => undefined, wait }));
+  const { container, rerender } = render(island('First'));
+  const root = container.firstChild;
   await waitSchedule();
-  expect(container.querySelector('text')).toBe(text);
-  expect(renderer.update).not.toHaveBeenCalled();
-  rerender(island('Latest'));
+  expect(renderer.render).not.toHaveBeenCalled();
+  expect(wait).not.toHaveBeenCalled();
+
+  rerender(island('Latest', 'sync'));
   await waitSchedule();
-  expect(text.textContent).toBe('Latest');
-  finish({ code: 0, url: resolved });
-  await waitSchedule();
-  expect(background.loadScript).toHaveBeenCalledWith('card', {
-    bundleName: resolved,
-  });
+  const text = container.querySelector('text');
+  expect(text?.textContent).toBe('Latest');
+  expect(container.firstChild).toBe(root);
+  expect(wait).toHaveBeenCalledExactlyOnceWith(5);
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).toHaveBeenCalledTimes(1);
   expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
     title: 'Latest',
   });
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(renderer.render).toHaveBeenCalledTimes(1);
-  expect(main.lynx.fetchBundle).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('text')).toBe(text);
-  expect(renderer.dispose).not.toHaveBeenCalled();
-  unmount();
+  expect(main.lynx.loadScript).toHaveBeenCalledTimes(1);
+
+  rerender(island('After switch', 'async'));
   await waitSchedule();
-  expect(renderer.dispose).toHaveBeenCalledTimes(1);
+  expect(container.firstChild).toBe(root);
+  expect(container.querySelector('text')).toBe(text);
+  expect(text.textContent).toBe('After switch');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.dispose).not.toHaveBeenCalled();
+  expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
+
+test('a sync first-frame timeout mounts asynchronously with current props', async () => {
+  const wait = rstest.fn(() => ({ code: 1, error_msg: 'timeout' }));
+  const { island, renderer, finish } = setupFirstScreen(
+    'sync-timeout',
+    () => undefined,
+    wait,
+  );
+  const { container, rerender } = render(island('First', 'sync'), {
+    enableMainThread: true,
+  });
+  expect(container.querySelector('text')).toBeNull();
+  expect(wait).toHaveBeenCalledExactlyOnceWith(5);
+  rerender(island('Latest', 'sync'));
+  await waitSchedule();
+  finish({ code: 0, url: 'resolved' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Latest');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Latest',
+  });
+  expect(wait).toHaveBeenCalledTimes(1);
 });
 
 test.each([

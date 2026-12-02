@@ -8,4 +8,16 @@ export interface IslandEntry {
   url: string;
   /** Logical entry name in the external bundle. */
   name: string;
+  /**
+   * Choose asynchronous loading or wait up to five seconds for the bundle on Native.
+   * A synchronous wait can include the island in the host's first frame and adds
+   * resource loading time to rendering. Timeouts and hosts without `wait` continue
+   * loading asynchronously; background readiness is signaled separately.
+   * @defaultValue 'async'
+   * @example
+   * ```tsx
+   * <Island entry={{ url: bundleUrl, name: 'card', mode: 'sync' }} props={{ title: 'Hello' }} />
+   * ```
+   */
+  mode?: 'async' | 'sync';
 }

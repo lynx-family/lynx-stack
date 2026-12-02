@@ -18,7 +18,7 @@ import { Island } from '@lynx-js/islands/react';
 />;
 ```
 
-The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
+The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). Its optional `mode` is `'async'` by default, or `'sync'` to wait for a Native bundle. For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
 
 Native hosts require Lynx SDK 3.7 or later with `lynx.fetchBundle` and `lynx.loadScript`. On Lynx for Web, the client loads external styles with the bundle. Server-side rendering of external islands is unsupported. With a custom Rsbuild `source.include`, include `@lynx-js/islands` so `pluginReactLynx` transforms its JSX and main-thread functions.
 
@@ -26,11 +26,15 @@ Load bundle URLs from trusted producers. Their scripts execute in the host's run
 
 Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's JSON-serializable data and `onError` to handle loading or rendering errors.
 
-Island content can appear in the host's first frame only when the bundle is immediately available during render, for example after preloading the bundle URL before opening the page. Unlike a ReactLynx dynamic component import with `mode: 'sync'`, `Island` never calls `wait()` to block for an uncached bundle. If the request is pending, the host displays its first frame without the island content; provide a host placeholder when needed.
+In the default asynchronous mode, available bundles can render in the host's first frame, while pending bundles load without blocking. Use `entry={{ url: bundleUrl, name: 'card', mode: 'sync' }}` to call Native `wait(5)` for a pending bundle so its content can participate in the first frame. The five-second wait budget adds resource loading time to rendering. If the wait times out, throws, or is unavailable (including on Web), the same request continues asynchronously; provide a host placeholder when needed. A pending request is shared across modes and waits at most once in each thread's runtime.
+
+Synchronous loading waits for the bundle, not for background interactions. Create first-frame content from initial props in `render`, then start background-dependent work in `onBackgroundReady`.
+
+Choose the loading policy through `entry.mode`. The Island runtime passes the resource URL through unchanged and does not interpret URL query parameters as a loading mode.
 
 Both threads request the resource during render. The background thread shares the download and evaluates the entry once for islands still waiting for it. If every island switches entries or unmounts during the download, the bundle stays cached for a later mount. An entry that has already executed keeps its page-level listeners for their registered lifetime.
 
-Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Unmounting releases the current instance.
+Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
 ## Island producers
 
@@ -54,7 +58,7 @@ The root entry point provides three functions for implementing a host adapter in
 
 | Thread     | API                                               | When to use it                                                                                                                                                         |
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Either     | `requestIslandBundle(url)`                        | During first render. Returns the bundle name immediately if ready, or `undefined` while loading.                                                                       |
+| Either     | `requestIslandBundle(url, mode?)`                 | During render. Uses `'async'` by default; `'sync'` waits up to five seconds on Native. Returns the available bundle name, or `undefined` while loading.                |
 | Background | `initializeIslandBackground(url, name)`           | Resolves with the bundle name after evaluating the logical background entry. Concurrent calls share the fetch and each entry initializes once.                         |
 | Main       | `mountIsland(bundleName, name, container, props)` | Once the bundle name and native container are available. Each container gets an independent renderer, while instances share module evaluation and stylesheet adoption. |
 

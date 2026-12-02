@@ -35,7 +35,7 @@ export const Island: <Props>(options: IslandProps<Props>) => ReactNode =
         IslandProps<Props>,
       ref: ForwardedRef<NodesRef>,
     ) {
-      const resource = useIsland(entry.url, entry.name, onError);
+      const resource = useIsland(entry.url, entry.name, onError, entry.mode);
       const attach = useIslandRenderer({ props, mainRef, ...resource });
       return <view {...viewProps} ref={ref} main-thread:ref={attach} />;
     },

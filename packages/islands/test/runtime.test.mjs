@@ -42,6 +42,185 @@ beforeEach(async () => {
   });
 });
 
+test.each([undefined, 'async'])(
+  '%s loading never waits for a pending bundle',
+  mode => {
+    const wait = rstest.fn(() => ({ code: 0, url: 'ready' }));
+    globals({
+      lynx: {
+        fetchBundle: () => ({ then: () => undefined, wait }),
+      },
+    });
+    assert.equal(requestIslandBundle('pending', mode), undefined);
+    assert.equal(wait.mock.calls.length, 0);
+  },
+);
+
+test('sync loading returns the wait result and caches it for both modes', async () => {
+  let finish;
+  const response = {
+    then(resolve) {
+      finish = resolve;
+    },
+    wait: rstest.fn(function(timeout) {
+      assert.equal(this, response);
+      assert.equal(timeout, 5);
+      return { code: 0, url: 'resolved' };
+    }),
+  };
+  const fetchBundle = rstest.fn(() => response);
+  const loadScript = rstest.fn();
+  globals({ lynx: { fetchBundle, loadScript } });
+
+  assert.equal(requestIslandBundle('source', 'sync'), 'resolved');
+  assert.equal(requestIslandBundle('source'), 'resolved');
+  assert.equal(requestIslandBundle('source', 'sync'), 'resolved');
+  assert.equal(await initializeIslandBackground('source', 'card'), 'resolved');
+  // A delayed callback must not replace the already resolved wait result.
+  finish({ code: 1, error_msg: 'late callback' });
+  assert.equal(requestIslandBundle('source', 'sync'), 'resolved');
+  assert.equal(fetchBundle.mock.calls.length, 1);
+  assert.equal(response.wait.mock.calls.length, 1);
+  assert.deepEqual(loadScript.mock.calls, [['card', {
+    bundleName: 'resolved',
+  }]]);
+});
+
+test('a sync consumer can wait on an existing async request and resolve its subscribers', async () => {
+  const wait = rstest.fn(() => ({ code: 0, url: 'shared' }));
+  const fetchBundle = rstest.fn(() => ({ then: () => undefined, wait }));
+  const loadScript = rstest.fn();
+  globals({ lynx: { fetchBundle, loadScript } });
+  assert.equal(requestIslandBundle('source'), undefined);
+  const first = initializeIslandBackground('source', 'card');
+  const second = initializeIslandBackground('source', 'card');
+
+  assert.equal(requestIslandBundle('source', 'sync'), 'shared');
+  assert.deepEqual(await Promise.all([first, second]), ['shared', 'shared']);
+  assert.equal(fetchBundle.mock.calls.length, 1);
+  assert.equal(wait.mock.calls.length, 1);
+  assert.equal(loadScript.mock.calls.length, 1);
+});
+
+test('sync loading skips wait when the native callback completes immediately', () => {
+  const wait = rstest.fn();
+  globals({
+    lynx: {
+      fetchBundle: () => ({
+        then(resolve) {
+          resolve({ code: 0, url: 'cached' });
+        },
+        wait,
+      }),
+    },
+  });
+  assert.equal(requestIslandBundle('cached', 'sync'), 'cached');
+  assert.equal(wait.mock.calls.length, 0);
+});
+
+test('the explicit mode controls waiting and leaves URL queries unchanged', () => {
+  const wait = rstest.fn(() => ({ code: 0, url: 'ready' }));
+  const fetchBundle = rstest.fn(() => ({ then: () => undefined, wait }));
+  globals({ lynx: { fetchBundle } });
+
+  assert.equal(requestIslandBundle('bundle?sync=true', 'async'), undefined);
+  assert.equal(wait.mock.calls.length, 0);
+  assert.equal(requestIslandBundle('bundle?sync=false', 'sync'), 'ready');
+  assert.equal(wait.mock.calls.length, 1);
+  assert.deepEqual(fetchBundle.mock.calls, [
+    ['bundle?sync=true', {}],
+    ['bundle?sync=false', {}],
+  ]);
+});
+
+test('a native callback fired during wait resolves shared consumers only once', async () => {
+  let finish;
+  const fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      finish = resolve;
+    },
+    wait() {
+      const info = { code: 0, url: 'ready-during-wait' };
+      finish(info);
+      return info;
+    },
+  }));
+  const loadScript = rstest.fn();
+  globals({ lynx: { fetchBundle, loadScript } });
+  const background = initializeIslandBackground('pending', 'card');
+  assert.equal(requestIslandBundle('pending', 'sync'), 'ready-during-wait');
+  assert.equal(await background, 'ready-during-wait');
+  assert.equal(fetchBundle.mock.calls.length, 1);
+  assert.equal(loadScript.mock.calls.length, 1);
+});
+
+test.each([
+  ['timeout', () => ({ code: 1, error_msg: 'timeout' })],
+  ['missing result', () => undefined],
+  ['missing URL', () => ({ code: 0 })],
+  ['exception', () => {
+    throw Error('wait failed');
+  }],
+])(
+  'a sync %s keeps the async request pending without repeated blocking',
+  async (_kind, result) => {
+    let finish;
+    const wait = rstest.fn(result);
+    const fetchBundle = rstest.fn(() => ({
+      then(resolve) {
+        finish = resolve;
+      },
+      wait,
+    }));
+    globals({ lynx: { fetchBundle, loadScript: () => undefined } });
+    assert.equal(requestIslandBundle('pending', 'sync'), undefined);
+    const initialized = initializeIslandBackground('pending', 'card');
+    assert.equal(requestIslandBundle('pending', 'sync'), undefined);
+    assert.equal(requestIslandBundle('pending'), undefined);
+    assert.equal(wait.mock.calls.length, 1);
+    assert.equal(fetchBundle.mock.calls.length, 1);
+
+    finish({ code: 0, url: 'eventually-ready' });
+    assert.equal(await initialized, 'eventually-ready');
+    assert.equal(requestIslandBundle('pending', 'sync'), 'eventually-ready');
+  },
+);
+
+test('an async failure after a sync timeout reaches subscribers and remains cached', async () => {
+  let finish;
+  const wait = rstest.fn(() => ({ code: 1, error_msg: 'timeout' }));
+  const fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      finish = resolve;
+    },
+    wait,
+  }));
+  globals({ lynx: { fetchBundle } });
+  requestIslandBundle('failed', 'sync');
+  const failed = initializeIslandBackground('failed', 'card');
+  const rejection = assert.rejects(failed, /offline/);
+  finish({ code: 1, error_msg: 'offline' });
+  await rejection;
+  assert.equal(requestIslandBundle('failed', 'sync'), undefined);
+  await assert.rejects(initializeIslandBackground('failed', 'card'), /offline/);
+  assert.equal(fetchBundle.mock.calls.length, 1);
+  assert.equal(wait.mock.calls.length, 1);
+});
+
+test('sync loading on Web falls back to its Promise without a wait method', async () => {
+  const fetchBundle = rstest.fn(() =>
+    Promise.resolve({ code: 0, url: 'web-ready' })
+  );
+  globals({
+    lynx: { fetchBundle, loadScript: () => undefined },
+    SystemInfo: { platform: 'web' },
+  });
+  assert.equal(requestIslandBundle('web', 'sync'), undefined);
+  assert.equal(await initializeIslandBackground('web', 'card'), 'web-ready');
+  assert.equal(requestIslandBundle('web', 'sync'), 'web-ready');
+  assert.equal(fetchBundle.mock.calls.length, 1);
+});
+
 test('a first-frame request keeps a failed download cached', () => {
   let finish;
   let fetches = 0;
@@ -218,39 +397,42 @@ test('an island without CSS can mount, and a partially mounted renderer is dispo
   assert.equal(disposed, true);
 });
 
-test('a rejected Web fetch reaches pending and later callers with the original error', async () => {
-  let attempts = 0;
-  const failure = new Error('RPC disconnected');
-  globals({
-    lynx: {
-      fetchBundle() {
-        attempts++;
-        if (attempts === 1) return Promise.reject(failure);
-        if (attempts === 2) {
-          return Promise.resolve({ code: -1, errorMsg: 'Web timeout' });
-        }
-        return Promise.resolve({ code: 0, url: 'ready' });
+test.each(['async', 'sync'])(
+  'a rejected Web %s fetch reaches pending and later callers with the original error',
+  async mode => {
+    let attempts = 0;
+    const failure = new Error('RPC disconnected');
+    globals({
+      lynx: {
+        fetchBundle() {
+          attempts++;
+          if (attempts === 1) return Promise.reject(failure);
+          if (attempts === 2) {
+            return Promise.resolve({ code: -1, errorMsg: 'Web timeout' });
+          }
+          return Promise.resolve({ code: 0, url: 'ready' });
+        },
+        loadScript: () => undefined,
       },
-      loadScript: () => undefined,
-    },
-  });
-  requestIslandBundle('web');
-  await Promise.all([
-    assert.rejects(initializeIslandBackground('web', 'one'), failure),
-    assert.rejects(initializeIslandBackground('web', 'two'), failure),
-  ]);
-  await assert.rejects(initializeIslandBackground('web', 'two'), failure);
-  await assert.rejects(
-    initializeIslandBackground('timeout', 'two'),
-    /Web timeout/,
-  );
-  await assert.rejects(
-    initializeIslandBackground('timeout', 'two'),
-    /Web timeout/,
-  );
-  assert.equal(await initializeIslandBackground('fresh', 'two'), 'ready');
-  assert.equal(attempts, 3);
-});
+    });
+    requestIslandBundle('web', mode);
+    await Promise.all([
+      assert.rejects(initializeIslandBackground('web', 'one'), failure),
+      assert.rejects(initializeIslandBackground('web', 'two'), failure),
+    ]);
+    await assert.rejects(initializeIslandBackground('web', 'two'), failure);
+    await assert.rejects(
+      initializeIslandBackground('timeout', 'two'),
+      /Web timeout/,
+    );
+    await assert.rejects(
+      initializeIslandBackground('timeout', 'two'),
+      /Web timeout/,
+    );
+    assert.equal(await initializeIslandBackground('fresh', 'two'), 'ready');
+    assert.equal(attempts, 3);
+  },
+);
 
 test('re-evaluating the modules resets bundle, section and stylesheet caches', async () => {
   for (let i = 0; i < 2; i++) {

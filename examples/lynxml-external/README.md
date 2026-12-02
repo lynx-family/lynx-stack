@@ -7,8 +7,12 @@ XML resources, run `pnpm --filter @lynx-js/example-lynxml-external build:resourc
 from the repository root.
 
 The [ReactLynx host](./src/App.jsx) mounts the math renderer with
-`<Island entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }} props={{ a: 6, b: 7 }} />`.
-When the resource is ready, the sum (13) appears in the host's first frame.
+`<Island entry={{ url: __MATH_BUNDLE_URL__, name: 'math', mode: 'sync' }} props={{ a: 6, b: 7 }} />`.
+The synchronous mode waits up to five seconds for the Native bundle, allowing
+the sum (13) to appear in the host's first frame when it loads within that budget.
+If the wait times out, loading continues asynchronously.
+The label Island also uses `entry.mode: 'sync'`. Resource URLs contain no
+loading-mode query; use `entry.mode` to choose synchronous or asynchronous loading.
 The same renderer requests the product (42) when its background listener is ready.
 The Island adapter adopts the math stylesheet, so both results appear in green.
 
