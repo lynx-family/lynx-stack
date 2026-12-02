@@ -225,7 +225,9 @@ describe('render transform contract', () => {
     );
     expect(code).not.toContain('loadWorkletRuntime');
     expect(code).toContain('__registerWorklet("main-thread"');
-    expect(code).toContain('adaptMTEventAttrSlot');
+    expect(code).toMatch(
+      /const _et_plans = ReactLynxInternal\.__etAttrPlanBundle\(globDynamicComponentEntry\);\n_et_plans\._et_[0-9a-f]{12} = "m0";/,
+    );
     expect(code).not.toContain('adaptEventAttrSlot');
     expect(code).not.toContain('registerWorkletOnBackground');
     expect(code).not.toContain('transformToWorklet');

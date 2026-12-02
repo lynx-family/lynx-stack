@@ -11,7 +11,6 @@ import {
   prepareGestureForNative,
 } from '../../../../src/element-template/prop-adapters/gesture.js';
 import {
-  __etAttrPlanMap,
   adaptGestureAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
@@ -29,6 +28,7 @@ import { elementTemplateRegistry } from '../../../../src/element-template/runtim
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { JsFunctionLifecycleManager } from '../../../../src/worklet-runtime/run-on-background/lifecycle.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function gesture(id: number, type: number, callbacks: Record<string, MTEventCtx> = { onBegin: { _wkltId: 'begin' } }) {
   return { __isGesture: true, id, type, config: { enabled: true }, callbacks };
@@ -125,7 +125,7 @@ describe('ET direct Gesture preparation', () => {
     globalThis.__BACKGROUND__ = true;
     globalThis.__MAIN_THREAD__ = false;
     SystemInfo.lynxSdkVersion = '4.0';
-    __etAttrPlanMap.gesture = [0, adaptGestureAttrSlot];
+    setEtAttrPlan('gesture', [0, adaptGestureAttrSlot]);
     const raw = { ...gesture(1, 0), waitFor: [{ id: 2 }] };
     const rawSlots = [raw];
     try {
@@ -217,7 +217,7 @@ describe('ET Gesture callback handoff and lifecycle', () => {
     const retain = vi.spyOn(manager, 'addRef');
     const nativeRef = {} as ElementTemplateHandle;
     const error = new Error('create failed');
-    __etAttrPlanMap['__Card__:_et_gesture_reject'] = [0, adaptGestureAttrSlot];
+    setEtAttrPlan('__Card__:_et_gesture_reject', [0, adaptGestureAttrSlot]);
     const create = vi.spyOn(globalThis, '__CreateElementTemplate').mockImplementationOnce((_key, _url, slots) => {
       expect(slots![0]).toBe(first);
       expect(retain).toHaveBeenCalledWith(41, first.value[0]!.callbacks[0]!.callback);
@@ -387,7 +387,7 @@ describe('ET Gesture callback handoff and lifecycle', () => {
     first.value[0]!.callbacks[1]!.callback._execId = 42;
     const updated = slot(gesture(2, 0));
     const hydrated = slot(gesture(3, 0));
-    __etAttrPlanMap.gesture = [0, adaptGestureAttrSlot];
+    setEtAttrPlan('gesture', [0, adaptGestureAttrSlot]);
     try {
       prepareMainThreadDynamicAttrSlotsForNative('gesture', [first]);
       initializeMainThreadDynamicAttrSlots(17, 'gesture', [first]);

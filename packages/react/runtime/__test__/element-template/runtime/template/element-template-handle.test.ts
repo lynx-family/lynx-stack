@@ -8,7 +8,6 @@ import {
   setElementTemplateNativeRef,
 } from '../../../../src/element-template/runtime/template/registry.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -25,6 +24,7 @@ import {
 } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import { JsFunctionLifecycleManager } from '../../../../src/worklet-runtime/run-on-background/lifecycle.js';
 import { resetTemplateId } from '../../../../src/element-template/runtime/template/handle.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 describe('ElementTemplateHandle', () => {
   const mockNativeRef = { __isNativeRef: true };
@@ -89,7 +89,7 @@ describe('ElementTemplateHandle', () => {
     const ctx = { _wkltId: 'tap' };
     // The transform keys the attr plan by the full `${entry}:${key}` tag; the
     // main card uses the `__Card__` sentinel (normalized from a null bundleUrl).
-    __etAttrPlanMap['__Card__:_et_test'] = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_test', [0, adaptMTEventAttrSlot]);
     createElementTemplateWithReservedHandle(
       id,
       '_et_test',
@@ -113,7 +113,7 @@ describe('ElementTemplateHandle', () => {
       const ctx = { _wkltId: 'tap', _execId: 21 };
       const retain = vi.spyOn(manager, 'addRef');
       const error = new Error('create failed');
-      __etAttrPlanMap['__Card__:_et_test'] = [0, adaptMTEventAttrSlot];
+      setEtAttrPlan('__Card__:_et_test', [0, adaptMTEventAttrSlot]);
       mockCreateCompiledElementTemplate.mockImplementationOnce((_key, _url, slots) => {
         expect(slots[0].value).toBe(ctx);
         expect(retain).toHaveBeenCalledExactlyOnceWith(21, ctx);
@@ -138,7 +138,7 @@ describe('ElementTemplateHandle', () => {
   it('records dynamic-entry main-thread dynamic attr state with the full template identity', () => {
     const id = reserveElementTemplateId();
     const ctx = { _wkltId: 'tap' };
-    __etAttrPlanMap['lazy-entry:_et_test'] = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('lazy-entry:_et_test', [0, adaptMTEventAttrSlot]);
     createElementTemplateWithReservedHandle(
       id,
       '_et_test',
@@ -164,7 +164,7 @@ describe('ElementTemplateHandle', () => {
         updateWorkletRef,
       },
     } as typeof globalThis.lynxWorkletImpl;
-    __etAttrPlanMap['__Card__:_et_test'] = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:_et_test', [0, adaptMTRefAttrSlot]);
 
     try {
       createElementTemplateWithReservedHandle(

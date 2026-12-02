@@ -13,7 +13,7 @@ import {
 } from '../list/list.js';
 import type { ETListItemPlatformInfo } from '../list/list.js';
 import { filterListItemPlatformInfoFromSpread } from '../list/platform-info.js';
-import { __etAttrPlanMap, hasMainThreadRefAttrSlot } from '../template/attr-slot-plan.js';
+import { getEtAttrPlan, hasMainThreadRefAttrSlot } from '../template/attr-slot-plan.js';
 import type { EtAttrAdapter } from '../template/attr-slot-plan.js';
 import {
   createElementTemplateWithReservedHandle,
@@ -79,7 +79,7 @@ export function createRenderedHost(
   }
 
   const plain = host?.plain === true;
-  const attrPlan = plain ? undefined : __etAttrPlanMap[type];
+  const attrPlan = plain ? undefined : getEtAttrPlan(type);
   const attributeSlots = attributes as SerializableValue[] | undefined;
   let preparedAttributeSlots = attributeSlots ?? null;
   if (attrPlan !== undefined) {

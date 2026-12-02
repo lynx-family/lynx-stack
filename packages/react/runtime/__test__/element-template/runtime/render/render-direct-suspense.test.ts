@@ -16,7 +16,6 @@ import { setRoot } from '../../../../src/element-template/runtime/page/root-inst
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import { renderMainThread } from '../../../../src/element-template/runtime/render/render-main-thread.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -28,6 +27,7 @@ import {
 } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function Pending(): never {
   throw Promise.resolve();
@@ -116,7 +116,7 @@ describe('direct renderer Suspense', () => {
   it.each([false, true])('attaches only surviving MTRefs with an enclosing host: %s', (enclosed) => {
     const abandoned = { _wvid: 101 };
     const surviving = { _wvid: 102 };
-    __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
     const create = vi.spyOn(globalThis, '__CreateElementTemplate');
     const attached: unknown[] = [];
     const previousWorkletImpl = globalThis.lynxWorkletImpl;
@@ -253,7 +253,7 @@ describe('direct renderer Suspense', () => {
   it.each(['component', 'parent native create', 'parent adapter', 'fallback'])(
     'releases the failed render allocations after %s failure and preserves an earlier render',
     (failure) => {
-      __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+      setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
       const statefulLeaf = (id: string, ref: { _wvid: number } | { _wkltId: string }) =>
         h('__Card__:_et_suspense_leaf', { attributeSlots: [id, ref, { _wkltId: `${id}-event` }] });
       const previous = renderToElementTemplate([
@@ -278,7 +278,7 @@ describe('direct renderer Suspense', () => {
         throw new Error('render failed');
       });
       if (failure === 'parent adapter') {
-        __etAttrPlanMap['_et_suspense_root'] = [0, failParentAdapter];
+        setEtAttrPlan('_et_suspense_root', [0, failParentAdapter]);
       }
       function Failure(): never {
         throw new Error('render failed');
@@ -338,7 +338,7 @@ describe('direct renderer Suspense', () => {
   );
 
   it('releases both abandoned content and a suspending inner fallback while preserving outer siblings', () => {
-    __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
     const statefulLeaf = (id: string) =>
       h('__Card__:_et_suspense_leaf', { attributeSlots: [id, { _wkltId: `${id}-ref` }, { _wkltId: `${id}-event` }] });
     const create = vi.spyOn(globalThis, '__CreateElementTemplate');

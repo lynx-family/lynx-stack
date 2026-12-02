@@ -18,11 +18,11 @@ import { clearRefState, flushPendingRefs } from '../../../../src/element-templat
 import { __root } from '../../../../src/element-template/runtime/page/root-instance.js';
 import { __ElementTemplatePage } from '../../../../src/element-template/runtime/page/authored-page.js';
 import {
-  __etAttrPlanMap,
   adaptRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function waitSchedule(): Promise<void> {
   return new Promise((resolve) => {
@@ -254,7 +254,7 @@ describe('ElementTemplate root render timing', () => {
     root.render(<view />);
     const instance = (__root as BackgroundElementTemplateInstance).firstChild;
     expect(instance).toBeInstanceOf(BackgroundElementTemplateInstance);
-    __etAttrPlanMap[instance!.type] = [0, adaptRefAttrSlot];
+    setEtAttrPlan(instance!.type, [0, adaptRefAttrSlot]);
     instance?.setAttribute('attributeSlots', [ref]);
     expect(instance?.attributeSlots).toEqual([`${instance?.instanceId}-0`]);
     flushPendingRefs();

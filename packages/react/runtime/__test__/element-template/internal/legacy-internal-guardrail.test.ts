@@ -11,10 +11,13 @@ describe('legacy internal guardrail', () => {
     );
   });
 
-  it('keeps ref attr slot adapter on the ET internal surface only', () => {
-    expect(ElementTemplateInternal.adaptRefAttrSlot).toBeTypeOf('function');
+  it('keeps attr plan registration on the ET internal surface without leaking slot adapters', () => {
+    expect(ElementTemplateInternal.__etAttrPlanBundle).toBeTypeOf('function');
+    expect('__etAttrPlanBundle' in ElementTemplateRuntime).toBe(false);
+    expect('__etAttrPlanMap' in ElementTemplateInternal).toBe(false);
+    expect('adaptRefAttrSlot' in ElementTemplateInternal).toBe(false);
     expect('adaptRefAttrSlot' in ElementTemplateRuntime).toBe(false);
-    expect(ElementTemplateInternal.adaptMTRefAttrSlot).toBeTypeOf('function');
+    expect('adaptMTRefAttrSlot' in ElementTemplateInternal).toBe(false);
     expect('adaptMTRefAttrSlot' in ElementTemplateRuntime).toBe(false);
   });
 

@@ -696,7 +696,11 @@ fn should_not_use_snapshot_ref_transform_in_element_template_mode() {
   );
 
   assert!(code.contains(r#"import * as ReactLynxInternal from "@custom/react/internal""#));
-  assert!(code.contains("ReactLynxInternal.adaptRefAttrSlot"));
+  assert!(code.contains(
+    "const _et_plans = ReactLynxInternal.__etAttrPlanBundle(globDynamicComponentEntry);"
+  ));
+  assert!(code.contains("_et_plans._et_"));
+  assert!(code.contains("= \"r0\";"));
   assert!(code.contains("viewRef"));
   assert!(!code.contains("transformRef"));
   assert!(!code.contains("@lynx-js/react/internal"));
@@ -800,15 +804,20 @@ fn should_emit_one_attr_plan_for_interned_event_ref_and_spread_template() {
     1,
     "same event/ref/spread Template Definition should intern to one asset: {templates:#?}"
   );
-  assert_content_addressed_template_id(&user_templates[0].template_id);
+  let template_id = &user_templates[0].template_id;
+  assert_content_addressed_template_id(template_id);
   assert_eq!(
-    code.matches("__etAttrPlanMap[").count(),
+    code.matches("__etAttrPlanBundle(").count(),
     1,
-    "interned template should emit one attr-plan assignment:\n{code}"
+    "module should fetch the bundle attr-plan table once:\n{code}"
   );
-  assert!(code.contains("adaptEventAttrSlot"), "{code}");
-  assert!(code.contains("adaptRefAttrSlot"), "{code}");
-  assert!(code.contains("adaptSpreadAttrSlot"), "{code}");
+  assert_eq!(
+    code
+      .matches(&format!("_et_plans.{template_id} = \"e0,r1,s2\";"))
+      .count(),
+    1,
+    "interned template should register one encoded attr plan entry:\n{code}"
+  );
   assert_attribute_slots_match_template(&code, &templates);
 }
 

@@ -8,12 +8,12 @@ import { clearRefState, flushPendingRefs } from '../../../../src/element-templat
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import type { SerializedCompiledNode } from '../../../../src/element-template/protocol/types.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptSpreadAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { hydrateBackground as hydrate } from '../../test-utils/debug/hydrate.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createHydrationTemplate(
   handleId: number,
@@ -50,7 +50,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('registers event handlers for background-only insertion subtrees during hydrate', () => {
-    __etAttrPlanMap.child = [0, adaptEventAttrSlot];
+    setEtAttrPlan('child', [0, adaptEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const child = new BackgroundElementTemplateInstance('child');
     const handler = vi.fn();
@@ -84,7 +84,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('prepares background event handlers with the serialized uid before diffing hydrate slots', () => {
-    __etAttrPlanMap.root = [0, adaptEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const handler = vi.fn();
     root.setAttribute('attributeSlots', [handler]);
@@ -102,7 +102,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('patches a hydrated event value when main thread serialized null but background has a handler', () => {
-    __etAttrPlanMap.root = [0, adaptEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const handler = vi.fn();
     root.setAttribute('attributeSlots', [handler]);
@@ -125,7 +125,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('patches null when main thread serialized an event value but background clears the handler', () => {
-    __etAttrPlanMap.root = [0, adaptEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     root.setAttribute('attributeSlots', [false]);
 
@@ -147,7 +147,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('prepares background spread event handlers with the serialized uid before diffing hydrate slots', () => {
-    __etAttrPlanMap.root = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('root', [0, adaptSpreadAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const handleTap = vi.fn();
     root.setAttribute('attributeSlots', [{
@@ -172,7 +172,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('patches a hydrated spread value when main thread serialized null but background has a spread event', () => {
-    __etAttrPlanMap.root = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('root', [0, adaptSpreadAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const handleTap = vi.fn();
     root.setAttribute('attributeSlots', [{
@@ -202,7 +202,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('patches null when main thread serialized a spread event value but background clears the spread slot', () => {
-    __etAttrPlanMap.root = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('root', [0, adaptSpreadAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     root.setAttribute('attributeSlots', [false]);
 
@@ -224,7 +224,7 @@ describe('Element Template prop adapter hydration', () => {
   });
 
   it('prepares spread ref markers with the serialized uid without queueing hydrate ref callbacks', () => {
-    __etAttrPlanMap.root = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('root', [0, adaptSpreadAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const ref = vi.fn();
     root.setAttribute('attributeSlots', [{ ref }]);
