@@ -15,22 +15,21 @@ const lockfiles = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8')).map(
   },
 );
 const vendor = '@lynx-js/internal-preact';
-const catalog = lockfiles.find(lock => lock.catalogs?.lynxjs?.preact)?.catalogs
-  .lynxjs.preact;
-const preview =
-  /^https:\/\/pkg\.pr\.new\/lynx-family\/internal-preact\/preact@[0-9a-f]{7,40}$/;
+const workspace = lockfiles.find(lock => lock.catalogs?.lynxjs?.preact);
+const catalog = workspace?.catalogs.lynxjs.preact;
 
 let expected;
 if (catalog?.specifier?.startsWith(`npm:${vendor}@`)) {
   expected = `${vendor}@${catalog.version}`;
 } else if (
-  catalog && catalog.specifier === catalog.version
-  && preview.test(catalog.version)
+  catalog
+  && workspace.packages?.[`preact@${catalog.version}`]?.resolution?.tarball
+    === catalog.specifier
 ) {
   expected = `preact@${catalog.version}`;
 } else {
   throw new Error(
-    'The lynxjs catalog must resolve preact to the vendored registry package or its pinned preview.',
+    'The lynxjs catalog must resolve preact to the vendored registry package or the tarball it specifies.',
   );
 }
 
@@ -38,7 +37,10 @@ for (const section of ['packages', 'snapshots']) {
   const entries = lockfiles.flatMap(lock => Object.keys(lock[section] ?? {}))
     .filter(key => key.startsWith('preact@') || key.startsWith(`${vendor}@`));
   // A snapshot may append its peer dependencies or patch hash to the package ID.
-  if (entries.length !== 1 || entries[0].split('(')[0] !== expected) {
+  if (
+    entries.length !== 1
+    || (entries[0] !== expected && !entries[0].startsWith(`${expected}(`))
+  ) {
     throw new Error(
       `Expected only ${expected} in lockfile ${section}. Found ${
         entries.join(', ') || 'none'
