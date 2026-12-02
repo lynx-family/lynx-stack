@@ -323,13 +323,13 @@ function getLynxExternalGlobal(globalObject?: string) {
 function validateExternals(externals: Record<string, ExternalValue>): void {
   for (const [request, external] of Object.entries(externals)) {
     if (isLibraryNameExpr(external.libraryName)) {
-      const expr = external.libraryName.expr.trim();
-      if (!expr) {
+      const { expr } = external.libraryName;
+      if (!expr.trim()) {
         throw new Error(
           `ExternalsLoadingPlugin requires a non-empty \`libraryName.expr\` for external "${request}".`,
         );
       }
-      compileFunction(`return (${expr});`);
+      compileFunction(`return (\n${expr}\n);`);
       continue;
     }
 
@@ -813,12 +813,12 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         const libraryName = externals[request]?.libraryName ?? request;
         if (isLibraryNameExpr(libraryName)) {
           const globals = getLynxExternalGlobal(globalObject);
-          const expr =
-            `(() => { const r = (${libraryName.expr}); const t = r == null ? ${
-              JSON.stringify(request)
-            } : r; const n = Array.isArray(t) ? t : [t]; const lib = ${globals}[n[0]]; const pick = (m) => n.slice(1).reduce((v, k) => v[k], m); return ${
-              isAsync ? 'Promise.resolve(lib).then(pick)' : 'pick(lib)'
-            }; })()`;
+          const expr = `((target = ${JSON.stringify(request)}) => {
+  const names = Array.isArray(target) ? target : [target];
+  const library = ${globals}[names[0]];
+  const pick = value => names.slice(1).reduce((v, key) => v[key], value);
+  return ${isAsync ? 'Promise.resolve(library).then(pick)' : 'pick(library)'};
+})((\n${libraryName.expr}\n))`;
           return callback(undefined, expr, isAsync ? 'promise' : 'var');
         }
         const names = Array.isArray(libraryName) ? libraryName : [libraryName];

@@ -224,6 +224,25 @@ describe('runtime libraryName expression', () => {
     }
   });
 
+  it.each(['lib', 'lib // selected library\n'])(
+    'evaluates %j in the runtime scope',
+    async expr => {
+      const code = await compile({
+        pkg: {
+          libraryName: { expr },
+          background: { sectionPath: '' },
+          mainThread: { sectionPath: '' },
+        },
+      }, 'globalThis.__load = () => import("pkg").then(m => m.default);');
+      for (const layer of Object.values(code)) {
+        const env = run(layer, { hostGlobals: { Selected: 'host export' } });
+        env.sandbox['lib'] = 'Selected';
+        await expect((env.sandbox['__load'] as () => Promise<unknown>)())
+          .resolves.toBe('host export');
+      }
+    },
+  );
+
   it('rejects empty or invalid libraryName.expr', () => {
     expect(
       () =>
