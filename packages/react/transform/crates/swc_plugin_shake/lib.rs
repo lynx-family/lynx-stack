@@ -905,4 +905,36 @@ mod tests {
     }
     "#
   );
+
+  test!(
+    module,
+    Syntax::Es(EsSyntax {
+      jsx: true,
+      ..Default::default()
+    }),
+    |_| visit_mut_pass(ShakeVisitor::default()),
+    should_shake_class_with_element_template_host_call,
+    r#"
+    export class A extends Component {
+      componentDidMount() {}
+      handleTap() {}
+      getTitle() {
+        return "hi";
+      }
+      render() {
+        return ReactLynxInternal.__etHost(_et_bundle, "_et_1", void 0, [1, this.getTitle()]);
+      }
+    }
+
+    export class B extends Component {
+      componentDidMount() {}
+      getLabel() {
+        return "plain";
+      }
+      render() {
+        return ReactLynxInternal.__etPlainHost(_et_bundle, "_et_2", void 0, [this.getLabel()]);
+      }
+    }
+    "#
+  );
 }
