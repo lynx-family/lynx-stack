@@ -77,18 +77,3 @@ export function scopeOnReload<T = Record<string, unknown>>(
     listener,
   );
 }
-
-/** @internal */
-export function scopeOnConfigChanged<T = Record<string, unknown>>(
-  scope: BTSPageScope,
-  listener: (config: Readonly<T>) => void,
-): Unsubscribe {
-  return subscribeBTSSlot<[Record<string, unknown> | undefined]>(
-    scope,
-    'processCardConfig',
-    (config) => {
-      listener((config ?? {}) as Readonly<T>);
-    },
-    listener,
-  );
-}

@@ -58,10 +58,10 @@ describe('BTS runtime functions', () => {
     hostGlobal.lynx = { getCoreContext: () => proxy };
 
     expect(() => services.bindPage().sendMessage('test', {})).toThrow(
-      'Unable to resolve BTS App instance',
+      'Unable to resolve BTS App',
     );
     expect(() => services.bindPage().onMessage('test', vi.fn())).toThrow(
-      'Unable to resolve BTS App instance',
+      'Unable to resolve BTS App',
     );
     expect(proxy.dispatchEvent).not.toHaveBeenCalled();
     expect(proxy.addEventListener).not.toHaveBeenCalled();
@@ -79,18 +79,6 @@ describe('BTS runtime functions', () => {
     {
       api: 'onReload',
       emit: (app: HostBTSApp) => app.onAppReload?.({ count: 1 }),
-    },
-    {
-      api: 'onConfigChanged',
-      emit: (app: HostBTSApp) => app.processCardConfig?.({ count: 1 }),
-    },
-    {
-      api: 'onEnterForeground',
-      emit: (app: HostBTSApp) => app.onAppEnterForeground?.(),
-    },
-    {
-      api: 'onEnterBackground',
-      emit: (app: HostBTSApp) => app.onAppEnterBackground?.(),
     },
   ] as const;
   it.each(notifications)(
@@ -177,21 +165,21 @@ describe('BTS runtime functions', () => {
     hostGlobal.currentAppId = 'second';
     const secondCard = bindPage();
     const listener = vi.fn();
-    const stop = firstCard.onEnterForeground(listener);
-    firstCard.onEnterBackground(listener);
-    secondCard.onEnterForeground(listener);
-    first.onAppEnterForeground?.();
-    first.onAppEnterBackground?.();
-    second.onAppEnterForeground?.();
+    const stop = firstCard.onUpdateData(listener);
+    firstCard.onReload(listener);
+    secondCard.onUpdateData(listener);
+    first.updateCardData?.({ n: 1 });
+    first.onAppReload?.({ n: 2 });
+    second.updateCardData?.({ n: 3 });
     expect(listener).toHaveBeenCalledTimes(3);
     stop();
-    first.onAppEnterForeground?.();
-    first.onAppEnterBackground?.();
-    second.onAppEnterForeground?.();
+    first.updateCardData?.({ n: 4 });
+    first.onAppReload?.({ n: 5 });
+    second.updateCardData?.({ n: 6 });
     expect(listener).toHaveBeenCalledTimes(5);
     first.callDestroyLifetimeFun?.();
-    first.onAppEnterBackground?.();
-    second.onAppEnterForeground?.();
+    first.onAppReload?.({ n: 7 });
+    second.updateCardData?.({ n: 8 });
     expect(listener).toHaveBeenCalledTimes(6);
     second.callDestroyLifetimeFun?.();
   });
@@ -254,7 +242,6 @@ describe('BTS runtime functions', () => {
     hostGlobal.currentAppId = 'card-42';
     hostGlobal.multiApps = { 'card-42': app };
 
-    expect(bindPage().getId()).toBe('guid-42');
     // Native-processed data overlays static template data; Runtime does not execute processors:
     expect(bindPage().getInitData()).toEqual({
       raw: true,
@@ -309,15 +296,11 @@ describe('BTS runtime functions', () => {
         reloaded: 1,
       });
     });
-    const configSpy = vi.fn();
-    const fgSpy = vi.fn();
-    const bgSpy = vi.fn();
+    const updateSpy = vi.fn();
     const destroySpy = vi.fn();
 
     const unsubReload = bindPage().onReload(reloadSpy);
-    bindPage().onConfigChanged(configSpy);
-    bindPage().onEnterForeground(fgSpy);
-    bindPage().onEnterBackground(bgSpy);
+    bindPage().onUpdateData(updateSpy);
     bindPage().onDestroy(destroySpy);
 
     // Forward second argument options ({ processorName }) from C++ App::OnAppReload and sync bindPage().getInitData():
@@ -355,14 +338,8 @@ describe('BTS runtime functions', () => {
       count: 0,
     });
 
-    app.processCardConfig?.({ themeConfig: 'a' });
-    expect(configSpy).toHaveBeenCalledWith({ themeConfig: 'a' });
-
-    app.onAppEnterForeground?.();
-    expect(fgSpy).toHaveBeenCalledTimes(1);
-
-    app.onAppEnterBackground?.();
-    expect(bgSpy).toHaveBeenCalledTimes(1);
+    app.updateCardData?.({ count: 30 });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
 
     // Simulate C++ BTSRuntime::Destroy (`if (nativeProxy.HasEventListener("__DestroyLifetime")) ... else app.callDestroyLifetimeFun()`):
     if ((nativeListeners.get(NATIVE_EVENT_DESTROY_LIFETIME)?.size ?? 0) > 0) {
@@ -380,9 +357,9 @@ describe('BTS runtime functions', () => {
     expect(existingUpdateGlobalProps).toHaveBeenCalledTimes(2);
     expect(bindPage().getGlobalProps()).toEqual({ appVer: '1.1.0' });
 
-    // Listeners are cleaned up on destroy and original slot is restored:
-    app.onAppEnterForeground?.();
-    expect(fgSpy).toHaveBeenCalledTimes(1);
+    // Listeners are cleaned up on destroy:
+    app.updateCardData?.({ count: 31 });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
   });
 
   it('keeps captured handles bound to their cards across repeated bindPage() calls, and preserves globalProps sync with pre-existing own callback after unsubscribe', () => {
@@ -424,8 +401,7 @@ describe('BTS runtime functions', () => {
     hostGlobal.currentAppId = 'card-1';
     expect(bindPage()).toBe(card1);
     hostGlobal.currentAppId = 'card-2';
-    expect(card1.getId()).toBe('card-1');
-    expect(card2.getId()).toBe('card-2');
+    expect(card1).not.toBe(card2);
 
     app1.updateGlobalProps?.({ theme: 'dark' });
     expect(prevUpdateGlobalProps).toHaveBeenCalledTimes(1);
@@ -458,7 +434,7 @@ describe('BTS runtime functions', () => {
     app1.updateGlobalProps?.({ theme: 'ignored-after-destroy' });
     expect(prevUpdateGlobalProps).toHaveBeenCalledTimes(3);
     expect(card1.getGlobalProps()).toEqual({ theme: 'card1-after-unsub' });
-    expect(bindPage().getId()).toBe('card-2');
+    expect(bindPage()).toBe(card2);
   });
 
   it('consumes tt.updateCardData directly across cardTypes without requiring getCoreContext, and runs all destroy cleanups even if a destroy listener throws', () => {
@@ -580,7 +556,7 @@ describe('BTS runtime functions', () => {
         },
         lynx: { __globalProps: { theme: 'card-1' } },
         callDestroyLifetimeFun: vi.fn(() => {
-          expect(card1.getId()).toBe('destroying-card');
+          expect(card1.getGlobalProps()).toEqual({ theme: 'card-1' });
         }),
       };
       const app2: HostBTSApp = {
@@ -594,30 +570,30 @@ describe('BTS runtime functions', () => {
       }
       const originalDestroy = app1.callDestroyLifetimeFun;
       const card1 = bindPage();
+      let card2: ReturnType<typeof bindPage> | undefined;
       const capturedDestroy = app1.callDestroyLifetimeFun;
       const hostWrapper = () => capturedDestroy?.();
       if (wrapDestroy) {
         app1.callDestroyLifetimeFun = hostWrapper;
       }
-      const seenIds: string[] = [];
+      const seenThemes: unknown[] = [];
       bindPage().onDestroy(() => {
-        seenIds.push(card1.getId());
+        seenThemes.push(card1.getGlobalProps()['theme']);
         expect(card1.getInitData()).toEqual({ initial: 'card-1' });
         expect(card1.getGlobalProps()).toEqual({ theme: 'card-1' });
-        expect(card1.getId()).toBe('destroying-card');
         if (sharedHost) {
-          expect(bindPage().getId()).toBe('next-card');
-          expect(card1.getId()).toBe('destroying-card');
+          expect(bindPage()).toBe(card2);
+          expect(card1).not.toBe(card2);
         }
         throw new Error('destroy callback failed');
       });
       bindPage().onDestroy(() => {
-        seenIds.push(card1.getId());
+        seenThemes.push(card1.getGlobalProps()['theme']);
       });
 
       if (sharedHost) {
         hostGlobal.currentAppId = 'card-2';
-        bindPage();
+        card2 = bindPage();
         // Native may detach the dying card before delivering its final notification.
         delete hostGlobal.multiApps!['card-1'];
       }
@@ -625,7 +601,7 @@ describe('BTS runtime functions', () => {
       expect(() => app1.callDestroyLifetimeFun?.()).toThrow(
         'destroy callback failed',
       );
-      expect(seenIds).toEqual(['destroying-card', 'destroying-card']);
+      expect(seenThemes).toEqual(['card-1', 'card-1']);
       if (wrapDestroy) {
         expect(app1.callDestroyLifetimeFun).toBe(hostWrapper);
       }
@@ -633,7 +609,7 @@ describe('BTS runtime functions', () => {
         expect(originalDestroy).toHaveBeenCalledTimes(1);
       }
       if (sharedHost) {
-        expect(bindPage().getId()).toBe('next-card');
+        expect(bindPage()).toBe(card2);
       }
     },
   );
@@ -655,15 +631,12 @@ describe('BTS runtime functions', () => {
       };
       hostGlobal.tt = app;
       const card = bindPage();
-      const fgSpy = vi.fn();
-      const stop = card.onEnterForeground(fgSpy);
+      const reloadSpy = vi.fn();
+      const stop = card.onReload(reloadSpy);
       const registrations = [
         () => card.onUpdateData(vi.fn()),
         () => card.onGlobalPropsChanged(vi.fn()),
         () => card.onReload(vi.fn()),
-        () => card.onConfigChanged(vi.fn()),
-        () => card.onEnterForeground(vi.fn()),
-        () => card.onEnterBackground(vi.fn()),
         () => card.onGlobalEvent('evt', vi.fn()),
         () => card.onDestroy(vi.fn()),
         () => card.setEventHandler(vi.fn()),
@@ -674,7 +647,6 @@ describe('BTS runtime functions', () => {
           expect(register).toThrow(/destroying or destroyed/);
         }
         expect(card.getInitData()).toEqual({ seed: 1 });
-        expect(card.getId()).toBe('final-guid');
         expect(card.getGlobalProps()).toEqual({ theme: 'final' });
         stop();
         stop();
@@ -684,9 +656,9 @@ describe('BTS runtime functions', () => {
       delete app._params;
       app.lynx!.__globalProps = { theme: 'changed after destroy' };
       app.updateGlobalProps?.({ theme: 'ignored after destroy' });
-      app.onAppEnterForeground?.();
+      app.onAppReload?.({ seed: 2 });
       check();
-      expect(fgSpy).not.toHaveBeenCalled();
+      expect(reloadSpy).not.toHaveBeenCalled();
       expect(proxy.addEventListener).not.toHaveBeenCalled();
       expect(proxy.dispatchEvent).not.toHaveBeenCalled();
       expect(app.updateCardData).toBeUndefined();
@@ -779,7 +751,7 @@ describe('BTS host services', () => {
   it('supports non-configurable web-core lazy RPC accessors and prototype-inherited BaseApp methods without deleting slots, and fails fast after baseline sync', () => {
     const proto = {
       updateGlobalProps: vi.fn(),
-      onAppEnterForeground: vi.fn(),
+      onAppReload: vi.fn(),
       callDestroyLifetimeFun: vi.fn(),
     };
     const app = Object.create(proto) as HostBTSApp;
@@ -807,15 +779,15 @@ describe('BTS host services', () => {
     const page = services.bindPage();
 
     // Prototype method is chained on invocation and stops notifying after unsubscribe:
-    const fgSpy = vi.fn();
-    const stopFg = page.onEnterForeground(fgSpy);
-    app.onAppEnterForeground?.();
-    expect(proto.onAppEnterForeground).toHaveBeenCalledTimes(1);
-    expect(fgSpy).toHaveBeenCalledTimes(1);
-    stopFg();
-    app.onAppEnterForeground?.();
-    expect(proto.onAppEnterForeground).toHaveBeenCalledTimes(2);
-    expect(fgSpy).toHaveBeenCalledTimes(1);
+    const reloadSpy = vi.fn();
+    const stopReload = page.onReload(reloadSpy);
+    app.onAppReload?.({ n: 1 });
+    expect(proto.onAppReload).toHaveBeenCalledTimes(1);
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    stopReload();
+    app.onAppReload?.({ n: 2 });
+    expect(proto.onAppReload).toHaveBeenCalledTimes(2);
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
 
     // Non-configurable web-core { get, set } accessor supports subscribe -> unsubscribe -> resubscribe -> destroy without TypeError:
     const update1 = vi.fn();

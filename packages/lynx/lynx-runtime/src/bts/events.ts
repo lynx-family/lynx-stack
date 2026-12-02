@@ -60,9 +60,7 @@ function getGlobalEventEmitter(scope: BTSPageScope): HostGlobalEventEmitter {
     }
   }
   if (!emitter) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/bts] Global event subscription requires GlobalEventEmitter. Ensure the BTS host environment is initialized before calling onGlobalEvent().',
-    );
+    throw new Error('[lynx-runtime/bts] requires GlobalEventEmitter');
   }
   return emitter;
 }

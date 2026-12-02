@@ -100,11 +100,7 @@ it('caches each card handle and reports destruction before the original host cal
   expect(bts.bindPage()).toBe(card);
   for (
     const method of [
-      'getId',
       'onReload',
-      'onConfigChanged',
-      'onEnterForeground',
-      'onEnterBackground',
       'onGlobalEvent',
     ] as const
   ) {
@@ -112,10 +108,14 @@ it('caches each card handle and reports destruction before the original host cal
   }
   for (
     const oldName of [
+      'getId',
       'getAppId',
       'onAppReload',
+      'onConfigChanged',
       'onCardConfigChanged',
+      'onEnterForeground',
       'onAppEnterForeground',
+      'onEnterBackground',
       'onAppEnterBackground',
     ]
   ) {
@@ -250,9 +250,6 @@ it('requires typed message payloads and exposes semantic update, flush and pipel
       expectTypeOf(options).toEqualTypeOf<
         Readonly<import('../src/index.js').BTSReloadOptions>
       >();
-    });
-    card.onConfigChanged<{ mode: string }>((config) => {
-      expectTypeOf(config).toEqualTypeOf<Readonly<{ mode: string }>>();
     });
     card.onGlobalEvent('untyped', (...args) => {
       expectTypeOf(args).toEqualTypeOf<unknown[]>();

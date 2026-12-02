@@ -21,9 +21,7 @@ export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
   getAliveMTSState(host);
   const flush = host.__FlushElementTree;
   if (!flush) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/mts] Page flush requires __FlushElementTree(). Ensure flushElementTree() is called on the main thread (MTS).',
-    );
+    throw new Error('[lynx-runtime/mts] requires __FlushElementTree()');
   }
   if (options === undefined) {
     // Call 0-arg __FlushElementTree() directly when no options are provided.
@@ -32,7 +30,7 @@ export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
   }
   if (!isPlainRecord(options as unknown)) {
     throw new TypeError(
-      '[@lynx-js/lynx-runtime/mts] Flush options must be a plain object (flushElementTree(options) flushes the page root and does not take an element target).',
+      '[lynx-runtime/mts] flush options must be a plain object',
     );
   }
   const rawOptions = options as Readonly<

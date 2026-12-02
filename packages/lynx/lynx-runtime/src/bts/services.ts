@@ -58,9 +58,7 @@ export function scopeMarkTiming(
 function getCoreContext(scope: BTSPageScope): HostContextProxy {
   const proxy = getScopeLynx(scope)?.getCoreContext?.();
   if (!proxy) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/bts] Message communication requires lynx.getCoreContext(). Ensure the BTS host context is initialized before calling sendMessage() or onMessage().',
-    );
+    throw new Error('[lynx-runtime/bts] requires lynx.getCoreContext()');
   }
   return proxy;
 }
