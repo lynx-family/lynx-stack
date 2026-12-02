@@ -221,11 +221,15 @@ export interface ExternalValue {
    * }
    * ```
    *
+   * Pass `{ expr }` to evaluate a JavaScript expression at runtime. The
+   * expression must evaluate synchronously to a library name, subpath array,
+   * or `null`/`undefined` (to fall back to the request key).
+   *
    * @defaultValue `undefined`
    *
    * @example `Lodash`
    */
-  libraryName?: string | string[];
+  libraryName?: string | string[] | { expr: string };
 
   /**
    * Whether the source should be loaded asynchronously.
@@ -302,12 +306,34 @@ function serializeUrlResolver(
   }
 }
 
+function isLibraryNameExpr(
+  libraryName: ExternalValue['libraryName'],
+): libraryName is { expr: string } {
+  return (
+    typeof libraryName === 'object'
+    && libraryName !== null
+    && !Array.isArray(libraryName)
+  );
+}
+
 function getLynxExternalGlobal(globalObject?: string) {
   return `${globalObject ?? 'lynx'}[Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]`;
 }
 
 function validateExternals(externals: Record<string, ExternalValue>): void {
   for (const [request, external] of Object.entries(externals)) {
+    if (isLibraryNameExpr(external.libraryName)) {
+      const { expr } = external.libraryName;
+      if (typeof expr !== 'string' || !expr.trim()) {
+        throw new Error(
+          `ExternalsLoadingPlugin requires a non-empty \`libraryName.expr\` for external "${request}".`,
+        );
+      }
+      // Parse the expression as a parenthesized call argument, as emitted below.
+      compileFunction(`return select((\n${expr}\n));`);
+      continue;
+    }
+
     if (external.url || external.bundlePath) {
       continue;
     }
@@ -407,6 +433,12 @@ export class ExternalsLoadingPlugin {
             externals,
           )
         ) {
+          if (isLibraryNameExpr(external.libraryName)) {
+            if (external.url || external.bundlePath) {
+              externalsMap.set(pkgName, external);
+            }
+            continue;
+          }
           externalsMap.set(external.libraryName ?? pkgName, external);
         }
         const finalExternals = Array.from(externalsMap.entries());
@@ -602,7 +634,9 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             continue;
           }
 
-          const libraryNameWithDefault = libraryName ?? pkgName;
+          const libraryNameWithDefault = isLibraryNameExpr(libraryName)
+            ? pkgName
+            : (libraryName ?? pkgName);
           const libraryNameStr = Array.isArray(libraryNameWithDefault)
             ? libraryNameWithDefault[0]
             : libraryNameWithDefault;
@@ -778,6 +812,21 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
       ) {
         const isAsync = externals[request]?.async ?? true;
         const libraryName = externals[request]?.libraryName ?? request;
+        if (isLibraryNameExpr(libraryName)) {
+          const globals = getLynxExternalGlobal(globalObject);
+          const expr = `((target) => {
+  const names = Array.isArray(target) ? target : [target ?? ${
+            JSON.stringify(request)
+          }];
+  const library = ${globals}?.[names[0]];
+  const pick = value => {
+    if (value === undefined) throw new Error('External library "' + names[0] + '" is not available.');
+    return names.slice(1).reduce((v, key) => v[key], value);
+  };
+  return ${isAsync ? 'Promise.resolve(library).then(pick)' : 'pick(library)'};
+})((\n${libraryName.expr}\n))`;
+          return callback(undefined, expr, isAsync ? 'promise' : 'var');
+        }
         const names = Array.isArray(libraryName) ? libraryName : [libraryName];
         if (isAsync) {
           // A `promise` external must be a single expression evaluating to a

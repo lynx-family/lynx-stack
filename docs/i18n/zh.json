@@ -1084,6 +1084,7 @@
   "Parses native module declarations marked with `@lynxmodule` from a TypeScript declaration source.": "从 TypeScript 声明源码中解析标有 `@lynxmodule` 的原生模块声明。",
   "Parses, source-map-resolves, and deduplicates TASM CSS diagnostics.": "对 TASM CSS 诊断信息进行解析、source map 解析并去重。",
   "Pass `null` to render nothing and end the current rendering session,\nwithout calling `renderEmpty`. Passing a store afterward starts a new\nsession and processes all messages already in that store.": "传入 `null` 时不渲染任何内容，也不调用 `renderEmpty`，并结束当前渲染会话。之后传入 store 会开启新会话，并处理其中已有的全部消息。",
+  "Pass `{ expr }` to evaluate a JavaScript expression at runtime. The\nexpression must evaluate synchronously to a library name, subpath array,\nor `null`/`undefined` (to fall back to the request key).": "传入 `{ expr }` 可在运行时求值一段 JavaScript 表达式。该表达式必须同步求值为库名称、子路径数组或 `null`/`undefined`（回退到请求键）。",
   "Pass a React Component as the wrapper option to have it rendered around the inner element. This is most useful for creating\n reusable custom render functions for common data providers. See setup for examples.": "把 React 组件作为 wrapper 选项传入，它会被渲染在内部元素外层。这在为常用的数据 Provider 创建可复用的自定义 render 函数时最有用，示例见 setup。",
   "Payload carried by renderer resources when a surface or component changes.": "当 surface 或组件发生变化时，渲染器 resource 携带的数据。",
   "Per-function debug data.": "按函数划分的调试数据。",

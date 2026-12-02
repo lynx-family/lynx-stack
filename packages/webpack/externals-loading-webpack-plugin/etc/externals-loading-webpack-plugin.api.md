@@ -31,7 +31,9 @@ export interface ExternalValue {
     }) => boolean);
     background?: LayerOptions;
     bundlePath?: string;
-    libraryName?: string | string[];
+    libraryName?: string | string[] | {
+        expr: string;
+    };
     mainThread?: LayerOptions;
     retries?: number;
     timeout?: number;

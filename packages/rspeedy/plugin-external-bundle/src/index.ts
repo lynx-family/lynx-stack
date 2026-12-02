@@ -746,7 +746,13 @@ function resolvePluginExternals(
 
   for (const [request, external] of Object.entries(externals)) {
     const normalizedExternal = normalizePluginExternal(request, external)
-    if (normalizedExternal.url || normalizedExternal.bundlePath) {
+    if (
+      normalizedExternal.url
+      || normalizedExternal.bundlePath
+      || (typeof normalizedExternal.libraryName === 'object'
+        && normalizedExternal.libraryName !== null
+        && !Array.isArray(normalizedExternal.libraryName))
+    ) {
       continue
     }
 
