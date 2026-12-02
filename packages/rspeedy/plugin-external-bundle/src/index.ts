@@ -297,7 +297,7 @@ export const builtInExternalsPresetDefinitions: ExternalsPresetDefinitions =
 export interface PluginExternalBundleOptions extends
   Pick<
     ExternalsLoadingPluginOptions,
-    'globalObject' | 'loader' | 'timeout' | 'retries'
+    'globalObject' | 'timeout' | 'retries'
   >
 {
   /**
@@ -929,7 +929,6 @@ export function pluginExternalBundle(
             backgroundLayer: LAYERS.BACKGROUND,
             mainThreadLayer: LAYERS.MAIN_THREAD,
             externals,
-            loader: options.loader,
             globalObject: options.globalObject,
             timeout: options.timeout,
             retries: options.retries,
