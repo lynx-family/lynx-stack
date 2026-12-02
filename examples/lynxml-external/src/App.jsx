@@ -1,4 +1,4 @@
-/* global __MATH_BUNDLE_URL__ */
+/* global __MATH_BUNDLE_URL__, __LABEL_BUNDLE_URL__ */
 import { Island } from '@lynx-js/islands/react';
 import { useState } from '@lynx-js/react';
 
@@ -7,6 +7,11 @@ export function App() {
   return (
     <view className='results'>
       <text className='title'>External bundle results</text>
+      <Island
+        entry={{ url: __LABEL_BUNDLE_URL__, name: 'label' }}
+        props={{ title: 'Hello from registerIsland' }}
+        onError={setError}
+      />
       <Island
         id='math-island'
         accessibility-label='Math results'

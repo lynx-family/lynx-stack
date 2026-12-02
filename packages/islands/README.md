@@ -34,6 +34,10 @@ Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` dispo
 
 ## Island producers
 
+For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
+
+The plugin defines the build-time flag `__ISLAND__` as the boolean `true` on both threads. Use `if (__ISLAND__)` inside an Island build. Code shared with builds that omit the plugin can use `typeof __ISLAND__ !== 'undefined' && __ISLAND__`.
+
 The contract applies to the compiled module. An island can originate from JavaScript, TypeScript, LynXML or another DSL whose compiler emits compatible Lynx sections. The external bundle contains the background entry `<name>`, the main-thread entry `<name>__main-thread`, and optionally `<name>:CSS`. Provide a background section even for a purely visual island. An empty module is sufficient. A background script failure is reported through `onError`; a loaded main-thread renderer can still display its initial props. The loader honors the producer's background `__sectionMap`. The external bundle Rslib preset emits this layout for dual-thread entries.
 
 An ordinary external module or an existing ReactLynx dynamic component can be used with `Island` only if it also implements this producer contract. `Island` does not perform the dynamic-component loader's snapshot preparation or establish its context for nested imports. Use an external import for module exports, `lazy` for ReactLynx dynamic components, and `Island` for producers that implement the lifecycle below.

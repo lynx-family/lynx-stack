@@ -1,0 +1,27 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <script thread="main">
+    if (typeof __ISLAND__ !== 'undefined' && __ISLAND__) {
+      registerIsland(createLabel);
+    }
+
+    function createLabel() {
+      let container, label, raw;
+      return {
+        render(context, props) {
+          container = context.container;
+          label = __CreateText(context.pageId);
+          raw = __CreateRawText(props.title);
+          __AppendElement(label, raw);
+          __AppendElement(container, label);
+        },
+        update(props) {
+          __SetAttribute(raw, 'text', props.title);
+        },
+        dispose() {
+          if (label) __RemoveElement(container, label);
+        },
+      };
+    }
+  </script>
+</lynx>

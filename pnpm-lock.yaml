@@ -1936,9 +1936,15 @@ importers:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.1(@types/node@24.13.3)
+      '@rsbuild/core':
+        specifier: catalog:rsbuild
+        version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@types/node':
+        specifier: ^24.13.3
+        version: 24.13.3
 
   packages/lynx-xml:
     devDependencies:
@@ -2440,6 +2446,9 @@ importers:
 
   packages/rspeedy/lynx-bundle-rslib-config:
     devDependencies:
+      '@lynx-js/islands':
+        specifier: workspace:*
+        version: link:../../islands
       '@lynx-js/react':
         specifier: workspace:*
         version: link:../../react

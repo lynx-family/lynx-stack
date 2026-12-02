@@ -11,7 +11,12 @@ const mathBundleURL = new URL(
 export default defineConfig({
   source: {
     entry: { host: './src/index.jsx' },
-    define: { __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href) },
+    define: {
+      __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href),
+      __LABEL_BUNDLE_URL__: JSON.stringify(
+        `http://localhost:${port}/label.lynx.bundle`,
+      ),
+    },
   },
   plugins: [pluginReactLynx({ engineVersion: '3.9' })],
   environments: { lynx: {} },
@@ -21,6 +26,7 @@ export default defineConfig({
     publicDir: [
       { name: 'dist-external-bundle/math' },
       { name: 'dist-external-bundle/format' },
+      { name: 'dist-external-bundle/label' },
     ],
   },
 });
