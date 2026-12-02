@@ -6,6 +6,7 @@
 export { animate, clamp, progress, stagger } from 'motion';
 export {
   animateMotionValue,
+  attachSpring,
   mapValue,
   mix,
   MotionValue,

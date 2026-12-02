@@ -27,6 +27,10 @@ describe('Main package exports', () => {
     expect(module.useMotionValueRefEvent).toBeDefined();
     expect(module.useMotionValueRef).toBeDefined();
     expect(module.useMotionValue).toBeDefined();
+    expect(module.useTransform).toBeDefined();
+    expect(module.useSpring).toBeDefined();
+    expect(module.useMotionTemplate).toBeDefined();
+    expect(module.useScroll).toBeDefined();
     expect(module.motion).toBeDefined();
     expect(module.motion.view).toBeDefined();
     expect(module.motion.text).toBeDefined();
