@@ -30,10 +30,12 @@
       "types": "./dist/mini/index.d.ts",
       "import": "./dist/mini/index.js",
       "default": "./dist/mini/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
       "mini": [
@@ -60,6 +62,7 @@
     "motion": "13.4.3",
     "motion-dom": "13.4.2",
     "motion-utils": "13.5.0",
+    "rsbuild-plugin-arethetypeswrong": "0.4.0",
     "rsbuild-plugin-publint": "1.0.0"
   },
   "peerDependencies": {

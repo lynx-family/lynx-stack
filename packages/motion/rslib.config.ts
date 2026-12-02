@@ -1,5 +1,6 @@
 import { defineConfig } from '@rslib/core';
 import type { Rsbuild, RslibConfig } from '@rslib/core';
+import { pluginAreTheTypesWrong } from 'rsbuild-plugin-arethetypeswrong';
 import { pluginPublint } from 'rsbuild-plugin-publint';
 import { pluginLynxRuntime } from './build/pluginLynxRuntime.js';
 
@@ -57,7 +58,14 @@ const config: RslibConfig = defineConfig({
   source: {
     tsconfigPath: './tsconfig.build.json',
   },
-  plugins: [pluginPublint()],
+  plugins: [
+    pluginAreTheTypesWrong({
+      areTheTypesWrongOptions: {
+        ignoreRules: ['cjs-resolves-to-esm'],
+      },
+    }),
+    pluginPublint(),
+  ],
   performance: {
     buildCache: false,
   },

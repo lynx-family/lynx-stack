@@ -2030,6 +2030,9 @@ importers:
       motion-utils:
         specifier: 13.5.0
         version: 13.5.0
+      rsbuild-plugin-arethetypeswrong:
+        specifier: 0.4.0
+        version: 0.4.0(@rsbuild/core@2.3.3(core-js@3.50.0))(typescript@6.0.3)
       rsbuild-plugin-publint:
         specifier: 1.0.0
         version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))

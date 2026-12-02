@@ -5,6 +5,7 @@
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -31,6 +32,54 @@ beforeAll(() => {
 
 afterAll(() => {
   rmSync(consumerDir, { recursive: true, force: true });
+});
+
+test('keeps package.json exports subpaths aligned with typesVersions', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(packageDir, 'package.json'), 'utf8'),
+  ) as {
+    exports: Record<string, string | { types?: string }>;
+    typesVersions?: Record<string, Record<string, string[]>>;
+  };
+
+  expect(manifest.exports['./package.json']).toBe('./package.json');
+
+  const legacyMappings = manifest.typesVersions?.['*'] ?? {};
+  for (const [subpath, target] of Object.entries(manifest.exports)) {
+    if (subpath === '.' || subpath === './package.json') {
+      continue;
+    }
+    if (typeof target === 'object' && target.types) {
+      const legacyKey = subpath.replace(/^\.\//, '');
+      expect(legacyMappings[legacyKey]).toEqual([target.types]);
+    }
+  }
+});
+
+test('published declarations have no diagnostics of their own', () => {
+  const declarations = ['dist/index.d.ts', 'dist/mini/index.d.ts'].map(file =>
+    realpathSync(path.join(packageDir, file)).replaceAll('\\', '/')
+  );
+  const program = ts.createProgram(declarations, {
+    module: ts.ModuleKind.NodeNext,
+    moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    target: ts.ScriptTarget.ESNext,
+    noEmit: true,
+    strict: true,
+    skipLibCheck: false,
+    types: [],
+  });
+  const distDir = `${
+    realpathSync(path.join(packageDir, 'dist')).replaceAll('\\', '/')
+  }/`;
+  const diagnostics = ts.getPreEmitDiagnostics(program).filter(diagnostic =>
+    diagnostic.file?.fileName.replaceAll('\\', '/').startsWith(distDir)
+  );
+  expect(
+    diagnostics.map(diagnostic =>
+      ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')
+    ),
+  ).toEqual([]);
 });
 
 describe.each(
@@ -102,6 +151,9 @@ describe.each(
         const value = useMotionValueRef(0);
         useMotionValueRefEvent(value, 'change', current => {
           const number: number = current;
+          // @ts-expect-error Motion value change callbacks preserve numeric value types.
+          const invalid: string = current;
+          void invalid;
           return number;
         });
       `;
