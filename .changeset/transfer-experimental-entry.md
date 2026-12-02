@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Expose `TransferRegistry` via the opt-in `@lynx-js/react/experimental/transfer` entrypoint and deprecate the `@lynx-js/react/internal` re-export for migration.
+Import `TransferRegistry` from the new opt-in `@lynx-js/react/experimental/transfer` entrypoint. It is no longer exported from `@lynx-js/react/internal`.
