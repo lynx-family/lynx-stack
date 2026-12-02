@@ -37,10 +37,6 @@
       "lazy": "./runtime/lazy/internal.js",
       "default": "./runtime/lib/internal.js"
     },
-    "./internal/document": {
-      "types": "./runtime/lib/document.d.ts",
-      "default": "./runtime/lib/document.js"
-    },
     "./element-template": {
       "types": "./runtime/lib/element-template/index.d.ts",
       "lazy": "./runtime/lazy/element-template.js",
@@ -167,9 +163,6 @@
       ],
       "internal": [
         "./runtime/lib/internal.d.ts"
-      ],
-      "internal/document": [
-        "./runtime/lib/document.d.ts"
       ],
       "element-template": [
         "./runtime/lib/element-template/index.d.ts"

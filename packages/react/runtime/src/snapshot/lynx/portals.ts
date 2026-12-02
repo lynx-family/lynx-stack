@@ -13,6 +13,7 @@ import { pendingInsertBefore } from './portalsPending.js';
 import { CHILDREN, MASK, PARENT, VNODE } from '../../shared/render-constants.js';
 import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
 import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { backgroundSnapshotDocument } from '../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 export { clearPendingPortalInsertBefore } from './portalsPending.js';
@@ -68,6 +69,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     // Create a fake DOM parent node that manages a subset of `container`'s children:
     interface FakeRoot {
       nodeType: number;
+      ownerDocument: typeof backgroundSnapshotDocument;
       parentNode: NodesRef;
       childNodes: BackgroundSnapshotInstance[];
       [CHILDREN]: { [MASK]: VNode[typeof MASK] };
@@ -76,6 +78,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     }
     const fakeRoot: FakeRoot = {
       nodeType: 1,
+      ownerDocument: backgroundSnapshotDocument,
       parentNode: container,
       childNodes: [],
       [CHILDREN]: { [MASK]: root![MASK] },

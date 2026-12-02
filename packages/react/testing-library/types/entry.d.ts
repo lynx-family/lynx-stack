@@ -7,7 +7,7 @@
  * Inspired by {@link https://testing-library.com/docs/react-testing-library/intro | React Testing Library} and {@link https://github.com/jsdom/jsdom | jsdom}.
  */
 
-import type * as React from '@lynx-js/react';
+import type { JSXElementConstructor, ReactNode } from '@lynx-js/react';
 import { queries, Queries, BoundFunction } from '@testing-library/dom';
 import { LynxElement, type ElementTree, type LynxTestingEnv } from '@lynx-js/testing-environment';
 import { act } from 'preact/test-utils';
@@ -116,7 +116,7 @@ export interface RenderOptions<Q extends Queries = typeof queries> {
    * export { customRender as render }
    * ```
    */
-  wrapper?: React.JSXElementConstructor<{ children: React.ReactNode }> | undefined;
+  wrapper?: JSXElementConstructor<{ children: ReactNode }> | undefined;
   /**
    * Render your component in the main thread or not.
    *
@@ -142,7 +142,7 @@ export interface RenderOptions<Q extends Queries = typeof queries> {
  */
 export type RenderResult<Q extends Queries = typeof queries> = {
   container: LynxElement;
-  rerender: (ui: React.ReactNode) => void;
+  rerender: (ui: ReactNode) => void;
   unmount: () => void;
   asFragment: () => DocumentFragment;
 } & { [P in keyof Q]: BoundFunction<Q[P]> };
@@ -180,7 +180,7 @@ export type RenderResult<Q extends Queries = typeof queries> = {
  * @public
  */
 export function render<Q extends Queries = typeof queries>(
-  ui: React.ReactNode,
+  ui: ReactNode,
   options?: RenderOptions<Q>,
 ): RenderResult<Q>;
 /**
@@ -261,7 +261,7 @@ export interface RenderHookOptions<Props> {
    * export { customRenderHook as renderHook }
    * ```
    */
-  wrapper?: React.JSXElementConstructor<{ children: React.ReactNode }> | undefined;
+  wrapper?: JSXElementConstructor<{ children: ReactNode }> | undefined;
 }
 
 /**

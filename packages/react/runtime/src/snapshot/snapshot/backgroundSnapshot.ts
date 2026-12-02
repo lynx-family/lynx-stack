@@ -20,12 +20,14 @@ import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
 import type { Ref } from './ref.js';
 import { snapshotCreatorMap } from './snapshot.js';
 import { snapshotCreatorRuntime } from './snapshotCreatorMap.js';
+import { createSnapshotDocument } from './snapshotDocument.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { globalPipelineOptions } from '../../core/performance.js';
+import type { Document } from '../../shared/document.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -152,6 +154,10 @@ function prepareSpreadForCommit(
 }
 
 export class BackgroundSnapshotInstance {
+  get ownerDocument(): Document<BackgroundSnapshotInstance> {
+    return backgroundSnapshotDocument;
+  }
+
   constructor(public type: string) {
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
@@ -513,6 +519,10 @@ export class BackgroundSnapshotInstance {
     return { needUpdate: oldValue !== newValue, valueToCommit: newValue };
   }
 }
+
+export const backgroundSnapshotDocument: Document<BackgroundSnapshotInstance> = /* @__PURE__ */ createSnapshotDocument(
+  BackgroundSnapshotInstance,
+);
 
 export function hydrate(
   before: SerializedSnapshotInstance,
