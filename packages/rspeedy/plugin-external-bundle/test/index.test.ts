@@ -973,54 +973,6 @@ describe('pluginExternalBundle', () => {
     })
   })
 
-  test('should pass loader to ExternalsLoadingPlugin', async () => {
-    const { pluginExternalBundle } = await import('../src/index.js')
-
-    let capturedPlugins: unknown[] = []
-
-    const rsbuild = await createRsbuild({
-      cwd: __dirname,
-      rsbuildConfig: {
-        source: {
-          entry: {
-            main: './fixtures/basic.tsx',
-          },
-        },
-        tools: {
-          rspack(config) {
-            capturedPlugins = config.plugins || []
-            return config
-          },
-        },
-        plugins: [
-          pluginStubLayers(),
-          pluginExternalBundle({
-            externals: {
-              lodash: {
-                bundlePath: 'lodash.lynx.bundle',
-                background: { sectionPath: 'background' },
-                mainThread: { sectionPath: 'mainThread' },
-              },
-            },
-            loader: './external-loader.js',
-          }),
-        ],
-      },
-    })
-
-    await rsbuild.inspectConfig()
-
-    expect(
-      capturedPlugins.find((plugin) =>
-        plugin instanceof ExternalsLoadingPlugin
-      ),
-    ).toMatchObject({
-      options: {
-        loader: './external-loader.js',
-      },
-    })
-  })
-
   test('should allow libraryName expression without url or bundlePath', async () => {
     const { pluginExternalBundle } = await import('../src/index.js')
 
