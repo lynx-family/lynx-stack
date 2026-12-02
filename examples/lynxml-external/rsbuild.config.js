@@ -24,6 +24,7 @@ export default defineConfig({
     port,
     strictPort: true,
     publicDir: [
+      { name: 'xml', copyOnBuild: false },
       { name: 'dist-external-bundle/math' },
       { name: 'dist-external-bundle/format' },
       { name: 'dist-external-bundle/label' },

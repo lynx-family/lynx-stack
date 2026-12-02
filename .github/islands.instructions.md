@@ -6,7 +6,13 @@ Keep the root package independent of any source language or host DSL. Host adapt
 
 Keep React container ownership and lifecycle logic in `useIslandRenderer.ts`. Create one `IslandContainer` lazily inside the main-thread ref callback and retain it in `useMainThreadRef`. Mark its factory with `'main thread'`; keep renderer state, ref bindings, cleanup leases, helpers, and registry symbols inside that factory so the Hook only calls `attach` and no mutable container state crosses threads. Handle ref and renderer errors with explicit `try/catch` at each operation rather than a generic callback wrapper. Use a shared import where the adapter calls the ordinary cross-DSL runtime. Access Element PAPI through `globalThis` inside worklets so the compiler does not capture native functions from the background thread. Call Element PAPI globals directly in the ordinary runtime in `main.ts`.
 
-Keep the [Lynx Islands skill](../packages/islands/skills/lynx-islands/SKILL.md) aligned with the host and renderer contracts. Place source-format syntax and examples in the skill's DSL-specific references.
+Keep the [Lynx Islands skill](../packages/islands/skills/lynx-islands/SKILL.md) aligned with the host and renderer contracts. Place source-format syntax and examples in the skill's DSL-specific references. Explain Island mounting as embedding UI inside another host's container; present ReactLynx as one host example and link other DSLs to the shared host integration contract.
+
+Keep `references/build.md` applicable to producers from any Lynx DSL. Lead with the compiled Island contract; source syntax and build tooling belong to each producer. Present `pluginIslands()` and `registerIsland()` as optional helpers, and preserve support for producers that export `create` directly.
+
+For CommonJS exports and consumer-only build imports in reference code blocks, use adjacent Markdown ESLint directives scoped to `import/no-commonjs` or `import/no-unresolved`. Keep the documented source syntax and avoid adding package dependencies solely to resolve documentation examples.
+
+Present LynXML as Island authoring with optional direct native preview support. Keep `references/lynxml.md` focused on renderer definitions and background interactions. Put preview-specific knowledge in `references/lynxml-direct-preview.md`, and route to each reference only when needed. The preview reference explains how to reuse the Island renderer through a document-local `mountAsPage` adapter based on the main-thread capabilities of `@lynx-js/lynx-runtime`, including lifecycle bindings, flushing and inlining the installed `iife/mts` script. Do not introduce an independent Page mode or a separate page renderer.
 
 Load the logical background section (or its hashed name from `__sectionMap`) on the background thread. Load `<name>__main-thread` and adopt the optional `<name>:CSS` stylesheet on the main thread using the resolved bundle URL. Share module evaluation within a host and create independent rendering state for each mounted view.
 
@@ -27,3 +33,13 @@ Use `@lynx-js/type-element-api` for main-thread Element PAPI globals such as `__
 Keep LynXML registration in the optional Islands build plugin. Apply it to main-thread external bundle entry modules and expose each factory as the module’s existing `create` export. The generic LynXML loader owns script and CSS extraction.
 
 Scope the `__ISLAND__` build flag to Rslib environments using `pluginIslands()`. Both thread scripts and their bundled dependencies share this flag.
+
+For native Island preview, keep one renderer factory and call a document-local `mountAsPage` only from the fallback branch of the `__ISLAND__` check. Keep the inlined runtime, page creation, lifecycle subscriptions and other preview side effects inside that function. Exercise the raw document and check that preview-only code is absent from optimized Island sections.
+
+Place the LynXML background interaction example after the basic renderer and before the link to build and host integration instructions. Give each renderer a separate reply event and correlate replies with a request revision so multiple instances and overlapping updates remain independent. For direct preview, register the main-thread ready listener before probing; the background script must register its business listener before announcing readiness and answering probes. Wait for both rendering and background readiness, call the renderer's readiness hook once with current props, and keep the preview handshake inside the non-Island branches on both threads.
+
+Use short event names in Island examples and append the instance's element ID to reply event names. Add namespaces or protocol versions only when the integration needs them.
+
+Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
+
+Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.

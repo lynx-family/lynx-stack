@@ -7,7 +7,7 @@ description: Use @lynx-js/islands to embed UI across Lynx DSLs. Apply when consu
 
 The host owns the container and its attributes. The producer owns the nodes it renders inside that container. Agree on a logical entry name and serializable props so each side can use its own DSL.
 
-Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply to the host page, and events share the page context. The host forwards `className` as supplied. Producers can choose their own CSS class prefix and should version their event names. Supply JSON-serializable props and a background section, which can be an empty module for a purely visual island.
+Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply to the host page, and events share the page context. The host forwards `className` as supplied. Choose CSS class and event names that avoid collisions with the host. Supply JSON-serializable props and a background section, which can be an empty module for a purely visual island.
 
 ## Integrate an island into a host
 
@@ -36,7 +36,11 @@ The host passes a native container to the runtime, which reads the current page 
 | `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.                                                    |
 | `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                               |
 
-For a producer written in `.lynxml`, use the [LynXML authoring guide](./references/lynxml.md) for the document structure, script syntax and a complete renderer.
+Load additional references as needed:
+
+- [LynXML authoring](./references/lynxml.md): define the renderer and background interactions.
+- [Build and host integration](./references/build.md): package a producer from any Lynx DSL for another host to mount; build helpers are optional.
+- [Direct native preview](./references/lynxml-direct-preview.md): read only when the Island source needs to open directly in a native host for debugging.
 
 ## Start cross-thread interactions
 
