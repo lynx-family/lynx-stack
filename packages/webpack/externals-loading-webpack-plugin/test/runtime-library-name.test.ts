@@ -119,7 +119,9 @@ describe('runtime libraryName expression', () => {
               expr:
                 'lynx.__globalProps.legacy ? [\'Legacy\', \'Split\'] : undefined',
             },
-            url: 'https://cdn.example/split.bundle',
+            ...(isAsync
+              ? { bundlePath: 'split.bundle' }
+              : { url: 'https://cdn.example/split.bundle' }),
             async: isAsync,
             background: { sectionPath: 'Split' },
             mainThread: { sectionPath: 'Split__main-thread' },
