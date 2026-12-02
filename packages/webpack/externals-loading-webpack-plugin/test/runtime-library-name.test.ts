@@ -67,8 +67,8 @@ async function compile(
 function run(
   code: string,
   options: {
+    globalProps?: Record<string, unknown>;
     systemInfo?: Record<string, unknown>;
-    useGlobalSystemInfo?: boolean;
     hostGlobals?: Record<string, unknown>;
   } = {},
 ) {
@@ -90,21 +90,19 @@ function run(
   const sandbox: Record<string, unknown> = {
     lynx: {
       [Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]: { ...options.hostGlobals },
-      ...(options.useGlobalSystemInfo
-        ? {}
-        : { SystemInfo: options.systemInfo }),
+      __globalProps: options.globalProps ?? {},
+      SystemInfo: options.systemInfo ?? {},
       fetchBundle,
       getCustomSectionSync: () => undefined,
       loadScript,
     },
-    ...(options.useGlobalSystemInfo ? { SystemInfo: options.systemInfo } : {}),
     __LoadStyleSheet: () => null,
   };
   runInNewContext(code, sandbox);
   return { sandbox, fetchBundle, loadScript };
 }
 
-describe('runtime libraryName callback', () => {
+describe('runtime libraryName expression', () => {
   afterAll(async () => {
     await Promise.all(
       tempDirs.map(dir => fs.rm(dir, { recursive: true, force: true })),
@@ -117,8 +115,9 @@ describe('runtime libraryName callback', () => {
       const code = await compile(
         {
           'pkg-split': {
-            libraryName({ systemInfo }) {
-              return systemInfo['legacy'] ? ['Legacy', 'Split'] : undefined;
+            libraryName: {
+              expr:
+                'lynx.__globalProps.legacy ? [\'Legacy\', \'Split\'] : undefined',
             },
             url: 'https://cdn.example/split.bundle',
             async: isAsync,
@@ -140,8 +139,7 @@ describe('runtime libraryName callback', () => {
 
       for (const layer of ['background', 'main-thread'] as const) {
         const legacyEnv = run(code[layer], {
-          systemInfo: { legacy: true },
-          useGlobalSystemInfo: true,
+          globalProps: { legacy: true },
         });
         const legacyValue = isAsync
           ? await (legacyEnv.sandbox['__load'] as () => Promise<unknown>)()
@@ -156,7 +154,7 @@ describe('runtime libraryName callback', () => {
         );
 
         const defaultEnv = run(code[layer], {
-          systemInfo: { legacy: false },
+          globalProps: { legacy: false },
         });
         const defaultValue = isAsync
           ? await (defaultEnv.sandbox['__load'] as () => Promise<unknown>)()
@@ -176,8 +174,10 @@ describe('runtime libraryName callback', () => {
     const code = await compile(
       {
         'pkg-virtual': {
-          libraryName: ({ systemInfo }) =>
-            systemInfo['useHost'] ? 'HostLib' : ['Fallback', 'Split'],
+          libraryName: {
+            expr:
+              '(() => lynx.__globalProps.useHost ? \'HostLib\' : [\'Fallback\', \'Split\'])()',
+          },
           async: ({ systemInfo }) => Boolean(systemInfo['asyncMode']),
           background: { sectionPath: '' },
           mainThread: { sectionPath: '' },
@@ -196,7 +196,8 @@ describe('runtime libraryName callback', () => {
     for (const layer of ['background', 'main-thread'] as const) {
       const hostValue = { from: 'host' };
       const hostEnv = run(code[layer], {
-        systemInfo: { useHost: true, asyncMode: false },
+        globalProps: { useHost: true },
+        systemInfo: { asyncMode: false },
         hostGlobals: { HostLib: hostValue },
       });
       await expect(
@@ -205,7 +206,8 @@ describe('runtime libraryName callback', () => {
       expect(hostEnv.fetchBundle).not.toHaveBeenCalled();
 
       const fallbackEnv = run(code[layer], {
-        systemInfo: { useHost: false, asyncMode: true },
+        globalProps: { useHost: false },
+        systemInfo: { asyncMode: true },
       });
       await expect(
         (fallbackEnv.sandbox['__load'] as () => Promise<unknown>)(),
@@ -218,5 +220,35 @@ describe('runtime libraryName callback', () => {
         {},
       );
     }
+  });
+
+  it('rejects empty or invalid libraryName.expr', () => {
+    expect(
+      () =>
+        new ExternalsLoadingPlugin({
+          mainThreadLayer: 'main-thread',
+          backgroundLayer: 'background',
+          externals: {
+            'pkg-empty': {
+              libraryName: { expr: '   ' },
+              background: { sectionPath: '' },
+            },
+          },
+        }),
+    ).toThrow(/non-empty `libraryName\.expr`/);
+
+    expect(
+      () =>
+        new ExternalsLoadingPlugin({
+          mainThreadLayer: 'main-thread',
+          backgroundLayer: 'background',
+          externals: {
+            'pkg-invalid': {
+              libraryName: { expr: 'if (true) {' },
+              background: { sectionPath: '' },
+            },
+          },
+        }),
+    ).toThrow(SyntaxError);
   });
 });

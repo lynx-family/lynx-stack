@@ -3,4 +3,4 @@
 "@lynx-js/external-bundle-rsbuild-plugin": minor
 ---
 
-Support a runtime callback for `ExternalValue.libraryName` to select the library name or subpath array at runtime based on `systemInfo`.
+Support `{ expr: string }` for `ExternalValue.libraryName` to select the library name or subpath array with a runtime JavaScript expression.

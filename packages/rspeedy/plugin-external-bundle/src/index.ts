@@ -749,7 +749,9 @@ function resolvePluginExternals(
     if (
       normalizedExternal.url
       || normalizedExternal.bundlePath
-      || typeof normalizedExternal.libraryName === 'function'
+      || (typeof normalizedExternal.libraryName === 'object'
+        && normalizedExternal.libraryName !== null
+        && !Array.isArray(normalizedExternal.libraryName))
     ) {
       continue
     }
