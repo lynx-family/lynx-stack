@@ -40,7 +40,9 @@ export interface ExternalValue {
     }) => boolean);
     background?: LayerOptions;
     bundlePath?: string;
-    libraryName?: string | string[];
+    libraryName?: string | string[] | ((context: {
+        systemInfo: Record<string, unknown>;
+    }) => string | string[] | undefined);
     mainThread?: LayerOptions;
     retries?: number;
     timeout?: number;

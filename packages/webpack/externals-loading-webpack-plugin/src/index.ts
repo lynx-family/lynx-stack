@@ -277,11 +277,22 @@ export interface ExternalValue {
    * }
    * ```
    *
+   * A callback is serialized into the bundle and evaluated at runtime with
+   * `SystemInfo` (falling back to `lynx.SystemInfo`). It must be a standalone
+   * arrow or function expression without closures, and must return a library
+   * name, subpath array, or `undefined` (to fall back to the request key)
+   * synchronously.
+   *
    * @defaultValue `undefined`
    *
    * @example `Lodash`
    */
-  libraryName?: string | string[];
+  libraryName?:
+    | string
+    | string[]
+    | ((context: {
+      systemInfo: Record<string, unknown>;
+    }) => string | string[] | undefined);
 
   /**
    * Whether the source should be loaded asynchronously.
@@ -344,10 +355,10 @@ export interface LayerOptions {
   sectionPath: string;
 }
 
-function serializeUrlResolver(
-  resolver: () => string | Promise<string>,
+function serializeFunction(
+  fn: { toString(): string },
 ): string {
-  const source = resolver.toString();
+  const source = fn.toString();
   try {
     compileFunction(`return (${source});`);
     return source;
@@ -375,7 +386,11 @@ function getLynxExternalGlobal(globalObject?: string) {
 
 function validateExternals(externals: Record<string, ExternalValue>): void {
   for (const [request, external] of Object.entries(externals)) {
-    if (external.url || external.bundlePath) {
+    if (
+      external.url
+      || external.bundlePath
+      || typeof external.libraryName === 'function'
+    ) {
       continue;
     }
 
@@ -504,6 +519,12 @@ function fetchWithLoader(url) {
             externals,
           )
         ) {
+          if (typeof external.libraryName === 'function') {
+            if (external.url || external.bundlePath) {
+              externalsMap.set(pkgName, external);
+            }
+            continue;
+          }
           externalsMap.set(external.libraryName ?? pkgName, external);
         }
         const finalExternals = Array.from(externalsMap.entries());
@@ -699,7 +720,9 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             continue;
           }
 
-          const libraryNameWithDefault = libraryName ?? pkgName;
+          const libraryNameWithDefault = typeof libraryName === 'function'
+            ? pkgName
+            : (libraryName ?? pkgName);
           const libraryNameStr = Array.isArray(libraryNameWithDefault)
             ? libraryNameWithDefault[0]
             : libraryNameWithDefault;
@@ -712,7 +735,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             }
             : external;
           const resolver = typeof url === 'function'
-            ? serializeUrlResolver(url)
+            ? serializeFunction(url)
             : undefined;
           const urlKey = typeof url === 'function'
             ? `resolver:${resolver}`
@@ -934,6 +957,17 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
       ) {
         const isAsync = externals[request]?.async ?? true;
         const libraryName = externals[request]?.libraryName ?? request;
+        if (typeof libraryName === 'function') {
+          const resolver = serializeFunction(libraryName);
+          const globals = getLynxExternalGlobal(globalObject);
+          const expr =
+            `(() => { const r = (${resolver})({ systemInfo: typeof SystemInfo !== "undefined" ? SystemInfo : (lynx.SystemInfo ?? {}) }); const t = r == null ? ${
+              JSON.stringify(request)
+            } : r; const n = Array.isArray(t) ? t : [t]; const lib = ${globals}[n[0]]; const pick = (m) => n.slice(1).reduce((v, k) => v[k], m); return ${
+              isAsync ? 'Promise.resolve(lib).then(pick)' : 'pick(lib)'
+            }; })()`;
+          return callback(undefined, expr, isAsync ? 'promise' : 'var');
+        }
         const names = Array.isArray(libraryName) ? libraryName : [libraryName];
         if (isAsync) {
           // A `promise` external must be a single expression evaluating to a
