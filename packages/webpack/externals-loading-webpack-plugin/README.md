@@ -79,23 +79,3 @@ the host can provide the address after startup. The function is serialized and
 must not capture build-time variables. A synchronous resolver preserves the native
 `fetchBundle` handler, including `wait()` for synchronous external loading. A
 resolver returning a Promise requires asynchronous loading.
-
-## Custom loader
-
-Set `loader` to the path of a module, relative to `compiler.context`, to pick
-the bundle URL. The module default-exports a function that receives `{ url }`,
-the URL resolved from `url` or `publicPath + bundlePath`, and returns the URL to
-fetch the bundle from: a string, or a Promise of one for an asynchronous
-external. Fetching, retries and section evaluation stay built in. The loader is
-called before each fetch, including every retry, so it can fall back to another
-host. It is bundled into the app, so unlike `url` callbacks it can import
-modules and use build-time configuration:
-
-```js
-// external-loader.js
-const cdn = process.env.EXTERNALS_CDN;
-
-export default function loader(req) {
-  return req.url.replace('https://cdn-a.example', cdn);
-}
-```
