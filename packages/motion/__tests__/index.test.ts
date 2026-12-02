@@ -21,10 +21,16 @@ describe('Main package exports', () => {
     expect(module.styleEffect).toBeDefined();
   });
 
-  test('should export hooks', async () => {
+  test('should export hooks and declarative components', async () => {
     const module = await import('../src/index.js');
 
     expect(module.useMotionValueRefEvent).toBeDefined();
     expect(module.useMotionValueRef).toBeDefined();
+    expect(module.useMotionValue).toBeDefined();
+    expect(module.motion).toBeDefined();
+    expect(module.motion.view).toBeDefined();
+    expect(module.motion.text).toBeDefined();
+    expect(module.motion.image).toBeDefined();
+    expect(module.motion.create).toBeDefined();
   });
 });

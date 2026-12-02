@@ -22,6 +22,26 @@ const config: RslibConfig = defineConfig({
       source: {
         entry: { index: ['./src/**', '!./src/upstream/**'] },
       },
+      tools: {
+        rspack: {
+          module: {
+            parser: {
+              javascript: {
+                jsx: true,
+              },
+            },
+          },
+        },
+        swc: {
+          jsc: {
+            transform: {
+              react: {
+                runtime: 'preserve',
+              },
+            },
+          },
+        },
+      },
       plugins: [{
         name: 'lynx:motion-declaration-entries',
         setup(api) {

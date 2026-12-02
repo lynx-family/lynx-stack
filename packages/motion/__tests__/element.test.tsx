@@ -73,6 +73,69 @@ describe('ElementCompt (unit tests)', () => {
     expect(mockSetStyleProperty).toHaveBeenCalledWith('opacity', '0.5');
   });
 
+  test('style proxy writes camel-case properties using Lynx CSS names', () => {
+    const compt = new ElementCompt(mockElement);
+
+    compt.style.backgroundColor = 'red';
+
+    expect(mockSetStyleProperty).toHaveBeenCalledWith(
+      'background-color',
+      'red',
+    );
+  });
+
+  test('style.setProperty preserves CSS custom property names and handles transform=none', () => {
+    const compt = new ElementCompt(mockElement);
+
+    compt.style.setProperty('--accentColor', '#123456');
+    compt.style.setProperty('backgroundColor', 'green');
+    compt.style.setProperty('transform', 'none');
+
+    expect(mockSetStyleProperty).toHaveBeenNthCalledWith(
+      1,
+      '--accentColor',
+      '#123456',
+    );
+    expect(mockSetStyleProperty).toHaveBeenNthCalledWith(
+      2,
+      'background-color',
+      'green',
+    );
+    expect(mockSetStyleProperty).toHaveBeenNthCalledWith(
+      3,
+      'transform',
+      'scale(1, 1)',
+    );
+  });
+
+  test('getComputedStyle and style proxy read kebab-case first with camelCase fallback', () => {
+    (globalThis as any).__GetComputedStyleByKey = vi.fn(
+      (_element: any, prop: string) => {
+        if (prop === 'border-radius') return '12px';
+        if (prop === 'backgroundColor') return 'purple';
+        return '';
+      },
+    );
+    const compt = new ElementCompt(mockElement);
+
+    expect(compt.getComputedStyle().borderRadius).toBe('12px');
+    expect(compt.getComputedStyle().getPropertyValue('borderRadius')).toBe(
+      '12px',
+    );
+    expect(compt.style.backgroundColor).toBe('purple');
+    expect((compt.getComputedStyle() as any)[Symbol('sym')]).toBeUndefined();
+    expect((compt.style as any)[Symbol('sym')]).toBeUndefined();
+    expect(compt instanceof ElementCompt).toBe(true);
+    expect({} instanceof ElementCompt).toBe(false);
+  });
+
+  test('offsetWidth and offsetHeight reflect computed dimensions', () => {
+    const compt = new ElementCompt(mockElement);
+
+    expect(compt.offsetWidth).toBe(100);
+    expect(compt.offsetHeight).toBe(50);
+  });
+
   test('style proxy set with transform=none should use scale(1,1)', () => {
     const compt = new ElementCompt(mockElement);
 
