@@ -44,7 +44,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   beforeEach(() => {
     globalEnvManager.resetEnv();
     globalEnvManager.switchToBackground();
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(backgroundSnapshotDocument);
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -52,7 +52,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   afterEach(async () => {
     root.render(null);
     await drainMicrotasks(10);
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(backgroundSnapshotDocument);
     consoleError.mockRestore();
     consoleWarn.mockRestore();
   });

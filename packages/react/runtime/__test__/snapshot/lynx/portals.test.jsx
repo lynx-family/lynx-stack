@@ -33,7 +33,7 @@ beforeAll(() => {
 beforeEach(() => {
   globalEnvManager.resetEnv();
   // Drain any portal ops queued by previous tests so they don't leak across.
-  clearPendingPortalInsertBefore();
+  clearPendingPortalInsertBefore(backgroundSnapshotDocument);
 });
 
 afterEach(() => {
@@ -252,7 +252,7 @@ describe('createPortal', () => {
     // Hydrate flushes the queue — the cancelled child must NOT appear.
     globalEnvManager.switchToMainThread();
     backgroundSnapshotDocument.pending.patch = [];
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(backgroundSnapshotDocument);
     expect(backgroundSnapshotDocument.pending.patch).toEqual([]);
   });
 

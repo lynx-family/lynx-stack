@@ -855,7 +855,7 @@ export function hydrate(
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
     clearQueuedRefs();
-    if (document === backgroundSnapshotDocument) clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(document);
     return document.takePatch()!;
   } finally {
     if (shouldProfile) {

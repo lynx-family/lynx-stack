@@ -9,7 +9,6 @@ import type { ReactNode } from 'react';
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { pendingInsertBefore } from './portalsPending.js';
 import { CHILDREN, MASK, PARENT, PARENT_DOM, VNODE } from '../../shared/render-constants.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { BackgroundSnapshotDocument } from '../snapshot/backgroundDocument.js';
@@ -93,7 +92,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
 
         if (!this.ownerDocument.pending.patch) {
           // Pre-hydrate: queue for replay in `clearPendingPortalInsertBefore`.
-          pendingInsertBefore.push(_this._container, child, before);
+          this.ownerDocument.portalInserts.push(_this._container, child, before);
           return;
         }
 
@@ -135,6 +134,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // `undefined`), and the still-pending `nodesRefInsertBefore` from
         // earlier `insertBefore` would resurrect this child during the
         // queue replay. Drain the matching tuple from the queue.
+        const pendingInsertBefore = this.ownerDocument.portalInserts;
         for (let i = 0; i < pendingInsertBefore.length; i += 3) {
           if (pendingInsertBefore[i + 1] === child) {
             pendingInsertBefore.splice(i, 3);

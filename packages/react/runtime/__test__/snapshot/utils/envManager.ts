@@ -90,6 +90,7 @@ export class EnvManager {
     snapshotInstanceManager.clear();
     snapshotInstanceManager.nextId = 0;
     hydrationMap.clear();
+    backgroundSnapshotDocument.portalInserts.length = 0;
     shouldDelayUiOps.value = true;
     clearListGlobal();
     backgroundSnapshotDocument.pending.patch = undefined;

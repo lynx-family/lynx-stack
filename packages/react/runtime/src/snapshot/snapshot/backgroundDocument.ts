@@ -14,6 +14,7 @@ interface PendingSnapshotWork {
 
 /** A host container's node factory, hydration state and pending UI work. */
 export class BackgroundSnapshotDocument extends SnapshotDocument<BackgroundSnapshotInstance> {
+  readonly portalInserts: unknown[] = [];
   readonly commitTasks: Map<number, () => void> = new Map<number, () => void>();
   readonly pending: PendingSnapshotWork = { patch: undefined, removals: [] };
 
