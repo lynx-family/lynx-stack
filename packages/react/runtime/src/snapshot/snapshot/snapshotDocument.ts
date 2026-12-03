@@ -2,24 +2,25 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { createDocument } from '../../shared/document.js';
-import type { Document } from '../../shared/document.js';
+export class SnapshotDocument<Node extends { setAttribute(key: number, value: string | number): void }> {
+  constructor(private readonly NodeConstructor: new(type: string) => Node) {}
 
-/** Creates the host document that Preact uses for a Snapshot node and its descendants. */
-export function createSnapshotDocument<Node extends { setAttribute(key: number, value: string | number): void }>(
-  NodeConstructor: new(type: string) => Node,
-): Document<Node> {
-  return createDocument(
-    type => new NodeConstructor(type),
-    text => {
-      const node = new NodeConstructor(null as unknown as string);
-      node.setAttribute(0, text);
-      Object.defineProperty(node, 'data', {
-        set(value: string | number) {
-          node.setAttribute(0, value);
-        },
-      });
-      return node;
-    },
-  );
+  createElement(type: string): Node {
+    return new this.NodeConstructor(type);
+  }
+
+  createElementNS(_namespace: string | null, type: string): Node {
+    return this.createElement(type);
+  }
+
+  createTextNode(text: string | number): Node {
+    const node = new this.NodeConstructor(null as unknown as string);
+    node.setAttribute(0, text);
+    Object.defineProperty(node, 'data', {
+      set(value: string | number) {
+        node.setAttribute(0, value);
+      },
+    });
+    return node;
+  }
 }

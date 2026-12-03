@@ -25,12 +25,11 @@ import {
   snapshotCreatorRuntime,
 } from './snapshotCreatorMap.js';
 import type { SnapshotCreator } from './snapshotCreatorMap.js';
-import { createSnapshotDocument } from './snapshotDocument.js';
+import { SnapshotDocument } from './snapshotDocument.js';
 import { snapshotInstanceManager } from './snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import type { Document } from '../../shared/document.js';
 import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { ListUpdateInfoRecording } from '../list/listUpdateInfo.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
@@ -134,7 +133,7 @@ if (__DEV__ && __JS__) {
  * interface for Preact's renderer to operate upon.
  */
 export class SnapshotInstance {
-  get ownerDocument(): Document<SnapshotInstance> {
+  get ownerDocument(): SnapshotDocument<SnapshotInstance> {
     return mainThreadSnapshotDocument;
   }
 
@@ -632,6 +631,6 @@ export class SnapshotInstance {
   }
 }
 
-const mainThreadSnapshotDocument: Document<SnapshotInstance> = /* @__PURE__ */ createSnapshotDocument(
+const mainThreadSnapshotDocument = /* @__PURE__ */ new SnapshotDocument(
   SnapshotInstance,
 );

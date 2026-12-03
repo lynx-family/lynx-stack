@@ -20,14 +20,13 @@ import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
 import type { Ref } from './ref.js';
 import { snapshotCreatorMap } from './snapshot.js';
 import { snapshotCreatorRuntime } from './snapshotCreatorMap.js';
-import { createSnapshotDocument } from './snapshotDocument.js';
+import { SnapshotDocument } from './snapshotDocument.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { globalPipelineOptions } from '../../core/performance.js';
-import type { Document } from '../../shared/document.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -154,7 +153,7 @@ function prepareSpreadForCommit(
 }
 
 export class BackgroundSnapshotInstance {
-  get ownerDocument(): Document<BackgroundSnapshotInstance> {
+  get ownerDocument(): SnapshotDocument<BackgroundSnapshotInstance> {
     return backgroundSnapshotDocument;
   }
 
@@ -520,9 +519,10 @@ export class BackgroundSnapshotInstance {
   }
 }
 
-export const backgroundSnapshotDocument: Document<BackgroundSnapshotInstance> = /* @__PURE__ */ createSnapshotDocument(
-  BackgroundSnapshotInstance,
-);
+export const backgroundSnapshotDocument: SnapshotDocument<BackgroundSnapshotInstance> =
+  /* @__PURE__ */ new SnapshotDocument(
+    BackgroundSnapshotInstance,
+  );
 
 export function hydrate(
   before: SerializedSnapshotInstance,
