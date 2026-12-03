@@ -13,15 +13,8 @@ import { isMtsEnabled } from '../mts-capability.js';
 import { dispatchReloadScopedEvent } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed } from '../runtime-destroy.js';
 
-export interface PendingMainThreadCall {
-  worklet: Worklet;
-  params: unknown[];
-  resolve: (value: any) => void;
-}
-
-export interface RunOnMainThreadOptions {
+interface RunOnMainThreadOptions {
   shouldDispatchRunOnMainThreadDirectly: () => boolean;
-  scheduleMainThreadWorklet?: ((call: PendingMainThreadCall) => boolean) | undefined;
 }
 
 export type RunOnMainThread = <R, Fn extends (...args: any[]) => R>(fn: Fn) => (...args: Parameters<Fn>) => Promise<R>;
@@ -55,8 +48,6 @@ export function createRunOnMainThread(
       return new Promise((resolve) => {
         if (isRuntimeDestroyed()) return;
         const worklet = fn as unknown as Worklet;
-        if (options.scheduleMainThreadWorklet?.({ worklet, params, resolve })) return;
-
         prepareMainThreadFunctionCtx(worklet);
         const data = {
           worklet,
@@ -79,7 +70,7 @@ function isRunOnBackgroundSupported(): boolean {
   return isSdkVersionGt(2, 15);
 }
 
-export function prepareMainThreadFunctionCtx(worklet: unknown): void {
+function prepareMainThreadFunctionCtx(worklet: unknown): void {
   if (isMainThreadFunction(worklet) && isRunOnBackgroundSupported()) {
     registerBackgroundFunctionCtx(worklet);
   }

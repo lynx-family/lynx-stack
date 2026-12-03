@@ -50,6 +50,12 @@ export function pluginVanilla(): RsbuildPlugin {
     name: PLUGIN_NAME,
     enforce: 'post',
     setup(api) {
+      const require = createRequire(import.meta.url)
+      const loader = path.join(
+        path.dirname(require.resolve('@lynx-js/rsbuild-plugin')),
+        'loaders/lynxml-loader.js',
+      )
+      api.expose(Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'), loader)
       if (api.context.callerName === 'rslib') {
         // External bundles supply their own thread entries and template.
         api.modifyBundlerChain((chain, { CHAIN_ID }) => {
@@ -66,11 +72,6 @@ export function pluginVanilla(): RsbuildPlugin {
           jsRule.test([jsRule.get('test')!, xml])
           const xmlRule = jsRule.oneOf(CHAIN_ID.ONE_OF.JS_MAIN).rule('lynxml')
             .test(xml)
-          const require = createRequire(import.meta.url)
-          const loader = path.join(
-            path.dirname(require.resolve('@lynx-js/rsbuild-plugin')),
-            'loaders/lynxml-loader.js',
-          )
           xmlRule.oneOf('main').issuerLayer(layers.MAIN_THREAD)
             .use('lynxml').loader(loader).options({ section: 'main' })
           // The logical background chunk owns the external bundle's <entry>:CSS section.

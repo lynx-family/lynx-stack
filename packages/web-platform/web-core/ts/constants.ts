@@ -27,6 +27,12 @@ export const lynxDefaultOverflowVisibleAttribute /*#__PURE__*/ =
 export const LYNX_TIMING_FLAG_ATTRIBUTE =
   /*#__PURE__*/ '__lynx_timing_flag' as const;
 
+/**
+ * Sent instead of a start message to stop a shared background worker, which
+ * pages cannot terminate.
+ */
+export const closeSharedWorkerMessage = 'close' as const;
+
 export const i18nResourceMissedEventName = 'i18nResourceMissed' as const;
 
 /**

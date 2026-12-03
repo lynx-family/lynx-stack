@@ -11,8 +11,6 @@
  * Requires Lynx version 3.5 or later.
  */
 
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { compileFunction } from 'node:vm';
 
 import type {
@@ -20,32 +18,7 @@ import type {
   ExternalItemFunctionData,
   ExternalItemValue,
   ExternalsType,
-  NormalModule,
 } from '@rspack/core';
-
-/**
- * The request passed to an external bundle loader.
- *
- * @public
- */
-export interface ExternalLoadRequest {
-  /**
-   * The bundle URL resolved from `url`, or `publicPath + bundlePath`.
-   */
-  readonly url: string;
-}
-
-/**
- * An external bundle loader, which returns the URL to fetch the external bundle from.
- *
- * @remarks
- * A synchronous external requires a string. An asynchronous external may return a `Promise` of it.
- *
- * @public
- */
-export type ExternalLoader = (
-  req: ExternalLoadRequest,
-) => string | Promise<string>;
 
 /**
  * The options of the `ExternalsLoadingPlugin`.
@@ -137,35 +110,6 @@ export interface ExternalsLoadingPluginOptions {
    * @defaultValue 0
    */
   retries?: number | undefined;
-
-  /**
-   * The path of a custom loader module, relative to `compiler.context`.
-   *
-   * The module default-exports an `ExternalLoader`, which is called before
-   * each external bundle is fetched, including every retry, and returns the
-   * URL to fetch it from. It is bundled into the app, so it may import other
-   * modules and capture build-time configuration.
-   *
-   * @example
-   * Load externals from another host:
-   *
-   * ```js
-   * // external-loader.js
-   * export default function loader(req) {
-   *   return req.url.replace('cdn-a.example', 'cdn-b.example');
-   * }
-   * ```
-   *
-   * ```js
-   * new ExternalsLoadingPlugin({
-   *   // ...
-   *   loader: './external-loader.js',
-   * });
-   * ```
-   *
-   * @defaultValue `undefined`
-   */
-  loader?: string | undefined;
 }
 
 /**
@@ -277,11 +221,15 @@ export interface ExternalValue {
    * }
    * ```
    *
+   * Pass `{ expr }` to evaluate a JavaScript expression at runtime. The
+   * expression must evaluate synchronously to a library name, subpath array,
+   * or `null`/`undefined` (to fall back to the request key).
+   *
    * @defaultValue `undefined`
    *
    * @example `Lodash`
    */
-  libraryName?: string | string[];
+  libraryName?: string | string[] | { expr: string };
 
   /**
    * Whether the source should be loaded asynchronously.
@@ -358,16 +306,15 @@ function serializeUrlResolver(
   }
 }
 
-const LOADER_PROXY_PATH = (() => {
-  const dir = path.dirname(fileURLToPath(import.meta.url));
-  // Tests import the sources directly, while the proxy is only built into `lib`.
-  return path.join(
-    path.basename(dir) === 'src' ? path.resolve(dir, '../lib') : dir,
-    'loader-proxy.cjs',
+function isLibraryNameExpr(
+  libraryName: ExternalValue['libraryName'],
+): libraryName is { expr: string } {
+  return (
+    typeof libraryName === 'object'
+    && libraryName !== null
+    && !Array.isArray(libraryName)
   );
-})();
-// Required by the loader proxy and aliased to the configured loader.
-const LOADER_ALIAS = '__lynx_external_loader__';
+}
 
 function getLynxExternalGlobal(globalObject?: string) {
   return `${globalObject ?? 'lynx'}[Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]`;
@@ -375,6 +322,18 @@ function getLynxExternalGlobal(globalObject?: string) {
 
 function validateExternals(externals: Record<string, ExternalValue>): void {
   for (const [request, external] of Object.entries(externals)) {
+    if (isLibraryNameExpr(external.libraryName)) {
+      const { expr } = external.libraryName;
+      if (typeof expr !== 'string' || !expr.trim()) {
+        throw new Error(
+          `ExternalsLoadingPlugin requires a non-empty \`libraryName.expr\` for external "${request}".`,
+        );
+      }
+      // Parse the expression as a parenthesized call argument, as emitted below.
+      compileFunction(`return select((\n${expr}\n));`);
+      continue;
+    }
+
     if (external.url || external.bundlePath) {
       continue;
     }
@@ -447,36 +406,6 @@ export class ExternalsLoadingPlugin {
         return this.#genExternalsLoadingCode(this.options.layer);
       }
 
-      // The custom loader returns the URL to fetch, and runs again on every retry.
-      #genFetchWithLoader(): string {
-        const { compilation, chunk } = this;
-        let loaderId: string | number | null = null;
-        for (const module of compilation?.modules ?? []) {
-          if (
-            (module as NormalModule).resource === LOADER_PROXY_PATH
-            && module.layer === this.options.layer
-          ) {
-            loaderId = compilation!.chunkGraph.getModuleId(module);
-            break;
-          }
-        }
-        if (loaderId === null) {
-          throw new Error(
-            `ExternalsLoadingPlugin: the external loader module is missing from the chunk ${chunk?.name}.`,
-          );
-        }
-        return `
-function fetchWithLoader(url) {
-  const fetchUrl = (url) => {
-    const next = ${compiler.webpack.RuntimeGlobals.require}(${
-          JSON.stringify(loaderId)
-        })({ url });
-    return typeof next === 'string' ? lynx.fetchBundle(next, {}) : next.then(url => lynx.fetchBundle(url, {}));
-  };
-  return typeof url === 'string' ? fetchUrl(url) : url.then(fetchUrl);
-}`;
-      }
-
       #genExternalsLoadingCode(
         chunkLayer: string,
       ): string {
@@ -504,6 +433,12 @@ function fetchWithLoader(url) {
             externals,
           )
         ) {
+          if (isLibraryNameExpr(external.libraryName)) {
+            if (external.url || external.bundlePath) {
+              externalsMap.set(pkgName, external);
+            }
+            continue;
+          }
           externalsMap.set(external.libraryName ?? pkgName, external);
         }
         const finalExternals = Array.from(externalsMap.entries());
@@ -699,7 +634,9 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             continue;
           }
 
-          const libraryNameWithDefault = libraryName ?? pkgName;
+          const libraryNameWithDefault = isLibraryNameExpr(libraryName)
+            ? pkgName
+            : (libraryName ?? pkgName);
           const libraryNameStr = Array.isArray(libraryNameWithDefault)
             ? libraryNameWithDefault[0]
             : libraryNameWithDefault;
@@ -728,13 +665,9 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             : `${compiler.webpack.RuntimeGlobals.publicPath} + ${
               JSON.stringify(normalizedExternal.bundlePath)
             }`;
-          const fetchCode = externalsLoadingPluginOptions.loader
-            ? `() => fetchWithLoader(${
-              resolver ? `(${resolver})()` : fetchExpr
-            })`
-            : (resolver
-              ? `() => { const url = (${resolver})(); return typeof url === "string" ? lynx.fetchBundle(url, {}) : url.then(url => lynx.fetchBundle(url, {})); }`
-              : `() => lynx.fetchBundle(${fetchExpr}, {})`);
+          const fetchCode = resolver
+            ? `() => { const url = (${resolver})(); return typeof url === "string" ? lynx.fetchBundle(url, {}) : url.then(url => lynx.fetchBundle(url, {})); }`
+            : `() => lynx.fetchBundle(${fetchExpr}, {})`;
           url2fetchCode.set(urlKey, fetchCode);
           url2retries.set(
             urlKey,
@@ -792,9 +725,6 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         return [
           runtimeGlobalsInit,
           loadExternalFunc,
-          ...(externalsLoadingPluginOptions.loader
-            ? [this.#genFetchWithLoader()]
-            : []),
           ...[...url2fetchCode.entries()].map(([urlKey, fetchCode], index) =>
             `const handler${index} = createRetryingHandler(${fetchCode}, ${
               url2retries.get(urlKey) ?? 0
@@ -814,54 +744,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             : [compiler.options.externals])),
         this.#genExternalsConfig(externalsLoadingPluginOptions.globalObject),
       ];
-      if (externalsLoadingPluginOptions.loader) {
-        const resolve = compiler.options.resolve;
-        resolve.alias = {
-          ...resolve.alias,
-          [LOADER_ALIAS]: path.resolve(
-            compiler.context,
-            externalsLoadingPluginOptions.loader,
-          ),
-        };
-      }
     });
-
-    // The custom loader is included in every layered entry, without being
-    // executed. The runtime module requires it before the first fetch.
-    compiler.hooks.finishMake.tapPromise(
-      ExternalsLoadingPlugin.name,
-      async (compilation) => {
-        if (!externalsLoadingPluginOptions.loader) return;
-        const layers = [
-          externalsLoadingPluginOptions.backgroundLayer,
-          externalsLoadingPluginOptions.mainThreadLayer,
-        ];
-        const tasks: Promise<void>[] = [];
-        for (const [name, data] of compilation.entries) {
-          let layer = data.options.layer ?? null;
-          for (const dependency of layer ? [] : data.dependencies) {
-            layer = compilation.moduleGraph.getModule(dependency)?.layer
-              ?? null;
-            if (layer) break;
-          }
-          if (!layer || !layers.includes(layer)) continue;
-          const dependency = compiler.webpack.EntryPlugin.createDependency(
-            LOADER_PROXY_PATH,
-          );
-          tasks.push(
-            new Promise<void>((resolve, reject) =>
-              compilation.addInclude(
-                compiler.context,
-                dependency,
-                { name, layer },
-                (error) => error ? reject(error) : resolve(),
-              )
-            ),
-          );
-        }
-        await Promise.all(tasks);
-      },
-    );
 
     compiler.hooks.compilation.tap(
       ExternalsLoadingRuntimeModule.name,
@@ -887,11 +770,6 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
               runtimeRequirements.add(
                 compiler.webpack.RuntimeGlobals.publicPath,
               );
-              if (externalsLoadingPluginOptions.loader) {
-                runtimeRequirements.add(
-                  compiler.webpack.RuntimeGlobals.require,
-                );
-              }
               compilation.addRuntimeModule(
                 chunk,
                 new ExternalsLoadingRuntimeModule(runtimeRequirements, {
@@ -934,6 +812,21 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
       ) {
         const isAsync = externals[request]?.async ?? true;
         const libraryName = externals[request]?.libraryName ?? request;
+        if (isLibraryNameExpr(libraryName)) {
+          const globals = getLynxExternalGlobal(globalObject);
+          const expr = `((target) => {
+  const names = Array.isArray(target) ? target : [target ?? ${
+            JSON.stringify(request)
+          }];
+  const library = ${globals}?.[names[0]];
+  const pick = value => {
+    if (value === undefined) throw new Error('External library "' + names[0] + '" is not available.');
+    return names.slice(1).reduce((v, key) => v[key], value);
+  };
+  return ${isAsync ? 'Promise.resolve(library).then(pick)' : 'pick(library)'};
+})((\n${libraryName.expr}\n))`;
+          return callback(undefined, expr, isAsync ? 'promise' : 'var');
+        }
         const names = Array.isArray(libraryName) ? libraryName : [libraryName];
         if (isAsync) {
           // A `promise` external must be a single expression evaluating to a

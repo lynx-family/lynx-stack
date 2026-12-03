@@ -16,7 +16,9 @@ Present LynXML as Island authoring with optional direct native preview support. 
 
 Load the logical background section (or its hashed name from `__sectionMap`) on the background thread. Load `<name>__main-thread` and adopt the optional `<name>:CSS` stylesheet on the main thread using the resolved bundle URL. Share module evaluation within a host and create independent rendering state for each mounted view.
 
-Verify first-frame rendering with the background thread disabled, then hydrate the same tree and check native node identity. Keep background-dependent interactions in the renderer's readiness callback so the initial render can run from props alone. Island never calls `wait()` to obtain an uncached bundle for the first frame; require an immediately available bundle or let the host provide a placeholder. `onBackgroundReady` means the background entry has executed. Producers with asynchronous setup must queue dependent requests or signal readiness separately.
+Verify first-frame rendering with the background thread disabled, then hydrate the same tree and check native node identity. Keep background-dependent interactions in the renderer's readiness callback so the initial render can run from props alone. `entry.mode` defaults to `async`; only explicit `sync` mode calls Native `wait(5)` for a pending bundle. Reuse the pending request when an async consumer is followed by a sync consumer, and avoid repeated blocking after a timeout. Keep the asynchronous completion subscribed so a timeout or unsupported wait cannot poison the eventual result. `onBackgroundReady` means the background entry has executed. Producers with asynchronous setup must queue dependent requests or signal readiness separately.
+
+Select the Island loading policy through `entry.mode`, preserving the resource URL unchanged. Do not infer the mode from query parameters or require a host-specific `sync` query in examples.
 
 Keep the Island producer contract distinct from ordinary external modules and ReactLynx dynamic components. A bundle URL is compatible only when its module implements the Island contract; the Island loader does not prepare ReactLynx snapshots or establish the dynamic-component loader's context for nested imports.
 
@@ -32,7 +34,19 @@ Use `@lynx-js/type-element-api` for main-thread Element PAPI globals such as `__
 
 Keep LynXML registration in the optional Islands build plugin. Apply it to main-thread external bundle entry modules and expose each factory as the module’s existing `create` export. The generic LynXML loader owns script and CSS extraction.
 
-Scope the `__ISLAND__` build flag to Rslib environments using `pluginIslands()`. Both thread scripts and their bundled dependencies share this flag.
+Use one `source.define` injection for `__ISLAND__` in build environments using `pluginIslands()`, for both inline hosts and external Rslib bundles. Both thread scripts and their bundled dependencies share this flag. The registration loader only supplies `registerIsland`; do not prepend local flag declarations.
+
+For inline Islands, declare XML resources in `pluginIslands({ inline: { name: path } })` and reference them with `{ name }`. Do not expose XML as a JavaScript module import or query-suffixed module. Read and watch the XML as a build input, generate independent scripts for the host's two compilation layers, and collect styles through the host CSS pipeline. Keep the inline registry and exports local to each runtime; serialize only the entry name. Preserve background readiness, first-frame node identity and instance cleanup.
+
+Keep inline injection and external entry registration composable in `pluginIslands`. `inline` means bundled with the current output, including external Rslib bundles. Prepend thread-local registration after the entry layers are assigned and preserve the original entry's exports. Reuse the LynXML loader exposed by `pluginLynx` for script and stylesheet extraction; do not parse XML or generate CSS imports again inside Islands. Normalize an omitted resource URL to `'default'`, meaning a resource registered with the calling bundled Island runtime. Keep `inline` as build terminology and `mode` as the external loading policy. Use the existing mounting and background initialization functions for both locations.
+
+Keep inline resource configuration, virtual entry generation and script/style injection in `src/rsbuild/inline.ts`. Let `src/rsbuild/index.ts` own the public plugin options, shared build flag and external entry registration, then compose the inline setup afterward so it does not replace the external entry exports.
+
+When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
+
+Await TASM decoder results before inspecting them: `decode_wasm` returns a Promise, unlike `decode_napi`. Cover the WASM decoder in the inline build fixture on non-Windows platforms as well so missing awaits cannot hide behind native-only local tests.
+
+Keep inline registries module-local, with the runtime bundled alongside its consumers. Name-only descriptors resolve in that runtime and do not carry ownership when passed to another bundle. Verify external bundles containing same-named inline resources by executing optimized sections from both bundles in one host context on each thread. Cover preserved exports, CSS sections, lazy evaluation, both startup orders, multiple instances and disposal. Namespace fixture business events so the test measures resource isolation without implying that page-level event channels or styles are isolated.
 
 For native Island preview, keep one renderer factory and call a document-local `mountAsPage` only from the fallback branch of the `__ISLAND__` check. Keep the inlined runtime, page creation, lifecycle subscriptions and other preview side effects inside that function. Exercise the raw document and check that preview-only code is absent from optimized Island sections.
 

@@ -3,14 +3,12 @@ import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-conf
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
 export default {
-  lib: ['math', 'format', 'label'].map(name => {
+  lib: ['math', 'label'].map(name => {
     const { lib: [lib], plugins } = defineExternalBundleRslibConfig({
       id: name,
       source: { entry: { [name]: `./xml/${name}.lynxml` } },
       output: { distPath: { root: `dist-external-bundle/${name}` } },
-      plugins: name === 'label' || name === 'math'
-        ? [pluginLynx(), pluginIslands()]
-        : [pluginLynx()],
+      plugins: [pluginLynx(), pluginIslands()],
     }, { engineVersion: '3.9' });
     return {
       ...lib,

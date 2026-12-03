@@ -2,7 +2,7 @@
 applyTo: "packages/react/runtime/**"
 ---
 
-For transfer first-frame event tests, use negative main-thread snapshot IDs distinct from the background IDs. Send the native event before the background receives the frame and check delivery before the hydration acknowledgment and again afterward to catch duplicate dispatch.
+Keep the transfer protocol outside the ReactLynx runtime. Do not re-export `TransferRegistry` from the eager or lazy internal entrypoints or add transfer-only hooks to page rendering, worklet dispatch, or ref handling.
 
 For ordinary Snapshot multi-root work, keep node creation, hydration patches, pending removals and commit targets with the container's ownerDocument rather than switching global state around Preact callbacks. Create background nodes through their document factory; the internal constructor requires an owner, and detached nodes already have that owner before insertion. Do not fall back to the page document when ownership is missing. Resolve the document from the committing component's required parent container, not its rendered DOM node: a root can render null before a later setState creates its first native node. Keep the page root's existing lifecycle transport compatible. The acceptance test must hold A's and the page's first-screen messages, hydrate an initially empty B, apply B's real main-thread patches, and verify setState inserts nodes only in B; then release the other frames and check their independent updates. Keep a readable testing-library counterpart using a test-only host adapter, without presenting that adapter as a public multi-root API. Do not treat this patch-isolation test as coverage for Transfer, cross-root refs, worklets, reload or destruction.
 

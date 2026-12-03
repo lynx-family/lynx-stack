@@ -50,7 +50,6 @@ export function startBackgroundThread(
   Promise.all([lynxCore, nativeApp, napiLoader]).then(
     ([lynxCore, nativeApp, napiLoader]) => {
       timingSystem.markTimingInternal('load_core_end');
-      (globalThis as any)['napiLoaderOnRT' + nativeApp.id] = napiLoader;
       const nativeLynx = createBackgroundLynx(
         globalProps,
         customSections,
@@ -71,6 +70,8 @@ export function startBackgroundThread(
       mainThreadRpc.registerHandler(
         BackgroundThreadStartEndpoint,
         () => {
+          // Only started cards are disposed, which removes the loader again.
+          (globalThis as any)['napiLoaderOnRT' + nativeApp.id] = napiLoader;
           loadCard(nativeApp, {
             initData,
             cardType,

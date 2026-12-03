@@ -10,9 +10,9 @@ import type { IslandEntry } from '../entry.js';
 import { useIsland } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
 
-/** Inputs for an external island in a ReactLynx host. @public */
+/** Inputs for an island in a ReactLynx host. @public */
 export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
-  /** External bundle entry to render. */
+  /** External or locally bundled entry to render. */
   entry: IslandEntry;
   /** Serializable data passed to this island instance. */
   props: Props;
@@ -21,7 +21,7 @@ export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
 };
 
 /**
- * Render a remote island in a ReactLynx view and dispose it on unmount.
+ * Render an island in a ReactLynx view and dispose it on unmount.
  * @example
  * ```tsx
  * <Island entry={{ url: bundleUrl, name: 'card' }} props={{ title: 'Hello' }} />
@@ -35,7 +35,12 @@ export const Island: <Props>(options: IslandProps<Props>) => ReactNode =
         IslandProps<Props>,
       ref: ForwardedRef<NodesRef>,
     ) {
-      const resource = useIsland(entry.url, entry.name, onError);
+      const resource = useIsland(
+        entry.url ?? 'default',
+        entry.name,
+        onError,
+        entry.mode,
+      );
       const attach = useIslandRenderer({ props, mainRef, ...resource });
       return <view {...viewProps} ref={ref} main-thread:ref={attach} />;
     },

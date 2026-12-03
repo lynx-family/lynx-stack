@@ -13,9 +13,11 @@ Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply 
 
 For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry={{ url: bundleUrl, name: 'card' }}` to identify the bundle and its logical entry, and pass producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
 
+The optional `entry.mode` defaults to `'async'`: available bundles can render immediately, while pending bundles load without blocking. Set `mode: 'sync'` to wait up to five seconds on Native so an uncached bundle can join the first frame. A timeout or a host without `wait()` continues asynchronously. Waiting adds to render time and does not wait for background interactions.
+
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.
 
-1. During render, call `requestIslandBundle(url)`. When the main thread gets a bundle name immediately, mount as soon as the container exists so the island can appear in the host's first frame. On a cache miss, commit the container and keep loading.
+1. During render, call `requestIslandBundle(url, mode)` with the entry's optional mode. When the main thread gets a bundle name, mount as soon as the container exists so the island can appear in the host's first frame. If the request is still pending, commit the container and keep loading.
 2. On the background thread, call `initializeIslandBackground(url, name, () => active)`. Set `active` to false when the container unmounts or switches entries. The runtime checks it after the shared download and returns `undefined` for an inactive caller. Deliver the resolved bundle name and readiness to the main thread only while the container is still active.
 3. On the main thread, call `mountIsland(bundleName, name, container, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady` once with the latest props. Forward prop changes to `update` and call `dispose` on removal or replacement.
 
@@ -35,6 +37,20 @@ The host passes a native container to the runtime, which reads the current page 
 | `update(props)`            | Apply the latest props to the same instance. Updates can arrive while background initialization is pending.                                         |
 | `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.                                                    |
 | `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                               |
+
+For a local LynXML resource bundled with its consumer, configure
+`pluginIslands({ inline: { label: './xml/label.lynxml' } })` in the current build and
+use `entry={{ name: 'label' }}`. XML is a build resource, not a
+JavaScript import. The two scripts and CSS join the current bundle; no resource URL
+or loading mode is needed. Preserve the same renderer lifecycle and background
+readiness contract. Read the build reference for configuration and limitations.
+
+The same option works in external Rslib builds: a bundle loaded externally can
+contain inline Islands of its own. An omitted URL or `'default'` resolves against
+the calling runtime's registry. Keep that runtime bundled with its consumers so
+independent bundles can reuse local resource names. Do not pass a name-only entry
+to another bundle and expect it to retain its owner. Instance state is independent;
+events and styles still share the page.
 
 Load additional references as needed:
 

@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { fetchIslandBundle } from './bundle.js';
+import { loadInlineIsland } from './inline.js';
 
 const initializedBundles = new Map<string, Set<string>>();
 
@@ -10,10 +11,12 @@ const initializedBundles = new Map<string, Set<string>>();
  * Initialize the logical entry on the background thread and resolve with its bundle name.
  * Concurrent callers share the bundle fetch. Each entry runs once per resolved bundle.
  * The runtime caches download failures by URL.
+ * An undefined URL or `'default'` evaluates a resource registered with this runtime
+ * without fetching.
  * @public
  */
 export function initializeIslandBackground(
-  url: string,
+  url: string | undefined,
   name: string,
 ): Promise<string>;
 /**
@@ -23,20 +26,24 @@ export function initializeIslandBackground(
  * @public
  */
 export function initializeIslandBackground(
-  url: string,
+  url: string | undefined,
   name: string,
   isActive: () => boolean,
 ): Promise<string | undefined>;
 export async function initializeIslandBackground(
-  url: string,
+  url: string | undefined,
   name: string,
   isActive?: () => boolean,
 ): Promise<string | undefined> {
   'background only';
   const bundleName = await new Promise<string>((resolve, reject) => {
-    fetchIslandBundle(url, { resolve, reject });
+    fetchIslandBundle(url ?? 'default', { resolve, reject });
   });
   if (isActive && !isActive()) return undefined;
+  if (bundleName === 'default') {
+    loadInlineIsland(name);
+    return bundleName;
+  }
 
   let initialized = initializedBundles.get(bundleName);
   if (!initialized) {

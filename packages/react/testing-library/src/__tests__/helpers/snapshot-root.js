@@ -6,8 +6,8 @@ import { cloneElement, render as preactRender } from 'preact';
 import { act } from 'preact/test-utils';
 import { within } from '@testing-library/dom';
 
+import { LifecycleConstant } from '../../../../runtime/lib/snapshot/lifecycle/constant.js';
 import { hydrateBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/patch/commit.js';
-import { updateMainThread } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import { render as renderMainThread } from '../../../../runtime/lib/snapshot/renderToOpcodes/index.js';
 import { createBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/snapshot/backgroundSnapshot.js';
 import { SnapshotInstance } from '../../../../runtime/lib/snapshot/snapshot/snapshot.js';
@@ -23,10 +23,11 @@ export function renderSnapshotRoot(ui, container) {
 
   lynxTestingEnv.switchToBackgroundThread();
   const backgroundRoot = createBackgroundSnapshotRoot((patchList, patchOptions, onApplied) => {
-    lynxTestingEnv.switchToMainThread();
-    updateMainThread({ data: JSON.stringify(patchList), patchOptions });
-    lynxTestingEnv.switchToBackgroundThread();
-    onApplied();
+    lynx.getNativeApp().callLepusMethod(
+      LifecycleConstant.patchUpdate,
+      { data: JSON.stringify(patchList), patchOptions },
+      onApplied,
+    );
   });
   act(() => preactRender(cloneElement(ui), backgroundRoot));
 
