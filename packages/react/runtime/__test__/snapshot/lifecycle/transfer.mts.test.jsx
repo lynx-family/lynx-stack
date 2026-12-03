@@ -10,6 +10,7 @@ import { resetFunctionCallReturnListener } from '../../../src/core/thread-functi
 import { root } from '../../../src/index';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { __root } from '../../../src/root';
+import { injectCalledByNative } from '../../../src/snapshot/lynx/calledByNative';
 import { snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshotInstanceManager';
 import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
 import { hydrateJsFnHandles, initRunOnBackgroundDelay } from '../../../src/worklet-runtime/run-on-background/index';
@@ -21,6 +22,7 @@ function makeBus(stringify) {
   const sent = [];
   return {
     of: type => sent.filter(event => event.type === type).map(event => event.data),
+    count: () => Object.values(listeners).flat().length,
     addEventListener(type, listener) {
       (listeners[type] ??= []).push(listener);
     },
@@ -79,6 +81,7 @@ beforeAll(() => {
     getNative: () => native,
     reportError,
   });
+  injectCalledByNative();
 });
 
 afterAll(() => {
@@ -106,7 +109,13 @@ describe('transfer (main thread)', () => {
     expect(link.of('__UpdateTransfer')).toHaveLength(0);
     expect(link.of('__ReloadTransfer')).toHaveLength(0);
 
+    const createPageSpy = vi.spyOn(globalThis, '__CreatePage');
+    const onLifecycleEventSpy = vi.spyOn(globalThis, '__OnLifecycleEvent');
     engine.fire('__RenderPage', [{ text: 'init' }]);
+    expect(createPageSpy).toHaveBeenCalledTimes(1);
+    expect(onLifecycleEventSpy).not.toHaveBeenCalled();
+    createPageSpy.mockRestore();
+    onLifecycleEventSpy.mockRestore();
     expect(lynx.__initData).toEqual({ text: 'init' });
     expect(reportError).toHaveBeenCalledWith(new Error('Unknown transfer component: Missing'));
     expect(elementTree.root.type).toBe('page');
@@ -282,5 +291,14 @@ describe('transfer (main thread)', () => {
     native.fire('__ReloadTransfer', { transferId: 'missing', props: {} });
     expect(link.of('__UpdateTransfer')).toHaveLength(1);
     expect(link.of('__ReloadTransfer')).toHaveLength(reloads + 1);
+  });
+
+  it('tears down live instances and removes listeners when the lifetime is destroyed', () => {
+    create('live-on-destroy');
+    expect(elementTree.root.children).toHaveLength(1);
+    native.fire('__DestroyLifetime', {});
+    expect(elementTree.root.children).toHaveLength(0);
+    expect(link.count()).toBe(0);
+    expect(native.count()).toBe(0);
   });
 });
