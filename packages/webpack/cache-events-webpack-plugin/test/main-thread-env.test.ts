@@ -4,9 +4,9 @@
 import vm from 'node:vm';
 
 import { rspack } from '@rspack/core';
-import type { Compilation } from '@rspack/core';
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, rstest } from '@rstest/core';
 
+import { createLynxCacheEventsRuntimeModule } from '../src/LynxCacheEventsRuntimeModule.js';
 import { createLynxCacheEventsSetupListRuntimeModule } from '../src/LynxCacheEventsSetupListRuntimeModule.js';
 
 function createContext(
@@ -15,13 +15,63 @@ function createContext(
 ) {
   const Module = createLynxCacheEventsSetupListRuntimeModule(rspack);
   const module = new Module(list => list, isMainThread);
-  module.compilation = { compiler: { webpack: rspack } } as Compilation;
+  Object.assign(module, { compilation: { compiler: { webpack: rspack } } });
   const context = vm.createContext({ __webpack_require__: {}, ...globals });
   vm.runInContext(module.generate()!, context);
   return context;
 }
 
 describe('main-thread environment before async startup', () => {
+  it('isolates listener errors, flushes remaining renders, and clears startup caches', async () => {
+    const engine = new EventTarget();
+    const flush = rstest.fn();
+    const context = createContext(true, {
+      lynx: { getEngine: () => engine },
+      __FlushElementTree: flush,
+    });
+    const RuntimeModule = createLynxCacheEventsRuntimeModule(rspack);
+    const runtimeModule = new RuntimeModule();
+    Object.assign(runtimeModule, {
+      compilation: { compiler: { webpack: rspack } },
+    });
+
+    let resolveStartup!: () => void;
+    const startupPromise = new Promise<void>(resolve => {
+      resolveStartup = resolve;
+    });
+    const webpackRequire = context['__webpack_require__'] as {
+      x?: () => Promise<void>;
+      lynx_ce?: { cachedActions: unknown[]; setupList: unknown[] };
+    };
+    webpackRequire.x = () => startupPromise;
+    vm.runInContext(runtimeModule.generate()!, context);
+
+    const failure = new Error('render failed');
+    const failRender = rstest.fn(() => {
+      throw failure;
+    });
+    const secondRender = rstest.fn();
+    engine.addEventListener('__RenderPage', failRender);
+    engine.addEventListener('__RenderPage', secondRender);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: ['init'] }));
+
+    const settled = webpackRequire.x();
+    resolveStartup();
+    await expect(settled).rejects.toBe(failure);
+
+    expect(failRender).toHaveBeenCalledTimes(1);
+    expect(secondRender).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(engine, 'addEventListener')).toBe(false);
+    expect(webpackRequire.lynx_ce?.cachedActions).toEqual([]);
+    expect(webpackRequire.lynx_ce?.setupList).toEqual([]);
+
+    engine.removeEventListener('__RenderPage', failRender);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: ['live'] }));
+    expect(failRender).toHaveBeenCalledTimes(1);
+    expect(secondRender).toHaveBeenCalledTimes(2);
+  });
+
   it('allows ordinary dependencies to read compatibility globals before ReactLynx loads', () => {
     const systemInfo = { platform: 'Android' };
     const context = createContext(true, { lynx: { SystemInfo: systemInfo } });

@@ -4,7 +4,6 @@
 import vm from 'node:vm';
 
 import { rspack } from '@rspack/core';
-import type { Compilation } from '@rspack/core';
 import { describe, expect, it, rstest } from '@rstest/core';
 
 import { createLynxCacheEventsSetupListRuntimeModule } from '../src/LynxCacheEventsSetupListRuntimeModule.js';
@@ -47,7 +46,8 @@ interface RuntimeSandbox {
   __webpack_require__: {
     lynx_ce?: RuntimeCache;
   };
-  lynx: { getApp: () => TtMethods };
+  lynx: { getApp: () => TtMethods; getEngine?: () => EventTarget };
+  __FlushElementTree?: () => void;
   loadDynamicComponent?: (...args: unknown[]) => unknown;
   renderPage?: (...args: unknown[]) => unknown;
   processData?: (data: unknown) => unknown;
@@ -69,11 +69,7 @@ function createRuntimeSandbox(options: {
     options.isMainThread,
   );
 
-  module.compilation = {
-    compiler: {
-      webpack: rspack,
-    },
-  } as Compilation;
+  Object.assign(module, { compilation: { compiler: { webpack: rspack } } });
 
   const generatedCode = module.generate();
   if (generatedCode === null) {
@@ -155,6 +151,109 @@ describe('LynxCacheEventsSetupListRuntimeModule', () => {
 
     expect(originalPublishEvent).toHaveBeenCalledTimes(2);
     expect(originalPublishEvent).toHaveBeenLastCalledWith('event-name-2');
+  });
+
+  it('replays App callbacks once in arrival order across chained and replaced methods', () => {
+    const calls: string[] = [];
+    const prototype = {
+      updateCardData(this: unknown, label: string) {
+        expect(this).toBe(tt);
+        calls.push('host:' + label);
+      },
+      OnLifecycleEvent: () => calls.push('host lifecycle'),
+    };
+    const tt = Object.assign(Object.create(prototype), {
+      publishEvent: rstest.fn(),
+      callDestroyLifetimeFun: () => calls.push('host destroy'),
+    }) as typeof prototype & {
+      publishEvent: () => void;
+      publicComponentEvent: () => void;
+      callDestroyLifetimeFun: () => void;
+      processCardConfig?: () => void;
+    };
+    const { runtimeCache } = createRuntimeSandbox({ tt });
+    runtimeCache.cachedActions = [];
+    const cleanup = getSetupItem(runtimeCache, 'ttMethod').setup();
+    tt.updateCardData('early');
+    tt.processCardConfig?.();
+
+    // As in bindPage(), capture the old slot before assigning its wrapper.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- the wrapper forwards its App receiver
+    const previousUpdate = tt.updateCardData;
+    const update = function(this: unknown, label: string) {
+      previousUpdate.call(this, label);
+      calls.push('update:' + label);
+    };
+    tt.updateCardData = update;
+    const previousDestroy = tt.callDestroyLifetimeFun;
+    tt.callDestroyLifetimeFun = function() {
+      previousDestroy.call(this);
+      calls.push('destroy');
+    };
+    tt.OnLifecycleEvent = () => calls.push('lifecycle');
+    tt.publishEvent = () => calls.push('publish');
+    tt.publicComponentEvent = () => calls.push('component');
+    tt.updateCardData('pending');
+    tt.publishEvent();
+    tt.OnLifecycleEvent();
+    tt.publicComponentEvent();
+    tt.callDestroyLifetimeFun();
+    expect(calls).toEqual([]);
+
+    runtimeCache.loaded = true;
+    cleanup();
+    expect(calls).toEqual([
+      'host:early',
+      'update:early',
+      'host:pending',
+      'update:pending',
+      'publish',
+      'lifecycle',
+      'component',
+      'host destroy',
+      'destroy',
+    ]);
+    expect(Object.getOwnPropertyDescriptor(tt, 'updateCardData')?.value).toBe(
+      update,
+    );
+    expect(Object.hasOwn(tt, 'processCardConfig')).toBe(false);
+    tt.updateCardData('live');
+    expect(calls.slice(-2)).toEqual(['host:live', 'update:live']);
+    Reflect.apply(previousUpdate, undefined, ['retained']);
+    expect(calls.at(-1)).toBe('host:retained');
+  });
+
+  it('restores inherited and locked App properties without changing their descriptors', () => {
+    const inherited = rstest.fn();
+    const locked = rstest.fn();
+    const tt = Object.create({ publishEvent: inherited }) as {
+      publishEvent: () => void;
+      updateCardData: () => void;
+      onAppReload: () => void;
+    };
+    Object.defineProperty(tt, 'updateCardData', {
+      value: locked,
+      writable: true,
+    });
+    Object.defineProperty(tt, 'onAppReload', { value: locked });
+    const { runtimeCache } = createRuntimeSandbox({ tt });
+    runtimeCache.cachedActions = [];
+    const cleanup = getSetupItem(runtimeCache, 'ttMethod').setup();
+    tt.publishEvent();
+    tt.updateCardData();
+    expect(locked).not.toHaveBeenCalled();
+    expect(tt.onAppReload).toBe(locked);
+    runtimeCache.loaded = true;
+    cleanup();
+    expect(inherited).toHaveBeenCalledTimes(1);
+    expect(locked).toHaveBeenCalledTimes(1);
+    expect(Object.hasOwn(tt, 'publishEvent')).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(tt, 'updateCardData')).toEqual({
+      value: locked,
+      writable: true,
+      configurable: false,
+      enumerable: false,
+    });
   });
 
   it('caches and replays performance events', () => {
@@ -300,6 +399,135 @@ describe('LynxCacheEventsSetupListRuntimeModule', () => {
     expect(realRenderPage).toHaveBeenNthCalledWith(1, { initData: 1 });
     expect(realRenderPage).toHaveBeenNthCalledWith(2, { initData: 2 });
     expect(sandbox.renderPage).toBe(realRenderPage);
+  });
+
+  it('gates Engine renders and flushes once per input across both host entrypoints', () => {
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      isMainThread: true,
+    });
+    const engine = new EventTarget();
+    sandbox.lynx.getEngine = () => engine;
+    const calls: string[] = [];
+    sandbox.__FlushElementTree = () => calls.push('flush');
+    runtimeCache.cachedActions = [];
+    const cleanup = getSetupItem(runtimeCache, 'renderPage').setup();
+    sandbox.renderPage?.('early');
+    sandbox.renderPage = data => calls.push('global:' + String(data));
+
+    const render = (event: Event) =>
+      calls.push('engine:' + (event as MessageEvent<string>).data);
+    const other = (event: Event) =>
+      calls.push('other:' + (event as MessageEvent<string>).data);
+    const update = rstest.fn();
+    engine.addEventListener('__UpdatePage', update);
+    engine.dispatchEvent(new Event('__UpdatePage'));
+    expect(update).toHaveBeenCalledTimes(1);
+
+    engine.addEventListener('__RenderPage', other);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: 'removed' }));
+    engine.removeEventListener('__RenderPage', other);
+    engine.addEventListener('__RenderPage', render);
+    engine.addEventListener('__RenderPage', other);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: 'first' }));
+    engine.removeEventListener('__RenderPage', other);
+    engine.addEventListener('__RenderPage', other);
+    engine.addEventListener('__RenderPage', other);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: 'second' }));
+    expect(calls).toEqual([]);
+
+    runtimeCache.loaded = true;
+    cleanup();
+    expect(calls).toEqual([
+      'global:early',
+      'flush',
+      'engine:first',
+      'flush',
+      'engine:second',
+      'other:second',
+      'flush',
+    ]);
+    expect(Object.hasOwn(engine, 'addEventListener')).toBe(false);
+    expect(Object.hasOwn(engine, 'removeEventListener')).toBe(false);
+    engine.removeEventListener('__RenderPage', render);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: 'live' }));
+    expect(calls.at(-1)).toBe('other:live');
+    expect(calls).toHaveLength(8);
+  });
+
+  it('replays early global renderPage to Engine listeners when no global renderPage is installed, and skips cleanly when unhandled', () => {
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      isMainThread: true,
+    });
+    const engine = new EventTarget();
+    sandbox.lynx.getEngine = () => engine;
+    const flush = rstest.fn();
+    sandbox.__FlushElementTree = flush;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'renderPage').setup();
+    sandbox.renderPage?.({ count: 1 }, { isHydrate: false });
+
+    const received: unknown[] = [];
+    const listener = (event: Event) => {
+      received.push(event);
+    };
+    engine.addEventListener('__RenderPage', listener);
+
+    runtimeCache.loaded = true;
+    cleanup();
+
+    expect(received).toEqual([
+      {
+        type: '__RenderPage',
+        data: [{ count: 1 }, { isHydrate: false }],
+        origin: 'Engine',
+      },
+    ]);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(sandbox.renderPage).toBeUndefined();
+
+    // When neither globalThis.renderPage nor any Engine listener is installed,
+    // replaying an early renderPage call skips without throwing or flushing.
+    const unhandled = createRuntimeSandbox({ isMainThread: true });
+    const unhandledFlush = rstest.fn();
+    unhandled.sandbox.__FlushElementTree = unhandledFlush;
+    unhandled.runtimeCache.cachedActions = [];
+    const cleanupUnhandled = getSetupItem(
+      unhandled.runtimeCache,
+      'renderPage',
+    ).setup();
+    unhandled.sandbox.renderPage?.({ count: 2 });
+    unhandled.runtimeCache.loaded = true;
+    expect(cleanupUnhandled).not.toThrow();
+    expect(unhandledFlush).not.toHaveBeenCalled();
+  });
+
+  it('passes non-function Engine __RenderPage listeners through without caching', () => {
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      isMainThread: true,
+    });
+    const hostAdd = rstest.fn();
+    const hostRemove = rstest.fn();
+    const engine = {
+      addEventListener: hostAdd,
+      removeEventListener: hostRemove,
+    };
+    sandbox.lynx.getEngine = () => engine as unknown as EventTarget;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'renderPage').setup();
+    engine.addEventListener('__RenderPage', null);
+    engine.removeEventListener('__RenderPage', undefined);
+
+    expect(hostAdd).toHaveBeenCalledTimes(1);
+    expect(hostAdd).toHaveBeenCalledWith('__RenderPage', null);
+    expect(hostRemove).toHaveBeenCalledTimes(1);
+    expect(hostRemove).toHaveBeenCalledWith('__RenderPage', undefined);
+
+    runtimeCache.loaded = true;
+    expect(cleanup).not.toThrow();
+    expect(engine.addEventListener).toBe(hostAdd);
+    expect(engine.removeEventListener).toBe(hostRemove);
   });
 
   it('passes processData through synchronously on the main thread', () => {
