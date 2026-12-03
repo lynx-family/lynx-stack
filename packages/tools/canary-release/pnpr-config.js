@@ -1,7 +1,6 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -58,15 +57,5 @@ const config = {
     level: 'error',
   },
 };
-
-const preact = execFileSync(
-  'pnpm',
-  ['config', 'get', 'catalogs.lynxjs.preact'],
-  { encoding: 'utf8' },
-).trim();
-if (preact.startsWith('https://')) {
-  // Allow the catalog tarball's directory without routing package-name lookups there.
-  config.routes = { public: [{ registry: new URL('.', preact).href }] };
-}
 
 await writeFile(outputPath, JSON.stringify(config, null, 2) + '\n');
