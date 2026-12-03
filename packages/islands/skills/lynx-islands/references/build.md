@@ -60,4 +60,6 @@ The built Island is embedded within another host's UI. The host provides its sur
 
 ReactLynx is one possible host environment. Import `Island` from `@lynx-js/islands/react` and place `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} />` inside the host's component tree. The ReactLynx adapter manages the container and renderer lifecycle, and the Island runtime loads the renderer and adopts its stylesheet.
 
+For a bundle that must participate in the first frame when available within the wait budget, use `entry={{ url: bundleUrl, name: 'label', mode: 'sync' }}`. On Native, this calls `fetchBundle().wait(5)` when the resource is still pending. The default `'async'` mode uses immediately available resources and otherwise keeps loading without blocking. A timed-out wait or a platform without `wait()` uses asynchronous completion. Both modes share the request and result, and changing the mode keeps an already mounted renderer. Background initialization still triggers `onBackgroundReady` separately.
+
 Hosts written in other Lynx DSLs can integrate the same bundle through their own adapters using the shared `@lynx-js/islands` runtime. Follow the [host integration contract](../SKILL.md#integrate-an-island-into-a-host) for loading, mounting, background readiness, updates and disposal.

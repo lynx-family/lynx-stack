@@ -13,9 +13,11 @@ Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply 
 
 For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry={{ url: bundleUrl, name: 'card' }}` to identify the bundle and its logical entry, and pass producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
 
+The optional `entry.mode` defaults to `'async'`: available bundles can render immediately, while pending bundles load without blocking. Set `mode: 'sync'` to wait up to five seconds on Native so an uncached bundle can join the first frame. A timeout or a host without `wait()` continues asynchronously. Waiting adds to render time and does not wait for background interactions.
+
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.
 
-1. During render, call `requestIslandBundle(url)`. When the main thread gets a bundle name immediately, mount as soon as the container exists so the island can appear in the host's first frame. On a cache miss, commit the container and keep loading.
+1. During render, call `requestIslandBundle(url, mode)` with the entry's optional mode. When the main thread gets a bundle name, mount as soon as the container exists so the island can appear in the host's first frame. If the request is still pending, commit the container and keep loading.
 2. On the background thread, call `initializeIslandBackground(url, name, () => active)`. Set `active` to false when the container unmounts or switches entries. The runtime checks it after the shared download and returns `undefined` for an inactive caller. Deliver the resolved bundle name and readiness to the main thread only while the container is still active.
 3. On the main thread, call `mountIsland(bundleName, name, container, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady` once with the latest props. Forward prop changes to `update` and call `dispose` on removal or replacement.
 

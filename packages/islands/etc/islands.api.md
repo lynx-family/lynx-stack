@@ -14,6 +14,7 @@ export function initializeIslandBackground(url: string, name: string, isActive: 
 
 // @public
 export interface IslandEntry {
+    mode?: 'async' | 'sync';
     name: string;
     url: string;
 }
@@ -42,6 +43,6 @@ export interface IslandRenderer<Props> {
 export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props): IslandRenderer<Props>;
 
 // @public
-export function requestIslandBundle(url: string): string | undefined;
+export function requestIslandBundle(url: string, mode?: IslandEntry['mode']): string | undefined;
 
 ```

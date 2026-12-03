@@ -8,7 +8,7 @@ export function App() {
     <view className='results'>
       <text className='title'>External bundle results</text>
       <Island
-        entry={{ url: __LABEL_BUNDLE_URL__, name: 'label' }}
+        entry={{ url: __LABEL_BUNDLE_URL__, name: 'label', mode: 'sync' }}
         props={{ title: 'Hello from registerIsland' }}
         onError={setError}
       />

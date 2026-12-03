@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { requestIslandBundle } from '@lynx-js/islands';
 import type { IslandEntry, IslandRenderer } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
 import type { IslandEntry as ReactIslandEntry } from '@lynx-js/islands/react';
@@ -12,6 +13,14 @@ const entry: IslandEntry = {
   name: 'card',
 } satisfies ReactIslandEntry;
 <Island entry={entry} name='container' props={{ title: 'Hello' }} />;
+<Island entry={{ ...entry, mode: 'sync' }} props={{ title: 'Hello' }} />;
+<Island entry={{ ...entry, mode: 'async' }} props={{ title: 'Hello' }} />;
+requestIslandBundle(entry.url, 'sync');
+requestIslandBundle(entry.url, 'async');
+// @ts-expect-error Only sync and async loading modes are supported.
+<Island entry={{ ...entry, mode: 'blocking' }} props={{}} />;
+// @ts-expect-error The runtime uses the same loading modes as IslandEntry.
+requestIslandBundle(entry.url, 'blocking');
 // @ts-expect-error The logical entry name is required even when the native view has a name.
 <Island entry={{ url: 'bundle' }} name='container' props={{}} />;
 
