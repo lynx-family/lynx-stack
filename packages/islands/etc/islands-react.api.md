@@ -12,8 +12,9 @@ export const Island: <Props>(options: IslandProps<Props>) => ReactNode;
 
 // @public
 export interface IslandEntry {
+    mode?: 'async' | 'sync';
     name: string;
-    url: string;
+    url?: string;
 }
 
 // @public

@@ -6,6 +6,7 @@ import { useEffect, useState } from '@lynx-js/react';
 
 import { initializeIslandBackground } from '../background.js';
 import { requestIslandBundle } from '../bundle.js';
+import type { IslandEntry } from '../entry.js';
 
 export interface IslandResource {
   url: string;
@@ -24,8 +25,9 @@ export function useIsland(
   url: string,
   name: string,
   report: (message: string) => void = reportIslandError,
+  mode: IslandEntry['mode'] = 'async',
 ): IslandResource {
-  const bundleName = requestIslandBundle(url);
+  const bundleName = requestIslandBundle(url, mode);
   const [result, setResult] = useState<{
     url: string;
     name: string;

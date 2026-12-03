@@ -2,11 +2,27 @@
   display: flex;
   flex-direction: column;
   padding: 24px;
-  background-color: white;
+  background-color: #f3f5f9;
 }
 
 .title {
   font-size: 22px;
+  font-weight: bold;
+  color: #152536;
+}
+
+.island-section {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #dce3ed;
+  border-radius: 16px;
+  background-color: white;
+}
+
+.section-title {
+  font-size: 16px;
   font-weight: bold;
   color: #152536;
 }

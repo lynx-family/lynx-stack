@@ -2,29 +2,83 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { IslandEntry } from './entry.js';
+
 interface BundleListener {
   resolve(bundleName: string): void;
   reject(error: unknown): void;
 }
 
+type BundleResponse =
+  | ReturnType<typeof lynx.fetchBundle>
+  | Promise<{ url: string; code: number; errorMsg: string }>;
+
+interface PendingBundle {
+  listeners: BundleListener[];
+  response?: BundleResponse;
+  waited: boolean;
+}
+
+const SYNC_TIMEOUT_SECONDS = 5;
 const bundles = new Map<
   string,
-  string | BundleListener[] | { error: unknown }
+  string | PendingBundle | { error: unknown }
 >();
 
 /**
  * Request an external island on either thread and return its bundle name if
- * immediately available. A pending fetch returns undefined and warms the native cache.
+ * available before returning. A pending fetch returns undefined and warms the native cache.
+ * @param url - External bundle URL. Omit or use `'default'` for resources bundled with the calling runtime.
+ * @param mode - Use `'sync'` to wait up to five seconds on Native. Timeouts and
+ * hosts without `wait` continue asynchronously. Concurrent consumers share the
+ * request and make at most one synchronous wait per request. Defaults to `'async'`.
+ * @example
+ * ```ts
+ * const bundleName = requestIslandBundle(bundleUrl, 'sync');
+ * ```
  * @public
  */
-export function requestIslandBundle(url: string): string | undefined {
-  return fetchIslandBundle(url);
+export function requestIslandBundle(
+  url = 'default',
+  mode: IslandEntry['mode'] = 'async',
+): string | undefined {
+  return fetchIslandBundle(url, undefined, mode);
+}
+
+function resolveBundle(
+  url: string,
+  pending: PendingBundle,
+  bundleName: string,
+): void {
+  if (bundles.get(url) !== pending) return;
+  bundles.set(url, bundleName);
+  for (const waiter of pending.listeners) waiter.resolve(bundleName);
+}
+
+function waitForBundle(url: string, pending: PendingBundle): void {
+  const response = pending.response;
+  if (
+    pending.waited || !response || !('wait' in response)
+    || typeof response.wait !== 'function'
+  ) return;
+  pending.waited = true;
+  try {
+    const info = response.wait(SYNC_TIMEOUT_SECONDS);
+    if (info?.code === 0 && info.url) resolveBundle(url, pending, info.url);
+  } catch {
+    // A wait failure does not cancel the request or replace its eventual result.
+  }
 }
 
 export function fetchIslandBundle(
   url: string,
   listener?: BundleListener,
+  mode: IslandEntry['mode'] = 'async',
 ): string | undefined {
+  if (url === 'default') {
+    listener?.resolve(url);
+    return url;
+  }
   const cached = bundles.get(url);
   if (typeof cached === 'string') {
     listener?.resolve(cached);
@@ -32,39 +86,48 @@ export function fetchIslandBundle(
   }
   if (cached) {
     if ('error' in cached) listener?.reject(cached.error);
-    else if (listener) cached.push(listener);
-    return undefined;
+    else {
+      if (listener) cached.listeners.push(listener);
+      if (mode === 'sync') waitForBundle(url, cached);
+    }
+    const ready = bundles.get(url);
+    return typeof ready === 'string' ? ready : undefined;
   }
 
-  const listeners = listener ? [listener] : [];
-  bundles.set(url, listeners);
+  const pending: PendingBundle = {
+    listeners: listener ? [listener] : [],
+    waited: false,
+  };
+  bundles.set(url, pending);
   const fail = (error: unknown): void => {
-    if (bundles.get(url) !== listeners) return;
+    if (bundles.get(url) !== pending) return;
     bundles.set(url, { error });
-    for (const waiter of listeners) waiter.reject(error);
+    for (const waiter of pending.listeners) waiter.reject(error);
   };
 
   // A cache hit invokes the native callback before fetchIslandBundle returns.
-  let ready: string | undefined;
   try {
-    const response = lynx.fetchBundle(url, {}) as
-      | ReturnType<typeof lynx.fetchBundle>
-      | Promise<{ url: string; code: number; errorMsg: string }>;
+    const response = pending.response = lynx.fetchBundle(
+      url,
+      {},
+    ) as BundleResponse;
     const completion = response.then(info => {
-      if (bundles.get(url) !== listeners) return;
+      if (bundles.get(url) !== pending) return;
       if (info?.code !== 0 || !info.url) {
         const reason = info
           && ('errorMsg' in info ? info.errorMsg : info.error_msg);
         fail(new Error(`Failed to fetch ${url} (${info?.code}): ${reason}`));
         return;
       }
-      ready = info.url;
-      bundles.set(url, info.url);
-      for (const waiter of listeners) waiter.resolve(info.url);
+      resolveBundle(url, pending, info.url);
     });
     completion?.catch(fail);
+    if (mode === 'sync' && bundles.get(url) === pending) {
+      waitForBundle(url, pending);
+    }
   } catch (error) {
     fail(error);
   }
-  return ready;
+  const ready = bundles.get(url);
+  return typeof ready === 'string' ? ready : undefined;
 }

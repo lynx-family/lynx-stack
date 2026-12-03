@@ -7,14 +7,6 @@
 import type { Compiler } from '@rspack/core';
 
 // @public
-export type ExternalLoader = (req: ExternalLoadRequest) => string | Promise<string>;
-
-// @public
-export interface ExternalLoadRequest {
-    readonly url: string;
-}
-
-// @public
 export class ExternalsLoadingPlugin {
     constructor(options: ExternalsLoadingPluginOptions);
     // (undocumented)
@@ -27,7 +19,6 @@ export interface ExternalsLoadingPluginOptions {
     externals: Record<string, ExternalValue>;
     // Warning: (tsdoc-undefined-tag) The TSDoc tag "@default" is not defined in this configuration
     globalObject?: 'lynx' | 'globalThis' | undefined;
-    loader?: string | undefined;
     mainThreadLayer: string;
     retries?: number | undefined;
     timeout?: number | undefined;
@@ -40,7 +31,9 @@ export interface ExternalValue {
     }) => boolean);
     background?: LayerOptions;
     bundlePath?: string;
-    libraryName?: string | string[];
+    libraryName?: string | string[] | {
+        expr: string;
+    };
     mainThread?: LayerOptions;
     retries?: number;
     timeout?: number;

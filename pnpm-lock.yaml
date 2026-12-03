@@ -1198,8 +1198,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/type-config':
-        specifier: 4.4.0
-        version: 4.4.0
+        specifier: 4.5.0
+        version: 4.5.0
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -1234,34 +1234,6 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
-
-  examples/react-transfer:
-    dependencies:
-      '@lynx-js/react':
-        specifier: workspace:*
-        version: link:../../packages/react
-    devDependencies:
-      '@lynx-js/preact-devtools':
-        specifier: catalog:lynxjs
-        version: 5.0.1-20261123125323-a3af24e
-      '@lynx-js/react-rsbuild-plugin':
-        specifier: workspace:*
-        version: link:../../packages/rspeedy/plugin-react
-      '@lynx-js/rsbuild-plugin':
-        specifier: workspace:*
-        version: link:../../packages/rspeedy/plugin-lynx
-      '@lynx-js/types':
-        specifier: 4.1.0
-        version: 4.1.0
-      '@rsbuild/core':
-        specifier: catalog:rsbuild
-        version: 2.3.3(core-js@3.50.0)
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
-      preact:
-        specifier: catalog:lynxjs
-        version: https://pkg.pr.new/lynx-family/internal-preact/preact@bfd5201
 
   examples/react-ui-sourcemap:
     dependencies:
@@ -1930,6 +1902,9 @@ importers:
       '@lynx-js/react-rsbuild-plugin':
         specifier: workspace:*
         version: link:../rspeedy/plugin-react
+      '@lynx-js/tasm':
+        specifier: 0.0.49
+        version: 0.0.49
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -2483,8 +2458,8 @@ importers:
   packages/rspeedy/plugin-config:
     dependencies:
       '@lynx-js/type-config':
-        specifier: 4.4.0
-        version: 4.4.0
+        specifier: 4.5.0
+        version: 4.5.0
     devDependencies:
       '@lynx-js/rspeedy':
         specifier: workspace:*
@@ -5565,8 +5540,8 @@ packages:
     resolution: {integrity: sha512-Zyl74cKi+BDggeXroLQG4frbBuiQ0DB0yH0C3pMkUHWv17abWTdJ2mw/H9Cd1QiIr+aQHn1U2SRtsrbkmWMtJw==}
     engines: {node: '>=18'}
 
-  '@lynx-js/type-config@4.4.0':
-    resolution: {integrity: sha512-6AgFnH7QxYCY3kkc6A303puqEe0UCW2E3KaW+HqSqR6O4sSYXawr9faPgwl496/WQNWkx3AY3/OO/nLBhibSbw==}
+  '@lynx-js/type-config@4.5.0':
+    resolution: {integrity: sha512-kehe++ix2uQpdKyjTU03FNM8xSXFmaIRTX4tlcG+C+kKO9xMVOe3R1X5MOHm7jxxg+MFqybdS6Koctf/olE8Og==}
 
   '@lynx-js/type-element-api@0.0.12':
     resolution: {integrity: sha512-y5SZrlI9+Gqhpx1Ik3ys6drGx5OJtQfZ6ypNHtw+kZi/v7Mue6Hlogb89CFCkZl5eELd14F/TYlC01dvbN/gdw==}
@@ -15760,7 +15735,7 @@ snapshots:
     dependencies:
       immer: 10.2.0
 
-  '@lynx-js/type-config@4.4.0': {}
+  '@lynx-js/type-config@4.5.0': {}
 
   '@lynx-js/type-element-api@0.0.12': {}
 

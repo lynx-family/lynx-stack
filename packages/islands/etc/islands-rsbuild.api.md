@@ -7,7 +7,12 @@
 import type { RsbuildPlugin } from '@rsbuild/core';
 
 // @public
-export function pluginIslands(): RsbuildPlugin;
+export function pluginIslands(options?: PluginIslandsOptions): RsbuildPlugin;
+
+// @public
+export interface PluginIslandsOptions {
+    inline?: Record<string, string>;
+}
 
 // (No @packageDocumentation comment for this package)
 

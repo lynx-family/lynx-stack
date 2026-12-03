@@ -973,7 +973,7 @@ describe('pluginExternalBundle', () => {
     })
   })
 
-  test('should pass loader to ExternalsLoadingPlugin', async () => {
+  test('should allow libraryName expression without url or bundlePath', async () => {
     const { pluginExternalBundle } = await import('../src/index.js')
 
     let capturedPlugins: unknown[] = []
@@ -996,13 +996,15 @@ describe('pluginExternalBundle', () => {
           pluginStubLayers(),
           pluginExternalBundle({
             externals: {
-              lodash: {
-                bundlePath: 'lodash.lynx.bundle',
-                background: { sectionPath: 'background' },
-                mainThread: { sectionPath: 'mainThread' },
+              'pkg-virtual': {
+                libraryName: {
+                  expr:
+                    'lynx.__globalProps.legacy ? [\'Legacy\', \'Pkg\'] : \'Pkg\'',
+                },
+                background: { sectionPath: '' },
+                mainThread: { sectionPath: '' },
               },
             },
-            loader: './external-loader.js',
           }),
         ],
       },
@@ -1010,13 +1012,13 @@ describe('pluginExternalBundle', () => {
 
     await rsbuild.inspectConfig()
 
-    expect(
-      capturedPlugins.find((plugin) =>
-        plugin instanceof ExternalsLoadingPlugin
-      ),
-    ).toMatchObject({
-      options: {
-        loader: './external-loader.js',
+    const externalBundlePlugin = getExternalsLoadingPlugin(capturedPlugins)
+    const externals = getExternalsLoadingPluginOptions(externalBundlePlugin)
+      .externals
+
+    expect(externals?.['pkg-virtual']).toMatchObject({
+      libraryName: {
+        expr: 'lynx.__globalProps.legacy ? [\'Legacy\', \'Pkg\'] : \'Pkg\'',
       },
     })
   })

@@ -40,7 +40,7 @@ export function normalizeBundlePath(bundlePath: string): string;
 export function pluginExternalBundle(options: PluginExternalBundleOptions): RsbuildPlugin;
 
 // @public
-export interface PluginExternalBundleOptions extends Pick<ExternalsLoadingPluginOptions, 'globalObject' | 'loader' | 'timeout' | 'retries'> {
+export interface PluginExternalBundleOptions extends Pick<ExternalsLoadingPluginOptions, 'globalObject' | 'timeout' | 'retries'> {
     externalBundleRoot?: string;
     externals?: Record<string, PluginExternalConfig>;
     externalsPresetDefinitions?: ExternalsPresetDefinitions;
