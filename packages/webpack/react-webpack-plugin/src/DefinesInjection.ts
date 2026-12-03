@@ -37,6 +37,7 @@ export function applyDefinesInjection(
 ): void {
   const { EntryPlugin, experiments } = compiler.webpack;
   const virtualModules = new experiments.VirtualModulesPlugin({});
+  const virtualModulesCache = new Map<string, string>();
   virtualModules.apply(compiler);
 
   compiler.hooks.finishMake.tapPromise(
@@ -186,15 +187,17 @@ export function applyDefinesInjection(
           const previousModule = [...compilation.modules].find(module =>
             (module as ModuleWithMeta).resource === request
           );
-          virtualModules.writeModule(
-            request,
+          const content =
             renderDefinesModule(missingSnapshot, missingWorklet, runtimePkg)
-              + ((compiler as unknown as Record<symbol, unknown>)[
-                  MAIN_THREAD_HMR
-                ]
-                ? '\nif (module.hot) module.hot.accept();'
-                : ''),
-          );
+            + ((compiler as unknown as Record<symbol, unknown>)[
+                MAIN_THREAD_HMR
+              ]
+              ? '\nif (module.hot) module.hot.accept();'
+              : '');
+          if (virtualModulesCache.get(request) !== content) {
+            virtualModules.writeModule(request, content);
+            virtualModulesCache.set(request, content);
+          }
           // Updating the virtual file does not invalidate a module already
           // reused by this compilation. Rebuild it before reusing its imports.
           if (previousModule) {
