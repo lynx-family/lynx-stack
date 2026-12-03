@@ -42,6 +42,11 @@ it('gives detached elements and text nodes their creating document, without a pa
   expect(text.parentNode).toBeNull();
   expect(element.ownerDocument).toBe(document);
   expect(text.ownerDocument).toBe(document);
+  expect(Object.keys(element)).not.toContain('ownerDocument');
+  expect(() => {
+    element.ownerDocument = backgroundSnapshotDocument;
+  }).toThrow(TypeError);
+  expect(element.ownerDocument).toBe(document);
   root.appendChild(element);
   element.appendChild(text);
   expect(text.ownerDocument).toBe(document);
