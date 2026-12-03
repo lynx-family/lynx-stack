@@ -5,48 +5,23 @@
 // LICENSE file in the root directory of this source tree.
 const { readFileSync } = require('node:fs');
 
-const { parseAllDocuments } = require('yaml');
+const { parse } = require('yaml');
 
-// pnpm may store the package-manager lock and the workspace lock in separate YAML documents.
-const lockfiles = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8')).map(
-  document => {
-    if (document.errors.length > 0) throw document.errors[0];
-    return document.toJS();
-  },
+const { catalogs } = parse(readFileSync('pnpm-workspace.yaml', 'utf8'));
+const spec = catalogs.lynxjs.preact;
+const expected = spec.startsWith('npm:') ? spec.slice(4) : `preact@${spec}`;
+const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
+const keys = lockfile.matchAll(
+  /^ {2}['"]?((?:preact|@lynx-js\/internal-preact)@[^\s'"]+)['"]?:(?=\s|$)/gm,
 );
-const vendor = '@lynx-js/internal-preact';
-const workspace = lockfiles.find(lock => lock.catalogs?.lynxjs?.preact);
-const catalog = workspace?.catalogs.lynxjs.preact;
+const instances = new Set(Array.from(keys, match => match[1]));
 
-let expected;
-if (catalog?.specifier?.startsWith(`npm:${vendor}@`)) {
-  expected = `${vendor}@${catalog.version}`;
-} else if (
-  catalog
-  && workspace.packages?.[`preact@${catalog.version}`]?.resolution?.tarball
-    === catalog.specifier
-) {
-  expected = `preact@${catalog.version}`;
-} else {
+if (instances.size !== 1 || !instances.has(expected)) {
   throw new Error(
-    'The lynxjs catalog must resolve preact to the vendored registry package or the tarball it specifies.',
+    `Expected only ${expected} in pnpm-lock.yaml. Found: ${
+      [...instances].join(', ') || 'none'
+    }.`,
   );
-}
-
-for (const section of ['packages', 'snapshots']) {
-  const entries = lockfiles.flatMap(lock => Object.keys(lock[section] ?? {}))
-    .filter(key => key.startsWith('preact@') || key.startsWith(`${vendor}@`));
-  // A snapshot may append its peer dependencies or patch hash to the package ID.
-  if (
-    entries.length !== 1
-    || (entries[0] !== expected && !entries[0].startsWith(`${expected}(`))
-  ) {
-    throw new Error(
-      `Expected only ${expected} in lockfile ${section}. Found ${
-        entries.join(', ') || 'none'
-      }.`,
-    );
-  }
 }
 
 console.info(`All preact specifiers resolve to ${expected}.`);
