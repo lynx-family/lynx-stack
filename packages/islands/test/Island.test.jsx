@@ -15,6 +15,19 @@ const bundleModules = rstest.hoisted(() => ({
   main: undefined,
   background: undefined,
 }));
+const inlineModules = rstest.hoisted(() => ({
+  main: undefined,
+  background: undefined,
+}));
+
+rstest.mock('../lib/inline.js', () => ({
+  loadInlineIsland(id) {
+    return (globalThis.__MAIN_THREAD__
+      ? inlineModules.main
+      : inlineModules.background)
+      .loadInlineIsland(id);
+  },
+}));
 
 // The testing environment switches threads in one Node module registry.
 // Evaluate a separate bundle module for each thread, as the host does.
@@ -36,6 +49,172 @@ beforeEach(async () => {
     import('../lib/bundle.js?main-thread'),
     import('../lib/bundle.js?background-thread'),
   ]);
+  [inlineModules.main, inlineModules.background] = await Promise.all([
+    import('../lib/inline.js?main-thread'),
+    import('../lib/inline.js?background-thread'),
+  ]);
+});
+
+test('inline content survives hydration, shares module evaluation and never fetches a bundle', async () => {
+  const main = globalThis.lynxTestingEnv.mainThread;
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  const tree = main.elementTree;
+  main.lynx.fetchBundle = rstest.fn();
+  background.fetchBundle = rstest.fn();
+  main.lynx.loadScript = rstest.fn();
+  background.loadScript = rstest.fn();
+  const renderers = [];
+  const loadMain = rstest.fn(() => ({
+    create() {
+      let text, root;
+      const renderer = {
+        render: rstest.fn((context, { title }) => {
+          root = context.container;
+          text = tree.__CreateElement('text', 0);
+          tree.__SetAttribute(text, 'text', title);
+          tree.__AppendElement(root, text);
+        }),
+        update: rstest.fn(({ title }) =>
+          tree.__SetAttribute(text, 'text', title)
+        ),
+        dispose: rstest.fn(() => tree.__RemoveElement(root, text)),
+        onBackgroundReady: rstest.fn(),
+      };
+      renderers.push(renderer);
+      return renderer;
+    },
+  }));
+  const entry = inlineModules.main.registerInlineIsland(
+    'local-label',
+    loadMain,
+  );
+  const loadBackground = rstest.fn();
+  expect(
+    inlineModules.background.registerInlineIsland(
+      'local-label',
+      loadBackground,
+    ),
+  ).toEqual(entry);
+  const ui = (title = 'First', second = true, url = undefined) => (
+    <view>
+      <Island
+        key='first'
+        id='first'
+        entry={{ ...entry, url }}
+        props={{ title }}
+      />
+      {second && (
+        <Island
+          key='second'
+          id='second'
+          entry={entry}
+          props={{ title: 'Second' }}
+        />
+      )}
+    </view>
+  );
+  const { container } = render(ui(), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  const first = container.querySelector('#first text');
+  const second = container.querySelector('#second text');
+  expect(first.textContent).toBe('First');
+  expect(second.textContent).toBe('Second');
+  expect(loadMain).toHaveBeenCalledTimes(1);
+  expect(loadBackground).not.toHaveBeenCalled();
+  expect(renderers).toHaveLength(2);
+
+  const { rerender, unmount } = render(ui(), { isRerender: true });
+  await waitSchedule();
+  expect(container.querySelector('#first text')).toBe(first);
+  expect(container.querySelector('#second text')).toBe(second);
+  expect(loadBackground).toHaveBeenCalledTimes(1);
+  for (const renderer of renderers) {
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(renderer.update).not.toHaveBeenCalled();
+    expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+  }
+  rerender(ui('First', true, 'default'));
+  await waitSchedule();
+  expect(container.querySelector('#first text')).toBe(first);
+  expect(renderers).toHaveLength(2);
+  expect(loadBackground).toHaveBeenCalledTimes(1);
+  rerender(ui('Updated', false));
+  await waitSchedule();
+  expect(container.querySelector('#first text')).toBe(first);
+  expect(first.textContent).toBe('Updated');
+  expect(renderers[0].dispose).not.toHaveBeenCalled();
+  expect(renderers[1].dispose).toHaveBeenCalledTimes(1);
+  unmount();
+  await waitSchedule();
+  expect(renderers[0].dispose).toHaveBeenCalledTimes(1);
+  expect(main.lynx.fetchBundle).not.toHaveBeenCalled();
+  expect(background.fetchBundle).not.toHaveBeenCalled();
+  expect(main.lynx.loadScript).not.toHaveBeenCalled();
+  expect(background.loadScript).not.toHaveBeenCalled();
+});
+
+test('switching between inline entries and a pending external entry ignores late background work', async () => {
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  let finish;
+  background.fetchBundle = () => ({
+    then(resolve) {
+      finish = resolve;
+    },
+  });
+  background.loadScript = rstest.fn();
+  const renderers = ['one', 'two'].map(id => {
+    const renderer = {
+      render: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+      onBackgroundReady: rstest.fn(),
+    };
+    inlineModules.main.registerInlineIsland(
+      id,
+      () => ({ create: () => renderer }),
+    );
+    inlineModules.background.registerInlineIsland(id, () => undefined);
+    return renderer;
+  });
+  const ui = entry => <Island entry={entry} props={{}} />;
+  const { container, rerender } = render(ui({ name: 'one' }));
+  await waitSchedule();
+  const root = container.firstChild;
+  rerender(ui({ url: 'pending-external', name: 'card' }));
+  await waitSchedule();
+  rerender(ui({ url: 'default', name: 'two' }));
+  finish({ url: 'pending-external', code: 0 });
+  await waitSchedule();
+  expect(container.firstChild).toBe(root);
+  expect(renderers[0].dispose).toHaveBeenCalledTimes(1);
+  expect(renderers[1].render).toHaveBeenCalledTimes(1);
+  expect(renderers[1].onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).not.toHaveBeenCalled();
+});
+
+test('an inline background failure reports once while its main content remains mounted', async () => {
+  const renderer = {
+    render: rstest.fn(),
+    dispose: rstest.fn(),
+    onBackgroundReady: rstest.fn(),
+  };
+  const entry = inlineModules.main.registerInlineIsland(
+    'bad-local',
+    () => ({ create: () => renderer }),
+  );
+  inlineModules.background.registerInlineIsland('bad-local', () => {
+    throw Error('inline background failed');
+  });
+  const report = rstest.fn();
+  render(<Island entry={entry} props={{}} onError={report} />);
+  await waitSchedule();
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.onBackgroundReady).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledExactlyOnceWith(
+    'Error: inline background failed',
+  );
 });
 
 test('native view attributes and events reach the same island container', () => {

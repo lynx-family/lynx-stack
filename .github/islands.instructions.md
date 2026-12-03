@@ -34,7 +34,19 @@ Use `@lynx-js/type-element-api` for main-thread Element PAPI globals such as `__
 
 Keep LynXML registration in the optional Islands build plugin. Apply it to main-thread external bundle entry modules and expose each factory as the module’s existing `create` export. The generic LynXML loader owns script and CSS extraction.
 
-Scope the `__ISLAND__` build flag to Rslib environments using `pluginIslands()`. Both thread scripts and their bundled dependencies share this flag.
+Use one `source.define` injection for `__ISLAND__` in build environments using `pluginIslands()`, for both inline hosts and external Rslib bundles. Both thread scripts and their bundled dependencies share this flag. The registration loader only supplies `registerIsland`; do not prepend local flag declarations.
+
+For inline Islands, declare XML resources in `pluginIslands({ inline: { name: path } })` and reference them with `{ name }`. Do not expose XML as a JavaScript module import or query-suffixed module. Read and watch the XML as a build input, generate independent scripts for the host's two compilation layers, and collect styles through the host CSS pipeline. Keep the inline registry and exports local to each runtime; serialize only the entry name. Preserve background readiness, first-frame node identity and instance cleanup.
+
+Keep inline injection and external entry registration composable in `pluginIslands`. `inline` means bundled with the current output, including external Rslib bundles. Prepend thread-local registration after the entry layers are assigned and preserve the original entry's exports. Reuse the LynXML loader exposed by `pluginLynx` for script and stylesheet extraction; do not parse XML or generate CSS imports again inside Islands. Normalize an omitted resource URL to `'default'`, meaning a resource registered with the calling bundled Island runtime. Keep `inline` as build terminology and `mode` as the external loading policy. Use the existing mounting and background initialization functions for both locations.
+
+Keep inline resource configuration, virtual entry generation and script/style injection in `src/rsbuild/inline.ts`. Let `src/rsbuild/index.ts` own the public plugin options, shared build flag and external entry registration, then compose the inline setup afterward so it does not replace the external entry exports.
+
+When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
+
+Await TASM decoder results before inspecting them: `decode_wasm` returns a Promise, unlike `decode_napi`. Cover the WASM decoder in the inline build fixture on non-Windows platforms as well so missing awaits cannot hide behind native-only local tests.
+
+Keep inline registries module-local, with the runtime bundled alongside its consumers. Name-only descriptors resolve in that runtime and do not carry ownership when passed to another bundle. Verify external bundles containing same-named inline resources by executing optimized sections from both bundles in one host context on each thread. Cover preserved exports, CSS sections, lazy evaluation, both startup orders, multiple instances and disposal. Namespace fixture business events so the test measures resource isolation without implying that page-level event channels or styles are isolated.
 
 For native Island preview, keep one renderer factory and call a document-local `mountAsPage` only from the fallback branch of the `__ISLAND__` check. Keep the inlined runtime, page creation, lifecycle subscriptions and other preview side effects inside that function. Exercise the raw document and check that preview-only code is absent from optimized Island sections.
 

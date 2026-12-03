@@ -56,6 +56,17 @@ test.each([undefined, 'async'])(
   },
 );
 
+test.each([undefined, 'default'])(
+  '%s host resources are immediately available and never use fetch or wait',
+  url => {
+    const fetchBundle = rstest.fn();
+    globals({ lynx: { fetchBundle } });
+    assert.equal(requestIslandBundle(url, 'async'), 'default');
+    assert.equal(requestIslandBundle(url, 'sync'), 'default');
+    assert.equal(fetchBundle.mock.calls.length, 0);
+  },
+);
+
 test('sync loading returns the wait result and caches it for both modes', async () => {
   let finish;
   const response = {

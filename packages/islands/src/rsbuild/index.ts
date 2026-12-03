@@ -2,15 +2,36 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-/** Build LynXML Island entries with Rslib. @packageDocumentation */
+/** Build inline and external LynXML Island entries. @packageDocumentation */
 
 import { fileURLToPath } from 'node:url';
 
 import type { RsbuildPlugin } from '@rsbuild/core';
 
+import { configureInlineIslands } from './inline.js';
+
+/** Options for building Island resources. @public */
+export interface PluginIslandsOptions {
+  /**
+   * LynXML resources to compile into every entry of the current bundle, keyed by ID.
+   * Paths resolve relative to the build root. XML is read as a build resource;
+   * generated main scripts, background scripts and CSS join the current output,
+   * including external bundles built with Rslib. Resource lookup stays local to
+   * that bundle's Island runtime on each thread.
+   * @example
+   * ```ts
+   * pluginIslands({ inline: { label: './xml/label.lynxml' } })
+   * ```
+   */
+  inline?: Record<string, string>;
+}
+
 /**
- * Provide `registerIsland(factory)` in main-thread LynXML external bundle entries.
- * The build defines `__ISLAND__` as `true` in both main-thread and background scripts.
+ * Compile inline LynXML resources and register external Rslib entries.
+ * Both forms provide `registerIsland(factory)` and define `__ISLAND__` as `true`
+ * in the producer's scripts. Reference a resource bundled with the calling
+ * Island runtime by name with an omitted URL or `url: 'default'`;
+ * application code does not import the XML file.
  *
  * @example
  * ```ts
@@ -25,45 +46,49 @@ import type { RsbuildPlugin } from '@rsbuild/core';
  * ```
  * @public
  */
-export function pluginIslands(): RsbuildPlugin {
+export function pluginIslands(
+  options: PluginIslandsOptions = {},
+): RsbuildPlugin {
   return {
     name: 'lynx:islands',
     setup(api) {
-      if (api.context.callerName !== 'rslib') return;
       api.modifyEnvironmentConfig((config, { mergeEnvironmentConfig }) =>
         mergeEnvironmentConfig(config, {
           source: { define: { __ISLAND__: 'true' } },
         })
       );
-      const loader = fileURLToPath(
-        new URL('./register-loader.js', import.meta.url),
-      );
-      // Rslib has already split the logical entries by thread. An inline loader
-      // decorates these modules without introducing a binding in their dependencies.
-      api.modifyRspackConfig({
-        order: 'post',
-        handler(config) {
-          const main =
-            api.useExposed<{ MAIN_THREAD: string }>(Symbol.for('LAYERS'))
-              ?.MAIN_THREAD
-              ?? 'lynx:main-thread';
-          if (!config.entry || typeof config.entry !== 'object') return;
-          for (const entry of Object.values(config.entry)) {
-            if (
-              typeof entry !== 'object' || !('import' in entry) || !entry.import
-              || entry.layer !== main
-            ) continue;
-            const imports = typeof entry.import === 'string'
-              ? [entry.import]
-              : entry.import;
-            entry.import = imports.map(request =>
-              /\.lynxml(?:[?#].*)?$/.test(request)
-                ? `${loader}!${request}`
-                : request
-            );
-          }
-        },
-      });
+      if (api.context.callerName === 'rslib') {
+        const loader = fileURLToPath(
+          new URL('./register-loader.js', import.meta.url),
+        );
+        // Decorate the original entries before inline registration is prepended.
+        api.modifyRspackConfig({
+          order: 'post',
+          handler(config) {
+            const main =
+              api.useExposed<{ MAIN_THREAD: string }>(Symbol.for('LAYERS'))
+                ?.MAIN_THREAD
+                ?? 'lynx:main-thread';
+            if (!config.entry || typeof config.entry !== 'object') return;
+            for (const entry of Object.values(config.entry)) {
+              if (
+                typeof entry !== 'object' || !('import' in entry)
+                || !entry.import
+                || entry.layer !== main
+              ) continue;
+              const imports = typeof entry.import === 'string'
+                ? [entry.import]
+                : entry.import;
+              entry.import = imports.map(request =>
+                /\.lynxml(?:[?#].*)?$/.test(request)
+                  ? `${loader}!${request}`
+                  : request
+              );
+            }
+          },
+        });
+      }
+      configureInlineIslands(api, options.inline);
     },
   };
 }

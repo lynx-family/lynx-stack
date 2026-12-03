@@ -1,5 +1,6 @@
 import { defineConfig } from '@rsbuild/core';
 
+import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 
 const port = Number(process.env['PORT'] ?? 3487);
@@ -18,7 +19,10 @@ export default defineConfig({
       ),
     },
   },
-  plugins: [pluginReactLynx({ engineVersion: '3.9' })],
+  plugins: [
+    pluginReactLynx({ engineVersion: '3.9' }),
+    pluginIslands({ inline: { format: './xml/format.lynxml' } }),
+  ],
   environments: { lynx: {} },
   server: {
     port,
@@ -26,7 +30,6 @@ export default defineConfig({
     publicDir: [
       { name: 'xml', copyOnBuild: false },
       { name: 'dist-external-bundle/math' },
-      { name: 'dist-external-bundle/format' },
       { name: 'dist-external-bundle/label' },
     ],
   },

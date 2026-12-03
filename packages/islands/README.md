@@ -18,7 +18,7 @@ import { Island } from '@lynx-js/islands/react';
 />;
 ```
 
-The required `entry` object contains the bundle URL (`url`) and its logical entry key (`name`). Its optional `mode` is `'async'` by default, or `'sync'` to wait for a Native bundle. For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
+The required `entry` object contains a logical entry key (`name`). Supply a bundle URL (`url`) for an external resource, or omit it (equivalent to `'default'`) for a resource compiled with the calling Island runtime. This local resource can belong to a host page or to an external bundle. Its optional `mode` is `'async'` by default, or `'sync'` to wait for a Native external bundle. For a reusable configuration, import the `IslandEntry` type from `@lynx-js/islands/react`.
 
 Native hosts require Lynx SDK 3.7 or later with `lynx.fetchBundle` and `lynx.loadScript`. On Lynx for Web, the client loads external styles with the bundle. Server-side rendering of external islands is unsupported. With a custom Rsbuild `source.include`, include `@lynx-js/islands` so `pluginReactLynx` transforms its JSX and main-thread functions.
 
@@ -36,11 +36,67 @@ Both threads request the resource during render. The background thread shares th
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
+## Inline resources
+
+For local resources published with the current bundle, configure
+`pluginIslands({ inline: { label: './xml/label.lynxml' } })` alongside
+`pluginReactLynx()` in the host build. Paths resolve from the build root. The
+plugin reads the XML as a build resource and compiles its main script,
+background script and CSS into every entry of the current build.
+
+```tsx
+<Island
+  entry={{ name: 'label' }}
+  props={{ title: 'Hello inline' }}
+/>;
+```
+
+Application code references the configured ID without importing XML as a module.
+An omitted URL or `url: 'default'` selects the resource registered with the calling
+Island runtime. The `mode` option only controls external bundle loading and has
+no effect on local resources. Each thread registers its
+own synchronous module loader, evaluates it on first use and shares the exports
+across instances. Renderer state remains independent for each native container.
+Background evaluation and `onBackgroundReady` still happen separately from the
+initial main-thread render.
+
+Inline styles use the current build's CSS pipeline; they are not
+isolated from other page styles. Configured resources add to the current package
+size even if a particular render does not mount them. Changes are published with
+that bundle. See the [combined inline and external example](../../examples/lynxml-external).
+
+The same `inline` option works inside `defineExternalBundleRslibConfig`.
+For example, an external `card` bundle can carry its own `badge` resource.
+Its main-thread and background entries register the badge before the card entry
+executes, while preserving the card's exports. The badge's CSS joins the card's
+`<entry>:CSS` section. Loading the card makes its inline dependencies available
+without additional bundle requests.
+
+Each bundle uses its own Island runtime registry, so two independently built
+cards can both name a local resource `badge`. Keep the Island runtime bundled
+with its consumers; externalizing it into a shared runtime would also share
+the registry. A bare `{ name: 'badge' }` is local to the runtime resolving it,
+so passing it out to a different bundle does not retain its original owner.
+Instance nodes and disposal remain independent; event names and styles still
+share the page.
+
+Build adapters for other source languages can use `registerInlineIsland(id, load)`
+in each bundle's runtime, `mountIsland('default', id, container, props)` on the main thread and
+`initializeIslandBackground('default', id)` on the background thread. Keep the loader
+and its exports local to their thread; only the `{ name }`
+descriptor travels through host props.
+
 ## Island producers
 
 For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
 
-The plugin defines the build-time flag `__ISLAND__` as the boolean `true` on both threads. Use `if (__ISLAND__)` inside an Island build. Code shared with builds that omit the plugin can use `typeof __ISLAND__ !== 'undefined' && __ISLAND__`.
+Inline resources use the same producer contract. `registerIsland(factory)` only
+exposes the producer module's `create` export; `registerInlineIsland(name, load)`
+registers a lazy module loader in the consuming bundle's runtime. The build
+generates the latter call on each thread, so producer authors only choose between
+`registerIsland(factory)` and exporting `create` directly.
+
+The plugin uses `source.define` to set the build-time flag `__ISLAND__` to the boolean `true` in both inline host and external builds. It applies to both threads and their dependencies in that build environment. Use `if (__ISLAND__)` inside an Island build. Code shared with builds that omit the plugin can use `typeof __ISLAND__ !== 'undefined' && __ISLAND__`. The registration loader only supplies `registerIsland`; it does not inject a local flag declaration.
 
 The contract applies to the compiled module. An island can originate from JavaScript, TypeScript, LynXML or another DSL whose compiler emits compatible Lynx sections. The external bundle contains the background entry `<name>`, the main-thread entry `<name>__main-thread`, and optionally `<name>:CSS`. Provide a background section even for a purely visual island. An empty module is sufficient. A background script failure is reported through `onError`; a loaded main-thread renderer can still display its initial props. The loader honors the producer's background `__sectionMap`. The external bundle Rslib preset emits this layout for dual-thread entries.
 

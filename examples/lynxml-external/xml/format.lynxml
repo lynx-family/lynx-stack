@@ -1,13 +1,90 @@
 <!doctype lynx>
 <lynx engine-version="3.9">
+  <style>
+    .format-title {
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: 12px;
+      background-color: #edf2ff;
+      color: #243f7a;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .format-result {
+      margin-top: 6px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      background-color: #f3f5f9;
+      color: #52647c;
+      font-size: 14px;
+      line-height: 20px;
+    }
+  </style>
   <script thread="main">
-    module.exports.sumLabel = function (a, b, result) {
-      return 'Main thread: add(' + a + ', ' + b + ') = ' + result;
+    module.exports.create = function () {
+      let container, title, result, background, reply;
+      let revision = 0;
+      let ready = false;
+      let disposed = false;
+
+      function row(pageId, value, className) {
+        const text = __CreateText(pageId);
+        __SetClasses(text, className);
+        const raw = __CreateRawText(value);
+        __AppendElement(text, raw);
+        __AppendElement(container, text);
+        return { text, raw };
+      }
+
+      function showResult({ data }) {
+        if (disposed || data.revision !== revision) return;
+        __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
+        __FlushElementTree();
+      }
+
+      function requestFormat(props) {
+        background.dispatchEvent({
+          type: 'format-title',
+          data: { title: props.title, reply, revision: ++revision },
+        });
+      }
+
+      return {
+        render(context, props) {
+          container = context.container;
+          title = row(context.pageId, props.title.trim(), 'format-title');
+          result = row(context.pageId, 'Background thread: waiting', 'format-result');
+          reply = 'format-result:' + __GetElementUniqueID(title.text);
+        },
+        onBackgroundReady(props) {
+          if (ready || disposed) return;
+          background = lynx.getJSContext();
+          background.addEventListener(reply, showResult);
+          ready = true;
+          requestFormat(props);
+        },
+        update(props) {
+          __SetAttribute(title.raw, 'text', props.title.trim());
+          __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+          if (ready) requestFormat(props);
+        },
+        dispose() {
+          disposed = true;
+          if (ready) background.removeEventListener(reply, showResult);
+          if (title) __RemoveElement(container, title.text);
+          if (result) __RemoveElement(container, result.text);
+          container = title = result = background = undefined;
+        },
+      };
     };
   </script>
   <script thread="background">
-    module.exports.productLabel = function (a, b, result) {
-      return 'Background thread: multiply(' + a + ', ' + b + ') = ' + result;
-    };
+    const main = lynx.getCoreContext();
+    main.addEventListener('format-title', ({ data }) => {
+      main.dispatchEvent({
+        type: data.reply,
+        data: { title: data.title.trim().toUpperCase(), revision: data.revision },
+      });
+    });
   </script>
 </lynx>

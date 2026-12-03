@@ -1758,6 +1758,192 @@ describe('without a DSL plugin', () => {
     }
   })
 
+  it('embeds inline Islands in external bundles with local modules, styles and lifecycles', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'island-nested-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const runtime = fileURLToPath(import.meta.resolve('@lynx-js/islands'))
+    const label = await fs.promises.readFile(
+      path.resolve(
+        __dirname,
+        '../../../../examples/lynxml-external/xml/label.lynxml',
+      ),
+      'utf8',
+    )
+    const configs: RslibConfig['lib'] = []
+    const owners = ['first', 'second']
+    for (const owner of owners) {
+      const badge = path.join(root, `${owner}-badge.lynxml`)
+      // Identical resource IDs in different bundles must use their own code and CSS.
+      await fs.promises.writeFile(
+        badge,
+        label.replaceAll('label-title', `${owner}-badge`)
+          .replaceAll('\'uppercase\'', `'${owner}:uppercase'`)
+          .replace(
+            'row(context.pageId, props.title,',
+            `row(context.pageId, '${owner}:' + props.title,`,
+          )
+          .replace('title.toUpperCase()', `'${owner}:' + title.toUpperCase()`)
+          .replace(
+            /<script thread="(?:main|background)">/g,
+            `$&\nglobalThis.${owner}BadgeLoads = (globalThis.${owner}BadgeLoads || 0) + 1;`,
+          ),
+      )
+      const entry = path.join(root, `${owner}.lynxml`)
+      await fs.promises.writeFile(
+        entry,
+        `<lynx engine-version="3.9">
+<script thread="main">
+const { mountIsland } = require(${JSON.stringify(runtime)});
+module.exports.owner = ${JSON.stringify(owner)};
+registerIsland(() => {
+  let child;
+  return {
+    render(context, props) {
+      child = mountIsland('default', 'badge', context.container, props);
+    },
+    update(props) { child.update(props); },
+    onBackgroundReady(props) { child.onBackgroundReady(props); },
+    dispose() { child.dispose(); },
+  };
+});
+</script>
+<script thread="background">
+const { initializeIslandBackground } = require(${JSON.stringify(runtime)});
+module.exports.owner = ${JSON.stringify(owner)};
+module.exports.ready = initializeIslandBackground(undefined, 'badge');
+module.exports.initializeAgain = () => initializeIslandBackground('default', 'badge');
+</script>
+</lynx>`,
+      )
+      const config = defineExternalBundleRslibConfig({
+        id: owner,
+        source: {
+          entry: {
+            card: entry,
+            // Registration must be included in every entry without becoming its exports.
+            other: entry,
+          },
+        },
+        output: { minify: true, distPath: { root: path.join(root, owner) } },
+        plugins: [pluginLynx(), pluginIslands({ inline: { badge } })],
+      }, { engineVersion: '3.9', enableJsBytecode: false })
+      configs.push(...config.lib!.map(lib => ({
+        ...lib,
+        id: owner,
+        plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
+      })))
+    }
+    await build({ lib: configs })
+    const bundles = await Promise.all(owners.map(async owner => {
+      const decoded = await decodeTemplate(
+        path.join(root, owner, `${owner}.lynx.bundle`),
+      )
+      const sections = decoded['custom-sections']
+      expect(Object.keys(sections).sort()).toEqual([
+        'card',
+        'card:CSS',
+        'card__main-thread',
+        'other',
+        'other:CSS',
+        'other__main-thread',
+      ])
+      expect(JSON.stringify(decoded)).toContain(`${owner}-badge`)
+      expect(JSON.stringify(decoded)).not.toContain(
+        `${owner === 'first' ? 'second' : 'first'}-badge`,
+      )
+      expect(sections['card__main-thread']).not.toContain('preview-')
+      expect(sections['card']).not.toContain('preview-')
+      return sections
+    }))
+
+    async function initialize(
+      host: ReturnType<typeof createLynxmlHost>,
+      entryName: string,
+    ) {
+      for (const [index, sections] of bundles.entries()) {
+        const entry = host.runBackgroundModule(sections[entryName]!) as {
+          owner: string
+          ready: Promise<string>
+          initializeAgain(): Promise<string>
+        }
+        expect(entry.owner).toBe(owners[index])
+        expect(await entry.ready).toBe('default')
+        expect(await entry.initializeAgain()).toBe('default')
+      }
+    }
+
+    for (const entryName of ['card', 'other']) {
+      for (const backgroundFirst of [false, true]) {
+        const host = createLynxmlHost()
+        host.runMain('__CreatePage("0", 0)')
+        if (backgroundFirst) await initialize(host, entryName)
+        const modules = bundles.map((sections, index) => {
+          const entry = host.runMain(sections[`${entryName}__main-thread`]!) as
+            & LabelModule
+            & { owner: string }
+          expect(entry.owner).toBe(owners[index])
+          return entry
+        })
+        const renderers = [
+          modules[0]!.create(),
+          modules[0]!.create(),
+          modules[1]!.create(),
+        ]
+        for (const owner of owners) {
+          expect(host.runMain(`globalThis.${owner}BadgeLoads`)).toBeUndefined()
+        }
+        const containers = renderers.map(() => host.node())
+        const expectedOwners = ['first', 'first', 'second']
+        renderers.forEach((renderer, index) => {
+          renderer.render({
+            container: containers[index]!,
+            pageId: host.page!.id,
+          }, {
+            title: String(index),
+          })
+          expect(host.rows(containers[index]!)).toEqual([
+            `${expectedOwners[index]}:${index}`,
+            'Background thread: waiting',
+          ])
+          expect(containers[index]!.children[0]!.className).toBe(
+            `${expectedOwners[index]}-badge`,
+          )
+        })
+        for (const owner of owners) {
+          expect(host.runMain(`globalThis.${owner}BadgeLoads`)).toBe(1)
+        }
+        if (!backgroundFirst) await initialize(host, entryName)
+        for (const owner of owners) {
+          expect(host.runBackground(`globalThis.${owner}BadgeLoads`)).toBe(1)
+        }
+        renderers.forEach((renderer, index) =>
+          renderer.onBackgroundReady({ title: String(index) })
+        )
+        host.drain()
+        renderers.forEach((_renderer, index) => {
+          expect(host.rows(containers[index]!)[1]).toBe(
+            `Background thread: ${expectedOwners[index]}:${index}`,
+          )
+        })
+        renderers[0]!.dispose()
+        expect(host.rows(containers[0]!)).toEqual([])
+        expect(host.mainMessages.count()).toBe(2)
+        renderers[1]!.update({ title: 'active' })
+        renderers[2]!.update({ title: 'separate' })
+        host.drain()
+        expect(host.rows(containers[1]!)[1]).toBe(
+          'Background thread: first:ACTIVE',
+        )
+        expect(host.rows(containers[2]!)[1]).toBe(
+          'Background thread: second:SEPARATE',
+        )
+        renderers[1]!.dispose()
+        renderers[2]!.dispose()
+        expect(host.mainMessages.count()).toBe(0)
+      }
+    }
+  })
+
   it('builds a web bundle with `pluginLynx` alone', async () => {
     const distRoot = path.join(fixtureDir, 'dist', 'plain-engine-web')
 
