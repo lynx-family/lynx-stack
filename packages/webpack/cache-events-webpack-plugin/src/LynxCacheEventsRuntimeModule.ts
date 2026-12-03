@@ -30,13 +30,15 @@ for (const { setup } of ${LynxRuntimeGlobals.lynxCacheEventsSetupList}) {
 
 const onLoaded = () => {
     ${LynxRuntimeGlobals.lynxCacheEvents}.loaded = true;
-    
-    for (const cleanup of cleanupList) {
-      cleanup()
+    try {
+      for (const cleanup of cleanupList) {
+        cleanup()
+      }
+    } finally {
+      cleanupList.length = 0;
+      ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions = [];
+      ${LynxRuntimeGlobals.lynxCacheEventsSetupList} = [];
     }
-    cleanupList.length = 0;
-    ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions = [];
-    ${LynxRuntimeGlobals.lynxCacheEventsSetupList} = [];
   }
 var next = ${RuntimeGlobals.startup};
 ${RuntimeGlobals.startup} = () => {
