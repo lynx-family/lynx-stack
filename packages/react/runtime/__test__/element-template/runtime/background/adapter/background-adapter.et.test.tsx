@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  backgroundElementTemplateDocument as doc,
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
@@ -12,12 +11,12 @@ describe('Background Element Template Adapter', () => {
     const root = new BackgroundPageRootInstance();
     const detached = root.ownerDocument.createElement('div');
     const list = detached.ownerDocument.createElementNS('', 'list');
-    expect(root.ownerDocument).toBe(doc);
-    expect(detached.ownerDocument).toBe(doc);
-    expect(list.ownerDocument).toBe(doc);
+    expect(detached.ownerDocument).toBe(root.ownerDocument);
+    expect(list.ownerDocument).toBe(root.ownerDocument);
   });
 
   it('creates BackgroundElementTemplateInstance for normal elements', () => {
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     const el = doc.createElement('view');
     expect(el).toBeInstanceOf(BackgroundElementTemplateInstance);
     expect(el.ownerDocument).toBe(doc);
@@ -27,6 +26,7 @@ describe('Background Element Template Adapter', () => {
   });
 
   it('creates builtin raw-text template instances for text nodes', () => {
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     const node = doc.createTextNode('hello');
     expect(node).toBeInstanceOf(BackgroundElementTemplateInstance);
     expect(node.ownerDocument).toBe(doc);

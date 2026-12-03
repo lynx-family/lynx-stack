@@ -55,7 +55,7 @@ function stringifyRawTextValue(value: SerializableValue | undefined): string {
 const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
-export const backgroundElementTemplateDocument = {
+const backgroundElementTemplateDocument = {
   createElement(type: string): BackgroundElementTemplateInstance {
     return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
   },
