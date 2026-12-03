@@ -33,7 +33,7 @@ beforeAll(() => {
 beforeEach(() => {
   globalEnvManager.resetEnv();
   // Drain any portal ops queued by previous tests so they don't leak across.
-  clearPendingPortalInsertBefore();
+  clearPendingPortalInsertBefore(backgroundSnapshotDocument);
 });
 
 afterEach(() => {
@@ -117,7 +117,7 @@ describe('createPortal', () => {
    * Walks the pre-hydrate → hydrate → unmount path:
    *
    *   1. Background's first render queues the portal child into
-   *      `pendingInsertBefore` (because `backgroundSnapshotDocument.pending.patch` is `undefined`
+   *      `backgroundSnapshotDocument.portalInserts` (because `backgroundSnapshotDocument.pending.patch` is `undefined`
    *      pre-hydrate).
    *   2. `clearPendingPortalInsertBefore`, called from inside hydrate, replays
    *      the queue: `reconstructInstanceTree` re-emits the portal subtree's
@@ -148,7 +148,7 @@ describe('createPortal', () => {
     // Pre-hydrate: main thread direct render + background render.
     // Background creates the portal child BSI; its `CreateElement` push is
     // dropped (global patch is `undefined`) and `fakeRoot.insertBefore`
-    // queues into `pendingInsertBefore` instead of pushing a patch op.
+    // queues into `backgroundSnapshotDocument.portalInserts` instead of pushing a patch op.
     mountAndHydrate(<App />);
 
     // After hydrate, the portal subtree should be attached under the host
@@ -224,7 +224,7 @@ describe('createPortal', () => {
    * Pre-hydrate cancellation: a portal child queued by `fakeRoot.insertBefore`
    * (because `backgroundSnapshotDocument.pending.patch` is `undefined`) and then immediately
    * removed by `fakeRoot.removeChild` (still pre-hydrate) must be dropped
-   * from `pendingInsertBefore` so the queue replay during hydrate doesn't
+   * from `backgroundSnapshotDocument.portalInserts` so the queue replay during hydrate doesn't
    * resurrect a node that was already torn down on background.
    */
   it('drops pre-hydrate inserts that were cancelled before hydrate', () => {
@@ -241,7 +241,7 @@ describe('createPortal', () => {
       );
     }
 
-    // Pre-hydrate: render with portal mounted (queues into `pendingInsertBefore`).
+    // Pre-hydrate: render with portal mounted (queues into `backgroundSnapshotDocument.portalInserts`).
     globalEnvManager.switchToBackground();
     render(<App show={true} />, __root);
     // Re-render without the portal — Portal unmounts, `fakeRoot.removeChild`
@@ -252,7 +252,7 @@ describe('createPortal', () => {
     // Hydrate flushes the queue — the cancelled child must NOT appear.
     globalEnvManager.switchToMainThread();
     backgroundSnapshotDocument.pending.patch = [];
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(backgroundSnapshotDocument);
     expect(backgroundSnapshotDocument.pending.patch).toEqual([]);
   });
 
@@ -260,7 +260,7 @@ describe('createPortal', () => {
    * Portal mounts AFTER hydrate (state flips from "no portal" to "portal").
    * Exercises the post-hydrate branch of `fakeRoot.insertBefore`, where
    * `backgroundSnapshotDocument.pending.patch` is already initialized and the op is pushed
-   * directly instead of going through `pendingInsertBefore`.
+   * directly instead of going through `backgroundSnapshotDocument.portalInserts`.
    */
   it('mounts a portal post-hydrate via state change', async () => {
     let setShow;

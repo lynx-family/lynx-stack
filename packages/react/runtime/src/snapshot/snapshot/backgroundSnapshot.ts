@@ -56,6 +56,7 @@ export const backgroundSnapshotInstanceManager: {
   values: /* @__PURE__ */ new Map<number, BackgroundSnapshotInstance>(),
   clear() {
     // not resetting `nextId` to prevent id collision
+    for (const node of this.values.values()) node.ownerDocument.nodes.delete(node);
     this.values.clear();
     if (__DEV__) {
       clearSnapshotVNodeSource();
@@ -177,6 +178,7 @@ export class BackgroundSnapshotInstance {
     this.__snapshot_def = snapshotManager.values.get(type)!;
     const id = this.__id = backgroundSnapshotInstanceManager.nextId += 1;
     backgroundSnapshotInstanceManager.values.set(id, this);
+    ownerDocument.nodes.add(this);
 
     patch?.push(SnapshotOperation.CreateElement, type, id);
   }
@@ -333,6 +335,7 @@ export class BackgroundSnapshotInstance {
       v.__previousSibling = null;
       v.__nextSibling = null;
       backgroundSnapshotInstanceManager.values.delete(v.__id);
+      v.ownerDocument.nodes.delete(v);
     });
   }
 
@@ -575,6 +578,7 @@ export function hydrate(
       after: BackgroundSnapshotInstance,
     ) => {
       hydrationMap.set(after.__id, before.id);
+      document.hydrationIds.add(after.__id);
       backgroundSnapshotInstanceManager.updateId(after.__id, before.id);
       // handle value by index
       after.__values?.forEach((value: unknown, index) => {
@@ -856,8 +860,8 @@ export function hydrate(
 
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
-    clearQueuedRefs();
-    if (document === backgroundSnapshotDocument) clearPendingPortalInsertBefore();
+    clearQueuedRefs(document);
+    clearPendingPortalInsertBefore(document);
     return document.takePatch()!;
   } finally {
     if (shouldProfile) {

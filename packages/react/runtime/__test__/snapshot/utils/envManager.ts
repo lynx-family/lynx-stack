@@ -9,7 +9,6 @@ import {
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
 import { __root, setRoot } from '../../../src/root.js';
@@ -90,7 +89,11 @@ export class EnvManager {
     snapshotInstanceManager.clear();
     snapshotInstanceManager.nextId = 0;
     hydrationMap.clear();
-    shouldDelayUiOps.value = true;
+    backgroundSnapshotDocument.uiReady = false;
+    backgroundSnapshotDocument.uiOps.length = 0;
+    backgroundSnapshotDocument.portalInserts.length = 0;
+    backgroundSnapshotDocument.refs.clear();
+    backgroundSnapshotDocument.hydrationIds.clear();
     clearListGlobal();
     backgroundSnapshotDocument.pending.patch = undefined;
     takeMainThreadRefInitValuePatch();

@@ -173,7 +173,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
           globalCommitTaskMap.delete(id);
         });
       });
-      runDelayedUiOps();
+      runDelayedUiOps((__root as BackgroundSnapshotInstance).ownerDocument);
 
       if (processErr) {
         throw processErr;

@@ -16,6 +16,7 @@ import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotDocument } from '../snapshot/backgroundDocument.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js';
 
@@ -27,9 +28,8 @@ import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js'
  * here and replay during `clearPendingPortalInsertBefore` (called from
  * `hydrate()` once the global buffer is initialized).
  */
-export const pendingInsertBefore: unknown[] = [];
-
-export const clearPendingPortalInsertBefore = (): void => {
+export const clearPendingPortalInsertBefore = (document: BackgroundSnapshotDocument): void => {
+  const pendingInsertBefore = document.portalInserts;
   let i = 0;
   while (i < pendingInsertBefore.length) {
     const container = pendingInsertBefore[i++] as NodesRef;

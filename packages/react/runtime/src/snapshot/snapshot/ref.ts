@@ -3,8 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
 
+import type { BackgroundSnapshotDocument } from './backgroundDocument.js';
 import { workletUnRef } from './workletRef.js';
-import { OrdinaryRefEffectQueue, normalizeRefValue } from '../../core/ref.js';
+import { normalizeRefValue } from '../../core/ref.js';
 import type { OrdinaryRef } from '../../core/ref.js';
 import { RefProxy } from '../lifecycle/ref/delay.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
@@ -13,8 +14,6 @@ type RefToken = [
   refAttr: [snapshotInstanceId: number, expIndex: number],
   snapshotType: string | undefined,
 ];
-
-const refEffectQueue = /*#__PURE__*/ new OrdinaryRefEffectQueue<RefProxy, RefToken>();
 
 type Ref = OrdinaryRef<RefProxy> & {
   __ref?: { value: number };
@@ -84,24 +83,25 @@ function transformRef(ref: unknown): Ref | null | undefined {
   return Object.defineProperty(validRef, '__ref', { value: 1 }) as Ref;
 }
 
-function applyQueuedRefs(): void {
+function applyQueuedRefs(document: BackgroundSnapshotDocument): void {
+  const refEffectQueue = document.refs;
   if (!refEffectQueue.hasPending()) {
     return;
   }
-  refEffectQueue.flush(([refAttr, snapshotType]) => new RefProxy(refAttr, snapshotType));
+  refEffectQueue.flush(([refAttr, snapshotType]) => new RefProxy(refAttr, snapshotType, document));
 }
 
 function queueRefAttrUpdate(
   oldRef: Ref | null | undefined,
   newRef: Ref | null | undefined,
-  snapshot: { readonly __id: number; readonly type?: string },
+  snapshot: { readonly __id: number; readonly type?: string; readonly ownerDocument: BackgroundSnapshotDocument },
   expIndex: number,
 ): void {
-  refEffectQueue.queue(oldRef, newRef, snapshot, expIndex, [[snapshot.__id, expIndex], snapshot.type]);
+  snapshot.ownerDocument.refs.queue(oldRef, newRef, snapshot, expIndex, [[snapshot.__id, expIndex], snapshot.type]);
 }
 
-function clearQueuedRefs(): void {
-  refEffectQueue.clear();
+function clearQueuedRefs(document: BackgroundSnapshotDocument): void {
+  document.refs.clear();
 }
 
 /**
@@ -116,4 +116,5 @@ export {
   clearQueuedRefs,
   getRefFromValue,
   type Ref,
+  type RefToken,
 };

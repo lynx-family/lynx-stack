@@ -31,7 +31,7 @@ import { __page, setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../snapshot/snapshot.js';
 import { applyRefQueue } from '../snapshot/workletRef.js';
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
-import { shouldDelayUiOps } from './ref/delay.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 function reloadMainThread(data: unknown, options: UpdatePageOption): void {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
@@ -122,7 +122,7 @@ function reloadBackground(updateData: Record<string, any>, options?: Record<stri
   // COW when modify `lynx.__initData` to make sure Provider & Consumer works
   lynx.__initData = Object.assign({}, lynx.__initData, updateData);
 
-  shouldDelayUiOps.value = true;
+  (__root as BackgroundSnapshotInstance).ownerDocument.uiReady = false;
   // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
   render(__root.__jsx, __root as any);
 
