@@ -9,13 +9,13 @@ import {
 import type { PendingMainThreadCall, RunOnMainThreadOptions } from '../../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
-import { __globalSnapshotPatch } from '../../lifecycle/patch/snapshotPatch.js';
+import { backgroundSnapshotDocument } from '../../snapshot/backgroundSnapshot.js';
 
 type MainThreadWorkletScheduler = (call: PendingMainThreadCall) => boolean;
 
 const runOnMainThreadOptions: RunOnMainThreadOptions = {
   shouldDispatchRunOnMainThreadDirectly() {
-    return __globalSnapshotPatch !== undefined && !isRendering.value;
+    return backgroundSnapshotDocument.pending.patch !== undefined && !isRendering.value;
   },
 };
 

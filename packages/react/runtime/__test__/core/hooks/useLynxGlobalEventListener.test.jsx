@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -44,7 +45,7 @@ describe('useLynxGlobalEventListener', () => {
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = backgroundSnapshotDocument.createElement('root');
   });
 
   afterEach(() => {

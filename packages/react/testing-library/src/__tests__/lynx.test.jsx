@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '..';
 import { prettyFormatSnapshotPatch } from '../../../runtime/lib/snapshot/debug/formatPatch';
-import {
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-} from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch';
 
 describe('lynx global API', () => {
   it('getJSModule should work', () => {

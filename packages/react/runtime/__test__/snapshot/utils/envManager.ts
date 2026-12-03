@@ -1,13 +1,14 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
 import { getJSModule } from './jsModule.js';
 import {
   BackgroundSnapshotInstance,
+  backgroundSnapshotDocument,
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
@@ -65,7 +66,7 @@ export class EnvManager {
       this.switchSnapshotManagerValues();
     }
     if (!(__root instanceof BackgroundSnapshotInstance)) {
-      setRoot(new BackgroundSnapshotInstance('root'));
+      setRoot(backgroundSnapshotDocument.createElement('root'));
     }
     this.target.__LEPUS__ = false;
     this.target.__JS__ = true;
@@ -91,7 +92,7 @@ export class EnvManager {
     hydrationMap.clear();
     shouldDelayUiOps.value = true;
     clearListGlobal();
-    deinitGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = undefined;
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
     // `renderPage` no longer resets the first-screen state (it is initialized once

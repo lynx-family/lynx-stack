@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -14,7 +15,6 @@ import {
   setupPage,
   SnapshotInstance,
   snapshotInstanceManager,
-  BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
   hydrate,
 } from '../../../src/snapshot';
@@ -71,11 +71,11 @@ function createBeforeTree() {
 }
 
 function createAfterTree(metaValue) {
-  const root = new BackgroundSnapshotInstance(ROOT);
+  const root = backgroundSnapshotDocument.createElement(ROOT);
 
-  const b = new BackgroundSnapshotInstance(ITEM_B);
+  const b = backgroundSnapshotDocument.createElement(ITEM_B);
   b.__slotIndex = 0;
-  const a = new BackgroundSnapshotInstance(ITEM_A);
+  const a = backgroundSnapshotDocument.createElement(ITEM_A);
   a.__slotIndex = 0;
   a.setAttribute(0, 'a-new');
   a.setAttribute('meta', metaValue);
@@ -100,12 +100,12 @@ function createBeforeTreeWithProfileInsert() {
 }
 
 function createAfterTreeWithProfileInsert() {
-  const root = new BackgroundSnapshotInstance(ROOT);
-  const b = new BackgroundSnapshotInstance(ITEM_B);
+  const root = backgroundSnapshotDocument.createElement(ROOT);
+  const b = backgroundSnapshotDocument.createElement(ITEM_B);
   b.__slotIndex = 0;
-  const a = new BackgroundSnapshotInstance(ITEM_A);
+  const a = backgroundSnapshotDocument.createElement(ITEM_A);
   a.__slotIndex = 0;
-  const c = new BackgroundSnapshotInstance(ITEM_C);
+  const c = backgroundSnapshotDocument.createElement(ITEM_C);
   c.__slotIndex = 0;
 
   root.insertBefore(b);
@@ -132,12 +132,12 @@ function createBeforeTreeWithDefinedTargetMove() {
 }
 
 function createAfterTreeWithDefinedTargetMove() {
-  const root = new BackgroundSnapshotInstance(ROOT);
-  const b = new BackgroundSnapshotInstance(ITEM_B);
+  const root = backgroundSnapshotDocument.createElement(ROOT);
+  const b = backgroundSnapshotDocument.createElement(ITEM_B);
   b.__slotIndex = 0;
-  const a = new BackgroundSnapshotInstance(ITEM_A);
+  const a = backgroundSnapshotDocument.createElement(ITEM_A);
   a.__slotIndex = 0;
-  const c = new BackgroundSnapshotInstance(ITEM_C);
+  const c = backgroundSnapshotDocument.createElement(ITEM_C);
   c.__slotIndex = 0;
 
   root.insertBefore(b);
@@ -189,8 +189,8 @@ describe('backgroundSnapshot profile', () => {
         },
       });
 
-      const backgroundRoot = new BackgroundSnapshotInstance('root');
-      const backgroundChild = new BackgroundSnapshotInstance(mainThreadChild.type);
+      const backgroundRoot = backgroundSnapshotDocument.createElement('root');
+      const backgroundChild = backgroundSnapshotDocument.createElement(mainThreadChild.type);
       backgroundChild.setAttribute(0, 'background-value');
       backgroundRoot.insertBefore(backgroundChild);
 

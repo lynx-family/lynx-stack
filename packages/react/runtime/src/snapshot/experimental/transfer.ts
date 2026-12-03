@@ -1,6 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
 import '../../runtime-marker.js';
 import '../../lynx.js';
 
@@ -37,6 +38,7 @@ import { hydrate as hydrateMainThread } from '../renderToOpcodes/hydrate.js';
 import { render as renderFirstFrame } from '../renderToOpcodes/index.js';
 import {
   BackgroundSnapshotInstance,
+  backgroundSnapshotDocument,
   backgroundSnapshotInstanceManager,
   hydrate,
 } from '../snapshot/backgroundSnapshot.js';
@@ -351,7 +353,7 @@ function initialize(): void {
       send('__CreateTransfer', init);
       renderMain(instance);
     } else {
-      instance.background = new BackgroundSnapshotInstance('root');
+      instance.background = backgroundSnapshotDocument.createElement('root');
       backgroundOwners.set(instance.background, instance);
       instance.firstFrameWorklets = [];
       renderBackground(instance);

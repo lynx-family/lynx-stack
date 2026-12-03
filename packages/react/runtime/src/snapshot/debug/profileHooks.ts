@@ -1,6 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
 import { Component, options } from 'preact';
 import type { ComponentClass, VNode } from 'preact';
 
@@ -22,7 +23,7 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
-import { __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { backgroundSnapshotDocument } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -195,8 +196,8 @@ export function initProfileHook(): void {
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const oldDiff = options[DIFF];
     options[DIFF] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function' && __globalSnapshotPatch) {
-        vnode[sPatchLength] = __globalSnapshotPatch.length;
+      if (typeof vnode.type === 'function' && backgroundSnapshotDocument.pending.patch) {
+        vnode[sPatchLength] = backgroundSnapshotDocument.pending.patch.length;
       }
       oldDiff?.(vnode);
     };
@@ -207,7 +208,9 @@ export function initProfileHook(): void {
       if (typeof vnode.type === 'function') {
         const patchLength = vnode[sPatchLength];
         delete vnode[sPatchLength];
-        if (__globalSnapshotPatch && patchLength === __globalSnapshotPatch.length) {
+        if (
+          backgroundSnapshotDocument.pending.patch && patchLength === backgroundSnapshotDocument.pending.patch.length
+        ) {
           // "NoPatch" is a conventional name in Lynx
           profileMark('ReactLynx::diffFinishNoPatch', {
             args: {

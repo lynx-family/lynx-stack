@@ -10,6 +10,7 @@
 
 import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { BackgroundSnapshotDocument } from './backgroundDocument.js';
 import { createCloneSnapshot, createRuntimeSnapshot, snapshotManager } from './definition.js';
 import type { Snapshot } from './definition.js';
 import { DynamicPartType } from './dynamicPartType.js';
@@ -18,9 +19,13 @@ import type { PlatformInfo } from './platformInfo.js';
 import { reconstructInstanceTree } from './reconstructInstanceTree.js';
 import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
 import type { Ref } from './ref.js';
-import { snapshotCreatorMap } from './snapshot.js';
-import { snapshotCreatorRuntime } from './snapshotCreatorMap.js';
-import { SnapshotDocument } from './snapshotDocument.js';
+import {
+  devOnlySentSnapshots,
+  setSnapshotCreatorMap,
+  snapshotCreatorMap,
+  snapshotCreatorRuntime,
+} from './snapshotCreatorMap.js';
+import type { SnapshotCreator } from './snapshotCreatorMap.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
@@ -31,13 +36,7 @@ import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
-import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
-import {
-  SnapshotOperation,
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  takeGlobalSnapshotPatch,
-} from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
 import { diffArrayAction, diffArrayLepus } from '../renderToOpcodes/hydrate.js';
@@ -153,11 +152,15 @@ function prepareSpreadForCommit(
 }
 
 export class BackgroundSnapshotInstance {
-  get ownerDocument(): SnapshotDocument<BackgroundSnapshotInstance> {
-    return backgroundSnapshotDocument;
+  readonly #ownerDocument: BackgroundSnapshotDocument;
+
+  get ownerDocument(): BackgroundSnapshotDocument {
+    return this.#ownerDocument;
   }
 
-  constructor(public type: string) {
+  constructor(public type: string, ownerDocument: BackgroundSnapshotDocument) {
+    this.#ownerDocument = ownerDocument;
+    const patch = ownerDocument.pending.patch;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
       if (snapshotCreatorMap[type]) {
@@ -175,7 +178,7 @@ export class BackgroundSnapshotInstance {
     const id = this.__id = backgroundSnapshotInstanceManager.nextId += 1;
     backgroundSnapshotInstanceManager.values.set(id, this);
 
-    __globalSnapshotPatch?.push(SnapshotOperation.CreateElement, type, id);
+    patch?.push(SnapshotOperation.CreateElement, type, id);
   }
 
   __id: number;
@@ -230,7 +233,7 @@ export class BackgroundSnapshotInstance {
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
     } else {
-      __globalSnapshotPatch?.push(
+      this.ownerDocument.pending.patch?.push(
         SnapshotOperation.InsertBefore,
         this.__id,
         node.__id,
@@ -283,7 +286,7 @@ export class BackgroundSnapshotInstance {
   }
 
   removeChild(node: BackgroundSnapshotInstance): void {
-    __globalSnapshotPatch?.push(
+    this.ownerDocument.pending.patch?.push(
       SnapshotOperation.RemoveChild,
       this.__id,
       node.__id,
@@ -321,7 +324,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
-    globalBackgroundSnapshotInstancesToRemove.push(node.__id);
+    this.ownerDocument.pending.removals.push(node.__id);
   }
 
   tearDown(): void {
@@ -347,8 +350,9 @@ export class BackgroundSnapshotInstance {
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
       profileStart('ReactLynx::BSI::setAttribute');
     }
+    const snapshotPatch = this.ownerDocument.pending.patch;
     if (key === 'values') {
-      if (__globalSnapshotPatch) {
+      if (snapshotPatch) {
         const oldValues = this.__values;
         if (oldValues) {
           for (let index = 0; index < (value as unknown[]).length; index++) {
@@ -358,7 +362,7 @@ export class BackgroundSnapshotInstance {
               index,
             );
             if (needUpdate) {
-              __globalSnapshotPatch.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 this.__id,
                 index,
@@ -373,7 +377,7 @@ export class BackgroundSnapshotInstance {
             const { valueToCommit } = this.setAttributeImpl((value as unknown[])[index], null, index);
             patch[index] = valueToCommit;
           }
-          __globalSnapshotPatch.push(
+          snapshotPatch.push(
             SnapshotOperation.SetAttributes,
             this.__id,
             patch,
@@ -419,7 +423,7 @@ export class BackgroundSnapshotInstance {
       (this.__values ??= [])[key] = value;
       this.syncListItemPlatformInfo();
     }
-    __globalSnapshotPatch?.push(
+    snapshotPatch?.push(
       SnapshotOperation.SetAttribute,
       this.__id,
       key,
@@ -519,10 +523,40 @@ export class BackgroundSnapshotInstance {
   }
 }
 
-export const backgroundSnapshotDocument: SnapshotDocument<BackgroundSnapshotInstance> =
-  /* @__PURE__ */ new SnapshotDocument(
-    BackgroundSnapshotInstance,
+// The ordinary page owns a document just like an explicitly created host root.
+export const backgroundSnapshotDocument: BackgroundSnapshotDocument = /* @__PURE__ */ new BackgroundSnapshotDocument(
+  BackgroundSnapshotInstance,
+);
+
+if (__DEV__ && __JS__) {
+  setSnapshotCreatorMap(
+    new Proxy(snapshotCreatorMap, {
+      set(target, prop: string, value: SnapshotCreator) {
+        // The page's HMR registration only emits after its first screen.
+        // Standalone bundle creators (URL-prefixed keys) are available on both threads.
+        if (backgroundSnapshotDocument.pending.patch && !prop.includes(':')) {
+          backgroundSnapshotDocument.pending.patch.push(
+            SnapshotOperation.DEV_ONLY_AddSnapshot,
+            prop,
+            value.toString(),
+          );
+          devOnlySentSnapshots.set(prop, backgroundSnapshotDocument);
+        } else {
+          devOnlySentSnapshots.delete(prop);
+        }
+        target[prop] = value;
+        return true;
+      },
+    }),
   );
+}
+
+/** Creates an internal Snapshot container with its own first screen and commit target. */
+export function createBackgroundSnapshotRoot(
+  onCommit: NonNullable<BackgroundSnapshotDocument['onCommit']>,
+): BackgroundSnapshotInstance {
+  return new BackgroundSnapshotDocument(BackgroundSnapshotInstance, onCommit).createElement('root');
+}
 
 export function hydrate(
   before: SerializedSnapshotInstance,
@@ -533,7 +567,8 @@ export function hydrate(
     profileStart('ReactLynx::BSI::hydrate');
   }
   try {
-    initGlobalSnapshotPatch();
+    const document = after.ownerDocument;
+    const snapshotPatch: SnapshotPatch = document.pending.patch = [];
 
     const helper = (
       before: SerializedSnapshotInstance,
@@ -591,7 +626,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.SetAttribute,
                   after.__id,
                   index,
@@ -601,7 +636,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 after.__id,
                 index,
@@ -629,7 +664,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.SetAttribute,
                   after.__id,
                   key,
@@ -639,7 +674,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 after.__id,
                 key,
@@ -707,7 +742,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.RemoveChild,
                   before.id,
                   node.id,
@@ -716,7 +751,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.RemoveChild,
                 before.id,
                 node.id,
@@ -736,7 +771,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.InsertBefore,
                   before.id,
                   node.id,
@@ -747,7 +782,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.InsertBefore,
                 before.id,
                 node.id,
@@ -822,8 +857,8 @@ export function hydrate(
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
     clearQueuedRefs();
-    clearPendingPortalInsertBefore();
-    return takeGlobalSnapshotPatch()!;
+    if (document === backgroundSnapshotDocument) clearPendingPortalInsertBefore();
+    return document.takePatch()!;
   } finally {
     if (shouldProfile) {
       profileEnd();

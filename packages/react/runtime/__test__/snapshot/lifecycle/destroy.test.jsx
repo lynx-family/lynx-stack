@@ -1,5 +1,5 @@
 import { act } from 'preact/test-utils';
-import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 describe('Destroy', () => {
   const addEventListener = vi.fn();
@@ -15,6 +15,9 @@ describe('Destroy', () => {
   });
 
   test('should remove event listener when throw in cleanup', async function() {
+    vi.stubGlobal('__MAIN_THREAD__', false);
+    vi.stubGlobal('__BACKGROUND__', true);
+    onTestFinished(() => vi.unstubAllGlobals());
     vi.resetModules();
     await import('../../../src/lynx');
 

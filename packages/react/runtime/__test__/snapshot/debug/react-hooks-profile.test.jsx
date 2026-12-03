@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -5,7 +6,7 @@
 */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BackgroundSnapshotInstance, setupPage, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
+import { setupPage, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
 import { elementTree } from '../utils/nativeMethod';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -41,7 +42,7 @@ describe('react hooks profile', () => {
   beforeEach(() => {
     globalEnvManager.switchToBackground();
     backgroundSnapshotInstanceManager.clear();
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = backgroundSnapshotDocument.createElement('root');
   });
 
   afterEach(() => {

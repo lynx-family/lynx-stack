@@ -1900,6 +1900,7 @@ describe('firstScreenSyncTiming - jsReady', () => {
   });
 
   it('should clear cached events before reload when js not ready', async function() {
+    globalEnvManager.switchToBackground();
     delayedPublishEvent('bindEvent:tap', 'test');
     expect(delayedEvents.length).toBe(1);
     reloadBackground({});

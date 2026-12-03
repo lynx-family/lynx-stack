@@ -17,7 +17,7 @@ import type { SnapshotInstance } from './snapshot.js';
 import { devOnlySentSnapshots, snapshotCreatorMap, snapshotCreatorRuntime } from './snapshotCreatorMap.js';
 import { updateSpread } from './spread.js';
 import { entryUniqID, getCloneSnapshotInfo } from './utils.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 
 // Declared globally at runtime; kept here for TS/ESLint project resolution.
 declare function __CreateScrollView(parentComponentUniqueId: number): FiberElement;
@@ -139,13 +139,13 @@ export function createSnapshot(
   }
   // For Lazy Bundle, their entryName is not DEFAULT_ENTRY_NAME.
   // We need to set the entryName correctly for HMR
+  const document = __DEV__ && __JS__ ? devOnlySentSnapshots.get(uniqID) : undefined;
   if (
-    __DEV__ && __JS__ && __globalSnapshotPatch && entryName && entryName !== DEFAULT_ENTRY_NAME
+    document?.pending.patch && entryName && entryName !== DEFAULT_ENTRY_NAME
     // `uniqID` will be `https://example.com/main.lynx.bundle:__snapshot_835da_eff1e_1` when loading a standalone lazy bundle after hydration.
     && !uniqID.includes(':')
-    && devOnlySentSnapshots.has(uniqID)
   ) {
-    __globalSnapshotPatch.push(
+    document.pending.patch.push(
       SnapshotOperation.DEV_ONLY_SetSnapshotEntryName,
       uniqID,
       entryName,

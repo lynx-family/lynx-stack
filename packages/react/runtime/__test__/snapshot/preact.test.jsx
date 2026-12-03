@@ -1,14 +1,9 @@
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { cloneElement, Component, render } from 'preact';
 import { Suspense, lazy } from 'preact/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalBackgroundSnapshotInstancesToRemove } from '../../src/snapshot/lifecycle/patch/commit';
-import {
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-  takeGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { runWithForce } from '../../src/snapshot/lynx/tt';
 import {
   SnapshotInstance,
@@ -360,7 +355,7 @@ describe('document - background', () => {
   });
 
   beforeEach(() => {
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = backgroundSnapshotDocument.createElement('root');
   });
 
   afterEach(() => {
@@ -422,7 +417,7 @@ describe('document - background', () => {
           6,
         ]
       `);
-    expect(globalBackgroundSnapshotInstancesToRemove).toMatchInlineSnapshot(`
+    expect(backgroundSnapshotDocument.pending.removals).toMatchInlineSnapshot(`
       [
         2,
       ]
@@ -531,7 +526,7 @@ describe('document - background', () => {
       </root>
     `);
 
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     render(jsx(vi.fn()), scratch);
     expect(scratch).toMatchInlineSnapshot(`
       <root>
@@ -540,8 +535,8 @@ describe('document - background', () => {
         />
       </root>
     `);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`);
-    deinitGlobalSnapshotPatch();
+    expect(backgroundSnapshotDocument.takePatch()).toMatchInlineSnapshot(`[]`);
+    backgroundSnapshotDocument.pending.patch = undefined;
 
     delete BackgroundSnapshotInstance.prototype.toJSON;
   });
@@ -685,30 +680,30 @@ describe('document - background', () => {
         primitivePlatformInfo,
       );
 
-      const backgroundItem = new BackgroundSnapshotInstance('list-item');
+      const backgroundItem = backgroundSnapshotDocument.createElement('list-item');
       backgroundItem.setAttribute('__listItemPlatformInfoIndex', 0);
       backgroundItem.setAttribute('values', [platformInfo]);
       expect(backgroundItem.__listItemPlatformInfo).toEqual(platformInfo);
       expect(backgroundItem.__extraProps?.__listItemPlatformInfoIndex).toBeUndefined();
 
-      const backgroundItemWithIndexedValue = new BackgroundSnapshotInstance('list-item');
+      const backgroundItemWithIndexedValue = backgroundSnapshotDocument.createElement('list-item');
       backgroundItemWithIndexedValue.setAttribute('__listItemPlatformInfoIndex', 0);
       backgroundItemWithIndexedValue.setAttribute(0, platformInfo);
       expect(backgroundItemWithIndexedValue.__listItemPlatformInfo).toEqual(platformInfo);
 
-      const backgroundItemWithSpread = new BackgroundSnapshotInstance('list-item');
+      const backgroundItemWithSpread = backgroundSnapshotDocument.createElement('list-item');
       backgroundItemWithSpread.setAttribute('__listItemPlatformInfoIndex', 0);
       backgroundItemWithSpread.setAttribute('values', [spreadPlatformInfo]);
       expect(backgroundItemWithSpread.__listItemPlatformInfo).toEqual({ 'item-key': 'spread' });
       expect(backgroundItemWithSpread.__extraProps?.__listItemPlatformInfoIndex).toBeUndefined();
 
-      const backgroundItemWithPrimitiveSpread = new BackgroundSnapshotInstance('list-item');
+      const backgroundItemWithPrimitiveSpread = backgroundSnapshotDocument.createElement('list-item');
       backgroundItemWithPrimitiveSpread.setAttribute(0, primitivePlatformInfo);
       backgroundItemWithPrimitiveSpread.setAttribute('__listItemPlatformInfoIndex', 0);
       expect(backgroundItemWithPrimitiveSpread.__listItemPlatformInfo).toEqual(primitivePlatformInfo);
       expect(backgroundItemWithPrimitiveSpread.__extraProps?.__listItemPlatformInfoIndex).toBeUndefined();
 
-      const backgroundItemWithDirectInfo = new BackgroundSnapshotInstance('list-item');
+      const backgroundItemWithDirectInfo = backgroundSnapshotDocument.createElement('list-item');
       backgroundItemWithDirectInfo.setAttribute('__listItemPlatformInfo', directPlatformInfo);
       expect(backgroundItemWithDirectInfo.__listItemPlatformInfo).toEqual(directPlatformInfo);
       expect(backgroundItemWithDirectInfo.__extraProps?.__listItemPlatformInfo).toBeUndefined();
@@ -743,11 +738,11 @@ describe('document - background', () => {
       ],
     };
     try {
-      const after = new BackgroundSnapshotInstance('list');
-      const first = new BackgroundSnapshotInstance('list-item');
+      const after = backgroundSnapshotDocument.createElement('list');
+      const first = backgroundSnapshotDocument.createElement('list-item');
       first.setAttribute('values', [{ 'item-key': 'after-0', className: 'ignored', __spread: true }]);
       first.setAttribute('__listItemPlatformInfoIndex', 0);
-      const second = new BackgroundSnapshotInstance('list-item');
+      const second = backgroundSnapshotDocument.createElement('list-item');
       second.setAttribute('values', [{ 'item-key': 'after-1', className: 'ignored', __spread: true }]);
       second.setAttribute('__listItemPlatformInfoIndex', 0);
       after.insertBefore(first);
@@ -774,7 +769,7 @@ describe('document - dual-runtime', () => {
     );
 
     const root = new SnapshotInstance('root');
-    const backgroundRoot = new BackgroundSnapshotInstance('root');
+    const backgroundRoot = backgroundSnapshotDocument.createElement('root');
     expect(root.ownerDocument).not.toBe(backgroundRoot.ownerDocument);
 
     render(jsx('World'), root);
@@ -848,10 +843,10 @@ describe('document - dual-runtime', () => {
       ]
     `);
 
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`); // empty before init
-    initGlobalSnapshotPatch();
+    expect(backgroundSnapshotDocument.takePatch()).toMatchInlineSnapshot(`[]`); // empty before init
+    backgroundSnapshotDocument.pending.patch = [];
     render(jsx('W1rld'), backgroundRoot);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`
+    expect(backgroundSnapshotDocument.takePatch()).toMatchInlineSnapshot(`
       [
         2,
         -61,
@@ -907,7 +902,7 @@ describe('document - dual-runtime', () => {
     const root = new SnapshotInstance('root');
     render(jsx(undefined), root);
 
-    const backgroundRoot = new BackgroundSnapshotInstance('root');
+    const backgroundRoot = backgroundSnapshotDocument.createElement('root');
     render(jsx(undefined), backgroundRoot);
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;

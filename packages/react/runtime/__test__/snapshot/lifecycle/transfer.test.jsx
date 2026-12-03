@@ -3,6 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 // Background side of the transfer protocol. The first `registerComponent` fixes
 // the thread, so the main thread side lives in `transfer.mts.test.jsx`.
+
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { createRef, options, render } from 'preact';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,10 +18,7 @@ import { resetFunctionCallReturnListener } from '../../../src/core/thread-functi
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { __root } from '../../../src/root';
 import { delayedEvents } from '../../../src/snapshot/lifecycle/event/delayEvents';
-import {
-  BackgroundSnapshotInstance,
-  backgroundSnapshotInstanceManager,
-} from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import { backgroundSnapshotInstanceManager } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
 import { globalEnvManager } from '../utils/envManager';
 import { waitSchedule } from '../utils/nativeMethod';
@@ -207,7 +206,7 @@ describe('transfer (background thread)', () => {
     link.fire('__CreateTransfer', { transferId: '4', componentName: 'Bubble', initialProps: {} });
     expect(commits('4')).toHaveLength(2);
 
-    render(<Page />, new BackgroundSnapshotInstance('root'));
+    render(<Page />, backgroundSnapshotDocument.createElement('root'));
     expect(reportError).toHaveBeenCalledWith(new Error('Commit rendered outside a transfer instance'));
   });
 
@@ -454,7 +453,7 @@ describe('transfer (background thread)', () => {
   });
 
   it('does not dispatch to a registered snapshot outside a transfer root', () => {
-    const node = new BackgroundSnapshotInstance('view');
+    const node = backgroundSnapshotDocument.createElement('view');
     const handler = vi.fn();
     node.__values = [handler];
     try {
