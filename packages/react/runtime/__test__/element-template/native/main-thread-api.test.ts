@@ -94,7 +94,7 @@ describe('injectCalledByNative', () => {
 
     globalAny.updateGlobalProps({ theme: 'light' });
 
-    expect(__FlushElementTree).toHaveBeenCalledWith(undefined, {});
+    expect(__FlushElementTree).toHaveBeenCalledWith();
     expect(globalThis.lynx.__globalProps).toEqual({ theme: 'dark' });
     expect(vi.mocked(renderMainThread)).not.toHaveBeenCalled();
     expect(vi.mocked(reloadMainThread)).not.toHaveBeenCalled();
