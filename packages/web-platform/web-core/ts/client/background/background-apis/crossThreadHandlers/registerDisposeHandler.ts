@@ -34,7 +34,13 @@ export function registerDisposeHandler(
         );
       }
     }
-    destroyCard(id);
+    try {
+      destroyCard(id);
+    } finally {
+      // The loader reaches the RPC handlers of this card, and through them the
+      // card itself. A group worker would keep every disposed card in memory.
+      delete (globalThis as any)['napiLoaderOnRT' + id];
+    }
   });
 }
 
