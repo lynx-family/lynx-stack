@@ -1,0 +1,245 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+import { Component, options, render } from 'preact';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useEffect } from '../../../src/index';
+import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
+import { resetFunctionCallReturnListener } from '../../../src/core/thread-function-call/return-value';
+import { runBackgroundFunction, runOnBackground } from '../../../src/core/background-function/run-on-background';
+import { runOnMainThread } from '../../../src/snapshot/worklet/call/runOnMainThread';
+import { getExecutingSnapshotDocument } from '../../../src/snapshot/lifecycle/rootScope';
+import {
+  hydrateBackgroundSnapshotRoot,
+  replaceCommitHook,
+  removeCommitHookForTesting,
+} from '../../../src/snapshot/lifecycle/patch/commit';
+import { destroyBackgroundSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
+import { createBackgroundSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
+import { initEventListeners } from '../../../src/worklet-runtime/listeners';
+import { injectUpdateMainThread, updateSnapshotRoot } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
+import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
+import { LifecycleConstant } from '../../../src/snapshot/lifecycle/constant';
+import { globalEnvManager } from '../utils/envManager';
+import { waitSchedule } from '../utils/nativeMethod';
+
+beforeEach(() => {
+  globalEnvManager.resetEnv();
+  globalThis.SystemInfo.lynxSdkVersion = '2.16';
+  clearConfigCacheForTesting();
+  initWorklet();
+  initEventListeners();
+  injectUpdateMainThread();
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+});
+afterEach(() => {
+  globalEnvManager.switchToBackground();
+  resetFunctionCallReturnListener();
+  removeCommitHookForTesting();
+  vi.restoreAllMocks();
+  globalEnvManager.resetEnv();
+});
+
+function mount(ui) {
+  const commits = [];
+  const root = createBackgroundSnapshotRoot((patch, options, finish) => commits.push({ patch, options, finish }));
+  render(ui, root);
+  return { root, commits };
+}
+function apply(commit) {
+  globalEnvManager.switchToMainThread();
+  updateSnapshotRoot(
+    { data: JSON.stringify(commit.patch), patchOptions: commit.options },
+    commit.options.reloadVersion,
+  );
+  globalEnvManager.switchToBackground();
+  commit.finish();
+}
+
+it('captures render ownership for later calls and hydrates only B queued work', async () => {
+  const calls = {};
+  const worklet = { _wkltId: 'root-call' };
+  globalEnvManager.switchToMainThread();
+  registerWorklet('main-thread', 'root-call', value => value);
+  globalEnvManager.switchToBackground();
+  function App({ name }) {
+    calls[name] = runOnMainThread(worklet);
+    return null;
+  }
+  const a = mount(<App name='A' />);
+  const b = mount(<App name='B' />);
+  const aDone = vi.fn();
+  const bDone = vi.fn();
+  void calls.A('A').then(aDone);
+  void calls.B('B').then(bDone);
+  expect(a.commits).toEqual([]);
+  expect(b.commits).toEqual([]);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+  hydrateBackgroundSnapshotRoot(b.root, { id: -200, type: 'root' });
+  expect(b.commits[0].patch.delayedRunOnMainThreadData).toHaveLength(1);
+  apply(b.commits.shift());
+  await waitSchedule();
+  expect(bDone).toHaveBeenCalledExactlyOnceWith('B');
+  expect(aDone).not.toHaveBeenCalled();
+  hydrateBackgroundSnapshotRoot(a.root, { id: -100, type: 'root' });
+  apply(a.commits.shift());
+  await waitSchedule();
+  expect(aDone).toHaveBeenCalledExactlyOnceWith('A');
+  void calls.B('B again').then(bDone);
+  expect(b.commits).toHaveLength(1);
+  apply(b.commits.shift());
+  await waitSchedule();
+  expect(bDone).toHaveBeenLastCalledWith('B again');
+});
+
+it('binds effect and cleanup calls and ignores a late return for a destroyed root', async () => {
+  const worklet = { _wkltId: 'effect-call' };
+  const complete = vi.fn();
+  let call;
+  function App() {
+    useEffect(() => {
+      call = runOnMainThread(worklet);
+      void call().then(complete);
+      return () => {
+        void runOnMainThread(worklet)();
+      };
+    }, []);
+    return null;
+  }
+  const a = mount(<App />);
+  await waitSchedule();
+  expect(a.root.ownerDocument.mainThreadCalls).toHaveLength(1);
+  hydrateBackgroundSnapshotRoot(a.root, { id: -100, type: 'root' });
+  const id = a.commits[0].patch.delayedRunOnMainThreadData[0].resolveId;
+  destroyBackgroundSnapshotRoot(a.root);
+  globalEnvManager.switchToMainThread();
+  lynx.getJSContext().dispatchEvent({
+    type: WorkletEvents.FunctionCallRet,
+    data: JSON.stringify({ resolveId: id, returnValue: 'stale', reloadVersion: 0 }),
+  });
+  globalEnvManager.switchToBackground();
+  void call();
+  await waitSchedule();
+  expect(complete).not.toHaveBeenCalled();
+  expect(a.root.ownerDocument.functionReturnIds.size).toBe(0);
+  expect(a.root.ownerDocument.mainThreadCalls).toEqual([]);
+});
+
+it('scopes class lifecycle callbacks without retaining a global root between callbacks', () => {
+  const observed = [];
+  class App extends Component {
+    componentDidMount() {
+      observed.push(getExecutingSnapshotDocument());
+    }
+    componentWillUnmount() {
+      observed.push(getExecutingSnapshotDocument());
+    }
+    render() {
+      return null;
+    }
+  }
+  const a = mount(<App />);
+  destroyBackgroundSnapshotRoot(a.root);
+  expect(observed).toEqual([a.root.ownerDocument, a.root.ownerDocument]);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+});
+
+it('scopes repeated effect hooks and copies worklet attributes to their owner', async () => {
+  const documentSeen = [];
+  const worklet = { _wkltId: 'event-call', _jsFn: { cb: { _jsFnId: 1, _fn: vi.fn() } } };
+  function App() {
+    useEffect(() => {
+      documentSeen.push(getExecutingSnapshotDocument());
+    }, []);
+    return <view main-thread:bindtap={worklet} />;
+  }
+  const a = mount(<App />);
+  const vnode = a.root.__k.__k[0];
+  options.diffed(vnode);
+  await waitSchedule();
+  hydrateBackgroundSnapshotRoot(a.root, { id: -100, type: 'root' });
+  expect(a.root.ownerDocument.backgroundContextIds.size).toBeGreaterThan(0);
+  expect(documentSeen).toEqual([a.root.ownerDocument]);
+  expect(worklet._execId).toBeUndefined();
+  destroyBackgroundSnapshotRoot(a.root);
+});
+
+it('keeps sdk 2.14 calls scoped without a background-function exec id and rejects stale main-thread patches', () => {
+  globalThis.SystemInfo.lynxSdkVersion = '2.14';
+  clearConfigCacheForTesting();
+  function App() {
+    void runOnMainThread({ _wkltId: 'old-sdk' })();
+    return <view main-thread:bindtap={{ _wkltId: 'old-sdk' }} />;
+  }
+  const a = mount(<App />);
+  hydrateBackgroundSnapshotRoot(a.root, { id: -100, type: 'root' });
+  expect(a.root.ownerDocument.backgroundContextIds.size).toBe(0);
+  globalEnvManager.switchToMainThread();
+  const flush = vi.spyOn(globalThis, '__FlushElementTree');
+  updateSnapshotRoot({ data: '{}', patchOptions: { reloadVersion: 1 } }, 2);
+  expect(flush).not.toHaveBeenCalled();
+  globalEnvManager.switchToBackground();
+  destroyBackgroundSnapshotRoot(a.root);
+});
+
+it('runs background functions in their root scope and ignores contexts after that root is destroyed', () => {
+  const callback = vi.fn(() => getExecutingSnapshotDocument());
+  const worklet = { _wkltId: 'background-call', _jsFn: { cb: { _jsFnId: 7, _fn: callback } } };
+  function App() {
+    return <view main-thread:bindtap={worklet} />;
+  }
+  const a = mount(<App />);
+  hydrateBackgroundSnapshotRoot(a.root, { id: -100, type: 'root' });
+  const [execId] = a.root.ownerDocument.backgroundContextIds;
+  const obj = { _execId: execId, _jsFnId: 7, _rootScoped: true };
+  runBackgroundFunction({ obj, params: [], resolveId: 1 });
+  expect(callback).toHaveReturnedWith(a.root.ownerDocument);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+  destroyBackgroundSnapshotRoot(a.root);
+  expect(() => runBackgroundFunction({ obj, params: [], resolveId: 2 })).not.toThrow();
+  expect(callback).toHaveBeenCalledTimes(1);
+});
+
+it('delivers scoped background requests and releases only their contexts on native GC', async () => {
+  const callback = vi.fn(() => 'B');
+  const worklet = { _wkltId: 'gc-call', _jsFn: { cb: { _jsFnId: 8, _fn: callback } } };
+  function App() {
+    return <view main-thread:bindtap={worklet} />;
+  }
+  const b = mount(<App />);
+  hydrateBackgroundSnapshotRoot(b.root, { id: -200, type: 'root' });
+  const [execId] = b.root.ownerDocument.backgroundContextIds;
+  const obj = { _execId: execId, _jsFnId: 8, _rootScoped: true };
+  b.root.ownerDocument.disposed = true;
+  runBackgroundFunction({ obj, params: [], resolveId: 99 });
+  expect(callback).not.toHaveBeenCalled();
+  b.root.ownerDocument.disposed = false;
+  globalEnvManager.switchToMainThread();
+  const promise = runOnBackground(obj)();
+  await expect(promise).resolves.toBe('B');
+  lynx.getJSContext().dispatchEvent({ type: WorkletEvents.releaseBackgroundWorkletCtx, data: [execId] });
+  globalEnvManager.switchToBackground();
+  expect(b.root.ownerDocument.backgroundContextIds.size).toBe(0);
+  destroyBackgroundSnapshotRoot(b.root);
+});
+
+it('does not wrap the same queued component callback twice', () => {
+  class App extends Component {
+    render() {
+      return null;
+    }
+  }
+  const a = mount(<App />);
+  const vnode = a.root.__k.__k[0];
+  const callback = vi.fn(() => getExecutingSnapshotDocument());
+  vnode.__c.__h.push(callback);
+  options.diffed(vnode);
+  const scoped = vnode.__c.__h[0];
+  options.diffed(vnode);
+  expect(vnode.__c.__h[0]).toBe(scoped);
+  scoped.call(vnode.__c);
+  expect(callback).toHaveReturnedWith(a.root.ownerDocument);
+});

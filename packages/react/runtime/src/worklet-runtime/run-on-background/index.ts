@@ -19,6 +19,7 @@ interface RunOnBackgroundDelayImpl {
   clearDelayedBackgroundFunctions(): void;
   delayRunOnBackground(fnObj: JsFnHandle, fn: (fnId: number, execId: number) => void): void;
   runDelayedBackgroundFunctions(): void;
+  runHydratedBackgroundFunctions(): void;
 }
 
 function isStaleHydratedEpoch(
@@ -69,6 +70,18 @@ function initRunOnBackgroundDelay(): RunOnBackgroundDelayImpl {
         }
       }
     },
+    runHydratedBackgroundFunctions(): void {
+      // Keep indices stable while sibling roots still own unbound handles.
+      const queue = instance.delayedBackgroundFunctionArray;
+      for (let index = 0; index < queue.length; index++) {
+        const details = queue[index];
+        if (!details?.jsFnHandle) continue;
+        queue[index] = undefined;
+        pendingHandles.delete(details.jsFnHandle);
+        details.task(details.jsFnHandle._jsFnId!, details.jsFnHandle._execId!);
+      }
+      if (queue.every(details => !details)) instance.delayedBackgroundFunctionArray = [];
+    },
   };
   return instance;
 }
@@ -81,11 +94,13 @@ function hydrateJsFnHandles(
   fnObjs: Record<string, JsFnHandle>, // example: {"_jsFn1":{"_jsFnId":1}}
   firstScreenFnObjs: Record<string, JsFnHandle>, // example: {"_jsFn1":{"_isFirstScreen":true,"_delayIndices":[0]}}
   execId: number,
+  rootScoped?: boolean,
 ): void {
   const delayImpl = lynxWorkletImpl!._runOnBackgroundDelayImpl;
   const currentEpoch = delayImpl.epoch;
   for (const fnName in fnObjs) {
     const fnObj = fnObjs[fnName]!;
+    if (rootScoped) fnObj._rootScoped = true;
     fnObj._execId = execId;
     const firstScreenFnObj: JsFnHandle | undefined = firstScreenFnObjs[fnName];
     if (!firstScreenFnObj) {
@@ -129,6 +144,7 @@ function bindCapturedJsFnHandle(
   const targetExecId = handle._execId ?? rootCtx._execId;
   if (targetExecId !== undefined) {
     handle._execId = targetExecId;
+    if (rootCtx['_rootScoped']) handle._rootScoped = true;
     lynxWorkletImpl._jsFunctionLifecycleManager?.addRef(
       targetExecId,
       handle,

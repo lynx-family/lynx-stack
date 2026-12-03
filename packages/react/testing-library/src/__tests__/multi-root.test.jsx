@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { createRef, useState } from '@lynx-js/react';
+import { createRef, runOnMainThread, useEffect, useState } from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, render } from '..';
@@ -82,4 +82,33 @@ test('B hydrates and inserts new content while A is still waiting for its first 
   a.hydrate();
   expect(a.getByText('A: 1')).toBeInTheDocument();
   expect(b.getByText('B: 1')).toBeInTheDocument();
+});
+
+test('B completes a main-thread call while A still waits, and destroyed A never runs it', async () => {
+  const completed = [];
+  function App({ name }) {
+    useEffect(() => {
+      const getName = runOnMainThread(() => {
+        'main thread';
+        return name;
+      });
+      void getName().then(value => completed.push(value));
+    }, []);
+    return <text>{name}</text>;
+  }
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const a = renderSnapshotRoot(<App name='A' />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<App name='B' />, page.getByTestId('B'));
+  roots.push(a, b);
+  expect(completed).toEqual([]);
+  await act(async () => b.hydrate());
+  expect(completed).toEqual(['B']);
+  a.unmount();
+  await act(async () => a.hydrate());
+  expect(completed).toEqual(['B']);
 });

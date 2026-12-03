@@ -22,8 +22,9 @@ function updateMainThread(
     data: string;
     patchOptions: PatchOptions;
   },
+  partialHydration = false,
 ): void {
-  if ((patchOptions.reloadVersion) < getReloadVersion()) {
+  if (!partialHydration && (patchOptions.reloadVersion) < getReloadVersion()) {
     return;
   }
 
@@ -80,7 +81,7 @@ function updateMainThread(
       markTiming('patchChangesEnd');
       markTiming('mtsRenderEnd');
       if (patchOptions.isHydration) {
-        setMainThreadHydrating(false);
+        setMainThreadHydrating(false, partialHydration);
       }
     }
     applyRefQueue();
@@ -109,6 +110,15 @@ function updateMainThread(
   }
 }
 
+/** Applies only the current lifetime's update for an independently hydrated root. */
+function updateSnapshotRoot(
+  payload: { data: string; patchOptions: PatchOptions },
+  reloadVersion: number,
+): void {
+  if (payload.patchOptions.reloadVersion !== reloadVersion) return;
+  updateMainThread(payload, true);
+}
+
 function injectUpdateMainThread(): void {
   Object.assign(globalThis, { [LifecycleConstant.patchUpdate]: updateMainThread });
 }
@@ -116,4 +126,4 @@ function injectUpdateMainThread(): void {
 /**
  * @internal
  */
-export { injectUpdateMainThread };
+export { injectUpdateMainThread, updateSnapshotRoot };

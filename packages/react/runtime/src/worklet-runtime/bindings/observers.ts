@@ -58,6 +58,11 @@ export function clearDelayedRunOnBackgroundFunctions(): void {
   impl._runOnBackgroundDelayImpl?.clearDelayedBackgroundFunctions?.();
 }
 
+/** Completes a single root without discarding a sibling's first-screen handles. */
+export function onRootHydrationFinished(): void {
+  globalThis.lynxWorkletImpl?._runOnBackgroundDelayImpl.runHydratedBackgroundFunctions();
+}
+
 /**
  * This must be called when the hydration is finished.
  */

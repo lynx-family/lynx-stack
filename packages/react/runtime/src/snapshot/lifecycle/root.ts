@@ -5,7 +5,9 @@
 import { render } from 'preact';
 import type { ComponentChild, ContainerNode } from 'preact';
 
+import { releaseBackgroundFunctionContexts } from '../../core/background-function/run-on-background.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
+import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import { createBackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { hydrationMap } from '../snapshot/snapshotInstanceHydrationMap.js';
@@ -25,6 +27,12 @@ export function destroyBackgroundSnapshotRoot(root: BackgroundSnapshotInstance):
     document.commitTasks.clear();
     document.refs.clear();
     document.uiOps.length = 0;
+    document.events.length = 0;
+    document.mainThreadCalls.length = 0;
+    dropFunctionCallReturnIds([...document.functionReturnIds], false);
+    document.functionReturnIds.clear();
+    releaseBackgroundFunctionContexts(document.backgroundContextIds);
+    document.backgroundContextIds.clear();
     document.portalInserts.length = 0;
     document.pending.removals.length = 0;
   }
