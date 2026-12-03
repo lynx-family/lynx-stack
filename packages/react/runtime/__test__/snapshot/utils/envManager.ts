@@ -9,6 +9,7 @@ import {
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
+import { resetSnapshotEvents } from '../../../src/snapshot/lifecycle/event/delayEvents.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
 import { __root, setRoot } from '../../../src/root.js';
@@ -101,6 +102,7 @@ export class EnvManager {
     // `renderPage` no longer resets the first-screen state (it is initialized once
     // at module load), so reset it here for test isolation across tests.
     resetFirstScreenSyncState();
+    resetSnapshotEvents();
     const workletImpl = this.target.lynxWorkletImpl;
     if (workletImpl?._jsFunctionLifecycleManager?.recreate) {
       workletImpl._jsFunctionLifecycleManager = workletImpl._jsFunctionLifecycleManager.recreate();

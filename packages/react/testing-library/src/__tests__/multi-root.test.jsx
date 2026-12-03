@@ -3,7 +3,15 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { createRef, runOnBackground, runOnMainThread, useEffect, useMainThreadRef, useState } from '@lynx-js/react';
+import {
+  createPortal,
+  createRef,
+  runOnBackground,
+  runOnMainThread,
+  useEffect,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, fireEvent, render } from '..';
@@ -173,4 +181,44 @@ test('B inserts a node before its ref operation executes over a delayed event tr
   expect(b.getByText('New B node')).toHaveAttribute('data-measured', 'B');
   expect(query).toHaveBeenCalledTimes(1);
   expect(a.getByText('A is waiting')).toBeInTheDocument();
+});
+
+test('unmounting A removes its portal inside B without removing B content or state', () => {
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const target = lynx.createSelectorQuery().select('[data-testid="B"]');
+  const portalTap = vi.fn();
+  function A() {
+    return (
+      <view>
+        <text>A</text>
+        {createPortal(<text bindtap={portalTap}>A portal</text>, target)}
+      </view>
+    );
+  }
+  let update;
+  function B() {
+    const [count, setCount] = useState(0);
+    if (__BACKGROUND__) update = setCount;
+    return <text>{`B: ${count}`}</text>;
+  }
+  const a = renderSnapshotRoot(<A />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<B />, page.getByTestId('B'));
+  roots.push(a, b);
+  b.hydrate();
+  a.hydrate();
+  expect(b.getByText('A portal')).toBeInTheDocument();
+  const portalElement = b.getByText('A portal');
+  fireEvent.tap(portalElement);
+  expect(portalTap).toHaveBeenCalledTimes(1);
+  a.unmount();
+  fireEvent.tap(portalElement);
+  expect(portalTap).toHaveBeenCalledTimes(1);
+  expect(b.queryByText('A portal')).not.toBeInTheDocument();
+  act(() => update(1));
+  expect(b.getByText('B: 1')).toBeInTheDocument();
 });

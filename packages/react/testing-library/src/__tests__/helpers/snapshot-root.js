@@ -5,11 +5,12 @@
 import { cloneElement, render as preactRender } from 'preact';
 import { act } from 'preact/test-utils';
 import { within } from '@testing-library/dom';
-import { disposeWorkletRoot, withWorkletRoot, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import { withWorkletRoot, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { hydrateBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/patch/commit.js';
 import { updateSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import { destroyBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/root.js';
+import { destroyMainThreadSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/mainThreadRoot.js';
 import { render as renderMainThread } from '../../../../runtime/lib/snapshot/renderToOpcodes/index.js';
 import { createBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/snapshot/backgroundSnapshot.js';
 import { SnapshotInstance } from '../../../../runtime/lib/snapshot/snapshot/snapshot.js';
@@ -53,8 +54,7 @@ export function renderSnapshotRoot(ui, container, { ordered = false, deferCommit
       }),
     unmount: () => {
       lynxTestingEnv.switchToMainThread();
-      mainRoot.removeChildren();
-      disposeWorkletRoot(scope);
+      destroyMainThreadSnapshotRoot(mainRoot, scope);
       lynxTestingEnv.switchToBackgroundThread();
       act(() => destroyBackgroundSnapshotRoot(backgroundRoot));
     },

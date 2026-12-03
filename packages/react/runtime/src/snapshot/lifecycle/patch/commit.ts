@@ -41,7 +41,8 @@ import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapsh
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
-import { flushSnapshotRootEvents } from '../event/rootEvents.js';
+import { takeFrameEvents } from '../event/delayEvents.js';
+import { dispatchSnapshotRootEvent, flushSnapshotRootEvents } from '../event/rootEvents.js';
 import { isRendering } from '../isRendering.js';
 import { runDelayedUiOps } from '../ref/delay.js';
 
@@ -143,6 +144,9 @@ function hydrateBackgroundSnapshotRoot(
   if (document.disposed || reloadVersion !== document.reloadVersion || document.pending.patch !== undefined) return;
   submitRootPatch(document, hydrate(frame, root), true);
   flushSnapshotRootEvents(root);
+  for (const [handlerName, data] of takeFrameEvents(frame)) {
+    dispatchSnapshotRootEvent(root, { handlerName, data, reloadVersion });
+  }
 }
 
 let commitHookInstalled = false;
