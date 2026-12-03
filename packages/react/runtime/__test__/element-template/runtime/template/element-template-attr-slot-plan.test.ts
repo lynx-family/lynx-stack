@@ -6,14 +6,16 @@ import {
 } from '../../../../src/element-template/background/attr-slots.js';
 import { resetElementTemplateBackgroundFunctionRuntime } from '../../../../src/element-template/runtime/template/main-thread-background-function.js';
 import {
-  __etAttrPlanMap,
+  __etAttrPlanBundle,
+  adaptEventAttrSlot,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
   clearEtAttrPlanMap,
-  type EtAttrAdapter,
+  getEtAttrPlan,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 import { isMTEventNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-event-ctx.js';
 import type { MTRefNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-ref-ctx.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
@@ -50,19 +52,23 @@ describe('ElementTemplate attr slot plan registry', () => {
     clearRefState();
   });
 
-  it('uses undefined as the unregistered template fast path', () => {
-    expect(__etAttrPlanMap._et_without_backend_attrs).toBeUndefined();
+  it('returns undefined for unregistered bundles and templates', () => {
+    expect(getEtAttrPlan('_et_without_backend_attrs')).toBeUndefined();
+    expect(getEtAttrPlan('__Card__:_et_without_backend_attrs')).toBeUndefined();
   });
 
-  it('keeps the map object stable when clearing test state', () => {
-    const map = __etAttrPlanMap;
-    const adaptSlot: EtAttrAdapter = (_, __, value) => String(value);
+  it('lazily decodes encoded bundle entries in place and clears them on reset', () => {
+    const plans = __etAttrPlanBundle('__Card__');
+    plans._et_card = 'e0,r2';
 
-    __etAttrPlanMap._et_card = [0, adaptSlot];
+    const decoded = getEtAttrPlan('__Card__:_et_card');
+    expect(decoded).toEqual([0, adaptEventAttrSlot, 2, adaptRefAttrSlot]);
+    expect(plans._et_card).toBe(decoded);
+    expect(getEtAttrPlan('__Card__:_et_card')).toBe(decoded);
+    expect(getEtAttrPlan('__Card__:_et_missing')).toBeUndefined();
+
     clearEtAttrPlanMap();
-
-    expect(__etAttrPlanMap).toBe(map);
-    expect(__etAttrPlanMap._et_card).toBeUndefined();
+    expect(getEtAttrPlan('__Card__:_et_card')).toBeUndefined();
   });
 
   it('prepares direct ref slots as native ref markers', () => {
@@ -85,7 +91,7 @@ describe('ElementTemplate attr slot plan registry', () => {
   });
 
   it('prepares registered ref attr slots through the attr plan consumer', () => {
-    __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
 
     expect(prepareAttributeSlots('_et_ref', -2, [() => {}])).toEqual(['-2-0']);
     expect(prepareAttributeSlots('_et_ref', -2, [1])).toEqual(['-2-0']);
@@ -212,7 +218,7 @@ describe('ElementTemplate attr slot plan registry', () => {
 
   it('prepares registered direct main-thread event slots through the attr plan consumer', () => {
     const ctx = { _wkltId: 'main-thread-event' };
-    __etAttrPlanMap._et_mt_event = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('_et_mt_event', [0, adaptMTEventAttrSlot]);
 
     const preparedSlots = prepareAttributeSlots('_et_mt_event', -2, [ctx]);
     const wrapper = expectMTEventPreparedWrapper(preparedSlots[0]);
@@ -304,7 +310,7 @@ describe('ElementTemplate attr slot plan registry', () => {
   it('queues registered ref slot updates from previous and next raw slots', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
 
     queueRefAttributeSlotUpdates('_et_ref', { instanceId: -2 }, [oldRef], [newRef]);
     flushPendingRefs();
@@ -319,14 +325,14 @@ describe('ElementTemplate attr slot plan registry', () => {
     const directRef = vi.fn();
     const objectRef = { current: null };
     const spreadRef = vi.fn();
-    __etAttrPlanMap._et_multi_ref = [
+    setEtAttrPlan('_et_multi_ref', [
       0,
       adaptRefAttrSlot,
       1,
       adaptRefAttrSlot,
       2,
       adaptSpreadAttrSlot,
-    ];
+    ]);
 
     const rawSlots = [directRef, objectRef, { ref: spreadRef }];
 
@@ -352,12 +358,12 @@ describe('ElementTemplate attr slot plan registry', () => {
   it('queues spread ref cleanup without detaching sibling direct refs', () => {
     const directRef = vi.fn();
     const spreadRef = vi.fn();
-    __etAttrPlanMap._et_multi_ref = [
+    setEtAttrPlan('_et_multi_ref', [
       0,
       adaptRefAttrSlot,
       1,
       adaptSpreadAttrSlot,
-    ];
+    ]);
 
     queueRefAttributeSlotUpdates(
       '_et_multi_ref',

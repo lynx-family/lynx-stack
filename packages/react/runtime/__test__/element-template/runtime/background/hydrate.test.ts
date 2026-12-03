@@ -20,7 +20,6 @@ import type {
   SerializedTypedNode,
 } from '../../../../src/element-template/protocol/types.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
@@ -28,6 +27,7 @@ import {
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { hydrateBackground as hydrate } from '../../test-utils/debug/hydrate.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createHydrationTemplate(
   handleId: number,
@@ -121,7 +121,7 @@ describe('hydrate', () => {
   });
 
   it('hydrates direct MTEvent slots without serializing deep-equal wrappers', () => {
-    __etAttrPlanMap.root = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTEventAttrSlot]);
     const ctx = { _wkltId: 'tap', _c: { items: [1, 2], label: 'same' } };
     const root = new BackgroundElementTemplateInstance('root', [ctx]);
     const serialized = createHydrationTemplate(root.instanceId, 'root', {
@@ -161,7 +161,7 @@ describe('hydrate', () => {
   });
 
   it('keeps deep-equal hydrate wrappers skipped when the planned adapter is not MTEvent', () => {
-    __etAttrPlanMap.root = [0, adaptEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptEventAttrSlot]);
     const wrapper = { type: 'worklet', value: { _wkltId: 'tap' } };
     const root = new BackgroundElementTemplateInstance('root');
     root.attributeSlots = [wrapper];
@@ -177,7 +177,7 @@ describe('hydrate', () => {
   });
 
   it('hydrates callback MTRef slots without serializing deep-equal wrappers', () => {
-    __etAttrPlanMap.root = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTRefAttrSlot]);
     const callback = { _wkltId: 'ref-callback', _c: { items: [1, 2], label: 'same' } };
     const root = new BackgroundElementTemplateInstance('root');
     root.attributeSlots = [{ type: 'main-thread-ref', value: callback }];
@@ -204,7 +204,7 @@ describe('hydrate', () => {
   });
 
   it('keeps deep-equal object MTRef hydrate wrappers skipped', () => {
-    __etAttrPlanMap.root = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTRefAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     root.attributeSlots = [{ type: 'main-thread-ref', value: { _wvid: 7 } }];
 
@@ -219,7 +219,7 @@ describe('hydrate', () => {
   });
 
   it.each([null, undefined])('forces MTRef hydrate clears when native serialization contains %s', (before) => {
-    __etAttrPlanMap.root = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTRefAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root', [null]);
 
     const stream = hydrate(
@@ -238,7 +238,7 @@ describe('hydrate', () => {
   });
 
   it('keeps direct MTEvent hydrate clears on the normal null diff path', () => {
-    __etAttrPlanMap.root = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root', [false]);
 
     const stream = hydrate(
@@ -257,7 +257,7 @@ describe('hydrate', () => {
   });
 
   it('keeps ordinary post-hydration direct MTEvent deep-equal updates skipped', () => {
-    __etAttrPlanMap.root = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan('root', [0, adaptMTEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root', [{ _wkltId: 'tap' }]);
 
     markElementTemplateHydrated();
@@ -268,7 +268,7 @@ describe('hydrate', () => {
   });
 
   it('forces spread slot hydration only when live main-thread capabilities or main-thread:ref keys exist', () => {
-    __etAttrPlanMap.root = [
+    setEtAttrPlan('root', [
       0,
       adaptSpreadAttrSlot,
       1,
@@ -281,7 +281,7 @@ describe('hydrate', () => {
       adaptSpreadAttrSlot,
       5,
       adaptSpreadAttrSlot,
-    ];
+    ]);
     const gestureSpread = {
       'main-thread:gesture': { type: 'gesture', value: [] },
     };

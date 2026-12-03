@@ -40,7 +40,6 @@ export interface BTSEventEntry {
 
 /** @internal */
 export interface BTSPageScope {
-  appId: string;
   app: HostBTSApp;
   lynx: HostLynxObject | undefined;
   rawInitData: Record<string, unknown> | undefined;
@@ -60,9 +59,7 @@ const btsScopeMap = new WeakMap<HostBTSApp, BTSPageScope>();
 /** @internal */
 export function assertScopeAlive(scope: BTSPageScope): void {
   if (scope.destroyed) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/bts] Cannot register or activate a capability on a destroying or destroyed page. Check page.isDestroyed() before registering in async callbacks.',
-    );
+    throw new Error('[lynx-runtime/bts] destroying or destroyed page');
   }
 }
 
@@ -187,7 +184,6 @@ function createBTSPageScope(
   const initData = mergeBTSInitData(rawInitData, params?.updateData);
 
   const scope: BTSPageScope = {
-    appId: params?.appGUID ?? targetApp.nativeAppId ?? '',
     app: targetApp,
     lynx: boundLynx,
     rawInitData,
@@ -271,9 +267,7 @@ export function resolveCurrentHostScope(): BTSPageScope {
   const lexicalLynx = typeof lynx === 'undefined' ? undefined : lynx;
   const resolved = resolveOptionalHostApp(host, lexicalLynx);
   if (!resolved) {
-    throw new Error(
-      '[@lynx-js/lynx-runtime/bts] Unable to resolve BTS App instance (`tt`). Call bindPage() synchronously during BTS page bootstrap and retain the returned handle.',
-    );
+    throw new Error('[lynx-runtime/bts] Unable to resolve BTS App');
   }
   return createBTSPageScope(resolved, host, lexicalLynx);
 }

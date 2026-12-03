@@ -6,7 +6,6 @@ import { destroyAllElementTemplateListStates } from '../../../../src/element-tem
 import { setupPage } from '../../../../src/element-template/runtime/page/page.js';
 import { setRoot } from '../../../../src/element-template/runtime/page/root-instance.js';
 import {
-  __etAttrPlanMap,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
@@ -25,6 +24,7 @@ vi.mock('../../../../src/element-template/runtime/render/render-direct.js', () =
 }));
 
 import { renderToElementTemplate as mockRender } from '../../../../src/element-template/runtime/render/render-direct.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 describe('renderMainThread', () => {
   let dispatchEvent: ReturnType<typeof vi.fn>;
@@ -234,7 +234,7 @@ describe('renderMainThread', () => {
       ...previousWorkletImpl,
       _refImpl: { updateWorkletRef },
     } as typeof globalThis.lynxWorkletImpl;
-    __etAttrPlanMap._et_ref = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(
       -1,
       '_et_ref',
@@ -301,7 +301,7 @@ describe('renderMainThread', () => {
         events.push('hydrate context');
       }),
     } as typeof globalThis.lynxWorkletImpl;
-    __etAttrPlanMap._et_ref = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(-1, '_et_ref', [{ type: 'main-thread-ref', value: first }]);
     vi.mocked(mockRender).mockReturnValue({
       pageAttributes: null,
@@ -343,7 +343,7 @@ describe('renderMainThread', () => {
       globalThis.runWorklet = vi.fn(() => {
         throw new Error('ref callback failed');
       });
-      __etAttrPlanMap._et_ref = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptMTRefAttrSlot]);
       initializeMainThreadDynamicAttrSlots(-1, '_et_ref', [{
         type: 'main-thread-ref',
         value: { _wkltId: 'failed-ref' },
@@ -375,7 +375,7 @@ describe('renderMainThread', () => {
       ...previousWorkletImpl,
       _refImpl: { updateWorkletRef },
     } as typeof globalThis.lynxWorkletImpl;
-    __etAttrPlanMap._et_ref = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(
       -1,
       '_et_ref',

@@ -149,7 +149,11 @@ export class LynxViewInstance implements AsyncDisposable {
 
     this.boundingClientRectService = new BoundingClientRectService(parentDom);
     this.invokeUIMethod = createInvokeUIMethod(this.boundingClientRectService);
-    this.backgroundThread = new BackgroundThread(lynxGroupId, this);
+    this.backgroundThread = new BackgroundThread(
+      lynxGroupId,
+      this,
+      parentDom.lynxGroupScope,
+    );
     this.i18nManager = new I18nManager(
       this.backgroundThread,
       this.rootDom,

@@ -28,11 +28,11 @@ import { ElementTemplateLifecycleConstant } from '../../../../src/element-templa
 import type { SerializedCompiledNode } from '../../../../src/element-template/protocol/types.js';
 import { __root, setRoot } from '../../../../src/element-template/runtime/page/root-instance.js';
 import {
-  __etAttrPlanMap,
   adaptRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createSerializedTemplate(handleId: number, templateKey: string): SerializedCompiledNode {
   return {
@@ -119,7 +119,7 @@ describe('ElementTemplate background reload', () => {
 
     root.render(createElement('view', null));
     const oldView = (__root as BackgroundElementTemplateInstance).firstChild!;
-    __etAttrPlanMap[oldView.type] = [0, adaptRefAttrSlot];
+    setEtAttrPlan(oldView.type, [0, adaptRefAttrSlot]);
     oldView.setAttribute('attributeSlots', [callbackRef]);
     oldView.markMaterializedByHydration();
     markElementTemplateHydrated();

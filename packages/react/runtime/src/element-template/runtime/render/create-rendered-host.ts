@@ -13,7 +13,7 @@ import {
 } from '../list/list.js';
 import type { ETListItemPlatformInfo } from '../list/list.js';
 import { filterListItemPlatformInfoFromSpread } from '../list/platform-info.js';
-import { __etAttrPlanMap, hasMainThreadRefAttrSlot } from '../template/attr-slot-plan.js';
+import { getEtAttrPlan, hasMainThreadRefAttrSlot } from '../template/attr-slot-plan.js';
 import type { EtAttrAdapter } from '../template/attr-slot-plan.js';
 import {
   createElementTemplateWithReservedHandle,
@@ -79,7 +79,8 @@ export function createRenderedHost(
   }
 
   const plain = host?.plain === true;
-  const attrPlan = plain ? undefined : __etAttrPlanMap[type];
+  const planType = plain ? undefined : (host ? `${host.bundleUrl}:${host.templateKey}` : type);
+  const attrPlan = planType === undefined ? undefined : getEtAttrPlan(planType);
   const attributeSlots = attributes as SerializableValue[] | undefined;
   let preparedAttributeSlots = attributeSlots ?? null;
   if (attrPlan !== undefined) {
@@ -98,7 +99,7 @@ export function createRenderedHost(
   const identity = host ?? parseElementTemplateType(type);
   const templateKey = identity.templateKey;
   const bundleUrl = identity.bundleUrl === MAIN_BUNDLE_URL_SENTINEL ? null : identity.bundleUrl;
-  const hasMainThreadRef = !plain && /* #__NOINLINE__ */ hasMainThreadRefAttrSlot(type);
+  const hasMainThreadRef = planType !== undefined && /* #__NOINLINE__ */ hasMainThreadRefAttrSlot(planType);
   const elementRef = createElementTemplateWithReservedHandle(
     handleId,
     templateKey,

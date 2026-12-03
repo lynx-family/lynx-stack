@@ -4,6 +4,8 @@
 
 import type { ElementRef } from '@lynx-js/type-element-api';
 
+import { loadInlineIsland } from './inline.js';
+
 /** The main-thread exports provided by an island in any Lynx DSL. @public */
 export interface IslandModule<Props> {
   /** Create an independent renderer for each mounted container. */
@@ -42,6 +44,7 @@ const moduleBundles = new Map<string, Map<string, IslandModule<unknown>>>();
  * Mount an independent renderer into an existing native view on the main thread.
  * The host adapter signals background readiness and forwards prop updates and disposal
  * to the returned instance.
+ * Use `'default'` as the bundle name for a resource compiled with this runtime.
  * @public
  */
 export function mountIsland<Props>(
@@ -50,6 +53,15 @@ export function mountIsland<Props>(
   container: ElementRef,
   props: Props,
 ): IslandRenderer<Props> {
+  if (bundleName === 'default') {
+    const module = loadInlineIsland(name) as IslandModule<Props> | undefined;
+    if (typeof module?.create !== 'function') {
+      throw new Error(
+        `Inline island "${name}" must export create() from its main script`,
+      );
+    }
+    return mountModule(module, container, props);
+  }
   let modules = moduleBundles.get(bundleName);
   if (!modules) {
     modules = new Map();
@@ -76,6 +88,14 @@ export function mountIsland<Props>(
     modules.set(name, loaded);
     module = loaded;
   }
+  return mountModule(module, container, props);
+}
+
+function mountModule<Props>(
+  module: IslandModule<Props>,
+  container: ElementRef,
+  props: Props,
+): IslandRenderer<Props> {
   const renderer = module.create();
   try {
     // A page reload can replace the page while the island module stays cached.

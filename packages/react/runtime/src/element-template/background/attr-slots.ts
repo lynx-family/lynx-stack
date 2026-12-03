@@ -7,10 +7,10 @@ import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import type { ElementTemplateUpdateOp } from '../protocol/opcodes.js';
 import type { SerializableValue } from '../protocol/types.js';
 import {
-  __etAttrPlanMap,
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
   adaptTypedSpreadAttrSlot,
+  getEtAttrPlan,
   getMainThreadDynamicAttrSlotKinds,
 } from '../runtime/template/attr-slot-plan.js';
 import type { EtAttrAdapter, EtAttrAdapterContext, EtAttrPlan } from '../runtime/template/attr-slot-plan.js';
@@ -76,7 +76,7 @@ export function prepareAttributeSlots(
   rawSlots: readonly unknown[],
   options?: PrepareAttributeSlotsOptions,
 ): SerializableValue[] {
-  const attrPlan = options?.attributePlan ?? __etAttrPlanMap[templateKey];
+  const attrPlan = options?.attributePlan ?? getEtAttrPlan(templateKey);
   if (!attrPlan || attrPlan.length === 0) {
     return normalizeAttributeSlots(rawSlots);
   }
@@ -110,7 +110,7 @@ export function queueRefAttributeSlotUpdates(
   nextRawSlots?: readonly unknown[],
   attributePlan?: EtAttrPlan,
 ): void {
-  const attrPlan = attributePlan ?? __etAttrPlanMap[templateKey];
+  const attrPlan = attributePlan ?? getEtAttrPlan(templateKey);
   if (!attrPlan || attrPlan.length === 0) {
     return;
   }

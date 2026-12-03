@@ -51,7 +51,6 @@ import type {
 } from '../../../../src/element-template/protocol/types.js';
 import { __root } from '../../../../src/element-template/runtime/page/root-instance.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
@@ -66,6 +65,7 @@ import { resetFunctionCallReturnListener } from '../../../../src/core/thread-fun
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 
 import '../../../../src/element-template/native/index.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createSerializedTemplate(handleId: number, templateKey: string): SerializedCompiledNode {
   return {
@@ -627,7 +627,7 @@ describe('ElementTemplate hydration listener', () => {
     lynx.createSelectorQuery = vi.fn(() => ({ select })) as typeof lynx.createSelectorQuery;
 
     try {
-      __etAttrPlanMap._et_serialize_failure = [1, adaptEventAttrSlot, 2, adaptRefAttrSlot];
+      setEtAttrPlan('_et_serialize_failure', [1, adaptEventAttrSlot, 2, adaptRefAttrSlot]);
       resetEventStateForRuntime();
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
@@ -743,7 +743,7 @@ describe('ElementTemplate hydration listener', () => {
   });
 
   it('flushes queued direct events after hydrate registers serialized handlers', () => {
-    __etAttrPlanMap._et_event = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_event', [0, adaptEventAttrSlot]);
     resetEventStateForRuntime();
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
@@ -773,7 +773,7 @@ describe('ElementTemplate hydration listener', () => {
   });
 
   it('drops queued direct events when root replacement leaves the old event handle unmatched', () => {
-    __etAttrPlanMap._et_event = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_event', [0, adaptEventAttrSlot]);
     resetEventStateForRuntime();
     const oldReportError = lynx.reportError;
     const reportError = vi.fn();
@@ -813,7 +813,7 @@ describe('ElementTemplate hydration listener', () => {
 
   it('does not attach pending direct refs during hydrate', () => {
     const ref = vi.fn();
-    __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -847,7 +847,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -892,7 +892,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+      setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -930,7 +930,7 @@ describe('ElementTemplate hydration listener', () => {
   it('detaches and attaches spread refs on real updates after hydrate', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -976,7 +976,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -1180,7 +1180,7 @@ describe('ElementTemplate hydration listener', () => {
     lynx.reportError = reportError;
 
     try {
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
       const dispatchSpy = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');

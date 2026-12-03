@@ -9,6 +9,13 @@ import type {
   PipelineOptions,
 } from './types.js';
 
+const PIPELINE_OPTION_KEYS = [
+  'needTimestamps',
+  'pipelineOrigin',
+  'dsl',
+  'stage',
+] as const;
+
 /** @internal */
 export function createHostPipeline(
   perf: HostPerformanceObject | undefined,
@@ -20,14 +27,14 @@ export function createHostPipeline(
   const id = pipeline?.pipelineID;
   if (!pipeline || !id) return undefined;
 
-  if (options?.needTimestamps !== undefined) {
-    pipeline.needTimestamps = options.needTimestamps;
+  if (options) {
+    for (const key of PIPELINE_OPTION_KEYS) {
+      const value = options[key];
+      if (value !== undefined) {
+        (pipeline as Record<string, unknown>)[key] = value;
+      }
+    }
   }
-  if (options?.pipelineOrigin !== undefined) {
-    pipeline.pipelineOrigin = options.pipelineOrigin;
-  }
-  if (options?.dsl !== undefined) pipeline.dsl = options.dsl;
-  if (options?.stage !== undefined) pipeline.stage = options.stage;
   if (side === 'mts') {
     if (pipeline.pipelineOrigin) {
       perf?._onPipelineStart?.(id, pipeline.pipelineOrigin);

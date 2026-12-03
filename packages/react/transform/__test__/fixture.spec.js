@@ -394,23 +394,20 @@ describe('element template', () => {
     expect(result.code).toMatchInlineSnapshot(`
       "import { jsx as _jsx } from "react/jsx-runtime";
       import * as ReactLynxInternal from "@lynx-js/react/element-template/internal";
-      const _et_4f796f70cdd7_bundle = globDynamicComponentEntry;
-      const _et_4f796f70cdd7 = \`\${_et_4f796f70cdd7_bundle}:\${"_et_4f796f70cdd7"}\`;
-      const _et_b8da8bac988e_bundle = globDynamicComponentEntry;
-      const _et_b8da8bac988e = \`\${_et_b8da8bac988e_bundle}:\${"_et_b8da8bac988e"}\`;
+      const _et_bundle = globDynamicComponentEntry;
       /*#__PURE__*/ _jsx("list", {
           attributes: {
               "id": listId,
               "class": "feed"
           },
           $0: [
-              /*#__PURE__*/ ReactLynxInternal.__etHost(_et_4f796f70cdd7, "_et_4f796f70cdd7", _et_4f796f70cdd7_bundle, "a", [
+              /*#__PURE__*/ ReactLynxInternal.__etHost("_et_4f796f70cdd7", _et_bundle, "a", [
                   firstKey
               ], void 0, {
                   "item-key": firstKey,
                   "full-span": true
               }),
-              /*#__PURE__*/ ReactLynxInternal.__etHost(_et_b8da8bac988e, "_et_b8da8bac988e", _et_b8da8bac988e_bundle, "b", [
+              /*#__PURE__*/ ReactLynxInternal.__etHost("_et_b8da8bac988e", _et_bundle, "b", [
                   secondKey
               ], void 0, {
                   "item-key": secondKey,

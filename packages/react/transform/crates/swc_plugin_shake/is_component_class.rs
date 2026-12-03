@@ -27,13 +27,22 @@ impl Visit for TransformVisitor {
   }
 
   fn visit_call_expr(&mut self, n: &CallExpr) {
-    // check if this call is createSnapshotInstance()
+    // Check if this call is Snapshot's `createSnapshotInstance()` or
+    // Element Template's lowered host helpers (`__etHost` / `__etPlainHost`).
     if let Callee::Expr(callee) = &n.callee {
-      if let Expr::Ident(ident) = &**callee {
-        if ident.sym == *"createSnapshotInstance" {
+      match &**callee {
+        Expr::Ident(ident) if ident.sym == *"createSnapshotInstance" => {
           self.has_jsx = true;
           return;
         }
+        Expr::Member(MemberExpr {
+          prop: MemberProp::Ident(prop),
+          ..
+        }) if prop.sym == *"__etHost" || prop.sym == *"__etPlainHost" => {
+          self.has_jsx = true;
+          return;
+        }
+        _ => {}
       }
     }
 

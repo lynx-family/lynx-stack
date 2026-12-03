@@ -243,10 +243,7 @@ describe('snapshot containment guardrails', () => {
       ...walkFiles(path.join(runtimeRoot, 'types')),
       ...walkFiles(path.join(runtimeRoot, 'lazy')),
     ];
-    // Temporary compatibility allowlist while external consumers migrate off `@lynx-js/react/internal`.
-    const deprecatedTransferImportAllowlist = new Set(['src/internal.ts']);
     const experimentalImportOffenders = mainlineSources
-      .filter((file) => !deprecatedTransferImportAllowlist.has(toPosixPath(path.relative(runtimeRoot, file))))
       .filter((file) =>
         getModuleSpecifiers(file).some((specifier) => {
           if (specifier.startsWith('.')) {
@@ -269,9 +266,7 @@ describe('snapshot containment guardrails', () => {
 
     expect(transferCouplingOffenders).toEqual([]);
 
-    const deprecatedTransferSymbolAllowlist = new Set(['src/internal.ts', 'lazy/internal.js']);
     const transferRegistryOffenders = mainlineSources
-      .filter((file) => !deprecatedTransferSymbolAllowlist.has(toPosixPath(path.relative(runtimeRoot, file))))
       .filter((file) => /\bTransferRegistry\b/.test(fs.readFileSync(file, 'utf8')))
       .map((file) => toPosixPath(path.relative(runtimeRoot, file)));
 

@@ -23,7 +23,6 @@ import {
   initializeMainThreadDynamicAttrSlots,
 } from '../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -31,6 +30,7 @@ import {
 import { renderMainThread } from '../../../src/element-template/runtime/render/render-main-thread.js';
 import { renderToElementTemplate as mockRender } from '../../../src/element-template/runtime/render/render-direct.js';
 import { render as preactRender } from 'preact';
+import { setEtAttrPlan } from '../test-utils/attr-slot-plan.js';
 
 const mockedState = vi.hoisted(() => ({
   page: undefined as unknown,
@@ -204,7 +204,7 @@ describe('ElementTemplate reloadMainThread', () => {
       },
     } as typeof globalThis.lynxWorkletImpl;
     try {
-      __etAttrPlanMap._et_old = [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_old', [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot]);
       initializeMainThreadDynamicAttrSlots(
         -1,
         '_et_old',
@@ -323,7 +323,7 @@ describe('ElementTemplate reloadMainThread', () => {
     vi.stubGlobal('__GetElementByAttrSlot', vi.fn(() => element));
     vi.mocked(lynx.getJSContext).mockReturnValue({ dispatchEvent } as ReturnType<typeof lynx.getJSContext>);
     vi.mocked(mockRender).mockImplementationOnce(() => {
-      __etAttrPlanMap._et_reload_ref = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_reload_ref', [0, adaptMTRefAttrSlot]);
       initializeMainThreadDynamicAttrSlots(-1, '_et_reload_ref', [{ type: 'main-thread-ref', value: callback }]);
       return { pageAttributes: null, rootRefs: [rootRef], rootSubtreeHandles: [[{ uid: -1, ref: rootRef }]] };
     });
@@ -442,7 +442,7 @@ describe('ElementTemplate reloadMainThread', () => {
     const ctx = { _wkltId: 'new' };
     const rootRef = { type: 'ref-a' } as unknown as ElementTemplateHandle;
     vi.mocked(mockRender).mockImplementationOnce(() => {
-      __etAttrPlanMap._et_reload = [0, adaptMTEventAttrSlot];
+      setEtAttrPlan('_et_reload', [0, adaptMTEventAttrSlot]);
       initializeMainThreadDynamicAttrSlots(
         -2,
         '_et_reload',
@@ -478,9 +478,9 @@ describe('ElementTemplate reloadMainThread', () => {
     } as typeof globalThis.lynxWorkletImpl;
 
     try {
-      __etAttrPlanMap._et_first_root = [0, adaptMTRefAttrSlot];
-      __etAttrPlanMap._et_first_child = [0, adaptMTRefAttrSlot];
-      __etAttrPlanMap._et_second_root = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_first_root', [0, adaptMTRefAttrSlot]);
+      setEtAttrPlan('_et_first_child', [0, adaptMTRefAttrSlot]);
+      setEtAttrPlan('_et_second_root', [0, adaptMTRefAttrSlot]);
       initializeMainThreadDynamicAttrSlots(
         -1,
         '_et_first_root',
@@ -583,8 +583,8 @@ describe('ElementTemplate reloadMainThread', () => {
     const secondCleanupError = new Error('second subtree ref cleanup failed');
     const firstThrowingRef: { _wkltId: string; _unmount?: () => void } = { _wkltId: 'first-ref' };
     const secondThrowingRef: { _wkltId: string; _unmount?: () => void } = { _wkltId: 'second-ref' };
-    __etAttrPlanMap._et_first_root = [0, adaptMTRefAttrSlot];
-    __etAttrPlanMap._et_second_root = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_first_root', [0, adaptMTRefAttrSlot]);
+    setEtAttrPlan('_et_second_root', [0, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(-1, '_et_first_root', [{ type: 'main-thread-ref', value: firstThrowingRef }]);
     initializeMainThreadDynamicAttrSlots(-2, '_et_second_root', [{
       type: 'main-thread-ref',

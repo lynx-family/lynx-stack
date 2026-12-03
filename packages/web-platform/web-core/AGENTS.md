@@ -46,6 +46,7 @@ TypeScript bindings that load the WASM module and build the browser environment.
 Handles DOM rendering and user interaction.
 
 - **`LynxView.ts`**: The `<lynx-view>` custom element. It initializes the `LynxViewInstance` and acts as the entry point.
+- **`pageWorkerGroup.ts`**: Finds the background worker for `lynx-group-scope="page"`. A same-origin top-level page owns a dedicated worker. Otherwise, the frames use a `SharedWorker` with a random name, which they look up in each other.
 - `ts/client/mainthread/TemplateManager.ts`: Manages template loading and processing. a dedicated `decode.worker.js` to parse binary templates off-main-thread.
 - `src/template/template_sections/style_info`: Contains style information modules (`raw_style_info.rs`, `css_property.rs`, `style_info_decoder.rs`) which define the schema and decoding logic for styles.
 - `src/main_thread/style_manager.rs`: Manages styles, handles CSS selector logic and CSS OG style updates.
@@ -59,6 +60,7 @@ Runs the application logic (BTS).
 - **`startBackgroundThread.ts`**: Bootstraps the background worker, establishing RPC with the main thread.
 - **`createNativeApp.ts`**: Creates the `NativeApp` interface, which mimics the native Lynx environment for the application code. It proxies commands (like `createElement`) to the main thread via RPC.
 - **`crossThreadHandlers/createGetFields.ts`**: Bridges `NodesRef.fields()` to `registerGetFieldsHandler.ts` on the main thread for `id`, `dataset`, and `tag`, returning `{ data, status }` to lynx-core.
+- **`createAnimationFrame.ts`**: Implements `requestAnimationFrame`. Shared workers have no animation frames, so there it uses those of the card's page via RPC.
 - **`createBackgroundLynx.ts`**: Sets up the global `lynx` object in the worker.
 
 ### 3. Server Runtime (`ts/server`)

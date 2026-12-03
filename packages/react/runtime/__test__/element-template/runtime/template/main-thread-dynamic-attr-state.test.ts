@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushElementTemplate } from '../../../../src/element-template/native/flush.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   adaptSpreadAttrSlot,
@@ -34,6 +33,7 @@ import { prepareMTEventCtxForNative } from '../../../../src/element-template/run
 import type { MTEventNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-event-ctx.js';
 import type { Worklet } from '../../../../src/worklet-runtime/bindings/types.js';
 import { initWorklet } from '../../../../src/worklet-runtime/workletRuntime.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 const MT_EVENT_TEMPLATE = '_et_mt_event';
 const MT_REF_TEMPLATE = '_et_mt_ref';
@@ -61,10 +61,13 @@ function setMTRefSlot(
 }
 
 function registerMTRefSlots(handleId: number, ...slotIndexes: number[]): void {
-  __etAttrPlanMap[MT_REF_TEMPLATE] = slotIndexes.flatMap(slotIndex => [
-    slotIndex,
-    adaptMTRefAttrSlot,
-  ]);
+  setEtAttrPlan(
+    MT_REF_TEMPLATE,
+    slotIndexes.flatMap(slotIndex => [
+      slotIndex,
+      adaptMTRefAttrSlot,
+    ]),
+  );
   initializeMainThreadDynamicAttrSlots(handleId, MT_REF_TEMPLATE, []);
 }
 
@@ -355,7 +358,7 @@ describe('main-thread dynamic attr state', () => {
   it('tracks prepared MTEvent input once before committing initial slots', () => {
     const { addRef, restore } = installJsFunctionLifecycleManager();
     const ctx = { _execId: 99, _wkltId: 'tap' };
-    __etAttrPlanMap[MT_EVENT_TEMPLATE] = [0, adaptMTEventAttrSlot];
+    setEtAttrPlan(MT_EVENT_TEMPLATE, [0, adaptMTEventAttrSlot]);
 
     try {
       const slots = [{ type: 'worklet', value: ctx }];
@@ -417,12 +420,12 @@ describe('main-thread dynamic attr state', () => {
   it('keeps MTEvent and MTRef states independent on the same handle', () => {
     const ctx = { _wkltId: 'tap' };
     const ref = { _wvid: 8 };
-    __etAttrPlanMap._et_mixed = [
+    setEtAttrPlan('_et_mixed', [
       0,
       adaptMTEventAttrSlot,
       1,
       adaptMTRefAttrSlot,
-    ];
+    ]);
     initializeMainThreadDynamicAttrSlots(17, '_et_mixed', []);
 
     setMTEventSlot(17, 0, { type: 'worklet', value: ctx });
@@ -440,7 +443,7 @@ describe('main-thread dynamic attr state', () => {
 
   it('records MTEvent wrappers only for eligible native attribute slots', () => {
     const ctx = { _wkltId: 'tap' };
-    __etAttrPlanMap[MT_EVENT_TEMPLATE] = [1, adaptMTEventAttrSlot];
+    setEtAttrPlan(MT_EVENT_TEMPLATE, [1, adaptMTEventAttrSlot]);
 
     initializeMainThreadDynamicAttrSlots(17, MT_EVENT_TEMPLATE, [
       null,
@@ -458,7 +461,7 @@ describe('main-thread dynamic attr state', () => {
 
   it('records MTRef wrappers only for eligible native attribute slots', () => {
     const ref = { _wvid: 7 };
-    __etAttrPlanMap[MT_REF_TEMPLATE] = [1, adaptMTRefAttrSlot];
+    setEtAttrPlan(MT_REF_TEMPLATE, [1, adaptMTRefAttrSlot]);
 
     initializeMainThreadDynamicAttrSlots(17, MT_REF_TEMPLATE, [
       { type: 'main-thread-ref', value: { _wvid: 6 } },
@@ -672,7 +675,7 @@ describe('main-thread dynamic attr state', () => {
     const gestureCb = { _execId: 202, _wkltId: 'spread-pan' };
     const refCb = { _execId: 203, _wkltId: 'spread-ref-cb' };
     const initialObjectRef = { _wvid: 55 };
-    __etAttrPlanMap._et_spread_retain = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('_et_spread_retain', [0, adaptSpreadAttrSlot]);
 
     try {
       const initialSlot = {
@@ -756,7 +759,7 @@ describe('main-thread dynamic attr state', () => {
     const spread2Ref = { _wvid: 2 };
     globalThis.runWorklet = vi.fn(() => spread1Cleanup);
 
-    __etAttrPlanMap._et_multi_mtref = [
+    setEtAttrPlan('_et_multi_mtref', [
       0,
       adaptMTRefAttrSlot,
       1,
@@ -765,7 +768,7 @@ describe('main-thread dynamic attr state', () => {
       adaptSpreadAttrSlot,
       3,
       adaptSpreadAttrSlot,
-    ];
+    ]);
 
     try {
       initializeMainThreadDynamicAttrSlots(21, '_et_multi_mtref', [
@@ -829,7 +832,7 @@ describe('main-thread dynamic attr state', () => {
       const maskedCleanup = vi.fn();
       const maskedCb = { _wkltId: 'masked-cb', _execId: 302 };
       globalThis.runWorklet = vi.fn(() => maskedCleanup);
-      __etAttrPlanMap._et_masked_destroy = [0, adaptSpreadAttrSlot, 1, adaptSpreadAttrSlot];
+      setEtAttrPlan('_et_masked_destroy', [0, adaptSpreadAttrSlot, 1, adaptSpreadAttrSlot]);
       initializeMainThreadDynamicAttrSlots(77, '_et_masked_destroy', [
         { 'main-thread:ref': { type: 'main-thread-ref', value: maskedCb } },
         {},

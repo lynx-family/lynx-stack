@@ -92,11 +92,6 @@ export { createBackgroundFunctionHandle as transformToWorklet } from './core/bac
 
 export { loadWorkletRuntime } from '@lynx-js/react/worklet-runtime/bindings';
 export { captureMainThreadObject } from './core/capture-main-thread-object.js';
-/**
- * @deprecated Import `TransferRegistry` from `@lynx-js/react/experimental/transfer` instead.
- * Kept temporarily for external consumers migrating off `@lynx-js/react/internal`.
- */
-export { TransferRegistry } from './snapshot/experimental/transfer.js';
 
 if (__DEV__) {
   // Dev snapshot creators take the runtime as a parameter (they are

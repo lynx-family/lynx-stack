@@ -1,29 +1,30 @@
-# Author a LynXML island
+# Author a LynXML Island
 
-Implement the [island producer contract](../SKILL.md#implement-a-producer) by exporting `module.exports.create` from the main script.
+Define an Island renderer and its background interactions in a `.lynxml` document. The renderer will be embedded inside another Lynx host page, which can use its own DSL, such as ReactLynx.
 
 ## Write the document
 
-Use a `.lynxml` file with a `<lynx engine-version="…">` root and one `<script thread="main">`. Add at most one `<style>` and one `<script thread="background">` as needed. Write CommonJS in both script blocks. Use `module.exports` for exports and keep ES module `import` and `export` declarations in the host or build files. The parser reads raw script and CSS text and rejects CDATA. If the file has a stylesheet, leave `require` unshadowed in the background script so the loader can register the CSS dependency.
+Use a `.lynxml` file with a `<lynx engine-version="…">` root and one `<script thread="main">`. Add a `<style>` or a `<script thread="background">` when needed. Write inline JavaScript that the native engine can execute directly. Keep module imports in the build or host files. The parser reads raw script and CSS and rejects CDATA.
 
-This `label.lynxml` accepts a string `title` prop and draws its entire UI from the initial props.
+Implement the [island producer contract](../SKILL.md#implement-a-producer) with a factory that returns a fresh renderer. Keep its state per instance and use the container, page ID and props passed into `render`. The host owns mounting, updates and disposal.
 
-```xml
+Define the renderer factory in the main script. This `label.lynxml` supplies a `createLabel` factory for later registration; its renderer accepts a string `title` prop and draws its first frame from the host's props:
+
+```html
 <!doctype lynx>
 <lynx engine-version="3.9">
   <style>.island-label { color: green; }</style>
   <script thread="main">
-    module.exports.create = function () {
+    function createLabel() {
       let container, label, raw;
       return {
-        render({ container: hostContainer, pageId }, props) {
-          container = hostContainer;
-          const text = __CreateText(pageId);
-          __SetClasses(text, 'island-label');
+        render(context, props) {
+          container = context.container;
+          label = __CreateText(context.pageId);
+          __SetClasses(label, 'island-label');
           raw = __CreateRawText(props.title);
-          __AppendElement(text, raw);
-          __AppendElement(container, text);
-          label = text;
+          __AppendElement(label, raw);
+          __AppendElement(container, label);
         },
         update(props) {
           __SetAttribute(raw, 'text', props.title);
@@ -32,13 +33,93 @@ This `label.lynxml` accepts a string `title` prop and draws its entire UI from t
           if (label) __RemoveElement(container, label);
         },
       };
-    };
+    }
   </script>
 </lynx>
 ```
 
-Build the file with `defineExternalBundleRslibConfig` and `pluginLynx()` using a named entry such as `source.entry = { label: './label.lynxml' }`. Match the build's `engineVersion` to the document. Pass the built bundle URL and the logical entry name to the host, for example `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} />`. The host loads the main script and adopts the generated stylesheet.
-
 ## Add background interaction
 
 In `<script thread="background">`, use `lynx.getCoreContext()` to register the request listener during module evaluation. In the main renderer's `onBackgroundReady(props)`, use `lynx.getJSContext()` to register the reply listener and send the first request. When a reply changes native nodes outside the host's render commit, call `__FlushElementTree()`. Remove the instance's reply listener in `dispose()`.
+
+This example keeps the initial title visible and adds a second row with the uppercase title returned by the background thread. Each instance has its own reply event, and a revision number prevents an older reply from replacing a newer result. Replace the basic document with:
+
+```html
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <script thread="main">
+    function createLabel() {
+      let container, label, result, background, reply;
+      let revision = 0;
+      let ready = false;
+      let disposed = false;
+
+      function row(pageId, value) {
+        const text = __CreateText(pageId);
+        const raw = __CreateRawText(value);
+        __AppendElement(text, raw);
+        __AppendElement(container, text);
+        return { text, raw };
+      }
+
+      function showResult({ data }) {
+        if (disposed || data.revision !== revision) return;
+        __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
+        __FlushElementTree();
+      }
+
+      function requestUppercase(props) {
+        background.dispatchEvent({
+          type: 'uppercase',
+          data: { title: props.title, reply, revision: ++revision },
+        });
+      }
+
+      return {
+        render(context, props) {
+          container = context.container;
+          label = row(context.pageId, props.title);
+          result = row(context.pageId, 'Background thread: waiting');
+          reply = 'uppercase-result:' + __GetElementUniqueID(label.text);
+        },
+        onBackgroundReady(props) {
+          if (ready || disposed) return;
+          background = lynx.getJSContext();
+          background.addEventListener(reply, showResult);
+          ready = true;
+          requestUppercase(props);
+        },
+        update(props) {
+          __SetAttribute(label.raw, 'text', props.title);
+          __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+          if (ready) requestUppercase(props);
+        },
+        dispose() {
+          disposed = true;
+          if (ready) background.removeEventListener(reply, showResult);
+          ready = false;
+          if (label) __RemoveElement(container, label.text);
+          if (result) __RemoveElement(container, result.text);
+          container = label = result = background = undefined;
+        },
+      };
+    }
+  </script>
+  <script thread="background">
+    const main = lynx.getCoreContext();
+    main.addEventListener('uppercase', ({ data }) => {
+      const { title, reply, revision } = data;
+      main.dispatchEvent({
+        type: reply,
+        data: { title: title.toUpperCase(), revision },
+      });
+    });
+  </script>
+</lynx>
+```
+
+The host calls `onBackgroundReady` after the background entry has executed and the renderer is mounted. Register the reply listener before sending the first request, and use the latest props supplied to that hook. Prop updates reuse the same instance; disposal removes only that instance's listener and nodes. Only serializable data crosses threads.
+
+Read [Build and mount the Island](./build.md) when preparing the renderer for a consuming host.
+
+Read [Direct native preview](./lynxml-direct-preview.md) only when you need to open the Island's `.lynxml` source directly in a native host for debugging.

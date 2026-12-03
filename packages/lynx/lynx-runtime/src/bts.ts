@@ -3,17 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
-  scopeOnConfigChanged,
   scopeOnGlobalPropsChanged,
   scopeOnReload,
   scopeOnUpdateData,
 } from './bts/data.js';
 import { scopeOnGlobalEvent, scopeSetEventHandler } from './bts/events.js';
-import {
-  resolveCurrentHostScope,
-  scopeOnDestroy,
-  subscribeBTSSlot,
-} from './bts/scope.js';
+import { resolveCurrentHostScope, scopeOnDestroy } from './bts/scope.js';
 import {
   scopeCreatePipeline,
   scopeGetSystemInfo,
@@ -65,7 +60,6 @@ export function bindPage(): BTSPageRuntime {
     createPipeline: (options) => scopeCreatePipeline(scope, options),
     markTiming: (pipeline, timingKey) =>
       scopeMarkTiming(scope, pipeline, timingKey),
-    getId: () => scope.appId,
     getInitData: <T = Record<string, unknown>>() =>
       copyHostData(scope.initData) as T,
     getGlobalProps: <T = Record<string, unknown>>() =>
@@ -85,13 +79,6 @@ export function bindPage(): BTSPageRuntime {
         options: Readonly<BTSReloadOptions>,
       ) => void,
     ) => scopeOnReload<T>(scope, listener),
-    onConfigChanged: <T = Record<string, unknown>>(
-      listener: (config: Readonly<T>) => void,
-    ) => scopeOnConfigChanged<T>(scope, listener),
-    onEnterForeground: (listener: () => void) =>
-      subscribeBTSSlot(scope, 'onAppEnterForeground', listener),
-    onEnterBackground: (listener: () => void) =>
-      subscribeBTSSlot(scope, 'onAppEnterBackground', listener),
     onGlobalEvent: <Args extends unknown[] = unknown[]>(
       name: string,
       listener: (this: void, ...args: Args) => void,

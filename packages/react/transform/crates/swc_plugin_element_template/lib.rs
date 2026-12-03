@@ -233,7 +233,9 @@ where
   attr_plan_signatures_by_canonical_content: HashMap<String, String>,
   template_identity_collision_guard: TemplateIdentityCollisionGuard,
   current_template_defs: Vec<ModuleItem>,
-  host_identities: HashMap<Id, (String, Ident, bool)>,
+  bundle_ident: Option<Ident>,
+  attr_plan_entries: Vec<(String, String)>,
+  host_identities: HashMap<Id, (String, bool)>,
   comments: Option<C>,
   css_id_value: Option<f64>,
 }
@@ -275,10 +277,21 @@ where
       attr_plan_signatures_by_canonical_content: HashMap::new(),
       template_identity_collision_guard: TemplateIdentityCollisionGuard::default(),
       current_template_defs: vec![],
+      bundle_ident: None,
+      attr_plan_entries: vec![],
       host_identities: HashMap::new(),
       comments,
       css_id_value: None,
     }
+  }
+
+  fn ensure_bundle_ident(&mut self) -> Ident {
+    if let Some(ident) = &self.bundle_ident {
+      return ident.clone();
+    }
+    let ident = private_ident!("_et_bundle");
+    self.bundle_ident = Some(ident.clone());
+    ident
   }
 
   fn parse_directives(&mut self, span: Span) {
@@ -590,102 +603,45 @@ where
     };
     let template_uid = template_identity.template_id.clone();
 
-    // Capture the bundle alongside the type at the original definition point.
-    // LEPUS calls pass it separately without allocating a descriptor per template.
-    let bundle_expr = if matches!(self.cfg.is_external_bundle, Some(true))
-      && !matches!(self.cfg.is_dynamic_component, Some(true))
-    {
-      quote!("\"__Card__\"" as Expr)
-    } else {
-      quote!("globDynamicComponentEntry" as Expr)
-    };
-    let bundle_expr = if target == TransformTarget::LEPUS {
-      if is_new_template {
-        let bundle_ident = private_ident!(format!("{}_bundle", template_uid));
-        self.current_template_defs.push(ModuleItem::Stmt(quote!(
-          "const $bundle_ident = $bundle_expr" as Stmt,
-          bundle_ident = bundle_ident.clone(),
-          bundle_expr: Expr = bundle_expr,
-        )));
+    if is_new_template {
+      let bundle_ident = self.ensure_bundle_ident();
+      if target == TransformTarget::LEPUS {
         self.host_identities.insert(
           template_ident.to_id(),
-          (
-            template_uid.clone(),
-            bundle_ident,
-            attr_plan_slots.is_empty(),
-          ),
+          (template_uid.clone(), attr_plan_slots.is_empty()),
         );
-      }
-      Expr::Ident(self.host_identities[&template_ident.to_id()].1.clone())
-    } else {
-      bundle_expr
-    };
-    let entry_template_uid = quote!(
-      "`${$bundle}:${$template_uid}`" as Expr,
-      bundle: Expr = bundle_expr,
-      template_uid: Expr = Expr::Lit(Lit::Str(template_uid.clone().into())),
-    );
-
-    if is_new_template {
-      let entry_template_uid_def = ModuleItem::Stmt(quote!(
-          r#"const $template_ident = $entry_template_uid"#
-              as Stmt,
-          template_ident = template_ident.clone(),
-          entry_template_uid: Expr = entry_template_uid.clone(),
-      ));
-      self.current_template_defs.push(entry_template_uid_def);
-      if !attr_plan_slots.is_empty() {
-        let internal_runtime_id = self.internal_runtime_id.clone();
-        let mut attr_plan_elements = Vec::with_capacity(attr_plan_slots.len() * 2);
-        for (slot_index, adapter) in attr_plan_slots {
-          attr_plan_elements.push(Some(ExprOrSpread {
-            spread: None,
-            expr: Box::new(i32_to_expr(&slot_index)),
-          }));
-          let adapter_expr = match adapter {
-            AttrPlanAdapter::Event => quote!(
-              "$internal_runtime_id.adaptEventAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::MTEvent => quote!(
-              "$internal_runtime_id.adaptMTEventAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::Ref => quote!(
-              "$internal_runtime_id.adaptRefAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::MTRef => quote!(
-              "$internal_runtime_id.adaptMTRefAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::Gesture => quote!(
-              "$internal_runtime_id.adaptGestureAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::Spread => quote!(
-              "$internal_runtime_id.adaptSpreadAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-          };
-          attr_plan_elements.push(Some(ExprOrSpread {
-            spread: None,
-            expr: Box::new(adapter_expr),
-          }));
-        }
-
-        let attr_plan_expr = Expr::Array(ArrayLit {
-          span: DUMMY_SP,
-          elems: attr_plan_elements,
-        });
-        let attr_plan_def = ModuleItem::Stmt(quote!(
-            r#"$internal_runtime_id.__etAttrPlanMap[$template_ident] = $attr_plan_expr"#
+      } else {
+        let entry_template_uid = quote!(
+          "`${$bundle}:${$template_uid}`" as Expr,
+          bundle: Expr = Expr::Ident(bundle_ident),
+          template_uid: Expr = Expr::Lit(Lit::Str(template_uid.clone().into())),
+        );
+        let entry_template_uid_def = ModuleItem::Stmt(quote!(
+            r#"const $template_ident = $entry_template_uid"#
                 as Stmt,
-            internal_runtime_id: Expr = internal_runtime_id.clone(),
-            template_ident: Expr = Expr::Ident(template_ident.clone()),
-            attr_plan_expr: Expr = attr_plan_expr,
+            template_ident = template_ident.clone(),
+            entry_template_uid: Expr = entry_template_uid,
         ));
-        self.current_template_defs.push(attr_plan_def);
+        self.current_template_defs.push(entry_template_uid_def);
+      }
+      if !attr_plan_slots.is_empty() {
+        let mut encoded = String::new();
+        for (index, (slot_index, adapter)) in attr_plan_slots.iter().enumerate() {
+          if index > 0 {
+            encoded.push(',');
+          }
+          let code = match adapter {
+            AttrPlanAdapter::Event => 'e',
+            AttrPlanAdapter::MTEvent => 'm',
+            AttrPlanAdapter::Ref => 'r',
+            AttrPlanAdapter::MTRef => 'f',
+            AttrPlanAdapter::Gesture => 'g',
+            AttrPlanAdapter::Spread => 's',
+          };
+          encoded.push(code);
+          encoded.push_str(&slot_index.to_string());
+        }
+        self.attr_plan_entries.push((template_uid.clone(), encoded));
       }
 
       if let Some(element_templates) = &self.element_templates {
@@ -740,11 +696,62 @@ where
 
     n.visit_mut_children_with(self);
     if !self.host_identities.is_empty() {
+      let bundle_ident = self
+        .bundle_ident
+        .clone()
+        .expect("bundle_ident must be initialized whenever host_identities is non-empty");
       n.visit_mut_with(&mut host_lowering::HostLowering {
         identities: &self.host_identities,
+        bundle: bundle_ident,
         runtime: self.internal_runtime_id.clone(),
         comments: &self.comments,
       });
+    }
+    if let Some(bundle_ident) = self.bundle_ident.clone() {
+      let bundle_expr = if matches!(self.cfg.is_external_bundle, Some(true))
+        && !matches!(self.cfg.is_dynamic_component, Some(true))
+      {
+        quote!("\"__Card__\"" as Expr)
+      } else {
+        quote!("globDynamicComponentEntry" as Expr)
+      };
+      let mut preamble = vec![ModuleItem::Stmt(quote!(
+        "const $bundle_ident = $bundle_expr" as Stmt,
+        bundle_ident = bundle_ident.clone(),
+        bundle_expr: Expr = bundle_expr,
+      ))];
+      if !self.attr_plan_entries.is_empty() {
+        let internal_runtime_id = self.internal_runtime_id.clone();
+        let entries = std::mem::take(&mut self.attr_plan_entries);
+        let plans_ident = private_ident!("_et_plans");
+        preamble.push(ModuleItem::Stmt(quote!(
+          "const $plans_ident = $internal_runtime_id.__etAttrPlanBundle($bundle_ident);" as Stmt,
+          plans_ident = plans_ident.clone(),
+          internal_runtime_id: Expr = internal_runtime_id,
+          bundle_ident: Expr = Expr::Ident(bundle_ident),
+        )));
+        for (template_uid, encoded) in entries {
+          preamble.push(ModuleItem::Stmt(Stmt::Expr(ExprStmt {
+            span: DUMMY_SP,
+            expr: Box::new(Expr::Assign(AssignExpr {
+              span: DUMMY_SP,
+              op: AssignOp::Assign,
+              left: AssignTarget::Simple(SimpleAssignTarget::Member(MemberExpr {
+                span: DUMMY_SP,
+                obj: Box::new(Expr::Ident(plans_ident.clone())),
+                prop: MemberProp::Ident(IdentName::new(template_uid.into(), DUMMY_SP)),
+              })),
+              right: Box::new(Expr::Lit(Lit::Str(encoded.into()))),
+            })),
+          })));
+        }
+      }
+      let insert_pos = n
+        .body
+        .iter()
+        .position(|item| !matches!(item, ModuleItem::ModuleDecl(ModuleDecl::Import(_))))
+        .unwrap_or(n.body.len());
+      n.body.splice(insert_pos..insert_pos, preamble);
     }
     self.ensure_builtin_element_templates();
     if let Some(Expr::Ident(runtime_id)) = Lazy::get(&self.runtime_id) {

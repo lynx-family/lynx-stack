@@ -32,6 +32,7 @@ import { registerUpdateGlobalPropsHandler } from './crossThreadHandlers/register
 import { registerUpdateI18nResource } from './crossThreadHandlers/registerUpdateI18nResource.js';
 import { createGetPathInfo } from './crossThreadHandlers/createGetPathInfo.js';
 import { createGetFields } from './crossThreadHandlers/createGetFields.js';
+import { createAnimationFrame } from './createAnimationFrame.js';
 import { createChunkLoading } from './createChunkLoading.js';
 import { createQueryComponent } from './createQueryComponent.js';
 import type { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
@@ -106,12 +107,7 @@ export async function createNativeApp(
     readScript,
     loadScriptAsync,
     loadScript,
-    requestAnimationFrame(cb: FrameRequestCallback) {
-      return requestAnimationFrame(cb);
-    },
-    cancelAnimationFrame(handler: number) {
-      return cancelAnimationFrame(handler);
-    },
+    ...createAnimationFrame(mainThreadRpc),
     callLepusMethod,
     setNativeProps,
     getPathInfo: createGetPathInfo(mainThreadRpc),

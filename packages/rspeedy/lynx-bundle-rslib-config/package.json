@@ -36,6 +36,7 @@
     "test": "rstest"
   },
   "devDependencies": {
+    "@lynx-js/islands": "workspace:*",
     "@lynx-js/react": "workspace:*",
     "@lynx-js/react-rsbuild-plugin": "workspace:*",
     "@lynx-js/rsbuild-plugin": "workspace:*",

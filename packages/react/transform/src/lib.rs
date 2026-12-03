@@ -1892,4 +1892,64 @@ export function handler() { 'main thread'; return 42; }
       "collector should be drained exactly once"
     );
   }
+
+  #[test]
+  fn should_shake_element_template_class_component_on_lepus() {
+    let result = transform_react_lynx_inner(
+      r#"
+import { Component } from '@lynx-js/react';
+
+export class Card extends Component {
+  componentDidMount() {
+    console.log('mount');
+  }
+  handleTap() {
+    console.log('tap');
+  }
+  getTitle() {
+    return 'hello';
+  }
+  render() {
+    return <view bindtap={this.handleTap}><text>{this.getTitle()}</text></view>;
+  }
+}
+
+export class PlainCard extends Component {
+  componentDidMount() {
+    console.log('plain mount');
+  }
+  unusedMethod() {
+    console.log('unused');
+  }
+  getLabel() {
+    return 'plain';
+  }
+  render() {
+    return <view><text>{this.getLabel()}</text></view>;
+  }
+}
+"#
+      .into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        shake: Either::A(true),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: swc_plugins_shared::target_napi::TransformTarget::LEPUS,
+          filename: "test.jsx".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+    );
+
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.code.contains(".__etHost("));
+    assert!(result.code.contains(".__etPlainHost("));
+    assert!(result.code.contains("getTitle("));
+    assert!(result.code.contains("getLabel("));
+    assert!(!result.code.contains("componentDidMount"));
+    assert!(!result.code.contains("handleTap"));
+    assert!(!result.code.contains("unusedMethod"));
+  }
 }

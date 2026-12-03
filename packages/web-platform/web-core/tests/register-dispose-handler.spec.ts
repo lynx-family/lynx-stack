@@ -115,4 +115,43 @@ describe('registerDisposeHandler', () => {
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(consoleError.mock.calls[0]?.[1]).toBe(failure);
   });
+
+  test.each([
+    ['succeeds', () => {}],
+    ['throws', () => {
+      throw new Error('destroyCard failed');
+    }],
+  ])(
+    'releases the NAPI loader after destroying the card %s',
+    (_, destroy) => {
+      const loaders = globalThis as Record<string, unknown>;
+      loaders['napiLoaderOnRT0'] = {};
+      loaders['napiLoaderOnRT1'] = {};
+      try {
+        registerDisposeHandler(
+          rpc,
+          nativeApp,
+          () => {
+            // The card may still use its loader while it is destroyed.
+            expect(loaders).toHaveProperty('napiLoaderOnRT0');
+            destroy();
+          },
+          () => {},
+        );
+
+        try {
+          handler();
+        } catch (error) {
+          expect((error as Error).message).toBe('destroyCard failed');
+        }
+
+        expect(loaders).not.toHaveProperty('napiLoaderOnRT0');
+        // Other cards in the group keep theirs.
+        expect(loaders).toHaveProperty('napiLoaderOnRT1');
+      } finally {
+        delete loaders['napiLoaderOnRT0'];
+        delete loaders['napiLoaderOnRT1'];
+      }
+    },
+  );
 });

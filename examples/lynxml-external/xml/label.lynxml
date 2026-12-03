@@ -1,0 +1,176 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <style>
+    .label-preview {
+      display: flex;
+      flex-direction: column;
+      padding-top: 8px;
+      background-color: #f3f5f9;
+    }
+
+    .label-title {
+      margin: 20px 20px 0;
+      padding: 24px;
+      border: 1px solid #e1e7ef;
+      border-radius: 20px;
+      background-color: #ffffff;
+      color: #172b4d;
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 34px;
+      white-space: normal;
+    }
+
+    .label-result {
+      margin: 12px 20px 24px;
+      padding: 20px 24px;
+      border: 1px solid #bce5d2;
+      border-radius: 16px;
+      background-color: #eaf8f0;
+      color: #176447;
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 24px;
+      white-space: normal;
+    }
+
+    .label-result-pending {
+      border-color: #e9d8ad;
+      background-color: #fff8e8;
+      color: #806020;
+    }
+  </style>
+  <script thread="main">
+    if (typeof __ISLAND__ !== 'undefined' && __ISLAND__) {
+      registerIsland(createLabel);
+    } else {
+      mountAsPage(createLabel, { title: 'Hello from standalone LynXML' });
+    }
+
+    function createLabel() {
+      let container, label, result, background, reply;
+      let revision = 0;
+      let ready = false;
+      let disposed = false;
+
+      function row(pageId, value, className) {
+        const text = __CreateText(pageId);
+        __SetClasses(text, className);
+        const raw = __CreateRawText(value);
+        __AppendElement(text, raw);
+        __AppendElement(container, text);
+        return { text, raw };
+      }
+
+      function showResult({ data }) {
+        if (disposed || data.revision !== revision) return;
+        __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
+        __SetClasses(result.text, 'label-result');
+        __FlushElementTree();
+      }
+
+      function requestUppercase(props) {
+        background.dispatchEvent({
+          type: 'uppercase',
+          data: { title: props.title, reply, revision: ++revision },
+        });
+      }
+
+      return {
+        render(context, props) {
+          container = context.container;
+          label = row(context.pageId, props.title, 'label-title');
+          result = row(context.pageId, 'Background thread: waiting', 'label-result label-result-pending');
+          reply = 'uppercase-result:' + __GetElementUniqueID(label.text);
+        },
+        onBackgroundReady(props) {
+          if (ready || disposed) return;
+          background = lynx.getJSContext();
+          background.addEventListener(reply, showResult);
+          ready = true;
+          requestUppercase(props);
+        },
+        update(props) {
+          __SetAttribute(label.raw, 'text', props.title);
+          __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+          __SetClasses(result.text, 'label-result label-result-pending');
+          if (ready) requestUppercase(props);
+        },
+        dispose() {
+          disposed = true;
+          if (ready) background.removeEventListener(reply, showResult);
+          ready = false;
+          if (label) __RemoveElement(container, label.text);
+          if (result) __RemoveElement(container, result.text);
+          container = label = result = background = undefined;
+        },
+      };
+    }
+
+    function mountAsPage(createRenderer, defaultProps) {
+      // BEGIN @lynx-js/lynx-runtime iife/mts (0.0.1)
+var LynxRuntime;(()=>{"use strict";var e={};e.d=(t,n,l)=>{var r=(n,l)=>{for(var r in n)e.o(n,r)&&!e.o(t,r)&&Object.defineProperty(t,r,{enumerable:!0,[l]:n[r]})};r(n,"get"),r(l,"value")},e.o=(e,t)=>Object.prototype.hasOwnProperty.call(e,t),e.r=e=>{Object.defineProperties(e,{[Symbol.toStringTag]:{value:"Module"},__esModule:{value:!0}})};var t={};e.r(t),e.d(t,{createPipeline:()=>w,flushElementTree:()=>j,getGlobalProps:()=>b,getInitData:()=>m,getSystemInfo:()=>T,isDestroyed:()=>f,markTiming:()=>E,onDestroy:()=>y,onGlobalPropsChanged:()=>D,onMessage:()=>I,onReload:()=>O,onRenderPage:()=>P,onUpdateData:()=>h,sendMessage:()=>S,setDataProcessor:()=>_,setPageDataGetter:()=>x});let n="__DestroyLifetime";function l(e){if(!e||"object"!=typeof e||Array.isArray(e))return!1;let t=Object.getPrototypeOf(e);return null===t||t===Object.prototype}function r(e,t){let n=e.get(t);if(n)return n;let l=()=>{e.get(t)===l&&e.delete(t)};return e.set(t,l),l}function o(e,t){for(let[n,l]of[...e])e.get(n)===l&&t(n)}function s(e){if(Array.isArray(e))return e.map(e=>s(e));if(!l(e))return e;let t=null===Object.getPrototypeOf(e)?Object.create(null):{};for(let n of Object.keys(e)){let l=s(e[n]);"__proto__"===n?Object.defineProperty(t,n,{value:l,enumerable:!0,writable:!0,configurable:!0}):t[n]=l}return t}let i=new WeakMap,a=e=>e,u=()=>null,d=()=>{};function g(e){var t,n;return(null==(n=i.get(null!=(t=e.lynx)?t:e))?void 0:n.destroyed)===!0}function c(e){var t,l,r,g,c,p;let f=null!=(t=e.lynx)?t:e,y=i.get(f);if(y)return y;let v=null==(r=e.lynx)||null==(l=r.getNative)?void 0:l.call(r),m={destroyed:!1,hasDestroyProxy:void 0!==v,destroyListeners:new Map,globalProps:{},initData:{},renderListeners:new Map,updateListeners:new Map,reloadListeners:new Map,globalPropsListeners:new Map,slots:{}};i.set(f,m);let b=(e,t)=>{if(m.destroyed)return;let n=null!=e?e:{};m.initData=s(n);let l=null!=t?t:{};o(m.renderListeners,e=>{e(n,l)})},P=(e,t)=>{if(m.destroyed)return;let n=null!=e?e:{},l=null!=t?t:{};l.reloadTemplate?(m.initData=s(n),o(m.reloadListeners,e=>{e(n,l)})):o(m.updateListeners,e=>{e(n,l)})},h=(e,t)=>{if(m.destroyed)return;let n=null!=e?e:{};o(m.globalPropsListeners,e=>{e(n,t)})};e.renderPage=b,e.updatePage=P,e.updateGlobalProps=h,null!=e.processData||(e.processData=a),null!=e.removeComponents||(e.removeComponents=d),null!=e.getPageData||(e.getPageData=u),(null==(g=e.lynx)?void 0:g.SystemInfo)&&!e.SystemInfo&&(e.SystemInfo=e.lynx.SystemInfo);let O=null==(p=e.lynx)||null==(c=p.getEngine)?void 0:c.call(p);if(O&&(O.addEventListener("__RenderPage",e=>{let[t,n]=e.data;b(t,n)}),O.addEventListener("__UpdatePage",e=>{let[t,n]=e.data;P(t,n)}),O.addEventListener("__UpdateGlobalProps",e=>{let[t,n]=e.data;h(t,n)})),v){let t=()=>{var l,r;if(!m.destroyed){m.globalProps=null!=(l=null==(r=e.lynx)?void 0:r.__globalProps)?l:m.globalProps,m.destroyed=!0;try{if(m.messages){var o=m.messages;for(let e of o.values())e.listeners.clear(),e.unsubscribeHost();o.clear(),m.messages=void 0}var s=[...m.destroyListeners].map(([e,t])=>()=>{m.destroyListeners.get(e)===t&&e()});let e,t=!1;for(let n of s)try{n()}catch(n){t||(t=!0,e=n)}if(t)throw e}finally{m.renderListeners.clear(),m.updateListeners.clear(),m.reloadListeners.clear(),m.globalPropsListeners.clear(),m.destroyListeners.clear(),m.slots.processData&&e.processData===m.slots.processData&&(e.processData=a),m.slots.processData=void 0,m.slots.getPageData&&e.getPageData===m.slots.getPageData&&(e.getPageData=u),m.slots.getPageData=void 0,v.removeEventListener(n,t)}}};v.addEventListener(n,t)}return m}function p(e){let t=c(e);if(t.destroyed)throw Error("[@lynx-js/lynx-runtime/mts] Cannot register or activate a capability on a destroying or destroyed host. Check isDestroyed() before registering in async callbacks.");return t}function f(){return g(globalThis)}function y(e){let t=p(globalThis);return t.hasDestroyProxy?r(t.destroyListeners,e):d}function v(e,t,n){let l=globalThis,r=p(l);return r.slots[e]=n,l[e]=n,()=>{r.slots[e]===n&&(r.slots[e]=void 0,l[e]===n&&(l[e]=t))}}function m(){return s(c(globalThis).initData)}function b(){var e,t;let n=globalThis,l=c(n);return l.destroyed?l.globalProps:null!=(e=null==(t=n.lynx)?void 0:t.__globalProps)?e:l.globalProps}function P(e){return r(p(globalThis).renderListeners,e)}function h(e){return r(p(globalThis).updateListeners,e)}function O(e){return r(p(globalThis).reloadListeners,e)}function D(e){return r(p(globalThis).globalPropsListeners,e)}function _(e){return v("processData",a,(t,n)=>e(null!=t?t:{},""===n?void 0:n))}function x(e){return v("getPageData",u,t=>e(t))}function j(e){var t,n;let r=globalThis;p(r);let o=r.__FlushElementTree;if(!o)throw Error("[@lynx-js/lynx-runtime/mts] Page flush requires __FlushElementTree(). Ensure flushElementTree() is called on the main thread (MTS).");if(void 0===e)return void o();if(!l(e))throw TypeError("[@lynx-js/lynx-runtime/mts] Flush options must be a plain object (flushElementTree(options) flushes the page root and does not take an element target).");o(void 0,void 0!==e.timingFlag&&void 0===e.__lynx_timing_flag?(t=function(e){for(var t=1;t<arguments.length;t++){var n=null!=arguments[t]?arguments[t]:{},l=Object.keys(n);"function"==typeof Object.getOwnPropertySymbols&&(l=l.concat(Object.getOwnPropertySymbols(n).filter(function(e){return Object.getOwnPropertyDescriptor(n,e).enumerable}))),l.forEach(function(t){var l;l=n[t],t in e?Object.defineProperty(e,t,{value:l,enumerable:!0,configurable:!0,writable:!0}):e[t]=l})}return e}({},e),n=n={__lynx_timing_flag:e.timingFlag},Object.getOwnPropertyDescriptors?Object.defineProperties(t,Object.getOwnPropertyDescriptors(n)):(function(e){var t=Object.keys(e);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(e);t.push.apply(t,n)}return t})(Object(n)).forEach(function(e){Object.defineProperty(t,e,Object.getOwnPropertyDescriptor(n,e))}),t):e)}function L(e,t){let n=t.jsContext;if(!n){var l,r;if(!(n=null==(r=e.lynx)||null==(l=r.getJSContext)?void 0:l.call(r)))throw Error("[@lynx-js/lynx-runtime/mts] Message communication requires lynx.getJSContext(). Ensure the MTS host context is initialized before calling sendMessage() or onMessage().");t.jsContext=n}return n}function T(){var e,t,n,l;let r=globalThis;return!g(r)&&(null==(e=r.lynx)?void 0:e.SystemInfo)&&!r.SystemInfo&&(r.SystemInfo=r.lynx.SystemInfo),null!=(t=null!=(n=null==(l=r.lynx)?void 0:l.SystemInfo)?n:r.SystemInfo)?t:{}}function w(e){var t;let n=globalThis;if(!g(n))return function(e,t){var n,l,r,o;let s=null==e||null==(n=e._generatePipelineOptions)?void 0:n.call(e),i=null==s?void 0:s.pipelineID;if(!s||!i)return;(null==t?void 0:t.needTimestamps)!==void 0&&(s.needTimestamps=t.needTimestamps),(null==t?void 0:t.pipelineOrigin)!==void 0&&(s.pipelineOrigin=t.pipelineOrigin),(null==t?void 0:t.dsl)!==void 0&&(s.dsl=t.dsl),(null==t?void 0:t.stage)!==void 0&&(s.stage=t.stage),s.pipelineOrigin?null==e||null==(l=e._onPipelineStart)||l.call(e,i,s.pipelineOrigin):null==e||null==(r=e._onPipelineStart)||r.call(e,i);let a=null==t?void 0:t.timingFlag;return a&&(null==e||null==(o=e._bindPipelineIDWithTimingFlag)||o.call(e,i,a)),s}(null==(t=n.lynx)?void 0:t.performance,e)}function E(e,t){var n,l,r;let o=globalThis;if(!g(o)){let s;l=null==(n=o.lynx)?void 0:n.performance,(s="string"==typeof e?e:null==e?void 0:e.pipelineID)&&t&&(null==l||null==(r=l._markTiming)||r.call(l,s,t))}}function S(e,t){let n=globalThis,l=p(n);L(n,l).dispatchEvent({type:e,data:t})}function I(e,t){var n;let l=globalThis,r=p(l),s=L(l,r);return null!=r.messages||(r.messages=new Map),n=r.messages,function(e,t,n,l){let r=e.get(t);if(!r){let n=new Map,s=0,i=!1,a=l(e=>{s++;try{o(n,e)}finally{s--}}),u=()=>{0===n.size&&e.get(t)===d&&(e.delete(t),a())},d={listeners:n,unsubscribeHost:a,releaseIfEmpty:()=>{0===s?u():i||(i=!0,Promise.resolve().then(()=>{i=!1,u()}))}};r=d,e.set(t,d)}let s=r,i=s.listeners.get(n);if(i)return i;let a=()=>{s.listeners.get(n)===a&&(s.listeners.delete(n),0===s.listeners.size&&s.releaseIfEmpty())};return s.listeners.set(n,a),a}(n,e,t,t=>{let n=e=>{t(t=>{t(e.data)})};return s.addEventListener(e,n),()=>{s.removeEventListener(e,n)}})}LynxRuntime=t})();
+      // END @lynx-js/lynx-runtime iife/mts
+
+      let renderer, props;
+      let backgroundReady = false;
+      let started = false;
+
+      function startBackground() {
+        if (!renderer || !backgroundReady || started) return;
+        started = true;
+        if (renderer.onBackgroundReady) renderer.onBackgroundReady(props);
+      }
+
+      LynxRuntime.onMessage('preview-ready', () => {
+        backgroundReady = true;
+        startBackground();
+      });
+      LynxRuntime.sendMessage('preview-probe', {});
+
+      LynxRuntime.onRenderPage(data => {
+        if (renderer) return;
+        const page = __CreatePage('0', 0);
+        __SetClasses(page, 'label-preview');
+        props = { ...defaultProps, ...data };
+        renderer = createRenderer();
+        renderer.render({ page, container: page, pageId: __GetElementUniqueID(page) }, props);
+        startBackground();
+      });
+
+      function update(data, options) {
+        if (renderer) {
+          const previous = options.resetPageData || options.reloadTemplate ? defaultProps : props;
+          props = { ...previous, ...data };
+          renderer.update(props);
+        }
+        LynxRuntime.flushElementTree(options);
+      }
+
+      LynxRuntime.onUpdateData(update);
+      LynxRuntime.onReload(update);
+      LynxRuntime.onDestroy(() => {
+        if (renderer) renderer.dispose();
+        renderer = props = undefined;
+      });
+    }
+  </script>
+  <script thread="background">
+    const main = lynx.getCoreContext();
+    main.addEventListener('uppercase', ({ data }) => {
+      const { title, reply, revision } = data;
+      main.dispatchEvent({
+        type: reply,
+        data: { title: title.toUpperCase(), revision },
+      });
+    });
+
+    if (!(typeof __ISLAND__ !== 'undefined' && __ISLAND__)) {
+      function announceReady() {
+        main.dispatchEvent({ type: 'preview-ready', data: {} });
+      }
+      main.addEventListener('preview-probe', announceReady);
+      announceReady();
+    }
+  </script>
+</lynx>
