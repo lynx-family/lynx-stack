@@ -1,35 +1,55 @@
-# LynXML external bundle with a ReactLynx host
+# Inline and external LynXML Islands in a ReactLynx host
+
+The [ReactLynx host](./src/App.jsx) shows three Islands with the same renderer
+contract and different resource locations:
+
+| Island   | Resource                         | Loading                                                       |
+| -------- | -------------------------------- | ------------------------------------------------------------- |
+| `format` | Compiled into `host.lynx.bundle` | Available with the host; no fetch or wait                     |
+| `label`  | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native |
+| `math`   | `math.lynx.bundle`               | Default `async`, rendering once the resource is available     |
+
+The [host build](./rsbuild.config.js) declares `format.lynxml` as an inline
+resource. Application code references its name without importing the XML file:
+
+```js
+pluginIslands({ inline: { format: './xml/format.lynxml' } });
+```
+
+```jsx
+<Island
+  entry={{ name: 'format' }}
+  props={{ title: 'Hello from inline Island' }}
+/>;
+```
+
+An omitted URL is equivalent to `url: 'default'`. The build reads and watches the
+XML resource and includes its main script, background script and CSS in the host.
+The title and waiting text render from initial props. After the background entry
+executes, `onBackgroundReady` requests an uppercase title. Host resources do not
+use the external `mode` policy.
 
 The [resource build](./rslib.config.js) uses
-`defineExternalBundleRslibConfig` to build each `.lynxml` file in
-`xml/` into its own native bundle. To build just the
-XML resources, run `pnpm --filter @lynx-js/example-lynxml-external build:resources`
-from the repository root.
+`defineExternalBundleRslibConfig` for the two external resources:
 
-The [ReactLynx host](./src/App.jsx) mounts the math renderer with
-`<Island entry={{ url: __MATH_BUNDLE_URL__, name: 'math', mode: 'sync' }} props={{ a: 6, b: 7 }} />`.
-The synchronous mode waits up to five seconds for the Native bundle, allowing
-the sum (13) to appear in the host's first frame when it loads within that budget.
-If the wait times out, loading continues asynchronously.
-The label Island also uses `entry.mode: 'sync'`. Resource URLs contain no
-loading-mode query; use `entry.mode` to choose synchronous or asynchronous loading.
-The same renderer requests the product (42) when its background listener is ready.
-The Island adapter adopts the math stylesheet, so both results appear in green.
+| Bundle              | Main-thread section                            | Background section         | Stylesheet  |
+| ------------------- | ---------------------------------------------- | -------------------------- | ----------- |
+| `math.lynx.bundle`  | `math__main-thread` exports `create` and `add` | `math` exports `multiply`  | `math:CSS`  |
+| `label.lynx.bundle` | `label__main-thread` exports `create`          | Handles uppercase requests | `label:CSS` |
 
-To debug the XML resources, start the host with `dev`, then run
-`pnpm --filter @lynx-js/example-lynxml-external dev:resources` in a second terminal.
-It watches the XML files and rebuilds the changed resource with readable scripts.
-Reload the host in Explorer to see the change.
+The label can participate in the host's first frame if its synchronous load
+succeeds within the wait budget. A timeout continues asynchronously. The math
+Island displays the sum (13) when its main script is available, then requests
+the product (42) when its background listener is ready. Resource URLs have no
+loading-mode query. Styles for both external Islands are adopted by the runtime;
+inline format styles use the host CSS pipeline.
 
-| Bundle               | Main-thread section                            | Background section              | Stylesheet  |
-| -------------------- | ---------------------------------------------- | ------------------------------- | ----------- |
-| `math.lynx.bundle`   | `math__main-thread` exports `create` and `add` | `math` exports `multiply`       | `math:CSS`  |
-| `format.lynx.bundle` | `format__main-thread` exports `sumLabel`       | `format` exports `productLabel` | —           |
-| `label.lynx.bundle`  | `label__main-thread` exports `create`          | Handles uppercase requests      | `label:CSS` |
-
-The `format` bundle is a separate library of label-formatting functions.
-Rsbuild serves the resource directories during development and copies the bundles
-into `dist/` alongside `host.lynx.bundle` for production.
+To rebuild external resources, run
+`pnpm --filter @lynx-js/example-lynxml-external dev:resources` alongside the host
+`dev` command. Changes to the inline format resource are watched by the host
+build itself. Reload the host after editing a resource. Production output contains
+`host.lynx.bundle`, `math.lynx.bundle` and `label.lynx.bundle`; format does not emit
+an independent bundle.
 
 ## LynXML script syntax
 
@@ -91,7 +111,7 @@ adb shell am start -W -n com.lynx.explorer/.LynxViewShellActivity \
   --es lynx_initial_url "http://localhost:$PORT/host.lynx.bundle"
 ```
 
-For a production build, run `pnpm --filter @lynx-js/example-lynxml-external build`
+For a production build, run `pnpm turbo build` from the repository root
 and serve `examples/lynxml-external/dist` on the selected port.
 The ReactLynx host uses `source.define` to inject the math bundle URL.
 The default uses `localhost` and `PORT` for `adb reverse`. Set

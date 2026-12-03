@@ -1,0 +1,129 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createRsbuild } from '@rsbuild/core';
+
+import { pluginIslands } from '@lynx-js/islands/rsbuild';
+import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
+import { decode_napi, decode_wasm } from '@lynx-js/tasm';
+
+const root = await mkdtemp(path.join(tmpdir(), 'island-inline-'));
+const cwd = fileURLToPath(
+  new URL('../../../../examples/lynxml-external', import.meta.url),
+);
+const xml = path.join(root, 'format.lynxml');
+const label = path.join(root, 'label.lynxml');
+const format = await readFile(path.join(cwd, 'xml/format.lynxml'), 'utf8');
+await writeFile(
+  path.join(root, 'dependency.js'),
+  `
+if (typeof __ISLAND__ === 'undefined' || !__ISLAND__) {
+  throw Error('DEPENDENCY_PREVIEW_SENTINEL');
+}
+module.exports = true;
+`,
+);
+await writeFile(
+  xml,
+  format.replace(
+    /<script thread="(main|background)">/g,
+    '$&\nrequire("./dependency.js");',
+  ).replace(
+    'module.exports.create = function () {',
+    `if (!__ISLAND__) throw Error('PREVIEW_ONLY_SENTINEL');
+  module.exports.create = function () {`,
+  ),
+);
+// Also exercise registerIsland, direct-preview dead-code removal and empty BTS.
+await writeFile(
+  label,
+  `<lynx engine-version="3.9">
+<script thread="main">
+if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
+else throw Error('PREVIEW_ONLY_SENTINEL');
+</script></lynx>`,
+);
+
+try {
+  let compilation;
+  const build = await createRsbuild({
+    cwd,
+    rsbuildConfig: {
+      mode: 'production',
+      source: {
+        entry: { main: './src/index.jsx' },
+        define: {
+          __LABEL_BUNDLE_URL__: '"label"',
+          __MATH_BUNDLE_URL__: '"math"',
+        },
+      },
+      environments: { lynx: {} },
+      output: {
+        distPath: { root: path.join(root, 'dist') },
+        cleanDistPath: true,
+      },
+      plugins: [
+        pluginReactLynx({ engineVersion: '3.9' }),
+        pluginIslands({ inline: { format: xml, label } }),
+        {
+          name: 'inspect-inline-compilation',
+          setup(api) {
+            api.onAfterBuild(({ stats }) => {
+              compilation =
+                ('stats' in stats ? stats.stats[0] : stats).compilation;
+            });
+          },
+        },
+      ],
+    },
+  });
+  const result = await build.build();
+  await result.close();
+  const modules = [...compilation.modules];
+  for (const file of [xml, label]) {
+    assert(compilation.fileDependencies.has(file));
+    for (const thread of ['main', 'background']) {
+      const scripts = modules.filter(module =>
+        module.matchResource === `${file}.__island_${thread}`
+      );
+      assert.equal(scripts.length, 1);
+      assert(
+        scripts[0].loaders.some(({ loader }) =>
+          loader.split('?')[0].replaceAll('\\', '/').endsWith(
+            'loaders/lynxml-loader.js',
+          )
+        ),
+        JSON.stringify(scripts[0].loaders),
+      );
+    }
+  }
+  const template = await readFile(path.join(root, 'dist/main.lynx.bundle'));
+  // Exercise the asynchronous Windows decoder on every platform.
+  const decoders = process.platform === 'win32'
+    ? [decode_wasm]
+    : [decode_napi, decode_wasm];
+  for (const decode of decoders) {
+    const decoded = await decode(template);
+    const content = JSON.stringify(decoded);
+    assert(content.includes('format-title'));
+    assert(content.includes('toUpperCase'));
+    assert(!content.includes('PREVIEW_ONLY_SENTINEL'));
+    assert(!content.includes('DEPENDENCY_PREVIEW_SENTINEL'));
+  }
+  assert.deepEqual(
+    compilation.getAssets()
+      .filter(asset => asset.name.endsWith('.lynx.bundle'))
+      .map(asset => asset.name),
+    ['main.lynx.bundle'],
+  );
+  console.info('inline-build-verified');
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

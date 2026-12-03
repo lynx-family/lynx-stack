@@ -28,7 +28,7 @@ const bundles = new Map<
 /**
  * Request an external island on either thread and return its bundle name if
  * available before returning. A pending fetch returns undefined and warms the native cache.
- * @param url - URL of the external island bundle.
+ * @param url - External bundle URL. Omit or use `'default'` for resources bundled with the calling runtime.
  * @param mode - Use `'sync'` to wait up to five seconds on Native. Timeouts and
  * hosts without `wait` continue asynchronously. Concurrent consumers share the
  * request and make at most one synchronous wait per request. Defaults to `'async'`.
@@ -39,7 +39,7 @@ const bundles = new Map<
  * @public
  */
 export function requestIslandBundle(
-  url: string,
+  url = 'default',
   mode: IslandEntry['mode'] = 'async',
 ): string | undefined {
   return fetchIslandBundle(url, undefined, mode);
@@ -75,6 +75,10 @@ export function fetchIslandBundle(
   listener?: BundleListener,
   mode: IslandEntry['mode'] = 'async',
 ): string | undefined {
+  if (url === 'default') {
+    listener?.resolve(url);
+    return url;
+  }
   const cached = bundles.get(url);
   if (typeof cached === 'string') {
     listener?.resolve(cached);

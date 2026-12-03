@@ -7,16 +7,16 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 // @public
-export function initializeIslandBackground(url: string, name: string): Promise<string>;
+export function initializeIslandBackground(url: string | undefined, name: string): Promise<string>;
 
 // @public
-export function initializeIslandBackground(url: string, name: string, isActive: () => boolean): Promise<string | undefined>;
+export function initializeIslandBackground(url: string | undefined, name: string, isActive: () => boolean): Promise<string | undefined>;
 
 // @public
 export interface IslandEntry {
     mode?: 'async' | 'sync';
     name: string;
-    url: string;
+    url?: string;
 }
 
 // @public
@@ -43,6 +43,9 @@ export interface IslandRenderer<Props> {
 export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props): IslandRenderer<Props>;
 
 // @public
-export function requestIslandBundle(url: string, mode?: IslandEntry['mode']): string | undefined;
+export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;
+
+// @public
+export function requestIslandBundle(url?: string, mode?: IslandEntry['mode']): string | undefined;
 
 ```

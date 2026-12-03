@@ -38,6 +38,20 @@ The host passes a native container to the runtime, which reads the current page 
 | `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.                                                    |
 | `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                               |
 
+For a local LynXML resource bundled with its consumer, configure
+`pluginIslands({ inline: { label: './xml/label.lynxml' } })` in the current build and
+use `entry={{ name: 'label' }}`. XML is a build resource, not a
+JavaScript import. The two scripts and CSS join the current bundle; no resource URL
+or loading mode is needed. Preserve the same renderer lifecycle and background
+readiness contract. Read the build reference for configuration and limitations.
+
+The same option works in external Rslib builds: a bundle loaded externally can
+contain inline Islands of its own. An omitted URL or `'default'` resolves against
+the calling runtime's registry. Keep that runtime bundled with its consumers so
+independent bundles can reuse local resource names. Do not pass a name-only entry
+to another bundle and expect it to retain its owner. Instance state is independent;
+events and styles still share the page.
+
 Load additional references as needed:
 
 - [LynXML authoring](./references/lynxml.md): define the renderer and background interactions.

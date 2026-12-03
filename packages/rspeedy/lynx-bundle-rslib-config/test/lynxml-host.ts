@@ -83,6 +83,7 @@ export function createLynxmlHost() {
       }),
     },
     __CreatePage: () => page = node(),
+    __GetPageElement: () => page,
     __CreateText: () => node(),
     __CreateRawText: (text: string) => node(text),
     __SetClasses: (element: LynxmlNode, className: string) => {
@@ -106,12 +107,15 @@ export function createLynxmlHost() {
       ...backgroundMessages,
       dispatchEvent: (event: Message) => dispatch(mainMessages, event),
     }),
+    Promise,
   }
+  const backgroundModules = new Map<string, object>()
+  let backgroundExports: object | undefined
   const background = createContext({
     lynx: backgroundLynx,
     tt: {
       define(
-        _name: string,
+        name: string,
         factory: (
           require: undefined,
           module: { exports: object },
@@ -128,8 +132,10 @@ export function createLynxmlHost() {
           ...Array.from({ length: 13 }, () => undefined),
           backgroundLynx,
         )
+        backgroundModules.set(name, entryModule.exports)
+        backgroundExports = entryModule.exports
       },
-      require: () => undefined,
+      require: (name: string) => backgroundModules.get(name),
     },
   })
 
@@ -152,6 +158,11 @@ export function createLynxmlHost() {
     runMain: (script: string) => runInContext(script, main) as unknown,
     runBackground: (script: string) =>
       runInContext(script, background) as unknown,
+    runBackgroundModule(script: string): unknown {
+      backgroundExports = undefined
+      runInContext(script, background)
+      return backgroundExports
+    },
     emitEngine(type: string, data: object = {}, options: object = {}) {
       // Native payloads belong to the receiving VM, including flush options.
       const payload = runInContext(
