@@ -377,6 +377,14 @@ describe('CSS preprocessor cache', () => {
           mode: 'development',
           source: { entry: { main: path.join(root, 'src/index.jsx') } },
           output: { distPath: { root: dist }, filenameHash: false },
+          tools: {
+            rspack: {
+              // Rsbuild defaults `aggregateTimeout` to 0, which lets split FS
+              // events from a single `writeFile` land after `lastWatcherStartTime`
+              // and trigger a duplicate rebuild via Watchpack's outdated-on-attach.
+              watchOptions: { aggregateTimeout: 200 },
+            },
+          },
           plugins: [
             pluginReactLynx(),
             pluginSass({
@@ -423,7 +431,10 @@ describe('CSS preprocessor cache', () => {
             match,
             resolve: () => {
               clearTimeout(timer)
-              resolve()
+              // Yield past Rspack's `process.nextTick(() => this.watch(...))`
+              // inside `Watching._done` so the watcher is re-armed before the
+              // next edit writes to disk.
+              setImmediate(resolve)
             },
           })
         })

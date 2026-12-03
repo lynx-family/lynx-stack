@@ -112,7 +112,7 @@ impl napi::bindgen_prelude::FromNapiValue for SyntaxConfig {
     napi_val: napi::sys::napi_value,
   ) -> napi::Result<Self> {
     Ok(SyntaxConfig(
-      serde_json::from_str(<&str>::from_napi_value(env, napi_val)?).map_err(|err| {
+      serde_json::from_str(&String::from_napi_value(env, napi_val)?).map_err(|err| {
         napi::bindgen_prelude::error!(
           napi::bindgen_prelude::Status::InvalidArg,
           "SyntaxConfig: {}",
@@ -160,10 +160,10 @@ impl napi::bindgen_prelude::FromNapiValue for IsModuleConfig {
       return Ok(IsModuleConfig(IsModule::Bool(bool_val)));
     }
 
-    let str_val = <&str>::from_napi_value(env, napi_val);
+    let str_val = String::from_napi_value(env, napi_val);
 
     if let Ok(val) = str_val {
-      match val {
+      match val.as_str() {
         "unknown" => return Ok(IsModuleConfig(IsModule::Unknown)),
         "commonjs" => return Ok(IsModuleConfig(IsModule::CommonJS)),
         _ => {

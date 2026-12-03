@@ -24,7 +24,7 @@ impl napi::bindgen_prelude::FromNapiValue for TransformBuiltinAttributeNamesMode
     env: napi::bindgen_prelude::sys::napi_env,
     napi_val: napi::bindgen_prelude::sys::napi_value,
   ) -> napi::bindgen_prelude::Result<Self> {
-    let value = <&str>::from_napi_value(env, napi_val).map_err(|error| {
+    let value = String::from_napi_value(env, napi_val).map_err(|error| {
       napi::bindgen_prelude::error!(
         error.status,
         "Failed to convert napi value into enum `{}`. {}",
@@ -33,7 +33,7 @@ impl napi::bindgen_prelude::FromNapiValue for TransformBuiltinAttributeNamesMode
       )
     })?;
 
-    match value {
+    match value.as_str() {
       "dash-case" => Ok(Self::DashCase),
       "mapping-only" => Ok(Self::MappingOnly),
       _ => Err(napi::bindgen_prelude::error!(
