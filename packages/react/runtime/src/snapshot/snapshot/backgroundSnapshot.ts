@@ -152,14 +152,12 @@ function prepareSpreadForCommit(
 }
 
 export class BackgroundSnapshotInstance {
-  readonly #ownerDocument: BackgroundSnapshotDocument;
-
-  get ownerDocument(): BackgroundSnapshotDocument {
-    return this.#ownerDocument;
-  }
+  declare readonly ownerDocument: BackgroundSnapshotDocument;
 
   constructor(public type: string, ownerDocument: BackgroundSnapshotDocument) {
-    this.#ownerDocument = ownerDocument;
+    // Keep ownership immutable and out of debug serialization without lowering
+    // every hot ownerDocument read to a private-field WeakMap lookup.
+    Object.defineProperty(this, 'ownerDocument', { value: ownerDocument });
     const patch = ownerDocument.pending.patch;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
