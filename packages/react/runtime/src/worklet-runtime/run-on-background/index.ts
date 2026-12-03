@@ -2,10 +2,14 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { JsFunctionLifecycleManager } from './lifecycle.js';
+import { getWorkletRoot, retainWorkletRoot } from '../bindings/rootScope.js';
+import type { WorkletRootScope } from '../bindings/rootScope.js';
 import type { JsFnHandle, Worklet } from '../bindings/types.js';
 
 interface Details {
   task: (fnId: number, execId: number) => void;
+
+  root?: WorkletRootScope;
 
   // This comes from the background thread, inserted here during ctx hydration.
   jsFnHandle?: JsFnHandle;
@@ -19,13 +23,15 @@ interface RunOnBackgroundDelayImpl {
   clearDelayedBackgroundFunctions(): void;
   delayRunOnBackground(fnObj: JsFnHandle, fn: (fnId: number, execId: number) => void): void;
   runDelayedBackgroundFunctions(): void;
-  runHydratedBackgroundFunctions(): void;
+  runHydratedBackgroundFunctions(root?: WorkletRootScope): void;
+  clearRoot(root: WorkletRootScope): void;
 }
 
 function isStaleHydratedEpoch(
   handle: JsFnHandle,
   currentEpoch?: number,
 ): boolean {
+  if (getWorkletRoot(handle)) return false;
   return handle._hydratedEpoch !== undefined
     && handle._hydratedEpoch !== (currentEpoch ?? lynxWorkletImpl._runOnBackgroundDelayImpl.epoch);
 }
@@ -51,34 +57,54 @@ function initRunOnBackgroundDelay(): RunOnBackgroundDelayImpl {
       instance.delayedBackgroundFunctionArray = [];
     },
     delayRunOnBackground(fnObj: JsFnHandle, task: (fnId: number, execId: number) => void): void {
-      if (instance.hasHydrated) {
+      const root = getWorkletRoot(fnObj);
+      if (root ? root.hydrated || root.disposed : instance.hasHydrated) {
         return;
       }
       pendingHandles.add(fnObj);
-      instance.delayedBackgroundFunctionArray.push({ task });
+      instance.delayedBackgroundFunctionArray.push({ task, ...(root ? { root } : {}) });
       const delayIndices = fnObj._delayIndices ??= [];
       delayIndices.push(instance.delayedBackgroundFunctionArray.length - 1);
     },
     runDelayedBackgroundFunctions(): void {
       const queue = instance.delayedBackgroundFunctionArray;
-      instance.delayedBackgroundFunctionArray = [];
       instance.hasHydrated = true;
-      clearPendingDelayIndices();
-      for (const details of queue) {
+      for (const handle of pendingHandles) {
+        if (getWorkletRoot(handle)) continue;
+        delete handle._delayIndices;
+        pendingHandles.delete(handle);
+      }
+      for (let index = 0; index < queue.length; index++) {
+        const details = queue[index];
+        if (details?.root) continue;
+        queue[index] = undefined;
         if (details?.jsFnHandle) {
           details.task(details.jsFnHandle._jsFnId!, details.jsFnHandle._execId!);
         }
       }
+      if (queue.every(details => !details)) instance.delayedBackgroundFunctionArray = [];
     },
-    runHydratedBackgroundFunctions(): void {
+    runHydratedBackgroundFunctions(root?: WorkletRootScope): void {
       // Keep indices stable while sibling roots still own unbound handles.
       const queue = instance.delayedBackgroundFunctionArray;
       for (let index = 0; index < queue.length; index++) {
         const details = queue[index];
-        if (!details?.jsFnHandle) continue;
+        if (!details?.jsFnHandle || (root && details.root !== root)) continue;
         queue[index] = undefined;
         pendingHandles.delete(details.jsFnHandle);
         details.task(details.jsFnHandle._jsFnId!, details.jsFnHandle._execId!);
+      }
+      if (queue.every(details => !details)) instance.delayedBackgroundFunctionArray = [];
+    },
+    clearRoot(root): void {
+      for (const handle of pendingHandles) {
+        if (getWorkletRoot(handle) !== root) continue;
+        delete handle._delayIndices;
+        pendingHandles.delete(handle);
+      }
+      const queue = instance.delayedBackgroundFunctionArray;
+      for (let index = 0; index < queue.length; index++) {
+        if (queue[index]?.root === root) queue[index] = undefined;
       }
       if (queue.every(details => !details)) instance.delayedBackgroundFunctionArray = [];
     },
@@ -100,12 +126,14 @@ function hydrateJsFnHandles(
   const currentEpoch = delayImpl.epoch;
   for (const fnName in fnObjs) {
     const fnObj = fnObjs[fnName]!;
+    retainWorkletRoot(fnObj);
     if (rootScoped) fnObj._rootScoped = true;
     fnObj._execId = execId;
     const firstScreenFnObj: JsFnHandle | undefined = firstScreenFnObjs[fnName];
     if (!firstScreenFnObj) {
       continue;
     }
+    retainWorkletRoot(firstScreenFnObj);
     if (firstScreenFnObj._isFirstScreen || isStaleHydratedEpoch(firstScreenFnObj, currentEpoch)) {
       Object.assign(firstScreenFnObj, fnObj);
       firstScreenFnObj._isFirstScreen = false;

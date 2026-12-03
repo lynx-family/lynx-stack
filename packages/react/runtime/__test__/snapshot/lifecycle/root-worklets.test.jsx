@@ -4,7 +4,13 @@
 
 import { Component, options, render } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useEffect } from '../../../src/index';
+import { useEffect, useMainThreadRef, useState } from '../../../src/index';
+import {
+  disposeWorkletRoot,
+  onHydrationFinished,
+  withWorkletRoot,
+  WorkletRootScope,
+} from '../../../src/worklet-runtime/bindings';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
 import { resetFunctionCallReturnListener } from '../../../src/core/thread-function-call/return-value';
 import { runBackgroundFunction, runOnBackground } from '../../../src/core/background-function/run-on-background';
@@ -20,6 +26,8 @@ import { createBackgroundSnapshotRoot } from '../../../src/snapshot/snapshot/bac
 import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
 import { initEventListeners } from '../../../src/worklet-runtime/listeners';
 import { injectUpdateMainThread, updateSnapshotRoot } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
+import { render as renderFirstScreen } from '../../../src/snapshot/renderToOpcodes';
+import { SnapshotInstance } from '../../../src/snapshot/snapshot/snapshot';
 import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
 import { LifecycleConstant } from '../../../src/snapshot/lifecycle/constant';
 import { globalEnvManager } from '../utils/envManager';
@@ -49,11 +57,12 @@ function mount(ui) {
   render(ui, root);
   return { root, commits };
 }
-function apply(commit) {
+function apply(commit, scope) {
   globalEnvManager.switchToMainThread();
   updateSnapshotRoot(
     { data: JSON.stringify(commit.patch), patchOptions: commit.options },
     commit.options.reloadVersion,
+    scope,
   );
   globalEnvManager.switchToBackground();
   commit.finish();
@@ -242,4 +251,75 @@ it('does not wrap the same queued component callback twice', () => {
   expect(vnode.__c.__h[0]).toBe(scoped);
   scoped.call(vnode.__c);
   expect(callback).toHaveReturnedWith(a.root.ownerDocument);
+});
+
+it('replays B native events after page hydration while A waits, preserving each main-thread ref', async () => {
+  function App({ name }) {
+    const [count, setCount] = useState(0);
+    const ref = useMainThreadRef(0);
+    const event = {
+      _wkltId: 'root-counter',
+      _c: { ref },
+      _jsFn: {
+        update: __MAIN_THREAD__ ? { _isFirstScreen: true } : { _jsFnId: 1, _fn: setCount },
+      },
+    };
+    return <view id={`${name}-${count}`} main-thread:bindtap={event} />;
+  }
+  globalEnvManager.switchToMainThread();
+  registerWorklet('main-thread', 'root-counter', function() {
+    this._c.ref.current++;
+    void runOnBackground(this._jsFn.update)(this._c.ref.current);
+  });
+  function firstScreen(name) {
+    const scope = new WorkletRootScope();
+    const host = __CreateView(0);
+    const main = new SnapshotInstance('root');
+    main.__elements = [host];
+    main.__element_root = host;
+    withWorkletRoot(scope, () => renderFirstScreen(<App name={name} />, undefined, main));
+    const frame = JSON.parse(JSON.stringify(main));
+    const event = host.children[0].props.event['bindEvent:tap'].value;
+    runWorklet(event, []);
+    return { scope, host, main, frame, event };
+  }
+  const aScreen = firstScreen('A');
+  const bScreen = firstScreen('B');
+  onHydrationFinished();
+  globalEnvManager.switchToBackground();
+  const a = mount(<App name='A' />);
+  const b = mount(<App name='B' />);
+  hydrateBackgroundSnapshotRoot(b.root, bScreen.frame);
+  apply(b.commits.shift(), bScreen.scope);
+  await waitSchedule();
+  apply(b.commits.shift(), bScreen.scope);
+  expect(__QuerySelector(bScreen.host, '[id="B-1"]', {})).toBeDefined();
+  expect(__QuerySelector(aScreen.host, '[id="A-0"]', {})).toBeDefined();
+  expect(a.commits).toEqual([]);
+  globalEnvManager.switchToMainThread();
+  // The retained first-screen handler keeps its hydrated cell and background handle.
+  runWorklet(bScreen.event, []);
+  globalEnvManager.switchToBackground();
+  await waitSchedule();
+  apply(b.commits.shift(), bScreen.scope);
+  expect(__QuerySelector(bScreen.host, '[id="B-2"]', {})).toBeDefined();
+  destroyBackgroundSnapshotRoot(b.root);
+  globalEnvManager.switchToMainThread();
+  bScreen.main.removeChildren();
+  disposeWorkletRoot(bScreen.scope);
+  const flush = vi.spyOn(globalThis, '__FlushElementTree');
+  updateSnapshotRoot({ data: '{}', patchOptions: { reloadVersion: 0 } }, 0, bScreen.scope);
+  expect(flush).not.toHaveBeenCalled();
+  runWorklet(bScreen.event, []);
+  globalEnvManager.switchToBackground();
+  hydrateBackgroundSnapshotRoot(a.root, aScreen.frame);
+  apply(a.commits.shift(), aScreen.scope);
+  await waitSchedule();
+  apply(a.commits.shift(), aScreen.scope);
+  expect(__QuerySelector(aScreen.host, '[id="A-1"]', {})).toBeDefined();
+  expect(b.commits).toEqual([]);
+  destroyBackgroundSnapshotRoot(a.root);
+  globalEnvManager.switchToMainThread();
+  aScreen.main.removeChildren();
+  disposeWorkletRoot(aScreen.scope);
 });

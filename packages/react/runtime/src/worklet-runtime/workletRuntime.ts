@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { isRunOnBackgroundEnabled } from '../shared/version.js';
 import { Element } from './api/element.js';
+import { getExecutingWorkletRoot, getWorkletRoot, retainWorkletRoot, withWorkletRoot } from './bindings/rootScope.js';
 import type { ClosureValueType, JsFnHandle, RunWorkletOptions, Worklet, WorkletRefImpl } from './bindings/types.js';
 import { RunWorkletSource } from './bindings/types.js';
 import { initEventDelay } from './delayWorkletEvent.js';
@@ -77,11 +78,16 @@ function runWorklet(ctx: Worklet, params: ClosureValueType[], options?: RunWorkl
     mainThreadFlushLoopMark(`MainThreadFunction id=${String(ctx._wkltId)}`);
   }
 
+  const root = getWorkletRoot(ctx) ?? getExecutingWorkletRoot();
+  if (root?.disposed) return;
   if ('_lepusWorkletHash' in ctx) {
+    retainWorkletRoot(params, root);
     lynxWorkletImpl._eventDelayImpl.delayExecUntilJsReady(ctx._lepusWorkletHash, params);
     return;
   }
-  return runWorkletImpl(ctx, params, options);
+  return root
+    ? withWorkletRoot(root, () => runWorkletImpl(ctx, params, options))
+    : runWorkletImpl(ctx, params, options);
 }
 
 function runWorkletImpl(ctx: Worklet, params: ClosureValueType[], options?: RunWorkletOptions): unknown {
@@ -185,6 +191,8 @@ const transformWorkletInner = (
       continue;
     }
 
+    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) retainWorkletRoot(subObj);
+
     const transformedSubObj = transformWorkletInner(subObj, depth, ctx) as Record<string, ClosureValueType>;
 
     const isWorkletRef = '_wvid' in (subObj as object);
@@ -200,9 +208,13 @@ const transformWorkletInner = (
       const boundCtx = { ...transformedSubObj };
       // Keep the original context collectible. PrimJS traces WeakMap values even
       // when their keys are otherwise unreachable, so the cached function must not point back to its key.
-      const boundWorklet: ((...args: unknown[]) => unknown) & { boundCtx?: object } = lynxWorkletImpl
+      const implementation = lynxWorkletImpl
         ._workletMap[(subObj as Worklet)._wkltId]!
         .bind(boundCtx);
+      const root = getExecutingWorkletRoot();
+      const boundWorklet: ((...args: unknown[]) => unknown) & { boundCtx?: object } = root
+        ? (...args) => root.disposed ? undefined : withWorkletRoot(root, () => implementation(...args))
+        : implementation;
       if (transformedSubObj !== subObj && obj === value && obj !== ctx) obj = copyAccessorCapture(obj);
       obj = replaceCapturedProperty(obj, value, key, boundWorklet);
       if (!isRootWorklet) {

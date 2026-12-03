@@ -3,6 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 import { clearFirstScreenMainThreadRefs } from './bindings.js';
+import { retainWorkletRoot } from './rootScope.js';
+import type { WorkletRootScope } from './rootScope.js';
 import type { Worklet } from './types.js';
 
 /**
@@ -27,6 +29,7 @@ export function onWorkletCtxUpdate(
   isFirstScreen: boolean,
   element: ElementNode,
 ): void {
+  retainWorkletRoot(worklet);
   if (isFirstScreen && oldWorklet) {
     hydrateWorkletCtx(worklet, oldWorklet);
   }
@@ -37,6 +40,7 @@ export function onWorkletCtxUpdate(
 }
 
 export function retainWorkletCtx(worklet: Worklet): void {
+  retainWorkletRoot(worklet);
   if (worklet._execId !== undefined) {
     globalThis.lynxWorkletImpl?._jsFunctionLifecycleManager?.addRef(worklet._execId, worklet);
   }
@@ -59,8 +63,14 @@ export function clearDelayedRunOnBackgroundFunctions(): void {
 }
 
 /** Completes a single root without discarding a sibling's first-screen handles. */
-export function onRootHydrationFinished(): void {
-  globalThis.lynxWorkletImpl?._runOnBackgroundDelayImpl.runHydratedBackgroundFunctions();
+export function onRootHydrationFinished(root?: WorkletRootScope): void {
+  if (root) root.hydrated = true;
+  globalThis.lynxWorkletImpl?._runOnBackgroundDelayImpl.runHydratedBackgroundFunctions(root);
+  if (root) {
+    globalThis.lynxWorkletImpl?._runOnBackgroundDelayImpl.clearRoot(root);
+    globalThis.lynxWorkletImpl?._refImpl.clearFirstScreenWorkletRefMap(root);
+    globalThis.lynxWorkletImpl?._eventDelayImpl.clearDelayedWorklets(false, root);
+  }
 }
 
 /**

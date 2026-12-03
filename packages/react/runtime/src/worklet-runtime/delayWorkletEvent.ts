@@ -1,6 +1,8 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { getWorkletRoot } from './bindings/rootScope.js';
+import type { WorkletRootScope } from './bindings/rootScope.js';
 import type { ClosureValueType, Worklet } from './bindings/types.js';
 import { profile } from './utils/profile.js';
 
@@ -8,7 +10,7 @@ interface EventDelayImpl {
   _delayedWorkletParamsMap: Map<string, ClosureValueType[][]>;
   delayExecUntilJsReady(hash: string, params: ClosureValueType[]): void;
   runDelayedWorklet(worklet: Worklet, element: ElementNode): void;
-  clearDelayedWorklets(cancelScheduled?: boolean): void;
+  clearDelayedWorklets(cancelScheduled?: boolean, root?: WorkletRootScope): void;
 }
 
 function initEventDelay(): EventDelayImpl {
@@ -60,11 +62,17 @@ function initEventDelay(): EventDelayImpl {
         );
       });
     },
-    clearDelayedWorklets(cancelScheduled?: boolean): void {
+    clearDelayedWorklets(cancelScheduled?: boolean, root?: WorkletRootScope): void {
       if (cancelScheduled) {
         generation++;
+        instance._delayedWorkletParamsMap.clear();
+        return;
       }
-      instance._delayedWorkletParamsMap.clear();
+      for (const [hash, params] of instance._delayedWorkletParamsMap) {
+        const remaining = params.filter(param => getWorkletRoot(param) !== root);
+        if (remaining.length) instance._delayedWorkletParamsMap.set(hash, remaining);
+        else instance._delayedWorkletParamsMap.delete(hash);
+      }
     },
   };
   return instance;

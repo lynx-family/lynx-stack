@@ -2,8 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { ClosureValueType } from '@lynx-js/react/worklet-runtime/bindings';
-import { runRunOnMainThreadTask, setEomShouldFlushElementTree } from '@lynx-js/react/worklet-runtime/bindings';
+import type { ClosureValueType, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import {
+  runRunOnMainThreadTask,
+  setEomShouldFlushElementTree,
+  withWorkletRoot,
+} from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { PatchList, PatchOptions } from './commit.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
@@ -114,9 +118,10 @@ function updateMainThread(
 function updateSnapshotRoot(
   payload: { data: string; patchOptions: PatchOptions },
   reloadVersion: number,
+  scope?: WorkletRootScope,
 ): void {
-  if (payload.patchOptions.reloadVersion !== reloadVersion) return;
-  updateMainThread(payload, true);
+  if (scope?.disposed || payload.patchOptions.reloadVersion !== reloadVersion) return;
+  withWorkletRoot(scope, () => updateMainThread(payload, true));
 }
 
 function injectUpdateMainThread(): void {

@@ -7,6 +7,8 @@ import { isSdkVersionGt } from '../../shared/version.js';
 import { delayRunOnBackground, shouldDelayRunOnBackground } from '../../worklet-runtime/bindings/bindings.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxRetData } from '../../worklet-runtime/bindings/events.js';
+import { getWorkletRoot } from '../../worklet-runtime/bindings/rootScope.js';
+import type { WorkletRootScope } from '../../worklet-runtime/bindings/rootScope.js';
 import type { ClosureValueType, JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { addReloadScopedEventListener, dispatchReloadScopedEvent } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed, registerDestroyTask } from '../runtime-destroy.js';
@@ -159,12 +161,19 @@ export function runOnBackground<R, Fn extends (...args: any[]) => R>(
 
       if (shouldDelayRunOnBackground(obj)) {
         delayRunOnBackground(obj, (fnId: number, execId: number) => {
-          dispatchRunBackgroundFunctionEvent(fnId, params, execId, resolve, obj._rootScoped);
+          dispatchRunBackgroundFunctionEvent(fnId, params, execId, resolve, obj._rootScoped, getWorkletRoot(obj));
         });
         return;
       }
 
-      dispatchRunBackgroundFunctionEvent(obj._jsFnId!, params, obj._execId!, resolve, obj._rootScoped);
+      dispatchRunBackgroundFunctionEvent(
+        obj._jsFnId!,
+        params,
+        obj._execId!,
+        resolve,
+        obj._rootScoped,
+        getWorkletRoot(obj),
+      );
     });
   };
 }
@@ -175,8 +184,17 @@ function dispatchRunBackgroundFunctionEvent(
   execId: number,
   resolve: (value: any) => void,
   rootScoped?: boolean,
+  root?: WorkletRootScope,
 ): void {
-  const resolveId = onFunctionCall(resolve);
+  const resolveId = onFunctionCall(
+    root
+      ? value => {
+        root.functionReturnIds.delete(resolveId);
+        resolve(value);
+      }
+      : resolve,
+  );
+  root?.functionReturnIds.add(resolveId);
   dispatchReloadScopedEvent(lynx.getJSContext(), {
     type: WorkletEvents.runOnBackground,
     data: {

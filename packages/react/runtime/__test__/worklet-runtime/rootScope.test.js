@@ -1,0 +1,245 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { runOnBackground } from '../../src/core/background-function/run-on-background';
+import { resetFunctionCallReturnListener } from '../../src/core/thread-function-call/return-value';
+import { shouldDelayRunOnBackground } from '../../src/worklet-runtime/bindings/bindings';
+import { WorkletEvents } from '../../src/worklet-runtime/bindings/events';
+import {
+  onHydrationFinished,
+  onRootHydrationFinished,
+  retainWorkletCtx,
+} from '../../src/worklet-runtime/bindings/observers';
+import {
+  disposeWorkletRoot,
+  getExecutingWorkletRoot,
+  retainWorkletRoot,
+  withWorkletRoot,
+  WorkletRootScope,
+} from '../../src/worklet-runtime/bindings/rootScope';
+import { hydrateJsFnHandles } from '../../src/worklet-runtime/run-on-background';
+import { getFromWorkletRefMap } from '../../src/worklet-runtime/workletRef';
+import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
+import { globalEnvManager } from '../snapshot/utils/envManager';
+
+beforeEach(() => {
+  globalEnvManager.switchToMainThread();
+  globalThis.SystemInfo.lynxSdkVersion = '2.16';
+  initWorklet();
+});
+afterEach(() => {
+  resetFunctionCallReturnListener();
+  lynxWorkletImpl._jsFunctionLifecycleManager.dispose();
+  delete globalThis.lynxWorkletImpl;
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function firstScreen(root, id) {
+  const context = {
+    _wkltId: 'first-screen',
+    _jsFn: { callback: { _isFirstScreen: true } },
+    ref: { _wvid: id, _initValue: id },
+  };
+  registerWorklet('main-thread', 'first-screen', function() {
+    return this;
+  });
+  withWorkletRoot(root, () => retainWorkletCtx(context));
+  const bound = runWorklet(context, []);
+  const task = vi.fn();
+  lynxWorkletImpl._runOnBackgroundDelayImpl.delayRunOnBackground(bound._jsFn.callback, task);
+  return { context, bound, task };
+}
+
+function hydrate(root, screen, id) {
+  withWorkletRoot(root, () => {
+    lynxWorkletImpl._hydrateCtx({
+      _wkltId: 'first-screen',
+      _execId: id,
+      _rootScoped: true,
+      _jsFn: { callback: { _jsFnId: id } },
+      ref: { _wvid: id },
+    }, screen.context);
+  });
+  onRootHydrationFinished(root);
+}
+
+it('page hydration preserves pending independent roots, including roots created afterwards', () => {
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const page = firstScreen(undefined, -1);
+  const screenA = firstScreen(a, -2);
+  const screenB = firstScreen(b, -3);
+  const refs = lynxWorkletImpl._refImpl;
+  onHydrationFinished();
+  expect(refs._firstScreenWorkletRefMap[-1]).toBeUndefined();
+  expect(refs._firstScreenWorkletRefMap[-2]).toBe(screenA.bound.ref);
+  expect(refs._firstScreenWorkletRefMap[-3]).toBe(screenB.bound.ref);
+  expect(page.bound._jsFn.callback).not.toHaveProperty('_delayIndices');
+  hydrate(b, screenB, 30);
+  expect(screenB.task).toHaveBeenCalledExactlyOnceWith(30, 30);
+  expect(refs._firstScreenWorkletRefMap[-3]).toBeUndefined();
+  expect(refs._workletRefMap[30]).toBe(screenB.bound.ref);
+  expect(screenA.task).not.toHaveBeenCalled();
+  const c = new WorkletRootScope();
+  const screenC = firstScreen(c, -4);
+  hydrate(c, screenC, 40);
+  hydrate(a, screenA, 20);
+  expect(screenA.task).toHaveBeenCalledExactlyOnceWith(20, 20);
+  expect(screenC.task).toHaveBeenCalledExactlyOnceWith(40, 40);
+  expect(refs._firstScreenWorkletRefMap).toEqual({});
+  expect(refs._firstScreenOwners.size).toBe(0);
+  expect(lynxWorkletImpl._runOnBackgroundDelayImpl.delayedBackgroundFunctionArray).toEqual([]);
+});
+
+it('destroy drops only its unbound calls and refs, and rejects retained callbacks', () => {
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const page = firstScreen(undefined, -1);
+  const screenA = firstScreen(a, -2);
+  const screenB = firstScreen(b, -3);
+  disposeWorkletRoot(a);
+  disposeWorkletRoot(a);
+  expect(runWorklet(screenA.context, [])).toBeUndefined();
+  expect(shouldDelayRunOnBackground(screenA.bound._jsFn.callback)).toBe(true);
+  lynxWorkletImpl._runOnBackgroundDelayImpl.delayRunOnBackground(screenA.bound._jsFn.callback, screenA.task);
+  expect(screenA.bound._jsFn.callback).not.toHaveProperty('_delayIndices');
+  expect(lynxWorkletImpl._refImpl._firstScreenWorkletRefMap[-1]).toBe(page.bound.ref);
+  expect(lynxWorkletImpl._refImpl._firstScreenWorkletRefMap[-2]).toBeUndefined();
+  hydrate(b, screenB, 30);
+  expect(screenB.task).toHaveBeenCalledExactlyOnceWith(30, 30);
+  expect(screenA.task).not.toHaveBeenCalled();
+  onHydrationFinished();
+});
+
+it('clears unbound handles on root hydration and retains a shared ref until every owner releases it', () => {
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const ref = { _wvid: -1, _initValue: 'shared' };
+  const shared = getFromWorkletRefMap(ref);
+  withWorkletRoot(a, () => expect(getFromWorkletRefMap(ref)).toBe(shared));
+  withWorkletRoot(b, () => expect(getFromWorkletRefMap(ref)).toBe(shared));
+  const screen = firstScreen(a, -2);
+  onRootHydrationFinished(a);
+  expect(screen.task).not.toHaveBeenCalled();
+  expect(screen.bound._jsFn.callback).not.toHaveProperty('_delayIndices');
+  lynxWorkletImpl._runOnBackgroundDelayImpl.delayRunOnBackground(screen.bound._jsFn.callback, screen.task);
+  expect(lynxWorkletImpl._runOnBackgroundDelayImpl.delayedBackgroundFunctionArray).toEqual([]);
+  disposeWorkletRoot(b);
+  expect(lynxWorkletImpl._refImpl._firstScreenWorkletRefMap[-1]).toBe(shared);
+  onHydrationFinished();
+  expect(lynxWorkletImpl._refImpl._firstScreenWorkletRefMap).toEqual({});
+});
+
+it('restores nested execution identity after an exception and scopes directly executed contexts', () => {
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  withWorkletRoot(a, () => {
+    expect(() =>
+      withWorkletRoot(b, () => {
+        throw new Error('render');
+      })
+    ).toThrow('render');
+    expect(getExecutingWorkletRoot()).toBe(a);
+    registerWorklet('main-thread', 'direct', getExecutingWorkletRoot);
+    expect(runWorklet({ _wkltId: 'direct' }, [])).toBe(a);
+  });
+  expect(getExecutingWorkletRoot()).toBeUndefined();
+});
+
+it('keeps root handles independent of the page epoch and stops replay when a callback destroys its root', () => {
+  const root = new WorkletRootScope();
+  const delay = lynxWorkletImpl._runOnBackgroundDelayImpl;
+  const first = { _isFirstScreen: true };
+  const second = { _isFirstScreen: true };
+  const skipped = vi.fn();
+  withWorkletRoot(root, () => {
+    retainWorkletRoot(first);
+    retainWorkletRoot(second);
+    delay.delayRunOnBackground(first, () => disposeWorkletRoot(root));
+    delay.delayRunOnBackground(second, skipped);
+    hydrateJsFnHandles({ first: { _jsFnId: 1 }, second: { _jsFnId: 2 } }, { first, second }, 1);
+    delay.epoch++;
+    hydrateJsFnHandles({ first: { _jsFnId: 3 } }, { first }, 2);
+  });
+  expect(first._execId).toBe(1);
+  onRootHydrationFinished(root);
+  expect(skipped).not.toHaveBeenCalled();
+});
+
+it('retains execution ownership for a nested function and rejects it after retirement', () => {
+  const root = new WorkletRootScope();
+  registerWorklet('main-thread', 'parent', function() {
+    return this.child;
+  });
+  registerWorklet('main-thread', 'child', getExecutingWorkletRoot);
+  const callback = withWorkletRoot(root, () =>
+    runWorklet({
+      _wkltId: 'parent',
+      child: { _wkltId: 'child' },
+    }, []));
+  expect(callback()).toBe(root);
+  expect(getExecutingWorkletRoot()).toBeUndefined();
+  disposeWorkletRoot(root);
+  expect(callback()).toBeUndefined();
+});
+
+it('preserves legacy delayed events through page hydration and cancels only a retired root', () => {
+  vi.useFakeTimers();
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const elementA = {};
+  const elementB = {};
+  const paramsA = [{ currentTarget: { elementRefptr: elementA } }];
+  const paramsB = [{ currentTarget: { elementRefptr: elementB } }];
+  withWorkletRoot(a, () => runWorklet({ _lepusWorkletHash: 'legacy' }, paramsA));
+  withWorkletRoot(b, () => runWorklet({ _lepusWorkletHash: 'legacy' }, paramsB));
+  runWorklet({ _lepusWorkletHash: 'legacy' }, []);
+  onHydrationFinished();
+  expect(lynxWorkletImpl._eventDelayImpl._delayedWorkletParamsMap.get('legacy')).toEqual([paramsA, paramsB]);
+  const callback = vi.fn();
+  registerWorklet('main-thread', 'legacy', callback);
+  const eventA = { _wkltId: 'legacy' };
+  withWorkletRoot(a, () => retainWorkletCtx(eventA));
+  lynxWorkletImpl._eventDelayImpl.runDelayedWorklet(eventA, elementA);
+  disposeWorkletRoot(a);
+  vi.runAllTimers();
+  expect(callback).not.toHaveBeenCalled();
+  disposeWorkletRoot(b);
+  expect(lynxWorkletImpl._eventDelayImpl._delayedWorkletParamsMap.size).toBe(0);
+});
+
+it('retires only its pending background-call return IDs, without allowing late returns into a replacement', async () => {
+  const sent = [];
+  vi.spyOn(lynx.getJSContext(), 'dispatchEvent').mockImplementation(event => sent.push(JSON.parse(event.data)));
+  const root = new WorkletRootScope();
+  const replacement = new WorkletRootScope();
+  const handle = { _jsFnId: 1, _execId: 1 };
+  const nextHandle = { _jsFnId: 2, _execId: 2 };
+  retainWorkletRoot(handle, root);
+  retainWorkletRoot(nextHandle, replacement);
+  const complete = vi.fn();
+  void runOnBackground(handle)().then(complete);
+  const oldId = sent[0].resolveId;
+  expect(root.functionReturnIds.has(oldId)).toBe(true);
+  disposeWorkletRoot(root);
+  const promise = runOnBackground(nextHandle)();
+  const id = sent[1].resolveId;
+  expect(id).toBeGreaterThan(oldId);
+  globalEnvManager.switchToBackground();
+  lynx.getCoreContext().dispatchEvent({
+    type: WorkletEvents.FunctionCallRet,
+    data: JSON.stringify({ resolveId: oldId, returnValue: 'stale', reloadVersion: 0 }),
+  });
+  lynx.getCoreContext().dispatchEvent({
+    type: WorkletEvents.FunctionCallRet,
+    data: JSON.stringify({ resolveId: id, returnValue: 'current', reloadVersion: 0 }),
+  });
+  await expect(promise).resolves.toBe('current');
+  globalEnvManager.switchToMainThread();
+  expect(complete).not.toHaveBeenCalled();
+  expect(root.functionReturnIds.size).toBe(0);
+  expect(replacement.functionReturnIds.size).toBe(0);
+});
