@@ -559,9 +559,10 @@ if (__DEV__ && __JS__) {
 /** Creates an internal Snapshot container with its own first screen and commit target. */
 export function createBackgroundSnapshotRoot(
   onCommit: NonNullable<BackgroundSnapshotDocument['onCommit']>,
+  commitMode: BackgroundSnapshotDocument['commitMode'] = 'native',
 ): BackgroundSnapshotInstance {
   installSnapshotRootScope();
-  return new BackgroundSnapshotDocument(BackgroundSnapshotInstance, onCommit).createElement('root');
+  return new BackgroundSnapshotDocument(BackgroundSnapshotInstance, onCommit, commitMode).createElement('root');
 }
 
 export function hydrate(

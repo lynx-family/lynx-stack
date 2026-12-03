@@ -15,7 +15,7 @@ import { createBackgroundSnapshotRoot } from '../../../../runtime/lib/snapshot/s
 import { SnapshotInstance } from '../../../../runtime/lib/snapshot/snapshot/snapshot.js';
 
 /** Test-only native host adapter. Creating a root does not deliver its first screen. */
-export function renderSnapshotRoot(ui, container) {
+export function renderSnapshotRoot(ui, container, { ordered = false, deferCommits = false } = {}) {
   const scope = new WorkletRootScope();
   lynxTestingEnv.switchToMainThread();
   const mainRoot = new SnapshotInstance('root');
@@ -25,7 +25,8 @@ export function renderSnapshotRoot(ui, container) {
   const frame = JSON.parse(JSON.stringify(mainRoot));
 
   lynxTestingEnv.switchToBackgroundThread();
-  const backgroundRoot = createBackgroundSnapshotRoot((patchList, patchOptions, onApplied) => {
+  const commits = [];
+  function apply({ patchList, patchOptions, onApplied }) {
     lynxTestingEnv.switchToMainThread();
     updateSnapshotRoot(
       { data: JSON.stringify(patchList), patchOptions },
@@ -33,14 +34,23 @@ export function renderSnapshotRoot(ui, container) {
       scope,
     );
     lynxTestingEnv.switchToBackgroundThread();
-    onApplied();
-  });
+    if (!ordered) onApplied();
+  }
+  const backgroundRoot = createBackgroundSnapshotRoot((patchList, patchOptions, onApplied) => {
+    const commit = { patchList, patchOptions, onApplied };
+    if (deferCommits) commits.push(commit);
+    else apply(commit);
+  }, ordered ? 'ordered' : 'native');
   act(() => preactRender(cloneElement(ui), backgroundRoot));
 
   return {
     ...within(container),
     container,
     hydrate: () => act(() => hydrateBackgroundSnapshotRoot(backgroundRoot, frame)),
+    flush: () =>
+      act(() => {
+        while (commits.length) apply(commits.shift());
+      }),
     unmount: () => {
       lynxTestingEnv.switchToMainThread();
       mainRoot.removeChildren();
