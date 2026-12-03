@@ -4,6 +4,8 @@ applyTo: "benchmark/react/**"
 
 Keep benchmark variants that are intended for comparison in separate bundles with the same element count, final attributes, and values. Change only the behavior under measurement.
 
+Before interpreting a native benchmark run, verify that the installed benchx_cli is the pinned runner and that it emits nonempty measurements. The repository wrapper and local placeholder executables can exit successfully without running any benchmark; a zero exit status alone is not performance validation. Do not substitute a no-op runner or relax checks when the pinned download is unavailable.
+
 Assign consecutive case numbers to state-mechanism comparisons, with the `useState` variant first and the matching `useSignal` variant immediately after it.
 
 Use 100 logical workload items in update-comparison cases. A local-update case should contain 99 static items and one target item at index 50. Do not count the Codspeed completion marker as a workload item.

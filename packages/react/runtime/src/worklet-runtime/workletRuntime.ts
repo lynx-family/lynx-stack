@@ -11,6 +11,7 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
+import { scopeWorkletCtx } from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -29,6 +30,7 @@ function initWorklet(): void {
     _refImpl: initWorkletRef(),
     _runOnBackgroundDelayImpl: initRunOnBackgroundDelay(),
     _hydrateCtx: hydrateCtx,
+    _scopeWorkletCtx: scopeWorkletCtx,
     _eventDelayImpl: initEventDelay(),
     _eomImpl: initEomImpl(),
     _runRunOnMainThreadTask: runRunOnMainThreadTask,

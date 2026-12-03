@@ -7,6 +7,7 @@ import {
   onWorkletCtxUpdate,
   retainWorkletCtx,
   runWorkletCtx,
+  scopeWorkletCtx,
   updateWorkletRef as update,
   withWorkletRoot,
 } from '@lynx-js/react/worklet-runtime/bindings';
@@ -74,10 +75,12 @@ export function updateWorkletRef(
   elementIndex: number,
   workletType: string,
 ): void {
-  const value = snapshot.__values![expIndex] as (WorkletRefImpl<Element> | Worklet | undefined);
+  let value = snapshot.__values![expIndex] as (WorkletRefImpl<Element> | Worklet | undefined);
   if (workletType === 'main-thread' && value && (value as Worklet)._wkltId) {
+    value = scopeWorkletCtx(value as Worklet);
     retainWorkletCtx(value as Worklet);
   }
+  if (oldValue && (oldValue as Worklet)._wkltId) oldValue = scopeWorkletCtx(oldValue as Worklet);
 
   if (!snapshot.__elements) {
     return;
