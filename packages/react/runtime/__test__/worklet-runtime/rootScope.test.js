@@ -234,6 +234,87 @@ it('preserves class captures without transformed fields', () => {
 });
 
 it.each([
+  { kind: 'object', aliasFirst: false, closure: false },
+  { kind: 'object', aliasFirst: true, closure: false },
+  { kind: 'array', aliasFirst: false, closure: false },
+  { kind: 'array', aliasFirst: true, closure: false },
+  { kind: 'object', aliasFirst: false, closure: true },
+  { kind: 'object', aliasFirst: true, closure: true },
+  { kind: 'array', aliasFirst: false, closure: true },
+  { kind: 'array', aliasFirst: true, closure: true },
+  { kind: 'object', aliasFirst: false, closure: false, readonly: true },
+  { kind: 'object', aliasFirst: true, closure: true, readonly: true },
+])('isolates class $kind aliases (alias first: $aliasFirst, closure: $closure, readonly: $readonly)', ({
+  kind,
+  aliasFirst,
+  closure,
+  readonly,
+}) => {
+  const state = kind === 'array' ? [{ n: 0 }] : { n: 0 };
+  const getter = vi.fn(function() {
+    return closure ? state : this.state;
+  });
+  const setter = vi.fn();
+  class Capture {
+    constructor() {
+      const defineState = () =>
+        Object.defineProperty(this, 'state', { value: state, enumerable: true, writable: !readonly });
+      if (!aliasFirst) defineState();
+      Object.defineProperty(this, 'alias', { get: getter, set: setter, enumerable: true });
+      if (aliasFirst) defineState();
+    }
+  }
+  const instance = new Capture();
+  registerWorklet('main-thread', 'class-alias', function() {
+    const captured = this._c.instance;
+    (kind === 'array' ? captured.state[0] : captured.state).n++;
+    return [kind === 'array' ? captured.alias[0].n : captured.alias.n, captured.state === captured.alias];
+  });
+  const context = { _wkltId: 'class-alias', _c: { instance } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = scopeWorkletCtx(context, a);
+  const second = scopeWorkletCtx(context, b);
+  expect(getter).not.toHaveBeenCalled();
+  expect(withWorkletRoot(a, () => runWorklet(first, []))).toEqual([1, true]);
+  expect(withWorkletRoot(a, () => runWorklet(first, []))).toEqual([2, true]);
+  expect(withWorkletRoot(b, () => runWorklet(second, []))).toEqual([1, true]);
+  disposeWorkletRoot(a);
+  expect(withWorkletRoot(b, () => runWorklet(second, []))).toEqual([2, true]);
+  expect(setter).not.toHaveBeenCalled();
+  expect(Object.getOwnPropertyDescriptor(instance, 'alias').get).toBe(getter);
+  expect(kind === 'array' ? state[0].n : state.n).toBe(0);
+  disposeWorkletRoot(b);
+});
+
+it.each([false, true])('preserves aliases across plain and class captures (class first: %s)', (classFirst) => {
+  const state = { n: 0 };
+  class Capture {
+    state = state;
+    constructor() {
+      Object.defineProperty(this, 'alias', { enumerable: true, get: () => state });
+    }
+  }
+  const instance = new Capture();
+  registerWorklet('main-thread', 'mixed-alias', function() {
+    this._c.state.n++;
+    return [this._c.instance.state.n, this._c.instance.alias.n, this._c.instance.state === this._c.state];
+  });
+  const context = {
+    _wkltId: 'mixed-alias',
+    _c: classFirst ? { instance, state } : { state, instance },
+  };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  expect(withWorkletRoot(a, () => runWorklet(context, []))).toEqual([1, 1, true]);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toEqual([1, 1, true]);
+  expect(state.n).toBe(0);
+  disposeWorkletRoot(a);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toEqual([2, 2, true]);
+  disposeWorkletRoot(b);
+});
+
+it.each([
   { kind: 'object', aliasFirst: false },
   { kind: 'object', aliasFirst: true },
   { kind: 'array', aliasFirst: false },

@@ -72,10 +72,14 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   expect(a.scopedCaptures.has(first._c.nested)).toBe(true);
   expect(scopeWorkletCtx(first._c.nested, a)).toBe(first._c.nested);
   expect(a.contexts.has(first._c.nested)).toBe(false);
+  expect(a.captureCopies.get(shared._c.array)).toBe(first._c.array);
+  expect(a.captureCopies.has(first._c.array)).toBe(false);
+  expect(a.captureCopies.has(custom)).toBe(false);
   disposeWorkletRoot(a);
   expect(a.contexts.has(shared)).toBe(false);
   expect(a.scopedContexts.has(first)).toBe(false);
   expect(a.scopedCaptures.has(first._c.array)).toBe(false);
+  expect(a.captureCopies.has(shared._c.array)).toBe(false);
   expect(scopeWorkletCtx(shared, b) === second).toBe(true);
   disposeWorkletRoot(b);
 });
@@ -84,5 +88,8 @@ it('preserves the worklet capture depth limit', () => {
   const worklet = { _wkltId: 'deep' };
   let child = worklet;
   for (let index = 0; index < 1001; index++) child = child.next = {};
-  expect(() => scopeWorkletCtx(worklet, new WorkletRootScope())).toThrow('Depth of value exceeds limit of 1000');
+  const root = new WorkletRootScope();
+  expect(() => scopeWorkletCtx(worklet, root)).toThrow('Depth of value exceeds limit of 1000');
+  expect(root.captureCopies.has(worklet)).toBe(false);
+  expect(() => scopeWorkletCtx(worklet, root)).toThrow('Depth of value exceeds limit of 1000');
 });
