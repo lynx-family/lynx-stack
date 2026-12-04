@@ -316,6 +316,39 @@ it('cleans a failed background render without inventing a reverse destroy event'
   expect(element('failed-background')).toBeUndefined();
 });
 
+it('recovers from a failed first background render through reload rather than props updates', async () => {
+  start();
+  host.engine.fire('__RenderPage', []);
+  const documents = [];
+  providers.set('Counter', () =>
+    function Counter({ fail = false }) {
+      const [count, setCount] = useState(0);
+      if (__BACKGROUND__) {
+        documents.push(getExecutingSnapshotDocument());
+        updates.set('failed-background', setCount);
+        if (fail) throw new Error('initial background render failed');
+      }
+      return <view id={`recovered-${count}`} />;
+    });
+  create('failed-background', { fail: true });
+  host.drain();
+  const failed = documents[0];
+  expect(failed.disposed).toBe(true);
+  expect(failed.nodes.size).toBe(0);
+  host.native.fire('__UpdateTransfer', { transferId: 'failed-background', props: {} });
+  host.drain();
+  expect(documents).toHaveLength(1);
+  host.native.fire('__ReloadTransfer', { transferId: 'failed-background', props: {} });
+  host.drain();
+  expect(documents.at(-1).reloadVersion).toBe(1);
+  globalEnvManager.switchToBackground();
+  updates.get('failed-background')(1);
+  await waitSchedule();
+  host.drain();
+  expect(view('failed-background', 'recovered-1')).toBeDefined();
+  expect(host.errors).toHaveBeenCalledExactlyOnceWith(new Error('initial background render failed'));
+});
+
 it('does not retire a shared first-screen worklet when another root is destroyed', () => {
   start();
   host.engine.fire('__RenderPage', []);
@@ -419,6 +452,31 @@ it.each([new Error('child cleanup failed'), undefined])(
     expect(view('replacement', 'replacement-0')).toBeDefined();
   },
 );
+
+it.each([false, true])('drains reentrant creates when page reload throws (cleanup also fails: %s)', cleanupFails => {
+  start();
+  host.engine.fire('__RenderPage', []);
+  const pageError = new Error('page reload failed');
+  const cleanupError = new Error('cleanup failed');
+  registerWorklet('main-thread', 'create-before-failed-reload', element => {
+    if (element) {
+      return () => {
+        create('replacement');
+        if (cleanupFails) throw cleanupError;
+      };
+    }
+  });
+  providers.set('Old', () => () => <view main-thread:ref={{ _wkltId: 'create-before-failed-reload' }} />);
+  host.native.fire('__CreateTransfer', { transferId: 'old', componentName: 'Old', initialProps: {} });
+  vi.spyOn(globalThis, 'updatePage').mockImplementationOnce(() => {
+    throw pageError;
+  });
+  host.engine.fire('__UpdatePage', [{}, { reloadTemplate: true }]);
+  host.drain();
+  expect(element('old')).toBeUndefined();
+  expect(view('replacement', 'replacement-0')).toBeDefined();
+  expect(host.errors.mock.calls).toEqual(cleanupFails ? [[cleanupError], [pageError]] : [[pageError]]);
+});
 
 it('consumes failed background reload lifetimes and cleans their nodes before a later reload', async () => {
   start();

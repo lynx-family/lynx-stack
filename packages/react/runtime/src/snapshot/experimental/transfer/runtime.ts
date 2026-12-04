@@ -240,9 +240,9 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
           (globalThis as unknown as LynxCallByNative).updatePage(data, options);
         } finally {
           reloadingPage = false;
+          drainCreates();
+          if (cleanupError) lynx.reportError(cleanupError.value as Error);
         }
-        drainCreates();
-        if (cleanupError) throw cleanupError.value;
       },
     );
     listen(lynx.getNative(), '__CreateTransfer', false, create);
@@ -300,7 +300,6 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
         render(createElement(Component, init.initialProps), root as unknown as ContainerNode);
         accept(init.transferId);
       } catch (error) {
-        instances.delete(init.transferId);
         destroyBackgroundSnapshotRoot(root);
         throw error;
       }
