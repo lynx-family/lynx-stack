@@ -240,46 +240,46 @@ export function applyDefinesInjection(
         }
       };
 
-      await Promise.all(
-        entryPairs.map(async ({ mainThread, background }) => {
-          await processScope(
-            entryRoots(background),
-            entryRoots(mainThread),
-            { snapshot: [], worklet: [] },
-            new Set(),
-            path.join(
-              compiler.context,
-              `__lynx-react-defines.${mainThread}.js`,
-            ),
-            async (request) => {
-              const addEntry = (entryRequest: string) =>
-                new Promise<void>((resolve, reject) => {
-                  compilation.addEntry(
-                    compiler.context,
-                    EntryPlugin.createDependency(entryRequest),
-                    { name: mainThread, layer: LAYERS.MAIN_THREAD },
-                    (err) => err ? reject(err) : resolve(),
-                  );
-                });
-              const originalRequests = compilation.entries.get(mainThread)!
-                .dependencies.flatMap((dependency) =>
-                  typeof dependency.request === 'string'
-                    ? [dependency.request]
-                    : []
+      // Each pair reads the graph before mutating it. Finish those mutations
+      // before another pair traverses a graph that Rspack is still building.
+      for (const { mainThread, background } of entryPairs) {
+        await processScope(
+          entryRoots(background),
+          entryRoots(mainThread),
+          { snapshot: [], worklet: [] },
+          new Set(),
+          path.join(
+            compiler.context,
+            `__lynx-react-defines.${mainThread}.js`,
+          ),
+          async (request) => {
+            const addEntry = (entryRequest: string) =>
+              new Promise<void>((resolve, reject) => {
+                compilation.addEntry(
+                  compiler.context,
+                  EntryPlugin.createDependency(entryRequest),
+                  { name: mainThread, layer: LAYERS.MAIN_THREAD },
+                  (err) => err ? reject(err) : resolve(),
                 );
-              await addEntry(request);
-              for (const originalRequest of originalRequests) {
-                await addEntry(originalRequest);
-              }
-            },
-            // HMR only reexecutes cached self-accepted modules. Keep the root
-            // definition module executed even before its first definition.
-            Boolean(
-              (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
-            ),
-          );
-        }),
-      );
+              });
+            const originalRequests = compilation.entries.get(mainThread)!
+              .dependencies.flatMap((dependency) =>
+                typeof dependency.request === 'string'
+                  ? [dependency.request]
+                  : []
+              );
+            await addEntry(request);
+            for (const originalRequest of originalRequests) {
+              await addEntry(originalRequest);
+            }
+          },
+          // HMR only reexecutes cached self-accepted modules. Keep the root
+          // definition module executed even before its first definition.
+          Boolean(
+            (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
+          ),
+        );
+      }
       // A background boundary can lose its last definition or disappear
       // entirely while its main-thread module remains cached and reachable.
       // Rebuild every former owner that no longer needs a synthetic import.
