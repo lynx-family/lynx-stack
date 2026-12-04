@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { render } from 'preact';
 
-import { delayedEvents } from './event/delayEvents.js';
+import { resetSnapshotEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { globalCommitTaskMap } from './patch/commit.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
@@ -34,9 +34,9 @@ function destroyBackground(): void {
     // Clear delayed events which should not be executed after destroyed.
     // This is important when the page is performing a reload.
     delayedLifecycleEvents.length = 0;
-    if (delayedEvents) {
-      delayedEvents.length = 0;
-    }
+    // IDs remain monotonic on in-place reload; keep tombstones for late events.
+    // Terminal entry destruction clears them through the registered destroy task.
+    resetSnapshotEvents(false);
     (__root as BackgroundSnapshotInstance).ownerDocument.uiOps.length = 0;
     resetSnapshotBackgroundFunctionRuntime();
     resetSnapshotMainThreadFunctionRuntime();

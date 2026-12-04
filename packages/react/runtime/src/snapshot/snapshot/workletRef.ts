@@ -3,35 +3,57 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  getExecutingWorkletRoot,
   onWorkletCtxUpdate,
   retainWorkletCtx,
   runWorkletCtx,
   scopeWorkletCtx,
   updateWorkletRef as update,
+  withWorkletRoot,
 } from '@lynx-js/react/worklet-runtime/bindings';
-import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
+import type { Element, Worklet, WorkletRefImpl, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { isMainThreadHydrating } from '../lifecycle/patch/isMainThreadHydrating.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 
 let mtRefQueue: (WorkletRefImpl<Element> | Worklet | Element)[] = [];
+let mtRefScopes: (WorkletRootScope | undefined)[] = [];
 
 export function applyRefQueue(): void {
   const queue = mtRefQueue;
+  const scopes = mtRefScopes;
   mtRefQueue = [];
+  mtRefScopes = [];
   for (let i = 0; i < queue.length; i += 2) {
     const worklet = queue[i] as Worklet | WorkletRefImpl<Element>;
     const element = queue[i + 1] as Element;
-    if ('_wvid' in worklet) {
-      update(worklet as WorkletRefImpl<Element>, element);
-    } else if ('_wkltId' in worklet) {
-      worklet._unmount = runWorkletCtx(worklet, [{ elementRefptr: element }]) as () => void;
-    }
+    const scope = scopes[i / 2];
+    if (scope?.disposed) continue;
+    withWorkletRoot(scope, () => {
+      if ('_wvid' in worklet) {
+        update(worklet as WorkletRefImpl<Element>, element);
+      } else if ('_wkltId' in worklet) {
+        worklet._unmount = runWorkletCtx(worklet, [{ elementRefptr: element }]) as () => void;
+      }
+    });
   }
+}
+
+export function clearRootRefQueue(scope: WorkletRootScope): void {
+  let kept = 0;
+  for (let index = 0; index < mtRefScopes.length; index++) {
+    if (mtRefScopes[index] === scope) continue;
+    mtRefQueue[kept * 2] = mtRefQueue[index * 2]!;
+    mtRefQueue[kept * 2 + 1] = mtRefQueue[index * 2 + 1]!;
+    mtRefScopes[kept++] = mtRefScopes[index];
+  }
+  mtRefScopes.length = kept;
+  mtRefQueue.length = kept * 2;
 }
 
 function addToRefQueue(worklet: Worklet | WorkletRefImpl<Element>, element: Element): void {
   mtRefQueue.push(worklet, element);
+  mtRefScopes.push(getExecutingWorkletRoot());
 }
 
 export function workletUnRef(value: Worklet | WorkletRefImpl<Element>): void {

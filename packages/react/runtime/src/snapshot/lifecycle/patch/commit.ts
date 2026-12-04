@@ -21,7 +21,7 @@
 
 import { options } from 'preact';
 
-import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
+import type { JsFnHandle, RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
@@ -41,7 +41,8 @@ import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapsh
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
-import { flushSnapshotRootEvents } from '../event/rootEvents.js';
+import { takeFrameEvents } from '../event/delayEvents.js';
+import { dispatchSnapshotRootEvent, flushSnapshotRootEvents } from '../event/rootEvents.js';
 import { isRendering } from '../isRendering.js';
 import { runDelayedUiOps } from '../ref/delay.js';
 
@@ -63,6 +64,7 @@ interface Patch {
 interface PatchList {
   patchList: Patch[];
   delayedRunOnMainThreadData?: RunWorkletCtxData[];
+  afterApplyTasks?: JsFnHandle[];
   flushOptions?: FlushOptions;
 }
 
@@ -94,11 +96,14 @@ function submitRootPatch(
   isHydration = false,
 ): void {
   if (!snapshotPatch || document.disposed) return;
+  if (document.commitMode === 'ordered') {
+    document.requestCommit ??= () => submitRootPatch(document, document.takePatch());
+  }
   sendMTRefInitValueToMainThread();
   const id = genCommitTaskId();
   const removals = document.pending.removals.map(id => backgroundSnapshotInstanceManager.values.get(id));
   document.pending.removals = [];
-  document.commitTasks.set(id, () => {
+  const releaseRemovals = () => {
     if (removals.length) {
       setTimeout(() => {
         for (const node of removals) {
@@ -108,11 +113,13 @@ function submitRootPatch(
         }
       }, 10000);
     }
-  });
+  };
+  if (document.commitMode === 'native') document.commitTasks.set(id, releaseRemovals);
   document.onCommit!(
     {
       patchList: [{ id, snapshotPatch }],
       ...(document.mainThreadCalls.length ? { delayedRunOnMainThreadData: document.mainThreadCalls.splice(0) } : {}),
+      ...(document.afterApplyTasks.length ? { afterApplyTasks: document.afterApplyTasks.splice(0) } : {}),
     },
     { reloadVersion: document.reloadVersion, ...(isHydration ? { isHydration: true } : {}) },
     () => {
@@ -122,6 +129,9 @@ function submitRootPatch(
       if (!document.commitTasks.size) runDelayedUiOps(document);
     },
   );
+  // Logical background removal does not wait for an acknowledgement. Ref operations
+  // have their own ordered task and never use this cleanup to infer native readiness.
+  if (document.commitMode === 'ordered') releaseRemovals();
 }
 
 /** Hydrates an internal host root without releasing the page or another root. */
@@ -134,6 +144,9 @@ function hydrateBackgroundSnapshotRoot(
   if (document.disposed || reloadVersion !== document.reloadVersion || document.pending.patch !== undefined) return;
   submitRootPatch(document, hydrate(frame, root), true);
   flushSnapshotRootEvents(root);
+  for (const [handlerName, data] of takeFrameEvents(frame)) {
+    dispatchSnapshotRootEvent(root, { handlerName, data, reloadVersion });
+  }
 }
 
 let commitHookInstalled = false;
@@ -191,7 +204,8 @@ function replaceCommitHook(): void {
         if (backgroundSnapshotInstancesToRemove.length) {
           setTimeout(() => {
             backgroundSnapshotInstancesToRemove.forEach(id => {
-              backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
+              const node = backgroundSnapshotInstanceManager.values.get(id);
+              if (node && !node.parentNode) node.tearDown();
             });
           }, 10000);
         }
