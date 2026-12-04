@@ -12,19 +12,19 @@ export const unscopedNestedWorkletContexts: WeakMap<object, Worklet> = /*#__PURE
 
 /** Keeps mutable hydration metadata private when a descriptor is reused by roots. */
 export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Worklet {
-  if (root.scopedContexts.has(worklet)) return worklet;
+  if (root.scopedContexts.has(worklet) || root.scopedCaptures.has(worklet)) return worklet;
   const existing = root.contexts.get(worklet);
   if (existing) return existing;
-  const scoped = copyWorkletCapture(worklet) as Worklet;
-  root.contexts.set(worklet, scoped);
+  const scoped = copyWorkletCapture(worklet, root) as Worklet;
   // Do not put a copy back into the WeakMap as its own value: PrimJS would
   // retain that key through its strongly traced value for the whole root lifetime.
+  root.contexts.set(worklet, scoped);
   root.scopedContexts.add(scoped);
   return scoped;
 }
 
 /** Copies mutable captures, including values read lazily during transformation. */
-export function copyWorkletCapture(value: unknown, depth = 0): unknown {
+export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth = 0): unknown {
   const seen = new WeakMap<object, object>();
   function copy(value: unknown, depth = 0): unknown {
     if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
@@ -33,6 +33,7 @@ export function copyWorkletCapture(value: unknown, depth = 0): unknown {
       return context ? copy(context, depth) : value;
     }
     if (!value || typeof value !== 'object') return value;
+    if (root.scopedCaptures.has(value)) return value;
     if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
     if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
     const cached = seen.get(value);
@@ -41,6 +42,7 @@ export function copyWorkletCapture(value: unknown, depth = 0): unknown {
     if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
     const result = Array.isArray(value) ? [] : Object.create(prototype) as object;
     seen.set(value, result);
+    root.scopedCaptures.add(result);
     const descriptors = Object.getOwnPropertyDescriptors(value);
     for (const key of Reflect.ownKeys(descriptors)) {
       const descriptor = descriptors[key as string]!;

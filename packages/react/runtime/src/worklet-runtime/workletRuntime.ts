@@ -148,7 +148,12 @@ function transformWorklet(
     }
   }
 
-  const worklet = transformWorkletInner({ main: ctx }, 0, ctx) as { main: ClosureValueType };
+  const worklet = transformWorkletInner(
+    { main: ctx },
+    0,
+    ctx,
+    getExecutingWorkletRoot() ? new WeakMap() : undefined,
+  ) as { main: ClosureValueType };
 
   if (isWorklet) {
     workletCache.set(ctx, worklet.main);
@@ -161,6 +166,7 @@ const transformWorkletInner = (
   value: ClosureValueType,
   depth: number,
   ctx: unknown,
+  transformedCaptures: WeakMap<object, ClosureValueType> | undefined,
 ): ClosureValueType => {
   const limit = 1000;
   if (++depth >= limit) {
@@ -170,6 +176,8 @@ const transformWorkletInner = (
   if (typeof value !== 'object' || value === null) {
     return value;
   }
+  const existing = transformedCaptures?.get(value);
+  if (existing) return existing;
   let obj = value as Record<string, ClosureValueType>;
 
   for (const key in obj) {
@@ -179,8 +187,9 @@ const transformWorkletInner = (
     }
     // Root scoping preserves accessors. Isolate their values only when read,
     // before recursive transformation can mutate a shared nested descriptor.
-    const subObj = getExecutingWorkletRoot() && Object.getOwnPropertyDescriptor(obj, key)?.get
-      ? copyWorkletCapture(capturedValue, depth) as object
+    const root = getExecutingWorkletRoot();
+    const subObj = root && Object.getOwnPropertyDescriptor(obj, key)?.get
+      ? copyWorkletCapture(capturedValue, root, depth) as object
       : capturedValue;
 
     // A MainThreadObject initialization payload is user data. Resolve the
@@ -204,7 +213,10 @@ const transformWorkletInner = (
 
     if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) retainWorkletRoot(subObj);
 
-    const transformedSubObj = transformWorkletInner(subObj, depth, ctx) as Record<string, ClosureValueType>;
+    const transformedSubObj = transformWorkletInner(subObj, depth, ctx, transformedCaptures) as Record<
+      string,
+      ClosureValueType
+    >;
 
     const isWorkletRef = '_wvid' in (subObj as object);
     if (isWorkletRef) {
@@ -247,6 +259,9 @@ const transformWorkletInner = (
       continue;
     }
   }
+  // Keep aliases on the same materialized copy, independent of property order.
+  // This traversal-local map must not retain clone-as-own-value keys on the root.
+  transformedCaptures?.set(value, obj);
   return obj;
 };
 
@@ -285,12 +300,14 @@ function copyAccessorCapture(
 ): Record<string, ClosureValueType> {
   // Copy descriptors without evaluating getters a second time. Array ancestors
   // retain their array identity when a nested accessor requires a captured copy.
-  return Object.defineProperties(
+  const result = Object.defineProperties(
     Array.isArray(obj)
       ? []
       : Object.create(Object.getPrototypeOf(obj) as object | null) as Record<string, ClosureValueType>,
     descriptors,
   ) as Record<string, ClosureValueType>;
+  getExecutingWorkletRoot()?.scopedCaptures.add(result);
+  return result;
 }
 
 function isMainThreadObjectDescriptor(
