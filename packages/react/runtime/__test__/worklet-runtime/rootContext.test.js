@@ -37,6 +37,9 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
       element,
       array: [1, null],
       nil: Object.create(null),
+      get _wvid() {
+        throw new Error('must not inspect a capture accessor');
+      },
       get value() {
         return getter();
       },
@@ -52,6 +55,9 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   expect(first.self === first).toBe(true);
   expect(first._c.array).toEqual([1, null]);
   expect(Object.getPrototypeOf(first._c.nil)).toBeNull();
+  expect(Object.getOwnPropertyDescriptor(first._c, '_wvid').get).toBe(
+    Object.getOwnPropertyDescriptor(shared._c, '_wvid').get,
+  );
   expect(getter).not.toHaveBeenCalled();
   expect(first._c.value).toBe('value');
   expect(getter).toHaveBeenCalledTimes(1);

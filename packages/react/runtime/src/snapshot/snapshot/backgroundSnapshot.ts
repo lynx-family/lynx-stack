@@ -231,6 +231,10 @@ export class BackgroundSnapshotInstance {
   ): void {
     if (node.__removed_from_tree) {
       node.__removed_from_tree = false;
+      traverseSnapshotInstance(node, child => {
+        backgroundSnapshotInstanceManager.values.set(child.__id, child);
+        child.ownerDocument.nodes.add(child);
+      });
       // This is only called by `lazy`/`Suspense` through `appendChild` so beforeNode is always undefined.
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
@@ -330,10 +334,9 @@ export class BackgroundSnapshotInstance {
   }
 
   tearDown(): void {
+    // Suspense may still retain this detached tree after its lookup entries expire.
+    // Keep its logical links so a later appendChild can reconstruct every descendant.
     traverseSnapshotInstance(this, v => {
-      v.__parent = null;
-      v.__previousSibling = null;
-      v.__nextSibling = null;
       backgroundSnapshotInstanceManager.values.delete(v.__id);
       v.ownerDocument.nodes.delete(v);
     });

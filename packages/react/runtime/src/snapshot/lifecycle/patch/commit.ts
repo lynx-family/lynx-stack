@@ -204,7 +204,8 @@ function replaceCommitHook(): void {
         if (backgroundSnapshotInstancesToRemove.length) {
           setTimeout(() => {
             backgroundSnapshotInstancesToRemove.forEach(id => {
-              backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
+              const node = backgroundSnapshotInstanceManager.values.get(id);
+              if (node && !node.parentNode) node.tearDown();
             });
           }, 10000);
         }

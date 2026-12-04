@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { Element } from './api/element.js';
 import type { WorkletRootScope } from './bindings/rootScope.js';
-import type { Worklet, WorkletRefImpl } from './bindings/types.js';
+import type { Worklet } from './bindings/types.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
 
 /** Keeps mutable hydration metadata private when a descriptor is reused by roots. */
@@ -16,7 +16,7 @@ export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Workl
     if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
     if (!value || typeof value !== 'object') return value;
     if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
-    if (typeof (value as WorkletRefImpl<unknown>)._wvid === 'number') return value;
+    if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
     const cached = seen.get(value);
     if (cached) return cached;
     const prototype = Object.getPrototypeOf(value) as object | null;

@@ -80,13 +80,17 @@ function runWorklet(ctx: Worklet, params: ClosureValueType[], options?: RunWorkl
     mainThreadFlushLoopMark(`MainThreadFunction id=${String(ctx._wkltId)}`);
   }
 
-  const root = getWorkletRoot(ctx) ?? getExecutingWorkletRoot();
+  const owner = getWorkletRoot(ctx);
+  const root = owner ?? getExecutingWorkletRoot();
   if (root?.disposed) return;
   if ('_lepusWorkletHash' in ctx) {
     retainWorkletRoot(params, root);
     lynxWorkletImpl._eventDelayImpl.delayExecUntilJsReady(ctx._lepusWorkletHash, params);
     return;
   }
+  // Unbound module-level descriptors can execute in several roots. Bound native
+  // contexts already have private hydration metadata and must keep that identity.
+  if (root && !owner) ctx = scopeWorkletCtx(ctx, root);
   return root
     ? withWorkletRoot(root, () => runWorkletImpl(ctx, params, options))
     : runWorkletImpl(ctx, params, options);
