@@ -11,6 +11,7 @@ import { createTransferRuntime } from '../../../src/snapshot/experimental/transf
 import { RELOAD_VERSION } from '../../../src/snapshot/experimental/transfer/protocol';
 import { LifecycleConstant } from '../../../src/snapshot/lifecycle/constant';
 import { removeCommitHookForTesting } from '../../../src/snapshot/lifecycle/patch/commit';
+import { getExecutingSnapshotDocument } from '../../../src/snapshot/lifecycle/rootScope';
 import { clearPage, __page } from '../../../src/snapshot/snapshot/definition';
 import { snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshot';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
@@ -384,4 +385,87 @@ it('defers reentrant creates from cleanup until the enclosing page has reloaded'
   expect(element('old')).toBeUndefined();
   expect(view('replacement', 'replacement-0')).toBeDefined();
   expect(host.errors).not.toHaveBeenCalled();
+});
+
+it.each([new Error('child cleanup failed'), undefined])(
+  'finishes page reload before reporting cleanup error %s',
+  error => {
+    start();
+    inThread(true, () => pageRoot.render(<text>ordinary page</text>));
+    host.engine.fire('__RenderPage', []);
+    const updatePage = vi.spyOn(globalThis, 'updatePage');
+    let reloading = false;
+    registerWorklet('main-thread', 'failing-page-cleanup', element => {
+      if (element) {
+        return () => {
+          if (!reloading) return;
+          create('replacement');
+          throw error;
+        };
+      }
+    });
+    providers.set('Old', () => () => <view main-thread:ref={{ _wkltId: 'failing-page-cleanup' }} />);
+    host.native.fire('__CreateTransfer', { transferId: 'old', componentName: 'Old', initialProps: {} });
+    create('sibling');
+    host.drain();
+    expect(host.errors).not.toHaveBeenCalled();
+    reloading = true;
+    host.engine.fire('__UpdatePage', [{ value: 'new page' }, { reloadTemplate: true }]);
+    host.drain();
+    expect(updatePage).toHaveBeenCalledExactlyOnceWith({ value: 'new page' }, { reloadTemplate: true });
+    expect(element('old')).toBeUndefined();
+    expect(element('sibling')).toBeUndefined();
+    expect(host.errors).toHaveBeenCalledExactlyOnceWith(error);
+    expect(view('replacement', 'replacement-0')).toBeDefined();
+  },
+);
+
+it('consumes failed background reload lifetimes and cleans their nodes before a later reload', async () => {
+  start();
+  host.engine.fire('__RenderPage', []);
+  const documents = [];
+  function FailingChild({ fail }) {
+    if (__BACKGROUND__ && fail) throw new Error('background reload failed');
+    return <view id='last-child' />;
+  }
+  providers.set('Recovering', () =>
+    function Recovering({ fail = false }) {
+      const [count, setCount] = useState(0);
+      if (__BACKGROUND__) {
+        documents.push(getExecutingSnapshotDocument());
+        updates.set('recovering', setCount);
+      }
+      return (
+        <view id={`recovered-${count}`}>
+          <view id='first-child' />
+          <FailingChild fail={fail} />
+        </view>
+      );
+    });
+  host.native.fire('__CreateTransfer', { transferId: 'recovering', componentName: 'Recovering', initialProps: {} });
+  create('sibling');
+  host.drain();
+  host.native.fire('__ReloadTransfer', { transferId: 'recovering', props: { fail: true } });
+  host.drain();
+  const failed = documents.at(-1);
+  expect(failed.reloadVersion).toBe(1);
+  expect(failed.disposed).toBe(true);
+  expect(failed.nodes.size).toBe(0);
+  expect(host.errors).toHaveBeenCalledExactlyOnceWith(new Error('background reload failed'));
+  host.native.fire('__UpdateTransfer', { transferId: 'recovering', props: {} });
+  host.drain();
+  expect(failed.nodes.size).toBe(0);
+
+  host.native.fire('__ReloadTransfer', { transferId: 'recovering', props: {} });
+  host.drain();
+  expect(documents.at(-1).reloadVersion).toBe(2);
+  expect(documents.at(-1).disposed).toBe(false);
+  globalEnvManager.switchToBackground();
+  updates.get('recovering')(1);
+  await waitSchedule();
+  host.drain();
+  expect(view('recovering', 'recovered-1')).toBeDefined();
+  expect(view('recovering', 'last-child')).toBeDefined();
+  expect(view('sibling', 'sibling-0')).toBeDefined();
+  expect(host.errors).toHaveBeenCalledTimes(1);
 });

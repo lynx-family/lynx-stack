@@ -21,7 +21,7 @@ import { registerDestroyTask } from '../../../core/runtime-destroy.js';
 import { destroyMainThreadSnapshotRoot } from '../../lifecycle/mainThreadRoot.js';
 import { hydrateBackgroundSnapshotRoot, replaceCommitHook } from '../../lifecycle/patch/commit.js';
 import { updateSnapshotRoot } from '../../lifecycle/patch/updateMainThread.js';
-import { destroyBackgroundSnapshotRoot, reloadBackgroundSnapshotRoot } from '../../lifecycle/root.js';
+import { destroyBackgroundSnapshotRoot } from '../../lifecycle/root.js';
 import { __pendingListUpdates } from '../../list/pendingListUpdates.js';
 import { render as renderFirstScreen } from '../../renderToOpcodes/index.js';
 import { createBackgroundSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
@@ -227,16 +227,22 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
       false,
       ([data, options]) => {
         reloadingPage = options?.reloadTemplate === true;
+        let cleanupError: { value: unknown } | undefined;
         try {
           if (reloadingPage) {
             const ids = new Map([...new Set([...instances.keys(), ...pending.keys()])].map(id => [id, id]));
-            releaseAll(ids, transferId => destroy({ transferId }));
+            try {
+              releaseAll(ids, transferId => destroy({ transferId }));
+            } catch (error) {
+              cleanupError = { value: error };
+            }
           }
           (globalThis as unknown as LynxCallByNative).updatePage(data, options);
         } finally {
           reloadingPage = false;
         }
         drainCreates();
+        if (cleanupError) throw cleanupError.value;
       },
     );
     listen(lynx.getNative(), '__CreateTransfer', false, create);
@@ -312,12 +318,26 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
     });
     listen<UpdateTransfer>(channel, '__UpdateTransfer', true, data => {
       const instance = instances.get(data.transferId);
-      if (instance) render(createElement(instance.Component, data.props), instance.root as unknown as ContainerNode);
+      if (instance && !instance.root.ownerDocument.disposed) {
+        render(createElement(instance.Component, data.props), instance.root as unknown as ContainerNode);
+      }
     });
     listen<UpdateTransfer>(channel, '__ReloadTransfer', true, data => {
       const instance = instances.get(data.transferId);
       if (!instance) return;
-      instance.root = reloadBackgroundSnapshotRoot(instance.root, createElement(instance.Component, data.props));
+      const previous = instance.root;
+      const document = previous.ownerDocument;
+      const replacement = createBackgroundSnapshotRoot(document.onCommit!, document.commitMode);
+      replacement.ownerDocument.reloadVersion = document.reloadVersion + 1;
+      // Native has already consumed this lifetime, even if cleanup or rendering fails.
+      instance.root = replacement;
+      try {
+        destroyBackgroundSnapshotRoot(previous);
+        render(createElement(instance.Component, data.props), replacement as unknown as ContainerNode);
+      } catch (error) {
+        destroyBackgroundSnapshotRoot(replacement);
+        throw error;
+      }
       accept(data.transferId);
     });
     listen<TransferInstance>(channel, '__DestroyTransfer', true, ({ transferId }) => {

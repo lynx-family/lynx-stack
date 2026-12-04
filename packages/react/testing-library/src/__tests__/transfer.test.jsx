@@ -4,13 +4,16 @@
 import '@testing-library/jest-dom';
 import { useState } from '@lynx-js/react';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, fireEvent, render } from '..';
 import { createTransferHost } from './helpers/transfer-host.js';
 
 let host;
-afterEach(() => host?.dispose());
+afterEach(() => {
+  host?.dispose();
+  vi.restoreAllMocks();
+});
 
 test('registered components hydrate independently and ref operations wait for native insertion', () => {
   const page = render(<text>Ordinary page</text>);
@@ -101,4 +104,32 @@ test('a shared main-thread handler stays live on A when hydrated B is destroyed'
   fireEvent.tap(host.get('A').firstChild);
   expect(globalThis.sharedTransferCalls).toBe(2);
   delete globalThis.sharedTransferCalls;
+});
+
+test('a failed background reload can recover without breaking its sibling or the page', () => {
+  const page = render(<text>Page</text>);
+  const errors = vi.spyOn(lynxTestingEnv.backgroundThread.lynx, 'reportError').mockImplementation(() => {});
+  host = createTransferHost(() => {
+    TransferRegistry.registerComponent('Counter', () =>
+      function Counter({ label, fail = false }) {
+        const [count, setCount] = useState(0);
+        if (__BACKGROUND__ && fail) throw new Error('reload failed');
+        return <text bindtap={() => setCount(value => value + 1)}>{`${label}: ${count}`}</text>;
+      });
+  });
+  host.create('A', 'Counter', { label: 'A' });
+  host.create('B', 'Counter', { label: 'B' });
+  host.flush();
+  host.reload('A', { label: 'Broken', fail: true });
+  host.flush();
+  expect(errors).toHaveBeenCalledExactlyOnceWith(new Error('reload failed'));
+  host.reload('A', { label: 'Recovered' });
+  host.flush();
+  fireEvent.tap(host.get('A').firstChild);
+  fireEvent.tap(host.get('B').firstChild);
+  host.flush();
+  expect(host.get('A')).toHaveTextContent('Recovered: 1');
+  expect(host.get('B')).toHaveTextContent('B: 1');
+  expect(page.getByText('Page')).toBeInTheDocument();
+  expect(errors).toHaveBeenCalledTimes(1);
 });
