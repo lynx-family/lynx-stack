@@ -278,6 +278,58 @@ it('rolls back native attachment failures and forwards destruction when reload a
   expect(host.errors).toHaveBeenCalledTimes(2);
 });
 
+it.each(['__CreateElement', '__SetAttribute', '__AppendElement'])(
+  'releases a prepared root when %s fails before native attachment',
+  operation => {
+    start();
+    host.engine.fire('__RenderPage', []);
+    create('sibling');
+    host.drain();
+    const baseline = new Map(snapshotInstanceManager.values);
+    const remove = vi.spyOn(globalThis, '__RemoveElement');
+    const failure = new Error(`${operation} failed`);
+    vi.spyOn(globalThis, operation).mockImplementationOnce(() => {
+      throw failure;
+    });
+    create('failed-host');
+    expect(host.errors).toHaveBeenCalledExactlyOnceWith(failure);
+    expect(snapshotInstanceManager.values).toEqual(baseline);
+    expect(remove).not.toHaveBeenCalled();
+    expect(element('failed-host')).toBeUndefined();
+    expect(host.sent.some(packet => packet.data.transferId === 'failed-host')).toBe(false);
+
+    create('recovered');
+    host.drain();
+    expect(view('recovered', 'recovered-0')).toBeDefined();
+    expect(view('sibling', 'sibling-0')).toBeDefined();
+  },
+);
+
+it('uses current queued props and skips a retired queued instance during reentrant attachment', async () => {
+  start();
+  registerWorklet('main-thread', 'update-queued-transfer', element => {
+    if (!element) return;
+    host.native.fire('__UpdateTransfer', { transferId: 'B', props: { label: 'updated-during-A-attach' } });
+    host.native.fire('__DestroyTransfer', { transferId: 'C' });
+  });
+  providers.set('Starter', () => () => <view main-thread:ref={{ _wkltId: 'update-queued-transfer' }} />);
+  host.native.fire('__CreateTransfer', { transferId: 'A', componentName: 'Starter', initialProps: {} });
+  create('B');
+  create('C');
+  host.engine.fire('__RenderPage', []);
+  host.drain();
+  expect(view('B', 'updated-during-A-attach-0')).toBeDefined();
+  expect(element('C')).toBeUndefined();
+  expect(host.sent.some(packet => packet.type === '__CreateTransfer' && packet.data.transferId === 'C')).toBe(false);
+  globalEnvManager.switchToBackground();
+  updates.get('B')(1);
+  await waitSchedule();
+  host.drain();
+  expect(view('B', 'updated-during-A-attach-1')).toBeDefined();
+  expect(element('A')).toBeDefined();
+  expect(host.errors).not.toHaveBeenCalled();
+});
+
 it('releases a prepared replacement if old cleanup throws, and continues terminal cleanup across roots', () => {
   const dispose = start();
   host.engine.fire('__RenderPage', []);

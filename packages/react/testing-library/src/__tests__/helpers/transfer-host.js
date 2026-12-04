@@ -63,6 +63,9 @@ export function createTransferHost(registerComponents) {
   inThread(true, registerComponents);
   inThread(false, registerComponents);
   return {
+    renderPage() {
+      act(() => native.fire('__RenderPage', []));
+    },
     create(transferId, componentName, initialProps) {
       act(() => native.fire('__CreateTransfer', { transferId, componentName, initialProps }));
     },
