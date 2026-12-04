@@ -43,6 +43,14 @@ it.each(['empty.js', 'lazy-importer.js'])(
       context,
       mode: 'none',
       entry,
+      resolve: {
+        alias: {
+          '@lynx-js/react/internal$': path.join(
+            context,
+            'fixtures/internal-stub.js',
+          ),
+        },
+      },
       output: { path: outputPath, filename: '[name].js' },
       plugins: [(compiler: Compiler) => {
         // HMR injects a definition module even when an entry has no definitions.
@@ -52,7 +60,6 @@ it.each(['empty.js', 'lazy-importer.js'])(
           compiler,
           entryPairs,
           'serial-defines-test',
-          path.join(context, 'fixtures/internal-stub.js'),
         );
         compiler.hooks.thisCompilation.tap(
           'serial-defines-test',
