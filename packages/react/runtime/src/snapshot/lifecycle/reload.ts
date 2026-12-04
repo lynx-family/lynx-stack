@@ -9,6 +9,7 @@
 
 import { render } from 'preact';
 
+import { mountContainerRoots, retireContainerRoots } from './containerRoots.js';
 import { destroyBackground } from './destroy.js';
 import { renderMainThread } from './render.js';
 import {
@@ -27,13 +28,14 @@ import { resetWorkletRuntimeForReload } from '../../worklet-runtime/bindings/lif
 import { LifecycleConstant } from '../lifecycle/constant.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 import { hydrate } from '../renderToOpcodes/hydrate.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { __page, setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../snapshot/snapshot.js';
 import { applyRefQueue } from '../snapshot/workletRef.js';
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
-import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 function reloadMainThread(data: unknown, options: UpdatePageOption): void {
+  retireContainerRoots(true);
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::reloadMainThread');
   }
@@ -82,6 +84,7 @@ function finishMainThreadReload(oldRoot: SnapshotInstance, options: UpdatePageOp
   // always call this before `__FlushElementTree`
   __pendingListUpdates.flush();
   applyRefQueue();
+  mountContainerRoots();
 
   if (typeof lepusng_gc === 'function') {
     lepusng_gc();

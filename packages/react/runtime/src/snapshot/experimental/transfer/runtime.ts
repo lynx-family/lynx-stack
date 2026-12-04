@@ -5,7 +5,7 @@
 import { createElement, render } from 'preact';
 import type { ComponentType, ContainerNode } from 'preact';
 
-import { WorkletRootScope, withWorkletRoot } from '@lynx-js/react/worklet-runtime/bindings';
+import type { WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { RELOAD_VERSION } from './protocol.js';
 import type {
@@ -18,18 +18,19 @@ import type {
   UpdateTransfer,
 } from './protocol.js';
 import { registerDestroyTask } from '../../../core/runtime-destroy.js';
-import { destroyMainThreadSnapshotRoot } from '../../lifecycle/mainThreadRoot.js';
+import {
+  attachMainThreadSnapshotRoot,
+  createMainThreadSnapshotRoot,
+  destroyMainThreadSnapshotRoot,
+} from '../../lifecycle/mainThreadRoot.js';
 import { hydrateBackgroundSnapshotRoot, replaceCommitHook } from '../../lifecycle/patch/commit.js';
 import { updateSnapshotRoot } from '../../lifecycle/patch/updateMainThread.js';
 import { destroyBackgroundSnapshotRoot } from '../../lifecycle/root.js';
-import { __pendingListUpdates } from '../../list/pendingListUpdates.js';
-import { render as renderFirstScreen } from '../../renderToOpcodes/index.js';
 import { createBackgroundSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapshot.js';
 import { __page, __pageId } from '../../snapshot/definition.js';
-import { SnapshotInstance } from '../../snapshot/snapshot.js';
+import type { SnapshotInstance } from '../../snapshot/snapshot.js';
 import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
-import { applyRefQueue } from '../../snapshot/workletRef.js';
 
 interface EventTarget {
   addEventListener(type: string, listener: (event: { data: unknown }) => void): void;
@@ -101,32 +102,15 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
     let reloadingPage = false;
 
     function prepare(Component: ComponentType<TransferProps>, props: TransferProps, version: number) {
-      const scope = new WorkletRootScope();
-      const root = withWorkletRoot(scope, () => new SnapshotInstance('root'));
+      const { root, scope } = createMainThreadSnapshotRoot(
+        createElement(Component, props) as unknown as React.ReactNode,
+      );
       root.setAttribute(RELOAD_VERSION, version);
-      try {
-        withWorkletRoot(scope, () => {
-          renderFirstScreen(createElement(Component, props), undefined, root);
-        });
-      } catch (error) {
-        destroyMainThreadSnapshotRoot(root, scope);
-        throw error;
-      }
       return { root, scope };
     }
     function attach(instance: MainInstance): void {
       const { root, scope, host } = instance;
-      root.__elements = [host];
-      root.__element_root = host;
-      withWorkletRoot(scope, () => {
-        for (const child of root.childNodes) {
-          root.__removeChild(child);
-          root.insertBefore(child);
-        }
-        __pendingListUpdates.flush();
-        applyRefQueue();
-      });
-      __FlushElementTree(__page, {});
+      attachMainThreadSnapshotRoot(root, scope, host);
     }
     function sync(transferId: string, instance: MainInstance): void {
       send(

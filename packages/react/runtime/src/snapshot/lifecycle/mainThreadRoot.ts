@@ -2,12 +2,50 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { disposeWorkletRoot, withWorkletRoot } from '@lynx-js/react/worklet-runtime/bindings';
-import type { WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import type { ReactNode } from 'react';
 
+import { WorkletRootScope, disposeWorkletRoot, withWorkletRoot } from '@lynx-js/react/worklet-runtime/bindings';
+
+import { __pendingListUpdates } from '../list/pendingListUpdates.js';
+import { render } from '../renderToOpcodes/index.js';
+import { __page } from '../snapshot/definition.js';
 import { detachedHosts, takeSnapshotResources } from '../snapshot/mainThreadResources.js';
-import type { SnapshotInstance } from '../snapshot/snapshot.js';
-import { clearRootRefQueue } from '../snapshot/workletRef.js';
+import { SnapshotInstance } from '../snapshot/snapshot.js';
+import { applyRefQueue, clearRootRefQueue } from '../snapshot/workletRef.js';
+
+/** Prepares an independent first screen without depending on the page root. */
+export function createMainThreadSnapshotRoot(jsx: ReactNode): { root: SnapshotInstance; scope: WorkletRootScope } {
+  const scope = new WorkletRootScope();
+  const root = withWorkletRoot(scope, () => new SnapshotInstance('root'));
+  try {
+    withWorkletRoot(scope, () => {
+      render(jsx, undefined, root);
+    });
+  } catch (error) {
+    destroyMainThreadSnapshotRoot(root, scope);
+    throw error;
+  }
+  return { root, scope };
+}
+
+/** Materializes a prepared root in an existing native container. */
+export function attachMainThreadSnapshotRoot(
+  root: SnapshotInstance,
+  scope: WorkletRootScope,
+  host: FiberElement,
+): void {
+  root.__elements = [host];
+  root.__element_root = host;
+  withWorkletRoot(scope, () => {
+    for (const child of root.childNodes) {
+      root.__removeChild(child);
+      root.insertBefore(child);
+    }
+    __pendingListUpdates.flush();
+    applyRefQueue();
+  });
+  __FlushElementTree(__page, {});
+}
 
 /** Retires attached, portaled and detached nodes belonging to one host root. */
 export function destroyMainThreadSnapshotRoot(root: SnapshotInstance, scope: WorkletRootScope): void {

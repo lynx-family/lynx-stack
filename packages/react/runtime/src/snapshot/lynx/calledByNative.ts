@@ -5,6 +5,7 @@ import { applyUpdatePageData } from '../../core/lynx-page-data.js';
 import { markTiming, setPipeline } from '../../core/performance.js';
 import { __root, setRoot } from '../../root.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
+import { mountContainerRoots } from '../lifecycle/containerRoots.js';
 import {
   firstScreenSync,
   onFirstScreenSyncReady,
@@ -106,6 +107,8 @@ function renderPage(data: Record<string, unknown> | undefined): void {
   // (There is an implicit `__FlushElementTree` in `renderPage`)
   __pendingListUpdates.flush();
   applyRefQueue();
+
+  mountContainerRoots();
 
   if (__FIRST_SCREEN_SYNC_TIMING__ === 'immediately') {
     syncFirstScreen();
