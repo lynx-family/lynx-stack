@@ -35,6 +35,7 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
       custom,
       target,
       element,
+      callback: getter,
       array: [1, null],
       nil: Object.create(null),
       get _wvid() {
@@ -61,7 +62,9 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   expect(getter).not.toHaveBeenCalled();
   expect(first._c.value).toBe('value');
   expect(getter).toHaveBeenCalledTimes(1);
-  for (const key of ['handle', 'custom', 'target', 'element']) expect(first._c[key] === shared._c[key]).toBe(true);
+  for (const key of ['handle', 'custom', 'target', 'element', 'callback']) {
+    expect(first._c[key] === shared._c[key]).toBe(true);
+  }
   expect(scopeWorkletCtx(shared, a) === first).toBe(true);
   expect(scopeWorkletCtx(first, a) === first).toBe(true);
   disposeWorkletRoot(a);

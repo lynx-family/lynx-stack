@@ -104,6 +104,41 @@ it('caches a shared module worklet and its nested function separately for each r
   disposeWorkletRoot(b);
 });
 
+it('scopes nested worklets after the shared descriptor was already executed without a root', () => {
+  const calls = vi.fn(getExecutingWorkletRoot);
+  registerWorklet('main-thread', 'shared-grandparent', function() {
+    return this._c.child;
+  });
+  registerWorklet('main-thread', 'shared-parent', function() {
+    return this._c.children[0]();
+  });
+  registerWorklet('main-thread', 'shared-leaf', calls);
+  const context = {
+    _wkltId: 'shared-grandparent',
+    _c: { child: { _wkltId: 'shared-parent', _c: { children: [{ _wkltId: 'shared-leaf' }] } } },
+  };
+  const unscoped = runWorklet(context, []);
+  unscoped();
+  expect(calls).toHaveBeenCalledTimes(1);
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  expect(first()).toBe(a);
+  expect(second()).toBe(b);
+  disposeWorkletRoot(a);
+  first();
+  expect(calls).toHaveBeenCalledTimes(3);
+  expect(second()).toBe(b);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toBe(second);
+  expect(runWorklet(context, [])).toBe(unscoped);
+  expect(unscoped()).toBeUndefined();
+  expect(calls).toHaveBeenCalledTimes(5);
+  disposeWorkletRoot(b);
+  second();
+  expect(calls).toHaveBeenCalledTimes(5);
+});
+
 it('page hydration preserves pending independent roots, including roots created afterwards', () => {
   const a = new WorkletRootScope();
   const b = new WorkletRootScope();

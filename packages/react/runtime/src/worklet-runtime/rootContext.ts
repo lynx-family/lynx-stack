@@ -6,6 +6,10 @@ import type { WorkletRootScope } from './bindings/rootScope.js';
 import type { Worklet } from './bindings/types.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
 
+// An unscoped call may already have replaced nested descriptors with functions.
+// Keep the context owned by that function, never the original descriptor cache key.
+export const unscopedNestedWorkletContexts: WeakMap<object, Worklet> = /*#__PURE__*/ new WeakMap<object, Worklet>();
+
 /** Keeps mutable hydration metadata private when a descriptor is reused by roots. */
 export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Worklet {
   if (root.scopedContexts.has(worklet)) return worklet;
@@ -14,6 +18,10 @@ export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Workl
   const seen = new WeakMap<object, object>();
   function copy(value: unknown, depth = 0): unknown {
     if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
+    if (typeof value === 'function') {
+      const context = unscopedNestedWorkletContexts.get(value);
+      return context ? copy(context, depth) : value;
+    }
     if (!value || typeof value !== 'object') return value;
     if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
     if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
