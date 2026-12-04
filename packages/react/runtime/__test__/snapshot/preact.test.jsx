@@ -770,10 +770,13 @@ describe('document - dual-runtime', () => {
 
     const root = new SnapshotInstance('root');
     const backgroundRoot = backgroundSnapshotDocument.createElement('root');
-    expect(root.ownerDocument).not.toBe(backgroundRoot.ownerDocument);
+    const mainDocument = root.ownerDocument;
+    expect(mainDocument).not.toBe(backgroundRoot.ownerDocument);
 
     render(jsx('World'), root);
     expect(root.childNodes[0]).toBeInstanceOf(SnapshotInstance);
+    expect(root.ownerDocument).toBe(mainDocument);
+    expect(root.childNodes[0].ownerDocument).toBe(mainDocument);
     render(jsx('World'), backgroundRoot);
     expect(backgroundRoot.childNodes[0]).toBeInstanceOf(BackgroundSnapshotInstance);
     render(jsx('W0rld_'), backgroundRoot);
