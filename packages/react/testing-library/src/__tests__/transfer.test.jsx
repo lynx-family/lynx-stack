@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import '@testing-library/jest-dom';
-import { useState } from '@lynx-js/react';
+import { root, useState } from '@lynx-js/react';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -77,6 +77,69 @@ test('updating props preserves state while reload and destroy affect only their 
   fireEvent.tap(host.get('B').firstChild);
   host.flush();
   expect(host.get('B')).toHaveTextContent('B: 1');
+});
+
+test('a failed native host setup does not prevent a sibling or a later instance from working', () => {
+  const page = render(<text>Page</text>);
+  const errors = vi.spyOn(lynxTestingEnv.mainThread.lynx, 'reportError').mockImplementation(() => {});
+  host = createTransferHost(() => {
+    TransferRegistry.registerComponent('Counter', () =>
+      function Counter({ label }) {
+        const [count, setCount] = useState(0);
+        return <text bindtap={() => setCount(value => value + 1)}>{`${label}: ${count}`}</text>;
+      });
+  });
+  host.create('B', 'Counter', { label: 'B' });
+  host.flush();
+  vi.spyOn(lynxTestingEnv.mainThread.globalThis, '__SetAttribute').mockImplementationOnce(() => {
+    throw new Error('native host setup failed');
+  });
+  host.create('failed', 'Counter', { label: 'Failed' });
+  host.flush();
+  expect(host.get('failed')).toBeNull();
+  expect(errors).toHaveBeenCalledExactlyOnceWith(new Error('native host setup failed'));
+  host.create('A', 'Counter', { label: 'Recovered' });
+  host.flush();
+  fireEvent.tap(host.get('A').firstChild);
+  fireEvent.tap(host.get('B').firstChild);
+  host.flush();
+  expect(host.get('A')).toHaveTextContent('Recovered: 1');
+  expect(host.get('B')).toHaveTextContent('B: 1');
+  expect(page.getByText('Page')).toBeInTheDocument();
+});
+
+test('queued instances observe reentrant updates and destruction while A is being created', () => {
+  host = createTransferHost(() => {
+    TransferRegistry.registerComponent('Counter', () =>
+      function Counter({ label }) {
+        const [count, setCount] = useState(0);
+        return <text bindtap={() => setCount(value => value + 1)}>{`${label}: ${count}`}</text>;
+      });
+  });
+  host.create('A', 'Counter', { label: 'A' });
+  host.create('B', 'Counter', { label: 'Old B' });
+  host.create('C', 'Counter', { label: 'C' });
+  const api = lynxTestingEnv.mainThread.globalThis;
+  const setAttribute = api.__SetAttribute;
+  vi.spyOn(api, '__SetAttribute').mockImplementation((element, name, value) => {
+    setAttribute(element, name, value);
+    if (name === 'transfer-id' && value === 'A') {
+      host.update('B', { label: 'Updated B' });
+      host.destroy('C');
+    }
+  });
+  lynxTestingEnv.switchToMainThread();
+  root.render(<text>Page</text>);
+  lynxTestingEnv.switchToBackgroundThread();
+  root.render(<text>Page</text>);
+  host.renderPage();
+  host.flush();
+  expect(host.get('B')).toHaveTextContent('Updated B: 0');
+  expect(host.get('C')).toBeNull();
+  fireEvent.tap(host.get('B').firstChild);
+  host.flush();
+  expect(host.get('B')).toHaveTextContent('Updated B: 1');
+  expect(host.get('A')).toHaveTextContent('A: 0');
 });
 
 test('a shared main-thread handler stays live on A when hydrated B is destroyed', () => {

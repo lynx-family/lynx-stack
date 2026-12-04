@@ -133,14 +133,22 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
       }
       const Component = component(init);
       const prepared = prepare(Component, init.initialProps, 0);
-      const host = __CreateElement('transfer-view', __pageId);
-      __SetAttribute(host, 'transfer-id', init.transferId);
-      __AppendElement(__page, host);
-      const instance: MainInstance = { ...prepared, Component, host, version: 0 };
+      let host: FiberElement | undefined;
+      let appended = false;
+      let instance: MainInstance;
       try {
+        host = __CreateElement('transfer-view', __pageId);
+        __SetAttribute(host, 'transfer-id', init.transferId);
+        __AppendElement(__page, host);
+        appended = true;
+        instance = { ...prepared, Component, host, version: 0 };
         attach(instance);
       } catch (error) {
-        release(instance);
+        try {
+          destroyMainThreadSnapshotRoot(prepared.root, prepared.scope);
+        } finally {
+          if (appended) __RemoveElement(__page, host!);
+        }
         throw error;
       }
       instances.set(init.transferId, instance);
@@ -188,9 +196,11 @@ export function createTransferRuntime(providers: Map<string, ComponentProvider>,
       }
     }
     function drainCreates(): void {
-      const queued = [...pending.values()];
-      pending.clear();
-      queued.forEach(init => {
+      const queuedIds = [...pending.keys()];
+      queuedIds.forEach(transferId => {
+        const init = pending.get(transferId);
+        if (!init) return;
+        pending.delete(transferId);
         try {
           create(init);
         } catch (error) {
