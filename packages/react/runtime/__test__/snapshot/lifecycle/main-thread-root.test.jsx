@@ -13,6 +13,7 @@ import {
 import { detachedHosts, takeSnapshotResources } from '../../../src/snapshot/snapshot/mainThreadResources';
 import { SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshot';
 import { setupPage } from '../../../src/snapshot/snapshot/definition';
+import { unref } from '../../../src/snapshot/snapshot/ref';
 import { applyRefQueue } from '../../../src/snapshot/snapshot/workletRef';
 import { render as renderFirstScreen } from '../../../src/snapshot/renderToOpcodes';
 import { globalEnvManager } from '../utils/envManager';
@@ -99,6 +100,76 @@ it('removes list callbacks and still releases other nodes if a worklet cleanup t
   expect(cleanup).toHaveBeenCalledWith(nativeList, expect.any(Function), expect.any(Function), expect.any(Function));
   expect(snapshotInstanceManager.values.has(detachedId)).toBe(false);
   expect(a.scope.disposed).toBe(true);
+});
+
+it.each([new Error('first cleanup'), undefined])(
+  'cleans every ref on a disposed snapshot and preserves the first thrown value: %s',
+  failure => {
+    const calls = [];
+    registerWorklet('main-thread', 'first-cleanup', () => () => {
+      calls.push('first');
+      throw failure;
+    });
+    registerWorklet('main-thread', 'second-cleanup', () => () => {
+      calls.push('second');
+      throw new Error('second cleanup');
+    });
+    registerWorklet('main-thread', 'last-cleanup', () => () => {
+      calls.push('last');
+    });
+    registerWorklet('main-thread', 'sibling-tap', () => {
+      calls.push('sibling tap');
+    });
+    const a = mount(() => (
+      <view>
+        <view main-thread:ref={{ _wkltId: 'first-cleanup' }} />
+        <view main-thread:ref={{ _wkltId: 'second-cleanup' }} />
+        <view main-thread:ref={{ _wkltId: 'last-cleanup' }} />
+      </view>
+    ));
+    const b = mount(() => <view main-thread:bindtap={{ _wkltId: 'sibling-tap' }} />);
+    applyRefQueue();
+    const snapshot = a.root.childNodes[0];
+    expect(snapshot.__worklet_ref_set.size).toBe(3);
+    const thrown = [];
+    try {
+      destroyMainThreadSnapshotRoot(a.root, a.scope);
+    } catch (error) {
+      thrown.push(error);
+    }
+    expect(thrown).toEqual([failure]);
+    expect(calls).toEqual(['first', 'second', 'last']);
+    expect(snapshot.__worklet_ref_set.size).toBe(0);
+    expect(snapshotInstanceManager.values.has(snapshot.__id)).toBe(false);
+    expect(a.host.children).toEqual([]);
+    const event = b.host.children[0].props.event['bindEvent:tap'].value;
+    runWorklet(event, []);
+    expect(calls).toEqual(['first', 'second', 'last', 'sibling tap']);
+    destroyMainThreadSnapshotRoot(a.root, a.scope);
+    destroyMainThreadSnapshotRoot(b.root, b.scope);
+  },
+);
+
+it('continues recursive ref cleanup after a descendant throws without running a ref twice', () => {
+  const root = new SnapshotInstance('root');
+  const first = new SnapshotInstance('view');
+  const next = new SnapshotInstance('view');
+  root.__insertBefore(first);
+  root.__insertBefore(next);
+  const cleanup = vi.fn();
+  first.__worklet_ref_set = new Set([{
+    _wkltId: 'unused',
+    _unmount: () => {
+      throw new Error('child cleanup');
+    },
+  }]);
+  next.__worklet_ref_set = new Set([{ _wkltId: 'unused', _unmount: cleanup }]);
+  expect(() => unref(root, true)).toThrow('child cleanup');
+  expect(first.__worklet_ref_set.size).toBe(0);
+  expect(next.__worklet_ref_set.size).toBe(0);
+  expect(cleanup).toHaveBeenCalledOnce();
+  unref(root, true);
+  expect(cleanup).toHaveBeenCalledOnce();
 });
 
 it('skips a sibling ref that was retired while the detached apply queue is running', () => {
