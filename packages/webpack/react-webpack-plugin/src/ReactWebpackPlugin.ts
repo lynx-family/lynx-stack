@@ -33,6 +33,7 @@ import { createLynxProcessEvalResultRuntimeModule } from './LynxProcessEvalResul
 import { applyMainThreadHMR } from './MainThreadHMR.js';
 
 const require = createRequire(import.meta.url);
+const REACT_DEFINES_FILE = /_lynx-react-defines\..*\.js/;
 
 interface ElementTemplateBuildInfo {
   templateId: string;
@@ -497,6 +498,22 @@ class ReactWebpackPlugin {
       this.options,
     );
     const { BannerPlugin, DefinePlugin, EnvironmentPlugin } = compiler.webpack;
+
+    let configuredWatching: Compiler['watching'];
+    compiler.hooks.watchRun.tap(this.constructor.name, ({ watching }) => {
+      if (!watching || watching === configuredWatching) return;
+      const { ignored = [] } = watching.watchOptions;
+      watching.watchOptions = {
+        ...watching.watchOptions,
+        ignored: typeof ignored === 'function'
+          ? path => REACT_DEFINES_FILE.test(path) || ignored(path)
+          : [
+            ...(Array.isArray(ignored) ? ignored : [ignored]),
+            REACT_DEFINES_FILE,
+          ],
+      };
+      configuredWatching = watching;
+    });
 
     if (!options.experimental_isLazyBundle) {
       new BannerPlugin({
