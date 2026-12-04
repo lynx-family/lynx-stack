@@ -105,7 +105,8 @@ export { snapshotInstanceManager };
  */
 export class SnapshotInstance {
   get ownerDocument(): SnapshotDocument<SnapshotInstance> {
-    return mainThreadSnapshotDocument;
+    // Eager construction retains this main-thread class in background bundles.
+    return mainThreadSnapshotDocument ??= new SnapshotDocument(type => new SnapshotInstance(type));
   }
 
   __id: number;
@@ -635,6 +636,4 @@ export class SnapshotInstance {
   }
 }
 
-const mainThreadSnapshotDocument = /* @__PURE__ */ new SnapshotDocument(
-  type => new SnapshotInstance(type),
-);
+let mainThreadSnapshotDocument: SnapshotDocument<SnapshotInstance> | undefined;
