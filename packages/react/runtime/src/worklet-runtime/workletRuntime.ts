@@ -11,7 +11,7 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
-import { scopeWorkletCtx } from './rootContext.js';
+import { scopeWorkletCtx, unscopedNestedWorkletContexts } from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -227,6 +227,7 @@ const transformWorkletInner = (
         // Hydration needs the same context that the function already owns through bind().
         // The original nested context can disappear after its parent replaces it with this function.
         boundWorklet.boundCtx = boundCtx;
+        if (!root) unscopedNestedWorkletContexts.set(boundWorklet, boundCtx as Worklet);
       }
       continue;
     }
