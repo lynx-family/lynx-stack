@@ -59,3 +59,27 @@ export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth
   }
   return result;
 }
+
+/** Detects runtime capture fields without evaluating user accessors. */
+export function hasTransformableCapture(value: unknown, depth: number): boolean {
+  const visited = new WeakSet<object>();
+  function visit(value: unknown, depth: number): boolean {
+    if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
+    if (typeof value === 'function') return unscopedNestedWorkletContexts.has(value);
+    if (!value || typeof value !== 'object') return false;
+    if (isRealizedMainThreadObject(value) || value instanceof Element) return false;
+    if (
+      '_wkltId' in value || '_wvid' in value || 'elementRefptr' in value
+      || '_isFirstScreen' in value || '_jsFnId' in value
+    ) return true;
+    if (visited.has(value)) return false;
+    visited.add(value);
+    for (const key in value) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      // Inherited enumerable fields and accessors follow the ordinary transformer.
+      if (!descriptor || descriptor.get || visit(descriptor.value, depth)) return true;
+    }
+    return false;
+  }
+  return visit(value, depth);
+}

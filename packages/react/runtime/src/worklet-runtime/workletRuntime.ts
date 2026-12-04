@@ -11,7 +11,12 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
-import { copyWorkletCapture, scopeWorkletCtx, unscopedNestedWorkletContexts } from './rootContext.js';
+import {
+  copyWorkletCapture,
+  hasTransformableCapture,
+  scopeWorkletCtx,
+  unscopedNestedWorkletContexts,
+} from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -178,6 +183,10 @@ const transformWorkletInner = (
   }
   const existing = transformedCaptures?.get(value);
   if (existing) return existing;
+  if (transformedCaptures && !Array.isArray(value)) {
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (prototype !== Object.prototype && prototype !== null && !hasTransformableCapture(value, depth)) return value;
+  }
   let obj = value as Record<string, ClosureValueType>;
 
   for (const key in obj) {
