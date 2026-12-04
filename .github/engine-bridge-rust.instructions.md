@@ -8,6 +8,8 @@ Runtime-backed tests require a Lynx runtime and matching `lynx_core.js` locally 
 
 Update default runtime URLs and their matching SHA-256 values in `tools/runtime_build.rs`, which is shared by the engine bridge, headless runner, and UI Judge Server packaging. Download object names may differ from the installed names; preserve `libLynx_clay.so` and `resources/lynx_core.js` as the Linux SDK destinations.
 
+Host default Linux runtime artifacts on a permanent, versioned `lynx-family/lynx-stack` GitHub Release. Never replace bytes at an existing release URL: publish a new versioned release and update its pinned SHA-256 in the same change. Keep historical release assets available for reproducible builds. Verify every uploaded asset by downloading its public URL anonymously and checking its exact byte size and SHA-256 before changing the default URL.
+
 When `LYNX_CORE_JS_PATH` is absent, resolve the core script from `$LYNX_SDK_DIR/resources/lynx_core.js`; reuse an existing explicitly configured SDK resource and download a missing one into that same SDK directory. Keep runtime environment overrides ahead of Cargo-injected build defaults.
 
 The desktop runtime resolves `lynx_core.js` from the current executable's platform-standard resource location. Runtime-backed test binaries must install the resolved SDK artifact there before creating a view; treat that target output as generated runtime state, never as a checked-in fixture.
