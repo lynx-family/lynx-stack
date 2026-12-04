@@ -134,7 +134,8 @@ if (__DEV__ && __JS__) {
  */
 export class SnapshotInstance {
   get ownerDocument(): SnapshotDocument<SnapshotInstance> {
-    return mainThreadSnapshotDocument;
+    // Eager construction retains this main-thread class in background bundles.
+    return mainThreadSnapshotDocument ??= new SnapshotDocument(SnapshotInstance);
   }
 
   __id: number;
@@ -631,6 +632,4 @@ export class SnapshotInstance {
   }
 }
 
-const mainThreadSnapshotDocument = /* @__PURE__ */ new SnapshotDocument(
-  SnapshotInstance,
-);
+let mainThreadSnapshotDocument: SnapshotDocument<SnapshotInstance> | undefined;
