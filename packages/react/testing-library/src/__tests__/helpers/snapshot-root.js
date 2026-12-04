@@ -53,9 +53,6 @@ export function renderSnapshotRoot(ui, container, { ordered = false, deferCommit
         while (commits.length) apply(commits.shift());
       }),
     unmount: () => {
-      lynxTestingEnv.switchToBackgroundThread();
-      // Commit Portal removals before retiring the document's patch buffer.
-      act(() => preactRender(null, backgroundRoot));
       lynxTestingEnv.switchToMainThread();
       destroyMainThreadSnapshotRoot(mainRoot, scope);
       lynxTestingEnv.switchToBackgroundThread();

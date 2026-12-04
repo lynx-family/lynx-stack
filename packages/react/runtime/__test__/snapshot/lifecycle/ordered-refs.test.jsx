@@ -11,11 +11,16 @@ import {
   hydrateBackgroundSnapshotRoot,
   removeCommitHookForTesting,
   replaceCommitHook,
+  submitRootPatch,
 } from '../../../src/snapshot/lifecycle/patch/commit';
 import { updateSnapshotRoot } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { destroyBackgroundSnapshotRoot, reloadBackgroundSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { render as renderFirstScreen } from '../../../src/snapshot/renderToOpcodes';
-import { createBackgroundSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import {
+  backgroundSnapshotInstanceManager,
+  createBackgroundSnapshotRoot,
+} from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import { traverseSnapshotInstance } from '../../../src/snapshot/snapshot/utils';
 import { setupPage } from '../../../src/snapshot/snapshot/definition';
 import { SnapshotInstance } from '../../../src/snapshot/snapshot/snapshot';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
@@ -46,10 +51,11 @@ afterEach(() => {
   removeCommitHookForTesting();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   globalEnvManager.resetEnv();
 });
 
-function mount(ui) {
+function mount(ui, mode = 'ordered') {
   globalEnvManager.switchToMainThread();
   const host = __CreateView(0);
   __AppendElement(page, host);
@@ -61,7 +67,7 @@ function mount(ui) {
   const frame = JSON.parse(JSON.stringify(main));
   const commits = [];
   globalEnvManager.switchToBackground();
-  const root = createBackgroundSnapshotRoot((patch, options) => commits.push({ patch, options }), 'ordered');
+  const root = createBackgroundSnapshotRoot((patch, options, finish) => commits.push({ patch, options, finish }), mode);
   render(ui(), root);
   const result = { root, scope, host, commits, frame };
   roots.push(result);
@@ -77,7 +83,45 @@ function applyNext({ commits, scope, root }) {
     scope,
   );
   globalEnvManager.switchToBackground();
+  if (root.ownerDocument.commitMode === 'native') commit.finish();
 }
+
+it.each(['native', 'ordered'])('restores an expired detached subtree in %s mode', mode => {
+  vi.useFakeTimers();
+  function Item({ id, children }) {
+    return <view id={id}>{children}</view>;
+  }
+  const a = mount(() => (
+    <view id='subtree'>
+      <Item id='left' />
+      <Item id='right'>
+        <Item id='grandchild' />
+      </Item>
+    </view>
+  ), mode);
+  hydrateBackgroundSnapshotRoot(a.root, a.frame);
+  applyNext(a);
+  const document = a.root.ownerDocument;
+  const subtree = a.root.childNodes[0];
+  expect(subtree.childNodes).toHaveLength(2);
+  const nodes = [];
+  traverseSnapshotInstance(subtree, node => nodes.push(node));
+  a.root.removeChild(subtree);
+  submitRootPatch(document, document.takePatch());
+  vi.advanceTimersByTime(5000);
+  applyNext(a);
+  vi.advanceTimersByTime(10001);
+  expect(nodes.every(node => !backgroundSnapshotInstanceManager.values.has(node.__id))).toBe(true);
+
+  a.root.appendChild(subtree);
+  submitRootPatch(document, document.takePatch());
+  applyNext(a);
+  for (const id of ['left', 'right', 'grandchild']) {
+    expect(__QuerySelector(a.host, `[id="${id}"]`, {})).toBeDefined();
+  }
+  expect(nodes.every(node => backgroundSnapshotInstanceManager.values.get(node.__id) === node)).toBe(true);
+  expect(nodes.every(node => document.nodes.has(node))).toBe(true);
+});
 
 it('waits for the real B node before invoking its query, without acknowledging any commits or hydrating A', async () => {
   const measured = vi.fn();
