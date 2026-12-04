@@ -4,7 +4,7 @@
 
 import { Component, options, render } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useEffect, useMainThreadRef, useState } from '../../../src/index';
+import { createRef, useEffect, useImperativeHandle, useMainThreadRef, useState } from '../../../src/index';
 import {
   disposeWorkletRoot,
   onHydrationFinished,
@@ -67,6 +67,71 @@ function apply(commit, scope) {
   globalEnvManager.switchToBackground();
   commit.finish();
 }
+
+it.each(['constructor', 'derived-state', 'will-mount'])(
+  'preserves errors thrown before ownership in %s',
+  async stage => {
+    const error = new Error(stage);
+    const caught = vi.fn();
+    class Boundary extends Component {
+      state = { failed: false };
+      componentDidCatch(value) {
+        caught(value);
+        this.setState({ failed: true });
+      }
+      render() {
+        return this.state.failed ? null : this.props.children;
+      }
+    }
+    class Broken extends Component {
+      constructor(props) {
+        super(props);
+        if (stage === 'constructor') throw error;
+      }
+      componentWillMount() {
+        if (stage === 'will-mount') throw error;
+      }
+      render() {
+        return null;
+      }
+    }
+    if (stage === 'derived-state') {
+      Broken.getDerivedStateFromProps = () => {
+        throw error;
+      };
+    }
+    const a = mount(
+      <Boundary>
+        <Broken />
+      </Boundary>,
+    );
+    await waitSchedule();
+    expect(caught).toHaveBeenCalledExactlyOnceWith(error);
+    destroyBackgroundSnapshotRoot(a.root);
+  },
+);
+
+it('owns imperative-handle factories and retires worklets retained from them', () => {
+  const ref = createRef();
+  const observed = [];
+  function App() {
+    useImperativeHandle(ref, () => {
+      observed.push(getExecutingSnapshotDocument());
+      return { call: runOnMainThread({ _wkltId: 'imperative' }) };
+    }, []);
+    return null;
+  }
+  const a = mount(<App />);
+  const call = ref.current.call;
+  expect(observed).toEqual([a.root.ownerDocument]);
+  void call();
+  expect(a.root.ownerDocument.mainThreadCalls).toHaveLength(1);
+  destroyBackgroundSnapshotRoot(a.root);
+  void call();
+  expect(ref.current).toBeNull();
+  expect(a.root.ownerDocument.mainThreadCalls).toEqual([]);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+});
 
 it('captures render ownership for later calls and hydrates only B queued work', async () => {
   const calls = {};

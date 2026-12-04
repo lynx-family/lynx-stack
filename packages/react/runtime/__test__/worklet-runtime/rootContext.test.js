@@ -1,0 +1,79 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Element } from '../../src/worklet-runtime/api/element';
+import { disposeWorkletRoot, WorkletRootScope } from '../../src/worklet-runtime/bindings/rootScope';
+import { scopeWorkletCtx } from '../../src/worklet-runtime/rootContext';
+import { getFromWorkletRefMap } from '../../src/worklet-runtime/workletRef';
+import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
+
+beforeEach(() => initWorklet());
+afterEach(() => {
+  lynxWorkletImpl._jsFunctionLifecycleManager?.dispose();
+  delete globalThis.lynxWorkletImpl;
+});
+
+it('copies hydration metadata per root without evaluating getters or cloning opaque captures', () => {
+  const getter = vi.fn(() => 'value');
+  const handle = { _wvid: -1, _initValue: 0 };
+  const custom = Object.create({ method() {} });
+  const opaque = new Proxy({}, {
+    get(_target, key) {
+      throw new Error('opaque access ' + String(key));
+    },
+  });
+  lynxWorkletImpl._refImpl.registerMainThreadObjectType('opaque', () => opaque);
+  lynxWorkletImpl._refImpl.updateWorkletRefInitValueChanges([[1, {}, 'opaque']]);
+  const target = getFromWorkletRefMap({ _wvid: 1 });
+  const element = new Element({});
+  const shared = {
+    _wkltId: 'shared',
+    _jsFn: { callback: { _isFirstScreen: true } },
+    _c: {
+      handle,
+      custom,
+      target,
+      element,
+      array: [1, null],
+      nil: Object.create(null),
+      get _wvid() {
+        throw new Error('must not inspect a capture accessor');
+      },
+      get value() {
+        return getter();
+      },
+    },
+  };
+  shared.self = shared;
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = scopeWorkletCtx(shared, a);
+  const second = scopeWorkletCtx(shared, b);
+  expect(first === second).toBe(false);
+  expect(first._jsFn.callback).not.toBe(shared._jsFn.callback);
+  expect(first.self === first).toBe(true);
+  expect(first._c.array).toEqual([1, null]);
+  expect(Object.getPrototypeOf(first._c.nil)).toBeNull();
+  expect(Object.getOwnPropertyDescriptor(first._c, '_wvid').get).toBe(
+    Object.getOwnPropertyDescriptor(shared._c, '_wvid').get,
+  );
+  expect(getter).not.toHaveBeenCalled();
+  expect(first._c.value).toBe('value');
+  expect(getter).toHaveBeenCalledTimes(1);
+  for (const key of ['handle', 'custom', 'target', 'element']) expect(first._c[key] === shared._c[key]).toBe(true);
+  expect(scopeWorkletCtx(shared, a) === first).toBe(true);
+  expect(scopeWorkletCtx(first, a) === first).toBe(true);
+  disposeWorkletRoot(a);
+  expect(a.contexts.has(shared)).toBe(false);
+  expect(a.scopedContexts.has(first)).toBe(false);
+  expect(scopeWorkletCtx(shared, b) === second).toBe(true);
+  disposeWorkletRoot(b);
+});
+
+it('preserves the worklet capture depth limit', () => {
+  const worklet = { _wkltId: 'deep' };
+  let child = worklet;
+  for (let index = 0; index < 1001; index++) child = child.next = {};
+  expect(() => scopeWorkletCtx(worklet, new WorkletRootScope())).toThrow('Depth of value exceeds limit of 1000');
+});

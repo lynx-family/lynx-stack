@@ -95,26 +95,38 @@ export function installSnapshotRootScope(): void {
   const diffed = options[DIFFED];
   options[DIFFED] = vnode => {
     if (__BACKGROUND__ && typeof vnode.type === 'function') {
-      const component = vnode[COMPONENT]!;
-      const document = (component[PARENT_DOM]! as unknown as BackgroundSnapshotInstance).ownerDocument;
-      if (document.onCommit) {
-        component[RENDER_CALLBACKS] = component[RENDER_CALLBACKS].map(callback => {
-          if (typeof callback !== 'function' || scopedEffects.has(callback)) return callback;
-          const scoped = function(this: Component) {
-            return withSnapshotDocument(document, () => callback.call(this));
-          };
-          scopedEffects.add(scoped);
-          return scoped;
-        });
-      }
-      const effects = component[HOOKS]?.[PENDING_EFFECTS] as { [VALUE]: () => void | (() => void) }[] | undefined;
-      if (effects?.length && document.onCommit) {
-        for (const effect of effects) {
-          const callback = effect[VALUE];
-          if (scopedEffects.has(callback)) continue;
-          const scoped = scopeEffect(document, callback);
-          scopedEffects.add(scoped);
-          effect[VALUE] = scoped;
+      const component = vnode[COMPONENT];
+      // Failed constructors and pre-render lifecycles can reach DIFFED before ownership is assigned.
+      if (component && component[PARENT_DOM]) {
+        const document = (component[PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument;
+        if (document.onCommit) {
+          component[RENDER_CALLBACKS] = component[RENDER_CALLBACKS].map(callback => {
+            if (typeof callback !== 'function') {
+              const effect = callback[VALUE];
+              if (!scopedEffects.has(effect)) {
+                const scoped = scopeEffect(document, effect);
+                scopedEffects.add(scoped);
+                callback[VALUE] = scoped;
+              }
+              return callback;
+            }
+            if (scopedEffects.has(callback)) return callback;
+            const scoped = function(this: Component) {
+              return withSnapshotDocument(document, () => callback.call(this));
+            };
+            scopedEffects.add(scoped);
+            return scoped;
+          });
+          const effects = component[HOOKS]?.[PENDING_EFFECTS] as { [VALUE]: () => void | (() => void) }[] | undefined;
+          if (effects?.length) {
+            for (const effect of effects) {
+              const callback = effect[VALUE];
+              if (scopedEffects.has(callback)) continue;
+              const scoped = scopeEffect(document, callback);
+              scopedEffects.add(scoped);
+              effect[VALUE] = scoped;
+            }
+          }
         }
       }
     }

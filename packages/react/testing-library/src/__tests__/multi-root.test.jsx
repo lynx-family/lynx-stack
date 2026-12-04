@@ -23,6 +23,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test('unmounting a hydrated root removes Portal content from an external host', () => {
+  const page = render(
+    <view>
+      <view data-testid='root' />
+      <view data-testid='portal-host' />
+    </view>,
+  );
+  const target = lynx.createSelectorQuery().select('[data-testid="portal-host"]');
+  function App() {
+    return (
+      <view>
+        <text>ordinary child</text>
+        {createPortal(<text>portal child</text>, target)}
+      </view>
+    );
+  }
+  const root = renderSnapshotRoot(<App />, page.getByTestId('root'));
+  roots.push(root);
+  root.hydrate();
+  expect(page.getByText('portal child')).toBeInTheDocument();
+
+  root.unmount();
+  expect(root.container).toBeEmptyDOMElement();
+  expect(page.getByTestId('portal-host')).toBeEmptyDOMElement();
+});
+
 test('destroying A drops its queued ref query while B can hydrate and keep updating', () => {
   const ref = createRef();
   function A() {

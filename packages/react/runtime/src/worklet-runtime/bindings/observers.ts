@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { clearFirstScreenMainThreadRefs } from './bindings.js';
-import { retainWorkletRoot } from './rootScope.js';
+import { getExecutingWorkletRoot, retainWorkletRoot } from './rootScope.js';
 import type { WorkletRootScope } from './rootScope.js';
 import type { Worklet } from './types.js';
 
@@ -12,7 +12,12 @@ import type { Worklet } from './types.js';
  * native Element. Backends compose their own replay semantics around this.
  */
 export function hydrateWorkletCtx(worklet: Worklet, oldWorklet: Worklet): void {
-  globalThis.lynxWorkletImpl?._hydrateCtx(worklet, oldWorklet);
+  globalThis.lynxWorkletImpl?._hydrateCtx(worklet, scopeWorkletCtx(oldWorklet));
+}
+
+export function scopeWorkletCtx(worklet: Worklet): Worklet {
+  const root = getExecutingWorkletRoot();
+  return root ? globalThis.lynxWorkletImpl._scopeWorkletCtx(worklet, root) : worklet;
 }
 
 /**
