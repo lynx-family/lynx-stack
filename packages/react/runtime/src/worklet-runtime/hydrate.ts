@@ -25,7 +25,7 @@ import { hydrateWorkletValue, isHydratedWorkletValue } from './workletRef.js';
  */
 export function hydrateCtx(ctx: Worklet, firstScreenCtx: Worklet): void {
   profile('hydrateCtx', () => {
-    hydrateCtxImpl(ctx, firstScreenCtx, ctx._execId!);
+    hydrateCtxImpl(ctx, firstScreenCtx, ctx._execId!, ctx['_rootScoped'] === true);
   });
 }
 
@@ -33,6 +33,7 @@ function hydrateCtxImpl(
   ctx: ClosureValueType,
   firstScreenCtx: ClosureValueType,
   execId: number,
+  rootScoped: boolean,
 ): void {
   if (
     !ctx || typeof ctx !== 'object' || !firstScreenCtx
@@ -64,12 +65,13 @@ function hydrateCtxImpl(
         ctxObj[key] as Record<string, JsFnHandle>,
         firstScreenCtxObj[key] as Record<string, JsFnHandle>,
         execId,
+        rootScoped,
       );
     } else {
       const firstScreenValue = typeof firstScreenCtxObj[key] === 'function'
         ? (firstScreenCtxObj[key] as { boundCtx?: object }).boundCtx as ClosureValueType
         : firstScreenCtxObj[key];
-      hydrateCtxImpl(ctxObj[key], firstScreenValue, execId);
+      hydrateCtxImpl(ctxObj[key], firstScreenValue, execId, rootScoped);
     }
   }
 }

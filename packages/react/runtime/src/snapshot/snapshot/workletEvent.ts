@@ -1,7 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { onWorkletCtxUpdate, retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
+import { onWorkletCtxUpdate, retainWorkletCtx, scopeWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
 import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { describeInvalidValue } from '../debug/describeInvalidValue.js';
@@ -49,7 +49,7 @@ function updateWorkletEvent(
     reportInvalidWorkletValue(snapshot, elementIndex, workletType, eventType, eventName, rawValue);
     return;
   }
-  const value = (rawValue ?? {}) as Worklet;
+  const value = scopeWorkletCtx((rawValue ?? {}) as Worklet);
   value._workletType = workletType;
 
   if (workletType === 'main-thread') {
