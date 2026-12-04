@@ -35,6 +35,7 @@ export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth
     if (!value || typeof value !== 'object') return value;
     if (root.scopedCaptures.has(value)) return value;
     if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
+    if ('elementRefptr' in value) return value;
     if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
     const cached = root.captureCopies.get(value) ?? pending.get(value);
     if (cached) return cached;

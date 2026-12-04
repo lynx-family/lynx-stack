@@ -233,6 +233,19 @@ it('preserves class captures without transformed fields', () => {
   disposeWorkletRoot(root);
 });
 
+it('preserves native element identity in root-scoped ref arguments', () => {
+  registerWorklet('main-thread', 'native-ref-argument', element => element);
+  const native = { type: 'view', children: [] };
+  const descriptor = { elementRefptr: native };
+  const root = new WorkletRootScope();
+  const element = withWorkletRoot(root, () => runWorklet({ _wkltId: 'native-ref-argument' }, [descriptor]));
+  expect(element.element).toBe(native);
+  expect(descriptor.elementRefptr).toBe(native);
+  expect(root.captureCopies.has(descriptor)).toBe(false);
+  expect(root.captureCopies.has(native)).toBe(false);
+  disposeWorkletRoot(root);
+});
+
 it.each([
   { kind: 'object', aliasFirst: false, closure: false },
   { kind: 'object', aliasFirst: true, closure: false },
