@@ -82,6 +82,13 @@ export function installSnapshotRootScope(): void {
           return withSnapshotDocument(document, () => unmount.call(this));
         };
       }
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const didCatch = component.componentDidCatch;
+      if (didCatch) {
+        component.componentDidCatch = function(...args) {
+          return withSnapshotDocument(document, () => didCatch.apply(this, args));
+        };
+      }
     }
     // Restore before invoking user code so re-entrant rendering cannot nest wrappers.
     // eslint-disable-next-line @typescript-eslint/unbound-method
