@@ -71,7 +71,9 @@ function completeMainThreadReload({ oldRoot, page, options }: MainThreadReloadHa
   finishMainThreadReload(oldRoot, options);
 }
 
-installMainThreadReloadCompleter(completeMainThreadReload);
+if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
+  installMainThreadReloadCompleter(completeMainThreadReload);
+}
 
 function finishMainThreadReload(oldRoot: SnapshotInstance, options: UpdatePageOption): void {
   renderMainThread();
