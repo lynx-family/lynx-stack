@@ -124,7 +124,7 @@ catalog:
 catalogs:
   # Packages vendored from the Lynx toolchain.
   lynxjs:
-    preact: "https://pkg.pr.new/lynx-family/internal-preact/preact@bfd5201"
+    preact: "npm:@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3"
     "@lynx-js/preact-devtools": "5.0.1-20261123125323-a3af24e"
 
   adb:
