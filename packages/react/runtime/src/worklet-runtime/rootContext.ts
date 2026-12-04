@@ -15,6 +15,16 @@ export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Workl
   if (root.scopedContexts.has(worklet)) return worklet;
   const existing = root.contexts.get(worklet);
   if (existing) return existing;
+  const scoped = copyWorkletCapture(worklet) as Worklet;
+  root.contexts.set(worklet, scoped);
+  // Do not put a copy back into the WeakMap as its own value: PrimJS would
+  // retain that key through its strongly traced value for the whole root lifetime.
+  root.scopedContexts.add(scoped);
+  return scoped;
+}
+
+/** Copies mutable captures, including values read lazily during transformation. */
+export function copyWorkletCapture(value: unknown, depth = 0): unknown {
   const seen = new WeakMap<object, object>();
   function copy(value: unknown, depth = 0): unknown {
     if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
@@ -39,10 +49,5 @@ export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Workl
     }
     return result;
   }
-  const scoped = copy(worklet) as Worklet;
-  root.contexts.set(worklet, scoped);
-  // Do not put a copy back into the WeakMap as its own value: PrimJS would
-  // retain that key through its strongly traced value for the whole root lifetime.
-  root.scopedContexts.add(scoped);
-  return scoped;
+  return copy(value, depth);
 }

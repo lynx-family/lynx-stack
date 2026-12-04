@@ -20,6 +20,7 @@ import {
   WorkletRootScope,
 } from '../../src/worklet-runtime/bindings/rootScope';
 import { hydrateJsFnHandles } from '../../src/worklet-runtime/run-on-background';
+import { scopeWorkletCtx } from '../../src/worklet-runtime/rootContext';
 import { getFromWorkletRefMap } from '../../src/worklet-runtime/workletRef';
 import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
 import { globalEnvManager } from '../snapshot/utils/envManager';
@@ -137,6 +138,53 @@ it('scopes nested worklets after the shared descriptor was already executed with
   disposeWorkletRoot(b);
   second();
   expect(calls).toHaveBeenCalledTimes(5);
+});
+
+it.each([
+  { kind: 'object', fresh: false },
+  { kind: 'object', fresh: true },
+  { kind: 'array', fresh: false },
+  { kind: 'array', fresh: true },
+])('isolates lazy getter-returned $kind worklets (fresh container: $fresh)', ({ kind, fresh }) => {
+  registerWorklet('main-thread', 'getter-parent', function() {
+    return this._c.source.captured;
+  });
+  registerWorklet('main-thread', 'getter-method', function() {
+    return this._c.children[0]();
+  });
+  registerWorklet('main-thread', 'getter-leaf', getExecutingWorkletRoot);
+  const leaf = { _wkltId: 'getter-leaf' };
+  const shared = { _wkltId: 'getter-method', _c: { children: [leaf] } };
+  const createCapture = () => kind === 'array' ? [shared] : { method: shared };
+  const capture = createCapture();
+  const getter = vi.fn(function() {
+    expect(this.marker).toBe('receiver');
+    return fresh ? createCapture() : capture;
+  });
+  const setter = vi.fn();
+  const source = { marker: 'receiver' };
+  Object.defineProperty(source, 'captured', { get: getter, set: setter, enumerable: true });
+  const context = { _wkltId: 'getter-parent', _c: { source } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const scopedA = scopeWorkletCtx(context, a);
+  const scopedB = scopeWorkletCtx(context, b);
+  expect(getter).not.toHaveBeenCalled();
+  const first = withWorkletRoot(a, () => runWorklet(scopedA, []));
+  const second = withWorkletRoot(b, () => runWorklet(scopedB, []));
+  const method = capture => kind === 'array' ? capture[0] : capture.method;
+  expect(method(first)()).toBe(a);
+  expect(method(second)()).toBe(b);
+  expect(shared._c.children[0]).toBe(leaf);
+  expect(getter).toHaveBeenCalledTimes(2);
+  expect(setter).not.toHaveBeenCalled();
+  expect(Object.getOwnPropertyDescriptor(source, 'captured').get).toBe(getter);
+  disposeWorkletRoot(a);
+  expect(method(first)()).toBeUndefined();
+  expect(method(second)()).toBe(b);
+  expect(withWorkletRoot(b, () => runWorklet(scopedB, []))).toBe(second);
+  expect(getter).toHaveBeenCalledTimes(2);
+  disposeWorkletRoot(b);
 });
 
 it('page hydration preserves pending independent roots, including roots created afterwards', () => {

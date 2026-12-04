@@ -11,7 +11,7 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
-import { scopeWorkletCtx, unscopedNestedWorkletContexts } from './rootContext.js';
+import { copyWorkletCapture, scopeWorkletCtx, unscopedNestedWorkletContexts } from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -173,10 +173,15 @@ const transformWorkletInner = (
   let obj = value as Record<string, ClosureValueType>;
 
   for (const key in obj) {
-    const subObj: ClosureValueType = obj[key];
-    if (typeof subObj !== 'object' || subObj === null) {
+    const capturedValue: ClosureValueType = obj[key];
+    if (typeof capturedValue !== 'object' || capturedValue === null) {
       continue;
     }
+    // Root scoping preserves accessors. Isolate their values only when read,
+    // before recursive transformation can mutate a shared nested descriptor.
+    const subObj = getExecutingWorkletRoot() && Object.getOwnPropertyDescriptor(obj, key)?.get
+      ? copyWorkletCapture(capturedValue, depth) as object
+      : capturedValue;
 
     // A MainThreadObject initialization payload is user data. Resolve the
     // typed descriptor before walking it so payload properties that resemble
@@ -231,7 +236,7 @@ const transformWorkletInner = (
       }
       continue;
     }
-    if (transformedSubObj !== subObj) {
+    if (transformedSubObj !== capturedValue) {
       // The root context is runtime-owned: hydration must see its captured copy.
       if (obj === value && obj !== ctx) obj = copyAccessorCapture(obj);
       obj = replaceCapturedProperty(obj, value, key, transformedSubObj);
