@@ -3,7 +3,15 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { createRef, runOnBackground, runOnMainThread, useEffect, useMainThreadRef, useState } from '@lynx-js/react';
+import {
+  createPortal,
+  createRef,
+  runOnBackground,
+  runOnMainThread,
+  useEffect,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, fireEvent, render } from '..';
@@ -13,6 +21,32 @@ const roots = [];
 afterEach(() => {
   roots.splice(0).forEach(root => root.unmount());
   vi.restoreAllMocks();
+});
+
+test('unmounting a hydrated root removes Portal content from an external host', () => {
+  const page = render(
+    <view>
+      <view data-testid='root' />
+      <view data-testid='portal-host' />
+    </view>,
+  );
+  const target = lynx.createSelectorQuery().select('[data-testid="portal-host"]');
+  function App() {
+    return (
+      <view>
+        <text>ordinary child</text>
+        {createPortal(<text>portal child</text>, target)}
+      </view>
+    );
+  }
+  const root = renderSnapshotRoot(<App />, page.getByTestId('root'));
+  roots.push(root);
+  root.hydrate();
+  expect(page.getByText('portal child')).toBeInTheDocument();
+
+  root.unmount();
+  expect(root.container).toBeEmptyDOMElement();
+  expect(page.getByTestId('portal-host')).toBeEmptyDOMElement();
 });
 
 test('destroying A drops its queued ref query while B can hydrate and keep updating', () => {
