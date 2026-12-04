@@ -36,6 +36,7 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
       target,
       element,
       callback: getter,
+      nested: { _wkltId: 'nested' },
       array: [1, null],
       nil: Object.create(null),
       get _wvid() {
@@ -67,9 +68,14 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   }
   expect(scopeWorkletCtx(shared, a) === first).toBe(true);
   expect(scopeWorkletCtx(first, a) === first).toBe(true);
+  expect(a.scopedCaptures.has(first._c.array)).toBe(true);
+  expect(a.scopedCaptures.has(first._c.nested)).toBe(true);
+  expect(scopeWorkletCtx(first._c.nested, a)).toBe(first._c.nested);
+  expect(a.contexts.has(first._c.nested)).toBe(false);
   disposeWorkletRoot(a);
   expect(a.contexts.has(shared)).toBe(false);
   expect(a.scopedContexts.has(first)).toBe(false);
+  expect(a.scopedCaptures.has(first._c.array)).toBe(false);
   expect(scopeWorkletCtx(shared, b) === second).toBe(true);
   disposeWorkletRoot(b);
 });
