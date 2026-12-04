@@ -33,7 +33,7 @@ import { createLynxProcessEvalResultRuntimeModule } from './LynxProcessEvalResul
 import { applyMainThreadHMR } from './MainThreadHMR.js';
 
 const require = createRequire(import.meta.url);
-const REACT_DEFINES_FILE = /_lynx-react-defines\..*\.js/;
+const REACT_DEFINES_FILE = /__lynx-react-defines\..*\.js/;
 
 interface ElementTemplateBuildInfo {
   templateId: string;
