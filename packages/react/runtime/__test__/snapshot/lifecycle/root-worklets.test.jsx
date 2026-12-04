@@ -133,6 +133,57 @@ it('owns imperative-handle factories and retires worklets retained from them', (
   expect(getExecutingSnapshotDocument()).toBeUndefined();
 });
 
+it('owns error-boundary worklets and drops retained calls when only that root retires', async () => {
+  const error = new Error('child failed');
+  const caught = vi.fn();
+  const observed = [];
+  const calls = {};
+  const worklet = { _wkltId: 'error-boundary-call' };
+  registerWorklet('main-thread', 'error-boundary-call', value => value);
+  class Boundary extends Component {
+    state = { failed: false };
+    componentDidCatch(value) {
+      caught(value);
+      observed.push(getExecutingSnapshotDocument());
+      calls[this.props.name] = runOnMainThread(worklet);
+      this.setState({ failed: true });
+    }
+    render() {
+      return this.state.failed ? null : this.props.children;
+    }
+  }
+  function Broken() {
+    throw error;
+  }
+  const a = mount(
+    <Boundary name='A'>
+      <Broken />
+    </Boundary>,
+  );
+  const b = mount(
+    <Boundary name='B'>
+      <Broken />
+    </Boundary>,
+  );
+  await waitSchedule();
+  expect(caught.mock.calls).toEqual([[error], [error]]);
+  expect(observed).toEqual([a.root.ownerDocument, b.root.ownerDocument]);
+  const aDone = vi.fn();
+  void calls.A('A').then(aDone);
+  const bDone = calls.B('B');
+  expect(a.root.ownerDocument.mainThreadCalls).toHaveLength(1);
+  expect(b.root.ownerDocument.mainThreadCalls).toHaveLength(1);
+  destroyBackgroundSnapshotRoot(a.root);
+  void calls.A('retired').then(aDone);
+  hydrateBackgroundSnapshotRoot(b.root, { id: -200, type: 'root' });
+  apply(b.commits.shift());
+  await expect(bDone).resolves.toBe('B');
+  expect(aDone).not.toHaveBeenCalled();
+  expect(a.root.ownerDocument.mainThreadCalls).toEqual([]);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+  destroyBackgroundSnapshotRoot(b.root);
+});
+
 it('captures render ownership for later calls and hydrates only B queued work', async () => {
   const calls = {};
   const worklet = { _wkltId: 'root-call' };
