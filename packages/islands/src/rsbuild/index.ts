@@ -57,37 +57,36 @@ export function pluginIslands(
           source: { define: { __ISLAND__: 'true' } },
         })
       );
-      if (api.context.callerName === 'rslib') {
-        const mainLoader = fileURLToPath(
-          new URL('./register-loader.js', import.meta.url),
+      const emitHelper = fileURLToPath(
+        new URL('./emit-island-event.js', import.meta.url),
+      );
+      api.modifyRspackConfig((config, { rspack }) => {
+        config.plugins ??= [];
+        config.plugins.push(
+          new rspack.ProvidePlugin({
+            emitIslandEvent: [emitHelper, 'emitIslandEvent'],
+          }),
         );
-        const backgroundLoader = fileURLToPath(
-          new URL('./background-loader.js', import.meta.url),
+      });
+      if (api.context.callerName === 'rslib') {
+        const loader = fileURLToPath(
+          new URL('./register-loader.js', import.meta.url),
         );
         // Decorate the original entries before inline registration is prepended.
         api.modifyRspackConfig({
           order: 'post',
           handler(config) {
-            const layers = api.useExposed<{
-              MAIN_THREAD: string;
-              BACKGROUND: string;
-            }>(Symbol.for('LAYERS')) ?? {
-              MAIN_THREAD: 'lynx:main-thread',
-              BACKGROUND: 'lynx:background',
-            };
+            const main =
+              api.useExposed<{ MAIN_THREAD: string }>(Symbol.for('LAYERS'))
+                ?.MAIN_THREAD
+                ?? 'lynx:main-thread';
             if (!config.entry || typeof config.entry !== 'object') return;
             for (const entry of Object.values(config.entry)) {
               if (
                 typeof entry !== 'object' || !('import' in entry)
                 || !entry.import
+                || entry.layer !== main
               ) continue;
-              let loader: string | undefined;
-              if (entry.layer === layers.MAIN_THREAD) {
-                loader = mainLoader;
-              } else if (entry.layer === layers.BACKGROUND) {
-                loader = backgroundLoader;
-              }
-              if (!loader) continue;
               const imports = typeof entry.import === 'string'
                 ? [entry.import]
                 : entry.import;

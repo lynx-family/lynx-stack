@@ -97,9 +97,6 @@ function createInlineEntries(
   const registerLoader = fileURLToPath(
     new URL('./register-loader.js', import.meta.url),
   );
-  const backgroundLoader = fileURLToPath(
-    new URL('./background-loader.js', import.meta.url),
-  );
   const imports = {
     main: [`import { registerInlineIsland } from ${JSON.stringify(runtime)};`],
     background: [
@@ -110,11 +107,9 @@ function createInlineEntries(
     for (const thread of ['main', 'background'] as const) {
       // matchResource selects the plain script rule; !! excludes the host's
       // React transforms from the producer's ordinary Element PAPI script.
-      const helperLoader = thread === 'main'
-        ? registerLoader
-        : backgroundLoader;
+      const registration = thread === 'main' ? `${registerLoader}!` : '';
       const request =
-        `${file}.__island_${thread}!=!!!${helperLoader}!${xmlLoader}?${
+        `${file}.__island_${thread}!=!!!${registration}${xmlLoader}?${
           JSON.stringify({
             section: thread,
             includeStyle: thread === 'background',

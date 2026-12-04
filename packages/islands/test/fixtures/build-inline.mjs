@@ -21,6 +21,7 @@ const cwd = fileURLToPath(
 const xml = path.join(root, 'format.lynxml');
 const label = path.join(root, 'label.lynxml');
 const events = path.join(root, 'events.lynxml');
+const explicitImport = path.join(root, 'explicit-import.lynxml');
 const format = await readFile(path.join(cwd, 'xml/format.lynxml'), 'utf8');
 await writeFile(
   path.join(root, 'dependency.js'),
@@ -52,14 +53,38 @@ else throw Error('PREVIEW_ONLY_SENTINEL');
 </script></lynx>`,
 );
 await writeFile(
+  path.join(root, 'custom-emit.js'),
+  `
+export function emitIslandEvent(id, event) {
+  globalThis.__customEmit = ['CUSTOM_EMIT_SENTINEL', id, event];
+}
+`,
+);
+await writeFile(
   events,
   `<lynx engine-version="3.9">
 <script thread="main">
 registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
 </script>
 <script thread="background">
+const send = (id, value) => emitIslandEvent(id, { type: 'pong', value });
 lynx.getCoreContext().addEventListener('ping', ({ data }) => {
-  emitIslandEvent(data.instanceId, { type: 'pong', value: data.value });
+  send(data.instanceId, data.value);
+});
+</script></lynx>`,
+);
+await writeFile(
+  explicitImport,
+  `<lynx engine-version="3.9">
+<script thread="main">
+registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
+</script>
+<script thread="background">
+import {
+  emitIslandEvent,
+} from './custom-emit.js';
+lynx.getCoreContext().addEventListener('explicit-ping', ({ data }) => {
+  emitIslandEvent(data.instanceId, { type: 'explicit-pong', value: data.value });
 });
 </script></lynx>`,
 );
@@ -84,7 +109,9 @@ try {
       },
       plugins: [
         pluginReactLynx({ engineVersion: '3.9' }),
-        pluginIslands({ inline: { format: xml, label, events } }),
+        pluginIslands({
+          inline: { format: xml, label, events, explicitImport },
+        }),
         {
           name: 'inspect-inline-compilation',
           setup(api) {
@@ -100,7 +127,7 @@ try {
   const result = await build.build();
   await result.close();
   const modules = [...compilation.modules];
-  for (const file of [xml, label, events]) {
+  for (const file of [xml, label, events, explicitImport]) {
     assert(compilation.fileDependencies.has(file));
     for (const thread of ['main', 'background']) {
       const scripts = modules.filter(module =>
@@ -117,6 +144,29 @@ try {
       );
     }
   }
+  const getDependencyResources = file => {
+    const mod = modules.find(module =>
+      module.matchResource === `${file}.__island_background`
+    );
+    assert(mod);
+    return [...compilation.moduleGraph.getOutgoingConnections(mod)]
+      .map(connection => connection.module?.resource?.replaceAll('\\', '/'))
+      .filter(Boolean);
+  };
+  const eventsDeps = getDependencyResources(events);
+  assert(
+    eventsDeps.some(dep => dep.endsWith('/rsbuild/emit-island-event.js')),
+    JSON.stringify(eventsDeps),
+  );
+  const explicitDeps = getDependencyResources(explicitImport);
+  assert(
+    explicitDeps.some(dep => dep.endsWith('/custom-emit.js')),
+    JSON.stringify(explicitDeps),
+  );
+  assert(
+    !explicitDeps.some(dep => dep.endsWith('/rsbuild/emit-island-event.js')),
+    JSON.stringify(explicitDeps),
+  );
   const template = await readFile(path.join(root, 'dist/main.lynx.bundle'));
   // Exercise the asynchronous Windows decoder on every platform.
   const decoders = process.platform === 'win32'
@@ -128,6 +178,9 @@ try {
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
     assert(content.includes('@lynx-js/islands:event:'));
+    assert(content.includes('pong'));
+    assert(content.includes('explicit-pong'));
+    assert(content.includes('CUSTOM_EMIT_SENTINEL'));
     assert(!content.includes('PREVIEW_ONLY_SENTINEL'));
     assert(!content.includes('DEPENDENCY_PREVIEW_SENTINEL'));
   }
