@@ -9,6 +9,7 @@ import { __root } from '../../../src/root';
 import { retireContainerRoots } from '../../../src/snapshot/lifecycle/containerRoots';
 import { removeCommitHookForTesting, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { clearPage, __page } from '../../../src/snapshot/snapshot/definition';
+import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
 import { inThread, installTransferHost } from '../utils/transferHost';
@@ -264,6 +265,74 @@ it('reports transported cleanup failures and still allows its sibling to update'
   b.render(<Counter name='live' />);
   flush();
   expect(find('live-0')).toBeDefined();
+});
+
+it.each([
+  { failure: new Error('ref cleanup failed'), flushFails: false },
+  { failure: undefined, flushFails: false },
+  { failure: new Error('ref cleanup failed'), flushFails: true },
+  { failure: undefined, flushFails: true },
+])('flushes native removals after cleanup throws $failure (flush fails: $flushFails)', ({ failure, flushFails }) => {
+  initWorklet();
+  const cleanup = vi.fn(() => {
+    throw failure;
+  });
+  registerWorklet('main-thread', 'throwing-container-ref', () => cleanup);
+  root.render(<Page />);
+  renderPage();
+  const a = createRoot(selector('A'));
+  a.render(<view main-thread:ref={{ _wkltId: 'throwing-container-ref' }} />);
+  make(true, 'B');
+  const b = make(false, 'B');
+  flush('B');
+  const nativeFlush = vi.spyOn(globalThis, '__FlushElementTree').mockImplementationOnce(() => {
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(find('A').children).toHaveLength(0);
+    expect(find('B-0')).toBeDefined();
+    if (flushFails) throw new Error('flush failed');
+  });
+  nativeFlush.mockClear();
+  const caught = [];
+  try {
+    a.unmount();
+  } catch (error) {
+    caught.push(error);
+  }
+  expect(caught).toHaveLength(1);
+  expect(caught[0]).toBe(failure);
+  expect(nativeFlush).toHaveBeenCalledExactlyOnceWith(__page, {});
+  a.unmount();
+  expect(cleanup).toHaveBeenCalledOnce();
+  expect(nativeFlush).toHaveBeenCalledOnce();
+  expect(() => a.render(null)).toThrow('unmounted');
+  nativeFlush.mockRestore();
+  inThread(false, () => b.render(<Counter name='surviving' />));
+  flush();
+  expect(find('surviving-0')).toBeDefined();
+  expect(find('page-0')).toBeDefined();
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it.each([new Error('flush failed'), undefined])('propagates a lone native flush failure: %s', failure => {
+  root.render(<Page />);
+  renderPage();
+  const a = make(true, 'A');
+  const nativeFlush = vi.spyOn(globalThis, '__FlushElementTree').mockImplementationOnce(() => {
+    throw failure;
+  });
+  nativeFlush.mockClear();
+  const caught = [];
+  try {
+    a.unmount();
+  } catch (error) {
+    caught.push(error);
+  }
+  expect(caught).toHaveLength(1);
+  expect(caught[0]).toBe(failure);
+  expect(nativeFlush).toHaveBeenCalledExactlyOnceWith(__page, {});
+  expect(find('A').children).toHaveLength(0);
+  a.unmount();
+  expect(nativeFlush).toHaveBeenCalledOnce();
 });
 
 it('releases channel listeners and pending work on native lifetime destruction', () => {

@@ -108,3 +108,69 @@ test('two public createRoot calls render independently, including an initially e
   expect(page.getByText('B: 2')).toBeInTheDocument();
   expect(page.getByText('Page')).toBeInTheDocument();
 });
+
+test('unmount flushes native removals after a ref cleanup throws and preserves the first error', () => {
+  nativeHost = createTransferHost(() => {});
+  const page = render(
+    <view>
+      <text>Page</text>
+      <view id='A' />
+      <view id='B' />
+    </view>,
+  );
+  const flush = holdRootMessages();
+  function Cleanup() {
+    const ref = () => {
+      'main thread';
+      return () => {
+        'main thread';
+        throw new Error('compiled root cleanup');
+      };
+    };
+    return (
+      <view main-thread:ref={ref}>
+        <text>A content</text>
+      </view>
+    );
+  }
+  function Counter() {
+    const [count, setCount] = useState(0);
+    return <text bindtap={() => setCount(count + 1)}>{`B: ${count}`}</text>;
+  }
+  let mainA;
+  for (const main of [true, false]) {
+    inThread(main, () =>
+      act(() => {
+        const a = createRoot('#A');
+        const b = createRoot('#B');
+        if (main) mainA = a;
+        roots.push([main, a], [main, b]);
+        a.render(<Cleanup />);
+        b.render(<Counter />);
+      }));
+  }
+  // Keep A's first screen pending so this exercises unmount cleanup, not ref replacement during hydration.
+  flush('#B');
+  expect(page.getByText('A content')).toBeInTheDocument();
+  const globals = lynxTestingEnv.mainThread.globalThis;
+  const originalFlush = globals.__FlushElementTree;
+  const nativeFlush = vi.fn((...args) => {
+    originalFlush(...args);
+    throw new Error('native flush failed');
+  });
+  globals.__FlushElementTree = nativeFlush;
+  try {
+    expect(() => inThread(true, () => act(() => mainA.unmount()))).toThrow('compiled root cleanup');
+    expect(nativeFlush).toHaveBeenCalledOnce();
+    inThread(true, () => mainA.unmount());
+    expect(nativeFlush).toHaveBeenCalledOnce();
+  } finally {
+    globals.__FlushElementTree = originalFlush;
+  }
+  flush();
+  expect(page.container.querySelector('#A')).toBeEmptyDOMElement();
+  fireEvent.tap(page.getByText('B: 0'));
+  flush();
+  expect(page.getByText('B: 1')).toBeInTheDocument();
+  expect(page.getByText('Page')).toBeInTheDocument();
+});

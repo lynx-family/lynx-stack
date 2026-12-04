@@ -155,8 +155,18 @@ export function createRoot(selector: string): ContainerRoot {
     frame = undefined;
     try {
       if (__MAIN_THREAD__ && main) {
-        if (prepared) destroyMainThreadSnapshotRoot(prepared.root, prepared.scope);
-        if (__page) __FlushElementTree(__page, {});
+        let failure: { value: unknown } | undefined;
+        try {
+          if (prepared) destroyMainThreadSnapshotRoot(prepared.root, prepared.scope);
+        } catch (error) {
+          failure = { value: error };
+        }
+        try {
+          if (__page) __FlushElementTree(__page, {});
+        } catch (error) {
+          failure ??= { value: error };
+        }
+        if (failure) throw failure.value;
       } else if (__BACKGROUND__ && !main) destroyBackgroundSnapshotRoot(background!);
     } finally {
       prepared = undefined;
