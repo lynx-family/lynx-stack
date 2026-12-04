@@ -25,7 +25,7 @@ export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Workl
 
 /** Copies mutable captures, including values read lazily during transformation. */
 export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth = 0): unknown {
-  const seen = new WeakMap<object, object>();
+  const pending = new Map<object, object>();
   function copy(value: unknown, depth = 0): unknown {
     if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
     if (typeof value === 'function') {
@@ -36,13 +36,12 @@ export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth
     if (root.scopedCaptures.has(value)) return value;
     if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
     if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
-    const cached = seen.get(value);
+    const cached = root.captureCopies.get(value) ?? pending.get(value);
     if (cached) return cached;
     const prototype = Object.getPrototypeOf(value) as object | null;
     if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
     const result = Array.isArray(value) ? [] : Object.create(prototype) as object;
-    seen.set(value, result);
-    root.scopedCaptures.add(result);
+    pending.set(value, result);
     const descriptors = Object.getOwnPropertyDescriptors(value);
     for (const key of Reflect.ownKeys(descriptors)) {
       const descriptor = descriptors[key as string]!;
@@ -51,5 +50,11 @@ export function copyWorkletCapture(value: unknown, root: WorkletRootScope, depth
     }
     return result;
   }
-  return copy(value, depth);
+  const result = copy(value, depth);
+  // A failed deep copy must not publish partial captures for a later retry.
+  for (const [source, copied] of pending) {
+    root.captureCopies.set(source, copied);
+    root.scopedCaptures.add(copied);
+  }
+  return result;
 }
