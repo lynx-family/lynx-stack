@@ -4,44 +4,15 @@
 
 import { SelectorRefProxy } from '../../../core/ref.js';
 import type { RefProxyForwardedMethods } from '../../../core/ref.js';
+import type { BackgroundSnapshotDocument } from '../../snapshot/backgroundDocument.js';
 import { hydrationMap } from '../../snapshot/snapshotInstanceHydrationMap.js';
 
-/**
- * A flag to indicate whether UI operations should be delayed.
- * When set to true, UI operations will be queued in the `delayedUiOps` array
- * and executed later when `runDelayedUiOps` is called.
- * This is used before hydration to ensure UI operations are batched
- * and executed at the appropriate time.
- */
-const shouldDelayUiOps = { value: true };
-
-/**
- * An array of functions that will be executed later when `runDelayedUiOps` is called.
- * These functions contain UI operations that need to be delayed.
- */
-const delayedUiOps: (() => void)[] = [];
-
-/**
- * Runs a task either immediately or delays it based on the `shouldDelayUiOps` flag.
- * @param task - The function to execute.
- */
-function runOrDelay(task: () => void): void {
-  if (shouldDelayUiOps.value) {
-    delayedUiOps.push(task);
-  } else {
-    task();
-  }
-}
-
-/**
- * Executes all delayed UI operations.
- */
-function runDelayedUiOps(): void {
-  const tasks = delayedUiOps.slice();
-  delayedUiOps.length = 0;
-  shouldDelayUiOps.value = false;
-
+function runDelayedUiOps(document: BackgroundSnapshotDocument): void {
+  if (document.disposed) return;
+  document.uiReady = true;
+  const tasks = document.uiOps.splice(0);
   for (const task of tasks) {
+    if (document.disposed) break;
     task();
   }
 }
@@ -52,23 +23,32 @@ function runDelayedUiOps(): void {
  */
 class RefProxy extends SelectorRefProxy<RefProxy> {
   private readonly refAttr: [snapshotInstanceId: number, expIndex: number];
+  declare private readonly document: BackgroundSnapshotDocument;
 
   constructor(
     refAttr: [snapshotInstanceId: number, expIndex: number],
-    snapshotType?: string,
+    snapshotType: string | undefined,
+    document: BackgroundSnapshotDocument,
   ) {
     super();
     this.refAttr = refAttr;
+    Object.defineProperty(this, 'document', { value: document });
 
     return this.createProxy(snapshotType);
   }
 
   protected createProxyTarget(): RefProxy {
-    return new RefProxy(this.refAttr);
+    return new RefProxy(this.refAttr, undefined, this.document);
   }
 
   protected runOrDelay(task: () => void): void {
-    runOrDelay(task);
+    const document = this.document;
+    if (document.disposed) return;
+    if (!document.uiReady || (document.onCommit && document.commitTasks.size)) {
+      document.uiOps.push(task);
+    } else {
+      task();
+    }
   }
 
   get selector(): string {
@@ -82,4 +62,4 @@ interface RefProxy extends RefProxyForwardedMethods<RefProxy> {}
 /**
  * @internal
  */
-export { delayedUiOps, RefProxy, runDelayedUiOps, shouldDelayUiOps };
+export { RefProxy, runDelayedUiOps };

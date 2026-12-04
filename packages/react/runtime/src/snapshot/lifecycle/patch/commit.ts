@@ -42,6 +42,7 @@ import { applyQueuedRefs } from '../../snapshot/ref.js';
 import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
+import { runDelayedUiOps } from '../ref/delay.js';
 
 const globalCommitTaskMap: Map<number, () => void> = /*@__PURE__*/ new Map<number, () => void>();
 let nextCommitTaskId = 1;
@@ -91,33 +92,41 @@ function submitRootPatch(
   snapshotPatch: SnapshotPatch | undefined,
   isHydration = false,
 ): void {
-  if (!snapshotPatch) return;
+  if (!snapshotPatch || document.disposed) return;
   const id = genCommitTaskId();
-  const removals = document.pending.removals;
+  const removals = document.pending.removals.map(id => backgroundSnapshotInstanceManager.values.get(id));
   document.pending.removals = [];
   document.commitTasks.set(id, () => {
     if (removals.length) {
       setTimeout(() => {
-        for (const removedId of removals) {
-          backgroundSnapshotInstanceManager.values.get(removedId)?.tearDown();
+        for (const node of removals) {
+          if (node && !node.parentNode && backgroundSnapshotInstanceManager.values.get(node.__id) === node) {
+            node.tearDown();
+          }
         }
       }, 10000);
     }
   });
   document.onCommit!(
     { patchList: [{ id, snapshotPatch }] },
-    { reloadVersion: getReloadVersion(), ...(isHydration ? { isHydration: true } : {}) },
+    { reloadVersion: document.reloadVersion, ...(isHydration ? { isHydration: true } : {}) },
     () => {
+      if (document.disposed) return;
       document.commitTasks.get(id)?.();
       document.commitTasks.delete(id);
+      if (!document.commitTasks.size) runDelayedUiOps(document);
     },
   );
 }
 
 /** Hydrates an internal host root without releasing the page or another root. */
-function hydrateBackgroundSnapshotRoot(root: BackgroundSnapshotInstance, frame: SerializedSnapshotInstance): void {
+function hydrateBackgroundSnapshotRoot(
+  root: BackgroundSnapshotInstance,
+  frame: SerializedSnapshotInstance,
+  reloadVersion: number = root.ownerDocument.reloadVersion,
+): void {
   const document = root.ownerDocument;
-  if (document.pending.patch !== undefined) return;
+  if (document.disposed || reloadVersion !== document.reloadVersion || document.pending.patch !== undefined) return;
   submitRootPatch(document, hydrate(frame, root), true);
 }
 
@@ -157,7 +166,7 @@ function replaceCommitHook(): void {
       const document = container.ownerDocument;
       if (document.onCommit) {
         submitRootPatch(document, document.takePatch());
-        applyQueuedRefs();
+        applyQueuedRefs(document);
         originalPreactCommit?.(vnode, commitQueue);
         return;
       }
@@ -190,7 +199,7 @@ function replaceCommitHook(): void {
       const patchOptions = takeGlobalPatchOptions();
       if (!snapshotPatch) {
         // before hydration, skip patch
-        applyQueuedRefs();
+        applyQueuedRefs(document);
         originalPreactCommit?.(vnode, commitQueue);
         return;
       }
@@ -225,7 +234,7 @@ function replaceCommitHook(): void {
         }
       });
 
-      applyQueuedRefs();
+      applyQueuedRefs(document);
       originalPreactCommit?.(vnode, commitQueue);
     },
   );
