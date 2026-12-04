@@ -188,7 +188,7 @@ const transformWorkletInner = (
     // Root scoping preserves accessors. Isolate their values only when read,
     // before recursive transformation can mutate a shared nested descriptor.
     const root = getExecutingWorkletRoot();
-    const subObj = root && Object.getOwnPropertyDescriptor(obj, key)?.get
+    let subObj = root && Object.getOwnPropertyDescriptor(obj, key)?.get
       ? copyWorkletCapture(capturedValue, root, depth) as object
       : capturedValue;
 
@@ -205,13 +205,20 @@ const transformWorkletInner = (
     }
 
     if (/** isEventTarget */ 'elementRefptr' in subObj) {
-      obj[key] = new Element(subObj.elementRefptr as ElementNode);
+      obj = replaceCapturedProperty(obj, value, key, new Element(subObj.elementRefptr as ElementNode));
       continue;
     } else if (subObj instanceof Element) {
       continue;
     }
 
-    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) retainWorkletRoot(subObj);
+    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) {
+      if (root && !root.scopedCaptures.has(subObj) && getWorkletRoot(subObj) !== root) {
+        const handle = transformedCaptures!.get(subObj) ?? copyWorkletCapture(subObj, root, depth) as object;
+        transformedCaptures!.set(subObj, handle);
+        subObj = handle as object;
+      }
+      retainWorkletRoot(subObj);
+    }
 
     const transformedSubObj = transformWorkletInner(subObj, depth, ctx, transformedCaptures) as Record<
       string,
@@ -220,8 +227,11 @@ const transformWorkletInner = (
 
     const isWorkletRef = '_wvid' in (subObj as object);
     if (isWorkletRef) {
-      obj[key] = getFromWorkletRefMap(
-        subObj as unknown as WorkletRefImpl<unknown>,
+      obj = replaceCapturedProperty(
+        obj,
+        value,
+        key,
+        getFromWorkletRefMap(subObj as unknown as WorkletRefImpl<unknown>),
       );
       continue;
     }
@@ -271,6 +281,8 @@ function replaceCapturedProperty(
   key: string,
   value: ClosureValueType,
 ): Record<string, ClosureValueType> {
+  const root = getExecutingWorkletRoot();
+  if (root && !root.scopedCaptures.has(obj) && getWorkletRoot(obj) !== root) obj = copyAccessorCapture(obj);
   const descriptor = Object.getOwnPropertyDescriptor(obj, key);
   if (descriptor?.get) {
     // Getters can refresh handles or method receivers. Materialize the captured

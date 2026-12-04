@@ -15,6 +15,7 @@ import {
 import {
   disposeWorkletRoot,
   getExecutingWorkletRoot,
+  getWorkletRoot,
   retainWorkletRoot,
   withWorkletRoot,
   WorkletRootScope,
@@ -138,6 +139,98 @@ it('scopes nested worklets after the shared descriptor was already executed with
   disposeWorkletRoot(b);
   second();
   expect(calls).toHaveBeenCalledTimes(5);
+});
+
+it.each([
+  'direct',
+  'nested',
+])('isolates a worklet stored on a shared class capture (%s)', (kind) => {
+  registerWorklet('main-thread', 'class-capture-parent', function() {
+    return this._c.instance;
+  });
+  registerWorklet('main-thread', 'class-capture-child', getExecutingWorkletRoot);
+  const child = { _wkltId: 'class-capture-child' };
+  class Capture {
+    marker = 'capture';
+    child = kind === 'nested' ? { array: [child] } : child;
+    getMarker() {
+      return this.marker;
+    }
+  }
+  const instance = new Capture();
+  const sourceChild = instance.child;
+  const context = { _wkltId: 'class-capture-parent', _c: { instance } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  const method = capture => kind === 'nested' ? capture.child.array[0] : capture.child;
+  expect(method(first)()).toBe(a);
+  expect(method(second)()).toBe(b);
+  expect(instance.child).toBe(sourceChild);
+  expect(method(instance)).toBe(child);
+  expect(Object.getPrototypeOf(first)).toBe(Capture.prototype);
+  expect(Object.getPrototypeOf(second)).toBe(Capture.prototype);
+  expect(first.getMarker()).toBe('capture');
+  disposeWorkletRoot(a);
+  expect(method(first)()).toBeUndefined();
+  expect(method(second)()).toBe(b);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toBe(second);
+  disposeWorkletRoot(b);
+});
+
+it('isolates background handles stored on a shared class capture', () => {
+  registerWorklet('main-thread', 'class-handles', function() {
+    return this._c.instance;
+  });
+  const handle = { _jsFnId: 7 };
+  class Capture {
+    handle = handle;
+    alias = handle;
+    pending = { _isFirstScreen: true };
+  }
+  const instance = new Capture();
+  const context = { _wkltId: 'class-handles', _execId: 3, _c: { instance } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  expect(first.handle).toBe(first.alias);
+  expect(second.handle).toBe(second.alias);
+  expect(first.handle).not.toBe(second.handle);
+  expect(first.handle._execId).toBe(3);
+  expect(instance.handle).toEqual({ _jsFnId: 7 });
+  expect(getWorkletRoot(instance.handle)).toBeUndefined();
+  expect(getWorkletRoot(instance.pending)).toBeUndefined();
+  expect(getWorkletRoot(first.handle)).toBe(a);
+  expect(getWorkletRoot(second.handle)).toBe(b);
+  const firstTask = vi.fn();
+  const secondTask = vi.fn();
+  lynxWorkletImpl._runOnBackgroundDelayImpl.delayRunOnBackground(first.pending, firstTask);
+  lynxWorkletImpl._runOnBackgroundDelayImpl.delayRunOnBackground(second.pending, secondTask);
+  disposeWorkletRoot(a);
+  expect(first.pending._delayIndices).toBeUndefined();
+  expect(second.pending._delayIndices).toHaveLength(1);
+  disposeWorkletRoot(b);
+});
+
+it('preserves class captures without transformed fields', () => {
+  class Capture {
+    #value = 42;
+    value() {
+      return this.#value;
+    }
+  }
+  registerWorklet('main-thread', 'opaque-class-parent', function() {
+    return this._c.instance;
+  });
+  const instance = new Capture();
+  const root = new WorkletRootScope();
+  const context = { _wkltId: 'opaque-class-parent', _c: { instance } };
+  const captured = withWorkletRoot(root, () => runWorklet(context, []));
+  expect(captured).toBe(instance);
+  expect(captured.value()).toBe(42);
+  disposeWorkletRoot(root);
 });
 
 it.each([
