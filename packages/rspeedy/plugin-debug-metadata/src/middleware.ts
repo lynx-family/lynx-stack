@@ -12,6 +12,11 @@ import type { Rspack } from '@rsbuild/core'
 import { knownFields, resolveField } from '@lynx-js/debug-metadata'
 import type { DebugMetadataAsset, QueryParams } from '@lynx-js/debug-metadata'
 
+import {
+  attachBytecodeDebugInfo,
+  parseDebugInfoUnits,
+} from './collectors/bytecode-debug-info.js'
+import type { LazyDebugInfoMap } from './collectors/bytecode-debug-info.js'
 import { DEBUG_METADATA_ASSET_NAME } from './constants.js'
 
 /**
@@ -38,7 +43,14 @@ export interface CompilerHandle {
 /** @internal */
 export interface MiddlewareOptions {
   compilerHandle: CompilerHandle
+  lazyDebugInfo?: LazyDebugInfoMap
 }
+
+const FIELDS_REQUIRING_BYTECODE_DEBUG_INFO = new Set([
+  'bytecode-debug-info',
+  'artifact',
+  'artifacts',
+])
 
 /**
  * Build the connect-style middleware that backs the
@@ -112,8 +124,8 @@ async function handleQuery(args: {
   const { metadataDir, field, params, url, options, res } = args
   const metadataPath = `${metadataDir}/${DEBUG_METADATA_ASSET_NAME}`
 
-  const metadataJson = await readMetadataAsset(metadataPath, options)
-  if (metadataJson === undefined) {
+  const matched = await readMetadataAsset(metadataPath, options)
+  if (matched === undefined) {
     respondJSON(res, 404, {
       error: 'metadata_not_found',
       message: `No \`${DEBUG_METADATA_ASSET_NAME}\` adjacent to `
@@ -124,13 +136,30 @@ async function handleQuery(args: {
 
   let metadata: DebugMetadataAsset
   try {
-    metadata = JSON.parse(metadataJson) as DebugMetadataAsset
+    metadata = JSON.parse(matched.json) as DebugMetadataAsset
   } catch (err: unknown) {
     respondJSON(res, 500, {
       error: 'metadata_parse_error',
       message: (err as Error)?.message ?? 'unknown parse error',
     })
     return
+  }
+
+  if (
+    FIELDS_REQUIRING_BYTECODE_DEBUG_INFO.has(field) && options.lazyDebugInfo
+  ) {
+    const entry = options.lazyDebugInfo.get(matched.compiler)?.get(
+      matched.relPath,
+    )
+    if (entry) {
+      if (!entry.parsed) {
+        entry.units = parseDebugInfoUnits(entry.raw)
+        entry.parsed = true
+      }
+      if (entry.units) {
+        attachBytecodeDebugInfo(metadata.artifacts, new Map(entry.units))
+      }
+    }
   }
 
   const result = resolveField(metadata, field, params)
@@ -176,17 +205,25 @@ function dirnameOf(pathname: string): string {
  * does not exist (e.g. wrong entry name). Walks every child of a
  * MultiCompiler in turn so multi-env setups (`web` + `lynx`) work.
  */
+interface MatchedMetadataAsset {
+  json: string
+  compiler: Rspack.Compiler
+  relPath: string
+}
+
 async function readMetadataAsset(
   pathname: string,
   options: MiddlewareOptions,
-): Promise<string | undefined> {
+): Promise<MatchedMetadataAsset | undefined> {
   const handle = options.compilerHandle.compiler
   if (!handle) return undefined
   const compilers = isMultiCompiler(handle) ? handle.compilers : [handle]
   for (const compiler of compilers) {
     if (!compiler.outputFileSystem) continue
     const result = await readFromCompiler(pathname, compiler)
-    if (result !== undefined) return result
+    if (result !== undefined) {
+      return { ...result, compiler }
+    }
   }
   return undefined
 }
@@ -200,7 +237,7 @@ function isMultiCompiler(
 function readFromCompiler(
   pathname: string,
   compiler: Rspack.Compiler,
-): Promise<string | undefined> {
+): Promise<{ json: string, relPath: string } | undefined> {
   return new Promise((resolve, reject) => {
     if (!compiler.outputFileSystem) {
       resolve(undefined)
@@ -240,7 +277,10 @@ function readFromCompiler(
         resolve(undefined)
         return
       }
-      resolve(typeof data === 'string' ? data : data.toString('utf8'))
+      resolve({
+        json: typeof data === 'string' ? data : data.toString('utf8'),
+        relPath,
+      })
     })
   })
 }

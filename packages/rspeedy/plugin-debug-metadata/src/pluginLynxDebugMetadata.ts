@@ -8,6 +8,7 @@ import type { RsbuildPlugin, RsbuildPluginAPI, Rspack } from '@rsbuild/core'
 
 import type { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 
+import type { LazyDebugInfoMap } from './collectors/bytecode-debug-info.js'
 import { DEBUG_METADATA_ASSET_NAME } from './constants.js'
 import { LynxDebugMetadataPlugin } from './LynxDebugMetadataPlugin.js'
 import { createDebugMetadataMiddleware } from './middleware.js'
@@ -161,6 +162,7 @@ export function pluginLynxDebugMetadata(): RsbuildPlugin {
     name: PLUGIN_NAME,
     setup(api) {
       const compilerHandle: CompilerHandle = { compiler: null }
+      const lazyDebugInfo: LazyDebugInfoMap = new WeakMap()
 
       api.onAfterCreateCompiler(({ compiler }) => {
         compilerHandle.compiler = compiler
@@ -193,11 +195,16 @@ export function pluginLynxDebugMetadata(): RsbuildPlugin {
           LynxTemplatePlugin: exposed.LynxTemplatePlugin,
           rsbuildEntry: environment.entry,
           getDevServerOrigin: () => devServerOrigin(api),
+          isDev: !isProd,
+          lazyDebugInfo,
         }])
       })
 
       api.onBeforeStartDevServer(({ server }) => {
-        const mw = createDebugMetadataMiddleware({ compilerHandle })
+        const mw = createDebugMetadataMiddleware({
+          compilerHandle,
+          lazyDebugInfo,
+        })
         server.middlewares.use(mw)
       })
     },

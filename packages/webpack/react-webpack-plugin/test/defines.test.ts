@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -755,5 +755,144 @@ describe('missing definitions injection', () => {
     expect(a).not.toContain('registerEntryB;');
     expect(b).toContain('registerEntryB;');
     expect(b).not.toContain('registerEntryA;');
+  });
+
+  it('reuses shared subgraphs and handles cycles across multiple entries', async () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'defines-scc-')));
+    try {
+      await fs.writeFile(
+        path.join(dir, 'cycle-a.js'),
+        'import { b } from "./cycle-b.js"; export const a = b + 1;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'cycle-b.js'),
+        'import { a } from "./cycle-a.js"; export const b = () => a;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'entry-1.js'),
+        'import { a } from "./cycle-a.js"; export const e1 = a;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'entry-2.js'),
+        'import { a } from "./cycle-a.js"; export const e2 = a;\n',
+      );
+
+      let getOutgoingConnectionsCalls = 0;
+      const seenModules = new Set<unknown>();
+      let duplicateModuleQueries = 0;
+
+      const compiler = rspack({
+        context: dir,
+        mode: 'none',
+        entry: {
+          'e1__main-thread': {
+            import: './entry-1.js',
+            layer: LAYERS.MAIN_THREAD,
+          },
+          e1: { import: './entry-1.js', layer: LAYERS.BACKGROUND },
+          'e2__main-thread': {
+            import: './entry-2.js',
+            layer: LAYERS.MAIN_THREAD,
+          },
+          e2: { import: './entry-2.js', layer: LAYERS.BACKGROUND },
+        },
+        experiments: { layers: true },
+        resolve: {
+          alias: {
+            '@lynx-js/react/internal': path.join(
+              __dirname,
+              'fixtures/internal-stub.js',
+            ),
+          },
+        },
+        output: {
+          path: path.join(dir, 'dist'),
+          filename: '[name].js',
+        },
+        plugins: [
+          (compiler: import('@rspack/core').Compiler) => {
+            compiler.hooks.finishMake.tap('spy', (compilation) => {
+              const orig = compilation.moduleGraph.getOutgoingConnections.bind(
+                compilation.moduleGraph,
+              );
+              compilation.moduleGraph.getOutgoingConnections = (module) => {
+                getOutgoingConnectionsCalls++;
+                if (seenModules.has(module)) {
+                  duplicateModuleQueries++;
+                } else {
+                  seenModules.add(module);
+                }
+                return orig(module);
+              };
+            });
+          },
+          new ReactWebpackPlugin({
+            mainThreadChunks: ['e1__main-thread.js', 'e2__main-thread.js'],
+            entryPairs: [
+              { mainThread: 'e1__main-thread', background: 'e1' },
+              { mainThread: 'e2__main-thread', background: 'e2' },
+            ],
+          }),
+          (compiler: import('@rspack/core').Compiler) => {
+            compiler.hooks.thisCompilation.tap('test', (compilation) => {
+              compilation.hooks.succeedModule.tap('test', (module) => {
+                if (module.layer !== LAYERS.BACKGROUND) {
+                  return;
+                }
+                if (module.identifier().includes('cycle-b.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('shared-cycle', 'registerSharedCycle;'),
+                  ];
+                } else if (module.identifier().includes('entry-1.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('entry-1-only', 'registerEntry1Only;'),
+                  ];
+                } else if (module.identifier().includes('entry-2.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('entry-2-only', 'registerEntry2Only;'),
+                  ];
+                }
+              });
+            });
+          },
+        ],
+      });
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          compiler.run((err, stats) => {
+            if (err || stats?.hasErrors()) {
+              reject(err ?? new Error(stats!.toString()));
+              return;
+            }
+            resolve();
+          });
+        });
+
+        const e1 = await fs.readFile(
+          path.join(dir, 'dist/e1__main-thread.js'),
+          'utf-8',
+        );
+        const e2 = await fs.readFile(
+          path.join(dir, 'dist/e2__main-thread.js'),
+          'utf-8',
+        );
+
+        expect(e1).toContain('registerSharedCycle;');
+        expect(e1).toContain('registerEntry1Only;');
+        expect(e1).not.toContain('registerEntry2Only;');
+        expect(e2).toContain('registerSharedCycle;');
+        expect(e2).toContain('registerEntry2Only;');
+        expect(e2).not.toContain('registerEntry1Only;');
+        expect(getOutgoingConnectionsCalls).toBeGreaterThan(0);
+        expect(duplicateModuleQueries).toBe(0);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          compiler.close(err => err ? reject(err) : resolve())
+        );
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

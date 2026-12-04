@@ -57,3 +57,53 @@ function take(
   units.delete(name)
   return body
 }
+
+/**
+ * Attach parsed `bytecode-debug-info` units onto matching `main-thread`
+ * artifacts, skipping any artifact that already has one.
+ */
+export function attachBytecodeDebugInfo(
+  artifacts: Artifact[],
+  units: Map<string, LepusNGDebugInfoBody>,
+): void {
+  for (const artifact of artifacts) {
+    if (artifact.kind !== 'main-thread') continue
+    if (
+      artifact.debugSources.some(ds => ds.kind === 'bytecode-debug-info')
+    ) {
+      continue
+    }
+    const body = takeDebugInfoUnit(artifact, units)
+    if (!body) continue
+    artifact.debugSources.unshift({
+      kind: 'bytecode-debug-info',
+      debugInfo: { lepusNG_debug_info: body },
+    })
+  }
+}
+
+export type LazyDebugInfoMap = WeakMap<
+  object,
+  Map<
+    string,
+    {
+      raw: string
+      units?: Map<string, LepusNGDebugInfoBody> | undefined
+      parsed?: boolean | undefined
+    }
+  >
+>
+
+export function setLazyDebugInfo(
+  cache: LazyDebugInfoMap,
+  compiler: object,
+  assetPath: string,
+  raw: string,
+): void {
+  let byAsset = cache.get(compiler)
+  if (!byAsset) {
+    byAsset = new Map()
+    cache.set(compiler, byAsset)
+  }
+  byAsset.set(assetPath, { raw })
+}
