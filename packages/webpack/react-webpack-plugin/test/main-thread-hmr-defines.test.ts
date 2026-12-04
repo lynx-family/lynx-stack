@@ -106,3 +106,59 @@ globalThis.entryRuns = (globalThis.entryRuns || 0) + 1;`,
     await fs.rm(context, { recursive: true, force: true });
   }
 });
+
+it('excludes virtual defines modules from fileDependencies so watch mode does not spuriously rebuild', async () => {
+  const tempRoot = path.resolve(__dirname, '../../../../.tmp/main-thread-hmr');
+  await fs.mkdir(tempRoot, { recursive: true });
+  const context = await fs.mkdtemp(path.join(tempRoot, 'watch-no-rebuild-'));
+  // Backdate fixture mtimes past watchpack's initial FS_ACCURACY window so
+  // only real/virtual watch events can trigger a second compilation.
+  const past = new Date(Date.now() - 5000);
+  await Promise.all(
+    [
+      ['async.js', 'export const value = 1;'],
+      ['index.js', `export function load() { return import('./async.js'); }`],
+    ].map(async ([file, content]) => {
+      const filePath = path.join(context, file!);
+      await fs.writeFile(filePath, content!);
+      await fs.utimes(filePath, past, past);
+    }),
+  );
+
+  const compiler = createHMRCompiler(context);
+  let builds = 0;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watcher = compiler.watch(
+        { aggregateTimeout: 20 },
+        (error, stats) => {
+          try {
+            if (error) throw error;
+            if (stats!.hasErrors()) {
+              throw new Error(stats!.toString({ all: false, errors: true }));
+            }
+            builds += 1;
+            expect(
+              [...stats!.compilation.fileDependencies].filter(dep =>
+                dep.includes('__lynx-react-defines')
+              ),
+            ).toEqual([]);
+            if (builds === 1) {
+              timer = setTimeout(() => watcher.close(resolve), 300);
+            }
+          } catch (err) {
+            clearTimeout(timer);
+            watcher.close(() => reject(err as Error));
+          }
+        },
+      );
+    });
+    expect(builds).toBe(1);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      compiler.close(error => error ? reject(error) : resolve())
+    );
+    await fs.rm(context, { recursive: true, force: true });
+  }
+});
