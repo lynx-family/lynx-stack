@@ -10,9 +10,11 @@ import { act, fireEvent, render } from '..';
 import { createTransferHost } from './helpers/transfer-host.js';
 
 const roots = [];
+const restoreRootChannels = [];
 let nativeHost;
 afterEach(() => {
   for (const [main, root] of roots.splice(0)) inThread(main, () => root.unmount());
+  restoreRootChannels.splice(0).forEach(restore => restore());
   nativeHost?.dispose();
   vi.restoreAllMocks();
 });
@@ -35,9 +37,13 @@ function holdRootMessages() {
   for (const main of [true, false]) {
     const channel = inThread(main, () => main ? lynx.getJSContext() : lynx.getCoreContext());
     const original = channel.dispatchEvent;
-    vi.spyOn(channel, 'dispatchEvent').mockImplementation(event => {
+    // Rstest reuses an existing spy, which would replace the captured native-host implementation.
+    channel.dispatchEvent = event => {
       if (event.type !== 'rLynxContainerRoot') return original(event);
       packets.push({ data: JSON.parse(event.data), deliver: () => inThread(main, () => original(event)) });
+    };
+    restoreRootChannels.push(() => {
+      channel.dispatchEvent = original;
     });
   }
   return selector =>
