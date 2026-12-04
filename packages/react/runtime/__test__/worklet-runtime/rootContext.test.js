@@ -27,6 +27,7 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   lynxWorkletImpl._refImpl.updateWorkletRefInitValueChanges([[1, {}, 'opaque']]);
   const target = getFromWorkletRefMap({ _wvid: 1 });
   const element = new Element({});
+  const elementTarget = { elementRefptr: {} };
   const shared = {
     _wkltId: 'shared',
     _jsFn: { callback: { _isFirstScreen: true } },
@@ -35,6 +36,7 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
       custom,
       target,
       element,
+      elementTarget,
       callback: getter,
       nested: { _wkltId: 'nested' },
       array: [1, null],
@@ -63,7 +65,7 @@ it('copies hydration metadata per root without evaluating getters or cloning opa
   expect(getter).not.toHaveBeenCalled();
   expect(first._c.value).toBe('value');
   expect(getter).toHaveBeenCalledTimes(1);
-  for (const key of ['handle', 'custom', 'target', 'element', 'callback']) {
+  for (const key of ['handle', 'custom', 'target', 'element', 'elementTarget', 'callback']) {
     expect(first._c[key] === shared._c[key]).toBe(true);
   }
   expect(scopeWorkletCtx(shared, a) === first).toBe(true);
