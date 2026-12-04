@@ -40,6 +40,15 @@ export function applyDefinesInjection(
   const virtualModulesCache = new Map<string, string>();
   virtualModules.apply(compiler);
 
+  compiler.hooks.afterCompile.tap(pluginName, (compilation) => {
+    // Virtual defines modules live only in memory and are driven by finishMake.
+    // Remove them from fileDependencies so watchers do not report missing-file
+    // removals and trigger spurious rebuilds.
+    for (const virtualPath of virtualModulesCache.keys()) {
+      compilation.fileDependencies.delete(virtualPath);
+    }
+  });
+
   compiler.hooks.finishMake.tapPromise(
     pluginName,
     async (compilation) => {
