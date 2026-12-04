@@ -185,10 +185,11 @@ const transformWorkletInner = (
     if (typeof capturedValue !== 'object' || capturedValue === null) {
       continue;
     }
-    // Root scoping preserves accessors. Isolate their values only when read,
-    // before recursive transformation can mutate a shared nested descriptor.
+    // Class fields and lazy getter results can bypass the initial plain-object
+    // copy. Resolve both through the same root-owned capture graph.
     const root = getExecutingWorkletRoot();
-    let subObj = root && Object.getOwnPropertyDescriptor(obj, key)?.get
+    const subObj = root && capturedValue !== ctx && !root.scopedCaptures.has(capturedValue)
+        && getWorkletRoot(capturedValue) !== root
       ? copyWorkletCapture(capturedValue, root, depth) as object
       : capturedValue;
 
@@ -211,14 +212,7 @@ const transformWorkletInner = (
       continue;
     }
 
-    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) {
-      if (root && !root.scopedCaptures.has(subObj) && getWorkletRoot(subObj) !== root) {
-        const handle = transformedCaptures!.get(subObj) ?? copyWorkletCapture(subObj, root, depth) as object;
-        transformedCaptures!.set(subObj, handle);
-        subObj = handle as object;
-      }
-      retainWorkletRoot(subObj);
-    }
+    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) retainWorkletRoot(subObj);
 
     const transformedSubObj = transformWorkletInner(subObj, depth, ctx, transformedCaptures) as Record<
       string,
@@ -300,6 +294,10 @@ function replaceCapturedProperty(
       return copyAccessorCapture(obj, descriptors);
     }
     Object.defineProperty(obj, key, capturedDescriptor);
+  } else if (root && descriptor && !descriptor.writable) {
+    const descriptors = Object.getOwnPropertyDescriptors(obj);
+    descriptors[key] = { ...descriptor, value };
+    obj = copyAccessorCapture(obj, descriptors);
   } else {
     obj[key] = value;
   }
