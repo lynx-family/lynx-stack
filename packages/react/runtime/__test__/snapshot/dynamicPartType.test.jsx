@@ -356,7 +356,7 @@ describe('legacy DynamicPartType should work', () => {
 
     it('with single text child', () => {
       setupPage(__CreatePage('0', 0));
-      const scratch = document.createElement('root');
+      const scratch = new SnapshotInstance('root');
       scratch.ensureElements();
 
       const opcodes = renderToString(
@@ -427,7 +427,7 @@ describe('legacy DynamicPartType should work', () => {
 
     it('with single children', () => {
       setupPage(__CreatePage('0', 0));
-      const scratch = document.createElement('root');
+      const scratch = new SnapshotInstance('root');
       scratch.ensureElements();
 
       const opcodes = renderToString(
@@ -547,7 +547,7 @@ describe('DynamicPartType v2 should work', () => {
   );
 
   it('renderToString should treat named children props as slot children', () => {
-    const scratch = document.createElement('root');
+    const scratch = new SnapshotInstance('root');
     scratch.ensureElements();
 
     const opcodes = renderToString(

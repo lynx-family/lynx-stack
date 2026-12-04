@@ -29,7 +29,6 @@ describe('element-template native index wiring', () => {
     vi.doUnmock('../../../src/element-template/native/callDestroyLifetimeFun.js');
     vi.doUnmock('../../../src/element-template/native/reload-background.js');
     vi.doUnmock('../../../src/element-template/prop-adapters/event.js');
-    vi.doUnmock('../../../src/element-template/background/document.js');
     vi.doUnmock('../../../src/element-template/background/hydration-listener.js');
     vi.doUnmock('../../../src/element-template/background/commit-hook.js');
     vi.doUnmock('../../../src/element-template/background/instance.js');
@@ -53,7 +52,6 @@ describe('element-template native index wiring', () => {
     const initProfileHook = vi.fn();
     const setupSharedLynxEnv = vi.fn();
     const installElementTemplateCommitHook = vi.fn();
-    const setupBackgroundElementTemplateDocument = vi.fn();
     const installElementTemplateHydrationListener = vi.fn();
     const setRoot = vi.fn();
     const initTimingAPI = vi.fn();
@@ -79,9 +77,6 @@ describe('element-template native index wiring', () => {
     }));
     vi.doMock('../../../src/element-template/background/commit-hook.js', () => ({
       installElementTemplateCommitHook,
-    }));
-    vi.doMock('../../../src/element-template/background/document.js', () => ({
-      setupBackgroundElementTemplateDocument,
     }));
     vi.doMock('../../../src/element-template/background/hydration-listener.js', () => ({
       installElementTemplateHydrationListener,
@@ -111,7 +106,6 @@ describe('element-template native index wiring', () => {
     expect(setupSharedLynxEnv).toHaveBeenCalledTimes(1);
 
     expect(installElementTemplateCommitHook).not.toHaveBeenCalled();
-    expect(setupBackgroundElementTemplateDocument).not.toHaveBeenCalled();
     expect(installElementTemplateHydrationListener).not.toHaveBeenCalled();
     expect(setRoot).not.toHaveBeenCalled();
     expect(initTimingAPI).not.toHaveBeenCalled();
@@ -126,7 +120,6 @@ describe('element-template native index wiring', () => {
     const installElementTemplatePatchListener = vi.fn();
     const installOnMtsDestruction = vi.fn();
     const installElementTemplateCommitHook = vi.fn();
-    const setupBackgroundElementTemplateDocument = vi.fn();
     const installElementTemplateHydrationListener = vi.fn();
     const initProfileHook = vi.fn();
     const setupSharedLynxEnv = vi.fn();
@@ -159,9 +152,6 @@ describe('element-template native index wiring', () => {
     }));
     vi.doMock('../../../src/element-template/background/commit-hook.js', () => ({
       installElementTemplateCommitHook,
-    }));
-    vi.doMock('../../../src/element-template/background/document.js', () => ({
-      setupBackgroundElementTemplateDocument,
     }));
     vi.doMock('../../../src/element-template/background/hydration-listener.js', () => ({
       installElementTemplateHydrationListener,
@@ -204,7 +194,6 @@ describe('element-template native index wiring', () => {
 
     expect(setRoot).toHaveBeenCalledTimes(1);
     expect(setRoot).toHaveBeenCalledWith(expect.any(MockBackgroundPageRootInstance));
-    expect(setupBackgroundElementTemplateDocument).toHaveBeenCalledTimes(1);
     expect(installElementTemplateHydrationListener).toHaveBeenCalledTimes(1);
     expect(installElementTemplateCommitHook).toHaveBeenCalledTimes(1);
     expect(initTimingAPI).toHaveBeenCalledTimes(1);

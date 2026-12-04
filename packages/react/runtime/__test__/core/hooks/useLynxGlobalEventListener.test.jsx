@@ -10,26 +10,19 @@ import { act } from 'preact/test-utils';
 import { useState } from 'preact/hooks';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setupBackgroundDocument } from '../../../src/document';
 import { useLynxGlobalEventListener } from '../../../src/core/hooks/useLynxGlobalEventListener';
-import {
-  BackgroundSnapshotInstance,
-  backgroundSnapshotInstanceManager,
-  SnapshotInstance,
-  setupPage,
-} from '../../../src/snapshot';
+import { BackgroundSnapshotInstance, backgroundSnapshotInstanceManager, setupPage } from '../../../src/snapshot';
 import { backgroundSnapshotInstanceToJSON } from '../../snapshot/utils/debug.js';
 import { elementTree } from '../../snapshot/utils/nativeMethod';
 
 import { globalEnvManager } from '../../snapshot/utils/envManager';
 
 describe('useLynxGlobalEventListener', () => {
-  /** @type {SnapshotInstance} */
+  /** @type {BackgroundSnapshotInstance} */
   let scratch;
   const ee = new EventEmitter();
 
   beforeAll(() => {
-    setupBackgroundDocument();
     setupPage(__CreatePage('0', 0));
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -51,7 +44,7 @@ describe('useLynxGlobalEventListener', () => {
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    scratch = document.createElement('root');
+    scratch = new BackgroundSnapshotInstance('root');
   });
 
   afterEach(() => {

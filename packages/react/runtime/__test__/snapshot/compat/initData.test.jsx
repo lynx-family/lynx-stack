@@ -2,24 +2,17 @@ import { Component, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
-import { setupBackgroundDocument } from '../../../src/document';
-import {
-  setupPage,
-  SnapshotInstance,
-  BackgroundSnapshotInstance,
-  backgroundSnapshotInstanceManager,
-} from '../../../src/snapshot';
+import { setupPage, BackgroundSnapshotInstance, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
 import { backgroundSnapshotInstanceToJSON } from '../utils/debug';
 import { useState } from 'preact/compat';
 import { useInitData, withInitDataInState } from '../../../src/lynx-api';
 import { NativeUpdateDataType } from '../../../src/snapshot/lifecycle/constant';
 import { globalEnvManager } from '../utils/envManager';
 
-/** @type {SnapshotInstance} */
+/** @type {BackgroundSnapshotInstance} */
 let scratch;
 
 beforeAll(() => {
-  setupBackgroundDocument();
   setupPage(__CreatePage('0', 0));
 
   BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -32,7 +25,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  scratch = document.createElement('root');
+  scratch = new BackgroundSnapshotInstance('root');
   lynx.__initData = {};
 });
 
