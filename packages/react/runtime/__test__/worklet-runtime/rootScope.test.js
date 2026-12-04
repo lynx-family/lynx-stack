@@ -233,6 +233,67 @@ it('preserves class captures without transformed fields', () => {
   disposeWorkletRoot(root);
 });
 
+it.each(['object', 'array', 'cycle'])('preserves private receivers with ordinary %s fields', (kind) => {
+  class Capture {
+    #value = 42;
+    state = kind === 'array' ? [{ n: 0 }] : { n: 0, nested: { label: 'state' } };
+    value() {
+      return this.#value;
+    }
+    increment() {
+      const state = kind === 'array' ? this.state[0] : this.state;
+      return ++state.n;
+    }
+  }
+  const instance = new Capture();
+  if (kind === 'cycle') instance.state.self = instance.state;
+  registerWorklet('main-thread', 'private-receiver', function() {
+    return [this._c.instance.value(), this._c.instance];
+  });
+  const context = { _wkltId: 'private-receiver', _c: { instance } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  for (const root of [a, b]) {
+    const [value, receiver] = withWorkletRoot(root, () => runWorklet(context, []));
+    expect(value).toBe(42);
+    expect(receiver).toBe(instance);
+    expect(receiver.state).toBe(instance.state);
+    expect(root.captureCopies.has(instance)).toBe(false);
+  }
+  expect(instance.increment()).toBe(1);
+  disposeWorkletRoot(a);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toEqual([42, instance]);
+  disposeWorkletRoot(b);
+});
+
+it('keeps typed private-slot instances opaque even when their data resembles worklets', () => {
+  class Capture {
+    #value = 42;
+    state = { _wkltId: 'user-data' };
+    value() {
+      return this.#value;
+    }
+  }
+  const instance = new Capture();
+  lynxWorkletImpl._refImpl.registerMainThreadObjectType('@test/private-capture', () => instance);
+  lynxWorkletImpl._refImpl.updateWorkletRefInitValueChanges([[1, null, '@test/private-capture']]);
+  registerWorklet('main-thread', 'typed-private-receiver', function() {
+    return this._c.target;
+  });
+  const context = { _wkltId: 'typed-private-receiver', _c: { target: { _wvid: 1, _type: '@test/private-capture' } } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  expect(first).toBe(instance);
+  expect(second).toBe(instance);
+  expect(first.value()).toBe(42);
+  disposeWorkletRoot(a);
+  expect(second.value()).toBe(42);
+  expect(second.state).toEqual({ _wkltId: 'user-data' });
+  disposeWorkletRoot(b);
+});
+
 it('preserves native element identity in root-scoped ref arguments', () => {
   registerWorklet('main-thread', 'native-ref-argument', element => element);
   const native = { type: 'view', children: [] };

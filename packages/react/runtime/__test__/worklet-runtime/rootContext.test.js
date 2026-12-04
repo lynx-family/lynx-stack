@@ -4,7 +4,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Element } from '../../src/worklet-runtime/api/element';
 import { disposeWorkletRoot, WorkletRootScope } from '../../src/worklet-runtime/bindings/rootScope';
-import { scopeWorkletCtx } from '../../src/worklet-runtime/rootContext';
+import {
+  hasTransformableCapture,
+  scopeWorkletCtx,
+  unscopedNestedWorkletContexts,
+} from '../../src/worklet-runtime/rootContext';
 import { getFromWorkletRefMap } from '../../src/worklet-runtime/workletRef';
 import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
 
@@ -94,4 +98,33 @@ it('preserves the worklet capture depth limit', () => {
   expect(() => scopeWorkletCtx(worklet, root)).toThrow('Depth of value exceeds limit of 1000');
   expect(root.captureCopies.has(worklet)).toBe(false);
   expect(() => scopeWorkletCtx(worklet, root)).toThrow('Depth of value exceeds limit of 1000');
+});
+
+it('detects runtime captures without evaluating getters or inspecting opaque targets', () => {
+  const getter = vi.fn(() => ({ _wkltId: 'nested' }));
+  const data = { state: [null, 1, undefined, { label: 'state', method() {} }] };
+  data.self = data;
+  expect(hasTransformableCapture(data, 0)).toBe(false);
+  expect(hasTransformableCapture(new Element({}), 0)).toBe(false);
+  const target = new Proxy({}, {
+    get() {
+      throw new Error('opaque');
+    },
+  });
+  lynxWorkletImpl._refImpl.registerMainThreadObjectType('@test/private-receiver', () => target);
+  lynxWorkletImpl._refImpl.updateWorkletRefInitValueChanges([[1, null, '@test/private-receiver']]);
+  expect(hasTransformableCapture(getFromWorkletRefMap({ _wvid: 1 }), 0)).toBe(false);
+  for (const key of ['_wkltId', '_wvid', 'elementRefptr', '_isFirstScreen', '_jsFnId']) {
+    expect(hasTransformableCapture({ nested: [{ [key]: 1 }] }, 0)).toBe(true);
+  }
+  expect(hasTransformableCapture(Object.create({ inherited: { _wkltId: 'nested' } }), 0)).toBe(true);
+  expect(hasTransformableCapture(Object.defineProperty({}, 'captured', { get: getter, enumerable: true }), 0)).toBe(
+    true,
+  );
+  expect(getter).not.toHaveBeenCalled();
+  const unscoped = () => {};
+  unscopedNestedWorkletContexts.set(unscoped, { _wkltId: 'nested' });
+  expect(hasTransformableCapture({ method: unscoped }, 0)).toBe(true);
+  unscopedNestedWorkletContexts.delete(unscoped);
+  expect(() => hasTransformableCapture({}, 999)).toThrow('Depth of value exceeds limit of 1000');
 });
