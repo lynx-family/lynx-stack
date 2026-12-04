@@ -141,6 +141,87 @@ it('scopes nested worklets after the shared descriptor was already executed with
 });
 
 it.each([
+  { kind: 'object', aliasFirst: false },
+  { kind: 'object', aliasFirst: true },
+  { kind: 'array', aliasFirst: false },
+  { kind: 'array', aliasFirst: true },
+])('preserves root-local getter aliases of $kind captures (alias first: $aliasFirst)', ({ kind, aliasFirst }) => {
+  registerWorklet('main-thread', 'getter-alias', function() {
+    const source = this._c.source;
+    const state = kind === 'array' ? source.state[0] : source.state;
+    const alias = kind === 'array' ? source.alias[0] : source.alias;
+    state.n++;
+    return [alias.n, source.alias === source.state];
+  });
+  const state = kind === 'array' ? [{ n: 0 }] : { n: 0 };
+  const source = {};
+  const getter = function() {
+    return this.state;
+  };
+  const setter = vi.fn();
+  if (!aliasFirst) source.state = state;
+  Object.defineProperty(source, 'alias', { get: getter, set: setter, enumerable: true });
+  if (aliasFirst) source.state = state;
+  const context = { _wkltId: 'getter-alias', _c: { source } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  expect(withWorkletRoot(a, () => runWorklet(context, []))).toEqual([1, true]);
+  expect(withWorkletRoot(a, () => runWorklet(context, []))).toEqual([2, true]);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toEqual([1, true]);
+  disposeWorkletRoot(a);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toEqual([2, true]);
+  expect(kind === 'array' ? state[0].n : state.n).toBe(0);
+  expect(Object.getOwnPropertyDescriptor(source, 'alias').get).toBe(getter);
+  expect(setter).not.toHaveBeenCalled();
+  disposeWorkletRoot(b);
+});
+
+it.each([false, true])('preserves aliases after accessor materialization (alias first: %s)', (aliasFirst) => {
+  registerWorklet('main-thread', 'getter-alias-parent', function() {
+    return this._c.source;
+  });
+  registerWorklet('main-thread', 'getter-alias-child', getExecutingWorkletRoot);
+  const child = { _wkltId: 'getter-alias-child' };
+  const state = {
+    n: 0,
+    get child() {
+      return child;
+    },
+  };
+  const source = {
+    ...(!aliasFirst && { state }),
+    get alias() {
+      return this.state;
+    },
+    get wrapper() {
+      return [this.state];
+    },
+    ...(aliasFirst && { state }),
+  };
+  const context = { _wkltId: 'getter-alias-parent', _c: { source } };
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  for (const captured of [first, second]) {
+    captured.state.n++;
+    expect(captured.alias).toBe(captured.state);
+    expect(captured.wrapper[0]).toBe(captured.state);
+    expect(captured.alias.n).toBe(1);
+  }
+  expect(first.state).not.toBe(second.state);
+  expect(first.alias.child()).toBe(a);
+  expect(second.wrapper[0].child()).toBe(b);
+  disposeWorkletRoot(a);
+  expect(first.alias.child()).toBeUndefined();
+  expect(second.wrapper[0].child()).toBe(b);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toBe(second);
+  expect(state.n).toBe(0);
+  expect(source.state.child).toBe(child);
+  disposeWorkletRoot(b);
+});
+
+it.each([
   { kind: 'object', fresh: false },
   { kind: 'object', fresh: true },
   { kind: 'array', fresh: false },

@@ -12,6 +12,7 @@ export class WorkletRootScope {
   readonly functionReturnIds: Set<number> = new Set<number>();
   contexts: WeakMap<object, Worklet> = new WeakMap<object, Worklet>();
   scopedContexts: WeakSet<object> = new WeakSet<object>();
+  scopedCaptures: WeakSet<object> = new WeakSet<object>();
 }
 
 let executingRoot: WorkletRootScope | undefined;
@@ -47,6 +48,7 @@ export function disposeWorkletRoot(root: WorkletRootScope): void {
   root.functionReturnIds.clear();
   root.contexts = new WeakMap();
   root.scopedContexts = new WeakSet();
+  root.scopedCaptures = new WeakSet();
   const impl = globalThis.lynxWorkletImpl;
   impl?._runOnBackgroundDelayImpl.clearRoot(root);
   impl?._refImpl.clearFirstScreenWorkletRefMap(root);
