@@ -11,6 +11,7 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
+import { scopeWorkletCtx } from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -29,6 +30,7 @@ function initWorklet(): void {
     _refImpl: initWorkletRef(),
     _runOnBackgroundDelayImpl: initRunOnBackgroundDelay(),
     _hydrateCtx: hydrateCtx,
+    _scopeWorkletCtx: scopeWorkletCtx,
     _eventDelayImpl: initEventDelay(),
     _eomImpl: initEomImpl(),
     _runRunOnMainThreadTask: runRunOnMainThreadTask,
@@ -78,13 +80,17 @@ function runWorklet(ctx: Worklet, params: ClosureValueType[], options?: RunWorkl
     mainThreadFlushLoopMark(`MainThreadFunction id=${String(ctx._wkltId)}`);
   }
 
-  const root = getWorkletRoot(ctx) ?? getExecutingWorkletRoot();
+  const owner = getWorkletRoot(ctx);
+  const root = owner ?? getExecutingWorkletRoot();
   if (root?.disposed) return;
   if ('_lepusWorkletHash' in ctx) {
     retainWorkletRoot(params, root);
     lynxWorkletImpl._eventDelayImpl.delayExecUntilJsReady(ctx._lepusWorkletHash, params);
     return;
   }
+  // Unbound module-level descriptors can execute in several roots. Bound native
+  // contexts already have private hydration metadata and must keep that identity.
+  if (root && !owner) ctx = scopeWorkletCtx(ctx, root);
   return root
     ? withWorkletRoot(root, () => runWorkletImpl(ctx, params, options))
     : runWorkletImpl(ctx, params, options);

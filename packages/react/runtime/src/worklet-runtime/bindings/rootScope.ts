@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { Worklet } from './types.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 
 /** Main-thread execution lifetime, independent of the page's hydration epoch. */
@@ -9,6 +10,8 @@ export class WorkletRootScope {
   hydrated = false;
   disposed = false;
   readonly functionReturnIds: Set<number> = new Set<number>();
+  contexts: WeakMap<object, Worklet> = new WeakMap<object, Worklet>();
+  scopedContexts: WeakSet<object> = new WeakSet<object>();
 }
 
 let executingRoot: WorkletRootScope | undefined;
@@ -42,6 +45,8 @@ export function disposeWorkletRoot(root: WorkletRootScope): void {
   root.disposed = true;
   dropFunctionCallReturnIds([...root.functionReturnIds], false);
   root.functionReturnIds.clear();
+  root.contexts = new WeakMap();
+  root.scopedContexts = new WeakSet();
   const impl = globalThis.lynxWorkletImpl;
   impl?._runOnBackgroundDelayImpl.clearRoot(root);
   impl?._refImpl.clearFirstScreenWorkletRefMap(root);

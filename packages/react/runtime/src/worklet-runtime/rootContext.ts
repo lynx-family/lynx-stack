@@ -1,0 +1,40 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+import { Element } from './api/element.js';
+import type { WorkletRootScope } from './bindings/rootScope.js';
+import type { Worklet } from './bindings/types.js';
+import { isRealizedMainThreadObject } from './mainThreadObject.js';
+
+/** Keeps mutable hydration metadata private when a descriptor is reused by roots. */
+export function scopeWorkletCtx(worklet: Worklet, root: WorkletRootScope): Worklet {
+  if (root.scopedContexts.has(worklet)) return worklet;
+  const existing = root.contexts.get(worklet);
+  if (existing) return existing;
+  const seen = new WeakMap<object, object>();
+  function copy(value: unknown, depth = 0): unknown {
+    if (++depth >= 1000) throw new Error('Depth of value exceeds limit of 1000.');
+    if (!value || typeof value !== 'object') return value;
+    if (isRealizedMainThreadObject(value) || value instanceof Element) return value;
+    if (typeof Object.getOwnPropertyDescriptor(value, '_wvid')?.value === 'number') return value;
+    const cached = seen.get(value);
+    if (cached) return cached;
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value;
+    const result = Array.isArray(value) ? [] : Object.create(prototype) as object;
+    seen.set(value, result);
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    for (const key of Reflect.ownKeys(descriptors)) {
+      const descriptor = descriptors[key as string]!;
+      if ('value' in descriptor) descriptor.value = copy(descriptor.value, depth);
+      Object.defineProperty(result, key, descriptor);
+    }
+    return result;
+  }
+  const scoped = copy(worklet) as Worklet;
+  root.contexts.set(worklet, scoped);
+  // Do not put a copy back into the WeakMap as its own value: PrimJS would
+  // retain that key through its strongly traced value for the whole root lifetime.
+  root.scopedContexts.add(scoped);
+  return scoped;
+}

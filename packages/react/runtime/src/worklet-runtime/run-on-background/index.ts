@@ -89,7 +89,7 @@ function initRunOnBackgroundDelay(): RunOnBackgroundDelayImpl {
       const queue = instance.delayedBackgroundFunctionArray;
       for (let index = 0; index < queue.length; index++) {
         const details = queue[index];
-        if (!details?.jsFnHandle || (root && details.root !== root)) continue;
+        if (!details?.jsFnHandle || details.root !== root) continue;
         queue[index] = undefined;
         pendingHandles.delete(details.jsFnHandle);
         details.task(details.jsFnHandle._jsFnId!, details.jsFnHandle._execId!);

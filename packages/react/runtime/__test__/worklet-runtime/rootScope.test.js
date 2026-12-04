@@ -66,6 +66,44 @@ function hydrate(root, screen, id) {
   onRootHydrationFinished(root);
 }
 
+it('unscoped partial hydration does not release bound callbacks from pending roots', () => {
+  const root = new WorkletRootScope();
+  const screen = firstScreen(root, -1);
+  const page = firstScreen(undefined, -2);
+  withWorkletRoot(root, () =>
+    hydrateJsFnHandles(
+      { callback: { _jsFnId: 1 } },
+      screen.bound._jsFn,
+      1,
+    ));
+  hydrateJsFnHandles({ callback: { _jsFnId: 2 } }, page.bound._jsFn, 2);
+  onRootHydrationFinished();
+  expect(page.task).toHaveBeenCalledExactlyOnceWith(2, 2);
+  expect(screen.task).not.toHaveBeenCalled();
+  onRootHydrationFinished(root);
+  expect(screen.task).toHaveBeenCalledExactlyOnceWith(1, 1);
+});
+
+it('caches a shared module worklet and its nested function separately for each root', () => {
+  const a = new WorkletRootScope();
+  const b = new WorkletRootScope();
+  registerWorklet('main-thread', 'shared-parent', function() {
+    return this.child;
+  });
+  registerWorklet('main-thread', 'shared-child', getExecutingWorkletRoot);
+  const context = { _wkltId: 'shared-parent', child: { _wkltId: 'shared-child' } };
+  const first = withWorkletRoot(a, () => runWorklet(context, []));
+  const second = withWorkletRoot(b, () => runWorklet(context, []));
+  expect(first()).toBe(a);
+  expect(second()).toBe(b);
+  expect(typeof context.child).toBe('object');
+  disposeWorkletRoot(a);
+  expect(first()).toBeUndefined();
+  expect(second()).toBe(b);
+  expect(withWorkletRoot(b, () => runWorklet(context, []))).toBe(second);
+  disposeWorkletRoot(b);
+});
+
 it('page hydration preserves pending independent roots, including roots created afterwards', () => {
   const a = new WorkletRootScope();
   const b = new WorkletRootScope();
