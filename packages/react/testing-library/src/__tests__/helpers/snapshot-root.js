@@ -37,6 +37,9 @@ export function renderSnapshotRoot(ui, container) {
     container,
     hydrate: () => act(() => hydrateBackgroundSnapshotRoot(backgroundRoot, frame)),
     unmount: () => {
+      lynxTestingEnv.switchToBackgroundThread();
+      // Commit Portal removals before retiring the document's patch buffer.
+      act(() => preactRender(null, backgroundRoot));
       lynxTestingEnv.switchToMainThread();
       mainRoot.removeChildren();
       lynxTestingEnv.switchToBackgroundThread();
