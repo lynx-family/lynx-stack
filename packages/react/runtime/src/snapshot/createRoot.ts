@@ -7,6 +7,7 @@ import type { ComponentChild, ContainerNode } from 'preact';
 import type { ReactNode } from 'react';
 
 import { registerDestroyTask } from '../core/runtime-destroy.js';
+import { noop } from '../shared/utils.js';
 import { registerContainerRoot } from './lifecycle/containerRoots.js';
 import {
   attachMainThreadSnapshotRoot,
@@ -85,21 +86,22 @@ export function createRoot(selector: string): ContainerRoot {
   let background: BackgroundSnapshotInstance | undefined;
   let frame: SerializedSnapshotInstance | undefined;
   const channel = registerRootChannel(selector, receive);
-  const removeLifetime = registerContainerRoot({ main, mount, dispose });
+  // A registered mount callback keeps its renderer reachable even on the other thread.
+  const removeLifetime = registerContainerRoot({ main, mount: __MAIN_THREAD__ ? mount : noop, dispose });
   const removeDestroy = registerDestroyTask(dispose);
-  if (!main) {
+  if (__BACKGROUND__ && !main) {
     replaceCommitHook();
     background = createBackgroundSnapshotRoot((patchList, patchOptions) => {
       channel.send({ kind: 'update', patchList, patchOptions });
     }, 'ordered');
   }
   channel.accept();
-  if (!main && !disposed && !frame) channel.send({ kind: 'request-first-screen' });
+  if (__BACKGROUND__ && !main && !disposed && !frame) channel.send({ kind: 'request-first-screen' });
 
   function receive(message: RootMessage): void {
     if (message.kind === 'unmount') {
       dispose();
-    } else if (main) {
+    } else if (__MAIN_THREAD__ && main) {
       if (message.kind === 'request-first-screen' && frame) {
         channel.send({ kind: 'first-screen', frame });
       } else if (message.kind === 'update' && prepared) {
@@ -109,7 +111,7 @@ export function createRoot(selector: string): ContainerRoot {
           prepared.scope,
         );
       }
-    } else if (message.kind === 'first-screen') {
+    } else if (__BACKGROUND__ && !main && message.kind === 'first-screen') {
       if (background!.ownerDocument.pending.patch !== undefined) return;
       frame = message.frame;
       if (rendered) acceptFrame();
@@ -152,10 +154,10 @@ export function createRoot(selector: string): ContainerRoot {
     jsx = undefined;
     frame = undefined;
     try {
-      if (main) {
+      if (__MAIN_THREAD__ && main) {
         if (prepared) destroyMainThreadSnapshotRoot(prepared.root, prepared.scope);
         if (__page) __FlushElementTree(__page, {});
-      } else destroyBackgroundSnapshotRoot(background!);
+      } else if (__BACKGROUND__ && !main) destroyBackgroundSnapshotRoot(background!);
     } finally {
       prepared = undefined;
       background = undefined;
@@ -166,11 +168,11 @@ export function createRoot(selector: string): ContainerRoot {
     render(next) {
       if (disposed) throw new Error('Cannot render an unmounted root.');
       rendered = true;
-      if (main) {
+      if (__MAIN_THREAD__ && main) {
         if (prepared) return;
         jsx = next;
         mount();
-      } else {
+      } else if (__BACKGROUND__ && !main) {
         render(next as ComponentChild, background! as unknown as ContainerNode);
         if (frame) acceptFrame();
       }
