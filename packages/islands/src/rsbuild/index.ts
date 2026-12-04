@@ -58,24 +58,36 @@ export function pluginIslands(
         })
       );
       if (api.context.callerName === 'rslib') {
-        const loader = fileURLToPath(
+        const mainLoader = fileURLToPath(
           new URL('./register-loader.js', import.meta.url),
+        );
+        const backgroundLoader = fileURLToPath(
+          new URL('./background-loader.js', import.meta.url),
         );
         // Decorate the original entries before inline registration is prepended.
         api.modifyRspackConfig({
           order: 'post',
           handler(config) {
-            const main =
-              api.useExposed<{ MAIN_THREAD: string }>(Symbol.for('LAYERS'))
-                ?.MAIN_THREAD
-                ?? 'lynx:main-thread';
+            const layers = api.useExposed<{
+              MAIN_THREAD: string;
+              BACKGROUND: string;
+            }>(Symbol.for('LAYERS')) ?? {
+              MAIN_THREAD: 'lynx:main-thread',
+              BACKGROUND: 'lynx:background',
+            };
             if (!config.entry || typeof config.entry !== 'object') return;
             for (const entry of Object.values(config.entry)) {
               if (
                 typeof entry !== 'object' || !('import' in entry)
                 || !entry.import
-                || entry.layer !== main
               ) continue;
+              let loader: string | undefined;
+              if (entry.layer === layers.MAIN_THREAD) {
+                loader = mainLoader;
+              } else if (entry.layer === layers.BACKGROUND) {
+                loader = backgroundLoader;
+              }
+              if (!loader) continue;
               const imports = typeof entry.import === 'string'
                 ? [entry.import]
                 : entry.import;

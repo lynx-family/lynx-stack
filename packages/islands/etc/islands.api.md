@@ -7,10 +7,18 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 // @public
+export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(instanceId: string, event: Event): void;
+
+// @public
 export function initializeIslandBackground(url: string | undefined, name: string): Promise<string>;
 
 // @public
 export function initializeIslandBackground(url: string | undefined, name: string, isActive: () => boolean): Promise<string | undefined>;
+
+// @public
+export interface IslandBackgroundContext {
+    readonly instanceId: string;
+}
 
 // @public
 export interface IslandEntry {
@@ -18,6 +26,17 @@ export interface IslandEntry {
     name: string;
     url?: string;
 }
+
+// @public
+export interface IslandEvent {
+    readonly [key: string]: IslandEventValue;
+    readonly type: string;
+}
+
+// @public
+export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
+    readonly [key: string]: IslandEventValue;
+};
 
 // @public
 export interface IslandModule<Props> {
@@ -34,7 +53,7 @@ export interface IslandRenderContext {
 // @public
 export interface IslandRenderer<Props> {
     dispose(): void;
-    onBackgroundReady?(props: Props): void;
+    onBackgroundReady?(props: Props, context: IslandBackgroundContext): void;
     render(context: IslandRenderContext, props: Props): void;
     update(props: Props): void;
 }
@@ -44,6 +63,9 @@ export function mountIsland<Props>(bundleName: string, name: string, container: 
 
 // @public
 export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;
+
+// @public
+export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event) => void): () => void;
 
 // @public
 export function requestIslandBundle(url?: string, mode?: IslandEntry['mode']): string | undefined;

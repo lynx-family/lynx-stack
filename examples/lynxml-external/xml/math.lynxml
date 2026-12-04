@@ -7,7 +7,7 @@
 
     module.exports.create = function () {
       const background = lynx.getJSContext();
-      let container, sum, product, reply;
+      let container, sum, product, reply, instanceId;
       let revision = 0;
       let ready = false;
 
@@ -31,7 +31,10 @@
       }
 
       function requestProduct({ a, b }) {
-        background.dispatchEvent({ type: 'math:multiply', data: { a, b, reply, revision: ++revision } });
+        background.dispatchEvent({
+          type: 'math:multiply',
+          data: { a, b, reply, revision: ++revision, instanceId },
+        });
       }
 
       return {
@@ -42,8 +45,9 @@
           reply = 'math:product:' + __GetElementUniqueID(sum.text);
           showSum(props);
         },
-        onBackgroundReady(props) {
+        onBackgroundReady(props, context) {
           ready = true;
+          instanceId = context?.instanceId;
           background.addEventListener(reply, showProduct);
           requestProduct(props);
         },
@@ -66,8 +70,12 @@
 
     const main = lynx.getCoreContext();
     main.addEventListener('math:multiply', ({ data }) => {
-      const { a, b, revision, reply } = data;
-      main.dispatchEvent({ type: reply, data: { a, b, revision, product: multiply(a, b) } });
+      const { a, b, revision, reply, instanceId } = data;
+      const product = multiply(a, b);
+      main.dispatchEvent({ type: reply, data: { a, b, revision, product } });
+      if (instanceId) {
+        emitIslandEvent(instanceId, { type: 'product', a, b, product });
+      }
     });
   </script>
 </lynx>

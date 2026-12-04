@@ -118,7 +118,9 @@ This example keeps the initial title visible and adds a second row with the uppe
 </lynx>
 ```
 
-The host calls `onBackgroundReady` after the background entry has executed and the renderer is mounted. Register the reply listener before sending the first request, and use the latest props supplied to that hook. Prop updates reuse the same instance; disposal removes only that instance's listener and nodes. Only serializable data crosses threads.
+The host calls `onBackgroundReady(props, context)` after the background entry has executed and the renderer is mounted. Register the reply listener before sending the first request, and use the latest props supplied to that hook. Prop updates reuse the same instance; disposal removes only that instance's listener and nodes. Only JSON-serializable basic data crosses threads in `props` — never expect function callbacks inside `props`, as they cannot be received in `render` or `update`.
+
+To send business events from `<script thread="background">` directly to the host's `onEvent` handler on the background thread, pass `context.instanceId` from `onBackgroundReady(props, context)` in your request payload and call `emitIslandEvent(instanceId, { type: '...', ... })` in `<script thread="background">` (when built with `pluginIslands()`, `emitIslandEvent` is injected without needing an ES module `import`).
 
 Read [Build and mount the Island](./build.md) when preparing the renderer for a consuming host.
 

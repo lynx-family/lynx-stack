@@ -6,19 +6,30 @@ import { forwardRef } from '@lynx-js/react';
 import type { ForwardedRef, ReactNode } from '@lynx-js/react';
 import type { NodesRef, ViewProps } from '@lynx-js/types';
 
+import type { IslandEvent } from '../background.js';
 import type { IslandEntry } from '../entry.js';
 import { useIsland } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
 
 /** Inputs for an island in a ReactLynx host. @public */
-export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
-  /** External or locally bundled entry to render. */
-  entry: IslandEntry;
-  /** Serializable data passed to this island instance. */
-  props: Props;
-  /** Handle loading and rendering errors on the background thread. @defaultValue Report through lynx.reportError. */
-  onError?: (message: string) => void;
-};
+export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
+  & Omit<ViewProps, 'children'>
+  & {
+    /** External or locally bundled entry to render. */
+    entry: IslandEntry;
+    /** Serializable data passed to this island instance. */
+    props: Props;
+    /**
+     * Receive this instance's business events directly on the background thread.
+     * @example
+     * ```tsx
+     * <Island entry={{ name: 'quote' }} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />
+     * ```
+     */
+    onEvent?(this: void, event: Event): void;
+    /** Handle loading and rendering errors on the background thread. @defaultValue Report through lynx.reportError. */
+    onError?: (message: string) => void;
+  };
 
 /**
  * Render an island in a ReactLynx view and dispose it on unmount.
@@ -28,20 +39,32 @@ export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
  * ```
  * @public
  */
-export const Island: <Props>(options: IslandProps<Props>) => ReactNode =
-  forwardRef(
-    function Island<Props,>(
-      { entry, props, onError, 'main-thread:ref': mainRef, ...viewProps }:
-        IslandProps<Props>,
-      ref: ForwardedRef<NodesRef>,
-    ) {
-      const resource = useIsland(
-        entry.url ?? 'default',
-        entry.name,
-        onError,
-        entry.mode,
-      );
-      const attach = useIslandRenderer({ props, mainRef, ...resource });
-      return <view {...viewProps} ref={ref} main-thread:ref={attach} />;
-    },
-  );
+export const Island: <Props, Event extends IslandEvent = IslandEvent>(
+  options: IslandProps<Props, Event>,
+) => ReactNode = forwardRef(
+  function Island<Props, Event extends IslandEvent>(
+    {
+      entry,
+      props,
+      onEvent,
+      onError,
+      'main-thread:ref': mainRef,
+      ...viewProps
+    }: IslandProps<Props, Event>,
+    ref: ForwardedRef<NodesRef>,
+  ) {
+    const resource = useIsland(
+      entry.url ?? 'default',
+      entry.name,
+      onError,
+      entry.mode,
+    );
+    const attach = useIslandRenderer({
+      props,
+      mainRef,
+      onEvent,
+      ...resource,
+    });
+    return <view {...viewProps} ref={ref} main-thread:ref={attach} />;
+  },
+);

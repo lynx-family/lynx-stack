@@ -20,6 +20,7 @@ const cwd = fileURLToPath(
 );
 const xml = path.join(root, 'format.lynxml');
 const label = path.join(root, 'label.lynxml');
+const events = path.join(root, 'events.lynxml');
 const format = await readFile(path.join(cwd, 'xml/format.lynxml'), 'utf8');
 await writeFile(
   path.join(root, 'dependency.js'),
@@ -50,6 +51,18 @@ if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }
 else throw Error('PREVIEW_ONLY_SENTINEL');
 </script></lynx>`,
 );
+await writeFile(
+  events,
+  `<lynx engine-version="3.9">
+<script thread="main">
+registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
+</script>
+<script thread="background">
+lynx.getCoreContext().addEventListener('ping', ({ data }) => {
+  emitIslandEvent(data.instanceId, { type: 'pong', value: data.value });
+});
+</script></lynx>`,
+);
 
 try {
   let compilation;
@@ -71,7 +84,7 @@ try {
       },
       plugins: [
         pluginReactLynx({ engineVersion: '3.9' }),
-        pluginIslands({ inline: { format: xml, label } }),
+        pluginIslands({ inline: { format: xml, label, events } }),
         {
           name: 'inspect-inline-compilation',
           setup(api) {
@@ -87,7 +100,7 @@ try {
   const result = await build.build();
   await result.close();
   const modules = [...compilation.modules];
-  for (const file of [xml, label]) {
+  for (const file of [xml, label, events]) {
     assert(compilation.fileDependencies.has(file));
     for (const thread of ['main', 'background']) {
       const scripts = modules.filter(module =>
@@ -114,6 +127,7 @@ try {
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
+    assert(content.includes('@lynx-js/islands:event:'));
     assert(!content.includes('PREVIEW_ONLY_SENTINEL'));
     assert(!content.includes('DEPENDENCY_PREVIEW_SENTINEL'));
   }
