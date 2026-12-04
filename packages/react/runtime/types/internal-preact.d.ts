@@ -55,6 +55,8 @@ declare module 'preact' {
   }
 
   interface Component<P = {}, S = {}> {
+    /** _parentDom */
+    __P?: ContainerNode | null;
     /** _vnode */
     __v?: VNode<P> | null;
     /** _renderCallbacks */

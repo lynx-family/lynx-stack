@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { BackgroundSnapshotDocument } from './backgroundDocument.js';
+
 /**
  * The internal-runtime namespace passed to a snapshot creator as its second
  * argument. Dev creators are stringified for cross-thread HMR
@@ -30,4 +32,4 @@ export function setSnapshotCreatorRuntime(runtime: SnapshotCreatorRuntime): void
   snapshotCreatorRuntime = runtime;
 }
 
-export const devOnlySentSnapshots: Set<string> = new Set();
+export const devOnlySentSnapshots: Map<string, BackgroundSnapshotDocument> = new Map();

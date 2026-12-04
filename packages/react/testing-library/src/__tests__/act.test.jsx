@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../../runtime/lib/snapshot/snapshot/backgroundSnapshot.js';
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 import { test } from 'vitest';
@@ -6,7 +7,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { createRef } from 'preact';
 import { Component } from 'preact';
 import { expect } from 'vitest';
-import { __globalSnapshotPatch } from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch.js';
 import { snapshotInstanceManager } from '../../../runtime/lib/snapshot/index.js';
 
 test('render calls useEffect immediately', async () => {
@@ -150,7 +150,7 @@ test('findByTestId returns the element', async () => {
 });
 
 test('fireEvent triggers useEffect calls', async () => {
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`undefined`);
+  expect(backgroundSnapshotDocument.pending.patch).toMatchInlineSnapshot(`undefined`);
   // mock lynx.getNativeApp().callLepusMethod
   vi.spyOn(lynx.getNativeApp(), 'callLepusMethod');
   const callLepusMethodCalls = lynx.getNativeApp().callLepusMethod.mock.calls;
@@ -277,9 +277,9 @@ test('fireEvent triggers useEffect calls', async () => {
       },
     }
   `);
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`[]`);
+  expect(backgroundSnapshotDocument.pending.patch).toMatchInlineSnapshot(`[]`);
   fireEvent.tap(buttonNode);
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`[]`);
+  expect(backgroundSnapshotDocument.pending.patch).toMatchInlineSnapshot(`[]`);
   expect(callLepusMethodCalls).toMatchInlineSnapshot(`
     [
       [
