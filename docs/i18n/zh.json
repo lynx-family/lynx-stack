@@ -658,6 +658,7 @@
   "Enable Element Template compile and runtime entries.": "启用 Element Template 的编译与运行时入口。",
   "Enable Query(), Mutation(), @Run, tool workflow. Default: true if tools provided.": "启用 Query()、Mutation()、@Run 和工具工作流。默认：提供了工具时为 true。",
   "Enable edit-mode instructions in the prompt.": "在提示词中加入编辑模式的说明。",
+  "Enable experimental Rspack built-in CSS.": "启用实验性的 Rspack 内置 CSS。",
   "Enable inline mode — LLM can respond with text + optional openui-lang fenced code.": "启用内联模式：LLM 可以用文本作答，并可附带 openui-lang 代码块。",
   "Enable or configure persistent build cache.": "启用或配置持久化构建缓存。",
   "Enable persistent build cache.": "启用持久化构建缓存。",
