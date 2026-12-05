@@ -5,10 +5,31 @@ test.describe('SSR No JS', () => {
 
   for (const setting of ['true', 'false', 'default']) {
     test(`config-css-inheritance-${setting}`, async ({ page }) => {
-      await page.goto(`/ssr?casename=config-css-inheritance-${setting}`, {
+      const query = new URLSearchParams({
+        casename: `config-css-inheritance-${setting}`,
+        style:
+          '--lynx-host-font-family: sans-serif; font-family: var(--lynx-host-font-family)',
+      });
+      await page.goto(`/ssr?${query}`, {
         waitUntil: 'load',
       });
       const enabled = setting === 'true';
+      await expect(page.locator('#gradient-text')).toHaveCSS(
+        'font-family',
+        'sans-serif',
+      );
+      await expect(page.locator('#solid-text')).toHaveCSS(
+        'font-family',
+        enabled ? 'monospace' : 'sans-serif',
+      );
+      await expect(page.locator('#nested-text')).toHaveCSS(
+        'font-family',
+        enabled ? 'fantasy' : 'sans-serif',
+      );
+      await expect(page.locator('#override-text')).toHaveCSS(
+        'font-family',
+        'cursive',
+      );
       const pageElement = page.locator('[part="page"]');
       if (enabled) {
         await expect(pageElement).toHaveAttribute(

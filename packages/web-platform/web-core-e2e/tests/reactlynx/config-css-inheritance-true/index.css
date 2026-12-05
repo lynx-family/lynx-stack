@@ -21,8 +21,13 @@
 
 .override {
   color: green;
+  font-family: cursive;
   font-size: 18px;
   text-decoration: none;
+}
+
+#nested-parent {
+  font-family: fantasy;
 }
 
 .updated {
