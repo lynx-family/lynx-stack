@@ -28,6 +28,10 @@
       "types": "./runtime/lazy/import.d.ts",
       "default": "./runtime/lazy/import.js"
     },
+    "./experimental/lazy/load": {
+      "types": "./runtime/lib/core/lynx/lazy-bundle.d.ts",
+      "default": "./runtime/lib/core/lynx/lazy-bundle.js"
+    },
     "./experimental/transfer": {
       "types": "./runtime/lib/snapshot/experimental/transfer.d.ts",
       "default": "./runtime/lib/snapshot/experimental/transfer.js"
@@ -155,6 +159,9 @@
       ],
       "experimental/lazy/import": [
         "./runtime/lazy/import.d.ts"
+      ],
+      "experimental/lazy/load": [
+        "./runtime/lib/core/lynx/lazy-bundle.d.ts"
       ],
       "experimental/transfer": [
         "./runtime/lib/snapshot/experimental/transfer.d.ts"

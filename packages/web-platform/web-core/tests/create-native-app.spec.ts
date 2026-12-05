@@ -180,6 +180,81 @@ describe('createNativeApp', () => {
     expect(callback).toHaveBeenCalledWith(response);
   });
 
+  test('executes relative bundle URLs from the page while switching decode modes', async () => {
+    const url = './remote.web.bundle';
+    const sourceURL = 'https://example.com/app/remote.web.bundle';
+    const workerURL = 'https://example.com/assets/worker.js';
+    const source = 'module.exports = globalThis.location.href;';
+    const open = rstest.fn();
+    const fetch = rstest.fn(async () => new Response(source));
+    rstest.stubGlobal('location', new URL(workerURL));
+    rstest.stubGlobal('fetch', fetch);
+    rstest.stubGlobal(
+      'XMLHttpRequest',
+      class {
+        status = 200;
+        responseText = source;
+        open = open;
+        send() {}
+      },
+    );
+
+    try {
+      const { rpc, handlers } = createMainThreadRpc(rstest.fn());
+      const nativeApp = await createNativeApp(
+        rpc,
+        timingSystem,
+        {},
+        './host.web.bundle',
+        'react',
+      );
+      const registerBundle = handlers.get(updateBTSChunkEndpoint.name)!;
+      for (const isExternalBundle of [true, false, true]) {
+        registerBundle(
+          url,
+          { '/background': 'blob:remote-background' },
+          isExternalBundle,
+          sourceURL,
+        );
+        const expectedSource = isExternalBundle
+          ? sourceURL
+          : `${sourceURL}/background`;
+        const syncBundle = nativeApp.loadScript('background', url);
+        const injected = { tt: {} } as Parameters<typeof syncBundle.init>[0];
+        expect(syncBundle.init(injected)).toBe(expectedSource);
+
+        const pending = new Promise<ReturnType<typeof nativeApp.loadScript>>((
+          resolve,
+          reject,
+        ) => {
+          nativeApp.loadScriptAsync('background', (error, bundle) => {
+            if (error || !bundle) {
+              reject(new Error(error ?? 'Bundle was not loaded'));
+              return;
+            }
+            resolve(bundle);
+          }, url);
+        });
+        // Another decoding mode may register while the script fetch is pending.
+        // Its metadata must not change the already requested script's location.
+        registerBundle(
+          url,
+          { '/background': 'blob:remote-background' },
+          !isExternalBundle,
+          sourceURL,
+        );
+        expect((await pending).init(injected)).toBe(expectedSource);
+      }
+      expect(open).toHaveBeenCalledTimes(3);
+      expect(open).toHaveBeenCalledWith('GET', 'blob:remote-background', false);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch).toHaveBeenCalledWith('blob:remote-background');
+      expect(globalThis.location.href).toBe(workerURL);
+    } finally {
+      rstest.unstubAllGlobals();
+    }
+  });
+
   test('exposes the IntersectionObserver native module over RPC', async () => {
     const { calls, rpc } = createMainThreadRpc(() =>
       Promise.resolve({

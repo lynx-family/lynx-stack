@@ -1461,6 +1461,8 @@ describe('debug info outside', () => {
         sourceContent: Record<string, unknown>
       }
       expect(tasmJson.compilerOptions['debugInfoOutside']).toBe(true)
+      expect(tasmJson.compilerOptions['isExternalBundle']).toBe(true)
+      expect(tasmJson.compilerOptions['isLazy']).toBe(false)
       // The style sheet lands after the elements exist.
       expect(tasmJson.compilerOptions['enableCSSInvalidation']).toBe(true)
       // An external bundle is loaded by an application, not rendered as one.
@@ -1964,6 +1966,64 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
     expect(fs.existsSync(path.join(distRoot, 'plain-engine-web.web.bundle')))
       .toBe(true)
   })
+
+  it.each(['public-path', 'libs/public-path'])(
+    'resolves Web assets from the output root with bundle id %s',
+    async bundleId => {
+      const distRoot = await mkdtemp(path.join(tmpdir(), 'external-web-path-'))
+      onTestFinished(() => rm(distRoot, { recursive: true, force: true }))
+      const entry = path.join(__dirname, './fixtures/public-path/index.ts')
+      rstest.stubEnv('EXPERIMENTAL_USE_WEB_BINARY_TEMPLATE', 'false')
+      try {
+        await build(defineExternalBundleRslibConfig({
+          source: { entry: { 'api/entry': entry, 'main-thread': entry } },
+          id: bundleId,
+          output: { distPath: { root: distRoot }, minify: false },
+          tools: { rspack: { output: { publicPath: 'auto' } } },
+          plugins: [pluginLynx()],
+        }, { target: 'web' }))
+      } finally {
+        rstest.unstubAllEnvs()
+      }
+
+      const bundle = JSON.parse(
+        await fs.promises.readFile(
+          path.join(distRoot, `${bundleId}.web.bundle`),
+          'utf8',
+        ),
+      ) as {
+        manifest: Record<string, string>
+        lepusCode: Record<string, string>
+      }
+      const bundleUrl = `https://cdn.example.com/assets/${bundleId}.web.bundle`
+      const sections = ['api/entry', 'main-thread'].flatMap(name => [
+        {
+          source: bundle.manifest[`/${name}`],
+          globals: {
+            importScripts: () => undefined,
+            location: new URL(bundleUrl),
+          },
+        },
+        {
+          source: bundle.lepusCode[`${name}__main-thread`],
+          globals: {
+            document: { currentScript: { tagName: 'SCRIPT', src: bundleUrl } },
+          },
+        },
+      ])
+      for (const { source, globals } of sections) {
+        expect(source).toBeTypeOf('string')
+        const bundleModule = { exports: {} as { getPublicPath(): string } }
+        runInNewContext(source!, {
+          ...globals,
+          module: bundleModule,
+          exports: bundleModule.exports,
+        })
+        expect(new URL('chunk.js', bundleModule.exports.getPublicPath()).href)
+          .toBe('https://cdn.example.com/assets/chunk.js')
+      }
+    },
+  )
 })
 
 describe('hashSectionNames', () => {

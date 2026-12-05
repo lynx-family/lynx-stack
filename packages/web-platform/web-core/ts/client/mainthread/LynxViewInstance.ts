@@ -6,6 +6,7 @@
 import type {
   Cloneable,
   ExternalBundleResponse,
+  FetchBundleOptions,
   InitI18nResources,
   InvokeUIMethodPAPI,
   JSRealm,
@@ -14,12 +15,15 @@ import type {
   NativeModulesInitData,
   NativeModulesMap,
   PageConfig,
+  DecodedTemplate,
 } from '../../types/index.js';
 import {
   EngineMessageEventType,
   loadUnknownElementEventName,
   systemInfoBase,
 } from '../../constants.js';
+import { getExecutionSourceURL } from '../executionSourceURL.js';
+import { getCSSScopeEntry } from '../decodeWorker/getCSSScopeEntry.js';
 import { createStyleSheetResourceFromBundle } from './hotUpdateStyleSheet.js';
 import { BackgroundThread } from './Background.js';
 import { BoundingClientRectService } from './BoundingClientRectService.js';
@@ -87,10 +91,14 @@ export class LynxViewInstance implements AsyncDisposable {
    */
   readonly engineContext: LynxEngineContextImpl = new LynxEngineContextImpl();
 
-  // A `.web.bundle` url is only ever loaded one way — as a lazy component
-  // (`queryComponent`) or as an external bundle (`loadExternalBundle`), never
-  // both — so both share a single per-url promise cache.
-  #bundleLoadCache: Map<string, Promise<unknown>> = new Map();
+  #lazyBundleLoadCache = new Map<string, Promise<unknown>>();
+  #externalBundleLoadCache = new Map<
+    string,
+    Promise<ExternalBundleResponse>
+  >();
+  #bundleDecodeQueue = new Map<string, Promise<DecodedTemplate>>();
+  #decodedBundles = new Map<string, DecodedTemplate>();
+  template?: DecodedTemplate;
   #pageConfig?: PageConfig;
   #nativeModulesMap: NativeModulesMap;
   #napiModulesMap: NapiModulesMap;
@@ -192,9 +200,10 @@ export class LynxViewInstance implements AsyncDisposable {
 
   onStyleInfoReady(
     currentUrl: string,
+    bundle: DecodedTemplate,
   ) {
     if (this.mtsWasmBinding.wasmContext) {
-      const resource = templateManager.getStyleSheet(currentUrl);
+      const resource = bundle.styleSheet;
       if (resource) {
         this.mtsWasmBinding.wasmContext.push_style_sheet(
           resource,
@@ -228,10 +237,15 @@ export class LynxViewInstance implements AsyncDisposable {
     if (!wasmContext) {
       return;
     }
-    const config = templateManager.getBundle(entryUrl)?.config;
+    // A URL can have multiple decoded variants. Use the bundle installed in
+    // this view, whose mode and transforms also apply to its hot updates.
+    const bundle = entryName === undefined
+      ? this.template
+      : this.#decodedBundles.get(entryUrl);
+    const config = bundle?.config;
     const resource = createStyleSheetResourceFromBundle(
       base64Bundle,
-      entryName,
+      getCSSScopeEntry(config ?? {}, entryUrl),
       config?.isLazy === 'true',
       config?.enableCSSSelector === 'true',
       this.transformVW,
@@ -251,20 +265,29 @@ export class LynxViewInstance implements AsyncDisposable {
     this.#replacedStyleSheets.set(entryUrl, base64Bundle);
   }
 
-  async onMTSScriptsLoaded(currentUrl: string, isLazy: boolean) {
+  async onMTSScriptsLoaded(
+    currentUrl: string,
+    isLazy: boolean,
+    bundle: DecodedTemplate,
+  ) {
     this.backgroundThread.markTiming('lepus_execute_start');
-    const urlMap = templateManager.getBundle(currentUrl)
-      ?.lepusCode as Record<string, string>;
+    this.#decodedBundles.set(currentUrl, bundle);
+    const urlMap = bundle.lepusCode as Record<string, string>;
     this.lepusCodeUrls.set(
       currentUrl,
       urlMap,
     );
-    // External bundles register their mts chunks here (so `lynx.loadScript` can
-    // load them on demand) but have no `root` chunk to auto-execute, so the
-    // `urlMap['root']` guard skips the page render for them.
-    if (!isLazy && urlMap && urlMap['root']) {
+    // External section names are arbitrary, including `root`. Register them
+    // for `lynx.loadScript`, but only the entry card starts the page lifecycle.
+    if (
+      currentUrl === this.templateUrl
+      && !isLazy
+      && bundle.config?.isExternalBundle !== 'true'
+      && urlMap?.['root']
+    ) {
       await this.mtsRealm.loadScript(
         urlMap['root'],
+        getExecutionSourceURL(this.getBundleSourceURL(currentUrl), 'root'),
       );
       this.onMTSScriptsExecuted();
     }
@@ -300,8 +323,8 @@ export class LynxViewInstance implements AsyncDisposable {
     this.backgroundThread.startWebWorker(
       processedData,
       this.globalprops,
-      templateManager.getBundle(this.templateUrl)!.config!.cardType,
-      templateManager.getBundle(this.templateUrl)?.customSections as Record<
+      this.template!.config!.cardType,
+      this.template?.customSections as Record<
         string,
         Cloneable
       >,
@@ -319,21 +342,36 @@ export class LynxViewInstance implements AsyncDisposable {
     this.mainThreadGlobalThis.__FlushElementTree();
   }
 
-  async onBTSScriptsLoaded(url: string) {
-    const btsUrls = templateManager.getBundle(url)
-      ?.backgroundCode as Record<
-        string,
-        string
-      >;
+  async onBTSScriptsLoaded(
+    url: string,
+    isExternalBundle: boolean,
+    bundle: DecodedTemplate,
+  ) {
+    const btsUrls = bundle.backgroundCode as Record<
+      string,
+      string
+    >;
     await this.backgroundThread.updateBTSChunk(
       url,
       btsUrls,
+      isExternalBundle,
+      bundle.sourceURL ?? new URL(url, location.href).href,
     );
     // External and lazy bundles can finish before the entry manifest arrives.
     // Only the entry bundle may start its app-service module.
-    if (url === this.templateUrl) {
+    if (
+      url === this.templateUrl
+      && !isExternalBundle
+      && bundle.config?.isLazy !== 'true'
+    ) {
       this.backgroundThread.startBTS();
     }
+  }
+
+  getBundleSourceURL(url: string): string {
+    const bundle = this.#decodedBundles.get(url)
+      ?? (url === this.templateUrl ? this.template : undefined);
+    return bundle?.sourceURL ?? new URL(url, location.href).href;
   }
 
   loadUnknownElement(tagName: string) {
@@ -352,28 +390,28 @@ export class LynxViewInstance implements AsyncDisposable {
   }
 
   queryComponent(url: string): Promise<unknown> {
-    if (this.#bundleLoadCache.has(url)) {
-      return this.#bundleLoadCache.get(url)!;
+    const cached = this.#lazyBundleLoadCache.get(url);
+    if (cached) {
+      return cached;
     }
-    const promise = templateManager.fetchBundle(
+    const promise = this.#decodeBundle(
       url,
-      Promise.resolve(this),
-      this.transformVW,
-      this.transformVH,
-      this.transformREM,
-      this.transformSP,
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
       },
     )
-      .then(async () => {
-        const urlMap = this.lepusCodeUrls.get(url);
+      .then(async bundle => {
+        const urlMap = bundle.lepusCode;
         const rootUrl = urlMap?.['root'];
         if (!rootUrl) {
           throw new Error(`[lynx-web] Missing root URL for component: ${url}`);
         }
         let lepusRootChunkExport = await this.mtsRealm.loadScript(
           rootUrl,
+          getExecutionSourceURL(
+            bundle.sourceURL ?? this.getBundleSourceURL(url),
+            'root',
+          ),
         );
         lepusRootChunkExport = this.mainThreadGlobalThis.processEvalResult?.(
           lepusRootChunkExport,
@@ -381,49 +419,94 @@ export class LynxViewInstance implements AsyncDisposable {
         ) ?? lepusRootChunkExport;
         return lepusRootChunkExport;
       });
-    this.#bundleLoadCache.set(url, promise);
-    return promise;
+    const retryable = promise.catch(error => {
+      if (this.#lazyBundleLoadCache.get(url) === retryable) {
+        this.#lazyBundleLoadCache.delete(url);
+      }
+      throw error;
+    });
+    this.#lazyBundleLoadCache.set(url, retryable);
+    return retryable;
   }
 
   /**
    * Fetch + decode + cache an external `.lynx.bundle` for `lynx.fetchBundle`.
    * Reuses the same machinery as {@link queryComponent} — the shared decode
-   * worker, the bundle cache, and `onStyleInfoReady`, which applies the bundle's
+   * worker and `onStyleInfoReady`, which applies the bundle's
    * pre-processed style section via the wasm style engine — but does not load a
    * lepus root chunk. Resolves to a response object (never rejects) so the
    * externals plugin can branch on `code`.
    */
-  loadExternalBundle(url: string): Promise<ExternalBundleResponse> {
-    if (this.#bundleLoadCache.has(url)) {
-      return this.#bundleLoadCache.get(url)! as Promise<ExternalBundleResponse>;
+  loadExternalBundle(
+    url: string,
+    options?: FetchBundleOptions,
+  ): Promise<ExternalBundleResponse> {
+    const isLazyBundle = options?.isLazyBundle === true;
+    const cacheKey = `${isLazyBundle ? 'lazy' : 'external'}:${url}`;
+    const cached = this.#externalBundleLoadCache.get(cacheKey);
+    if (cached) {
+      return cached;
     }
-    const promise = templateManager.fetchBundle(
+    const promise = this.#decodeBundle(
       url,
-      Promise.resolve(this),
-      this.transformVW,
-      this.transformVH,
-      this.transformREM,
-      this.transformSP,
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
-        // An external bundle ships global styles (they apply to the consumer's
-        // elements), so decode its StyleInfo unscoped rather than scoping it to
-        // the bundle url the way a lazy component's styles are scoped.
-        isLazy: 'false',
+        // Preserve lazy components' callable main-thread wrappers. Their CSS
+        // scope is determined by the encoded lazyBundleFetcher.
+        isLazy: isLazyBundle ? 'true' : 'false',
         // Mark the bundle external so the decode worker wraps its mts
         // (`lepusCode`) chunks with a CommonJS `module`/`exports` env.
-        isExternalBundle: 'true',
+        isExternalBundle: isLazyBundle ? 'false' : 'true',
       },
     ).then(
       () => ({ url, code: 0, errorMsg: '' }),
-      (error) => ({
-        url,
-        code: -1,
-        errorMsg: (error as Error)?.message ?? String(error),
-      }),
+      (error) => {
+        this.#externalBundleLoadCache.delete(cacheKey);
+        return {
+          url,
+          code: -1,
+          errorMsg: (error as Error)?.message ?? String(error),
+        };
+      },
     );
-    this.#bundleLoadCache.set(url, promise);
+    this.#externalBundleLoadCache.set(cacheKey, promise);
     return promise;
+  }
+
+  #decodeBundle(
+    url: string,
+    overrideConfig: Record<string, string>,
+  ): Promise<DecodedTemplate> {
+    const previous = this.#bundleDecodeQueue.get(url);
+    const promise = (previous?.catch(() => undefined) ?? Promise.resolve())
+      .then(() =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(this),
+          this.transformVW,
+          this.transformVH,
+          this.transformREM,
+          this.transformSP,
+          overrideConfig,
+        )
+      ).then(bundle => {
+        this.#decodedBundles.set(url, bundle);
+        // A different decode mode can replace the same URL's styles.
+        this.#replacedStyleSheets.delete(url);
+        return bundle;
+      });
+    this.#bundleDecodeQueue.set(url, promise);
+    void promise.then(
+      () => this.#removeBundleDecode(url, promise),
+      () => this.#removeBundleDecode(url, promise),
+    );
+    return promise;
+  }
+
+  #removeBundleDecode(url: string, promise: Promise<DecodedTemplate>): void {
+    if (this.#bundleDecodeQueue.get(url) === promise) {
+      this.#bundleDecodeQueue.delete(url);
+    }
   }
 
   async updateData(

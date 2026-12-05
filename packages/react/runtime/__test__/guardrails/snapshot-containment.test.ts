@@ -288,4 +288,17 @@ describe('snapshot containment guardrails', () => {
 
     expect(offenders).toEqual([]);
   });
+
+  test('exports the lazy bundle loader from its contained runtime path', () => {
+    const packageJson = JSON.parse(
+      fs.readFileSync(path.join(reactRoot, 'package.json'), 'utf8'),
+    );
+    expect(packageJson.exports['./experimental/lazy/load']).toEqual({
+      types: './runtime/lib/core/lynx/lazy-bundle.d.ts',
+      default: './runtime/lib/core/lynx/lazy-bundle.js',
+    });
+    expect(packageJson.typesVersions['*']['experimental/lazy/load']).toEqual([
+      './runtime/lib/core/lynx/lazy-bundle.d.ts',
+    ]);
+  });
 });

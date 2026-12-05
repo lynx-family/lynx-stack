@@ -46,44 +46,58 @@ describe('WebEncodePlugin: lepusCode-undefined safety (FetchBundle)', () => {
     }
   });
 
-  test('encode hook handles encodeOptions.lepusCode === undefined without crashing', async () => {
-    const compiler = makeFakeCompiler();
-    const compilation = makeFakeCompilation();
-    new WebEncodePlugin().apply(compiler);
-    compiler.hooks.thisCompilation.call(compilation, {} as never);
+  test.each([false, true, 'true'] as const)(
+    'encode hook maps sections for external-bundle mode %s',
+    async isExternalBundle => {
+      const compiler = makeFakeCompiler();
+      const compilation = makeFakeCompilation();
+      new WebEncodePlugin().apply(compiler);
+      compiler.hooks.thisCompilation.call(compilation, {} as never);
 
-    const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
+      const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
 
-    // Mirror the FetchBundle shape: lepusCode is moved into customSections,
-    // so the EncodeOptions.lepusCode slot is undefined.
-    const result = await hooks.encode.promise({
-      encodeOptions: {
-        manifest: { '/main.js': 'console.log(1)' },
-        compilerOptions: {},
-        lepusCode: undefined,
-        customSections: {
-          'main-thread': { content: '/* mts */' },
-          'background': { content: '/* bts */' },
-          'CSS': { encoding: 'CSS', content: { ruleList: [] } },
-        },
-        css: { cssMap: {} },
-        cardType: 'react',
-        appType: 'app',
-        pageConfig: {},
-      } as never,
-    });
+      // Mirror the FetchBundle shape: lepusCode is moved into customSections,
+      // so the EncodeOptions.lepusCode slot is undefined.
+      const result = await hooks.encode.promise({
+        encodeOptions: {
+          manifest: { '/main.js': 'console.log(1)' },
+          compilerOptions: { isExternalBundle },
+          lepusCode: undefined,
+          customSections: {
+            'main-thread': { content: '/* mts */' },
+            'background': { content: '/* bts */' },
+            'CSS': { encoding: 'CSS', content: { ruleList: [] } },
+            metadata: { content: { version: 1 } },
+          },
+          css: { cssMap: {} },
+          cardType: 'react',
+          appType: 'app',
+          pageConfig: {},
+        } as never,
+      });
 
-    expect(result).toBeDefined();
-    expect(Buffer.isBuffer(result?.buffer)).toBe(true);
-    // The emitted JSON should at minimum carry an empty lepusCode object,
-    // not crash on the undefined access we used to do.
-    const json = JSON.parse(result.buffer.toString()) as Record<
-      string,
-      unknown
-    >;
-    expect(json['lepusCode']).toEqual({});
-    expect(json['customSections']).toBeDefined();
-  });
+      expect(result).toBeDefined();
+      expect(Buffer.isBuffer(result?.buffer)).toBe(true);
+      const json = JSON.parse(result.buffer.toString()) as {
+        manifest: Record<string, string>;
+        lepusCode: Record<string, string>;
+        styleInfo: Record<string, unknown>;
+        customSections: Record<string, unknown>;
+      };
+      expect(json.manifest['/background']).toBe('/* bts */');
+      expect(json.lepusCode['main-thread']).toBe(
+        isExternalBundle ? undefined : '/* mts */',
+      );
+      expect(json.manifest['/main-thread']).toBe(
+        isExternalBundle ? '/* mts */' : undefined,
+      );
+      expect(json.styleInfo).toHaveProperty('0');
+      expect(json.customSections).toEqual({
+        CSS: { encoding: 'CSS', content: { ruleList: [] } },
+        metadata: { content: { version: 1 } },
+      });
+    },
+  );
 
   test('legacy lepusCode-set path keeps the flattened shape', async () => {
     const compiler = makeFakeCompiler();

@@ -26,14 +26,18 @@ const wasm = import(
 export class TemplateManager {
   readonly #bundles: Map<string, DecodedTemplate> = new Map();
   readonly #loadingBundles: Map<string, DecodedTemplate> = new Map();
-  readonly #loadingPromises: Map<string, Promise<void>> = new Map();
+  readonly #loadingPromises: Map<string, Promise<DecodedTemplate>> = new Map();
+  readonly #sectionQueues: Map<string, Promise<void>> = new Map();
   readonly #lynxViewInstancesMap: Map<
     string,
     Promise<LynxViewInstance>
   > = new Map();
   readonly #pendingResolves: Map<
     string,
-    { resolve: () => void; reject: (reason?: any) => void }
+    {
+      resolve: (bundle: DecodedTemplate) => void;
+      reject: (reason?: any) => void;
+    }
   > = new Map();
 
   #worker: Worker | null = null;
@@ -52,31 +56,54 @@ export class TemplateManager {
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Record<string, string>,
-  ): Promise<void> {
-    if (this.#bundles.has(url)) {
-      return (async () => {
-        const bundle = this.#bundles.get(url);
+  ): Promise<DecodedTemplate> {
+    const isLazy = overrideConfig?.['isLazy'];
+    const isExternalBundle = overrideConfig?.['isExternalBundle'];
+    // Decode modes and CSS transforms change executable wrappers or styles.
+    // Other overrides belong to the first load of that decoding variant.
+    const key = !transformVW && !transformVH && !transformREM && !transformSP
+        && isLazy === undefined && isExternalBundle === undefined
+      ? url
+      : JSON.stringify([
+        url,
+        transformVW,
+        transformVH,
+        transformREM,
+        transformSP,
+        isLazy,
+        isExternalBundle,
+      ]);
+    const cached = this.#bundles.get(key) ?? this.#loadingPromises.get(key);
+    if (cached) {
+      return Promise.resolve(cached).then(async bundle => {
         const config = (bundle?.config || {}) as PageConfig;
         const lynxViewInstance = await lynxViewInstancePromise;
+        if (lynxViewInstance.templateUrl === url) {
+          lynxViewInstance.template = bundle;
+        }
         lynxViewInstance.backgroundThread.markTiming('decode_start');
         lynxViewInstance.onPageConfigReady(config);
-        lynxViewInstance.onStyleInfoReady(url);
-        lynxViewInstance.onMTSScriptsLoaded(url, config.isLazy === 'true');
-        lynxViewInstance.onBTSScriptsLoaded(url);
-      })();
-    } else if (this.#loadingPromises.has(url)) {
-      return this.#loadingPromises.get(url)!.then(async () => {
-        const bundle = this.#bundles.get(url);
-        const config = (bundle?.config || {}) as PageConfig;
-        const lynxViewInstance = await lynxViewInstancePromise;
-        lynxViewInstance.backgroundThread.markTiming('decode_start');
-        lynxViewInstance.onPageConfigReady(config);
-        lynxViewInstance.onStyleInfoReady(url);
-        lynxViewInstance.onMTSScriptsLoaded(url, config.isLazy === 'true');
-        lynxViewInstance.onBTSScriptsLoaded(url);
+        if (bundle.styleSheet) {
+          lynxViewInstance.onStyleInfoReady(url, bundle);
+        }
+        if (bundle.lepusCode) {
+          await lynxViewInstance.onMTSScriptsLoaded(
+            url,
+            config.isLazy === 'true',
+            bundle,
+          );
+        }
+        if (bundle.backgroundCode) {
+          await lynxViewInstance.onBTSScriptsLoaded(
+            url,
+            config.isExternalBundle === 'true',
+            bundle,
+          );
+        }
+        return bundle;
       });
     } else {
-      this.createBundle(url);
+      this.createBundle(key);
       const promise = this.#load(
         url,
         lynxViewInstancePromise,
@@ -85,8 +112,9 @@ export class TemplateManager {
         transformREM,
         transformSP,
         overrideConfig,
+        key,
       );
-      this.#loadingPromises.set(url, promise);
+      this.#loadingPromises.set(key, promise);
       return promise;
     }
   }
@@ -99,7 +127,10 @@ export class TemplateManager {
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Partial<PageConfig>,
-  ): Promise<void> {
+    key = url,
+  ): Promise<DecodedTemplate> {
+    const fetchUrl = new URL(url, location.href).href;
+    this.#loadingBundles.get(key)!.sourceURL = fetchUrl;
     const currentTime = performance.now() + performance.timeOrigin;
     lynxViewInstancePromise.then((instance) => {
       instance.backgroundThread.markTiming(
@@ -108,30 +139,31 @@ export class TemplateManager {
         currentTime,
       );
     });
-    this.#lynxViewInstancesMap.set(url, lynxViewInstancePromise);
+    this.#lynxViewInstancesMap.set(key, lynxViewInstancePromise);
 
     await this.#ensureWorker();
 
     const msg: LoadTemplateMessage = {
       type: 'load',
       url,
-      fetchUrl: (new URL(url, location.href)).toString(),
+      fetchUrl,
       transformVW,
       transformVH,
       transformREM,
       transformSP,
       overrideConfig,
+      decodeKey: key,
     };
     this.#worker!.postMessage(msg);
-    return new Promise<void>((resolve, reject) => {
-      this.#pendingResolves.set(url, { resolve, reject });
+    return new Promise<DecodedTemplate>((resolve, reject) => {
+      this.#pendingResolves.set(key, { resolve, reject });
     });
   }
 
   #resolvePromise(url: string) {
     const promise = this.#pendingResolves.get(url);
     if (promise) {
-      promise.resolve();
+      promise.resolve(this.#bundles.get(url)!);
       this.#pendingResolves.delete(url);
     }
   }
@@ -190,7 +222,8 @@ export class TemplateManager {
       return;
     }
     const { url } = msg;
-    const lynxViewInstancePromise = this.#lynxViewInstancesMap.get(url);
+    const key = msg.decodeKey ?? url;
+    const lynxViewInstancePromise = this.#lynxViewInstancesMap.get(key);
     if (!lynxViewInstancePromise) return;
 
     switch (msg.type) {
@@ -198,38 +231,88 @@ export class TemplateManager {
         /**
          * The lynxViewInstance is already awaited the wasm is ready
          */
-        this.#handleSection(msg, lynxViewInstancePromise);
+        this.#queueSection(msg, lynxViewInstancePromise, key);
         break;
       case 'error':
         console.error(`Error decoding bundle ${url}:`, msg.error);
-        this.#cleanup(url);
-        this.#removeBundle(url);
-        this.#rejectPromise(url, new Error(msg.error));
-        this.#loadingPromises.delete(url);
+        this.#cleanup(key);
+        this.#removeBundle(key);
+        this.#rejectPromise(key, new Error(msg.error));
+        this.#loadingPromises.delete(key);
+        this.#sectionQueues.delete(key);
         break;
       case 'done':
-        this.#cleanup(url);
-        const bundle = this.#loadingBundles.get(url);
-        if (bundle) {
-          this.#bundles.set(url, bundle);
-          this.#loadingBundles.delete(url);
-        }
-        this.#resolvePromise(url);
-        this.#loadingPromises.delete(url);
-        /* TODO: The promise resolution is deferred inside .then() without error handling.
-         *
-         */
-        lynxViewInstancePromise.then((instance) => {
-          instance.backgroundThread.markTiming('decode_end');
-          instance.backgroundThread.markTiming('load_template_start');
-        });
+        void this.#completeBundle(url, lynxViewInstancePromise, key);
         break;
+    }
+  }
+
+  #queueSection(
+    msg: SectionMessage,
+    instancePromise: Promise<LynxViewInstance>,
+    key: string,
+  ) {
+    const bundle = this.#loadingBundles.get(key);
+    const previous = this.#sectionQueues.get(key) ?? Promise.resolve();
+    const queued = previous.then(() =>
+      this.#handleSection(msg, instancePromise, key, bundle)
+    ).catch(error => {
+      // A failed registration skips the remaining section handlers, but the
+      // worker has already created the scripts' Blob URLs for those messages.
+      this.#disposeScriptSection(msg);
+      throw error;
+    });
+    this.#sectionQueues.set(key, queued);
+    void queued.catch(() => {});
+  }
+
+  async #completeBundle(
+    url: string,
+    lynxViewInstancePromise: Promise<LynxViewInstance>,
+    key: string,
+  ) {
+    try {
+      await this.#sectionQueues.get(key);
+      const bundle = this.#loadingBundles.get(key);
+      const instance = await lynxViewInstancePromise;
+      instance.backgroundThread.markTiming('decode_end');
+      instance.backgroundThread.markTiming('load_template_start');
+      if (bundle) {
+        // LepusCode may precede StyleInfo in the stream. Register all sections
+        // before executing scripts so the first render can query its styles.
+        if (bundle.lepusCode) {
+          await instance.onMTSScriptsLoaded(
+            url,
+            bundle.config?.isLazy === 'true',
+            bundle,
+          );
+        }
+        if (bundle.backgroundCode) {
+          await instance.onBTSScriptsLoaded(
+            url,
+            bundle.config?.isExternalBundle === 'true',
+            bundle,
+          );
+        }
+        this.#bundles.set(key, bundle);
+        this.#loadingBundles.delete(key);
+      }
+      this.#resolvePromise(key);
+    } catch (error) {
+      this.#removeBundle(key);
+      this.#rejectPromise(key, error);
+    } finally {
+      this.#cleanup(key);
+      this.#loadingPromises.delete(key);
+      this.#sectionQueues.delete(key);
     }
   }
 
   async #handleSection(
     msg: SectionMessage,
     instancePromise: Promise<LynxViewInstance>,
+    key: string,
+    bundle: DecodedTemplate | undefined,
   ) {
     const [
       instance,
@@ -238,11 +321,20 @@ export class TemplateManager {
       instancePromise,
       wasm.then((wasm) => (wasm.wasmInstance.StyleSheetResource)),
     ]);
-    const { label, data, url, config } = msg;
+    const { label, data, url } = msg;
+    // A decode error can reject the load while this section awaits its view.
+    // A retry owns a different bundle, even when it reuses the same cache key.
+    if (!bundle || this.#loadingBundles.get(key) !== bundle) {
+      this.#disposeScriptSection(msg);
+      return;
+    }
     switch (label) {
       case TemplateSectionLabel.Configurations: {
         instance.backgroundThread.markTiming('decode_start');
-        this.#setConfig(url, data);
+        this.#setConfig(key, data);
+        if (instance.templateUrl === url) {
+          instance.template = this.#loadingBundles.get(key);
+        }
         instance.onPageConfigReady(data);
         break;
       }
@@ -251,32 +343,38 @@ export class TemplateManager {
           new Uint8Array(data as ArrayBuffer),
           document,
         );
-        const bundle = this.#loadingBundles.get(url);
-        if (bundle) {
-          bundle.styleSheet = resource;
-        }
-        instance.onStyleInfoReady(url);
+        bundle.styleSheet = resource;
+        instance.onStyleInfoReady(url, bundle);
         break;
       }
       case TemplateSectionLabel.LepusCode: {
         const blobMap = data as Record<string, string>;
-        this.#setLepusCode(url, blobMap);
-        instance.onMTSScriptsLoaded(url, config!['isLazy'] === 'true');
+        this.#setLepusCode(key, blobMap);
         break;
       }
 
       case TemplateSectionLabel.CustomSections: {
-        this.#setCustomSection(url, data);
+        this.#setCustomSection(key, data);
         break;
       }
       case TemplateSectionLabel.Manifest: {
         const blobMap = data as Record<string, string>;
-        this.#setBackgroundCode(url, blobMap);
-        instance.onBTSScriptsLoaded(url);
+        this.#setBackgroundCode(key, blobMap);
         break;
       }
       default:
         throw new Error(`Unknown section label: ${label}`);
+    }
+  }
+
+  #disposeScriptSection({ label, data }: SectionMessage) {
+    if (
+      label === TemplateSectionLabel.LepusCode
+      || label === TemplateSectionLabel.Manifest
+    ) {
+      for (const blobUrl of Object.values(data as Record<string, string>)) {
+        URL.revokeObjectURL(blobUrl);
+      }
     }
   }
 
