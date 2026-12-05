@@ -24,8 +24,10 @@ import { ReactRefreshRspackPlugin } from '../src/ReactRefreshRspackPlugin.js';
 
 const require = createRequire(import.meta.url);
 const refreshPackageEntry = require.resolve('@lynx-js/react/refresh');
-const reactPackageDir = path.dirname(
-  require.resolve('@lynx-js/react/package.json'),
+const reactPackageJson = require.resolve('@lynx-js/react/package.json');
+const reactPackageDir = path.dirname(reactPackageJson);
+const lynxRuntimePackageDir = path.dirname(
+  createRequire(reactPackageJson).resolve('@lynx-js/lynx-runtime/package.json'),
 );
 const refreshPackageDir = path.dirname(refreshPackageEntry);
 const pluginRuntimeDir = path.resolve(
@@ -35,6 +37,7 @@ const pluginRuntimeDir = path.resolve(
 const loaderExclude = [
   /[\\/]node_modules[\\/]/,
   reactPackageDir,
+  lynxRuntimePackageDir,
   refreshPackageDir,
   pluginRuntimeDir,
   ReactRefreshRspackPlugin.loader,

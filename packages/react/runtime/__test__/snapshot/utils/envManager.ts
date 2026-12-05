@@ -1,7 +1,7 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { getJSModule } from './jsModule.js';
+import { getJSModule, resetDefaultLynxApp } from './jsModule.js';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
@@ -18,6 +18,8 @@ import { hydrationMap } from '../../../src/snapshot/snapshot/snapshotInstanceHyd
 import { snapshotManager } from '../../../src/snapshot/snapshot/definition.js';
 import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-ref-init-value.js';
 import { clearMainThreadRefLastIdForTesting } from '../../../src/core/main-thread-ref.js';
+import { injectCalledByNative } from '../../../src/snapshot/lynx/calledByNative.js';
+import { injectTt } from '../../../src/snapshot/lynx/tt.js';
 
 export class EnvManager {
   root: typeof __root | undefined;
@@ -108,8 +110,11 @@ export class EnvManager {
     workletImpl?._refImpl?.clearFirstScreenWorkletRefMap?.();
     workletImpl?._eventDelayImpl?.clearDelayedWorklets?.(true);
     getJSModule('GlobalEventEmitter')?.clear();
+    resetDefaultLynxApp();
     this.switchToBackground();
+    injectTt();
     this.switchToMainThread();
+    injectCalledByNative();
   }
 }
 

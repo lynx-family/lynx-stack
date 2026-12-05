@@ -35,7 +35,7 @@ if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
   setRoot(new BackgroundSnapshotInstance('root'));
 }
 
-type RootRenderGuard = () => boolean;
+type RootRenderGuard = (notify: boolean) => boolean;
 let rootRenderGuard: RootRenderGuard | undefined;
 
 function setRootRenderGuard(guard?: RootRenderGuard): RootRenderGuard | undefined {
@@ -44,8 +44,8 @@ function setRootRenderGuard(guard?: RootRenderGuard): RootRenderGuard | undefine
   return previous;
 }
 
-function shouldIgnoreRootRender(): boolean {
-  return rootRenderGuard?.() ?? false;
+function shouldIgnoreRootRender(notify = true): boolean {
+  return rootRenderGuard?.(notify) ?? false;
 }
 
 export { __root, setRoot, setRootRenderGuard, shouldIgnoreRootRender };

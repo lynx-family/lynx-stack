@@ -7,7 +7,17 @@ import '../../lynx.js';
 import { createElement, options, render } from 'preact';
 import type { ComponentType, ContainerNode, VNode } from 'preact';
 
-import { addReloadScopedEventListener } from '../../core/reload-scoped-event.js';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+import {
+  flushElementTree,
+  isDestroyed as isMtsDestroyed,
+  onDestroy as onMtsDestroy,
+  onMessage as onMtsMessage,
+  onRenderPage,
+  sendMessage as sendMtsMessage,
+} from '@lynx-js/lynx-runtime/mts';
+
+import { onReloadScopedMessage } from '../../core/reload-scoped-event.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { prepareMainThreadFunctionCtx } from '../../core/thread-function-call/main-thread.js';
 import type { PendingMainThreadCall } from '../../core/thread-function-call/main-thread.js';
@@ -32,7 +42,7 @@ import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { updateMainThread } from '../lifecycle/patch/updateMainThread.js';
 import { RefProxy } from '../lifecycle/ref/delay.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
-import { enablePublishEvent, publishEvent } from '../lynx/tt.js';
+import { publishEvent } from '../lynx/tt.js';
 import { hydrate as hydrateMainThread } from '../renderToOpcodes/hydrate.js';
 import { render as renderFirstFrame } from '../renderToOpcodes/index.js';
 import {
@@ -86,10 +96,6 @@ interface Instance {
   queue: Pending[];
   inFlight?: Pending | undefined;
 }
-interface EventTarget {
-  addEventListener(type: string, listener: (event: { data: unknown }) => void): void;
-  removeEventListener(type: string, listener: (event: { data: unknown }) => void): void;
-}
 
 function forgetIds(node: SnapshotInstance): void {
   snapshotInstanceManager.values.delete(node.__id);
@@ -133,7 +139,6 @@ const providers = new Map<string, ComponentProvider>();
 let initialized = false;
 
 function initialize(): void {
-  const mts = typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__;
   const instances = new Map<string, Instance>();
   const frames = new Map<string, TransferFirstFrame>();
   const disposed = new Set<string>();
@@ -144,7 +149,7 @@ function initialize(): void {
   const removers: (() => void)[] = [];
   const patchedDelays = new WeakSet<object>();
   const pendingCreates: CreateTransferEvent[] = [];
-  let pageReady = !mts;
+  let pageReady = !__LEPUS__;
   let active: Instance | undefined;
   let activeVersion: number | undefined;
 
@@ -168,19 +173,22 @@ function initialize(): void {
   }
 
   function send(type: string, data: unknown) {
-    const target = mts ? lynx.getJSContext() : lynx.getCoreContext();
-    target.dispatchEvent({ type, data: JSON.stringify(data) });
+    const payload = JSON.stringify(data);
+    if (__LEPUS__) {
+      sendMtsMessage(type, payload);
+    } else {
+      bindPage().sendMessage(type, payload);
+    }
   }
-  function listen<T>(target: EventTarget, type: string, listener: (data: T) => void) {
-    const callback = (event: { data: unknown }) => {
+  function listenMessage<T>(type: string, listener: (data: T) => void) {
+    const callback = (data: string) => {
       try {
-        listener((typeof event.data === 'string' ? JSON.parse(event.data) : event.data) as T);
+        listener(JSON.parse(data) as T);
       } catch (error) {
         lynx.reportError(error as Error);
       }
     };
-    target.addEventListener(type, callback);
-    removers.push(() => target.removeEventListener(type, callback));
+    removers.push(__LEPUS__ ? onMtsMessage(type, callback) : bindPage().onMessage(type, callback));
   }
   function withInstance<T>(instance: Instance | undefined, fn: () => T, version = instance?.version): T {
     const previous = active;
@@ -234,7 +242,7 @@ function initialize(): void {
       instance.main = root;
     }
     __pendingListUpdates.flush();
-    __FlushElementTree(__page, {});
+    flushElementTree();
     send('__TransferFirstFrame', { transferId: instance.init.transferId, snapshot: JSON.stringify(root) });
   }
   /** Releases the commits of an instance that will never be applied. */
@@ -344,7 +352,7 @@ function initialize(): void {
       queue: [],
     };
     instances.set(init.transferId, instance);
-    if (mts) {
+    if (__LEPUS__) {
       const element = instance.element = __CreateElement('transfer-view', __pageId);
       __SetAttribute(element, 'transfer-id', init.transferId);
       __AppendElement(__page, element);
@@ -378,7 +386,7 @@ function initialize(): void {
     const instance = replaceProps(update);
     if (!instance) return;
     // The main thread keeps its elements; background commits bring them up to date.
-    if (mts) {
+    if (__LEPUS__) {
       send('__UpdateTransfer', update);
       return;
     }
@@ -390,7 +398,7 @@ function initialize(): void {
     if (!instance) return;
     instance.version++;
     instance.seq = 0;
-    if (mts) {
+    if (__LEPUS__) {
       send('__ReloadTransfer', update);
       renderMain(instance);
       return;
@@ -412,28 +420,30 @@ function initialize(): void {
     if (instance) {
       instance.phase = 'disposed';
       release(instance);
-      if (instance.main) {
-        forgetIds(instance.main);
-        instance.main.removeChildren();
+      if (__LEPUS__) {
+        forgetIds(instance.main!);
+        instance.main!.removeChildren();
         __RemoveElement(__page, instance.element!);
-        __FlushElementTree(__page, {});
-      } else if (instance.background) {
+        if (!isMtsDestroyed()) {
+          flushElementTree();
+        }
+      } else {
         withInstance(instance, () => render(null, instance.background as unknown as ContainerNode));
-        instance.background.tearDown();
+        instance.background!.tearDown();
       }
       instances.delete(scope.transferId);
     }
-    if (notify) send(mts ? '__DestroyTransfer' : '__TransferDisposed', { transferId: scope.transferId });
+    if (notify) send(__LEPUS__ ? '__DestroyTransfer' : '__TransferDisposed', { transferId: scope.transferId });
   }
 
   // Business code may call `root.render` before registering; the page root never renders on transfer pages.
   if (__root.__jsx !== undefined) {
     warnRootRenderOnTransferPage();
     __root.__jsx = undefined;
-    if (!mts) render(null, __root as unknown as ContainerNode);
+    if (!__LEPUS__) render(null, __root as unknown as ContainerNode);
   }
-  const previousRootRenderGuard = setRootRenderGuard(() => {
-    warnRootRenderOnTransferPage();
+  const previousRootRenderGuard = setRootRenderGuard((notify) => {
+    if (notify) warnRootRenderOnTransferPage();
     return true;
   });
   removers.push(() => {
@@ -472,27 +482,40 @@ function initialize(): void {
     });
   }
 
-  if (mts) {
-    listen<[Record<string, unknown>?]>(lynx.getEngine(), '__RenderPage', ([initData]) => {
-      lynx.__initData = initData ?? {};
-      setupPage(__CreatePage('0', 0));
-      (__root as SnapshotInstance).ensureElements();
-      __FlushElementTree(__page, {});
-      pageReady = true;
-      pendingCreates.splice(0).forEach(init => {
+  if (__LEPUS__) {
+    const native = lynx.getNative();
+    function listenNative<T>(type: string, listener: (data: T) => void) {
+      const callback = (event: { data: unknown }) => {
         try {
-          create(init);
+          listener(event.data as T);
         } catch (error) {
           lynx.reportError(error as Error);
         }
-      });
-    });
-    const native = lynx.getNative();
-    listen(native, '__CreateTransfer', create);
-    listen(native, '__UpdateTransfer', updateProps);
-    listen(native, '__ReloadTransfer', reloadProps);
-    listen<Scope>(native, '__DestroyTransfer', scope => dispose(scope));
-    listen<TransferCommit>(lynx.getJSContext(), '__TransferCommit', packet => {
+      };
+      native.addEventListener(type, callback);
+      removers.push(() => native.removeEventListener(type, callback));
+    }
+    removers.push(
+      onRenderPage(initData => {
+        lynx.__initData = initData;
+        setupPage(__CreatePage('0', 0));
+        (__root as SnapshotInstance).ensureElements();
+        flushElementTree();
+        pageReady = true;
+        pendingCreates.splice(0).forEach(init => {
+          try {
+            create(init);
+          } catch (error) {
+            lynx.reportError(error as Error);
+          }
+        });
+      }),
+    );
+    listenNative('__CreateTransfer', create);
+    listenNative('__UpdateTransfer', updateProps);
+    listenNative('__ReloadTransfer', reloadProps);
+    listenNative<Scope>('__DestroyTransfer', scope => dispose(scope));
+    listenMessage<TransferCommit>('__TransferCommit', packet => {
       const instance = instances.get(packet.transferId);
       // Commits rendered before a props update belong to a replaced first frame.
       if (instance && packet.version !== instance.version) return;
@@ -512,7 +535,7 @@ function initialize(): void {
       const { transferId, version, seq } = packet;
       send('__TransferCommitResult', { transferId, version, seq, status });
     });
-    listen<Scope>(lynx.getJSContext(), '__TransferDisposed', scope => dispose(scope, false));
+    listenMessage<Scope>('__TransferDisposed', scope => dispose(scope, false));
   } else {
     // Background commits belong to transfer instances and travel through scoped events.
     replaceCommitHook((vnode, patchList, patchOptions, finish) => {
@@ -580,10 +603,8 @@ function initialize(): void {
       });
     });
     // First-frame events use main-thread IDs that are only bound by background hydration.
-    const app = lynx.getApp();
-    app.publishEvent = publishTransferEvent;
-    app.publicComponentEvent = (_componentId, handlerName, data) => publishTransferEvent(handlerName, data);
-    removers.push(enablePublishEvent);
+    const page = bindPage();
+    removers.push(page.setEventHandler(publishTransferEvent));
     function scheduleRefTask(id: number, task: () => void): void {
       const node = backgroundSnapshotInstanceManager.values.get(hydrationMap.get(id) ?? id);
       const instance = snapshotOwner(node);
@@ -613,19 +634,20 @@ function initialize(): void {
     }
     setSnapshotRefProxy(TransferRefProxy);
     removers.push(() => setSnapshotRefProxy());
-    const core = lynx.getCoreContext();
-    removers.push(addReloadScopedEventListener<RunWorkletCtxRetData>(core, WorkletEvents.FunctionCallRet, data => {
-      const call = workletReturns.get(data.resolveId);
-      if (!call) return;
-      workletReturns.delete(data.resolveId);
-      call.resolve(data.returnValue);
-    }));
-    listen(core, '__CreateTransfer', create);
-    listen(core, '__TransferFirstFrame', acceptFrame);
-    listen(core, '__UpdateTransfer', updateProps);
-    listen(core, '__ReloadTransfer', reloadProps);
-    listen<Scope>(core, '__DestroyTransfer', scope => dispose(scope, false));
-    listen<TransferCommitResult>(core, '__TransferCommitResult', result => {
+    removers.push(
+      onReloadScopedMessage<RunWorkletCtxRetData>(page.onMessage, WorkletEvents.FunctionCallRet, data => {
+        const call = workletReturns.get(data.resolveId);
+        if (!call) return;
+        workletReturns.delete(data.resolveId);
+        call.resolve(data.returnValue);
+      }),
+    );
+    listenMessage('__CreateTransfer', create);
+    listenMessage('__TransferFirstFrame', acceptFrame);
+    listenMessage('__UpdateTransfer', updateProps);
+    listenMessage('__ReloadTransfer', reloadProps);
+    listenMessage<Scope>('__DestroyTransfer', scope => dispose(scope, false));
+    listenMessage<TransferCommitResult>('__TransferCommitResult', result => {
       const instance = instances.get(result.transferId);
       const item = instance?.inFlight;
       if (!instance || !item || item.packet.version !== result.version || item.packet.seq !== result.seq) return;
@@ -651,14 +673,15 @@ function initialize(): void {
     });
   }
 
-  listen(lynx.getNative(), '__DestroyLifetime', () => {
+  const onLifetimeDestroy = () => {
     instances.forEach(instance => dispose(instance.init, false));
     removers.splice(0).forEach(remove => remove());
-    if (!mts) {
+    if (!__LEPUS__) {
       if (delayedEvents) delayedEvents.length = 0;
       replaceCommitHook();
     }
-  });
+  };
+  removers.push(__LEPUS__ ? onMtsDestroy(onLifetimeDestroy) : bindPage().onDestroy(onLifetimeDestroy));
 }
 
 /**

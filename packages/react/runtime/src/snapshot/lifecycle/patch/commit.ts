@@ -22,6 +22,8 @@
 import { options } from 'preact';
 import type { VNode } from 'preact';
 
+import type { MTSFlushOptions, PipelineOptions } from '@lynx-js/lynx-runtime';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import {
@@ -64,7 +66,7 @@ interface Patch {
 interface PatchList {
   patchList: Patch[];
   delayedRunOnMainThreadData?: RunWorkletCtxData[];
-  flushOptions?: FlushOptions;
+  flushOptions?: MTSFlushOptions;
 }
 
 /**
@@ -162,7 +164,10 @@ function replaceCommitHook(transport: CommitTransport = nativeTransport): void {
         }
       });
 
-      sendMTRefInitValueToMainThread();
+      // Unmount still collects removals and runs refs/effects without MTS work.
+      if (!bindPage().isDestroyed()) {
+        sendMTRefInitValueToMainThread();
+      }
 
       // Collect patches for this update
       const snapshotPatch = takeGlobalSnapshotPatch();

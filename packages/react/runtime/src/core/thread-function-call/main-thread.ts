@@ -2,16 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
 import { onFunctionCall } from './return-value.js';
-import { isSdkVersionGt } from '../../shared/version.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import type { Worklet } from '../../worklet-runtime/bindings/types.js';
 import { registerBackgroundFunctionCtx } from '../background-function/run-on-background.js';
 import { isMainThreadFunction } from '../main-thread-function.js';
 import { isMtsEnabled } from '../mts-capability.js';
-import { dispatchReloadScopedEvent } from '../reload-scoped-event.js';
+import { sendReloadScopedMessage } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed } from '../runtime-destroy.js';
+import { isSdkVersionGt } from '../version.js';
 
 export interface PendingMainThreadCall {
   worklet: Worklet;
@@ -51,9 +54,11 @@ export function createRunOnMainThread(
     if (!isMtsEnabled()) {
       throw new Error('runOnMainThread requires Lynx sdk version 2.14.');
     }
+    /* v8 ignore next */
+    const page = __JS__ ? bindPage() : undefined;
     return async (...params: Parameters<Fn>): Promise<R> => {
       return new Promise((resolve) => {
-        if (isRuntimeDestroyed()) return;
+        if (isRuntimeDestroyed(page)) return;
         const worklet = fn as unknown as Worklet;
         if (options.scheduleMainThreadWorklet?.({ worklet, params, resolve })) return;
 
@@ -61,11 +66,11 @@ export function createRunOnMainThread(
         const data = {
           worklet,
           params,
-          resolveId: onFunctionCall(resolve),
+          resolveId: onFunctionCall(resolve, page),
         } as RunWorkletCtxData;
 
         if (options.shouldDispatchRunOnMainThreadDirectly()) {
-          dispatchRunOnMainThreadEvent(data);
+          dispatchRunOnMainThreadEvent(data, page);
           return;
         }
 
@@ -85,6 +90,9 @@ export function prepareMainThreadFunctionCtx(worklet: unknown): void {
   }
 }
 
-function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData): void {
-  dispatchReloadScopedEvent(lynx.getCoreContext(), { type: WorkletEvents.runWorkletCtx, data });
+function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData, page: BTSPageRuntime | undefined): void {
+  /* v8 ignore next */
+  if (__JS__) {
+    sendReloadScopedMessage(page!.sendMessage, WorkletEvents.runWorkletCtx, data);
+  }
 }

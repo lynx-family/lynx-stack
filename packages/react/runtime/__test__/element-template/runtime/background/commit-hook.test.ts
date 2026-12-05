@@ -86,6 +86,9 @@ function installDataChangeHarness() {
     }),
   };
   const originalGetJSModule = lynx.getJSModule;
+  const app = lynx.getApp() as { GlobalEventEmitter?: unknown };
+  const originalAppEmitter = app.GlobalEventEmitter;
+  app.GlobalEventEmitter = emitter;
   lynx.getJSModule = ((moduleName: string) => {
     if (moduleName === 'GlobalEventEmitter') {
       return emitter;
@@ -107,6 +110,7 @@ function installDataChangeHarness() {
     },
     restore() {
       options.debounceRendering = previousDebounce;
+      app.GlobalEventEmitter = originalAppEmitter;
       lynx.getJSModule = originalGetJSModule;
     },
   };

@@ -21,6 +21,7 @@ import {
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
+import { injectTt } from '../../../src/snapshot/lynx/tt';
 import { globalEnvManager } from '../utils/envManager';
 import { waitSchedule } from '../utils/nativeMethod';
 
@@ -89,13 +90,16 @@ function ack(transferId, seq, status = 'applied', version = 0) {
 beforeAll(() => {
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();
+  const app = { ...lynx.getApp() };
   vi.stubGlobal('lynx', {
     ...lynx,
+    getApp: () => app,
     getCoreContext: () => link,
     getJSContext: () => link,
     getNative: () => native,
     reportError,
   });
+  injectTt();
 });
 
 afterAll(() => {
@@ -665,7 +669,8 @@ describe('transfer (background thread)', () => {
   });
 
   it('removes its listeners and restores runtime hooks when the lifetime is destroyed', () => {
-    native.fire('__DestroyLifetime', {});
+    expect(native.count()).toBe(0);
+    lynx.getApp().callDestroyLifetimeFun();
     expect(link.count()).toBe(0);
     expect(native.count()).toBe(0);
     root.render(<Page />);
