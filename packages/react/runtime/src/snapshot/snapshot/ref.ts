@@ -1,9 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
-
-import { workletUnRef } from './workletRef.js';
+import { detachWorkletRefs } from './workletRef.js';
 import { OrdinaryRefEffectQueue, normalizeRefValue } from '../../core/ref.js';
 import type { OrdinaryRef } from '../../core/ref.js';
 import { RefProxy } from '../lifecycle/ref/delay.js';
@@ -26,19 +24,11 @@ type Ref = OrdinaryRef<RefProxy> & {
   __ref?: { value: number };
 };
 
-function unref(snapshot: SnapshotInstance, recursive: boolean): void {
-  snapshot.__worklet_ref_set?.forEach(v => {
-    if (v) {
-      workletUnRef(v as Worklet | WorkletRefImpl<Element>);
-    }
+function unref(snapshot: SnapshotInstance): void {
+  detachWorkletRefs(snapshot);
+  snapshot.childNodes.forEach(it => {
+    unref(it);
   });
-  snapshot.__worklet_ref_set?.clear();
-
-  if (recursive) {
-    snapshot.childNodes.forEach(it => {
-      unref(it, recursive);
-    });
-  }
 }
 
 function updateRef(

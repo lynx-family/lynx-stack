@@ -79,7 +79,7 @@ export function applyNodesRefRemoveChild(
   // runs. Without this, `main-thread:ref` callbacks on portaled subtrees
   // leak — `worklet._unmount` is never invoked, and any `WorkletRefImpl`
   // keeps pointing at the removed element.
-  unref(child, true);
+  unref(child);
   const host = resolveNodesRefHost(identifier);
   // If the host is gone, its entire DOM subtree (including this portaled
   // child) was already removed by whoever unmounted the host — the

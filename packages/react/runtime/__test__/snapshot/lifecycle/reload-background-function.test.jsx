@@ -221,7 +221,6 @@ it('rebinds and retains module-scope main-thread callbacks across ordinary reloa
     lynx.getNativeApp().callLepusMethod.mockClear();
     lynx.getApp().OnLifecycleEvent(...__OnLifecycleEvent.mock.lastCall);
     flushPatch(true);
-    return Array.from(__root.__element_root.children[0].__worklet_ref_set ?? [])[0];
   }
 
   const workletGlobals = {
