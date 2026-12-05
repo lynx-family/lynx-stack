@@ -1,5 +1,25 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.3.0
+
+### Minor Changes
+
+- Support LynXML source entries in external bundles built with pluginLynx. ([#4447](https://github.com/lynx-family/lynx-stack/pull/4447))
+  Preserve the scope of minified main-thread external scripts when loading them into a host page.
+
+### Patch Changes
+
+- Support inline Island entries compiled into the current host or external Rslib bundle. Configure LynXML ([#4481](https://github.com/lynx-family/lynx-stack/pull/4481))
+  resources through `pluginIslands({ inline })` and reference them by ID, without
+  importing XML as JavaScript or fetching a separate bundle. Preserve first-frame
+  rendering, background readiness and independent instance lifecycles. External
+  entries retain their exports and include the inline resources' styles. Registries
+  stay local to each bundled Island runtime so independent bundles can reuse names.
+- Updated dependencies [[`b97866d`](https://github.com/lynx-family/lynx-stack/commit/b97866d3bc9874360f8a557d5a86f28c5507c2db)]:
+  - @lynx-js/debug-metadata-rsbuild-plugin@0.2.4
+  - @lynx-js/web-rsbuild-server-middleware@0.28.0
+  - @lynx-js/template-webpack-plugin@0.16.11
+
 ## 0.2.1
 
 ### Patch Changes
