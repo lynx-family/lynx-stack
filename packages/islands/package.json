@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/islands",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Embed UI across Lynx DSLs with a shared island lifecycle and runtime.",
   "repository": {
     "type": "git",

@@ -1,5 +1,15 @@
 # @lynx-js/genui
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [[`943debb`](https://github.com/lynx-family/lynx-stack/commit/943debbf8dab594dcf0b6e84d916b6fa96dd7248), [`740646d`](https://github.com/lynx-family/lynx-stack/commit/740646df22493f9a78c0929ff4113c176274098f), [`e53eb96`](https://github.com/lynx-family/lynx-stack/commit/e53eb96151ad8c7a9d1d5a73ca4be96cfbed207f), [`26b1129`](https://github.com/lynx-family/lynx-stack/commit/26b1129d76e4da997473a03665c1b6532032c284), [`64e7f74`](https://github.com/lynx-family/lynx-stack/commit/64e7f74aff018cf52c374fe1525845082bffc44f)]:
+  - @lynx-js/react-rsbuild-plugin@0.22.6
+  - @lynx-js/rsbuild-plugin@0.3.0
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+  - @lynx-js/react-signals@0.0.7
+
 ## 0.9.0
 
 ### Minor Changes

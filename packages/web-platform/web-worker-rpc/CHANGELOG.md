@@ -1,5 +1,11 @@
 # @lynx-js/web-worker-rpc
 
+## 0.28.0
+
+### Patch Changes
+
+- Fix a memory leak in asynchronous calls between threads. Every call with a return value, such as a native module call, kept its return handler in memory after the reply arrived. ([#4469](https://github.com/lynx-family/lynx-stack/pull/4469))
+
 ## 0.27.0
 
 No changes in this release.
