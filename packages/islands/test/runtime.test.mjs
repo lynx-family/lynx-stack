@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 
 import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 
+let emitIslandEvent;
 let initializeIslandBackground;
 let mountIsland;
+let registerIslandEventListener;
 let requestIslandBundle;
 
 function loadRuntime() {
@@ -32,8 +34,13 @@ function globals(values) {
 }
 
 beforeEach(async () => {
-  ({ initializeIslandBackground, mountIsland, requestIslandBundle } =
-    await loadRuntime());
+  ({
+    emitIslandEvent,
+    initializeIslandBackground,
+    mountIsland,
+    registerIslandEventListener,
+    requestIslandBundle,
+  } = await loadRuntime());
   const page = { id: 0 };
   globals({
     __GetPageElement: () => page,
@@ -588,4 +595,83 @@ test('a missing mount page or container disposes the renderer before its render 
     assert.equal(renders, 0);
     assert.equal(disposals, 1);
   }
+});
+
+test('background events route through GlobalEventEmitter by instanceId without mutating lynx', () => {
+  const listeners = new Map();
+  const emitter = {
+    addListener(name, fn) {
+      const list = listeners.get(name) ?? [];
+      list.push(fn);
+      listeners.set(name, list);
+    },
+    removeListener(name, fn) {
+      const list = listeners.get(name);
+      if (!list) return;
+      listeners.set(name, list.filter(item => item !== fn));
+    },
+    emit(name, args) {
+      for (const fn of listeners.get(name) ?? []) {
+        fn(...args);
+      }
+    },
+  };
+  const host = {
+    getJSModule(name) {
+      return name === 'GlobalEventEmitter' ? emitter : undefined;
+    },
+  };
+  globals({ lynx: host });
+  const receivedA = [];
+  const receivedB = [];
+  const cleanupA = registerIslandEventListener('mount-a', event => {
+    receivedA.push(event);
+  });
+  const cleanupB = registerIslandEventListener('mount-b', event => {
+    receivedB.push(event);
+  });
+
+  // Zero custom properties or symbols are added to `lynx`.
+  assert.deepEqual(Object.getOwnPropertySymbols(host), []);
+
+  emitIslandEvent('mount-a', { type: 'tick', value: 1 });
+  emitIslandEvent('mount-b', { type: 'tick', value: 2 });
+  emitIslandEvent('unknown', { type: 'tick', value: 3 });
+  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
+  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
+
+  // Cleaning up an earlier listener leaves another listener on the same ID intact.
+  const second = [];
+  const cleanupSecond = registerIslandEventListener('mount-a', event => {
+    second.push(event);
+  });
+  cleanupA();
+  emitIslandEvent('mount-a', { type: 'tick', value: 4 });
+  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
+  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
+
+  cleanupSecond();
+  cleanupB();
+  emitIslandEvent('mount-a', { type: 'tick', value: 5 });
+  emitIslandEvent('mount-b', { type: 'tick', value: 6 });
+  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
+  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
+
+  // Missing global lynx or getJSModule is a safe no-op for both register and emit.
+  globals({ lynx: {} });
+  const noopCleanup = registerIslandEventListener('mount-a', assert.fail);
+  assert.equal(noopCleanup(), undefined);
+  assert.equal(
+    emitIslandEvent('mount-a', { type: 'tick', value: 7 }),
+    undefined,
+  );
+  globals({ lynx: undefined });
+  assert.equal(
+    registerIslandEventListener('mount-a', assert.fail)(),
+    undefined,
+  );
+  assert.equal(
+    emitIslandEvent('mount-a', { type: 'tick', value: 8 }),
+    undefined,
+  );
 });

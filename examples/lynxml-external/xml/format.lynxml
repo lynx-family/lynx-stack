@@ -22,7 +22,7 @@
   </style>
   <script thread="main">
     module.exports.create = function () {
-      let container, title, result, background, reply;
+      let container, title, result, background, reply, instanceId;
       let revision = 0;
       let ready = false;
       let disposed = false;
@@ -45,7 +45,7 @@
       function requestFormat(props) {
         background.dispatchEvent({
           type: 'format-title',
-          data: { title: props.title, reply, revision: ++revision },
+          data: { title: props.title, reply, revision: ++revision, instanceId },
         });
       }
 
@@ -56,10 +56,11 @@
           result = row(context.pageId, 'Background thread: waiting', 'format-result');
           reply = 'format-result:' + __GetElementUniqueID(title.text);
         },
-        onBackgroundReady(props) {
+        onBackgroundReady(props, context) {
           if (ready || disposed) return;
           background = lynx.getJSContext();
           background.addEventListener(reply, showResult);
+          instanceId = context?.instanceId;
           ready = true;
           requestFormat(props);
         },
@@ -81,10 +82,14 @@
   <script thread="background">
     const main = lynx.getCoreContext();
     main.addEventListener('format-title', ({ data }) => {
+      const formatted = data.title.trim().toUpperCase();
       main.dispatchEvent({
         type: data.reply,
-        data: { title: data.title.trim().toUpperCase(), revision: data.revision },
+        data: { title: formatted, revision: data.revision },
       });
+      if (data.instanceId) {
+        emitIslandEvent(data.instanceId, { type: 'formatted', title: formatted });
+      }
     });
   </script>
 </lynx>

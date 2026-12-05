@@ -12,7 +12,7 @@ For a logical entry named `card`, the external bundle provides:
 | `card__main-thread` | Main-thread module exporting `create()`, which returns a fresh renderer per mounted instance.               |
 | `card:CSS`          | Optional stylesheet adopted by the Island runtime.                                                          |
 
-The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
+The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props, context)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
 
 <!-- eslint-disable import/no-commonjs -- Compiled Lynx sections support CommonJS exports. -->
 
@@ -26,7 +26,7 @@ Other module formats can use their own export syntax as long as the compiled mai
 
 `defineExternalBundleRslibConfig` can assemble the thread entries and styles into an external bundle. Choose the source compiler or DSL plugin that fits the producer. The following LynXML setup is one supported path.
 
-For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand:
+For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand on the main thread and `emitIslandEvent(instanceId, event)` on the background thread:
 
 ```js
 registerIsland(createLabel);
@@ -138,7 +138,7 @@ use suitable class and event names when multiple producers coexist.
 
 The built Island is embedded within another host's UI. The host provides its surrounding UI and a mount container, loads the Island bundle, passes props and manages the renderer's lifecycle. The producer renders its own nodes inside that container.
 
-ReactLynx is one possible host environment. Import `Island` from `@lynx-js/islands/react` and place `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} />` inside the host's component tree. The ReactLynx adapter manages the container and renderer lifecycle, and the Island runtime loads the renderer and adopts its stylesheet.
+ReactLynx is one possible host environment. Import `Island` from `@lynx-js/islands/react` and place `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} onEvent={handleEvent} onError={handleError} />` inside the host's component tree. Only `onError` and `onEvent` accept Island callback functions; `props` must contain only JSON-serializable basic data because non-serializable values such as functions are lost across threads and cannot be received inside the Island. The ReactLynx adapter manages the container, background event registration, and renderer lifecycle, and the Island runtime loads the renderer and adopts its stylesheet.
 
 For a bundle that must participate in the first frame when available within the wait budget, use `entry={{ url: bundleUrl, name: 'label', mode: 'sync' }}`. On Native, this calls `fetchBundle().wait(5)` when the resource is still pending. The default `'async'` mode uses immediately available resources and otherwise keeps loading without blocking. A timed-out wait or a platform without `wait()` uses asynchronous completion. Both modes share the request and result, and changing the mode keeps an already mounted renderer. Background initialization still triggers `onBackgroundReady` separately.
 

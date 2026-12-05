@@ -1,6 +1,7 @@
 .results {
   display: flex;
   flex-direction: column;
+  height: 100vh;
   padding: 24px;
   background-color: #f3f5f9;
 }
@@ -30,4 +31,13 @@
 .result {
   margin-top: 12px;
   font-size: 16px;
+}
+
+.event-status {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #f3f5f9;
+  color: #243f7a;
+  font-size: 14px;
 }

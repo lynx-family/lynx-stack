@@ -2,8 +2,17 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { requestIslandBundle } from '@lynx-js/islands';
-import type { IslandEntry, IslandRenderer } from '@lynx-js/islands';
+import {
+  emitIslandEvent,
+  registerIslandEventListener,
+  requestIslandBundle,
+} from '@lynx-js/islands';
+import type {
+  IslandBackgroundContext,
+  IslandEntry,
+  IslandEvent,
+  IslandRenderer,
+} from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
 import type { IslandEntry as ReactIslandEntry } from '@lynx-js/islands/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
@@ -39,7 +48,37 @@ const renderer: IslandRenderer<{ title: string }> = {
     __AppendElement(node, __CreateRawText(props.title));
     void nativePage;
   },
+  onBackgroundReady(_props, context: IslandBackgroundContext) {
+    const id: string = context.instanceId;
+    void id;
+  },
   update: () => undefined,
   dispose: () => undefined,
 };
 void renderer;
+
+interface QuoteEvent extends IslandEvent {
+  type: 'quote';
+  symbol: string;
+  price: number;
+}
+const handleQuote = (event: QuoteEvent) => event.price;
+<Island entry={inline} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />;
+const unregister = registerIslandEventListener<QuoteEvent>(
+  'island:1',
+  handleQuote,
+);
+emitIslandEvent<QuoteEvent>('island:1', {
+  type: 'quote',
+  symbol: 'LYNX',
+  price: 42,
+});
+// @ts-expect-error QuoteEvent requires symbol and price.
+emitIslandEvent<QuoteEvent>('island:1', { type: 'quote' });
+unregister();
+const invalidEvent: IslandEvent = {
+  type: 'quote',
+  // @ts-expect-error Event data must be serializable, including nested fields.
+  payload: { callback: handleQuote },
+};
+void invalidEvent;
