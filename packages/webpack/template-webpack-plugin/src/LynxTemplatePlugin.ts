@@ -853,9 +853,10 @@ class LynxTemplatePluginImpl {
         compilation.addRuntimeModule(
           chunk,
           new LynxAsyncChunksRuntimeModule((asyncChunk) => {
-            const filename = LynxTemplatePluginImpl.#getLazyBundleOwner(
+            const filename = LynxTemplatePluginImpl.#getLazyBundleOf(
               compilation,
-              asyncChunk.id!,
+              chunk,
+              asyncChunk,
             );
 
             if (filename === undefined) {
@@ -1013,10 +1014,168 @@ class LynxTemplatePluginImpl {
       },
     );
 
+    asyncChunkGroups = LynxTemplatePluginImpl.#splitLazyBundles(
+      compilation,
+      asyncChunkGroups,
+    );
+
     LynxTemplatePluginImpl.#asyncChunkGroups.set(compilation, asyncChunkGroups);
 
     return asyncChunkGroups;
   }
+
+  /** The lazy bundle that a lazy bundle was split from, by name. */
+  static #lazyBundleBases = new WeakMap<Compilation, Map<string, string>>();
+
+  /**
+   * An unnamed `import()` creates one chunk group per importing module, and
+   * the chunks of these groups differ when their entries do not contain the
+   * same modules. A lazy bundle holds one chunk per layer, so such groups
+   * cannot make up one lazy bundle: emit one lazy bundle per set of chunks
+   * instead, the way a web build emits one file per chunk.
+   */
+  static #splitLazyBundles(
+    compilation: Compilation,
+    asyncChunkGroups: Record<string, ChunkGroup[]>,
+  ): Record<string, ChunkGroup[]> {
+    const bases = new Map<string, string>();
+    LynxTemplatePluginImpl.#lazyBundleBases.set(compilation, bases);
+    let importers: Map<ChunkGroup, string[]> | undefined;
+
+    const result: Record<string, ChunkGroup[]> = {};
+    for (const [name, chunkGroups] of Object.entries(asyncChunkGroups)) {
+      result[name] = chunkGroups;
+      if (name === '' || chunkGroups.some(group => group.name != null)) {
+        continue;
+      }
+
+      // Only a lazy bundle that would hold several chunks of its own in one
+      // layer is split.
+      const groups = new Set(chunkGroups);
+      const chunksOfLayer = new Map<string, number>();
+      let conflicting = false;
+      for (const chunk of new Set(chunkGroups.flatMap(group => group.chunks))) {
+        if (![...chunk.groupsIterable].every(group => groups.has(group))) {
+          continue;
+        }
+        // A build without layers has one chunk per lazy bundle.
+        const layer = getChunkLayer(compilation, chunk) ?? '';
+        const count = (chunksOfLayer.get(layer) ?? 0) + 1;
+        chunksOfLayer.set(layer, count);
+        conflicting ||= count > 1;
+      }
+      if (!conflicting) {
+        continue;
+      }
+
+      // The groups of one importing module belong together: its main-thread
+      // and its background import. Importing modules that end up with the
+      // same chunks share a lazy bundle.
+      importers ??= collectChunkGroupImporters(compilation);
+      const chunksOfImporter = new Map<string, Set<Chunk>>();
+      for (const group of chunkGroups) {
+        const importer = JSON.stringify(importers.get(group) ?? []);
+        let chunks = chunksOfImporter.get(importer);
+        if (!chunks) {
+          chunks = new Set();
+          chunksOfImporter.set(importer, chunks);
+        }
+        for (const chunk of group.chunks) {
+          chunks.add(chunk);
+        }
+      }
+      const chunkIndex = new Map<Chunk, number>();
+      const variantOfImporter = new Map<string, string>();
+      const importersOfVariant = new Map<string, string[]>();
+      for (const [importer, chunks] of chunksOfImporter) {
+        const variant = Array.from(chunks, chunk => {
+          if (!chunkIndex.has(chunk)) {
+            chunkIndex.set(chunk, chunkIndex.size);
+          }
+          return chunkIndex.get(chunk)!;
+        }).sort((a, b) => a - b).join(',');
+        variantOfImporter.set(importer, variant);
+        importersOfVariant.set(variant, [
+          ...(importersOfVariant.get(variant) ?? []),
+          importer,
+        ]);
+      }
+      if (importersOfVariant.size < 2) {
+        continue;
+      }
+
+      delete result[name];
+      for (const group of chunkGroups) {
+        const variant = variantOfImporter.get(
+          JSON.stringify(importers.get(group) ?? []),
+        )!;
+        const digest = createHash('sha256')
+          .update(
+            [name, ...importersOfVariant.get(variant)!.sort()].join('\n'),
+          )
+          .digest('hex')
+          .slice(0, 8);
+        const variantName = `${
+          name.slice(0, LAZY_BUNDLE_NAME_LIMIT - digest.length - 1)
+        }-${digest}`;
+        bases.set(variantName, name);
+        (result[variantName] ??= []).push(group);
+      }
+    }
+
+    return result;
+  }
+
+  /**
+   * Return the lazy bundle that the runtime of `runtimeChunk` loads for an
+   * async chunk. A chunk can be part of several lazy bundles that were split
+   * from one: take the one that an import of this runtime creates.
+   */
+  static #getLazyBundleOf(
+    compilation: Compilation,
+    runtimeChunk: Chunk,
+    asyncChunk: Chunk,
+  ): string | undefined {
+    const owner = LynxTemplatePluginImpl.#getLazyBundleOwner(
+      compilation,
+      asyncChunk.id!,
+    );
+    const bases = LynxTemplatePluginImpl.#lazyBundleBases.get(compilation);
+    const base = owner === undefined ? undefined : bases?.get(owner);
+    if (base === undefined) {
+      return owner;
+    }
+    let reachable = LynxTemplatePluginImpl.#reachableChunkGroups.get(
+      runtimeChunk,
+    );
+    if (!reachable) {
+      reachable = new Set(runtimeChunk.groupsIterable);
+      for (const group of reachable) {
+        for (const child of group.childrenIterable) {
+          reachable.add(child);
+        }
+      }
+      LynxTemplatePluginImpl.#reachableChunkGroups.set(runtimeChunk, reachable);
+    }
+    for (
+      const [name, chunkGroups] of Object.entries(
+        LynxTemplatePluginImpl.#getAsyncChunkGroups(compilation),
+      )
+    ) {
+      if (
+        bases!.get(name) === base
+        && chunkGroups.some(group =>
+          reachable.has(group) && group.chunks.includes(asyncChunk)
+        )
+      ) {
+        return name;
+      }
+    }
+    return owner;
+  }
+
+  /** The chunk groups that the runtime of a chunk can load, with its own. */
+  static #reachableChunkGroups = new WeakMap<Chunk, Set<ChunkGroup>>();
 
   static #lazyBundleOwners = new WeakMap<
     Compilation,
@@ -1220,8 +1379,17 @@ class LynxTemplatePluginImpl {
                         compilation,
                         chunk.id,
                       );
+                    const bases = LynxTemplatePluginImpl.#lazyBundleBases
+                      .get(compilation);
+                    // A chunk can be part of several lazy bundles that were
+                    // split from one.
+                    const owned = owner === filename || (
+                      owner !== undefined
+                      && bases?.get(filename) !== undefined
+                      && bases.get(owner) === bases.get(filename)
+                    );
                     return [...chunk.files].filter(file =>
-                      owner === filename || file.endsWith('.css')
+                      owned || file.endsWith('.css')
                     );
                   })
                 ),
@@ -1675,6 +1843,62 @@ function collectChunkGroupResources(
       ([chunkGroup, chunkGroupResources]) => [
         chunkGroup,
         Array.from(chunkGroupResources).sort(),
+      ],
+    ),
+  );
+}
+
+/** The layer of a chunk: the one of its first module that has a layer. */
+function getChunkLayer(
+  compilation: Compilation,
+  chunk: Chunk,
+): string | undefined {
+  for (const module of compilation.chunkGraph.getChunkModulesIterable(chunk)) {
+    if (module.layer) {
+      return String(module.layer);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Collect the modules whose dynamic imports create each chunk group, by their
+ * resource path, which is the same in every layer.
+ */
+function collectChunkGroupImporters(
+  compilation: Compilation,
+): Map<ChunkGroup, string[]> {
+  const importers = new Map<ChunkGroup, Set<string>>();
+  for (const module of compilation.modules) {
+    // A concatenated module repeats the imports of the modules it holds,
+    // and the layers do not have to concatenate the same modules.
+    if ('rootModule' in module) {
+      continue;
+    }
+    for (const block of module.blocks) {
+      const chunkGroup = compilation.chunkGraph.getBlockChunkGroup(block);
+      if (!chunkGroup) {
+        continue;
+      }
+      let chunkGroupImporters = importers.get(chunkGroup);
+      if (!chunkGroupImporters) {
+        chunkGroupImporters = new Set();
+        importers.set(chunkGroup, chunkGroupImporters);
+      }
+      chunkGroupImporters.add(
+        path.relative(
+          compilation.compiler.context,
+          module.nameForCondition() ?? module.identifier(),
+        ).split(path.sep).join('/'),
+      );
+    }
+  }
+  return new Map(
+    Array.from(
+      importers,
+      ([chunkGroup, chunkGroupImporters]) => [
+        chunkGroup,
+        Array.from(chunkGroupImporters).sort(),
       ],
     ),
   );
