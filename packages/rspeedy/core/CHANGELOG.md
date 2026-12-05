@@ -1,5 +1,12 @@
 # @lynx-js/rspeedy
 
+## 0.19.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.3.1
+
 ## 0.19.2
 
 ### Patch Changes

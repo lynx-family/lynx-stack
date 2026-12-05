@@ -1,6 +1,6 @@
 {
   "name": "create-rspeedy",
-  "version": "0.19.2",
+  "version": "0.19.3",
   "description": "Deprecated: use @lynx-js/create-lynx instead",
   "keywords": [
     "webpack",
