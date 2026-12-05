@@ -1,5 +1,11 @@
 # @lynx-js/web-elements
 
+## 0.12.22
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.5.1`. ([#4423](https://github.com/lynx-family/lynx-stack/pull/4423))
+
 ## 0.12.21
 
 ### Patch Changes

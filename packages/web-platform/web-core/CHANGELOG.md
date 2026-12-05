@@ -1,5 +1,13 @@
 # @lynx-js/web-core
 
+## 0.28.1
+
+### Patch Changes
+
+- Updated dependencies [[`869b7a6`](https://github.com/lynx-family/lynx-stack/commit/869b7a61c2ec2f44d013d767de05a54c24f0c248)]:
+  - @lynx-js/web-elements@0.12.22
+  - @lynx-js/web-worker-rpc@0.28.1
+
 ## 0.28.0
 
 ### Minor Changes
