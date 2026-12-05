@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "composite": false,
+    "emitDeclarationOnly": false,
+    "declaration": false,
+    "declarationMap": false,
+    "isolatedDeclarations": false,
+    "tsBuildInfoFile": "${configDir}/lib/tsconfig.typia.tsbuildinfo"
+  }
+}

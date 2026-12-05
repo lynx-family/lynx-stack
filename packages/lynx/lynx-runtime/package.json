@@ -52,7 +52,7 @@
   "devDependencies": {
     "@rslib/core": "catalog:rslib",
     "rsbuild-plugin-publint": "1.0.0",
-    "typescript": "catalog:"
+    "typescript": "catalog:typescript6"
   },
   "engines": {
     "node": "^20 || ^22 || ^24"

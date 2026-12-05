@@ -44,18 +44,17 @@ describe('CLI - preview', () => {
     })
     const mockedInitConfigs = rstest.fn()
 
-    rstest.mocked(createRsbuild).mockImplementation(() =>
-      // @ts-expect-error mock
-      Promise.resolve({
-        isPluginExists: rstest.fn(),
-        addPlugins: rstest.fn(),
-        build: rstest.fn(),
-        initConfigs: mockedInitConfigs,
-        context: { distPath },
-        preview: mockedPreview,
-        inspectConfig: rstest.fn(),
-      })
-    )
+    const instance = {
+      isPluginExists: rstest.fn(),
+      addPlugins: rstest.fn(),
+      build: rstest.fn(),
+      initConfigs: mockedInitConfigs,
+      context: { distPath },
+      preview: mockedPreview,
+      inspectConfig: rstest.fn(),
+    }
+    // @ts-expect-error mock
+    rstest.mocked(createRsbuild).mockResolvedValue(instance)
 
     const program = new Command('test')
 
@@ -103,16 +102,15 @@ describe('CLI - preview', () => {
       return { urls: [] }
     })
 
-    rstest.mocked(createRsbuild).mockImplementation(() =>
-      // @ts-expect-error mock
-      Promise.resolve({
-        addPlugins: rstest.fn(),
-        build: rstest.fn(),
-        initConfigs: rstest.fn(),
-        context: { distPath },
-        preview: mockedPreview,
-      })
-    )
+    const instance = {
+      addPlugins: rstest.fn(),
+      build: rstest.fn(),
+      initConfigs: rstest.fn(),
+      context: { distPath },
+      preview: mockedPreview,
+    }
+    // @ts-expect-error mock
+    rstest.mocked(createRsbuild).mockResolvedValue(instance)
 
     const program = new Command('test')
 

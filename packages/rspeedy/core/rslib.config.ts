@@ -52,9 +52,6 @@ export default defineConfig({
             },
           ],
         },
-        externals: [
-          'typescript',
-        ],
       },
     },
   ],

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "rsbuild build",
     "dev": "rsbuild dev",
-    "test:type": "tsc6 --noEmit"
+    "test:type": "tsc --noEmit"
   },
   "dependencies": {
     "@lynx-js/react": "workspace:*"
@@ -18,6 +18,7 @@
     "@lynx-js/types": "4.1.0",
     "@rsbuild/core": "catalog:rsbuild",
     "@types/react": "^19.2.18",
-    "preact": "catalog:lynxjs"
+    "preact": "catalog:lynxjs",
+    "typescript": "catalog:"
   }
 }

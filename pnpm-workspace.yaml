@@ -119,9 +119,12 @@ peerDependencyRules:
 # Default catalogs
 catalog:
   "@microsoft/api-extractor": "7.60.1"
-  typescript: &typescript-version "6.0.3"
+  typescript: "7.0.2"
 
 catalogs:
+  typescript6:
+    typescript: &typescript6-version "6.0.3"
+
   # Packages vendored from the Lynx toolchain.
   lynxjs:
     preact: "npm:@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422"
@@ -180,10 +183,10 @@ packageExtensions:
   # their TypeFlags aligned with the TypeScript instance used by the transformer.
   "@typia/core@*":
     dependencies:
-      typescript: *typescript-version
+      typescript: *typescript6-version
   "@typia/transform@*":
     dependencies:
-      typescript: *typescript-version
+      typescript: *typescript6-version
   "@rspack/test-tools@*":
     dependencies:
       wast-loader: ^1.14.1

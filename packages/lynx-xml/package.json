@@ -24,11 +24,12 @@
   ],
   "scripts": {
     "api-extractor": "api-extractor run --verbose",
-    "build": "tsc6 --build tsconfig.build.json",
+    "build": "tsc --build tsconfig.build.json",
     "test": "rstest run"
   },
   "devDependencies": {
     "@microsoft/api-extractor": "catalog:",
-    "@rstest/core": "catalog:rstest"
+    "@rstest/core": "catalog:rstest",
+    "typescript": "catalog:"
   }
 }
