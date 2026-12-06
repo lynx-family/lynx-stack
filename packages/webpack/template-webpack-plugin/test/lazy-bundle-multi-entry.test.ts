@@ -33,6 +33,8 @@ async function build(
   onTestFinished(() => rmSync(output, { recursive: true, force: true }));
   // The content of the JS files of every lazy bundle, by template filename.
   const templates = new Map<string, string[]>();
+  // The same for their main-thread code.
+  const mainThreadTemplates = new Map<string, string[]>();
   const compiler = rspack({
     context,
     mode,
@@ -78,8 +80,32 @@ async function build(
           ).tap('test', (_, requirements) => {
             requirements.add(RuntimeGlobals.lynxAsyncChunkIds);
           });
+          // The plugin encodes the assets with this mark as main-thread code.
+          compilation.hooks.processAssets.tap(
+            {
+              name: 'test',
+              stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_DERIVED,
+            },
+            assets => {
+              for (const name of Object.keys(assets)) {
+                if (!name.includes('main-thread')) continue;
+                const asset = compilation.getAsset(name)!;
+                compilation.updateAsset(asset.name, asset.source, {
+                  ...asset.info,
+                  'lynx:main-thread': true,
+                });
+              }
+            },
+          );
           LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation)
             .beforeEncode.tap('test', data => {
+              const { root, chunks } = data.encodeData.lepusCode;
+              mainThreadTemplates.set(
+                data.filenameTemplate,
+                [...(root ? [root] : []), ...chunks].map(asset =>
+                  asset.source.source().toString()
+                ),
+              );
               templates.set(
                 data.filenameTemplate,
                 Object.keys(data.encodeData.manifest).map(file =>
@@ -129,16 +155,19 @@ async function build(
       }) as Record<string, string>,
     );
   };
-  const lazyTemplates = new Map(
-    [...templates]
-      .filter(([name]) => name.startsWith('lazy-bundle/'))
-      .map(([name, files]) => [
-        name.replace('[fullhash]', stats.hash!),
-        files,
-      ]),
-  );
+  const lazyOnly = (templates: Map<string, string[]>) =>
+    new Map(
+      [...templates]
+        .filter(([name]) => name.startsWith('lazy-bundle/'))
+        .map(([name, files]) => [
+          name.replace('[fullhash]', stats.hash!),
+          files,
+        ]),
+    );
+  const lazyTemplates = lazyOnly(templates);
+  const lazyMainThreadTemplates = lazyOnly(mainThreadTemplates);
 
-  return { stats, lazyBundlesOf, lazyTemplates };
+  return { stats, lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates };
 }
 
 describe('lazy bundle imported by several entries', () => {
@@ -209,12 +238,13 @@ describe('lazy bundle imported by several entries', () => {
   test.each(['development', 'production'] as const)(
     'pairs the chunks of the two layers of an entry (%s)',
     async mode => {
-      const { lazyBundlesOf, lazyTemplates } = await build(
-        'lazy-bundle-multi-entry/main',
-        mode,
-        'background.js',
-        'both',
-      );
+      const { lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates } =
+        await build(
+          'lazy-bundle-multi-entry/main',
+          mode,
+          'background.js',
+          'both',
+        );
 
       const [main, second] = entries.map(entry => lazyBundlesOf(entry));
       expect(main).toHaveLength(1);
@@ -228,10 +258,16 @@ describe('lazy bundle imported by several entries', () => {
       );
 
       // Every lazy bundle holds one chunk per layer, both of its entry.
-      const mainFiles = lazyTemplates.get(main![0]!)!;
-      const secondFiles = lazyTemplates.get(second![0]!)!;
-      expect(mainFiles).toHaveLength(2);
-      expect(secondFiles).toHaveLength(2);
+      for (const templates of [lazyTemplates, lazyMainThreadTemplates]) {
+        expect(templates.get(main![0]!)).toHaveLength(1);
+        expect(templates.get(second![0]!)).toHaveLength(1);
+      }
+      const mainFiles = [lazyTemplates, lazyMainThreadTemplates].map(
+        templates => templates.get(main![0]!)![0]!,
+      );
+      const secondFiles = [lazyTemplates, lazyMainThreadTemplates].map(
+        templates => templates.get(second![0]!)![0]!,
+      );
       for (const file of mainFiles) {
         expect(file).toContain('SHARED_MODULE_BODY');
         expect(file).not.toContain('UTIL_MODULE_BODY');

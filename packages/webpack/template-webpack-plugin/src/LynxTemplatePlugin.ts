@@ -1042,7 +1042,7 @@ class LynxTemplatePluginImpl {
     LynxTemplatePluginImpl.#lazyBundleBases.set(compilation, bases);
     let importers: Map<ChunkGroup, string[]> | undefined;
 
-    const result: Record<string, ChunkGroup[]> = {};
+    const result = Object.create(null) as Record<string, ChunkGroup[]>;
     for (const [name, chunkGroups] of Object.entries(asyncChunkGroups)) {
       result[name] = chunkGroups;
       if (name === '' || chunkGroups.some(group => group.name != null)) {
