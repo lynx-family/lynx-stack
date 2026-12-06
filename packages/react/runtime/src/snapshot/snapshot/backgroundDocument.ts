@@ -3,9 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BackgroundSnapshotInstance } from './backgroundSnapshot.js';
+import type { RefToken } from './ref.js';
 import { SnapshotDocument } from './snapshotDocument.js';
+import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import type { RefProxy } from '../lifecycle/ref/delay.js';
 
 interface PendingSnapshotWork {
   patch: SnapshotPatch | undefined;
@@ -14,7 +17,14 @@ interface PendingSnapshotWork {
 
 /** A host container's node factory, hydration state and pending UI work. */
 export class BackgroundSnapshotDocument extends SnapshotDocument<BackgroundSnapshotInstance> {
+  disposed = false;
+  reloadVersion = 0;
+  uiReady = false;
+  readonly uiOps: (() => void)[] = [];
   readonly portalInserts: unknown[] = [];
+  readonly nodes: Set<BackgroundSnapshotInstance> = new Set<BackgroundSnapshotInstance>();
+  readonly hydrationIds: Set<number> = new Set<number>();
+  readonly refs: OrdinaryRefEffectQueue<RefProxy, RefToken> = new OrdinaryRefEffectQueue<RefProxy, RefToken>();
   readonly commitTasks: Map<number, () => void> = new Map<number, () => void>();
   readonly pending: PendingSnapshotWork = { patch: undefined, removals: [] };
 
