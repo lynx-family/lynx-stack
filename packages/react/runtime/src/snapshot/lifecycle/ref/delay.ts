@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { enqueueOrderedUiOperation } from './ordered.js';
 import { SelectorRefProxy } from '../../../core/ref.js';
 import type { RefProxyForwardedMethods } from '../../../core/ref.js';
 import type { BackgroundSnapshotDocument } from '../../snapshot/backgroundDocument.js';
@@ -44,6 +45,10 @@ class RefProxy extends SelectorRefProxy<RefProxy> {
   protected runOrDelay(task: () => void): void {
     const document = this.document;
     if (document.disposed) return;
+    if (document.commitMode === 'ordered') {
+      enqueueOrderedUiOperation(document, task);
+      return;
+    }
     if (!document.uiReady || (document.onCommit && document.commitTasks.size)) {
       document.uiOps.push(task);
     } else {

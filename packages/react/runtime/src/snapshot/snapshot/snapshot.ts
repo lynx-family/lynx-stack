@@ -8,6 +8,7 @@
  * This is the mirror of background's {@link BackgroundSnapshotInstance}:
  */
 
+import { getExecutingWorkletRoot, withWorkletRoot } from '@lynx-js/react/worklet-runtime/bindings';
 import type { Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { DEFAULT_CSS_ID, DEFAULT_ENTRY_NAME } from './constants.js';
@@ -15,6 +16,12 @@ import { createCloneSnapshot, createRuntimeSnapshot, snapshotManager } from './d
 import type { Snapshot } from './definition.js';
 import { DynamicPartType, __DynamicPartChildren_0 } from './dynamicPartType.js';
 import { snapshotDestroyList } from './list.js';
+import {
+  detachedHosts,
+  getSnapshotResourceScope,
+  releaseSnapshotResource,
+  retainSnapshotResource,
+} from './mainThreadResources.js';
 import { getListItemPlatformInfoFromIndexedValue } from './platformInfo.js';
 import type { PlatformInfo } from './platformInfo.js';
 import { unref } from './ref.js';
@@ -141,9 +148,14 @@ export class SnapshotInstance {
     id ??= snapshotInstanceManager.nextId -= 1;
     this.__id = id;
     snapshotInstanceManager.values.set(id, this);
+    retainSnapshotResource(this);
   }
 
   ensureElements(): void {
+    const scope = getSnapshotResourceScope(this);
+    if (scope && scope !== getExecutingWorkletRoot()) {
+      return withWorkletRoot(scope, () => this.ensureElements());
+    }
     const { create, slot, isListHolder, cssId } = this.__snapshot_def;
     // FetchBundle intentionally removes CSS scope of entryName
     const useFetchBundle = typeof __LAZY_BUNDLE_FETCHER__ !== 'undefined'
@@ -281,6 +293,10 @@ export class SnapshotInstance {
 
     a.__elements = this.__elements;
     a.__element_root = this.__element_root;
+    retainSnapshotResource(a, getSnapshotResourceScope(this));
+    const host = detachedHosts.get(this)
+      ?? (this.parentNode?.type === 'root' ? this.parentNode.__element_root : undefined);
+    if (host) detachedHosts.set(a, host);
 
     this.__elements = undefined;
     this.__element_root = undefined;
@@ -293,6 +309,28 @@ export class SnapshotInstance {
       v.__previousSibling = null;
       v.__nextSibling = null;
     });
+  }
+
+  /** Releases a root-owned detached node without resetting shared managers. */
+  dispose(): void {
+    try {
+      unref(this, false);
+    } finally {
+      if (this.__snapshot_def.isListHolder) snapshotDestroyList(this);
+      if (snapshotInstanceManager.values.get(this.__id) === this) snapshotInstanceManager.values.delete(this.__id);
+      __pendingListUpdates.clear(this.__id);
+      releaseSnapshotResource(this);
+      this.__parent =
+        this.__firstChild =
+        this.__lastChild =
+        this.__previousSibling =
+        this.__nextSibling =
+          null;
+      delete this.__elements;
+      delete this.__element_root;
+      delete this.__values;
+      delete this.__extraProps;
+    }
   }
 
   // onCreate?: () => void;
@@ -483,6 +521,7 @@ export class SnapshotInstance {
       traverseSnapshotInstance(child, v => {
         clearTransientChildPropRefs(v, removedSnapshots);
         snapshotInstanceManager.values.delete(v.__id);
+        releaseSnapshotResource(v);
       });
       // mark this child as deleted
       child.__id = 0;
@@ -508,6 +547,7 @@ export class SnapshotInstance {
       delete v.__elements;
       delete v.__element_root;
       snapshotInstanceManager.values.delete(v.__id);
+      releaseSnapshotResource(v);
     });
   }
 

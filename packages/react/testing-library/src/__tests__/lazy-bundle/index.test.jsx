@@ -383,35 +383,10 @@ describe('Suspense', () => {
 
       vi.runAllTimers();
       if (name === 'PreactSuspense') {
-        // <view className="lazy-wrapper"> is torn down, (it is triggered in first render but delayed 10_000ms to execute, we use `vi.runAllTimers()` to simulate the situation that will cause the bug)
-        // <text>loading...</text> is torn down
+        // The reattached lazy-wrapper stays registered; only the removed fallback expires.
         if (!process.env.RSTEST) {
           expect(tearDownInstances).toMatchInlineSnapshot(`
             [
-              {
-                "__id": 3,
-                "create": "function() {
-              const pageId = __vite_ssr_import_1__.__pageId;
-              const el = __CreateView(pageId);
-              __SetClasses(el, "lazy-wrapper");
-              const el1 = __CreateWrapperElement(pageId);
-              __AppendElement(el, el1);
-              const el2 = __CreateText(pageId);
-              __AppendElement(el, el2);
-              const el3 = __CreateRawText("Hello, ReactLynx");
-              __AppendElement(el2, el3);
-              const el4 = __CreateWrapperElement(pageId);
-              __AppendElement(el, el4);
-              return [
-                el,
-                el1,
-                el2,
-                el3,
-                el4
-              ];
-            }",
-                "type": "__snapshot_50869_test_8",
-              },
               {
                 "__id": 5,
                 "create": "function() {
@@ -457,10 +432,16 @@ describe('Suspense', () => {
         const snapshotPatch = JSON.parse(callLepusMethodCalls[2][1]['data']).patchList[0].snapshotPatch;
         const formattedSnapshotPatch = prettyFormatSnapshotPatch(snapshotPatch);
         if (name === 'PreactSuspense') {
-          // since <view className="lazy-wrapper"> is torn down
-          // preact will not remove lazy-wrapper, so main-thread
-          // will always keep "lazy-wrapper"
-          expect(formattedSnapshotPatch).toMatchInlineSnapshot(`[]`);
+          // An expired removal must not prevent a later real unmount.
+          expect(formattedSnapshotPatch).toMatchInlineSnapshot(`
+            [
+              {
+                "childId": 3,
+                "op": "RemoveChild",
+                "parentId": 2,
+              },
+            ]
+          `);
         } else {
           expect(formattedSnapshotPatch).toMatchInlineSnapshot(`
           [
@@ -476,30 +457,12 @@ describe('Suspense', () => {
 
       if (name === 'PreactSuspense') {
         expect(container).toMatchInlineSnapshot(`
-      <page>
-        <view
-          class="root"
-        >
-          <view
-            class="lazy-wrapper"
-          >
-            <wrapper>
-              <text>
-                Hello from LazyComponent
-              </text>
-            </wrapper>
-            <text>
-              Hello, ReactLynx
-            </text>
-            <wrapper>
-              <text>
-                Hello from LazyComponent
-              </text>
-            </wrapper>
-          </view>
-        </view>
-      </page>
-    `);
+          <page>
+            <view
+              class="root"
+            />
+          </page>
+        `);
       } else {
         expect(container).toMatchInlineSnapshot(`
         <page>
@@ -514,49 +477,32 @@ describe('Suspense', () => {
         setShowLazyComponent(true);
       });
       if (name === 'PreactSuspense') {
-        // Now it will cause duplicate error here
+        // Remount exactly once after the previous subtree was removed.
         expect(container).toMatchInlineSnapshot(`
-        <page>
-          <view
-            class="root"
-          >
+          <page>
             <view
-              class="lazy-wrapper"
+              class="root"
             >
-              <wrapper>
+              <view
+                class="lazy-wrapper"
+              >
+                <wrapper>
+                  <text>
+                    Hello from LazyComponent
+                  </text>
+                </wrapper>
                 <text>
-                  Hello from LazyComponent
+                  Hello, ReactLynx
                 </text>
-              </wrapper>
-              <text>
-                Hello, ReactLynx
-              </text>
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
+                <wrapper>
+                  <text>
+                    Hello from LazyComponent
+                  </text>
+                </wrapper>
+              </view>
             </view>
-            <view
-              class="lazy-wrapper"
-            >
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-              <text>
-                Hello, ReactLynx
-              </text>
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-            </view>
-          </view>
-        </page>
-      `);
+          </page>
+        `);
       } else {
         // Our LynxSuspense works fine
         expect(container).toMatchInlineSnapshot(`
@@ -588,11 +534,7 @@ describe('Suspense', () => {
         `);
       }
 
-      if (name === 'PreactSuspense') {
-        expect(container.firstChild.children.length).toBe(2);
-      } else {
-        expect(container.firstChild.children.length).toBe(1);
-      }
+      expect(container.firstChild.children.length).toBe(1);
     });
   });
 });
