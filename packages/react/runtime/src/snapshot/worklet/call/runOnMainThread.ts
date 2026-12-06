@@ -8,6 +8,8 @@ import {
 } from '../../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
+import { submitRootPatch } from '../../lifecycle/patch/commit.js';
+import { createSnapshotFunctionScope, getExecutingSnapshotDocument } from '../../lifecycle/rootScope.js';
 import { backgroundSnapshotDocument } from '../../snapshot/backgroundSnapshot.js';
 
 const runOnMainThreadImpl = createRunOnMainThread({
@@ -39,6 +41,26 @@ const runOnMainThreadImpl = createRunOnMainThread({
 export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
   fn: Fn,
 ): (...args: Parameters<Fn>) => Promise<R> {
+  const document = getExecutingSnapshotDocument();
+  if (document?.onCommit) {
+    return createRunOnMainThread({
+      isDisposed: () => document.disposed,
+      backgroundScope: createSnapshotFunctionScope(document),
+      onRegister(resolveId, execId) {
+        document.functionReturnIds.add(resolveId);
+        if (execId !== undefined) document.backgroundContextIds.add(execId);
+      },
+      onReturn: id => {
+        document.functionReturnIds.delete(id);
+      },
+      dispatch(data) {
+        document.mainThreadCalls.push(data);
+        if (document.pending.patch !== undefined && !isRendering.value) {
+          submitRootPatch(document, document.takePatch());
+        }
+      },
+    })(fn);
+  }
   return runOnMainThreadImpl(fn);
 }
 

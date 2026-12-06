@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { isRunOnBackgroundEnabled } from '../shared/version.js';
 import { Element } from './api/element.js';
+import { getExecutingWorkletRoot, getWorkletRoot, retainWorkletRoot, withWorkletRoot } from './bindings/rootScope.js';
 import type { ClosureValueType, JsFnHandle, RunWorkletOptions, Worklet, WorkletRefImpl } from './bindings/types.js';
 import { RunWorkletSource } from './bindings/types.js';
 import { initEventDelay } from './delayWorkletEvent.js';
@@ -10,6 +11,12 @@ import { initEomImpl } from './eomImpl.js';
 import { addEventMethodsIfNeeded } from './eventPropagation.js';
 import { hydrateCtx } from './hydrate.js';
 import { isRealizedMainThreadObject } from './mainThreadObject.js';
+import {
+  copyWorkletCapture,
+  hasTransformableCapture,
+  scopeWorkletCtx,
+  unscopedNestedWorkletContexts,
+} from './rootContext.js';
 import {
   JsFunctionLifecycleManager,
   bindCapturedJsFnHandle,
@@ -28,6 +35,7 @@ function initWorklet(): void {
     _refImpl: initWorkletRef(),
     _runOnBackgroundDelayImpl: initRunOnBackgroundDelay(),
     _hydrateCtx: hydrateCtx,
+    _scopeWorkletCtx: scopeWorkletCtx,
     _eventDelayImpl: initEventDelay(),
     _eomImpl: initEomImpl(),
     _runRunOnMainThreadTask: runRunOnMainThreadTask,
@@ -77,11 +85,20 @@ function runWorklet(ctx: Worklet, params: ClosureValueType[], options?: RunWorkl
     mainThreadFlushLoopMark(`MainThreadFunction id=${String(ctx._wkltId)}`);
   }
 
+  const owner = getWorkletRoot(ctx);
+  const root = owner ?? getExecutingWorkletRoot();
+  if (root?.disposed) return;
   if ('_lepusWorkletHash' in ctx) {
+    retainWorkletRoot(params, root);
     lynxWorkletImpl._eventDelayImpl.delayExecUntilJsReady(ctx._lepusWorkletHash, params);
     return;
   }
-  return runWorkletImpl(ctx, params, options);
+  // Unbound module-level descriptors can execute in several roots. Bound native
+  // contexts already have private hydration metadata and must keep that identity.
+  if (root && !owner) ctx = scopeWorkletCtx(ctx, root);
+  return root
+    ? withWorkletRoot(root, () => runWorkletImpl(ctx, params, options))
+    : runWorkletImpl(ctx, params, options);
 }
 
 function runWorkletImpl(ctx: Worklet, params: ClosureValueType[], options?: RunWorkletOptions): unknown {
@@ -136,7 +153,12 @@ function transformWorklet(
     }
   }
 
-  const worklet = transformWorkletInner({ main: ctx }, 0, ctx) as { main: ClosureValueType };
+  const worklet = transformWorkletInner(
+    { main: ctx },
+    0,
+    ctx,
+    getExecutingWorkletRoot() ? new WeakMap() : undefined,
+  ) as { main: ClosureValueType };
 
   if (isWorklet) {
     workletCache.set(ctx, worklet.main);
@@ -149,6 +171,7 @@ const transformWorkletInner = (
   value: ClosureValueType,
   depth: number,
   ctx: unknown,
+  transformedCaptures: WeakMap<object, ClosureValueType> | undefined,
 ): ClosureValueType => {
   const limit = 1000;
   if (++depth >= limit) {
@@ -158,13 +181,26 @@ const transformWorkletInner = (
   if (typeof value !== 'object' || value === null) {
     return value;
   }
+  const existing = transformedCaptures?.get(value);
+  if (existing) return existing;
+  if (transformedCaptures && !Array.isArray(value)) {
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (prototype !== Object.prototype && prototype !== null && !hasTransformableCapture(value, depth)) return value;
+  }
   let obj = value as Record<string, ClosureValueType>;
 
   for (const key in obj) {
-    const subObj: ClosureValueType = obj[key];
-    if (typeof subObj !== 'object' || subObj === null) {
+    const capturedValue: ClosureValueType = obj[key];
+    if (typeof capturedValue !== 'object' || capturedValue === null) {
       continue;
     }
+    // Class fields and lazy getter results can bypass the initial plain-object
+    // copy. Resolve both through the same root-owned capture graph.
+    const root = getExecutingWorkletRoot();
+    const subObj = root && capturedValue !== ctx && !root.scopedCaptures.has(capturedValue)
+        && getWorkletRoot(capturedValue) !== root
+      ? copyWorkletCapture(capturedValue, root, depth) as object
+      : capturedValue;
 
     // A MainThreadObject initialization payload is user data. Resolve the
     // typed descriptor before walking it so payload properties that resemble
@@ -179,18 +215,26 @@ const transformWorkletInner = (
     }
 
     if (/** isEventTarget */ 'elementRefptr' in subObj) {
-      obj[key] = new Element(subObj.elementRefptr as ElementNode);
+      obj = replaceCapturedProperty(obj, value, key, new Element(subObj.elementRefptr as ElementNode));
       continue;
     } else if (subObj instanceof Element) {
       continue;
     }
 
-    const transformedSubObj = transformWorkletInner(subObj, depth, ctx) as Record<string, ClosureValueType>;
+    if ('_isFirstScreen' in subObj || '_jsFnId' in subObj) retainWorkletRoot(subObj);
+
+    const transformedSubObj = transformWorkletInner(subObj, depth, ctx, transformedCaptures) as Record<
+      string,
+      ClosureValueType
+    >;
 
     const isWorkletRef = '_wvid' in (subObj as object);
     if (isWorkletRef) {
-      obj[key] = getFromWorkletRefMap(
-        subObj as unknown as WorkletRefImpl<unknown>,
+      obj = replaceCapturedProperty(
+        obj,
+        value,
+        key,
+        getFromWorkletRefMap(subObj as unknown as WorkletRefImpl<unknown>),
       );
       continue;
     }
@@ -200,19 +244,24 @@ const transformWorkletInner = (
       const boundCtx = { ...transformedSubObj };
       // Keep the original context collectible. PrimJS traces WeakMap values even
       // when their keys are otherwise unreachable, so the cached function must not point back to its key.
-      const boundWorklet: ((...args: unknown[]) => unknown) & { boundCtx?: object } = lynxWorkletImpl
+      const implementation = lynxWorkletImpl
         ._workletMap[(subObj as Worklet)._wkltId]!
         .bind(boundCtx);
+      const root = getExecutingWorkletRoot();
+      const boundWorklet: ((...args: unknown[]) => unknown) & { boundCtx?: object } = root
+        ? (...args) => root.disposed ? undefined : withWorkletRoot(root, () => implementation(...args))
+        : implementation;
       if (transformedSubObj !== subObj && obj === value && obj !== ctx) obj = copyAccessorCapture(obj);
       obj = replaceCapturedProperty(obj, value, key, boundWorklet);
       if (!isRootWorklet) {
         // Hydration needs the same context that the function already owns through bind().
         // The original nested context can disappear after its parent replaces it with this function.
         boundWorklet.boundCtx = boundCtx;
+        if (!root) unscopedNestedWorkletContexts.set(boundWorklet, boundCtx as Worklet);
       }
       continue;
     }
-    if (transformedSubObj !== subObj) {
+    if (transformedSubObj !== capturedValue) {
       // The root context is runtime-owned: hydration must see its captured copy.
       if (obj === value && obj !== ctx) obj = copyAccessorCapture(obj);
       obj = replaceCapturedProperty(obj, value, key, transformedSubObj);
@@ -223,6 +272,9 @@ const transformWorkletInner = (
       continue;
     }
   }
+  // Keep aliases on the same materialized copy, independent of property order.
+  // This traversal-local map must not retain clone-as-own-value keys on the root.
+  transformedCaptures?.set(value, obj);
   return obj;
 };
 
@@ -232,6 +284,8 @@ function replaceCapturedProperty(
   key: string,
   value: ClosureValueType,
 ): Record<string, ClosureValueType> {
+  const root = getExecutingWorkletRoot();
+  if (root && !root.scopedCaptures.has(obj) && getWorkletRoot(obj) !== root) obj = copyAccessorCapture(obj);
   const descriptor = Object.getOwnPropertyDescriptor(obj, key);
   if (descriptor?.get) {
     // Getters can refresh handles or method receivers. Materialize the captured
@@ -249,6 +303,10 @@ function replaceCapturedProperty(
       return copyAccessorCapture(obj, descriptors);
     }
     Object.defineProperty(obj, key, capturedDescriptor);
+  } else if (root && descriptor && !descriptor.writable) {
+    const descriptors = Object.getOwnPropertyDescriptors(obj);
+    descriptors[key] = { ...descriptor, value };
+    obj = copyAccessorCapture(obj, descriptors);
   } else {
     obj[key] = value;
   }
@@ -261,12 +319,14 @@ function copyAccessorCapture(
 ): Record<string, ClosureValueType> {
   // Copy descriptors without evaluating getters a second time. Array ancestors
   // retain their array identity when a nested accessor requires a captured copy.
-  return Object.defineProperties(
+  const result = Object.defineProperties(
     Array.isArray(obj)
       ? []
       : Object.create(Object.getPrototypeOf(obj) as object | null) as Record<string, ClosureValueType>,
     descriptors,
   ) as Record<string, ClosureValueType>;
+  getExecutingWorkletRoot()?.scopedCaptures.add(result);
+  return result;
 }
 
 function isMainThreadObjectDescriptor(

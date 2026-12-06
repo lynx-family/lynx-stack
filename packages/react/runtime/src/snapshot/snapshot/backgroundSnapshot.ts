@@ -38,6 +38,7 @@ import { prepareGestureForCommit } from '../gesture/processGestureBackground.js'
 import type { GestureKind } from '../gesture/types.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { installSnapshotRootScope } from '../lifecycle/rootScope.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
 import { diffArrayAction, diffArrayLepus } from '../renderToOpcodes/hydrate.js';
 import { onPostWorkletCtx } from '../worklet/ctx.js';
@@ -117,15 +118,16 @@ export const backgroundSnapshotInstanceManager: {
   },
 };
 
-function prepareWorkletForCommit(worklet: Worklet): Worklet | null {
+function prepareWorkletForCommit(worklet: Worklet, document: BackgroundSnapshotDocument): Worklet | null {
   // Copy-on-commit: do not mutate the background-side worklet ctx.
   // `_execId` is injected into the payload object that will be sent to the main thread.
-  return onPostWorkletCtx({ ...(worklet as unknown as Record<string, unknown>) } as Worklet);
+  return onPostWorkletCtx({ ...(worklet as unknown as Record<string, unknown>) } as Worklet, document);
 }
 
 function prepareSpreadForCommit(
   spread: Record<string, unknown>,
   oldSpread: Record<string, unknown> | undefined,
+  document: BackgroundSnapshotDocument,
 ): Record<string, unknown> {
   let committed: Record<string, unknown> | undefined;
   for (const key in spread) {
@@ -139,9 +141,9 @@ function prepareSpreadForCommit(
     const valueRecord = v as Record<string, unknown>;
     let committedValue: unknown;
     if ('_wkltId' in valueRecord) {
-      committedValue = prepareWorkletForCommit(v as Worklet);
+      committedValue = prepareWorkletForCommit(v as Worklet, document);
     } else if ('__isGesture' in valueRecord) {
-      committedValue = prepareGestureForCommit(v as GestureKind);
+      committedValue = prepareGestureForCommit(v as GestureKind, document);
     } else {
       continue;
     }
@@ -475,7 +477,7 @@ export class BackgroundSnapshotInstance {
         );
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareSpreadForCommit(newSpread, oldSpread) : newSpread,
+          valueToCommit: needUpdate ? prepareSpreadForCommit(newSpread, oldSpread, this.ownerDocument) : newSpread,
         };
       }
       if ('__ref' in newValueObj) {
@@ -489,7 +491,7 @@ export class BackgroundSnapshotInstance {
         const needUpdate = oldValue !== newValue;
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareWorkletForCommit(newValueObj as Worklet) : newValue,
+          valueToCommit: needUpdate ? prepareWorkletForCommit(newValueObj as Worklet, this.ownerDocument) : newValue,
         };
       }
       if ('__isGesture' in newValueObj) {
@@ -498,7 +500,7 @@ export class BackgroundSnapshotInstance {
         return {
           needUpdate,
           valueToCommit: needUpdate
-            ? prepareGestureForCommit(newValueObj as unknown as GestureKind)
+            ? prepareGestureForCommit(newValueObj as unknown as GestureKind, this.ownerDocument)
             : newValue,
         };
       }
@@ -556,6 +558,7 @@ if (__DEV__ && __JS__) {
 export function createBackgroundSnapshotRoot(
   onCommit: NonNullable<BackgroundSnapshotDocument['onCommit']>,
 ): BackgroundSnapshotInstance {
+  installSnapshotRootScope();
   return new BackgroundSnapshotDocument(BackgroundSnapshotInstance, onCommit).createElement('root');
 }
 
@@ -592,14 +595,14 @@ export function hydrate(
               // Cache a clean spread for future diffs. For the patch payload, create a committed copy
               // with runtime fields (e.g. `_execId`) injected.
               (after.__values![index]! as Record<string, unknown>)['__spread'] = __spread;
-              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined);
+              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined, document);
             } else if ('__ref' in value) {
               // skip patch
               value = old;
             } else if ('_wkltId' in value) {
-              value = prepareWorkletForCommit(value as Worklet);
+              value = prepareWorkletForCommit(value as Worklet, document);
             } else if ('__isGesture' in value) {
-              value = prepareGestureForCommit(value as GestureKind);
+              value = prepareGestureForCommit(value as GestureKind, document);
             }
           } else if (typeof value === 'function') {
             if ('__ref' in value) {

@@ -12,6 +12,8 @@ let lastId = 0;
 export function createBackgroundFunctionHandle(
   obj: ((...args: any[]) => any) & { toJSON?: () => string },
 ): JsFnHandle {
+  // MIXED bundles use this helper on both threads; match the MTS compiler's placeholder.
+  if (!__JS__) return { _isFirstScreen: true };
   const id = ++lastId;
   if (typeof obj !== 'function') {
     return {

@@ -64,6 +64,7 @@ describe('background-function core primitives', () => {
   });
 
   it('creates background function handles with stable JSON behavior', () => {
+    vi.stubGlobal('__JS__', true);
     const fn = vi.fn();
 
     const first = createBackgroundFunctionHandle(fn);
@@ -75,6 +76,14 @@ describe('background-function core primitives', () => {
     expect(second._jsFnId).toBe(2);
     expect(JSON.stringify(second)).toBe('{"_jsFnId":2,"_fn":"[BackgroundFunction]"}');
     expect(invalid._error).toBe('Argument of runOnBackground should be a function, but got [number] instead');
+  });
+
+  it('creates an unbound first-screen handle on the main thread', () => {
+    const fn = vi.fn();
+    expect(createBackgroundFunctionHandle(fn)).toEqual({ _isFirstScreen: true });
+    expect(fn).not.toHaveProperty('toJSON');
+    vi.stubGlobal('__JS__', true);
+    expect(createBackgroundFunctionHandle(fn)._jsFnId).toBe(1);
   });
 
   it('keeps background function ctx by exec id and finds nested handles', () => {

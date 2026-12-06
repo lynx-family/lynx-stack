@@ -41,6 +41,7 @@ import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapsh
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
+import { flushSnapshotRootEvents } from '../event/rootEvents.js';
 import { isRendering } from '../isRendering.js';
 import { runDelayedUiOps } from '../ref/delay.js';
 
@@ -93,6 +94,7 @@ function submitRootPatch(
   isHydration = false,
 ): void {
   if (!snapshotPatch || document.disposed) return;
+  sendMTRefInitValueToMainThread();
   const id = genCommitTaskId();
   const removals = document.pending.removals.map(id => backgroundSnapshotInstanceManager.values.get(id));
   document.pending.removals = [];
@@ -108,7 +110,10 @@ function submitRootPatch(
     }
   });
   document.onCommit!(
-    { patchList: [{ id, snapshotPatch }] },
+    {
+      patchList: [{ id, snapshotPatch }],
+      ...(document.mainThreadCalls.length ? { delayedRunOnMainThreadData: document.mainThreadCalls.splice(0) } : {}),
+    },
     { reloadVersion: document.reloadVersion, ...(isHydration ? { isHydration: true } : {}) },
     () => {
       if (document.disposed) return;
@@ -128,6 +133,7 @@ function hydrateBackgroundSnapshotRoot(
   const document = root.ownerDocument;
   if (document.disposed || reloadVersion !== document.reloadVersion || document.pending.patch !== undefined) return;
   submitRootPatch(document, hydrate(frame, root), true);
+  flushSnapshotRootEvents(root);
 }
 
 let commitHookInstalled = false;
@@ -322,6 +328,7 @@ export {
   genCommitTaskId,
   globalCommitTaskMap,
   hydrateBackgroundSnapshotRoot,
+  submitRootPatch,
   removeCommitHookForTesting,
   replaceCommitHook,
   type PatchList,
