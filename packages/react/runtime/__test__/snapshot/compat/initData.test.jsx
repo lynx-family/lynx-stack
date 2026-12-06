@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  scratch = new BackgroundSnapshotInstance('root');
+  scratch = backgroundSnapshotDocument.createElement('root');
   lynx.__initData = {};
 });
 

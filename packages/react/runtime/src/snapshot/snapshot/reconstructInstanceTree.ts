@@ -16,7 +16,7 @@
  */
 
 import type { BackgroundSnapshotInstance } from './backgroundSnapshot.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 
 export function reconstructInstanceTree(
   afters: BackgroundSnapshotInstance[],
@@ -25,7 +25,8 @@ export function reconstructInstanceTree(
 ): void {
   for (const child of afters) {
     const id = child.__id;
-    __globalSnapshotPatch?.push(SnapshotOperation.CreateElement, child.type, id);
+    const patch = child.ownerDocument.pending.patch;
+    patch?.push(SnapshotOperation.CreateElement, child.type, id);
     const values = child.__values;
     if (values) {
       child.__values = undefined;
@@ -40,7 +41,7 @@ export function reconstructInstanceTree(
     // where the topmost reconstructed node has no BSI parent (it is attached
     // to a NodesRef-resolved host element via `nodesRefInsertBefore`).
     if (parentId !== undefined) {
-      __globalSnapshotPatch?.push(SnapshotOperation.InsertBefore, parentId, id, targetId, child.__slotIndex);
+      patch?.push(SnapshotOperation.InsertBefore, parentId, id, targetId, child.__slotIndex);
     }
   }
 }

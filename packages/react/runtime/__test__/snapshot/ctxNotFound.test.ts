@@ -1,6 +1,8 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { globalEnvManager } from './utils/envManager.js';
@@ -12,7 +14,6 @@ import { LifecycleConstant } from '../../src/snapshot/lifecycle/constant.js';
 import { getReloadVersion } from '../../src/core/reload-version.js';
 import { createSnapshot, setupPage, snapshotManager } from '../../src/snapshot/snapshot/definition.js';
 import { SnapshotInstance } from '../../src/snapshot/snapshot/snapshot.js';
-import { BackgroundSnapshotInstance } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 
 beforeAll(() => {
   globalEnvManager.resetEnv();
@@ -118,8 +119,8 @@ describe('ctx-not-found diagnostics', () => {
   it.each(['SetAttribute', 'SetAttributes'] as const)('includes the background parent in %s errors', operation => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const parent = new BackgroundSnapshotInstance('view');
-    const child = new BackgroundSnapshotInstance('text');
+    const parent = backgroundSnapshotDocument.createElement('view');
+    const child = backgroundSnapshotDocument.createElement('text');
     parent.appendChild(child);
     globalEnvManager.switchToMainThread();
     const patch = operation === 'SetAttribute'
@@ -135,8 +136,8 @@ describe('ctx-not-found diagnostics', () => {
   it('includes both snapshot types in one error even when reporting throws', () => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const parent = new BackgroundSnapshotInstance('view');
-    const child = new BackgroundSnapshotInstance('text');
+    const parent = backgroundSnapshotDocument.createElement('view');
+    const child = backgroundSnapshotDocument.createElement('text');
     globalEnvManager.switchToMainThread();
     vi.mocked(lynx.reportError).mockImplementationOnce(error => {
       throw error;
@@ -152,9 +153,9 @@ describe('ctx-not-found diagnostics', () => {
   it('uses the explicit parent ID instead of the background parent', () => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const backgroundParent = new BackgroundSnapshotInstance('view');
-    const child = new BackgroundSnapshotInstance('text');
-    const explicitParent = new BackgroundSnapshotInstance('view');
+    const backgroundParent = backgroundSnapshotDocument.createElement('view');
+    const child = backgroundSnapshotDocument.createElement('text');
+    const explicitParent = backgroundSnapshotDocument.createElement('view');
     backgroundParent.appendChild(child);
     reportCtxNotFound({
       id: child.__id,
@@ -175,8 +176,8 @@ describe('ctx-not-found diagnostics', () => {
   it('preserves zero parent and child IDs', () => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const parent = new BackgroundSnapshotInstance('view');
-    const child = new BackgroundSnapshotInstance('text');
+    const parent = backgroundSnapshotDocument.createElement('view');
+    const child = backgroundSnapshotDocument.createElement('text');
     parent.appendChild(child);
     reportCtxNotFound({
       id: child.__id,
@@ -197,8 +198,8 @@ describe('ctx-not-found diagnostics', () => {
   it.each(['div', null])('preserves null snapshot types for parent and child with type %s', type => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const parent = new BackgroundSnapshotInstance(type as string);
-    const child = new BackgroundSnapshotInstance(type as string);
+    const parent = backgroundSnapshotDocument.createElement(type as string);
+    const child = backgroundSnapshotDocument.createElement(type as string);
     globalEnvManager.switchToMainThread();
     snapshotPatchApply([SnapshotOperation.RemoveChild, parent.__id, child.__id], 42, false);
     expect(reportedMessage()).toBe(
@@ -209,8 +210,8 @@ describe('ctx-not-found diagnostics', () => {
   it.each(['removed', 'replaced'] as const)('reports instance types after their definitions are %s', change => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const parent = new BackgroundSnapshotInstance('ctx-not-found-parent');
-    const child = new BackgroundSnapshotInstance('ctx-not-found-child');
+    const parent = backgroundSnapshotDocument.createElement('ctx-not-found-parent');
+    const child = backgroundSnapshotDocument.createElement('ctx-not-found-child');
     parent.appendChild(child);
     for (const instance of [parent, child]) {
       if (change === 'removed') {
@@ -241,7 +242,7 @@ describe('ctx-not-found diagnostics', () => {
   it.each(['div', null])('preserves the null snapshot type for %s', type => {
     vi.stubGlobal('__DEV__', false);
     globalEnvManager.switchToBackground();
-    const instance = new BackgroundSnapshotInstance(type as string);
+    const instance = backgroundSnapshotDocument.createElement(type as string);
     globalEnvManager.switchToMainThread();
     snapshotPatchApply([SnapshotOperation.SetAttributes, instance.__id, []], 42, false);
     expect(reportedMessage()).toBe(

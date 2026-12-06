@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -7,10 +8,8 @@ import { options, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useState } from '../../src/index';
-import { initGlobalSnapshotPatch, takeGlobalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import {
-  BackgroundSnapshotInstance,
   SnapshotInstance,
   setupPage,
   snapshotInstanceManager,
@@ -33,7 +32,7 @@ beforeEach(() => {
   scratch = new SnapshotInstance('root');
   scratch.ensureElements();
   globalEnvManager.switchToBackground();
-  scratchBackground = new BackgroundSnapshotInstance('root');
+  scratchBackground = backgroundSnapshotDocument.createElement('root');
 });
 
 afterEach(() => {
@@ -219,7 +218,7 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
 
     setSpread_({
       id: 'id_str',
@@ -228,7 +227,7 @@ describe('spreadUpdate', () => {
       'data-a': 'a-a-a',
     });
     render(<Comp />, scratchBackground);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -323,7 +322,7 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     setSpread_({
       id: 'id_str_2',
       'data-b': 'b-b-b',
@@ -331,7 +330,7 @@ describe('spreadUpdate', () => {
       autoplay: true,
     });
     render(<Comp />, scratchBackground);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -426,10 +425,10 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     setSpread_({});
     render(<Comp />, scratchBackground);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -511,10 +510,10 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     setSpread_(null);
     render(<Comp />, scratchBackground);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -634,10 +633,10 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     setSpread_({});
     render(<Comp />, scratchBackground);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -729,7 +728,7 @@ describe('spreadUpdate', () => {
     globalEnvManager.switchToBackground();
     render(<Comp />, scratchBackground);
 
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     const previousDebounce = options.debounceRendering;
     let flushScheduledRender;
     options.debounceRendering = callback => {
@@ -745,7 +744,7 @@ describe('spreadUpdate', () => {
           render(<Comp />, scratchBackground);
         }
       }).toThrowError(/Converting circular structure to JSON[\s\S]*in Bar\n  in Comp\n$/);
-      patch = takeGlobalSnapshotPatch();
+      patch = backgroundSnapshotDocument.takePatch();
       expect(patch).toEqual([]);
     } finally {
       options.debounceRendering = previousDebounce;
@@ -771,10 +770,10 @@ describe('spreadUpdate', () => {
     }
 
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     render(<Comp />, scratchBackground);
 
-    const patchStr = JSON.stringify(takeGlobalSnapshotPatch());
+    const patchStr = JSON.stringify(backgroundSnapshotDocument.takePatch());
     expect(patchStr).not.toContain('source');
     expect(patchStr).not.toContain('self');
     expect(patchStr).toContain('outside');

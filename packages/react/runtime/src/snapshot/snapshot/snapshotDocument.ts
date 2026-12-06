@@ -3,10 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 export class SnapshotDocument<Node extends { setAttribute(key: number, value: string | number): void }> {
-  constructor(private readonly NodeConstructor: new(type: string) => Node) {}
+  constructor(private readonly createNode: (type: string) => Node) {}
 
   createElement(type: string): Node {
-    return new this.NodeConstructor(type);
+    return this.createNode(type);
   }
 
   createElementNS(_namespace: string | null, type: string): Node {
@@ -14,7 +14,7 @@ export class SnapshotDocument<Node extends { setAttribute(key: number, value: st
   }
 
   createTextNode(text: string | number): Node {
-    const node = new this.NodeConstructor(null as unknown as string);
+    const node = this.createElement(null as unknown as string);
     node.setAttribute(0, text);
     Object.defineProperty(node, 'data', {
       set(value: string | number) {

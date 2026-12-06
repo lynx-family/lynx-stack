@@ -1,13 +1,11 @@
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 /** @jsxImportSource ../../lepus */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as ReactLynx from '../../src/internal';
 import { setupPage, SnapshotInstance, backgroundSnapshotInstanceManager } from '../../src/snapshot';
 import { hydrate } from '../../src/snapshot/renderToOpcodes/hydrate';
-import {
-  BackgroundSnapshotInstance,
-  hydrate as backgroundHydrate,
-} from '../../src/snapshot/snapshot/backgroundSnapshot';
+import { hydrate as backgroundHydrate } from '../../src/snapshot/snapshot/backgroundSnapshot';
 import { __pendingListUpdates } from '../../src/snapshot/list/pendingListUpdates';
 import { elementTree } from './utils/nativeMethod';
 import { prettyFormatSnapshotPatch } from '../../src/snapshot/debug/formatPatch';
@@ -109,16 +107,16 @@ describe('legacy DynamicPartType should work', () => {
       </view>
     `);
 
-    const aa = new BackgroundSnapshotInstance(s0);
+    const aa = backgroundSnapshotDocument.createElement(s0);
     {
       const s1 = __SNAPSHOT__(<text>hello3</text>);
       const s2 = __SNAPSHOT__(<text>hello4</text>);
 
-      const b1 = new BackgroundSnapshotInstance('wrapper');
-      const b2 = new BackgroundSnapshotInstance(s1);
+      const b1 = backgroundSnapshotDocument.createElement('wrapper');
+      const b2 = backgroundSnapshotDocument.createElement(s1);
       b1.insertBefore(b2);
-      const c1 = new BackgroundSnapshotInstance('wrapper');
-      const c2 = new BackgroundSnapshotInstance(s2);
+      const c1 = backgroundSnapshotDocument.createElement('wrapper');
+      const c2 = backgroundSnapshotDocument.createElement(s2);
       c1.insertBefore(c2);
 
       aa.insertBefore(b1);
@@ -620,8 +618,8 @@ describe('DynamicPartType v2 should work', () => {
     beforeChild.__slotIndex = 0;
     before.insertBefore(beforeChild);
 
-    const after = new BackgroundSnapshotInstance(slotV2Host);
-    const afterChild = new BackgroundSnapshotInstance(slotTextB);
+    const after = backgroundSnapshotDocument.createElement(slotV2Host);
+    const afterChild = backgroundSnapshotDocument.createElement(slotTextB);
     afterChild.__slotIndex = 0;
     after.insertBefore(afterChild);
 

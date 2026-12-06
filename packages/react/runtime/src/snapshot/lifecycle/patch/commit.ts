@@ -23,11 +23,6 @@ import { options } from 'preact';
 
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
-import {
-  globalBackgroundSnapshotInstancesToRemove,
-  setGlobalBackgroundSnapshotInstancesToRemove,
-} from './globalState.js';
-import { takeGlobalSnapshotPatch } from './snapshotPatch.js';
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../../core/performance.js';
@@ -37,11 +32,14 @@ import {
   takeDelayedRunOnMainThreadData,
 } from '../../../core/thread-function-call/main-thread.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
-import { COMMIT } from '../../../shared/render-constants.js';
+import { COMMIT, COMPONENT, PARENT_DOM } from '../../../shared/render-constants.js';
 import { hook, isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
-import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotDocument } from '../../snapshot/backgroundDocument.js';
+import { backgroundSnapshotInstanceManager, hydrate } from '../../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
+import type { SerializedSnapshotInstance } from '../../snapshot/types.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
 
@@ -88,6 +86,41 @@ function takeGlobalPatchOptions(): GlobalPatchOptions {
   return res;
 }
 
+function submitRootPatch(
+  document: BackgroundSnapshotDocument,
+  snapshotPatch: SnapshotPatch | undefined,
+  isHydration = false,
+): void {
+  if (!snapshotPatch) return;
+  const id = genCommitTaskId();
+  const removals = document.pending.removals;
+  document.pending.removals = [];
+  document.commitTasks.set(id, () => {
+    if (removals.length) {
+      setTimeout(() => {
+        for (const removedId of removals) {
+          backgroundSnapshotInstanceManager.values.get(removedId)?.tearDown();
+        }
+      }, 10000);
+    }
+  });
+  document.onCommit!(
+    { patchList: [{ id, snapshotPatch }] },
+    { reloadVersion: getReloadVersion(), ...(isHydration ? { isHydration: true } : {}) },
+    () => {
+      document.commitTasks.get(id)?.();
+      document.commitTasks.delete(id);
+    },
+  );
+}
+
+/** Hydrates an internal host root without releasing the page or another root. */
+function hydrateBackgroundSnapshotRoot(root: BackgroundSnapshotInstance, frame: SerializedSnapshotInstance): void {
+  const document = root.ownerDocument;
+  if (document.pending.patch !== undefined) return;
+  submitRootPatch(document, hydrate(frame, root), true);
+}
+
 let commitHookInstalled = false;
 let previousCommit: typeof options[typeof COMMIT];
 
@@ -120,12 +153,21 @@ function replaceCommitHook(): void {
 
       isRendering.value = false;
 
+      const container = vnode[COMPONENT]![PARENT_DOM]! as unknown as BackgroundSnapshotInstance;
+      const document = container.ownerDocument;
+      if (document.onCommit) {
+        submitRootPatch(document, document.takePatch());
+        applyQueuedRefs();
+        originalPreactCommit?.(vnode, commitQueue);
+        return;
+      }
+
       // Mark the end of virtual DOM diffing phase for performance tracking
       markTimingLegacy('updateDiffVdomEnd');
       markTiming('diffVdomEnd');
 
-      const backgroundSnapshotInstancesToRemove = globalBackgroundSnapshotInstancesToRemove;
-      setGlobalBackgroundSnapshotInstancesToRemove([]);
+      const backgroundSnapshotInstancesToRemove = document.pending.removals;
+      document.pending.removals = [];
 
       const commitTaskId = genCommitTaskId();
 
@@ -143,7 +185,7 @@ function replaceCommitHook(): void {
       sendMTRefInitValueToMainThread();
 
       // Collect patches for this update
-      const snapshotPatch = takeGlobalSnapshotPatch();
+      const snapshotPatch = document.takePatch();
       const flushOptions = takeGlobalFlushOptions();
       const patchOptions = takeGlobalPatchOptions();
       if (!snapshotPatch) {
@@ -269,8 +311,8 @@ export {
   clearCommitTaskId,
   commitPatchUpdate,
   genCommitTaskId,
-  globalBackgroundSnapshotInstancesToRemove,
   globalCommitTaskMap,
+  hydrateBackgroundSnapshotRoot,
   removeCommitHookForTesting,
   replaceCommitHook,
   type PatchList,
