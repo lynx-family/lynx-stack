@@ -6,7 +6,7 @@ import '@testing-library/jest-dom';
 import { createRoot, useState } from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { act, fireEvent, render } from '..';
+import { act, fireEvent, render, within } from '..';
 import { createTransferHost } from './helpers/transfer-host.js';
 
 const roots = [];
@@ -50,13 +50,73 @@ function holdRootMessages() {
     act(() => {
       let count = 0;
       for (;;) {
-        const index = packets.findIndex(packet => selector === undefined || packet.data.selector === selector);
+        const index = packets.findIndex(packet => selector === undefined || packet.data.rootId === selector);
         if (index < 0) return;
         if (++count > 100) throw new Error('Root messages did not settle');
         packets.splice(index, 1)[0].deliver();
       }
     });
 }
+
+test('page roots paint before background startup and B updates while A waits for hydration', () => {
+  nativeHost = createTransferHost(() => {});
+  const flush = holdRootMessages();
+  const updates = {};
+  function Counter({ name }) {
+    const [count, setCount] = useState(0);
+    if (__BACKGROUND__) updates[name] = setCount;
+    return (
+      <view>
+        <text bindtap={() => setCount(count + 1)}>{`${name}: ${count}`}</text>
+        {count > 0 && <text>{`${name} inserted`}</text>}
+      </view>
+    );
+  }
+
+  // The native engine supplies initial data; no default root.render or background render is needed.
+  inThread(true, () => {
+    const a = createRoot();
+    const b = createRoot();
+    roots.push([true, a], [true, b]);
+    b.render(<Counter name='B' />);
+    a.render(<Counter name='A' />);
+    act(() => renderPage({}));
+  });
+  const container = lynxTestingEnv.mainThread.elementTree.root;
+  const page = within(container);
+  const [slotA, slotB] = container.children;
+  expect(within(slotA).getByText('A: 0')).toBeInTheDocument();
+  expect(within(slotB).getByText('B: 0')).toBeInTheDocument();
+  expect(updates).toEqual({});
+
+  let a;
+  inThread(false, () => {
+    a = createRoot();
+    const b = createRoot();
+    roots.push([false, a], [false, b]);
+    act(() => b.render(<Counter name='B' />));
+  });
+  flush(1);
+  fireEvent.tap(page.getByText('B: 0'));
+  flush(1);
+  expect(within(slotB).getByText('B inserted')).toBeInTheDocument();
+  expect(within(slotB).getByText('B: 1')).toBeInTheDocument();
+  expect(within(slotA).getByText('A: 0')).toBeInTheDocument();
+  expect(updates.A).toBeUndefined();
+
+  inThread(false, () => act(() => a.render(<Counter name='A' />)));
+  flush(0);
+  fireEvent.tap(page.getByText('A: 0'));
+  flush(0);
+  expect(within(slotA).getByText('A inserted')).toBeInTheDocument();
+  inThread(false, () => act(() => a.unmount()));
+  flush();
+  expect(container.children).toHaveLength(1);
+  expect(container.firstElementChild).toBe(slotB);
+  fireEvent.tap(page.getByText('B: 1'));
+  flush();
+  expect(page.getByText('B: 2')).toBeInTheDocument();
+});
 
 test('two public createRoot calls render independently, including an initially empty B', () => {
   // Share the native lifecycle stub; do not install Transfer or replace root rendering.

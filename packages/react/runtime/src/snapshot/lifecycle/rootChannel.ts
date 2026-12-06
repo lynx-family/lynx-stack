@@ -16,22 +16,23 @@ export type RootMessage =
   | { kind: 'unmount' };
 
 interface RootPacket {
-  selector: string;
+  rootId: string | number;
   generation: number;
   message: RootMessage;
   reloadVersion: number;
 }
 
 interface ChannelState {
-  generations: Map<string, number>;
+  generations: Map<string | number, number>;
   receivers: Map<string, (message: RootMessage) => void>;
   pending: Map<string, RootMessage>;
+  nextRootId: number;
 }
 
 const states = new Map<boolean, ChannelState>();
 const generations = /*#__PURE__*/ cardLifetime(
   'containerRootGenerations',
-  () => new Map<boolean, Map<string, number>>(),
+  () => new Map<boolean, Map<string | number, number>>(),
 );
 const eventName = 'rLynxContainerRoot';
 
@@ -40,12 +41,12 @@ export function initializeRootChannel(): void {
   const main = __MAIN_THREAD__;
   if (states.has(main)) return;
   let counters = generations.get(main);
-  if (!counters) generations.set(main, counters = new Map<string, number>());
-  const state: ChannelState = { generations: counters, receivers: new Map(), pending: new Map() };
+  if (!counters) generations.set(main, counters = new Map<string | number, number>());
+  const state: ChannelState = { generations: counters, receivers: new Map(), pending: new Map(), nextRootId: 0 };
   states.set(main, state);
   const channel = main ? lynx.getJSContext() : lynx.getCoreContext();
   const remove = addReloadScopedEventListener<RootPacket>(channel, eventName, packet => {
-    const key = JSON.stringify([packet.selector, packet.generation, packet.reloadVersion]);
+    const key = JSON.stringify([packet.rootId, packet.generation, packet.reloadVersion]);
     const receive = state.receivers.get(key);
     if (receive) {
       try {
@@ -54,13 +55,13 @@ export function initializeRootChannel(): void {
         lynx.reportError(error as Error);
       }
     } else if (
-      packet.generation <= (state.generations.get(packet.selector) ?? 0) && packet.message.kind !== 'unmount'
+      packet.generation <= (state.generations.get(packet.rootId) ?? 0) && packet.message.kind !== 'unmount'
     ) {
       dispatchReloadScopedEvent(channel, {
         type: eventName,
         data: { ...packet, message: { kind: 'unmount' } },
       });
-    } else if (!main && packet.generation > (state.generations.get(packet.selector) ?? 0)) {
+    } else if (!main && packet.generation > (state.generations.get(packet.rootId) ?? 0)) {
       // Only an as-yet uncreated background root can claim an early first screen.
       state.pending.set(key, packet.message);
     }
@@ -77,7 +78,7 @@ export function initializeRootChannel(): void {
   }
 }
 
-export function registerRootChannel(selector: string, receive: (message: RootMessage) => void): {
+export function registerRootChannel(selector: string | undefined, receive: (message: RootMessage) => void): {
   send(message: RootMessage): void;
   accept(): void;
   remove(): void;
@@ -85,15 +86,16 @@ export function registerRootChannel(selector: string, receive: (message: RootMes
   initializeRootChannel();
   const main = __MAIN_THREAD__;
   const state = states.get(main)!;
-  const generation = (state.generations.get(selector) ?? 0) + 1;
-  state.generations.set(selector, generation);
-  const key = JSON.stringify([selector, generation, getReloadVersion()]);
+  const rootId = selector ?? state.nextRootId++;
+  const generation = (state.generations.get(rootId) ?? 0) + 1;
+  state.generations.set(rootId, generation);
+  const key = JSON.stringify([rootId, generation, getReloadVersion()]);
   state.receivers.set(key, receive);
   return {
     send(message) {
       dispatchReloadScopedEvent(main ? lynx.getJSContext() : lynx.getCoreContext(), {
         type: eventName,
-        data: { selector, generation, message },
+        data: { rootId, generation, message },
       });
     },
     accept() {
@@ -109,5 +111,17 @@ export function registerRootChannel(selector: string, receive: (message: RootMes
 }
 
 export function clearPendingRootMessages(main: boolean): void {
-  states.get(main)?.pending.clear();
+  const state = states.get(main);
+  if (state) {
+    state.pending.clear();
+    state.nextRootId = 0;
+  }
+  // Page reload has its own transport version, so unclaimed first-screen roots
+  // must not skew the next page's ordinal pairing.
+  const counters = generations.get(main);
+  if (counters) {
+    for (const id of counters.keys()) {
+      if (typeof id === 'number') counters.delete(id);
+    }
+  }
 }

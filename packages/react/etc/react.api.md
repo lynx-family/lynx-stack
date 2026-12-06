@@ -76,7 +76,7 @@ export function createPortal(vnode: ComponentChild, container: NodesRef): ReactN
 export { createRef }
 
 // @public
-export function createRoot(selector: string): ContainerRoot;
+export function createRoot(selector?: string): ContainerRoot;
 
 // @public
 export interface DataProcessorDefinition {

@@ -21,11 +21,11 @@ import { registerRootChannel } from './lifecycle/rootChannel.js';
 import type { RootMessage } from './lifecycle/rootChannel.js';
 import { createBackgroundSnapshotRoot } from './snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from './snapshot/backgroundSnapshot.js';
-import { __page } from './snapshot/definition.js';
+import { __page, __pageId } from './snapshot/definition.js';
 import type { SerializedSnapshotInstance } from './snapshot/types.js';
 
 /**
- * An independent ReactLynx tree mounted in a page container.
+ * An independent ReactLynx tree mounted on the page or in a page container.
  * @public
  * @group Types
  */
@@ -35,56 +35,67 @@ export interface ContainerRoot {
    * @param jsx - The React node to render.
    */
   render(jsx: ReactNode): void;
-  /** Removes this tree and its pending work without removing the container or sibling roots. */
+  /** Removes this tree and its pending work without removing a supplied container or sibling roots. */
   unmount(): void;
 }
 
 const containers = new Map<boolean, Set<string>>();
 
 /**
- * Creates an independent Snapshot root in an existing native page container.
+ * Creates an independent Snapshot root on the page or in an existing native container.
  *
- * Call on both threads with the same selector. The selector must identify a unique,
- * empty container owned by the page; keep that container mounted until unmount().
- * Calls for different selectors may arrive in any order. Recreating a selector
- * after unmount requires a matching createRoot call on each thread.
+ * Without a selector, roots occupy separate, layout-transparent positions on the
+ * page in creation order, even when rendered in a different order or initially empty.
+ * Create these first-screen roots in the same order on both threads to pair them.
+ * Each background root may render later and hydrate independently.
  *
- * Main-thread render supplies the first screen, and background render owns state
- * updates. Hydration and commits are routed independently of the default page root.
- * A page reload retires container roots; recreate them when evaluating the new entry.
+ * With a selector, call on both threads with the same selector identifying a unique,
+ * empty page container, and keep that container mounted until unmount(). Selector
+ * roots may be created in different orders and do not affect the order of page roots.
+ * Recreating a selector after unmount requires a matching call on each thread.
+ *
+ * Main-thread render supplies the first screen without waiting for the background.
+ * Calls before the native page and its initial data are ready render when the engine
+ * initializes the page; calling the default root.render is not required.
+ * Background render owns state updates. Hydration and commits are independent of
+ * the default page root. A page reload retires these roots; recreate them in the new entry.
  * This API supports Snapshot bundles, not Element Template or SSR.
  * Ordered ref operations require Lynx SDK 2.16 or later.
  *
- * @param selector - A native selector identifying the container on this page.
+ * @param selector - An optional native container selector; omitting it mounts on the page.
  * @returns A root with independent render and unmount methods.
  * @example
  * ```tsx
- * import { createRoot, root } from '@lynx-js/react';
+ * import { createRoot } from '@lynx-js/react';
  *
- * root.render(<view><view id='A' /><view id='B' /></view>);
- * const a = createRoot('#A');
- * const b = createRoot('#B');
+ * const a = createRoot();
+ * const b = createRoot();
  * a.render(<Counter name='A' />);
  * b.render(<Counter name='B' />);
  * // On the background thread, b.render(...) updates B without remounting A.
- * // a.unmount() removes A's content, leaving its container and B intact.
+ * // a.unmount() removes A's page position and content, leaving B intact.
  * ```
  * @public
  * @group Functions
  */
-export function createRoot(selector: string): ContainerRoot {
-  if (typeof selector !== 'string' || !selector.trim()) throw new Error('createRoot requires a nonempty selector.');
+export function createRoot(selector?: string): ContainerRoot {
+  if (selector !== undefined && (typeof selector !== 'string' || !selector.trim())) {
+    throw new Error('createRoot requires a nonempty selector.');
+  }
   const main = __MAIN_THREAD__;
   let active = containers.get(main);
   if (!active) containers.set(main, active = new Set());
-  if (active.has(selector)) throw new Error(`A root already owns ${selector}.`);
-  active.add(selector);
+  if (selector !== undefined) {
+    if (active.has(selector)) throw new Error(`A root already owns ${selector}.`);
+    active.add(selector);
+  }
   let disposed = false;
   let rendered = false;
   let jsx: ReactNode;
   let prepared: ReturnType<typeof createMainThreadSnapshotRoot> | undefined;
   let background: BackgroundSnapshotInstance | undefined;
   let frame: SerializedSnapshotInstance | undefined;
+  let pageHost: FiberElement | undefined;
   const channel = registerRootChannel(selector, receive);
   // A registered mount callback keeps its renderer reachable even on the other thread.
   const removeLifetime = registerContainerRoot({ main, mount: __MAIN_THREAD__ ? mount : noop, dispose });
@@ -97,6 +108,7 @@ export function createRoot(selector: string): ContainerRoot {
   }
   channel.accept();
   if (__BACKGROUND__ && !main && !disposed && !frame) channel.send({ kind: 'request-first-screen' });
+  if (__MAIN_THREAD__ && main && selector === undefined) mount();
 
   function receive(message: RootMessage): void {
     if (message.kind === 'unmount') {
@@ -125,10 +137,22 @@ export function createRoot(selector: string): ContainerRoot {
   }
 
   function mount(): void {
-    if (disposed || !rendered || prepared || !__page) return;
+    if (disposed || prepared || !__page || (!rendered && selector !== undefined)) return;
     try {
-      const host = __QuerySelector(__page, selector, {});
-      if (!host) throw new Error(`createRoot container not found: ${selector}`);
+      let host: FiberElement;
+      if (selector === undefined) {
+        if (!pageHost) {
+          const slot = __CreateWrapperElement(__pageId);
+          __AppendElement(__page, slot);
+          pageHost = slot;
+        }
+        host = pageHost;
+      } else {
+        const container = __QuerySelector(__page, selector, {});
+        if (!container) throw new Error(`createRoot container not found: ${selector}`);
+        host = container;
+      }
+      if (!rendered) return;
       prepared = createMainThreadSnapshotRoot(jsx);
       attachMainThreadSnapshotRoot(prepared.root, prepared.scope, host);
       frame = JSON.parse(JSON.stringify(prepared.root)) as SerializedSnapshotInstance;
@@ -150,7 +174,7 @@ export function createRoot(selector: string): ContainerRoot {
     channel.remove();
     removeLifetime();
     removeDestroy();
-    active!.delete(selector);
+    if (selector !== undefined) active!.delete(selector);
     jsx = undefined;
     frame = undefined;
     try {
@@ -162,6 +186,11 @@ export function createRoot(selector: string): ContainerRoot {
           failure = { value: error };
         }
         try {
+          if (pageHost) __RemoveElement(__page, pageHost);
+        } catch (error) {
+          failure ??= { value: error };
+        }
+        try {
           if (__page) __FlushElementTree(__page, {});
         } catch (error) {
           failure ??= { value: error };
@@ -171,6 +200,7 @@ export function createRoot(selector: string): ContainerRoot {
     } finally {
       prepared = undefined;
       background = undefined;
+      pageHost = undefined;
     }
   }
 

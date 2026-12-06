@@ -48,7 +48,9 @@ function make(main, name, props = {}) {
 function flush(name) {
   let count = 0;
   for (;;) {
-    const index = packets.findIndex(packet => !name || packet.data.selector === selector(name));
+    const index = packets.findIndex(packet =>
+      name === undefined || packet.data.rootId === (typeof name === 'number' ? name : selector(name))
+    );
     if (index < 0) return;
     if (++count > 100) throw new Error('Root messages did not settle');
     packets.splice(index, 1)[0].deliver();
@@ -88,6 +90,170 @@ afterEach(() => {
   globalEnvManager.resetEnv();
   clearPage();
   elementTree.clear();
+});
+
+it('renders page roots before background startup, then hydrates B without rendering A', async () => {
+  const a = createRoot();
+  const b = createRoot();
+  function InitialData() {
+    return <text id='initial-data'>{lynx.__initData.title}</text>;
+  }
+  a.render(<InitialData />);
+  b.render(<Counter name='B' empty />);
+  expect(__page).toBeUndefined();
+  const nativeFlush = vi.spyOn(globalThis, '__FlushElementTree');
+  renderPage({ title: 'Native first screen' });
+  const [slotA, slotB] = __page.children;
+  expect(slotA.children).toContain(find('initial-data'));
+  expect(find('initial-data').children[0].props.text).toBe('Native first screen');
+  expect(slotB.children).toHaveLength(0);
+  expect(nativeFlush).toHaveBeenCalledWith(__page, {});
+  expect(updates).toEqual({});
+
+  globalEnvManager.switchToBackground();
+  const backgroundA = createRoot();
+  const backgroundB = createRoot();
+  backgroundB.render(<Counter name='B' empty />);
+  flush(1);
+  updates.B(1);
+  await waitSchedule();
+  flush(1);
+  expect(slotB.children).toContain(find('B-1'));
+  expect(slotA.children).toContain(find('initial-data'));
+  expect(packets.some(packet => packet.data.rootId === 0)).toBe(true);
+
+  backgroundA.render(<Counter name='A' />);
+  flush(0);
+  expect(slotA.children).toContain(find('A-0'));
+  backgroundA.unmount();
+  flush();
+  expect(__page.children).toEqual([slotB]);
+  expect(() => a.render(null)).toThrow('unmounted');
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('reserves empty page positions in creation order (page ready: %s)', ready => {
+  if (ready) renderPage();
+  const a = createRoot();
+  const b = createRoot();
+  b.render(<Counter name='B' />);
+  if (!ready) renderPage();
+  const [slotA, slotB] = __page.children;
+  expect(slotA.children).toHaveLength(0);
+  expect(slotB.children).toContain(find('B-0'));
+  a.render(<Counter name='A' />);
+  expect(__page.children).toEqual([slotA, slotB]);
+  expect(slotA.children).toContain(find('A-0'));
+  const empty = createRoot();
+  expect(__page.children).toHaveLength(3);
+  empty.unmount();
+  empty.unmount();
+  expect(__page.children).toEqual([slotA, slotB]);
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it('keeps selector roots and the ordinary page independent of page-root ordinals', () => {
+  root.render(<Page />);
+  renderPage();
+  make(true, 'A');
+  const main = createRoot();
+  main.render(<Counter name='anonymous' />);
+  globalEnvManager.switchToBackground();
+  const background = createRoot();
+  background.render(<Counter name='anonymous' />);
+  make(false, 'A');
+  root.render(<Page />);
+  flush();
+  background.render(<Counter name='updated' />);
+  flush();
+  expect(find('updated-0')).toBeDefined();
+  expect(find('A-0')).toBeDefined();
+  expect(find('page-0')).toBeDefined();
+  expect(packets).toHaveLength(0);
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it('resets page-root pairing on reload even when a first-screen root was never claimed', () => {
+  const oldMain = createRoot();
+  oldMain.render(<Counter name='old' />);
+  const unclaimed = createRoot();
+  unclaimed.render(<Counter name='unclaimed' />);
+  renderPage();
+  globalEnvManager.switchToBackground();
+  const oldBackground = createRoot();
+  oldBackground.render(<Counter name='old' />);
+  flush(0);
+  oldBackground.render(<Counter name='stale' />);
+  const oldPackets = packets.splice(0);
+  inThread(true, () => updatePage({}, { reloadTemplate: true }));
+  lynx.getApp().onAppReload({});
+  let mainA;
+  let mainB;
+  inThread(true, () => {
+    mainA = createRoot();
+    mainB = createRoot();
+    mainB.render(<Counter name='new-B' />);
+    mainA.render(<Counter name='new-A' />);
+  });
+  const a = createRoot();
+  const b = createRoot();
+  b.render(<Counter name='new-B' />);
+  a.render(<Counter name='new-A' />);
+  oldPackets.forEach(packet => packet.deliver());
+  flush();
+  b.render(<Counter name='live-B' />);
+  flush();
+  expect(__page.children).toHaveLength(2);
+  expect(find('new-A-0')).toBeDefined();
+  expect(find('live-B-0')).toBeDefined();
+  expect(find('stale-0')).toBeUndefined();
+  expect(find('unclaimed-0')).toBeUndefined();
+  expect(() => oldMain.render(null)).toThrow('unmounted');
+  expect(() => oldBackground.render(null)).toThrow('unmounted');
+  expect(() => unclaimed.render(null)).toThrow('unmounted');
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it.each(['__CreateWrapperElement', '__AppendElement'])('retires a page root when %s fails', method => {
+  renderPage();
+  vi.spyOn(globalThis, method).mockImplementationOnce(() => {
+    throw new Error('slot creation failed');
+  });
+  expect(() => createRoot()).toThrow('slot creation failed');
+  const survivor = createRoot();
+  survivor.render(<Counter name='survivor' />);
+  expect(__page.children).toHaveLength(1);
+  expect(find('survivor-0')).toBeDefined();
+  expect(errors).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('flushes after page-slot removal fails (ref cleanup fails: %s)', refFails => {
+  initWorklet();
+  registerWorklet('main-thread', 'page-root-cleanup', () => () => {
+    if (refFails) throw undefined;
+  });
+  renderPage();
+  const a = createRoot();
+  a.render(<view main-thread:ref={{ _wkltId: 'page-root-cleanup' }} />);
+  const b = createRoot();
+  b.render(<Counter name='B' />);
+  const originalRemove = __RemoveElement;
+  const remove = vi.spyOn(globalThis, '__RemoveElement').mockImplementation((parent, child) => {
+    if (parent === __page) throw new Error('slot removal failed');
+    return originalRemove(parent, child);
+  });
+  const nativeFlush = vi.spyOn(globalThis, '__FlushElementTree');
+  const caught = [];
+  try {
+    a.unmount();
+  } catch (error) {
+    caught.push(error);
+  }
+  expect(caught).toEqual([refFails ? undefined : new Error('slot removal failed')]);
+  expect(nativeFlush).toHaveBeenCalledExactlyOnceWith(__page, {});
+  expect(find('B-0')).toBeDefined();
+  a.unmount();
+  remove.mockRestore();
 });
 
 it('hydrates an empty B and inserts real B nodes while A and the ordinary page wait', async () => {
