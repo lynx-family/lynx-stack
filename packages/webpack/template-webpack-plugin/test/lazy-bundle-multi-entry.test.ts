@@ -1,0 +1,361 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+
+import { rspack } from '@rspack/core';
+import type { Compiler, Stats } from '@rspack/core';
+import { describe, expect, onTestFinished, test } from '@rstest/core';
+
+import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
+
+import { LynxEncodePlugin, LynxTemplatePlugin } from '../src/index.js';
+
+const context = dirname(fileURLToPath(import.meta.url));
+
+const entries = ['main', 'second'];
+
+async function build(
+  fixture:
+    | 'lazy-bundle-multi-entry/main'
+    | 'lazy-bundle-multi-entry/same-main'
+    | 'lazy-bundle-multi-entry-importer/one-main'
+    | 'lazy-bundle-multi-entry-importer/both-main',
+  mode: 'development' | 'production',
+  backgroundFilename: string,
+  layers: 'background' | 'both' | 'none' = 'background',
+) {
+  const output = mkdtempSync(join(tmpdir(), 'tmpl-multi-entry-'));
+  onTestFinished(() => rmSync(output, { recursive: true, force: true }));
+  // The content of the JS files of every lazy bundle, by template filename.
+  const templates = new Map<string, string[]>();
+  // The same for their main-thread code.
+  const mainThreadTemplates = new Map<string, string[]>();
+  const compiler = rspack({
+    context,
+    mode,
+    devtool: false,
+    entry: Object.fromEntries(entries.flatMap(entry => {
+      const file = `./fixtures/${fixture.replace(/main$/, entry)}.js`;
+      return [
+        [entry, {
+          import: file,
+          ...(layers === 'none' ? {} : { layer: 'test:background' }),
+          filename: `.lynx/${entry}/${backgroundFilename}`,
+        }],
+        ...(layers === 'both'
+          ? [[`${entry}__main-thread`, {
+            import: file,
+            layer: 'test:main-thread',
+            filename: `.lynx/${entry}/main-thread.js`,
+          }]]
+          : []),
+      ];
+    })) as Record<string, { import: string; layer?: string; filename: string }>,
+    experiments: { layers: true },
+    output: {
+      iife: false,
+      path: output,
+      chunkFilename: 'async/[name].js',
+    },
+    optimization: { chunkIds: 'named', minimize: false },
+    plugins: [
+      ...entries.map(entry =>
+        new LynxTemplatePlugin({
+          ...LynxTemplatePlugin.defaultOptions,
+          chunks: [entry, `${entry}__main-thread`],
+          filename: `${entry}.bundle`,
+          intermediate: `.lynx/${entry}`,
+        })
+      ),
+      new LynxEncodePlugin(),
+      (compiler: Compiler) => {
+        compiler.hooks.thisCompilation.tap('test', compilation => {
+          compilation.hooks.runtimeRequirementInTree.for(
+            compiler.webpack.RuntimeGlobals.ensureChunkHandlers,
+          ).tap('test', (_, requirements) => {
+            requirements.add(RuntimeGlobals.lynxAsyncChunkIds);
+          });
+          // The plugin encodes the assets with this mark as main-thread code.
+          compilation.hooks.processAssets.tap(
+            {
+              name: 'test',
+              stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_DERIVED,
+            },
+            assets => {
+              for (const name of Object.keys(assets)) {
+                if (!name.includes('main-thread')) continue;
+                const asset = compilation.getAsset(name)!;
+                compilation.updateAsset(asset.name, asset.source, {
+                  ...asset.info,
+                  'lynx:main-thread': true,
+                });
+              }
+            },
+          );
+          LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation)
+            .beforeEncode.tap('test', data => {
+              const { root, chunks } = data.encodeData.lepusCode;
+              mainThreadTemplates.set(
+                data.filenameTemplate,
+                [...(root ? [root] : []), ...chunks].map(asset =>
+                  asset.source.source().toString()
+                ),
+              );
+              templates.set(
+                data.filenameTemplate,
+                Object.keys(data.encodeData.manifest).map(file =>
+                  compilation.getAsset(file.replace(/^\//, ''))!.source
+                    .source().toString()
+                ),
+              );
+              return data;
+            });
+        });
+      },
+    ],
+  });
+  const stats = await new Promise<Stats>(
+    (resolve, reject) => {
+      compiler.run((error, stats) => {
+        compiler.close(closeError => {
+          if (error) return reject(error);
+          if (closeError) return reject(closeError);
+          if (!stats || stats.hasErrors()) {
+            return reject(
+              new Error(stats?.toString({ all: false, errors: true })),
+            );
+          }
+          resolve(stats);
+        });
+      });
+    },
+  );
+
+  const { assets } = stats.toJson({ all: false, assets: true });
+  // The lazy bundle URLs that the runtime of an entry loads.
+  const lazyBundlesOf = (
+    entry: string,
+    thread: 'background' | 'main-thread' = 'background',
+  ): string[] => {
+    const file =
+      assets!.find(asset => asset.name.startsWith(`.lynx/${entry}/${thread}.`))!
+        .name;
+    const mapping = /__webpack_require__\.lynx_aci = (\{[^}]*\})/.exec(
+      readFileSync(join(output, file), 'utf8'),
+    );
+    expect(mapping).not.toBeNull();
+    return Object.values(
+      runInNewContext(`(${mapping![1]!})`, {
+        __webpack_require__: { h: () => stats.hash },
+      }) as Record<string, string>,
+    );
+  };
+  const lazyOnly = (templates: Map<string, string[]>) =>
+    new Map(
+      [...templates]
+        .filter(([name]) => name.startsWith('lazy-bundle/'))
+        .map(([name, files]) => [
+          name.replace('[fullhash]', stats.hash!),
+          files,
+        ]),
+    );
+  const lazyTemplates = lazyOnly(templates);
+  const lazyMainThreadTemplates = lazyOnly(mainThreadTemplates);
+
+  return { stats, lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates };
+}
+
+describe('lazy bundle imported by several entries', () => {
+  test.each(
+    [
+      ['development', 'background.js'],
+      ['production', 'background.js'],
+      // A content hash keeps the chunks from conflicting on their filename.
+      ['production', 'background.[contenthash:8].js'],
+    ] as const,
+  )(
+    'gets one lazy bundle per entry when their chunks differ (%s, %s)',
+    async (mode, backgroundFilename) => {
+      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+        'lazy-bundle-multi-entry/main',
+        mode,
+        backgroundFilename,
+      );
+
+      const [main, second] = entries.map(entry => lazyBundlesOf(entry));
+      expect(main).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(main![0]).not.toBe(second![0]);
+      expect([...lazyTemplates.keys()].sort()).toStrictEqual(
+        [main![0]!, second![0]!].sort(),
+      );
+      for (const filename of lazyTemplates.keys()) {
+        expect(filename).toMatch(
+          /^lazy-bundle\/fixtures_lazy-bundle-multi-entry_shared\.js-[\da-f]{8}\./,
+        );
+        expect(stats.compilation.getAsset(filename)).toBeDefined();
+      }
+
+      // Every lazy bundle holds the one chunk of its entry.
+      const mainFiles = lazyTemplates.get(main![0]!)!;
+      const secondFiles = lazyTemplates.get(second![0]!)!;
+      expect(mainFiles).toHaveLength(1);
+      expect(secondFiles).toHaveLength(1);
+      expect(mainFiles[0]).toContain('SHARED_MODULE_BODY');
+      expect(mainFiles[0]).not.toContain('UTIL_MODULE_BODY');
+      expect(secondFiles[0]).toContain('SHARED_MODULE_BODY');
+      expect(secondFiles[0]).toContain('UTIL_MODULE_BODY');
+    },
+  );
+
+  test.each(['development', 'production'] as const)(
+    'gets one lazy bundle per entry in a build without layers (%s)',
+    async mode => {
+      const { lazyBundlesOf, lazyTemplates } = await build(
+        'lazy-bundle-multi-entry/main',
+        mode,
+        'background.js',
+        'none',
+      );
+
+      const [main, second] = entries.map(entry => lazyBundlesOf(entry));
+      expect(main).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(main![0]).not.toBe(second![0]);
+      expect([...lazyTemplates.keys()].sort()).toStrictEqual(
+        [main![0]!, second![0]!].sort(),
+      );
+      expect(lazyTemplates.get(main![0]!)).toHaveLength(1);
+      expect(lazyTemplates.get(second![0]!)).toHaveLength(1);
+    },
+  );
+
+  test.each(['development', 'production'] as const)(
+    'pairs the chunks of the two layers of an entry (%s)',
+    async mode => {
+      const { lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates } =
+        await build(
+          'lazy-bundle-multi-entry/main',
+          mode,
+          'background.js',
+          'both',
+        );
+
+      const [main, second] = entries.map(entry => lazyBundlesOf(entry));
+      expect(main).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(main![0]).not.toBe(second![0]);
+      // The main thread of an entry loads the lazy bundle of its background.
+      expect(lazyBundlesOf('main', 'main-thread')).toStrictEqual(main);
+      expect(lazyBundlesOf('second', 'main-thread')).toStrictEqual(second);
+      expect([...lazyTemplates.keys()].sort()).toStrictEqual(
+        [main![0]!, second![0]!].sort(),
+      );
+
+      // Every lazy bundle holds one chunk per layer, both of its entry.
+      for (const templates of [lazyTemplates, lazyMainThreadTemplates]) {
+        expect(templates.get(main![0]!)).toHaveLength(1);
+        expect(templates.get(second![0]!)).toHaveLength(1);
+      }
+      const mainFiles = [lazyTemplates, lazyMainThreadTemplates].map(
+        templates => templates.get(main![0]!)![0]!,
+      );
+      const secondFiles = [lazyTemplates, lazyMainThreadTemplates].map(
+        templates => templates.get(second![0]!)![0]!,
+      );
+      for (const file of mainFiles) {
+        expect(file).toContain('SHARED_MODULE_BODY');
+        expect(file).not.toContain('UTIL_MODULE_BODY');
+      }
+      for (const file of secondFiles) {
+        expect(file).toContain('SHARED_MODULE_BODY');
+        expect(file).toContain('UTIL_MODULE_BODY');
+      }
+    },
+  );
+
+  test.each(['development', 'production'] as const)(
+    'keeps one lazy bundle when the entries share its chunk (%s)',
+    async mode => {
+      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+        'lazy-bundle-multi-entry/same-main',
+        mode,
+        'background.js',
+      );
+
+      const filename =
+        `lazy-bundle/fixtures_lazy-bundle-multi-entry_shared.js.${stats.hash}.bundle`;
+      expect(lazyBundlesOf('main')).toStrictEqual([filename]);
+      expect(lazyBundlesOf('second')).toStrictEqual([filename]);
+      expect([...lazyTemplates.keys()]).toStrictEqual([filename]);
+      expect(lazyTemplates.get(filename)).toHaveLength(1);
+    },
+  );
+
+  test.each(['development', 'production'] as const)(
+    'keeps one lazy bundle when one module imports it for the entries (%s)',
+    async mode => {
+      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+        'lazy-bundle-multi-entry-importer/one-main',
+        mode,
+        'background.js',
+      );
+
+      // One `import()` is one chunk group, whatever the entries contain.
+      const filename =
+        `lazy-bundle/fixtures_lazy-bundle-multi-entry-importer_shared.js.${stats.hash}.bundle`;
+      expect(lazyBundlesOf('main')).toStrictEqual([filename]);
+      expect(lazyBundlesOf('second')).toStrictEqual([filename]);
+      expect([...lazyTemplates.keys()]).toStrictEqual([filename]);
+
+      // `second` does not contain `util.js`, so the chunk has to.
+      const files = lazyTemplates.get(filename)!;
+      expect(files).toHaveLength(1);
+      expect(files[0]).toContain('SHARED_MODULE_BODY');
+      expect(files[0]).toContain('UTIL_MODULE_BODY');
+    },
+  );
+
+  test.each(['development', 'production'] as const)(
+    'loads the lazy bundle of each import in an entry that has several (%s)',
+    async mode => {
+      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+        'lazy-bundle-multi-entry-importer/both-main',
+        mode,
+        'background.js',
+      );
+
+      // `main` imports through `loader.js`, `second` through `loader.js` and
+      // `loader-b.js`, and the chunks of the two differ.
+      const main = lazyBundlesOf('main');
+      const second = lazyBundlesOf('second');
+      expect(main).toHaveLength(1);
+      expect(second).toHaveLength(2);
+      expect(new Set(second).size).toBe(2);
+      expect(second).toContain(main[0]);
+      expect([...lazyTemplates.keys()].sort()).toStrictEqual(
+        [...second].sort(),
+      );
+      for (const filename of second) {
+        expect(stats.compilation.getAsset(filename)).toBeDefined();
+        expect(lazyTemplates.get(filename)).toHaveLength(1);
+      }
+
+      // The lazy bundle of `loader.js` is shared with `main`, which does not
+      // contain `util.js`.
+      const [ofLoader] = lazyTemplates.get(main[0]!)!;
+      const [ofLoaderB] = lazyTemplates.get(
+        second.find(filename => filename !== main[0])!,
+      )!;
+      expect(ofLoader).toContain('SHARED_MODULE_BODY');
+      expect(ofLoader).toContain('UTIL_MODULE_BODY');
+      expect(ofLoaderB).toContain('SHARED_MODULE_BODY');
+      expect(ofLoaderB).not.toContain('UTIL_MODULE_BODY');
+    },
+  );
+});
