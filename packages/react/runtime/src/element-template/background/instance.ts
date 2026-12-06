@@ -55,7 +55,23 @@ function stringifyRawTextValue(value: SerializableValue | undefined): string {
 const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
+const backgroundElementTemplateDocument = {
+  createElement(type: string): BackgroundElementTemplateInstance {
+    return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
+  },
+  createElementNS(_namespace: string | null, type: string): BackgroundElementTemplateInstance {
+    return backgroundElementTemplateDocument.createElement(type);
+  },
+  createTextNode(text: string | number): BackgroundElementTemplateInstance {
+    return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
+  },
+};
+
 export class BackgroundElementTemplateInstance {
+  get ownerDocument(): typeof backgroundElementTemplateDocument {
+    return backgroundElementTemplateDocument;
+  }
+
   public instanceId: number = 0; // Assigned by manager
   public type: string;
 

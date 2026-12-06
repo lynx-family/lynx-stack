@@ -11,7 +11,6 @@ import {
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -52,7 +51,6 @@ describe('ElementTemplate background reload', () => {
     resetElementTemplateHydrationListener();
     backgroundElementTemplateInstanceManager.clear();
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateHydrationListener();
   });
 

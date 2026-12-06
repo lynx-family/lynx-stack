@@ -3,19 +3,11 @@
 // LICENSE file in the root directory of this source tree.
 import { __injectElementApi } from './inject.ts';
 import '../../../src/lynx.ts';
-import { document } from '../../../src/document.ts';
 import { SnapshotInstance } from '../../../src/snapshot/index.ts';
 
 import { afterEach, expect } from 'vitest';
 
-function inject() {
-  __injectElementApi();
-  // __injectGlobals();
-
-  globalThis.document = document;
-}
-
-inject();
+__injectElementApi();
 
 // A SnapshotInstance carries `$$typeof` so that `isValidElement` accepts it,
 // which would otherwise make pretty-format print it as a React element and hide

@@ -10,7 +10,6 @@ import {
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../../src/element-template/background/destroy.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
@@ -196,8 +195,7 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it('creates exact list hosts through the list-specific background instance', () => {
-    const doc = setupBackgroundElementTemplateDocument();
-
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     expect(doc.createElement('list')).toBeInstanceOf(BackgroundListElementTemplateInstance);
     expect(doc.createElement('list')).toBeInstanceOf(BackgroundTypedElementTemplateInstance);
     expect(doc.createElement('_et_item')).toBeInstanceOf(BackgroundElementTemplateInstance);
@@ -205,8 +203,7 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it.each([0, 1500, -3.5, '1500', ''])('hydrates document text %j without rewriting unchanged content', (value) => {
-    const doc = setupBackgroundElementTemplateDocument();
-    const text = doc.createTextNode(value);
+    const text = new BackgroundPageRootInstance().ownerDocument.createTextNode(value);
     const serialized = { templateKey: BUILTIN_RAW_TEXT_TEMPLATE_KEY, uid: -10, attributeSlots: [String(value)] };
     expect(hydrateBackground(serialized, text)).toEqual([]);
     expect(text.attributeSlots).toEqual([String(value)]);

@@ -121,7 +121,7 @@ export default defineConfig({
     server: {
       deps: {
         inline: [
-          /@lynx-js\/internal-preact/,
+          /\/node_modules\/(?:@lynx-js\/internal-preact|preact)\//,
         ],
       },
     },

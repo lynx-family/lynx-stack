@@ -5,8 +5,7 @@
 */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setupDocument } from '../../../src/document';
-import { setupPage, snapshotInstanceManager } from '../../../src/snapshot';
+import { BackgroundSnapshotInstance, setupPage, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
 import { elementTree } from '../utils/nativeMethod';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -18,14 +17,11 @@ async function importHooksWithProfileRecording(isRecording) {
   lynx.performance.isProfileRecording = vi.fn(() => isRecording);
   vi.resetModules();
   try {
-    const [hooks, preact, document, microtask] = await Promise.all([
+    const [hooks, preact, microtask] = await Promise.all([
       import('../../../src/core/hooks/react'),
       import('preact'),
-      import('../../../src/document'),
       import('../../../src/shared/microtask'),
     ]);
-    document.setupBackgroundDocument();
-    preact.options.document = document.document;
     preact.options.requestAnimationFrame = microtask.lynxQueueMicrotask;
     currentRender = preact.render;
     currentCreateElement = preact.h;
@@ -39,14 +35,13 @@ describe('react hooks profile', () => {
   let scratch;
 
   beforeAll(() => {
-    setupDocument();
     setupPage(__CreatePage('0', 0));
   });
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    snapshotInstanceManager.clear();
-    scratch = document.createElement('root');
+    backgroundSnapshotInstanceManager.clear();
+    scratch = new BackgroundSnapshotInstance('root');
   });
 
   afterEach(() => {
