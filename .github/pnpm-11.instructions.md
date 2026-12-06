@@ -20,4 +20,4 @@ When adding Renovate npm minimum-release-age presets, mirror the delay in pnpm w
 
 Do not add broad React or React DOM overrides in `pnpm-workspace.yaml`. Keep workspace React consumers on exact `react` and `react-dom` patch versions, and use scoped package metadata fixes when a tool package such as Rspress needs its internal React dependencies pinned to the same patch; Rspress SSG fails when pnpm resolves `react` and `react-dom` to different patch versions.
 
-When a tool's internal package imports TypeScript without declaring it, add an exact TypeScript dependency through a version-scoped `packageExtensions` entry. Do not override TypeScript globally, because tools such as `ts-blank-space` intentionally require an older TypeScript version.
+When a tool's internal package imports TypeScript without declaring it, add an exact TypeScript dependency through a version-scoped `packageExtensions` entry. Do not override TypeScript globally, because tools such as Typia intentionally require the legacy compiler API.

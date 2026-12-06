@@ -338,6 +338,10 @@ jobs:
           install_with "$pm"
           local bin=${pm%%-*}
           run_script "$bin" build
+          if [ "$template" = rspeedy-react-ts ]; then
+            node -e "require('node:assert/strict').ok(parseInt(require('typescript/package.json').version) >= 7)"
+            NODE_OPTIONS=--no-experimental-strip-types run_script "$bin" build
+          fi
           # A library has one output, an app also has a development one.
           case "$template" in
             rslib-*) ;;

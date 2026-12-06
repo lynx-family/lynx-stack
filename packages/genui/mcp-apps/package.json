@@ -36,14 +36,15 @@
     "dist"
   ],
   "scripts": {
-    "build": "pnpm run clean && tsc6 --project tsconfig.build.json && cp src/render/styles.css dist/render/styles.css",
+    "build": "pnpm run clean && tsc --project tsconfig.build.json && cp src/render/styles.css dist/render/styles.css",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true});\"",
     "test": "rstest"
   },
   "devDependencies": {
     "@lynx-js/react": "workspace:*",
     "@lynx-js/types": "4.1.0",
-    "@rstest/core": "catalog:rstest"
+    "@rstest/core": "catalog:rstest",
+    "typescript": "catalog:"
   },
   "peerDependencies": {
     "@lynx-js/react": ">=0.121.0"

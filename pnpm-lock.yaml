@@ -175,8 +175,8 @@ catalogs:
       specifier: 7.60.1
       version: 7.60.1
     typescript:
-      specifier: 6.0.3
-      version: 6.0.3
+      specifier: 7.0.2
+      version: 7.0.2
   lynxjs:
     '@lynx-js/preact-devtools':
       specifier: 5.0.1-20261123125323-a3af24e
@@ -209,6 +209,10 @@ catalogs:
     '@rstest/coverage-istanbul':
       specifier: 0.12.6
       version: 0.12.6
+  typescript6:
+    typescript:
+      specifier: 6.0.3
+      version: 6.0.3
 
 overrides:
   '@lynx-js/react': workspace:*
@@ -344,7 +348,7 @@ importers:
         specifier: ^2.10.8
         version: 2.10.8
       typescript:
-        specifier: 'catalog:'
+        specifier: catalog:typescript6
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.71.1
@@ -564,7 +568,7 @@ importers:
         specifier: 4.13.1
         version: 4.13.1(typedoc@0.28.20(typescript@6.0.3))
       typescript:
-        specifier: 'catalog:'
+        specifier: catalog:typescript6
         version: 6.0.3
 
   examples/gesture:
@@ -597,6 +601,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/lynxml-external:
     dependencies:
@@ -914,6 +921,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-externals:
     dependencies:
@@ -1134,6 +1144,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-merge-defines:
     dependencies:
@@ -1178,6 +1191,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-reload-template-leak:
     dependencies:
@@ -1209,6 +1225,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-signals:
     dependencies:
@@ -1234,6 +1253,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-transfer:
     dependencies:
@@ -1262,6 +1284,9 @@ importers:
       preact:
         specifier: catalog:lynxjs
         version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/react-ui-sourcemap:
     dependencies:
@@ -1315,6 +1340,9 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   examples/rspeedy:
     dependencies:
@@ -1402,6 +1430,9 @@ importers:
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/background-only: {}
 
@@ -1504,7 +1535,7 @@ importers:
         version: 4.1.0
       '@rslib/core':
         specifier: catalog:rslib
-        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
+        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
@@ -1514,6 +1545,9 @@ importers:
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       uri-js:
         specifier: 4.4.1
         version: 4.4.1
@@ -1556,8 +1590,8 @@ importers:
         specifier: ^24.13.3
         version: 24.13.3
       typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/genui/html:
     devDependencies:
@@ -1613,6 +1647,9 @@ importers:
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/genui/openui:
     dependencies:
@@ -1641,6 +1678,9 @@ importers:
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/genui/playground:
     dependencies:
@@ -1748,8 +1788,8 @@ importers:
         specifier: ^6.2.5
         version: 6.2.5
       typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/genui/reactlynx:
     dependencies:
@@ -1872,7 +1912,7 @@ importers:
     devDependencies:
       '@rslib/core':
         specifier: catalog:rslib
-        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
+        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
@@ -1886,8 +1926,8 @@ importers:
         specifier: ^8.20.0
         version: 8.20.0
       typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/genui/skill-lynx-openui: {}
 
@@ -1957,11 +1997,14 @@ importers:
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/lynx/autolink-codegen:
     devDependencies:
       typescript:
-        specifier: 'catalog:'
+        specifier: catalog:typescript6
         version: 6.0.3
 
   packages/lynx/benchx_cli:
@@ -2016,7 +2059,7 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))
       typescript:
-        specifier: 'catalog:'
+        specifier: catalog:typescript6
         version: 6.0.3
 
   packages/motion:
@@ -2134,9 +2177,15 @@ importers:
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       pretty-format:
         specifier: ^30.4.1
         version: 30.4.1
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/react/testing-library:
     devDependencies:
@@ -2308,9 +2357,9 @@ importers:
       '@rsdoctor/core':
         specifier: 2.0.0
         version: 2.0.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@types/node@24.13.3)
-      typescript:
-        specifier: 5.1.6 - 6.0.x
-        version: 6.0.3
+      sucrase:
+        specifier: ^3.35.0
+        version: 3.35.0
     devDependencies:
       '@lynx-js/test-tools':
         specifier: workspace:*
@@ -2354,9 +2403,6 @@ importers:
       rsbuild-plugin-publint:
         specifier: 1.0.0
         version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))
-      ts-blank-space:
-        specifier: ^0.9.0
-        version: 0.9.0
       type-fest:
         specifier: ^5.8.0
         version: 5.8.0
@@ -2408,13 +2454,13 @@ importers:
         version: 2.1.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))
       '@rsbuild/plugin-type-check':
         specifier: 1.6.1
-        version: 1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3)
+        version: 1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@7.0.2)
       '@rslib/core':
         specifier: catalog:rslib
-        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
+        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2)
       '@rstest/adapter-rslib':
         specifier: catalog:rstest
-        version: 0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@6.0.3)
+        version: 0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@7.0.2)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
@@ -2438,7 +2484,7 @@ importers:
         version: 27.4.0(supports-color@10.2.2)
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.0.2
 
   packages/rspeedy/create-rspeedy:
     dependencies:
@@ -2630,6 +2676,9 @@ importers:
       type-fest:
         specifier: ^5.8.0
         version: 5.8.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/rspeedy/plugin-qrcode:
     devDependencies:
@@ -3108,8 +3157,8 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))
       typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
+        specifier: 'catalog:'
+        version: 7.0.2
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.13.3)(@vitest/ui@3.2.7)(happy-dom@20.14.0)(jiti@2.7.0)(jsdom@31.0.1)(less@4.8.0(supports-color@10.2.2))(lightningcss@1.33.0)(sass-embedded@1.100.0)(sass@1.100.0)(supports-color@10.2.2)(terser@5.48.0)(yaml@2.9.0)
@@ -3374,8 +3423,8 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)
       typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
+        specifier: 'catalog:'
+        version: 7.0.2
 
   packages/web-platform/web-rsbuild-server-middleware:
     devDependencies:
@@ -12872,10 +12921,6 @@ packages:
     peerDependencies:
       typescript: '>=4.8.4'
 
-  ts-blank-space@0.9.0:
-    resolution: {integrity: sha512-TU6coIZm6RxGgAjroRKmi6aCQ7Pq7cT+1I+bTKBepD6joOuWqUCOptVlz+eurqTnatnQOimlR8XB5sQZ6ULwbw==}
-    engines: {node: '>=18.0.0'}
-
   ts-checker-rspack-plugin@1.8.0:
     resolution: {integrity: sha512-Vd/i6zi1X8p/LQyfKvh2gQLbvlUyHDAjA4hPOAAo0kC1XaqKdcr4WxBaVWQpQz1kJHCUo+dnIQYOAc4hIZCbrg==}
     peerDependencies:
@@ -16727,6 +16772,19 @@ snapshots:
       - '@rspack/core'
       - typescript
 
+  '@rsbuild/plugin-type-check@1.6.1(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@7.0.2)':
+    dependencies:
+      deepmerge: 4.3.1
+      json5: 2.2.3
+      reduce-configs: 1.1.2
+      ts-checker-rspack-plugin: 1.8.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@7.0.2)
+    optionalDependencies:
+      '@rsbuild/core': 2.3.3(core-js@3.50.0)
+      '@typescript/native-preview': 7.0.0-dev.20260707.2
+    transitivePeerDependencies:
+      - '@rspack/core'
+      - typescript
+
   '@rsbuild/plugin-typed-css-modules@1.3.0(@rsbuild/core@2.3.3(core-js@3.50.0))':
     optionalDependencies:
       '@rsbuild/core': 2.3.3(core-js@3.50.0)
@@ -16764,6 +16822,17 @@ snapshots:
     optionalDependencies:
       '@microsoft/api-extractor': 7.60.1(@types/node@24.13.3)
       typescript: 6.0.3
+    transitivePeerDependencies:
+      - '@module-federation/runtime-tools'
+      - core-js
+
+  '@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2)':
+    dependencies:
+      '@rsbuild/core': 2.3.3(core-js@3.50.0)
+      rsbuild-plugin-dts: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(@rsbuild/core@2.3.3(core-js@3.50.0))(typescript@7.0.2)
+    optionalDependencies:
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.13.3)
+      typescript: 7.0.2
     transitivePeerDependencies:
       - '@module-federation/runtime-tools'
       - core-js
@@ -16963,12 +17032,12 @@ snapshots:
       '@rsbuild/core': 2.3.3(core-js@3.50.0)
       '@rstest/core': 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
 
-  '@rstest/adapter-rslib@0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@6.0.3)':
+  '@rstest/adapter-rslib@0.12.6(@rslib/core@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2))(@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2)))(typescript@7.0.2)':
     dependencies:
-      '@rslib/core': 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
+      '@rslib/core': 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@7.0.2)
       '@rstest/core': 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.0.2
 
   '@rstest/core@0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))':
     dependencies:
@@ -22860,6 +22929,14 @@ snapshots:
       '@microsoft/api-extractor': 7.60.1(@types/node@24.13.3)
       typescript: 6.0.3
 
+  rsbuild-plugin-dts@1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(@rsbuild/core@2.3.3(core-js@3.50.0))(typescript@7.0.2):
+    dependencies:
+      '@ast-grep/napi': 0.51.1
+      '@rsbuild/core': 2.3.3(core-js@3.50.0)
+    optionalDependencies:
+      '@microsoft/api-extractor': 7.60.1(@types/node@24.13.3)
+      typescript: 7.0.2
+
   rsbuild-plugin-i18next-extractor@0.2.1(@rsbuild/core@2.3.3(core-js@3.50.0))(i18next-cli@1.67.7(@swc/helpers@0.5.24)(@types/node@24.13.3)(react-dom@19.3.0(react@19.3.0))(typescript@6.0.3))(rollup@4.62.2):
     dependencies:
       '@rollup/pluginutils': 5.3.0(rollup@4.62.2)
@@ -23634,10 +23711,6 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  ts-blank-space@0.9.0:
-    dependencies:
-      typescript: 6.0.3
-
   ts-checker-rspack-plugin@1.8.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@6.0.3):
     dependencies:
       '@rspack/lite-tapable': 1.3.0
@@ -23645,6 +23718,17 @@ snapshots:
       memfs: 4.80.1
       picocolors: 1.1.1
       typescript: 6.0.3
+    optionalDependencies:
+      '@rspack/core': 2.3.4(@swc/helpers@0.5.24)
+      '@typescript/native-preview': 7.0.0-dev.20260707.2
+
+  ts-checker-rspack-plugin@1.8.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@typescript/native-preview@7.0.0-dev.20260707.2)(typescript@7.0.2):
+    dependencies:
+      '@rspack/lite-tapable': 1.3.0
+      chokidar: 4.0.3
+      memfs: 4.80.1
+      picocolors: 1.1.1
+      typescript: 7.0.2
     optionalDependencies:
       '@rspack/core': 2.3.4(@swc/helpers@0.5.24)
       '@typescript/native-preview': 7.0.0-dev.20260707.2

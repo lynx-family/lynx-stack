@@ -9,8 +9,6 @@
 
 import { URL } from 'node:url'
 
-import tsBlankSpace from 'ts-blank-space'
-
 /**
  * @typedef {import('./data').Options} Options
  */
@@ -115,15 +113,22 @@ export const load = async function load(url, context, nextLoad) {
   }
 
   const result = await nextLoad(url, { ...context, format: 'module' })
-  const transformedSource = tsBlankSpace(
+  const { transform } = await import('sucrase')
+  const { code } = transform(
     // @ts-expect-error result.source should not be `undefined`
     result.source.toString(),
+    {
+      transforms: ['typescript'],
+      keepUnusedImports: true,
+      disableESTransforms: true,
+      filePath: pathname,
+    },
   )
 
   return {
     format: isCts ? 'commonjs' : 'module',
     shortCircuit: true,
-    source: transformedSource + '\n//# sourceURL=' + url,
+    source: code + '\n//# sourceURL=' + url,
   }
 }
 

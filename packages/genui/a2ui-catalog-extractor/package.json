@@ -32,8 +32,8 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc6 --project tsconfig.build.json",
-    "build:api": "tsc6 --project tsconfig.build.json",
+    "build": "pnpm -w run tsc7 -p packages/genui/a2ui-catalog-extractor/tsconfig.build.json",
+    "build:api": "pnpm run build",
     "test": "rstest"
   },
   "dependencies": {

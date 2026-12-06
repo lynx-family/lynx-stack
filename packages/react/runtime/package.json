@@ -15,7 +15,7 @@
     "src"
   ],
   "scripts": {
-    "build": "tsc6 --build",
+    "build": "tsc --build",
     "test": "pnpm run test:snapshot && pnpm run test:et",
     "test:et": "vitest run -c __test__/element-template/vitest.config.ts --coverage",
     "test:snapshot": "vitest run --coverage __test__/snapshot __test__/core __test__/shared __test__/worklet-runtime __test__/guardrails"
@@ -27,7 +27,9 @@
     "@lynx-js/types": "4.1.0",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
-    "pretty-format": "^30.4.1"
+    "@typescript/typescript6": "6.0.2",
+    "pretty-format": "^30.4.1",
+    "typescript": "catalog:"
   },
   "peerDependencies": {
     "@types/react": "^18.0.0 || ^19.0.0"

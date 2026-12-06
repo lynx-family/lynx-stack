@@ -73,8 +73,8 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json && cp src/core/renderer.css dist/core/renderer.css",
-    "build:api": "tsc6 -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && cp src/core/renderer.css dist/core/renderer.css",
+    "build:api": "tsc -p tsconfig.build.json",
     "test": "rstest"
   },
   "dependencies": {
@@ -87,7 +87,8 @@
     "@lynx-js/react": "workspace:*",
     "@lynx-js/react-rsbuild-plugin": "workspace:*",
     "@lynx-js/types": "4.1.0",
-    "@rstest/core": "catalog:rstest"
+    "@rstest/core": "catalog:rstest",
+    "typescript": "catalog:"
   },
   "peerDependencies": {
     "@lynx-js/lynx-ui": ">=3.133.0",

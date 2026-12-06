@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc6 --noEmit && rslib",
+    "build": "tsc --noEmit && rslib",
     "dev": "pnpm build && pnpm run --reporter=append-only \"/^dev:(build|server)$/\"",
     "dev:build": "rslib --watch",
     "dev:server": "node --watch dist/index.js",
@@ -37,7 +37,7 @@
     "@types/node": "^24.13.3",
     "@types/pngjs": "^6.0.5",
     "ajv": "^8.20.0",
-    "typescript": "^6.0.3"
+    "typescript": "catalog:"
   },
   "engines": {
     "node": "^22 || ^24"

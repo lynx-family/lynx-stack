@@ -16,5 +16,6 @@
   "include": ["src"],
   "references": [
     { "path": "../../react" },
+    { "path": "../../react/runtime" },
   ],
 }

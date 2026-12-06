@@ -49,12 +49,13 @@
     "api-extractor": "api-extractor run --verbose",
     "build": "rslib",
     "test": "rstest",
-    "test:type": "tsc6 --noEmit"
+    "test:type": "pnpm -w run tsc7 -p packages/rspeedy/core --noEmit"
   },
   "dependencies": {
     "@lynx-js/rsbuild-plugin": "workspace:*",
     "@rsbuild/core": "catalog:rsbuild",
-    "@rsdoctor/core": "2.0.0"
+    "@rsdoctor/core": "2.0.0",
+    "sucrase": "^3.35.0"
   },
   "devDependencies": {
     "@lynx-js/test-tools": "workspace:*",
@@ -71,18 +72,9 @@
     "picocolors": "^1.1.1",
     "rsbuild-plugin-arethetypeswrong": "0.4.0",
     "rsbuild-plugin-publint": "1.0.0",
-    "ts-blank-space": "^0.9.0",
     "type-fest": "^5.8.0",
     "typia": "12.2.1",
     "typia-rspack-plugin": "3.0.1"
-  },
-  "peerDependencies": {
-    "typescript": "5.1.6 - 6.0.x"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
