@@ -3,12 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { mergeRsbuildConfig } from '@rsbuild/core'
-import type {
-  MergedEnvironmentConfig,
-  RsbuildConfig,
-  RsbuildPlugin,
-  Rspack,
-} from '@rsbuild/core'
+import type { RsbuildConfig, RsbuildPlugin, Rspack } from '@rsbuild/core'
 
 import { getLynxConfig } from '../config.js'
 import { debug } from '../debug.js'
@@ -146,7 +141,7 @@ export function pluginMinify(): RsbuildPlugin {
     setup(api) {
       // Per environment, so a `minify` set on one is normalized the same way
       // and cannot replace the options merged into the global config.
-      api.modifyEnvironmentConfig((config) => {
+      api.modifyEnvironmentConfig((config, { mergeEnvironmentConfig }) => {
         const userMinify = config.output?.minify
 
         // Disable minification
@@ -157,16 +152,16 @@ export function pluginMinify(): RsbuildPlugin {
 
         if (typeof userMinify === 'object') {
           debug(`merging minification options`)
-          return mergeRsbuildConfig<RsbuildConfig>(
+          return mergeEnvironmentConfig(
             defaultConfig,
             config,
-          ) as MergedEnvironmentConfig
+          )
         }
 
-        return mergeRsbuildConfig<RsbuildConfig>(
+        return mergeEnvironmentConfig(
           config,
           defaultConfig,
-        ) as MergedEnvironmentConfig
+        )
       })
 
       api.modifyBundlerChain((chain, { rspack, CHAIN_ID, environment }) => {
