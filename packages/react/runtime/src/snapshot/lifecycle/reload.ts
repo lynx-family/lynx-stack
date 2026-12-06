@@ -78,6 +78,7 @@ if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
 }
 
 function finishMainThreadReload(oldRoot: SnapshotInstance, options: UpdatePageOption): void {
+  mountContainerRoots(true);
   renderMainThread();
   hydrate(oldRoot, __root as SnapshotInstance, {
     skipUnRef: true,

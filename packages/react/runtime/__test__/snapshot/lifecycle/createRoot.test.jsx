@@ -152,6 +152,26 @@ it.each([false, true])('reserves empty page positions in creation order (page re
   expect(errors).not.toHaveBeenCalled();
 });
 
+it.each(['independent', 'default'])('reserves earlier roots before the %s root creates another root', source => {
+  const a = createRoot();
+  const b = createRoot();
+  function Spawner() {
+    const c = createRoot();
+    c.render(<Counter name='C' />);
+    return source === 'independent' ? <Counter name='A' /> : null;
+  }
+  a.render(source === 'independent' ? <Spawner /> : <Counter name='A' />);
+  b.render(<Counter name='B' />);
+  if (source === 'default') root.render(<Spawner />);
+  renderPage();
+  const [slotA, slotB, slotC] = __page.children;
+  expect(__page.children).toHaveLength(3);
+  expect(slotA.children).toContain(find('A-0'));
+  expect(slotB.children).toContain(find('B-0'));
+  expect(slotC.children).toContain(find('C-0'));
+  expect(errors).not.toHaveBeenCalled();
+});
+
 it('keeps selector roots and the ordinary page independent of page-root ordinals', () => {
   root.render(<Page />);
   renderPage();

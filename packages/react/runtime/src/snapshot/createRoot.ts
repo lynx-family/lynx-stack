@@ -136,8 +136,8 @@ export function createRoot(selector?: string): ContainerRoot {
     hydrateBackgroundSnapshotRoot(background!, pending);
   }
 
-  function mount(): void {
-    if (disposed || prepared || !__page || (!rendered && selector !== undefined)) return;
+  function mount(reserveOnly = false): void {
+    if (disposed || prepared || !__page || ((reserveOnly || !rendered) && selector !== undefined)) return;
     try {
       let host: FiberElement;
       if (selector === undefined) {
@@ -152,7 +152,7 @@ export function createRoot(selector?: string): ContainerRoot {
         if (!container) throw new Error(`createRoot container not found: ${selector}`);
         host = container;
       }
-      if (!rendered) return;
+      if (reserveOnly || !rendered) return;
       prepared = createMainThreadSnapshotRoot(jsx);
       attachMainThreadSnapshotRoot(prepared.root, prepared.scope, host);
       frame = JSON.parse(JSON.stringify(prepared.root)) as SerializedSnapshotInstance;

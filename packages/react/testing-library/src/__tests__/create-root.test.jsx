@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { createRoot, useState } from '@lynx-js/react';
+import { createRoot, root, useState } from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, fireEvent, render, within } from '..';
@@ -117,6 +117,30 @@ test('page roots paint before background startup and B updates while A waits for
   flush();
   expect(page.getByText('B: 2')).toBeInTheDocument();
 });
+
+test.each(['independent', 'default'])(
+  'keeps page-root order when the %s root creates C during first-screen render',
+  source => {
+    nativeHost = createTransferHost(() => {});
+    inThread(true, () => {
+      const a = createRoot();
+      const b = createRoot();
+      roots.push([true, a], [true, b]);
+      function Spawner() {
+        const c = createRoot();
+        roots.push([true, c]);
+        c.render(<text>C</text>);
+        return source === 'independent' ? <text>A</text> : null;
+      }
+      a.render(source === 'independent' ? <Spawner /> : <text>A</text>);
+      b.render(<text>B</text>);
+      if (source === 'default') root.render(<Spawner />);
+      act(() => renderPage({}));
+    });
+    const container = lynxTestingEnv.mainThread.elementTree.root;
+    expect([...container.children].map(slot => slot.textContent)).toEqual(['A', 'B', 'C']);
+  },
+);
 
 test('two public createRoot calls render independently, including an initially empty B', () => {
   // Share the native lifecycle stub; do not install Transfer or replace root rendering.

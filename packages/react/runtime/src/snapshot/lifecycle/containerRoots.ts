@@ -6,7 +6,7 @@ import { clearPendingRootMessages } from './rootChannel.js';
 
 interface ContainerRootLifetime {
   main: boolean;
-  mount(): void;
+  mount(reserveOnly: boolean): void;
   dispose(): void;
 }
 
@@ -23,11 +23,12 @@ export function registerContainerRoot(lifetime: ContainerRootLifetime): () => vo
   };
 }
 
-export function mountContainerRoots(): void {
+/** Reserve page positions before application rendering can create later roots. */
+export function mountContainerRoots(reserveOnly = false): void {
   for (const root of roots) {
     if (!root.main) continue;
     try {
-      root.mount();
+      root.mount(reserveOnly);
     } catch (error) {
       lynx.reportError(error as Error);
     }

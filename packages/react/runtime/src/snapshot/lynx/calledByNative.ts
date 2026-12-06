@@ -101,6 +101,7 @@ function renderPage(data: Record<string, unknown> | undefined): void {
   setupPage(__CreatePage('0', 0));
   (__root as SnapshotInstance).ensureElements();
 
+  mountContainerRoots(true);
   renderMainThread();
 
   // always call this before `__FlushElementTree`
