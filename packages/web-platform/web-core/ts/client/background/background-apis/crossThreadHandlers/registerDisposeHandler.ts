@@ -4,6 +4,8 @@
 import type { NativeApp } from '../../../../types/index.js';
 import type { Rpc } from '@lynx-js/web-worker-rpc';
 import { disposeEndpoint } from '../../../endpoints.js';
+import { EngineMessageEventType } from '../../../../constants.js';
+import type { LynxEngineContextImpl } from '../../../mainthread/LynxEngineContext.js';
 
 export function registerDisposeHandler(
   rpc: Rpc,
@@ -11,9 +13,16 @@ export function registerDisposeHandler(
   destroyCard: typeof import('@lynx-js/lynx-core/web')['destroyCard'],
   callDestroyLifetimeFun:
     typeof import('@lynx-js/lynx-core/web')['callDestroyLifetimeFun'],
+  engineContext: LynxEngineContextImpl,
 ): void {
   rpc.registerHandler(disposeEndpoint, () => {
     const id = nativeApp.id;
+    // Deliver locally while the card and its native APIs are still alive.
+    engineContext.dispatchEvent({
+      type: EngineMessageEventType.DestroyLifetime,
+      data: undefined,
+    });
+    engineContext.dispose();
     // `callDestroyLifetimeFun` forwards to `tt.callDestroyLifetimeFun`, which is
     // injected by the ReactLynx background runtime (`injectTt`). Buildless
     // (vanilla / Lynx XML markup) cards run their own background script and
