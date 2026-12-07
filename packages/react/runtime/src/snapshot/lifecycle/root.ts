@@ -29,6 +29,8 @@ export function destroyBackgroundSnapshotRoot(root: BackgroundSnapshotInstance):
     document.uiOps.length = 0;
     document.events.length = 0;
     document.mainThreadCalls.length = 0;
+    document.afterApplyTasks.length = 0;
+    document.requestCommit = undefined;
     dropFunctionCallReturnIds([...document.functionReturnIds], false);
     document.functionReturnIds.clear();
     releaseBackgroundFunctionContexts(document.backgroundContextIds);
@@ -44,7 +46,7 @@ export function reloadBackgroundSnapshotRoot(
   jsx: ComponentChild,
 ): BackgroundSnapshotInstance {
   destroyBackgroundSnapshotRoot(root);
-  const replacement = createBackgroundSnapshotRoot(root.ownerDocument.onCommit!);
+  const replacement = createBackgroundSnapshotRoot(root.ownerDocument.onCommit!, root.ownerDocument.commitMode);
   replacement.ownerDocument.reloadVersion = root.ownerDocument.reloadVersion + 1;
   render(jsx, replacement as unknown as ContainerNode);
   return replacement;

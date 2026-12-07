@@ -2,8 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { ClosureValueType, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import type { ClosureValueType, JsFnHandle, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 import {
+  retainWorkletRoot,
   runRunOnMainThreadTask,
   setEomShouldFlushElementTree,
   withWorkletRoot,
@@ -12,6 +13,7 @@ import {
 import type { PatchList, PatchOptions } from './commit.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
 import { snapshotPatchApply } from './snapshotPatchApply.js';
+import { runOnBackground } from '../../../core/background-function/run-on-background.js';
 import { markTiming, setPipeline } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import { prettyFormatSnapshotPatch } from '../../debug/formatPatch.js';
@@ -27,7 +29,7 @@ function updateMainThread(
     patchOptions: PatchOptions;
   },
   partialHydration = false,
-): void {
+): JsFnHandle[] | undefined {
   if (!partialHydration && (patchOptions.reloadVersion) < getReloadVersion()) {
     return;
   }
@@ -45,7 +47,7 @@ function updateMainThread(
     markTiming('mtsRenderStart');
     markTiming('parseChangesStart');
     const parsedData = JSON.parse(data) as PatchList;
-    const { patchList, flushOptions = {}, delayedRunOnMainThreadData } = parsedData;
+    const { patchList, flushOptions = {}, delayedRunOnMainThreadData, afterApplyTasks } = parsedData;
 
     if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
       console.alog?.(
@@ -109,6 +111,7 @@ function updateMainThread(
     if (flowIds) {
       lynx.performance.profileEnd();
     }
+    return afterApplyTasks;
   } finally {
     setPipeline(undefined);
   }
@@ -121,7 +124,13 @@ function updateSnapshotRoot(
   scope?: WorkletRootScope,
 ): void {
   if (scope?.disposed || payload.patchOptions.reloadVersion !== reloadVersion) return;
-  withWorkletRoot(scope, () => updateMainThread(payload, true));
+  withWorkletRoot(scope, () => {
+    const tasks = updateMainThread(payload, true);
+    for (const task of tasks ?? []) {
+      retainWorkletRoot(task);
+      void runOnBackground(task as unknown as () => void)();
+    }
+  });
 }
 
 function injectUpdateMainThread(): void {

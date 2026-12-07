@@ -85,3 +85,14 @@ it('keeps event errors local and tolerates a missing event callback', () => {
   expect(report).toHaveBeenCalledTimes(1);
   delete lynx.getApp().callBeforePublishEvent;
 });
+
+it('routes an event through a portal synthetic parent owned by the same document', () => {
+  const callback = vi.fn();
+  const a = mount(-600, callback);
+  hydrateBackgroundSnapshotRoot(a.root, a.frame);
+  const child = a.root.childNodes[0];
+  a.root.removeChild(child);
+  child.__parent = { ownerDocument: a.root.ownerDocument };
+  dispatchSnapshotRootEvent(a.root, a.event);
+  expect(callback).toHaveBeenCalledExactlyOnceWith(a.event.data);
+});

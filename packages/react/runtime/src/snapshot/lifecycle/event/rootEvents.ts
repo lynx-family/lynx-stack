@@ -3,14 +3,22 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BackgroundSnapshotDocument } from '../../snapshot/backgroundDocument.js';
-import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
-import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapshot.js';
+import { BackgroundSnapshotInstance, backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
 import { withSnapshotDocument } from '../rootScope.js';
 
 export interface SnapshotRootEvent {
   reloadVersion: number;
   handlerName: string;
   data: EventDataType;
+}
+
+/** Routes native events even while the ordinary page is waiting for its first frame. */
+export function routeSnapshotRootEvent(handlerName: string, data: EventDataType): boolean {
+  const node = backgroundSnapshotInstanceManager.values.get(Number(handlerName.split(':', 1)[0]));
+  if (!node?.ownerDocument.onCommit) return false;
+  const document = node.ownerDocument;
+  dispatchSnapshotRootEvent(node, { handlerName, data, reloadVersion: document.reloadVersion });
+  return true;
 }
 
 /** Delays only this root's first-screen events, rejecting retired lifetimes. */
@@ -29,6 +37,12 @@ function dispatch(document: BackgroundSnapshotDocument, event: SnapshotRootEvent
   const node = backgroundSnapshotInstanceManager.values.get(id);
   // A mismatched or removed first-screen node must not target another root.
   if (!node || node.ownerDocument !== document) return;
+  let top = node;
+  while (top.parentNode instanceof BackgroundSnapshotInstance) top = top.parentNode;
+  // Portals use a synthetic parent with the same document. Detached subtrees
+  // retained for delayed removal are not native event targets anymore.
+  const parent = top.parentNode as { ownerDocument: BackgroundSnapshotDocument } | null;
+  if (top.type !== 'root' && parent?.ownerDocument !== document) return;
   try {
     lynx.getApp().callBeforePublishEvent?.(event.data);
     const handler = backgroundSnapshotInstanceManager.getValueBySign(event.handlerName) as

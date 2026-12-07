@@ -7,6 +7,7 @@ import type { RefToken } from './ref.js';
 import { SnapshotDocument } from './snapshotDocument.js';
 import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
+import type { JsFnHandle } from '../../worklet-runtime/bindings/types.js';
 import type { SnapshotRootEvent } from '../lifecycle/event/rootEvents.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
@@ -25,6 +26,8 @@ export class BackgroundSnapshotDocument extends SnapshotDocument<BackgroundSnaps
   readonly uiOps: (() => void)[] = [];
   readonly events: SnapshotRootEvent[] = [];
   readonly mainThreadCalls: RunWorkletCtxData[] = [];
+  readonly afterApplyTasks: JsFnHandle[] = [];
+  requestCommit: (() => void) | undefined;
   readonly functionReturnIds: Set<number> = new Set<number>();
   readonly backgroundContextIds: Set<number> = new Set<number>();
   readonly portalInserts: unknown[] = [];
@@ -37,6 +40,7 @@ export class BackgroundSnapshotDocument extends SnapshotDocument<BackgroundSnaps
   constructor(
     BackgroundNode: typeof BackgroundSnapshotInstance,
     readonly onCommit?: (patchList: PatchList, patchOptions: PatchOptions, onApplied: () => void) => void,
+    readonly commitMode: 'native' | 'ordered' = 'native',
   ) {
     super(type => new BackgroundNode(type, this));
   }
