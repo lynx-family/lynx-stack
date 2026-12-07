@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -7,7 +8,6 @@ import { render } from 'preact';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { delayedLifecycleEvents } from '../../src/snapshot/lifecycle/event/delayLifecycleEvents';
-import { takeGlobalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import { injectUpdateMainThread } from '../../src/snapshot/lifecycle/patch/updateMainThread';
 import { injectTt } from '../../src/snapshot/lynx/tt';
@@ -207,7 +207,7 @@ describe('eventUpdate', () => {
     handleTap1 = vi.fn();
     handleTap2 = vi.fn();
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -305,7 +305,7 @@ describe('eventUpdate', () => {
 
     show = true;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -434,7 +434,7 @@ describe('eventUpdate', () => {
     handleTap1 = vi.fn();
     handleTap2 = vi.fn();
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`[]`);
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
@@ -602,7 +602,7 @@ describe('eventUpdate', () => {
     handleTap1 = undefined;
     handleTap2 = null;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -765,7 +765,7 @@ describe('event in spread', () => {
     spread1 = { bindtap: handleTap1 };
     spread2 = { bindtap: handleTap2 };
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -833,13 +833,13 @@ describe('event in spread', () => {
     spread1 = { bindtap: vi.fn() };
     spread2 = { bindtap: vi.fn() };
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`[]`);
 
     spread1 = { bindtap: null };
     spread2 = {};
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -932,7 +932,7 @@ describe('event in spread', () => {
     globalEnvManager.switchToBackground();
     show = true;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = backgroundSnapshotDocument.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,

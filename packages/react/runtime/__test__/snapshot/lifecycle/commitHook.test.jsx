@@ -46,6 +46,14 @@ function mountAndHydrate(jsx) {
 }
 
 describe('replaceCommitHook', () => {
+  it('rejects a background commit without its component or parent container', () => {
+    globalEnvManager.switchToBackground();
+    replaceCommitHook();
+    expect(() => options.__c({}, [])).toThrow(TypeError);
+    expect(() => options.__c({ __c: {} }, [])).toThrow(TypeError);
+    expect(() => options.__c({ __c: { __P: {} } }, [])).toThrow(TypeError);
+  });
+
   it('is idempotent', () => {
     replaceCommitHook();
     const wrapped = options.__c;

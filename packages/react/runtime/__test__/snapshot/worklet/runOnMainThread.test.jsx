@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { backgroundSnapshotDocument } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
+
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest';
 
@@ -12,7 +14,6 @@ import { destroyWorklet } from '../../../src/snapshot/worklet/destroy';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
 import { runOnMainThread } from '../../../src/snapshot/worklet/call/runOnMainThread';
 import { globalEnvManager } from '../utils/envManager';
-import { initGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { __root } from '../../../src/root';
 import { root } from '../../../src/lynx-api';
@@ -81,7 +82,7 @@ afterEach(() => {
 describe('runOnMainThread', () => {
   it('should trigger event', () => {
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     const worklet = {
       _wkltId: '835d:450ef:2',
     };
@@ -101,7 +102,7 @@ describe('runOnMainThread', () => {
   it('registers background function handles in main-thread function ctx when supported', () => {
     globalThis.SystemInfo.lynxSdkVersion = '2.16';
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     const worklet = {
       _wkltId: '835d:450ef:2',
       _jsFn: {
@@ -119,7 +120,7 @@ describe('runOnMainThread', () => {
 
   it('should get return value', async () => {
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     const promise = runOnMainThread('someWorklet')('hello');
 
     globalEnvManager.switchToMainThread();
@@ -205,7 +206,7 @@ describe('runOnMainThread', () => {
   it('should not trigger event when native capabilities not fulfilled', () => {
     globalThis.SystemInfo.lynxSdkVersion = '2.13';
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    backgroundSnapshotDocument.pending.patch = [];
     const worklet = {
       _wkltId: '835d:450ef:2',
     };

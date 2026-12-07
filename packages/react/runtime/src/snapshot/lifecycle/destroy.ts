@@ -6,11 +6,11 @@ import { render } from 'preact';
 import { delayedEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { globalCommitTaskMap } from './patch/commit.js';
-import { deinitGlobalSnapshotPatch } from './patch/snapshotPatch.js';
 import { delayedUiOps } from './ref/delay.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import { __root } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { resetSnapshotMainThreadFunctionRuntime } from '../worklet/call/runOnMainThread.js';
 import { resetSnapshotBackgroundFunctionRuntime } from '../worklet/ctx.js';
 
@@ -19,7 +19,7 @@ function destroyBackground(): void {
     profileStart('ReactLynx::destroyBackground');
   }
 
-  deinitGlobalSnapshotPatch();
+  (__root as BackgroundSnapshotInstance).ownerDocument.pending.patch = undefined;
 
   try {
     withSyncEffectFlush(() => {
