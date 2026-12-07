@@ -1319,21 +1319,21 @@ exports[`executeTemplate should run lepusCode.root from config-css-remove-scope-
 "<lynx-view ssr
   ><template shadowrootmode="open"
     ><style>
-      .linear:where([l-css-id="1"]):not([l-e-name]),
-      .linear:where([l-css-id="1865610"]):not([l-e-name]),
-      .linear:where([l-css-id="1853379"]):not([l-e-name]) {
+      .linear:where(
+          [l-css-id="1"],
+          [l-css-id="1853379"],
+          [l-css-id="1865610"]
+        ):not([l-e-name]) {
         --lynx-display-toggle: var(--lynx-display-linear);
         --lynx-display: linear;
         display: flex;
       }
-      .basic:where([l-css-id="1865610"]):not([l-e-name]),
-      .basic:where([l-css-id="3"]):not([l-e-name]) {
+      .basic:where([l-css-id="3"], [l-css-id="1865610"]):not([l-e-name]) {
         height: 100px;
         width: 100px;
         background-color: green;
       }
-      .basic:where([l-css-id="2"]):not([l-e-name]),
-      .basic:where([l-css-id="1853379"]):not([l-e-name]) {
+      .basic:where([l-css-id="2"], [l-css-id="1853379"]):not([l-e-name]) {
         height: 100px;
         width: 100px;
         background-color: red;
