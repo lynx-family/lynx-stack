@@ -1,3 +1,4 @@
+import { backgroundSnapshotDocument } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 /*
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
@@ -6,7 +7,7 @@
 import { render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RefProxy, runDelayedUiOps, shouldDelayUiOps } from '../../src/snapshot/lifecycle/ref/delay';
+import { RefProxy, runDelayedUiOps } from '../../src/snapshot/lifecycle/ref/delay';
 import { destroyBackground } from '../../src/snapshot/lifecycle/destroy';
 import { reloadBackground } from '../../src/snapshot/lifecycle/reload';
 
@@ -1797,12 +1798,12 @@ describe('ui operations', () => {
   it('should forward animation operations via ref proxy', () => {
     const selectorQueryConstructor = lynx.createSelectorQuery().constructor;
     selectorQueryConstructor.execLog.mockClear();
-    shouldDelayUiOps.value = true;
+    backgroundSnapshotDocument.uiReady = false;
 
     const animations = [{ duration: 350, name: 'fade' }];
     const animationIds = ['anim-1', 'anim-2'];
 
-    const ref = new RefProxy([-2, 0]);
+    const ref = new RefProxy([-2, 0], undefined, backgroundSnapshotDocument);
 
     ref.animate(animations).exec();
     ref.playAnimation(animationIds).exec();
@@ -1811,7 +1812,7 @@ describe('ui operations', () => {
 
     expect(selectorQueryConstructor.execLog.mock.calls).toMatchInlineSnapshot(`[]`);
 
-    runDelayedUiOps();
+    runDelayedUiOps(backgroundSnapshotDocument);
 
     expect(selectorQueryConstructor.execLog.mock.calls).toMatchInlineSnapshot(`
       [
@@ -1858,7 +1859,7 @@ describe('ui operations', () => {
     `);
 
     selectorQueryConstructor.execLog.mockClear();
-    shouldDelayUiOps.value = true;
+    backgroundSnapshotDocument.uiReady = false;
   });
 
   it('should not delay after hydration', async function() {
@@ -2363,22 +2364,22 @@ describe.each([false, true])('callback ref bindings (hydrated: %s)', (hydrated) 
 describe('runDelayedUiOps helper', () => {
   it('should reset shouldDelayUiOps when no tasks queued', () => {
     // flush any queued tasks from previous tests
-    shouldDelayUiOps.value = false;
-    runDelayedUiOps();
+    backgroundSnapshotDocument.uiReady = true;
+    runDelayedUiOps(backgroundSnapshotDocument);
 
-    shouldDelayUiOps.value = true;
-    runDelayedUiOps();
-    expect(shouldDelayUiOps.value).toBe(false);
+    backgroundSnapshotDocument.uiReady = false;
+    runDelayedUiOps(backgroundSnapshotDocument);
+    expect(!backgroundSnapshotDocument.uiReady).toBe(false);
   });
 
   it('should clear pre-hydration delayed UI operations on destroyBackground even when unmount cleanup throws', () => {
-    shouldDelayUiOps.value = true;
+    backgroundSnapshotDocument.uiReady = false;
     const invoke = vi.fn();
     vi.spyOn(lynx, 'createSelectorQuery').mockReturnValue({
       selectUniqueID: () => ({ invoke }),
     });
 
-    const proxy = new RefProxy([1, 0]);
+    const proxy = new RefProxy([1, 0], undefined, backgroundSnapshotDocument);
     proxy.invoke({ method: 'focus' }).exec();
     expect(invoke).not.toHaveBeenCalled();
 
@@ -2395,7 +2396,7 @@ describe('runDelayedUiOps helper', () => {
     render(<ThrowingUnmount />, __root);
 
     expect(() => destroyBackground()).toThrow('unmount boom');
-    runDelayedUiOps();
+    runDelayedUiOps(backgroundSnapshotDocument);
 
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -2509,7 +2510,7 @@ describe('Snapshot ref selector error diagnostics', () => {
       expect(reportErrorSpy.mock.calls[0][0].name).toBe('INVOKE_ERROR');
       globalThis.__DEV__ = false;
 
-      expect(dispatchInvoke(new RefProxy([999999, 1]), 'focus').data).toBe(
+      expect(dispatchInvoke(new RefProxy([999999, 1], undefined, backgroundSnapshotDocument), 'focus').data).toBe(
         `no node found for selector '[react-ref-999999-1]' [ReactLynx ref: invoke(focus)]`,
       );
     } finally {

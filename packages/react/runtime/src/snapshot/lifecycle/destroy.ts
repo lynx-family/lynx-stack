@@ -6,7 +6,6 @@ import { render } from 'preact';
 import { delayedEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { globalCommitTaskMap } from './patch/commit.js';
-import { delayedUiOps } from './ref/delay.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import { __root } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
@@ -38,7 +37,7 @@ function destroyBackground(): void {
     if (delayedEvents) {
       delayedEvents.length = 0;
     }
-    delayedUiOps.length = 0;
+    (__root as BackgroundSnapshotInstance).ownerDocument.uiOps.length = 0;
     resetSnapshotBackgroundFunctionRuntime();
     resetSnapshotMainThreadFunctionRuntime();
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {

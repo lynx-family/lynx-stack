@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { useState } from '@lynx-js/react';
-import { afterEach, expect, test } from 'vitest';
+import { createPortal, createRef, useState } from '@lynx-js/react';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { act, render } from '..';
 import { renderSnapshotRoot } from './helpers/snapshot-root.js';
@@ -12,6 +12,67 @@ import { renderSnapshotRoot } from './helpers/snapshot-root.js';
 const roots = [];
 afterEach(() => {
   roots.splice(0).forEach(root => root.unmount());
+  vi.restoreAllMocks();
+});
+
+test('unmounting a hydrated root removes Portal content from an external host', () => {
+  const page = render(
+    <view>
+      <view data-testid='root' />
+      <view data-testid='portal-host' />
+    </view>,
+  );
+  const target = lynx.createSelectorQuery().select('[data-testid="portal-host"]');
+  function App() {
+    return (
+      <view>
+        <text>ordinary child</text>
+        {createPortal(<text>portal child</text>, target)}
+      </view>
+    );
+  }
+  const root = renderSnapshotRoot(<App />, page.getByTestId('root'));
+  roots.push(root);
+  root.hydrate();
+  expect(page.getByText('portal child')).toBeInTheDocument();
+
+  root.unmount();
+  expect(root.container).toBeEmptyDOMElement();
+  expect(page.getByTestId('portal-host')).toBeEmptyDOMElement();
+});
+
+test('destroying A drops its queued ref query while B can hydrate and keep updating', () => {
+  const ref = createRef();
+  function A() {
+    return <text ref={ref}>A</text>;
+  }
+  let setCount;
+  function B() {
+    const [count, update] = useState(0);
+    setCount = update;
+    return <text>{`B: ${count}`}</text>;
+  }
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const a = renderSnapshotRoot(<A />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<B />, page.getByTestId('B'));
+  roots.push(a, b);
+  const retiredRef = ref.current;
+  const query = vi.spyOn(lynx, 'createSelectorQuery');
+  retiredRef.fields({ size: true }).exec();
+
+  a.unmount();
+  b.hydrate();
+  retiredRef.fields({ size: true }).exec();
+  act(() => setCount(1));
+  expect(query).not.toHaveBeenCalled();
+  expect(a.container).toBeEmptyDOMElement();
+  expect(ref.current).toBeNull();
+  expect(b.getByText('B: 1')).toBeInTheDocument();
 });
 
 test('B hydrates and inserts new content while A is still waiting for its first screen', () => {
