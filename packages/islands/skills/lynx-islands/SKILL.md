@@ -15,6 +15,8 @@ For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry
 
 **Callback and props constraints**: On `Island`, only `onError` and `onEvent` accept Island callback functions (container-level native view attributes such as `bindtap` or `ref` still forward to the host `<view>`). `props` must contain only JSON-serializable basic data (strings, numbers, booleans, `null`, plain arrays, and plain objects). Do not pass functions, class instances, or other non-serializable values in `props` — `props` are serialized across threads for the main-thread `render` and `update` calls, so any function inside `props` is dropped and cannot be received inside the Island. To notify the host of business events, emit serializable `IslandEvent` payloads from the producer's background script with `emitIslandEvent(instanceId, event)` and handle them in the host's `onEvent` callback on the background thread.
 
+A host and producer can share a plain TypeScript interface with a string `type` and JSON-serializable fields; no index signature is needed. The runtime does not validate the event shape. `onEvent` runs synchronously with no receiver. Synchronous exceptions are reported through `onError` or the default error reporter; handle promise rejections inside an async handler.
+
 The optional `entry.mode` defaults to `'async'`: available bundles can render immediately, while pending bundles load without blocking. Set `mode: 'sync'` to wait up to five seconds on Native so an uncached bundle can join the first frame. A timeout or a host without `wait()` continues asynchronously. Waiting adds to render time and does not wait for background interactions.
 
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.

@@ -14,12 +14,10 @@ export type IslandEventValue =
   | readonly IslandEventValue[]
   | { readonly [key: string]: IslandEventValue };
 
-/** A named, serializable notification from one Island instance. @public */
+/** A named notification from one Island instance. Producers must keep all event fields JSON-serializable. @public */
 export interface IslandEvent {
   /** The business action reported by the producer. */
   readonly type: string;
-  /** Additional JSON data associated with this action. */
-  readonly [key: string]: IslandEventValue;
 }
 
 const initializedBundles = new Map<string, Set<string>>();

@@ -15,7 +15,10 @@ import type {
   IslandRenderer,
 } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
-import type { IslandEntry as ReactIslandEntry } from '@lynx-js/islands/react';
+import type {
+  IslandProps,
+  IslandEntry as ReactIslandEntry,
+} from '@lynx-js/islands/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 const entry: IslandEntry = {
@@ -62,28 +65,38 @@ const context: IslandBackgroundContext = {
 };
 renderer.onBackgroundReady?.({ title: 'Mounted' }, context);
 
-interface QuoteEvent extends IslandEvent {
-  type: 'quote';
+interface Quote {
   symbol: string;
   price: number;
 }
-const handleQuote = (event: QuoteEvent) => event.price;
-<Island entry={inline} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />;
+interface QuoteEvent {
+  type: 'quote';
+  payload: Quote;
+}
+const handleQuote = (event: QuoteEvent) => event.payload.price;
+declare const enabled: boolean;
+declare const handleError: (message: string) => void;
+const quoteProps = { symbol: 'LYNX' };
+<Island
+  entry={inline}
+  props={quoteProps}
+  onEvent={enabled ? handleQuote : undefined}
+  onError={enabled ? handleError : undefined}
+/>;
+// @ts-expect-error A quote-only handler cannot handle every IslandEvent.
+const tooNarrow: IslandProps<typeof quoteProps, IslandEvent>['onEvent'] =
+  handleQuote;
+void tooNarrow;
 const unregister = registerIslandEventListener<QuoteEvent>(
   context.instanceId,
   handleQuote,
 );
 emitIslandEvent<QuoteEvent>(context.instanceId, {
   type: 'quote',
-  symbol: 'LYNX',
-  price: 42,
+  payload: { symbol: 'LYNX', price: 42 },
 });
-// @ts-expect-error QuoteEvent requires symbol and price.
+// @ts-expect-error QuoteEvent requires a payload.
 emitIslandEvent<QuoteEvent>(context.instanceId, { type: 'quote' });
 unregister();
-const invalidEvent: IslandEvent = {
-  type: 'quote',
-  // @ts-expect-error Event data must be serializable, including nested fields.
-  payload: { callback: handleQuote },
-};
-void invalidEvent;
+// @ts-expect-error Events must have a string type.
+emitIslandEvent(context.instanceId, { type: 123 });

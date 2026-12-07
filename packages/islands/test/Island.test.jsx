@@ -112,6 +112,7 @@ test('background events route directly by mount without main-thread round-trips 
   // Producer background calls emitIslandEvent synchronously on BTS: zero cross-thread hops.
   expect(emitIslandEvent(leftId, tick)).toBeUndefined();
   expect(first).toHaveBeenCalledExactlyOnceWith(tick);
+  expect(first.mock.contexts).toEqual([undefined]);
   expect(sibling).not.toHaveBeenCalled();
   expect(mainDispatch).not.toHaveBeenCalled();
   expect(bgDispatch).not.toHaveBeenCalled();
@@ -133,6 +134,15 @@ test('background events route directly by mount without main-thread round-trips 
   await waitSchedule();
   expect(() => emitIslandEvent(leftId, tick)).not.toThrow();
   expect(report).toHaveBeenCalledExactlyOnceWith('Error: listener failed');
+
+  const rejecting = rstest.fn(() => Promise.reject(Error('async failure')));
+  rerender(ui('quote', rejecting));
+  await waitSchedule();
+  expect(emitIslandEvent(leftId, tick)).toBeUndefined();
+  await expect(rejecting.mock.results[0].value).rejects.toThrow(
+    'async failure',
+  );
+  expect(report).toHaveBeenCalledTimes(1);
 
   // Removing onEvent turns background emissions into a no-op.
   rerender(ui('quote', undefined));

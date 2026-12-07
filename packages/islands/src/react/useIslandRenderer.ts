@@ -219,7 +219,7 @@ export function useIslandRenderer<Props, Event extends IslandEvent>({
 }: IslandResource & {
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
-  onEvent: ((event: Event) => void) | undefined;
+  onEvent: ((this: void, event: Event) => void) | undefined;
 }): (element: MainThread.Element | null) => (() => void) | undefined {
   // Compare identities before worklet captures are serialized for the main thread.
   const tracked =
@@ -246,10 +246,12 @@ export function useIslandRenderer<Props, Event extends IslandEvent>({
     if (!listening) return undefined;
     return registerIslandEventListener<Event>(instanceId, event => {
       if (listener.current.owner !== owner) return;
+      const handler = listener.current.onEvent;
       try {
-        listener.current.onEvent?.(event);
+        handler?.(event);
       } catch (error) {
-        listener.current.report(String(error));
+        const reportError = listener.current.report;
+        reportError(String(error));
       }
     });
   }, [instanceId, listening, owner]);

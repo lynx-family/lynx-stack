@@ -21,14 +21,16 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
     props: Props;
     /**
      * Receive this instance's business events directly on the background thread.
+     * Synchronous exceptions go to `onError`. The host does not await the handler;
+     * async handlers must handle their own promise rejections.
      * @example
      * ```tsx
      * <Island entry={{ name: 'quote' }} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />
      * ```
      */
-    onEvent?(this: void, event: Event): void;
-    /** Handle loading and rendering errors on the background thread. @defaultValue Report through lynx.reportError. */
-    onError?: (message: string) => void;
+    onEvent?: ((this: void, event: Event) => void) | undefined;
+    /** Handle loading errors, rendering errors and synchronous exceptions from `onEvent` on the background thread. @defaultValue Report through lynx.reportError. */
+    onError?: ((message: string) => void) | undefined;
   };
 
 /**
@@ -41,7 +43,7 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
  */
 export const Island: <Props, Event extends IslandEvent = IslandEvent>(
   options: IslandProps<Props, Event>,
-) => ReactNode = forwardRef(
+) => ReactNode = forwardRef<NodesRef, IslandProps<unknown, never>>(
   function Island<Props, Event extends IslandEvent>(
     {
       entry,

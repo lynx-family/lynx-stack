@@ -26,6 +26,8 @@ Load bundle URLs from trusted producers. Their scripts execute in the host's run
 
 Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's JSON-serializable data and `onError` to handle loading or rendering errors.
 
+Use `onEvent` for producer notifications. The host and producer must agree on the event shape: TypeScript only requires a string `type`; payloads must still be JSON-serializable and are not validated at runtime. A callback typed with a plain interface (including nested interfaces) needs no index signature. The host calls it synchronously on the background thread without a `this` receiver. Synchronous exceptions go to `onError` (or `lynx.reportError` by default). Returned promises are not awaited: handle rejections inside an async callback.
+
 In the default asynchronous mode, available bundles can render in the host's first frame, while pending bundles load without blocking. Use `entry={{ url: bundleUrl, name: 'card', mode: 'sync' }}` to call Native `wait(5)` for a pending bundle so its content can participate in the first frame. The five-second wait budget adds resource loading time to rendering. If the wait times out, throws, or is unavailable (including on Web), the same request continues asynchronously; provide a host placeholder when needed. A pending request is shared across modes and waits at most once in each thread's runtime.
 
 Synchronous loading waits for the bundle, not for background interactions. Create first-frame content from initial props in `render`, then start background-dependent work in `onBackgroundReady`.

@@ -19,7 +19,6 @@ export interface IslandEntry {
 
 // @public
 export interface IslandEvent {
-    readonly [key: string]: IslandEventValue;
     readonly type: string;
 }
 
@@ -32,8 +31,8 @@ export type IslandEventValue = string | number | boolean | null | readonly Islan
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
-    onEvent?(this: void, event: Event): void;
-    onError?: (message: string) => void;
+    onEvent?: ((this: void, event: Event) => void) | undefined;
+    onError?: ((message: string) => void) | undefined;
 };
 
 ```

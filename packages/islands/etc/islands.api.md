@@ -32,7 +32,6 @@ export interface IslandEntry {
 
 // @public
 export interface IslandEvent {
-    readonly [key: string]: IslandEventValue;
     readonly type: string;
 }
 
