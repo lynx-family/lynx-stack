@@ -33,7 +33,6 @@ import { useCallback } from 'react';
 import { useContext } from 'react';
 import { useDebugValue } from 'react';
 import { useErrorBoundary } from 'preact/hooks';
-import { useId } from 'react';
 import { useImperativeHandle } from 'react';
 import { useMemo } from 'react';
 import { useReducer } from 'react';
@@ -208,8 +207,6 @@ export const useGlobalProps: () => GlobalProps;
 
 // @public
 export const useGlobalPropsChanged: (callback: (data: GlobalProps) => void) => void;
-
-export { useId }
 
 export { useImperativeHandle }
 
