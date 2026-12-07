@@ -12,7 +12,7 @@ For a logical entry named `card`, the external bundle provides:
 | `card__main-thread` | Main-thread module exporting `create()`, which returns a fresh renderer per mounted instance.               |
 | `card:CSS`          | Optional stylesheet adopted by the Island runtime.                                                          |
 
-The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props, context)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
+The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props, context?)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
 
 <!-- eslint-disable import/no-commonjs -- Compiled Lynx sections support CommonJS exports. -->
 

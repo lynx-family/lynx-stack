@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  allocateIslandInstanceId,
   emitIslandEvent,
   registerIslandEventListener,
   requestIslandBundle,
@@ -48,14 +49,18 @@ const renderer: IslandRenderer<{ title: string }> = {
     __AppendElement(node, __CreateRawText(props.title));
     void nativePage;
   },
-  onBackgroundReady(_props, context: IslandBackgroundContext) {
-    const id: string = context.instanceId;
+  onBackgroundReady(_props, context) {
+    const id: string | undefined = context?.instanceId;
     void id;
   },
   update: () => undefined,
   dispose: () => undefined,
 };
-void renderer;
+renderer.onBackgroundReady?.({ title: 'Preview' });
+const context: IslandBackgroundContext = {
+  instanceId: allocateIslandInstanceId(),
+};
+renderer.onBackgroundReady?.({ title: 'Mounted' }, context);
 
 interface QuoteEvent extends IslandEvent {
   type: 'quote';
@@ -65,16 +70,16 @@ interface QuoteEvent extends IslandEvent {
 const handleQuote = (event: QuoteEvent) => event.price;
 <Island entry={inline} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />;
 const unregister = registerIslandEventListener<QuoteEvent>(
-  'island:1',
+  context.instanceId,
   handleQuote,
 );
-emitIslandEvent<QuoteEvent>('island:1', {
+emitIslandEvent<QuoteEvent>(context.instanceId, {
   type: 'quote',
   symbol: 'LYNX',
   price: 42,
 });
 // @ts-expect-error QuoteEvent requires symbol and price.
-emitIslandEvent<QuoteEvent>('island:1', { type: 'quote' });
+emitIslandEvent<QuoteEvent>(context.instanceId, { type: 'quote' });
 unregister();
 const invalidEvent: IslandEvent = {
   type: 'quote',

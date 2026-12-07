@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 
+let allocateIslandInstanceId;
 let emitIslandEvent;
 let initializeIslandBackground;
 let mountIsland;
@@ -35,6 +36,7 @@ function globals(values) {
 
 beforeEach(async () => {
   ({
+    allocateIslandInstanceId,
     emitIslandEvent,
     initializeIslandBackground,
     mountIsland,
@@ -597,7 +599,18 @@ test('a missing mount page or container disposes the renderer before its render 
   }
 });
 
-test('background events route through GlobalEventEmitter by instanceId without mutating lynx', () => {
+test('empty mount IDs neither subscribe nor emit, including the injected LynXML helper', async () => {
+  const { emitIslandEvent: emitFromLynXML } = await import(
+    '../lib/rsbuild/emit-island-event.js'
+  );
+  globals({ lynx: { getJSModule: assert.fail } });
+  const cleanup = registerIslandEventListener('', assert.fail);
+  emitIslandEvent('', { type: 'tick' });
+  emitFromLynXML('', { type: 'tick' });
+  cleanup();
+});
+
+test('background events route through GlobalEventEmitter by instanceId without mutating lynx', async () => {
   const listeners = new Map();
   const emitter = {
     addListener(name, fn) {
@@ -622,38 +635,44 @@ test('background events route through GlobalEventEmitter by instanceId without m
     },
   };
   globals({ lynx: host });
+  const nested = await loadRuntime();
+  const mountA = allocateIslandInstanceId();
+  const mountB = nested.allocateIslandInstanceId();
+  assert.ok(mountA && mountB);
+  assert.notEqual(mountA, allocateIslandInstanceId());
+  assert.notEqual(mountA, mountB);
   const receivedA = [];
   const receivedB = [];
-  const cleanupA = registerIslandEventListener('mount-a', event => {
+  const cleanupA = registerIslandEventListener(mountA, event => {
     receivedA.push(event);
   });
-  const cleanupB = registerIslandEventListener('mount-b', event => {
+  const cleanupB = nested.registerIslandEventListener(mountB, event => {
     receivedB.push(event);
   });
 
   // Zero custom properties or symbols are added to `lynx`.
   assert.deepEqual(Object.getOwnPropertySymbols(host), []);
 
-  emitIslandEvent('mount-a', { type: 'tick', value: 1 });
-  emitIslandEvent('mount-b', { type: 'tick', value: 2 });
+  nested.emitIslandEvent(mountA, { type: 'tick', value: 1 });
+  emitIslandEvent(mountB, { type: 'tick', value: 2 });
   emitIslandEvent('unknown', { type: 'tick', value: 3 });
   assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
   assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
 
   // Cleaning up an earlier listener leaves another listener on the same ID intact.
   const second = [];
-  const cleanupSecond = registerIslandEventListener('mount-a', event => {
+  const cleanupSecond = registerIslandEventListener(mountA, event => {
     second.push(event);
   });
   cleanupA();
-  emitIslandEvent('mount-a', { type: 'tick', value: 4 });
+  emitIslandEvent(mountA, { type: 'tick', value: 4 });
   assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
   assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
 
   cleanupSecond();
   cleanupB();
-  emitIslandEvent('mount-a', { type: 'tick', value: 5 });
-  emitIslandEvent('mount-b', { type: 'tick', value: 6 });
+  emitIslandEvent(mountA, { type: 'tick', value: 5 });
+  emitIslandEvent(mountB, { type: 'tick', value: 6 });
   assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
   assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
 

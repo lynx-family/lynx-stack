@@ -110,7 +110,7 @@ For first-frame rendering, create visible nodes from the initial props in `rende
 
 ## Other hosts
 
-The root entry point provides three functions for implementing a host adapter in another DSL.
+The root entry point provides the loading and mounting APIs for host adapters in other DSLs.
 
 | Thread     | API                                               | When to use it                                                                                                                                                         |
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,5 +121,9 @@ The root entry point provides three functions for implementing a host adapter in
 For a host with a mount lifecycle, pass a third argument to `initializeIslandBackground(url, name, isActive)`. The runtime checks `isActive()` after the shared download. An inactive caller receives `undefined` and skips evaluation. Other callers can still use the same bundle.
 
 When background initialization completes, pass the resolved name to the main thread and mount any instance still waiting. Call `onBackgroundReady?.(props)` once on the mounted renderer, using the latest props. Forward later prop changes to `update` and call `dispose` on unmount. Use a new resource URL for a new deployment.
+
+To support producer events, call `allocateIslandInstanceId()` from `@lynx-js/islands` on the background thread for each mount. Subscribe with `registerIslandEventListener(instanceId, listener)` before signaling readiness. Pass the same ID to the main thread for `onBackgroundReady?.(props, { instanceId })`. Keep the ID on prop updates; on entry replacement or unmount, call the returned cleanup function. Do not derive IDs from container IDs or adapter-local counters: independently bundled hosts share the page's event emitter.
+
+The ReactLynx adapter supplies the context; older hosts and standalone previews can omit it. In producers, read `context?.instanceId` and emit host events only when an ID is present. Other background interactions do not need an ID.
 
 The [ReactLynx host and Vanilla producer](../../examples/lynxml-external) show these roles in a running application, with the producer's scripts and stylesheet authored in LynXML.

@@ -7,6 +7,9 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 // @public
+export function allocateIslandInstanceId(): string;
+
+// @public
 export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(instanceId: string, event: Event): void;
 
 // @public
@@ -53,7 +56,7 @@ export interface IslandRenderContext {
 // @public
 export interface IslandRenderer<Props> {
     dispose(): void;
-    onBackgroundReady?(props: Props, context: IslandBackgroundContext): void;
+    onBackgroundReady?(props: Props, context?: IslandBackgroundContext): void;
     render(context: IslandRenderContext, props: Props): void;
     update(props: Props): void;
 }

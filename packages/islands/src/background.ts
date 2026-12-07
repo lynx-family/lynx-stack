@@ -27,7 +27,11 @@ const backgroundEventPrefix = '@lynx-js/islands:event:';
 const runtimeToken = Math.random().toString(36).slice(2, 10);
 let nextInstanceId = 0;
 
-/** @internal */
+/**
+ * Allocate an opaque event ID on the background thread for one Island mount.
+ * Keep the ID across prop updates and allocate a new one when replacing the mount.
+ * @public
+ */
 export function allocateIslandInstanceId(): string {
   'background only';
   return `island:${runtimeToken}:${++nextInstanceId}`;
@@ -36,7 +40,7 @@ export function allocateIslandInstanceId(): string {
 /**
  * Register a background-thread event listener for one mounted island instance.
  * Host adapters call this with the mount's `instanceId` and invoke the returned
- * cleanup function when the entry changes or the mount unmounts.
+ * cleanup function when the entry changes or the mount unmounts. An empty ID registers no listener.
  * @public
  */
 export function registerIslandEventListener<
@@ -46,7 +50,10 @@ export function registerIslandEventListener<
   listener: (event: Event) => void,
 ): () => void {
   'background only';
-  if (typeof lynx === 'undefined' || typeof lynx.getJSModule !== 'function') {
+  if (
+    !instanceId || typeof lynx === 'undefined'
+    || typeof lynx.getJSModule !== 'function'
+  ) {
     return () => undefined;
   }
   const emitter = lynx.getJSModule('GlobalEventEmitter');
@@ -64,7 +71,7 @@ export function registerIslandEventListener<
 /**
  * Send a serializable business event from a producer's background script directly
  * to the mounted host's background listener, without round-tripping through the
- * main thread. No-op when no listener is registered for `instanceId`.
+ * main thread. No-op when `instanceId` is empty or has no registered listener.
  * @public
  */
 export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(
@@ -72,7 +79,10 @@ export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(
   event: Event,
 ): void {
   'background only';
-  if (typeof lynx === 'undefined' || typeof lynx.getJSModule !== 'function') {
+  if (
+    !instanceId || typeof lynx === 'undefined'
+    || typeof lynx.getJSModule !== 'function'
+  ) {
     return;
   }
   lynx.getJSModule('GlobalEventEmitter')?.emit(

@@ -8,7 +8,10 @@ export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(
   instanceId: string,
   event: Event,
 ): void {
-  if (typeof lynx === 'undefined' || typeof lynx.getJSModule !== 'function') {
+  if (
+    !instanceId || typeof lynx === 'undefined'
+    || typeof lynx.getJSModule !== 'function'
+  ) {
     return;
   }
   lynx.getJSModule('GlobalEventEmitter')?.emit(

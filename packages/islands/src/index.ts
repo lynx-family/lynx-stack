@@ -9,6 +9,7 @@
  * @packageDocumentation
  */
 export {
+  allocateIslandInstanceId,
   emitIslandEvent,
   initializeIslandBackground,
   registerIslandEventListener,

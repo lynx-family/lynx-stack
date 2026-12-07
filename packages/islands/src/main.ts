@@ -27,8 +27,7 @@ export interface IslandRenderContext {
 }
 
 /**
- * Background-ready mount metadata supplied to `onBackgroundReady` once the
- * background section is initialized and the host background listener is active.
+ * Optional mount metadata from a host that supports Island events.
  * @public
  */
 export interface IslandBackgroundContext {
@@ -44,8 +43,8 @@ export interface IslandBackgroundContext {
 export interface IslandRenderer<Props> {
   /** Mount native nodes into the resolved host container using the initial props. */
   render(context: IslandRenderContext, props: Props): void;
-  /** Start interactions once the background section is initialized and the renderer is mounted. Called once per instance with its latest props and background mount context. */
-  onBackgroundReady?(props: Props, context: IslandBackgroundContext): void;
+  /** Start interactions once per mounted instance with the latest props after background initialization. Hosts without event support may omit the context. */
+  onBackgroundReady?(props: Props, context?: IslandBackgroundContext): void;
   /** Apply the latest serializable props to the mounted nodes. */
   update(props: Props): void;
   /** Release the instance's nodes and listeners, including after a partial mount. */
