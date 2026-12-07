@@ -10,6 +10,14 @@ exports[`encodeCSS > css cascading order 1`] = `".foo:not([l-e-name]){background
 
 exports[`encodeCSS > font-family-at-rule 1`] = `"@font-face{font-family:"MyFont";src:url('myfont.woff');}"`;
 
+exports[`encodeCSS > imported scope and child rules, global=false, entry=lazy-entry 1`] = `".foo:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"])[l-e-name="lazy-entry"],.parent > .bar:hover:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"])[l-e-name="lazy-entry"]{width:100px;linear-weight-sum:2;}.foo:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"])[l-e-name="lazy-entry"] > *,.parent > .bar:hover:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"])[l-e-name="lazy-entry"] > *{--lynx-linear-weight-sum:2;}"`;
+
+exports[`encodeCSS > imported scope and child rules, global=false, entry=undefined 1`] = `".foo:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"]):not([l-e-name]),.parent > .bar:hover:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"]):not([l-e-name]){width:100px;linear-weight-sum:2;}.foo:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"]):not([l-e-name]) > *,.parent > .bar:hover:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"]):not([l-e-name]) > *{--lynx-linear-weight-sum:2;}"`;
+
+exports[`encodeCSS > imported scope and child rules, global=true, entry=lazy-entry 1`] = `".foo[l-e-name="lazy-entry"],.parent > .bar:hover[l-e-name="lazy-entry"]{width:100px;linear-weight-sum:2;}.foo[l-e-name="lazy-entry"] > *,.parent > .bar:hover[l-e-name="lazy-entry"] > *{--lynx-linear-weight-sum:2;}"`;
+
+exports[`encodeCSS > imported scope and child rules, global=true, entry=undefined 1`] = `".foo:not([l-e-name]),.parent > .bar:hover:not([l-e-name]){width:100px;linear-weight-sum:2;}.foo:not([l-e-name]) > *,.parent > .bar:hover:not([l-e-name]) > *{--lynx-linear-weight-sum:2;}"`;
+
 exports[`encodeCSS > keyframes-rule 1`] = `"@keyframes my-animation{from{opacity:0;}to{opacity:1;}}"`;
 
 exports[`encodeCSS > non ascii characters 1`] = `".class145[[data-status="complete"]]:before:not([l-e-name]){content:"✓ ";}"`;
@@ -18,8 +26,8 @@ exports[`encodeCSS > normal css 1`] = `".foo:not([l-e-name]){background:red;}"`;
 
 exports[`encodeCSS > scoped css 1`] = `".foo:where([l-css-id="1"]):not([l-e-name]){background:red;}"`;
 
-exports[`encodeCSS > scoped css, 2 css id 1`] = `".foo:where([l-css-id="1"]):not([l-e-name]),.foo:where([l-css-id="2"]):not([l-e-name]){background:red;}"`;
+exports[`encodeCSS > scoped css, 2 css id 1`] = `".foo:where([l-css-id="1"],[l-css-id="2"]):not([l-e-name]){background:red;}"`;
 
-exports[`encodeCSS > scoped css, import non existing 1`] = `".foo:where([l-css-id="1"]):not([l-e-name]),.foo:where([l-css-id="20"]):not([l-e-name]),.foo:where([l-css-id="2"]):not([l-e-name]){background:red;}"`;
+exports[`encodeCSS > scoped css, import non existing 1`] = `".foo:where([l-css-id="1"],[l-css-id="2"],[l-css-id="20"]):not([l-e-name]){background:red;}"`;
 
 exports[`encodeCSS > should encode KeyframesRule with CSS variables 1`] = `"@keyframes my-animation-with-vars{from{--my-var:0;opacity:var(--my-var);}to{--my-var:1;opacity:var(--my-var);}}"`;
