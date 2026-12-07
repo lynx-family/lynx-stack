@@ -4,10 +4,13 @@
 import { __injectElementApi } from './inject.ts';
 import '../../../src/lynx.ts';
 import { SnapshotInstance } from '../../../src/snapshot/index.ts';
+import { installProfileHooksForTestThreads } from './profileHooks.js';
 
 import { afterEach, expect } from 'vitest';
 
 __injectElementApi();
+globalThis.__PROFILE__ = true;
+installProfileHooksForTestThreads();
 
 // A SnapshotInstance carries `$$typeof` so that `isValidElement` accepts it,
 // which would otherwise make pretty-format print it as a React element and hide
