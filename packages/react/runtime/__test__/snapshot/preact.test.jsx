@@ -2,7 +2,6 @@ import { cloneElement, Component, render } from 'preact';
 import { Suspense, lazy } from 'preact/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setupBackgroundDocument, setupDocument } from '../../src/document';
 import { globalBackgroundSnapshotInstancesToRemove } from '../../src/snapshot/lifecycle/patch/commit';
 import {
   deinitGlobalSnapshotPatch,
@@ -110,7 +109,6 @@ describe('document', () => {
   let preToJSON;
   beforeAll(() => {
     globalEnvManager.switchToMainThread();
-    setupDocument();
     setupPage(__CreatePage('0', 0));
 
     preToJSON = SnapshotInstance.prototype.toJSON;
@@ -123,7 +121,7 @@ describe('document', () => {
 
   beforeEach(() => {
     snapshotInstanceManager.clear();
-    scratch = document.createElement('root');
+    scratch = new SnapshotInstance('root');
   });
 
   afterEach(() => {
@@ -347,12 +345,11 @@ describe('document', () => {
 });
 
 describe('document - background', () => {
-  /** @type {SnapshotInstance} */
+  /** @type {BackgroundSnapshotInstance} */
   let scratch;
 
   beforeAll(() => {
     globalEnvManager.switchToMainThread();
-    setupBackgroundDocument();
     setupPage(__CreatePage('0', 0));
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -363,7 +360,7 @@ describe('document - background', () => {
   });
 
   beforeEach(() => {
-    scratch = document.createElement('root');
+    scratch = new BackgroundSnapshotInstance('root');
   });
 
   afterEach(() => {
@@ -776,13 +773,17 @@ describe('document - dual-runtime', () => {
       </view>
     );
 
-    setupDocument();
-    const root = document.createElement('root');
-    render(jsx('World'), root);
+    const root = new SnapshotInstance('root');
+    const backgroundRoot = new BackgroundSnapshotInstance('root');
+    const mainDocument = root.ownerDocument;
+    expect(mainDocument).not.toBe(backgroundRoot.ownerDocument);
 
-    setupBackgroundDocument();
-    const backgroundRoot = document.createElement('root');
+    render(jsx('World'), root);
+    expect(root.childNodes[0]).toBeInstanceOf(SnapshotInstance);
+    expect(root.ownerDocument).toBe(mainDocument);
+    expect(root.childNodes[0].ownerDocument).toBe(mainDocument);
     render(jsx('World'), backgroundRoot);
+    expect(backgroundRoot.childNodes[0]).toBeInstanceOf(BackgroundSnapshotInstance);
     render(jsx('W0rld_'), backgroundRoot);
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -906,12 +907,10 @@ describe('document - dual-runtime', () => {
       </view>
     );
 
-    setupDocument();
-    const root = document.createElement('root');
+    const root = new SnapshotInstance('root');
     render(jsx(undefined), root);
 
-    setupBackgroundDocument();
-    const backgroundRoot = document.createElement('root');
+    const backgroundRoot = new BackgroundSnapshotInstance('root');
     render(jsx(undefined), backgroundRoot);
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;

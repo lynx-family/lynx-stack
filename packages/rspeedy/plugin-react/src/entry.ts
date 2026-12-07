@@ -429,18 +429,41 @@ function getBackgroundFilename(
   }
 }
 
-function getHash(
+type FilenameHashConfig =
+  | boolean
+  | string
+  | {
+    enable?: boolean | 'always'
+    format?: string
+  }
+
+export function getHash(
   config: NormalizedEnvironmentConfig,
   isProd: boolean,
   experimental_isLazyBundle: boolean,
 ): string {
-  if (typeof config.output?.filenameHash === 'string') {
-    return config.output.filenameHash
-      ? `.[${config.output.filenameHash}]`
+  const filenameHash = config.output?.filenameHash as
+    | FilenameHashConfig
+    | undefined
+
+  if (typeof filenameHash === 'string') {
+    return filenameHash
+      ? `.[${filenameHash}]`
       : EMPTY_HASH
-  } else if (config.output?.filenameHash === false) {
+  } else if (filenameHash === false) {
     return EMPTY_HASH
-  } else if (isProd || experimental_isLazyBundle) {
+  } else if (typeof filenameHash === 'object' && filenameHash !== null) {
+    if (filenameHash.enable === false) {
+      return EMPTY_HASH
+    }
+    if (filenameHash.enable === true || filenameHash.enable === 'always') {
+      return filenameHash.format
+        ? `.[${filenameHash.format}]`
+        : DEFAULT_FILENAME_HASH
+    }
+  }
+
+  if (isProd || experimental_isLazyBundle) {
     // In standalone lazy bundle mode, due to an internal bug of `lynx.requireModule`,
     // it will cache module with same path (eg. `/.lynx/main/background.js`)
     // even they have different entryName (eg. `__Card__` and `http://[ip]:[port]/main/template.js`)

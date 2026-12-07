@@ -1,5 +1,11 @@
 # @lynx-js/motion
 
+## 0.0.9
+
+### Patch Changes
+
+- Fix TypeScript resolution of `@lynx-js/motion/mini` for projects using `moduleResolution: "node"`, so consumers no longer need a local module declaration. ([#4263](https://github.com/lynx-family/lynx-stack/pull/4263))
+
 ## 0.0.8
 
 ### Patch Changes

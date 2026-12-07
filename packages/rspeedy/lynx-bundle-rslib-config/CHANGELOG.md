@@ -1,5 +1,12 @@
 # @lynx-js/lynx-bundle-rslib-config
 
+## 0.9.1
+
+### Patch Changes
+
+- Support LynXML source entries in external bundles built with pluginLynx. ([#4447](https://github.com/lynx-family/lynx-stack/pull/4447))
+  Preserve the scope of minified main-thread external scripts when loading them into a host page.
+
 ## 0.9.0
 
 ### Minor Changes

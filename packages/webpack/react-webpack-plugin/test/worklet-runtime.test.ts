@@ -236,6 +236,20 @@ async function collectJsAssets(
 }
 
 describe('worklet-runtime bundler guardrails', () => {
+  it('tree-shakes the main-thread Snapshot implementation from production background code', async () => {
+    const { jsAssets } = await buildCase(
+      path.join(casesRoot, 'not-using'),
+      'production',
+      true,
+    );
+    const backgroundSource = jsAssets.get('main__background.js');
+    const mainThreadSource = jsAssets.get('main__main-thread.js');
+
+    expect(backgroundSource).toBeDefined();
+    expect(mainThreadSource).toContain('__current_slot_index');
+    expect(backgroundSource).not.toContain('__current_slot_index');
+  });
+
   it.each<WorkletRuntimeCase>([
     {
       caseName: 'chunk',

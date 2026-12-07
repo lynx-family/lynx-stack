@@ -9,7 +9,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { useState } from '../../src/index';
 import { initGlobalSnapshotPatch, takeGlobalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../src/snapshot/lifecycle/patch/snapshotPatchApply';
-import { setupPage, snapshotInstanceManager, hydrate, backgroundSnapshotInstanceManager } from '../../src/snapshot';
+import {
+  BackgroundSnapshotInstance,
+  SnapshotInstance,
+  setupPage,
+  snapshotInstanceManager,
+  hydrate,
+  backgroundSnapshotInstanceManager,
+} from '../../src/snapshot';
 import { transformSpread } from '../../src/snapshot/snapshot/spread';
 import { globalEnvManager } from './utils/envManager';
 import { elementTree } from './utils/nativeMethod';
@@ -23,10 +30,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   globalEnvManager.switchToMainThread();
-  scratch = document.createElement('root');
+  scratch = new SnapshotInstance('root');
   scratch.ensureElements();
   globalEnvManager.switchToBackground();
-  scratchBackground = document.createElement('root');
+  scratchBackground = new BackgroundSnapshotInstance('root');
 });
 
 afterEach(() => {

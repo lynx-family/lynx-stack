@@ -1,5 +1,15 @@
 # @lynx-js/react
 
+## 0.129.6
+
+### Patch Changes
+
+- Import `TransferRegistry` from the new opt-in `@lynx-js/react/experimental/transfer` entrypoint. It is no longer exported from `@lynx-js/react/internal`. ([#4421](https://github.com/lynx-family/lynx-stack/pull/4421))
+
+- Run ref queries after the owning transfer's commit is applied instead of waiting for ordinary page hydration. ([#4456](https://github.com/lynx-family/lynx-stack/pull/4456))
+
+- Replay native events received before a transfer's first frame hydrates on the background thread. ([#4455](https://github.com/lynx-family/lynx-stack/pull/4455))
+
 ## 0.129.5
 
 ### Patch Changes

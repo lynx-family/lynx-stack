@@ -10,7 +10,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { elementTree } from './utils/nativeMethod';
 import { globalEnvManager } from './utils/envManager';
-import { setupDocument } from '../../src/document';
 import renderToStringBase from '../../src/snapshot/renderToOpcodes';
 import { setupPage, snapshotInstanceManager } from '../../src/snapshot';
 import { __root } from '../../src/root';

@@ -63,7 +63,23 @@ export interface MTSHostState {
   messages?: MessageSubscriptions | undefined;
 }
 
-const mtsStateMap = new WeakMap<object, MTSHostState>();
+const MTS_STATE_MAP_SYMBOL = Symbol.for(
+  '@lynx-js/lynx-runtime/mts:stateMap',
+);
+
+type HostWithMTSStateMap = HostGlobalScope & {
+  [MTS_STATE_MAP_SYMBOL]?: WeakMap<object, MTSHostState>;
+};
+
+function getMTSStateMap(host: HostGlobalScope): WeakMap<object, MTSHostState> {
+  const store = host as HostWithMTSStateMap;
+  let map = store[MTS_STATE_MAP_SYMBOL];
+  if (!map) {
+    map = new WeakMap<object, MTSHostState>();
+    store[MTS_STATE_MAP_SYMBOL] = map;
+  }
+  return map;
+}
 
 /** @internal */
 export const defaultProcessData = <T>(data: T): T => data;
@@ -75,11 +91,16 @@ const noop = (): void => {
 
 /** @internal */
 export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
-  return mtsStateMap.get(host.lynx ?? host)?.destroyed === true;
+  return (
+    (host as HostWithMTSStateMap)[MTS_STATE_MAP_SYMBOL]?.get(
+      host.lynx ?? host,
+    )?.destroyed === true
+  );
 }
 
 /** @internal */
 export function initMTSHostState(host: HostGlobalScope): MTSHostState {
+  const mtsStateMap = getMTSStateMap(host);
   const key = host.lynx ?? host;
   const existing = mtsStateMap.get(key);
   if (existing) return existing;
