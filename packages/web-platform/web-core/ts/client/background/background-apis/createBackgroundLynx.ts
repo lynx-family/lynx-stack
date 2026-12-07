@@ -15,6 +15,7 @@ import { createGetCustomSection } from './crossThreadHandlers/createGetCustomSec
 import { createElement } from './createElement.js';
 import type { Cloneable, NativeApp } from '../../../types/index.js';
 import { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
+import { LynxEngineContextImpl } from '../../mainthread/LynxEngineContext.js';
 
 export function createBackgroundLynx(
   globalProps: Cloneable,
@@ -22,6 +23,7 @@ export function createBackgroundLynx(
   nativeApp: NativeApp,
   mainThreadRpc: Rpc,
 ) {
+  const engineContext = new LynxEngineContextImpl();
   const coreContext = new LynxCrossThreadContext({
     rpc: mainThreadRpc,
     receiveEventEndpoint: dispatchCoreContextOnBackgroundEndpoint,
@@ -44,6 +46,9 @@ export function createBackgroundLynx(
     },
     getCoreContext() {
       return coreContext;
+    },
+    getEngine() {
+      return engineContext;
     },
     getDevtool() {
       return devtoolContext;

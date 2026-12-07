@@ -60,7 +60,7 @@ function engineEvent(type: string, data: Cloneable[] | undefined): Event {
 }
 
 /**
- * Main-thread-local implementation of the Engine context proxy
+ * Thread-local implementation of the Engine context proxy
  * (`ContextProxy::Type::kEngine`).
  *
  * Buildless (vanilla) Lynx cards subscribe to engine lifecycle events instead
@@ -85,8 +85,9 @@ function engineEvent(type: string, data: Cloneable[] | undefined): Event {
  * `LepusClosureEventListener::ConvertEventToLepusValue` reads those same two
  * fields off the event before handing them to lepus.
  *
- * Unlike the JS context there is no RPC hop: the engine and the main-thread
- * script share a thread, so `dispatchEvent` delivers synchronously.
+ * Unlike the JS context there is no RPC hop: `dispatchEvent` delivers
+ * synchronously. Each background card also owns an instance for its local
+ * `__DestroyLifetime` notification.
  */
 export class LynxEngineContextImpl extends EventTarget
   implements LynxEngineContext
@@ -212,8 +213,8 @@ export class LynxEngineContextImpl extends EventTarget
    * been delivered.
    *
    * Listeners are not individually unregistered. This proxy is owned by the
-   * `LynxViewInstance` being destroyed — its only construction site — so once
-   * that instance is unreachable the proxy and every listener it holds are
+   * view or background card being destroyed, so once
+   * that owner is unreachable the proxy and every listener it holds are
    * collected together. Clearing the ledger and refusing further dispatch is
    * the part callers can observe.
    */

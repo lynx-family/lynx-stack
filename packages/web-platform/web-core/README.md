@@ -33,6 +33,23 @@ document.body.innerHTML = `
 </lynx-view>`;
 ```
 
+### Clean up background resources
+
+In a background script, use `lynx.getEngine()` to listen for card destruction:
+
+```javascript
+const engine = lynx.getEngine();
+const timer = setInterval(() => {}, 1000);
+engine.addEventListener('__DestroyLifetime', () => {
+  clearInterval(timer);
+});
+```
+
+The event runs synchronously before the background lifetime hook and card
+teardown. It has `type: '__DestroyLifetime'` and `data: undefined`. Each card
+has its own engine, including cards that share a worker. Use
+`engine.removeEventListener('__DestroyLifetime', callback)` to unsubscribe.
+
 ### Enable profiling
 
 Profiling is off by default. Add `is-profiling` to enable it for a view:
