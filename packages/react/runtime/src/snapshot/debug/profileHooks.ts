@@ -196,8 +196,7 @@ export function initProfileHook(): void {
     };
     function capturePatch(vnode: PatchedVNode, component: Component): void {
       const owner = (component[PARENT_DOM]! as unknown as { ownerDocument: unknown }).ownerDocument;
-      // Preact hooks are shared with main-thread and browser-host renderers.
-      // Only a background Snapshot document has a native patch to measure.
+      // Browser-host Preact trees have no Snapshot patch buffer to measure.
       if (!owner || typeof owner !== 'object' || !('pending' in owner)) return;
       const document = owner as BackgroundSnapshotInstance['ownerDocument'];
       if (document.pending.patch) vnode[sPatchState] = [document, document.pending.patch.length];
@@ -207,10 +206,7 @@ export function initProfileHook(): void {
     const oldDiff2 = options[DIFF2];
     options[DIFF2] = (vnode: PatchedVNode, oldVNode) => {
       const component = oldVNode[COMPONENT];
-      if (
-        (typeof __MAIN_THREAD__ === 'undefined' || !__MAIN_THREAD__)
-        && typeof vnode.type === 'function' && component?.[PARENT_DOM]
-      ) {
+      if (typeof vnode.type === 'function' && component?.[PARENT_DOM]) {
         capturePatch(vnode, component);
       }
       oldDiff2?.(vnode, oldVNode);
@@ -220,7 +216,7 @@ export function initProfileHook(): void {
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const oldPatchRender = options[RENDER];
     options[RENDER] = (vnode: PatchedVNode) => {
-      if ((typeof __MAIN_THREAD__ === 'undefined' || !__MAIN_THREAD__) && !vnode[sPatchState]) {
+      if (!vnode[sPatchState]) {
         capturePatch(vnode, vnode[COMPONENT]!);
       }
       oldPatchRender?.(vnode);
