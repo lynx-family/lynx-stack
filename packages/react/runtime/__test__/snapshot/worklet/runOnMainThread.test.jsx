@@ -269,7 +269,6 @@ describe('runOnMainThread', () => {
               },
             ],
             "worklet": {
-              "_unmount": undefined,
               "_wkltId": "MTRef",
             },
           },
@@ -374,7 +373,6 @@ describe('runOnMainThread', () => {
               },
             ],
             "worklet": {
-              "_unmount": undefined,
               "_wkltId": "MTRef",
             },
           },

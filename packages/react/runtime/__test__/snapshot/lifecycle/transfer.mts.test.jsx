@@ -10,6 +10,8 @@ import { resetFunctionCallReturnListener } from '../../../src/core/thread-functi
 import { root } from '../../../src/index';
 import { TransferRegistry } from '@lynx-js/react/experimental/transfer';
 import { __root } from '../../../src/root';
+import { gSignMap } from '../../../src/snapshot/list/list';
+import { __pendingListUpdates } from '../../../src/snapshot/list/pendingListUpdates';
 import { snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshotInstanceManager';
 import { WorkletEvents } from '../../../src/worklet-runtime/bindings/events';
 import { hydrateJsFnHandles, initRunOnBackgroundDelay } from '../../../src/worklet-runtime/run-on-background/index';
@@ -282,5 +284,238 @@ describe('transfer (main thread)', () => {
     native.fire('__ReloadTransfer', { transferId: 'missing', props: {} });
     expect(link.of('__UpdateTransfer')).toHaveLength(1);
     expect(link.of('__ReloadTransfer')).toHaveLength(reloads + 1);
+  });
+
+  it('scopes pending main-thread:ref mounts per transfer instance version across reload, commit, and dispose', () => {
+    const events = [];
+    let mountSeq = 0;
+    const prevRunWorklet = globalThis.runWorklet;
+    globalThis.runWorklet = vi.fn((worklet, args) => {
+      if (args[0] === null) {
+        events.push(`null:${worklet._wkltId}`);
+        return undefined;
+      }
+      const id = ++mountSeq;
+      events.push(`mount:${worklet._wkltId}#${id}`);
+      return () => {
+        events.push(`cleanup:${worklet._wkltId}#${id}`);
+      };
+    });
+
+    const refA0 = { _wkltId: 'ref-a0' };
+    const refA1 = { _wkltId: 'ref-a1' };
+    const refB = { _wkltId: 'ref-b' };
+    const refC = { _wkltId: 'ref-c' };
+    const refHydrated = { _wkltId: 'ref-hydrated', _execId: 1 };
+
+    function RefBubble(props) {
+      return <view main-thread:ref={props.mtRef ?? null} />;
+    }
+
+    try {
+      TransferRegistry.registerComponent('RefBubble', () => RefBubble);
+
+      // Create A and B with pending first-frame refs (not yet committed).
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-a',
+        componentName: 'RefBubble',
+        initialProps: { mtRef: refA0 },
+      });
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-b',
+        componentName: 'RefBubble',
+        initialProps: { mtRef: refB },
+      });
+      expect(events).toEqual([]);
+
+      const viewA = elementTree.root.children.find(c => c.props['transfer-id'] === 'ref-a').children[0];
+
+      // Reload A while its v0 ref is still pending: cancel v0 without spurious detach, preserve B's pending work.
+      native.fire('__ReloadTransfer', { transferId: 'ref-a', props: { mtRef: refA1 } });
+      expect(elementTree.root.children.find(c => c.props['transfer-id'] === 'ref-a').children[0]).toBe(viewA);
+      expect(events).toEqual([]);
+
+      // Committing B only flushes B's ref; A's v1 ref stays pending and v0 never runs.
+      expect(commit('ref-b', 1, true, 0).status).toBe('applied');
+      expect(events).toEqual(['mount:ref-b#1']);
+
+      // Committing A v1 mounts only A's v1 ref.
+      expect(commit('ref-a', 1, true, 1).status).toBe('applied');
+      expect(events).toEqual(['mount:ref-b#1', 'mount:ref-a1#2']);
+
+      // Reload A after mount with the same stable ref: cleans up v1 immediately and queues v2 until commit.
+      native.fire('__ReloadTransfer', { transferId: 'ref-a', props: { mtRef: refA1 } });
+      expect(elementTree.root.children.find(c => c.props['transfer-id'] === 'ref-a').children[0]).toBe(viewA);
+      expect(events).toEqual(['mount:ref-b#1', 'mount:ref-a1#2', 'cleanup:ref-a1#2']);
+      expect(commit('ref-a', 1, true, 2).status).toBe('applied');
+      expect(events).toEqual(['mount:ref-b#1', 'mount:ref-a1#2', 'cleanup:ref-a1#2', 'mount:ref-a1#3']);
+
+      // Reload A to null cleans up v2 and mounts nothing on v3 commit.
+      native.fire('__ReloadTransfer', { transferId: 'ref-a', props: { mtRef: null } });
+      expect(events).toEqual([
+        'mount:ref-b#1',
+        'mount:ref-a1#2',
+        'cleanup:ref-a1#2',
+        'mount:ref-a1#3',
+        'cleanup:ref-a1#3',
+      ]);
+      expect(commit('ref-a', 1, true, 3).status).toBe('applied');
+      expect(events).toEqual([
+        'mount:ref-b#1',
+        'mount:ref-a1#2',
+        'cleanup:ref-a1#2',
+        'mount:ref-a1#3',
+        'cleanup:ref-a1#3',
+      ]);
+
+      // Disposing a transfer whose first-frame ref is still pending cancels it without calling ref(null).
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-c',
+        componentName: 'RefBubble',
+        initialProps: { mtRef: refC },
+      });
+      native.fire('__DestroyTransfer', { transferId: 'ref-c' });
+      expect(commit('ref-b', 2, false, 0).status).toBe('applied');
+      expect(events).toEqual([
+        'mount:ref-b#1',
+        'mount:ref-a1#2',
+        'cleanup:ref-a1#2',
+        'mount:ref-a1#3',
+        'cleanup:ref-a1#3',
+      ]);
+
+      // Hydration patch replacing a pending first-frame ref cancels the pending ref without spurious detach.
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-d',
+        componentName: 'RefBubble',
+        initialProps: { mtRef: refC },
+      });
+      const frameD = JSON.parse(link.of('__TransferFirstFrame').at(-1).snapshot);
+      const viewNodeId = frameD.children[0].id;
+      link.fire('__TransferCommit', {
+        transferId: 'ref-d',
+        version: 0,
+        seq: 1,
+        kind: 'hydrate',
+        patchList: {
+          patchList: [{ id: 1, snapshotPatch: [3, viewNodeId, 0, refHydrated] }],
+        },
+        patchOptions: { reloadVersion: 0, isHydration: true },
+      });
+      expect(link.of('__TransferCommitResult').at(-1)).toEqual({
+        transferId: 'ref-d',
+        version: 0,
+        seq: 1,
+        status: 'applied',
+      });
+      expect(events).toEqual([
+        'mount:ref-b#1',
+        'mount:ref-a1#2',
+        'cleanup:ref-a1#2',
+        'mount:ref-a1#3',
+        'cleanup:ref-a1#3',
+        'mount:ref-hydrated#4',
+      ]);
+
+      // Disposing mounted transfers cleans up their active bindings.
+      native.fire('__DestroyTransfer', { transferId: 'ref-d' });
+      native.fire('__DestroyTransfer', { transferId: 'ref-b' });
+      native.fire('__DestroyTransfer', { transferId: 'ref-a' });
+      expect(events).toEqual([
+        'mount:ref-b#1',
+        'mount:ref-a1#2',
+        'cleanup:ref-a1#2',
+        'mount:ref-a1#3',
+        'cleanup:ref-a1#3',
+        'mount:ref-hydrated#4',
+        'cleanup:ref-hydrated#4',
+        'cleanup:ref-b#1',
+      ]);
+
+      // Reload failure during main-thread hydration rolls back new IDs and disposes the instance.
+      const sizeBefore = snapshotInstanceManager.values.size;
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-invalid',
+        componentName: 'RefBubble',
+        initialProps: { mtRef: refA0 },
+      });
+      expect(commit('ref-invalid', 1, true, 0).status).toBe('applied');
+      expect(events.at(-1)).toBe('mount:ref-a0#5');
+      native.fire('__ReloadTransfer', {
+        transferId: 'ref-invalid',
+        props: { mtRef: 123 },
+      });
+      expect(reportError).toHaveBeenCalledWith(
+        new Error('MainThreadRef: main-thread:ref must be of type MainThreadRef or main-thread function.'),
+      );
+      expect(events.at(-1)).toBe('cleanup:ref-a0#5');
+      expect(snapshotInstanceManager.values.size).toBe(sizeBefore);
+      expect(link.of('__DestroyTransfer').at(-1)).toEqual({ transferId: 'ref-invalid' });
+
+      // Partial hydrate failure after replacing a view with a list + invalid ref tears down both materialized and pending lists cleanly.
+      TransferRegistry.registerComponent('PartialFail', () => props =>
+        props.broken === 'after-list'
+          ? (
+            <>
+              <list />
+              <text main-thread:ref={123} />
+            </>
+          )
+          : props.broken === 'before-list'
+          ? (
+            <>
+              <text main-thread:ref={123} />
+              <list>
+                <list-item key='a' item-key='a' />
+              </list>
+            </>
+          )
+          : <view main-thread:ref={refA0} />);
+      const listKeysBefore = Object.keys(gSignMap).length;
+      const pendingListsBefore = Object.keys(__pendingListUpdates.values ?? {}).length;
+      const errorsBefore = reportError.mock.calls.length;
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-partial',
+        componentName: 'PartialFail',
+        initialProps: { broken: false },
+      });
+      expect(commit('ref-partial', 1, true, 0).status).toBe('applied');
+      expect(events.at(-1)).toBe('mount:ref-a0#6');
+      native.fire('__ReloadTransfer', {
+        transferId: 'ref-partial',
+        props: { broken: 'after-list' },
+      });
+      expect(reportError.mock.calls.length).toBe(errorsBefore + 1);
+      expect(reportError.mock.calls.at(-1)[0]).toEqual(
+        new Error('MainThreadRef: main-thread:ref must be of type MainThreadRef or main-thread function.'),
+      );
+      expect(events.at(-1)).toBe('cleanup:ref-a0#6');
+      expect(Object.keys(gSignMap).length).toBe(listKeysBefore);
+      expect(Object.keys(__pendingListUpdates.values ?? {}).length).toBe(pendingListsBefore);
+      expect(snapshotInstanceManager.values.size).toBe(sizeBefore);
+      expect(elementTree.root.children.find(c => c.props['transfer-id'] === 'ref-partial')).toBeUndefined();
+      expect(link.of('__DestroyTransfer').at(-1)).toEqual({ transferId: 'ref-partial' });
+
+      // Invalid ref before an unmaterialized non-empty list also clears its pending list update entry.
+      native.fire('__CreateTransfer', {
+        transferId: 'ref-partial-pending',
+        componentName: 'PartialFail',
+        initialProps: { broken: false },
+      });
+      expect(commit('ref-partial-pending', 1, true, 0).status).toBe('applied');
+      expect(events.at(-1)).toBe('mount:ref-a0#7');
+      native.fire('__ReloadTransfer', {
+        transferId: 'ref-partial-pending',
+        props: { broken: 'before-list' },
+      });
+      expect(reportError.mock.calls.length).toBe(errorsBefore + 2);
+      expect(events.at(-1)).toBe('cleanup:ref-a0#7');
+      expect(Object.keys(gSignMap).length).toBe(listKeysBefore);
+      expect(Object.keys(__pendingListUpdates.values ?? {}).length).toBe(pendingListsBefore);
+      expect(snapshotInstanceManager.values.size).toBe(sizeBefore);
+      expect(link.of('__DestroyTransfer').at(-1)).toEqual({ transferId: 'ref-partial-pending' });
+    } finally {
+      globalThis.runWorklet = prevRunWorklet;
+    }
   });
 });

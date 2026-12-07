@@ -133,7 +133,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 1,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -174,7 +173,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 1,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -217,7 +215,6 @@ describe('WorkletRef', () => {
         [
           [
             {
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -230,7 +227,6 @@ describe('WorkletRef', () => {
           ],
           [
             {
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -299,12 +295,14 @@ describe('WorkletRef', () => {
       // rLynxChange
       globalEnvManager.switchToMainThread();
       globalThis.runWorklet.mockClear();
+      globalThis.runWorklet.mockImplementation((worklet) => (worklet._execId === 2 ? cleanup : undefined));
       globalThis.lynxWorkletImpl?._refImpl.updateWorkletRef.mockClear();
       globalThis.lynxWorkletImpl?._refImpl.updateWorkletRefInitValueChanges.mockClear();
       let rLynxChange = lynx.getNativeApp().callLepusMethod.mock.calls[0];
       globalThis[rLynxChange[0]](rLynxChange[1]);
       rLynxChange = lynx.getNativeApp().callLepusMethod.mock.calls[1];
       globalThis[rLynxChange[0]](rLynxChange[1]);
+      globalThis.runWorklet.mockImplementation(() => undefined);
       expect(globalThis.lynxWorkletImpl?._refImpl.updateWorkletRef.mock.calls).toMatchInlineSnapshot(`
         [
           [
@@ -327,7 +325,6 @@ describe('WorkletRef', () => {
         [
           [
             {
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -336,7 +333,6 @@ describe('WorkletRef', () => {
           ],
           [
             {
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -346,7 +342,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 2,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -360,7 +355,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 3,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -373,7 +367,6 @@ describe('WorkletRef', () => {
           ],
         ]
       `);
-      globalThis.runWorklet.mock.calls[2][0]._unmount = cleanup;
     }
 
     // update
@@ -432,7 +425,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 3,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -442,7 +434,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 4,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -532,7 +523,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 5,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [
@@ -578,7 +568,6 @@ describe('WorkletRef', () => {
           [
             {
               "_execId": 5,
-              "_unmount": undefined,
               "_wkltId": 233,
             },
             [

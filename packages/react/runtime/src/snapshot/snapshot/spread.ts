@@ -10,7 +10,7 @@
  */
 
 import { retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
-import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
+import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { BackgroundSnapshotInstance } from './backgroundSnapshot.js';
 import { updateEvent } from './event.js';
@@ -22,7 +22,8 @@ import {
 } from './platformInfo.js';
 import { transformRef, updateRef } from './ref.js';
 import { updateWorkletEvent } from './workletEvent.js';
-import { updateWorkletRef } from './workletRef.js';
+import { updateWorkletRefSlot } from './workletRef.js';
+import type { WorkletRefValue } from './workletRef.js';
 import { transformAttrName } from '../../core/attribute-name.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { isEmptyObject } from '../../shared/utils.js';
@@ -41,7 +42,13 @@ const eventTypeMap: Record<string, string> = {
   'capture-catch': 'capture-catch',
   'global-bind': 'global-bindEvent',
 };
-function retainSpreadWorkletCtx(newValue: Record<string, unknown>, oldValue: Record<string, unknown>): void {
+function retainSpreadWorkletCtx(
+  snapshot: SnapshotInstance,
+  index: number,
+  elementIndex: number,
+  newValue: Record<string, unknown>,
+  oldValue: Record<string, unknown>,
+): void {
   let match: RegExpMatchArray | null = null;
   for (const key in newValue) {
     const value = newValue[key];
@@ -50,9 +57,14 @@ function retainSpreadWorkletCtx(newValue: Record<string, unknown>, oldValue: Rec
     }
 
     if (key.endsWith(':ref')) {
-      if (key.slice(0, -4) === 'main-thread' && value && (value as Worklet)._wkltId) {
-        retainWorkletCtx(value as Worklet);
-      }
+      updateWorkletRefSlot(
+        snapshot,
+        `${index}:${key}`,
+        value as WorkletRefValue | null | undefined,
+        oldValue[key] as WorkletRefValue | null | undefined,
+        elementIndex,
+        key.slice(0, -4),
+      );
     } else if (key.endsWith(':gesture')) {
       if (key.slice(0, -8) === 'main-thread') {
         retainGestureWorkletCtx(value as GestureKind);
@@ -62,6 +74,18 @@ function retainSpreadWorkletCtx(newValue: Record<string, unknown>, oldValue: Rec
       && typeof value === 'object'
     ) {
       retainWorkletCtx(value as Worklet);
+    }
+  }
+  for (const key in oldValue) {
+    if (!(key in newValue) && key.endsWith(':ref')) {
+      updateWorkletRefSlot(
+        snapshot,
+        `${index}:${key}`,
+        undefined,
+        oldValue[key] as WorkletRefValue | null | undefined,
+        elementIndex,
+        key.slice(0, -4),
+      );
     }
   }
 }
@@ -116,7 +140,7 @@ function updateSpread(
   }
 
   if (!snapshot.__elements) {
-    retainSpreadWorkletCtx(newValue, oldValue);
+    retainSpreadWorkletCtx(snapshot, index, elementIndex, newValue, oldValue);
     return;
   }
 
@@ -151,21 +175,11 @@ function updateSpread(
         } as SnapshotInstance;
         updateRef(fakeSnapshot, index, oldValue[key] as string | null, elementIndex);
       } else if (key.endsWith(':ref')) {
-        snapshot.__worklet_ref_set ??= new Set();
-        const fakeSnapshot = {
-          __values: {
-            get [index]() {
-              return v;
-            },
-          },
-          __id: snapshot.__id,
-          __elements: snapshot.__elements,
-          __worklet_ref_set: snapshot.__worklet_ref_set,
-        } as SnapshotInstance;
-        updateWorkletRef(
-          fakeSnapshot,
-          index,
-          oldValue[key] as WorkletRefImpl<Element> | Worklet | null | undefined,
+        updateWorkletRefSlot(
+          snapshot,
+          `${index}:${key}`,
+          v as WorkletRefValue | null | undefined,
+          oldValue[key] as WorkletRefValue | null | undefined,
           elementIndex,
           key.slice(0, -4),
         );
@@ -251,21 +265,11 @@ function updateSpread(
         } as SnapshotInstance;
         updateRef(fakeSnapshot, index, oldValue[key] as string | null, elementIndex);
       } else if (key.endsWith(':ref')) {
-        snapshot.__worklet_ref_set ??= new Set();
-        const fakeSnapshot = {
-          __values: {
-            get [index]() {
-              return undefined;
-            },
-          },
-          __id: snapshot.__id,
-          __elements: snapshot.__elements,
-          __worklet_ref_set: snapshot.__worklet_ref_set,
-        } as SnapshotInstance;
-        updateWorkletRef(
-          fakeSnapshot,
-          index,
-          oldValue[key] as WorkletRefImpl<Element> | Worklet | null | undefined,
+        updateWorkletRefSlot(
+          snapshot,
+          `${index}:${key}`,
+          undefined,
+          oldValue[key] as WorkletRefValue | null | undefined,
           elementIndex,
           key.slice(0, -4),
         );

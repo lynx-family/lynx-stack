@@ -20,7 +20,7 @@ import { hydrate } from '../renderToOpcodes/hydrate.js';
 import { ssrHydrateByOpcodes } from '../renderToOpcodes/opcodes.js';
 import { __page, setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance } from '../snapshot/snapshot.js';
-import { applyRefQueue } from '../snapshot/workletRef.js';
+import { applyRefQueue, setRecordDeclaredRefs } from '../snapshot/workletRef.js';
 
 function ssrEncode() {
   const { __opcodes } = __root;
@@ -96,6 +96,7 @@ function injectCalledByNative(): void {
 
 function renderPage(data: Record<string, unknown> | undefined): void {
   lynx.__initData = data ?? {};
+  setRecordDeclaredRefs(__FIRST_SCREEN_SYNC_TIMING__ !== 'immediately');
 
   setupPage(__CreatePage('0', 0));
   (__root as SnapshotInstance).ensureElements();
@@ -141,12 +142,12 @@ function updatePage(data: Record<string, unknown> | undefined, options?: UpdateP
     try {
       __pendingListUpdates.clearAttachedLists();
       renderMainThread();
-      // As said by codename `firstScreenEventIdSwap`, this swap will only be used for event remap,
-      // because ref & unref cause by previous render will be ignored
+      // Preserve unchanged ref bindings across pre-sync updates while transferring
+      // their cleanup ownership to the new snapshot tree.
       hydrate(
         oldRoot as SnapshotInstance,
         __root as SnapshotInstance,
-        { skipUnRef: true, swap: firstScreenSync.eventIdSwap },
+        { refMode: 'preserve', swap: firstScreenSync.eventIdSwap },
       );
 
       // always call this before `__FlushElementTree`

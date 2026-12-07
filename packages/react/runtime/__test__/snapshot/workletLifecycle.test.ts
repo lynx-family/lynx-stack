@@ -133,6 +133,23 @@ describe('worklet lifecycle without elements', () => {
     expect(addRef).not.toHaveBeenCalled();
   });
 
+  it('clears declared spread ref when removed before elements are materialized', () => {
+    const refWorklet = {
+      _execId: 8,
+      _wkltId: 'spread-ref-removed',
+    };
+    const snapshot = createSnapshot({
+      'main-thread:ref': refWorklet,
+    });
+
+    updateSpread(snapshot, 0, {}, 0);
+    expect(snapshot.__worklet_refs?.get('0:main-thread:ref')?.value).toBe(refWorklet);
+
+    snapshot.__values[0] = {};
+    updateSpread(snapshot, 0, { 'main-thread:ref': refWorklet }, 0);
+    expect(snapshot.__worklet_refs?.get('0:main-thread:ref')).toBeUndefined();
+  });
+
   it('seeds list-item platform info from spread before elements are materialized', () => {
     const snapshot = createSnapshot({
       'estimated-height-px': '10px',
