@@ -167,7 +167,8 @@ export class LynxViewInstance implements AsyncDisposable {
     }
     // create element APIs
     this.#pageConfig = config;
-    if (config.enableCSSInheritance !== 'true') {
+    const enableCSSInheritance = config.enableCSSInheritance === 'true';
+    if (!enableCSSInheritance) {
       const fontSheet = new CSSStyleSheet();
       fontSheet.insertRule(':host {}');
       this.rootDom.adoptedStyleSheets = [
@@ -175,17 +176,10 @@ export class LynxViewInstance implements AsyncDisposable {
         fontSheet,
       ];
       const hostRule = fontSheet.cssRules[0] as CSSStyleRule;
-      const probe = document.createElement('span');
-      probe.className = 'lynx-host-font-probe';
-      this.rootDom.append(probe);
-      const syncHostFont = () => {
-        hostRule.style.setProperty(
-          '--lynx-host-font-family',
-          getComputedStyle(this.parentDom).fontFamily,
-        );
-      };
-      syncHostFont();
-      probe.addEventListener('transitionend', syncHostFont);
+      hostRule.style.setProperty(
+        '--lynx-host-font-family',
+        getComputedStyle(this.parentDom).fontFamily,
+      );
     }
     const enableCSSSelector = config['enableCSSSelector'] == 'true';
     const defaultDisplayLinear = config['defaultDisplayLinear'] == 'true';
@@ -202,7 +196,7 @@ export class LynxViewInstance implements AsyncDisposable {
         this.transformVH,
         this.transformREM,
         this.transformSP,
-        config['enableCSSInheritance'] === 'true',
+        enableCSSInheritance,
       ),
       createMainThreadGlobalAPIs(
         this,

@@ -131,18 +131,6 @@ test.describe('reactlynx3 tests', () => {
           'font-family',
           'cursive',
         );
-        await page.locator('body').evaluate(body => {
-          body.style.fontFamily = 'sans-serif';
-        });
-        await expect(gradient).toHaveCSS('font-family', 'sans-serif');
-        await expect(page.locator('#solid-text')).toHaveCSS(
-          'font-family',
-          enabled ? 'monospace' : 'sans-serif',
-        );
-        await expect(page.locator('#nested-text')).toHaveCSS(
-          'font-family',
-          enabled ? 'fantasy' : 'sans-serif',
-        );
         await expect(page.locator('#wrapped-gradient')).toHaveCSS(
           'background-image',
           enabled ? 'linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))' : 'none',
