@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { increaseReloadVersion } from '../../../src/core/reload-version.js';
-import { setupBackgroundElementTemplateDocument } from '../../../src/element-template/background/document.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../src/element-template/background/destroy.js';
 import { installElementTemplateHydrationListener } from '../../../src/element-template/background/hydration-listener.js';
 import { BackgroundPageRootInstance } from '../../../src/element-template/background/instance.js';
@@ -83,10 +82,6 @@ vi.mock('../../../src/element-template/runtime/list/list.js', () => ({
 
 vi.mock('../../../src/element-template/background/destroy.js', () => ({
   destroyElementTemplateBackgroundRuntime: vi.fn(),
-}));
-
-vi.mock('../../../src/element-template/background/document.js', () => ({
-  setupBackgroundElementTemplateDocument: vi.fn(),
 }));
 
 vi.mock('../../../src/element-template/background/hydration-listener.js', () => ({
@@ -706,7 +701,6 @@ describe('ElementTemplate reloadBackground', () => {
     expect(__root).not.toBe(oldRoot);
     expect(__root.__jsx).toBe(jsx);
     expect(__root).not.toHaveProperty('stale');
-    expect(setupBackgroundElementTemplateDocument).toHaveBeenCalledTimes(1);
     expect(installElementTemplateHydrationListener).toHaveBeenCalledTimes(1);
     expect(resetEventStateForRuntime).toHaveBeenCalledTimes(1);
     expect(preactRender).toHaveBeenCalledWith(jsx, __root);

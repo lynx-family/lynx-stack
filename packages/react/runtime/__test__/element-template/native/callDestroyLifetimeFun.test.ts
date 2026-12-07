@@ -15,7 +15,6 @@ import {
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../src/element-template/background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../../../src/element-template/background/document.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -126,7 +125,6 @@ describe('callDestroyLifetimeFun', () => {
 
   it('unmounts a hydrated tree without dispatching removeNode patches and discards MainThreadRef init created in ref detach', () => {
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateCommitHook();
     const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
 
@@ -162,7 +160,6 @@ describe('callDestroyLifetimeFun', () => {
 
   it('cleans up background runtime state in finally even when unmount effect cleanup throws', async () => {
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateCommitHook();
 
     const cleanupError = new Error('unmount effect cleanup failure');
