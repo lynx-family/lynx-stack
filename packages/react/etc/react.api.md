@@ -53,6 +53,12 @@ export const cloneElement: CloneElement;
 
 export { Component }
 
+// @public
+export interface ContainerRoot {
+    render(jsx: ReactNode): void;
+    unmount(): void;
+}
+
 export { createContext }
 
 // @public
@@ -68,6 +74,9 @@ export const createElement: CreateElement;
 export function createPortal(vnode: ComponentChild, container: NodesRef): ReactNode;
 
 export { createRef }
+
+// @public
+export function createRoot(selector?: string): ContainerRoot;
 
 // @public
 export interface DataProcessorDefinition {

@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { render } from 'preact';
 
+import { retireContainerRoots } from './containerRoots.js';
 import { resetSnapshotEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { globalCommitTaskMap } from './patch/commit.js';
@@ -14,6 +15,7 @@ import { resetSnapshotMainThreadFunctionRuntime } from '../worklet/call/runOnMai
 import { resetSnapshotBackgroundFunctionRuntime } from '../worklet/ctx.js';
 
 function destroyBackground(): void {
+  retireContainerRoots(false);
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::destroyBackground');
   }

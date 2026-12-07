@@ -236,6 +236,22 @@ async function collectJsAssets(
 }
 
 describe('worklet-runtime bundler guardrails', () => {
+  it('keeps public container-root mounting out of production background code', async () => {
+    const { jsAssets } = await buildCase(
+      path.join(fixturesRoot, 'container-root'),
+      'production',
+      true,
+    );
+    const backgroundSource = jsAssets.get('main__background.js');
+    const mainThreadSource = jsAssets.get('main__main-thread.js');
+
+    expect(backgroundSource).toContain('createContainerRoot');
+    expect(mainThreadSource).toContain('createRoot container not found:');
+    expect(mainThreadSource).toContain('__current_slot_index');
+    expect(backgroundSource).not.toContain('createRoot container not found:');
+    expect(backgroundSource).not.toContain('__current_slot_index');
+  });
+
   it('keeps patch and commit profiling in the background production bundle', async () => {
     const { jsAssets } = await buildCase(
       path.join(fixturesRoot, 'profile-threads'),

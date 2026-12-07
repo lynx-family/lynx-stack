@@ -79,7 +79,7 @@ export interface Root {
 }
 
 /**
- * The default and only root of ReactLynx for you to render JSX
+ * The default page root of ReactLynx for you to render JSX.
  * @example
  * ```ts
  * import { root } from "@lynx-js/react"
@@ -121,6 +121,9 @@ export const root: Root = {
     lynx.registerDataProcessors(dataProcessorDefinition);
   },
 };
+
+export { createRoot } from './snapshot/createRoot.js';
+export type { ContainerRoot } from './snapshot/createRoot.js';
 
 /**
  * Mark the first screen as ready to sync when `firstScreenSyncTiming` is `'manual'`.
