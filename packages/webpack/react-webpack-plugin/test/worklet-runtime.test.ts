@@ -236,6 +236,23 @@ async function collectJsAssets(
 }
 
 describe('worklet-runtime bundler guardrails', () => {
+  it('keeps patch and commit profiling in the background production bundle', async () => {
+    const { jsAssets } = await buildCase(
+      path.join(fixturesRoot, 'profile-threads'),
+      'production',
+      true,
+    );
+    const main = jsAssets.get('main__main-thread.js');
+    const background = jsAssets.get('main__background.js');
+
+    expect(main).toContain('ReactLynx::render::');
+    expect(background).toContain('ReactLynx::render::');
+    expect(background).toContain('ReactLynx::diffFinishNoPatch');
+    expect(background).toContain('ReactLynx::commit');
+    expect(main).not.toContain('ReactLynx::diffFinishNoPatch');
+    expect(main).not.toContain('ReactLynx::commit');
+  });
+
   it('tree-shakes the main-thread Snapshot implementation from production background code', async () => {
     const { jsAssets } = await buildCase(
       path.join(casesRoot, 'not-using'),

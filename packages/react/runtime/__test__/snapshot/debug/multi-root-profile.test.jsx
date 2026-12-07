@@ -3,7 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 import { Component, options, render } from 'preact';
 import { expect, it, vi } from 'vitest';
-import { initProfileHook } from '../../../src/snapshot/debug/profileHooks';
+import renderToString from '../../../src/snapshot/renderToOpcodes';
+import { SnapshotInstance } from '../../../src/snapshot/snapshot/snapshot';
 import {
   hydrateBackgroundSnapshotRoot,
   removeCommitHookForTesting,
@@ -22,7 +23,6 @@ it('measures the rendered root patch while the page is hydrated or still waiting
   const previous = { ...options };
   const previousSetState = Component.prototype.setState;
   replaceCommitHook();
-  initProfileHook();
   let counter;
   class Counter extends Component {
     state = { count: 0 };
@@ -41,6 +41,16 @@ it('measures the rendered root patch while the page is hydrated or still waiting
         name === 'ReactLynx::diffFinishNoPatch' && options.args.componentName === 'Counter'
       );
     for (const pageReady of [true, false]) {
+      globalEnvManager.switchToMainThread();
+      function MainThreadComponent() {
+        return <view />;
+      }
+      lynx.performance.profileStart.mockClear();
+      lynx.performance.profileEnd.mockClear();
+      renderToString(<MainThreadComponent />, null, new SnapshotInstance('root'));
+      expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::render::MainThreadComponent');
+      expect(lynx.performance.profileStart.mock.calls.some(([name]) => name === 'ReactLynx::commit')).toBe(false);
+      globalEnvManager.switchToBackground();
       backgroundSnapshotDocument.pending.patch = pageReady ? [] : undefined;
       lynx.performance.profileMark.mockClear();
       counter.setState({ count: ++count });
