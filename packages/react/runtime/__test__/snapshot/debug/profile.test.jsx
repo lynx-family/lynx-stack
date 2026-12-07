@@ -100,8 +100,7 @@ describe('profile', () => {
     const setStateCallback = () => {};
     const commitQueue = [instance];
     instance.setState(nextState, setStateCallback);
-    const beforeDiff = options[DIFF];
-    beforeDiff?.(vnode);
+    options[DIFF]?.(vnode);
     options[DIFF2]?.(vnode, oldVNode);
     options[RENDER]?.(vnode);
     expect(() => instance.render()).toThrow(failure);
@@ -113,7 +112,7 @@ describe('profile', () => {
       expect(oldCommit.mock.calls).toEqual([[vnode, commitQueue]]);
       expect(oldCommit.mock.contexts).toEqual([undefined]);
       expect(performance.profileEnd).toHaveBeenCalledTimes(3);
-      expect(oldDiff.mock.contexts).toEqual([undefined]);
+      expect(oldDiff.mock.contexts).toEqual([options]);
     }
     expect(oldSetState.mock.calls).toEqual([[nextState, setStateCallback]]);
     expect(oldSetState.mock.contexts).toEqual([instance]);
