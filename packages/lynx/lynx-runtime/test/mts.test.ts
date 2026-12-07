@@ -998,4 +998,50 @@ describe('MTS host services', () => {
         : createPipeline({ timingFlag: 'flag' })
     ).toThrow(failure);
   });
+
+  it('reuses MTS host state across module re-evaluations without duplicating host listeners', async () => {
+    const engine = createMockContextProxy();
+    const native = createMockContextProxy();
+    const addNativeListener = vi.spyOn(native, 'addEventListener');
+    const addEngineListener = vi.spyOn(engine, 'addEventListener');
+    hostGlobal.lynx = {
+      getEngine: () => engine,
+      getNative: () => native,
+    };
+
+    const firstRender = vi.fn();
+    const firstDestroy = vi.fn();
+    const unsubRender = onRenderPage(firstRender);
+    const unsubDestroy = onDestroy(firstDestroy);
+
+    expect(addNativeListener).toHaveBeenCalledTimes(1);
+    expect(addEngineListener).toHaveBeenCalledTimes(3);
+
+    unsubRender();
+    unsubDestroy();
+
+    vi.resetModules();
+    const freshMts = await import('../src/mts.js');
+    const secondRender = vi.fn();
+    const secondDestroy = vi.fn();
+    freshMts.onRenderPage(secondRender);
+    freshMts.onDestroy(secondDestroy);
+
+    expect(addNativeListener).toHaveBeenCalledTimes(1);
+    expect(addEngineListener).toHaveBeenCalledTimes(3);
+
+    engine.emit(NATIVE_EVENT_RENDER_PAGE, [{ title: 'reloaded' }, {}]);
+    expect(firstRender).not.toHaveBeenCalled();
+    expect(secondRender).toHaveBeenCalledExactlyOnceWith(
+      { title: 'reloaded' },
+      {},
+    );
+
+    native.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined);
+    expect(firstDestroy).not.toHaveBeenCalled();
+    expect(secondDestroy).toHaveBeenCalledOnce();
+    expect(freshMts.isDestroyed()).toBe(true);
+    expect(isDestroyed()).toBe(true);
+    expect(native.hasEventListener(NATIVE_EVENT_DESTROY_LIFETIME)).toBe(false);
+  });
 });
