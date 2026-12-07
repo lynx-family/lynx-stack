@@ -9,11 +9,13 @@ import {
   resetBackgroundFunctionRuntime,
 } from '../../core/background-function/run-on-background.js';
 import { resetFunctionCallReturnListener } from '../../core/thread-function-call/return-value.js';
+import { createSnapshotFunctionScope } from '../lifecycle/rootScope.js';
+import type { BackgroundSnapshotDocument } from '../snapshot/backgroundDocument.js';
 
 /**
  * @internal
  */
-export function onPostWorkletCtx(afterValue: Worklet | null): Worklet | null {
+export function onPostWorkletCtx(afterValue: Worklet | null, document?: BackgroundSnapshotDocument): Worklet | null {
   if (!isMtsEnabled() && afterValue) {
     lynx.reportError(new Error('Main thread script requires Lynx sdk version 2.14'));
     return null;
@@ -21,7 +23,8 @@ export function onPostWorkletCtx(afterValue: Worklet | null): Worklet | null {
   if (!afterValue || !isRunOnBackgroundEnabled()) {
     return afterValue;
   }
-  registerBackgroundFunctionCtx(afterValue);
+  registerBackgroundFunctionCtx(afterValue, document?.onCommit ? createSnapshotFunctionScope(document) : undefined);
+  if (document?.onCommit) document.backgroundContextIds.add(afterValue._execId!);
   return afterValue;
 }
 

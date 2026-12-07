@@ -52,14 +52,14 @@ export function resetFunctionCallReturnListener(): void {
   unregisterReturnValueCleanup = undefined;
 }
 
-export function dropFunctionCallReturnIds(resolveIds: readonly number[]): void {
+export function dropFunctionCallReturnIds(resolveIds: readonly number[], resetEmpty = true): void {
   if (!resolveMap) {
     return;
   }
   for (const resolveId of resolveIds) {
     resolveMap.remove(resolveId);
   }
-  if (resolveMap.size === 0) {
+  if (resetEmpty && resolveMap.size === 0) {
     resetFunctionCallReturnListener();
   }
 }

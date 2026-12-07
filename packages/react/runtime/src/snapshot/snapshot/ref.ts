@@ -8,6 +8,7 @@ import { workletUnRef } from './workletRef.js';
 import { normalizeRefValue } from '../../core/ref.js';
 import type { OrdinaryRef } from '../../core/ref.js';
 import { RefProxy } from '../lifecycle/ref/delay.js';
+import { withSnapshotDocument } from '../lifecycle/rootScope.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 
 type RefToken = [
@@ -88,7 +89,9 @@ function applyQueuedRefs(document: BackgroundSnapshotDocument): void {
   if (!refEffectQueue.hasPending()) {
     return;
   }
-  refEffectQueue.flush(([refAttr, snapshotType]) => new RefProxy(refAttr, snapshotType, document));
+  withSnapshotDocument(document, () => {
+    refEffectQueue.flush(([refAttr, snapshotType]) => new RefProxy(refAttr, snapshotType, document));
+  });
 }
 
 function queueRefAttrUpdate(

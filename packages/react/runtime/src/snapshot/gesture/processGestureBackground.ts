@@ -5,13 +5,14 @@ import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { GestureTypeInner } from './types.js';
 import type { BaseGesture, ComposedGesture, GestureKind } from './types.js';
+import type { BackgroundSnapshotDocument } from '../snapshot/backgroundDocument.js';
 import { onPostWorkletCtx } from '../worklet/ctx.js';
 
-function prepareWorkletForCommit(value: Worklet): Worklet | null {
+function prepareWorkletForCommit(value: Worklet, document?: BackgroundSnapshotDocument): Worklet | null {
   // Copy-on-commit: keep the background-side gesture/worklet objects clean.
   // `_execId` is injected into the payload object that will be sent to the main thread.
   const copy = { ...(value as unknown as Record<string, unknown>) } as unknown as Worklet;
-  return onPostWorkletCtx(copy);
+  return onPostWorkletCtx(copy, document);
 }
 
 function removeUndefinedFields(record: Record<string, unknown>): Record<string, unknown> {
@@ -62,12 +63,12 @@ function attachCommittedSerializer<TGesture extends GestureKind>(gesture: TGestu
  * its worklet callbacks. The background-side gesture object MUST NOT be mutated,
  * otherwise `_execId` churn would pollute the cached values and cause redundant patches.
  */
-export function prepareGestureForCommit(gesture: GestureKind): GestureKind {
+export function prepareGestureForCommit(gesture: GestureKind, document?: BackgroundSnapshotDocument): GestureKind {
   if (gesture.type === GestureTypeInner.COMPOSED) {
     const composed = gesture as ComposedGesture;
     const committed: ComposedGesture = {
       ...composed,
-      gestures: composed.gestures.map((g) => prepareGestureForCommit(g)),
+      gestures: composed.gestures.map((g) => prepareGestureForCommit(g, document)),
     };
     return attachCommittedSerializer(committed);
   }
@@ -83,7 +84,7 @@ export function prepareGestureForCommit(gesture: GestureKind): GestureKind {
     }
     // `onPostWorkletCtx` may report errors and return null depending on runtime configuration.
     // Keep behavior consistent with the previous implementation (which used `!`).
-    committedCallbacks[name] = prepareWorkletForCommit(callback)!;
+    committedCallbacks[name] = prepareWorkletForCommit(callback, document)!;
   }
 
   const committed: BaseGesture = {
