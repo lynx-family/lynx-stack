@@ -25,6 +25,7 @@ import {
   snapshotCreatorRuntime,
 } from './snapshotCreatorMap.js';
 import type { SnapshotCreator } from './snapshotCreatorMap.js';
+import { SnapshotDocument } from './snapshotDocument.js';
 import { snapshotInstanceManager } from './snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
@@ -132,6 +133,11 @@ if (__DEV__ && __JS__) {
  * interface for Preact's renderer to operate upon.
  */
 export class SnapshotInstance {
+  get ownerDocument(): SnapshotDocument<SnapshotInstance> {
+    // Eager construction retains this main-thread class in background bundles.
+    return mainThreadSnapshotDocument ??= new SnapshotDocument(SnapshotInstance);
+  }
+
   __id: number;
   __snapshot_def: Snapshot;
   __elements?: FiberElement[] | undefined;
@@ -625,3 +631,5 @@ export class SnapshotInstance {
     }
   }
 }
+
+let mainThreadSnapshotDocument: SnapshotDocument<SnapshotInstance> | undefined;

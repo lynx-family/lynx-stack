@@ -6,7 +6,6 @@ import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
-import { setupBackgroundDocument, setupDocument } from '../../../src/document.js';
 import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
 import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
@@ -53,7 +52,6 @@ export class EnvManager {
     this.target.__JS__ = false;
     this.target.__MAIN_THREAD__ = true;
     this.target.__BACKGROUND__ = false;
-    setupDocument();
   }
 
   switchToBackground(): void {
@@ -73,7 +71,6 @@ export class EnvManager {
     this.target.__JS__ = true;
     this.target.__MAIN_THREAD__ = false;
     this.target.__BACKGROUND__ = true;
-    setupBackgroundDocument();
   }
 
   resetEnv(): void {
