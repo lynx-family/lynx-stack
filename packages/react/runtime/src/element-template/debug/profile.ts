@@ -20,7 +20,7 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalCommitContext } from '../background/commit-context.js';
-import { pageElementTemplateRoot } from '../background/instance.js';
+import { pageElementTemplateRoot } from '../background/document.js';
 
 let installed = false;
 

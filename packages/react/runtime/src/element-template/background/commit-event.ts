@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { globalCommitContext } from './commit-context.js';
-import { pageElementTemplateRoot } from './instance.js';
+import { pageElementTemplateRoot } from './document.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';

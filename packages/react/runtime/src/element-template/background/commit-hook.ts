@@ -10,7 +10,7 @@ import {
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
-import { pageElementTemplateRoot } from './instance.js';
+import { pageElementTemplateRoot } from './document.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
@@ -26,18 +26,19 @@ import { clearPendingRefs, flushPendingRefs, hasPendingRefs } from '../prop-adap
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
+let hasHydrated = false;
 const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
 
 export function markElementTemplateHydrated(): void {
-  pageElementTemplateRoot.hydrated = true;
+  hasHydrated = true;
 }
 
 export function isElementTemplateHydrated(): boolean {
-  return pageElementTemplateRoot.hydrated;
+  return hasHydrated;
 }
 
 export function resetElementTemplateCommitState(): void {
-  pageElementTemplateRoot.hydrated = false;
+  hasHydrated = false;
   pageElementTemplateRoot.takeOps();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
@@ -154,12 +155,12 @@ export function installElementTemplateCommitHook(): void {
       }
     }
 
-    if (__BACKGROUND__ && !pageElementTemplateRoot.hydrated && hasPendingRefs()) {
+    if (__BACKGROUND__ && !hasHydrated && hasPendingRefs()) {
       // User effects can run before ET hydrate arrives, so ordinary refs must be
       // attached on the background commit even though native UI ops are delayed.
       flushPendingRefs();
     } else if (
-      __BACKGROUND__ && pageElementTemplateRoot.hydrated
+      __BACKGROUND__ && hasHydrated
       && (
         pageElementTemplateRoot.ops.length > 0
         || !isEmptyObject(globalCommitContext.flushOptions)

@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { initTimingAPI as initCoreTimingAPI } from '../../core/performance.js';
-import { pageElementTemplateRoot } from '../background/instance.js';
+import { pageElementTemplateRoot } from '../background/document.js';
 
 function shouldStartUpdatePipeline(): boolean {
   return pageElementTemplateRoot.ops.length > 0;

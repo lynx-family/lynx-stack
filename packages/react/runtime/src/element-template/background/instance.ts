@@ -8,6 +8,8 @@ import {
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
 import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
+import { isElementTemplateHydrated } from './commit-hook.js';
+import { BackgroundElementTemplateRoot, pageElementTemplateRoot } from './document.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -15,7 +17,6 @@ import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../
 import { parseElementTemplateType } from '../protocol/template-type.js';
 import type {
   ElementTemplateHandleSlotsCommand,
-  ElementTemplateUpdateCommandStream,
   RuntimeOptionsCommand,
   SerializableValue,
   TypedElementAttributesCommand,
@@ -50,31 +51,7 @@ function stringifyRawTextValue(value: SerializableValue | undefined): string {
 const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
-export class BackgroundElementTemplateRoot {
-  ops: ElementTemplateUpdateCommandStream = [];
-  hydrated = false;
-
-  createElement(type: string): BackgroundElementTemplateInstance {
-    return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
-  }
-
-  createElementNS(_namespace: string | null, type: string): BackgroundElementTemplateInstance {
-    return this.createElement(type);
-  }
-
-  createTextNode(text: string | number): BackgroundElementTemplateInstance {
-    return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
-  }
-
-  takeOps(): ElementTemplateUpdateCommandStream {
-    const ops = this.ops;
-    this.ops = [];
-    return ops;
-  }
-}
-
-export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
-  /* @__PURE__ */ new BackgroundElementTemplateRoot();
+export { BackgroundElementTemplateRoot, pageElementTemplateRoot };
 
 export class BackgroundElementTemplateInstance {
   get ownerDocument(): BackgroundElementTemplateRoot {
@@ -253,7 +230,7 @@ export class BackgroundElementTemplateInstance {
   }
 
   protected canEmitUpdatePatch(): boolean {
-    return this.ownerDocument.hydrated && !this.needsMainThreadCreate();
+    return isElementTemplateHydrated() && !this.needsMainThreadCreate();
   }
 
   protected cleanupDetachedChildForLifetimeRemoval(
@@ -274,7 +251,7 @@ export class BackgroundElementTemplateInstance {
     // to user effects. Post-hydration unmaterialized children defer attach
     // to `emitCreate`, which never fires for a subtree torn down before
     // insert — so cleaning up there would emit a spurious detach.
-    const refAttachWasPublished = !this.ownerDocument.hydrated
+    const refAttachWasPublished = !isElementTemplateHydrated()
       || !child.needsMainThreadCreate();
     if (refAttachWasPublished) {
       // Run before any tearDown below: `tearDown` clears `rawAttributeSlots`,
@@ -522,7 +499,7 @@ export class BackgroundElementTemplateInstance {
     } else if (key === 'attributeSlots' && Array.isArray(value)) {
       const previousSlots = this.attributeSlots;
       const previousRawSlots = this.rawAttributeSlots ?? previousSlots;
-      const isHydrated = this.ownerDocument.hydrated;
+      const isHydrated = isElementTemplateHydrated();
       const canEmitUpdatePatch = this.canEmitUpdatePatch();
       // Pre-hydration commits must expose refs to effects, while post-hydration
       // unmaterialized nodes defer ref attach to create emission to avoid dupes.
@@ -769,7 +746,7 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
   }
 
   emitTypedListItemUpdate(child: BackgroundElementTemplateInstance, isUpdatePlatformInfo: boolean): void {
-    if (!this.ownerDocument.hydrated || !this.isMaterializedOnMainThread) {
+    if (!isElementTemplateHydrated() || !this.isMaterializedOnMainThread) {
       return;
     }
     this.ownerDocument.ops.push(
@@ -844,3 +821,8 @@ function collectElementTemplateSubtreeHandleIdsImpl(
     child = child.nextSibling;
   }
 }
+
+pageElementTemplateRoot.createElement = (type: string): BackgroundElementTemplateInstance =>
+  type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
+pageElementTemplateRoot.createTextNode = (text: string | number): BackgroundElementTemplateInstance =>
+  new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
