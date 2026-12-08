@@ -77,7 +77,58 @@ test('function', () => {
 });
 
 test('css-variable', () => {
-  expect(parse(readCode('css-variable')).root).toMatchSnapshot();
+  const { root, errors } = parse(readCode('css-variable'));
+  expect(errors).toEqual([]);
+  expect(root).toMatchSnapshot();
+});
+
+test.each([
+  {
+    value: 'var(--layout-gap, var(--dbd-space-m))',
+    fallback: 'var(--dbd-space-m)',
+    defaultValue: '',
+    nestedDefaults: { '--dbd-space-m': '' },
+  },
+  {
+    value: 'var(--layout-gap, var(--dbd-space-m, 16px))',
+    fallback: 'var(--dbd-space-m,16px)',
+    defaultValue: 'var(--dbd-space-m,16px)',
+    nestedDefaults: { '--dbd-space-m': '16px' },
+  },
+  {
+    value: 'var(--layout-gap, var(--dbd-space-m, var(--space, 16px)))',
+    fallback: 'var(--dbd-space-m,var(--space,16px))',
+    defaultValue: 'var(--dbd-space-m,var(--space,16px))',
+    nestedDefaults: { '--dbd-space-m': 'var(--space,16px)', '--space': '16px' },
+  },
+  {
+    value: 'var(--layout-gap, calc(var(--dbd-space-m, 16px) * 2))',
+    fallback: 'calc(var(--dbd-space-m,16px)*2)',
+    defaultValue: 'calc(var(--dbd-space-m,16px)*2)',
+    nestedDefaults: { '--dbd-space-m': '16px' },
+  },
+])('preserves nested var fallback: $value', ({
+  value,
+  fallback,
+  defaultValue,
+  nestedDefaults,
+}) => {
+  const { root, errors } = parse(`.Stack { gap: ${value} !important; }`);
+
+  expect(errors).toEqual([]);
+  expect(root).toMatchObject([{
+    type: 'StyleRule',
+    style: [{
+      name: 'gap',
+      type: 'css_var',
+      value: '{{--layout-gap}} !important',
+      defaultValue,
+      defaultValueMap: {
+        '--layout-gap': fallback,
+        ...nestedDefaults,
+      },
+    }],
+  }]);
 });
 
 test('slash-selector', () => {

@@ -19,7 +19,6 @@ import type { ParserError, Plugin } from './types/Plugin.js';
 
 function transformDeclaration(
   node: csstree.Declaration,
-  errors: ParserError[],
 ): Declaration {
   let hasVarFunction = false;
   const defaultValueMap: Record<string, string> = {};
@@ -57,33 +56,15 @@ function transformDeclaration(
           ? varFunctionValues[1].value
           : undefined;
         const varDefaultValueNode = varFunctionValues[2];
-        /**
-         * check if it is nested var
-         */
         const location = `${node.loc!.source}@${node.loc!.end.line}:${
           node.loc!.end.column
         }`;
 
-        if (varDefaultValueNode) {
-          let hasNestedVar = false;
-          csstree.walk(varDefaultValueNode, (node) => {
-            if (node.type === 'Function' && node.name === 'var') {
-              hasNestedVar = true;
-            }
-          });
-          if (hasNestedVar) {
-            errors.push({
-              name: 'nested var',
-              severity: Severity.Error,
-              message: `nested var() is not allowed in Lynx`,
-              range: node.loc!,
-            });
-          }
-        }
         if (!varName || (firstOperator && firstOperator !== ',')) {
           throw new Error(`illegal css value ${toString(node)} ${location}`);
         }
         if (varDefaultValueNode) {
+          // Keep nested var() expressions intact for runtime fallback resolution.
           const currentDefaultValueText = toString(varDefaultValueNode);
           defaultValueMap[varName] = currentDefaultValueText;
           item.data = {
@@ -210,14 +191,14 @@ function transformAtRuleContent(
 
 export function transformBlock(
   block: csstree.Block,
-  errors: ParserError[],
+  _errors: ParserError[],
 ): Declaration[] {
   const declarations: csstree.Declaration[] = block.children.toArray().filter(
     (node) => {
       return node.type === 'Declaration' && !node.property.startsWith('--');
     },
   ) as csstree.Declaration[];
-  return declarations.map((e) => transformDeclaration(e, errors));
+  return declarations.map((e) => transformDeclaration(e));
 }
 
 export function parse(content: string, options: {
