@@ -4,7 +4,6 @@
 
 import { getAliveMTSState } from './host.js';
 import type { HostGlobalScope } from '../common/host-types.js';
-import { isPlainRecord } from '../common/protocol.js';
 import type { MTSFlushOptions } from '../common/types.js';
 
 /**
@@ -13,25 +12,17 @@ import type { MTSFlushOptions } from '../common/types.js';
  * flushes the page root only and accepts `MTSFlushOptions` as its first argument.
  * Preserve the originating update/reload/GlobalProps options, even for an empty
  * update. First-screen render is submitted by the host when its callback returns.
- * Requires a live MTS host with __FlushElementTree; throws if unavailable, destroyed,
- * or passed options that are not a plain object. There is no completion Promise.
+ * Requires a live MTS host with __FlushElementTree; throws if destroyed.
+ * There is no completion Promise.
  */
 export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
   const host = globalThis as unknown as HostGlobalScope;
   getAliveMTSState(host);
-  const flush = host.__FlushElementTree;
-  if (!flush) {
-    throw new Error('[lynx-runtime/mts] requires __FlushElementTree()');
-  }
+  const flush = host.__FlushElementTree!;
   if (options === undefined) {
     // Call 0-arg __FlushElementTree() directly when no options are provided.
     flush();
     return;
-  }
-  if (!isPlainRecord(options as unknown)) {
-    throw new TypeError(
-      '[lynx-runtime/mts] flush options must be a plain object',
-    );
   }
   const rawOptions = options as Readonly<
     MTSFlushOptions & {

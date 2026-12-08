@@ -602,6 +602,40 @@ describe('MTS runtime functions', () => {
     expect(after).toEqual({});
     expect(getGlobalProps()).toBe(after);
   });
+
+  it('keeps active MTS state and listeners when a host replaces globalThis.lynx before updateGlobalProps', () => {
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    hostGlobal.lynx = {
+      __globalProps: { theme: 'light' },
+      SystemInfo: { lynxSdkVersion: '2.11' },
+    };
+
+    const updateSpy = vi.fn();
+    const globalPropsSpy = vi.fn(() => {
+      flushElementTree();
+    });
+    onUpdateData(updateSpy);
+    onGlobalPropsChanged(globalPropsSpy);
+    const installedUpdatePage = hostGlobal.updatePage;
+
+    // Simulate Lynx Engine 2.11-2.12 TemplateAssembler::UpdateGlobalProps:
+    // SetGlobalDataToContext replaces globalThis.lynx with a fresh dictionary
+    // immediately before calling updateGlobalProps(data).
+    hostGlobal.lynx = {
+      __globalProps: { theme: 'dark' },
+      SystemInfo: { lynxSdkVersion: '2.11' },
+    };
+    hostGlobal.updateGlobalProps?.({ theme: 'dark' });
+
+    expect(globalPropsSpy).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(hostGlobal.updatePage).toBe(installedUpdatePage);
+    expect(getGlobalProps()).toEqual({ theme: 'dark' });
+
+    hostGlobal.updatePage?.({ count: 2 }, {});
+    expect(updateSpy).toHaveBeenCalledExactlyOnceWith({ count: 2 }, {});
+  });
 });
 
 describe('MTS page flush', () => {
@@ -630,32 +664,22 @@ describe('MTS page flush', () => {
     expect(flush.mock.calls.at(-1)?.[1]).toBe(withoutPrototype);
   });
 
-  it('fails explicitly when the host page flush capability is unavailable', () => {
+  it('throws when the host page flush capability is unavailable', () => {
     hostGlobal.lynx = {};
-    expect(() => flushElementTree()).toThrow(/requires __FlushElementTree/);
-    expect(() => flushElementTree({})).toThrow(/requires __FlushElementTree/);
+    expect(() => flushElementTree()).toThrow(TypeError);
+    expect(() => flushElementTree({})).toThrow(TypeError);
   });
 
-  it('rejects non-plain options before entering Native and propagates Native failures', () => {
+  it('forwards host option objects directly and propagates Native failures', () => {
     hostGlobal.lynx = {};
     const flush = vi.fn();
     hostGlobal.__FlushElementTree = flush;
-    for (
-      const options of [
-        null,
-        [],
-        1,
-        'options',
-        false,
-        vi.fn(),
-        new Date(),
-        new (class Options {})(),
-      ]
-    ) {
-      expect(() => flushElementTree(options as unknown as MTSFlushOptions))
-        .toThrow(TypeError);
+    class HostOptions {
+      triggerLayout = true;
     }
-    expect(flush).not.toHaveBeenCalled();
+    const hostOptions = new HostOptions() as MTSFlushOptions;
+    flushElementTree(hostOptions);
+    expect(flush).toHaveBeenLastCalledWith(undefined, hostOptions);
     const error = new Error('Native flush failed');
     flush.mockImplementation(() => {
       throw error;

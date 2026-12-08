@@ -136,13 +136,14 @@ describe('raw BTS event handler', () => {
 
   it('binds both entries to each card across asynchronous work, reload and destruction', async () => {
     const appA = attachCard('a');
-    const legacyDestroy = vi.fn(() => {
+    const legacyDestroy = vi.fn();
+    appA.callDestroyLifetimeFun = legacyDestroy;
+    const a = bindPage();
+    a.onDestroy(() => {
       expect(appA.publishEvent?.('during-destroy', {})).toBeUndefined();
       expect(appA.publicComponentEvent?.('component', 'during-destroy', {}))
         .toBeUndefined();
     });
-    appA.callDestroyLifetimeFun = legacyDestroy;
-    const a = bindPage();
     const handlerA = vi.fn((
       _name: string,
       _data: unknown,
@@ -168,7 +169,7 @@ describe('raw BTS event handler', () => {
       'component-a',
     );
     appA.callDestroyLifetimeFun?.();
-    expect(legacyDestroy).toHaveBeenCalledTimes(1);
+    expect(legacyDestroy).not.toHaveBeenCalled();
     expect(cachedPage('handler', {})).toBeUndefined();
     expect(cachedComponent('component', 'handler', {})).toBeUndefined();
     expect(appA.publishEvent?.('handler', {})).toBeUndefined();
