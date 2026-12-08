@@ -54,6 +54,14 @@ Place the LynXML background interaction example after the basic renderer and bef
 
 Use short event names in Island examples and append the instance's element ID to reply event names. Add namespaces or protocol versions only when the integration needs them.
 
+For producer-to-host events, use `allocateIslandInstanceId()` on the background thread per mount, not an element ID or adapter-local counter. Keep the ID stable across updates and unsubscribe on replacement or unmount. Preserve single-argument `onBackgroundReady(props)` for previews and hosts without event support; producers must tolerate a missing context.
+
+Match React readiness to the mount ID, not just the resource URL and name. A return to the same entry after a pending replacement is a new mount. Test an immediate producer reply from its readiness hook. Do not delay props updates or replay events when `onEvent` is enabled after readiness.
+
+Use one fixed emitter event for producer-to-host notifications, with the instance ID in the argument list. Share the sender with the build plugin. Model Core's live `forEach` and in-place `splice` in dispatch tests: another bundle can unsubscribe a host listener while Core is still iterating, so remove local registrations immediately but defer detaching the empty router.
+
+Keep the event constraint structural: a string `type` is sufficient for a named interface, including nested payloads. Use a function-valued `onEvent` prop so strict function parameter checking applies. Invoke handlers without a receiver and keep synchronous error reporting separate from caller-owned promise rejections.
+
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.

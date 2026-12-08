@@ -4,8 +4,15 @@ import { useState } from '@lynx-js/react';
 
 export function App() {
   const [error, setError] = useState('');
+  const [formatEventStatus, setFormatEventStatus] = useState(
+    'Waiting for inline BTS event...',
+  );
+  const [mathEventStatus, setMathEventStatus] = useState(
+    'Waiting for external BTS event...',
+  );
+
   return (
-    <view className='results'>
+    <scroll-view scroll-y className='results'>
       <text className='title'>LynXML Islands</text>
       <view className='island-section'>
         <text className='section-title'>Format Island (Inline)</text>
@@ -13,8 +20,16 @@ export function App() {
           id='format-island'
           entry={{ name: 'format' }}
           props={{ title: 'Hello from inline Island' }}
+          onEvent={event => {
+            if (event.type === 'formatted') {
+              setFormatEventStatus(`Host onEvent (BTS): ${event.title}`);
+            }
+          }}
           onError={setError}
         />
+        <text id='format-event-status' className='event-status'>
+          {formatEventStatus}
+        </text>
       </view>
       <view className='island-section'>
         <text className='section-title'>Label Island (Sync)</text>
@@ -31,10 +46,20 @@ export function App() {
           accessibility-label='Math results'
           entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }}
           props={{ a: 6, b: 7 }}
+          onEvent={event => {
+            if (event.type === 'product') {
+              setMathEventStatus(
+                `Host onEvent (BTS): ${event.a} * ${event.b} = ${event.product}`,
+              );
+            }
+          }}
           onError={setError}
         />
+        <text id='math-event-status' className='event-status'>
+          {mathEventStatus}
+        </text>
       </view>
       {error && <text className='result'>{error}</text>}
-    </view>
+    </scroll-view>
   );
 }

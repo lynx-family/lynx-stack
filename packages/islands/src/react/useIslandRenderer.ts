@@ -31,6 +31,7 @@ interface IslandContainer<Props> {
 interface ContainerInput<Props> {
   url: string;
   name: string;
+  instanceId: string;
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
   bundleName: string | undefined;
@@ -164,7 +165,9 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       }
       if (instance && input.backgroundReady && !instance.notified) {
         instance.notified = true;
-        instance.renderer.onBackgroundReady?.(input.props);
+        instance.renderer.onBackgroundReady?.(input.props, {
+          instanceId: input.instanceId,
+        });
       }
     } catch (error) {
       report(error);
@@ -196,6 +199,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
 export function useIslandRenderer<Props>({
   url,
   name,
+  instanceId,
   props,
   mainRef,
   bundleName,
@@ -227,6 +231,7 @@ export function useIslandRenderer<Props>({
     return container.attach(element, {
       url,
       name,
+      instanceId,
       props,
       mainRef,
       bundleName,

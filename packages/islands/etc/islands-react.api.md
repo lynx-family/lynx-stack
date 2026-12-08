@@ -8,7 +8,7 @@ import type { ReactNode } from '@lynx-js/react';
 import type { ViewProps } from '@lynx-js/types';
 
 // @public
-export const Island: <Props>(options: IslandProps<Props>) => ReactNode;
+export const Island: <Props, Event extends IslandEvent = IslandEvent>(options: IslandProps<Props, Event>) => ReactNode;
 
 // @public
 export interface IslandEntry {
@@ -18,10 +18,21 @@ export interface IslandEntry {
 }
 
 // @public
-export type IslandProps<Props> = Omit<ViewProps, 'children'> & {
+export interface IslandEvent {
+    readonly type: string;
+}
+
+// @public
+export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
+    readonly [key: string]: IslandEventValue;
+};
+
+// @public
+export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
-    onError?: (message: string) => void;
+    onEvent?: ((this: void, event: Event) => void) | undefined;
+    onError?: ((message: string) => void) | undefined;
 };
 
 ```

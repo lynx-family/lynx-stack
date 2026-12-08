@@ -77,7 +77,7 @@ Keep the inlined runtime and all preview setup inside `mountAsPage`. Run preview
 
 The adapter above previews a renderer that draws from props alone. To preview the [background interaction example](./lynxml.md#add-background-interaction), wait for both the renderer and the background request listener before calling `onBackgroundReady` with the latest props. `onRenderPage` alone does not establish background readiness.
 
-Reuse the renderer's `onBackgroundReady(props)` for business initialization in both environments. The Island host calls it after loading the background entry; the preview adapter calls it after receiving readiness and mounting the renderer. Keep this readiness coordination in the adapter so the renderer uses the same hook in both paths.
+Reuse the renderer's `onBackgroundReady` for initialization in both environments. The Island host calls it after loading the background entry; the preview adapter calls it with just `props` after receiving readiness and mounting the renderer. There is no host event listener in this preview. Read `context?.instanceId` rather than destructuring the second argument, and skip only host event emission when it is absent.
 
 Inside `mountAsPage`, after declaring `renderer` and `props`, add:
 
