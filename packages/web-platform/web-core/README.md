@@ -33,22 +33,22 @@ document.body.innerHTML = `
 </lynx-view>`;
 ```
 
-### Clean up background resources
+### Lynx XML lifecycle events
 
-In a background script, use `lynx.getEngine()` to listen for card destruction:
+Listen for render and data updates on `lynx.getEngine()` during main-thread script execution. On either thread, listen for card destruction on `lynx.getNative()`:
 
 ```javascript
-const engine = lynx.getEngine();
+const native = lynx.getNative();
 const timer = setInterval(() => {}, 1000);
-engine.addEventListener('__DestroyLifetime', () => {
+native.addEventListener('__DestroyLifetime', () => {
   clearInterval(timer);
 });
 ```
 
 The event runs synchronously before the background lifetime hook and card
 teardown. It has `type: '__DestroyLifetime'` and `data: undefined`. Each card
-has its own engine, including cards that share a worker. Use
-`engine.removeEventListener('__DestroyLifetime', callback)` to unsubscribe.
+has its own event sources, including cards that share a worker. Use
+`native.removeEventListener('__DestroyLifetime', callback)` to unsubscribe.
 
 ### Enable profiling
 

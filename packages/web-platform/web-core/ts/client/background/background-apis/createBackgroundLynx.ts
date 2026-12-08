@@ -15,7 +15,10 @@ import { createGetCustomSection } from './crossThreadHandlers/createGetCustomSec
 import { createElement } from './createElement.js';
 import type { Cloneable, NativeApp } from '../../../types/index.js';
 import { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
-import { LynxEngineContextImpl } from '../../mainthread/LynxEngineContext.js';
+import {
+  disposeHostContexts,
+  LynxEngineContextImpl,
+} from '../../mainthread/LynxEngineContext.js';
 
 export function createBackgroundLynx(
   globalProps: Cloneable,
@@ -24,6 +27,7 @@ export function createBackgroundLynx(
   mainThreadRpc: Rpc,
 ) {
   const engineContext = new LynxEngineContextImpl();
+  const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
   const coreContext = new LynxCrossThreadContext({
     rpc: mainThreadRpc,
     receiveEventEndpoint: dispatchCoreContextOnBackgroundEndpoint,
@@ -37,7 +41,7 @@ export function createBackgroundLynx(
   const fetchExternalBundle = mainThreadRpc.createCall(
     fetchExternalBundleEndpoint,
   );
-  return {
+  const nativeLynx = {
     __globalProps: globalProps,
     getJSModule(_moduleName: string): any {
     },
@@ -48,7 +52,10 @@ export function createBackgroundLynx(
       return coreContext;
     },
     getEngine() {
-      return engineContext;
+      return engineContext.source;
+    },
+    getNative() {
+      return nativeContext.source;
     },
     getDevtool() {
       return devtoolContext;
@@ -89,5 +96,9 @@ export function createBackgroundLynx(
       // the resulting exports.
       return nativeApp.loadScript(sectionPath, options.bundleName);
     },
+  };
+  return {
+    nativeLynx,
+    dispose: () => disposeHostContexts(engineContext, nativeContext),
   };
 }

@@ -539,7 +539,7 @@ describe('parseLynxXML', () => {
       expect(result.mainThreadScript).toBeTruthy();
       expect(result.mainThreadScript).toContain('__CreatePage');
       expect(result.backgroundThreadScript).toBeTruthy();
-      expect(result.backgroundThreadScript).toContain('lynx.getCoreContext');
+      expect(result.backgroundThreadScript).toContain('lynx.getNative()');
       // The fixture uses raw sections, so no legacy wrapper may appear.
       for (
         const section of [
