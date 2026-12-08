@@ -83,14 +83,6 @@ function clearFirstScreenEventIdSwap(): void {
   firstScreenSync.eventIdSwap = {};
 }
 
-// Full reset of all first-screen state (used by tests to reset between runs).
-function resetFirstScreenSyncState(): void {
-  firstScreenSync.isSynced = false;
-  firstScreenSync.eventIdSwap = {};
-  firstScreenSync.isMarkedReady = false;
-  firstScreenSync.isTreeReady = false;
-}
-
 /**
  * @internal
  */
@@ -98,7 +90,6 @@ export {
   syncFirstScreen,
   firstScreenSync,
   clearFirstScreenEventIdSwap,
-  resetFirstScreenSyncState,
   onFirstScreenSyncReady,
   onFirstScreenTreeReady,
   resetFirstScreenTreeReady,
