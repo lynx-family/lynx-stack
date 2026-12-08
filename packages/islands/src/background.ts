@@ -2,7 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { GlobalEventEmitter } from '@lynx-js/types';
+
 import { fetchIslandBundle } from './bundle.js';
+import { getIslandEventEmitter, islandEventName } from './emit-island-event.js';
 import { loadInlineIsland } from './inline.js';
 
 /** A JSON value that can travel in an Island event. @public */
@@ -21,9 +24,46 @@ export interface IslandEvent {
 }
 
 const initializedBundles = new Map<string, Set<string>>();
-const backgroundEventPrefix = '@lynx-js/islands:event:';
 const runtimeToken = Math.random().toString(36).slice(2, 10);
 let nextInstanceId = 0;
+
+type EventListener = (event: unknown) => void;
+type Subscribe = (instanceId: string, listener: EventListener) => () => void;
+let eventRouters: WeakMap<GlobalEventEmitter, Subscribe> | undefined;
+
+function createEventRouter(emitter: GlobalEventEmitter): Subscribe {
+  const listenersById = new Map<string, Set<EventListener>>();
+  const dispatch = (instanceId: unknown, event: unknown): void => {
+    if (typeof instanceId !== 'string') return;
+    const listeners = listenersById.get(instanceId);
+    if (!listeners) return;
+    for (const listener of [...listeners]) {
+      if (listeners.has(listener)) listener(event);
+    }
+  };
+  emitter.addListener(islandEventName, dispatch);
+  let detachPending = false;
+  return (instanceId, listener) => {
+    let listeners = listenersById.get(instanceId);
+    if (!listeners) {
+      listeners = new Set();
+      listenersById.set(instanceId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      if (!listeners.delete(listener) || listeners.size > 0) return;
+      listenersById.delete(instanceId);
+      if (listenersById.size > 0 || detachPending) return;
+      detachPending = true;
+      void Promise.resolve().then(() => {
+        detachPending = false;
+        if (listenersById.size > 0) return;
+        emitter.removeListener(islandEventName, dispatch);
+        eventRouters?.delete(emitter);
+      });
+    };
+  };
+}
 
 /**
  * Allocate an opaque event ID on the background thread for one Island mount.
@@ -48,45 +88,15 @@ export function registerIslandEventListener<
   listener: (event: Event) => void,
 ): () => void {
   'background only';
-  if (
-    !instanceId || typeof lynx === 'undefined'
-    || typeof lynx.getJSModule !== 'function'
-  ) {
-    return () => undefined;
-  }
-  const emitter = lynx.getJSModule('GlobalEventEmitter');
+  const emitter = instanceId && getIslandEventEmitter();
   if (!emitter) return () => undefined;
-  const eventName = backgroundEventPrefix + instanceId;
-  const wrapped = (event: unknown): void => {
-    listener(event as Event);
-  };
-  emitter.addListener(eventName, wrapped);
-  return () => {
-    emitter.removeListener(eventName, wrapped);
-  };
-}
-
-/**
- * Send a serializable business event from a producer's background script directly
- * to the mounted host's background listener, without round-tripping through the
- * main thread. No-op when `instanceId` is empty or has no registered listener.
- * @public
- */
-export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(
-  instanceId: string,
-  event: Event,
-): void {
-  'background only';
-  if (
-    !instanceId || typeof lynx === 'undefined'
-    || typeof lynx.getJSModule !== 'function'
-  ) {
-    return;
+  eventRouters ??= new WeakMap();
+  let subscribe = eventRouters.get(emitter);
+  if (!subscribe) {
+    subscribe = createEventRouter(emitter);
+    eventRouters.set(emitter, subscribe);
   }
-  lynx.getJSModule('GlobalEventEmitter')?.emit(
-    backgroundEventPrefix + instanceId,
-    [event],
-  );
+  return subscribe(instanceId, event => listener(event as Event));
 }
 
 /**

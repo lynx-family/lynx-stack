@@ -601,7 +601,7 @@ test('a missing mount page or container disposes the renderer before its render 
 
 test('empty mount IDs neither subscribe nor emit, including the injected LynXML helper', async () => {
   const { emitIslandEvent: emitFromLynXML } = await import(
-    '../lib/rsbuild/emit-island-event.js'
+    '../lib/emit-island-event.js'
   );
   globals({ lynx: { getJSModule: assert.fail } });
   const cleanup = registerIslandEventListener('', assert.fail);
@@ -610,7 +610,9 @@ test('empty mount IDs neither subscribe nor emit, including the injected LynXML 
   cleanup();
 });
 
-test('background events route through GlobalEventEmitter by instanceId without mutating lynx', async () => {
+const islandEventName = '@lynx-js/islands:event';
+
+function installEventEmitter() {
   const listeners = new Map();
   const emitter = {
     addListener(name, fn) {
@@ -621,20 +623,24 @@ test('background events route through GlobalEventEmitter by instanceId without m
     removeListener(name, fn) {
       const list = listeners.get(name);
       if (!list) return;
-      listeners.set(name, list.filter(item => item !== fn));
+      const index = list.indexOf(fn);
+      if (index !== -1) list.splice(index, 1);
     },
     emit(name, args) {
-      for (const fn of listeners.get(name) ?? []) {
-        fn(...args);
-      }
+      listeners.get(name)?.forEach(fn => fn(...args));
     },
   };
-  const host = {
+  const host = Object.freeze({
     getJSModule(name) {
       return name === 'GlobalEventEmitter' ? emitter : undefined;
     },
-  };
+  });
   globals({ lynx: host });
+  return { listeners, emitter };
+}
+
+test('background events route through GlobalEventEmitter by instanceId without mutating lynx', async () => {
+  installEventEmitter();
   const nested = await loadRuntime();
   const mountA = allocateIslandInstanceId();
   const mountB = nested.allocateIslandInstanceId();
@@ -649,9 +655,6 @@ test('background events route through GlobalEventEmitter by instanceId without m
   const cleanupB = nested.registerIslandEventListener(mountB, event => {
     receivedB.push(event);
   });
-
-  // Zero custom properties or symbols are added to `lynx`.
-  assert.deepEqual(Object.getOwnPropertySymbols(host), []);
 
   nested.emitIslandEvent(mountA, { type: 'tick', value: 1 });
   emitIslandEvent(mountB, { type: 'tick', value: 2 });
@@ -693,4 +696,89 @@ test('background events route through GlobalEventEmitter by instanceId without m
     emitIslandEvent('mount-a', { type: 'tick', value: 8 }),
     undefined,
   );
+});
+
+test('mount churn leaves one host event key and detaches only after the last subscription', async () => {
+  const { listeners } = installEventEmitter();
+  emitIslandEvent('unknown', { type: 'ignored' });
+  assert.equal(listeners.size, 0);
+  for (let index = 0; index < 1000; index++) {
+    registerIslandEventListener(`mount-${index}`, assert.fail)();
+  }
+  const active = rstest.fn();
+  const cleanup = registerIslandEventListener('active', active);
+  assert.deepEqual([...listeners.keys()], [islandEventName]);
+  assert.equal(listeners.get(islandEventName).length, 1);
+  await Promise.resolve();
+  emitIslandEvent('mount-999', { type: 'ignored' });
+  emitIslandEvent('active', { type: 'tick' });
+  assert.deepEqual(active.mock.calls, [[{ type: 'tick' }]]);
+  cleanup();
+  await Promise.resolve();
+  assert.deepEqual(listeners.get(islandEventName), []);
+});
+
+test('each registration of the same callback has an independent cleanup', () => {
+  const { listeners } = installEventEmitter();
+  const handler = rstest.fn();
+  const first = registerIslandEventListener('id', handler);
+  const second = registerIslandEventListener('id', handler);
+  assert.equal(listeners.get(islandEventName).length, 1);
+  const event = { type: 'tick' };
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 2);
+  first();
+  first();
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 3);
+  second();
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 3);
+});
+
+test('nested dispatch sees new listeners while the outer dispatch respects cancellations', () => {
+  installEventEmitter();
+  const calls = [];
+  const id = allocateIslandInstanceId();
+  const self = registerIslandEventListener(id, () => {
+    self();
+    cancel();
+    registerIslandEventListener(id, event => calls.push(`new:${event.type}`));
+    emitIslandEvent(id, { type: 'nested' });
+  });
+  registerIslandEventListener(id, event => calls.push(`next:${event.type}`));
+  const cancel = registerIslandEventListener(id, assert.fail);
+  emitIslandEvent(id, { type: 'outer' });
+  assert.deepEqual(calls, ['next:nested', 'new:nested', 'next:outer']);
+});
+
+test('cleanup from another bundle does not skip later host listeners', async () => {
+  const { emitter, listeners } = installEventEmitter();
+  const otherBundle = await loadRuntime();
+  const cleanup = registerIslandEventListener('earlier', assert.fail);
+  const cleanupOther = otherBundle.registerIslandEventListener('id', cleanup);
+  const last = rstest.fn();
+  emitter.addListener(islandEventName, last);
+  const event = { type: 'tick' };
+  emitIslandEvent('id', event);
+  assert.deepEqual(last.mock.calls, [['id', event]]);
+  cleanupOther();
+  await Promise.resolve();
+  assert.deepEqual(listeners.get(islandEventName), [last]);
+});
+
+test('a runtime isolates identical instance IDs on different page emitters', async () => {
+  const first = installEventEmitter();
+  const firstListener = rstest.fn();
+  const cleanup = registerIslandEventListener('id', firstListener);
+  installEventEmitter();
+  const secondListener = rstest.fn();
+  registerIslandEventListener('id', secondListener);
+  emitIslandEvent('id', { type: 'second' });
+  first.emitter.emit(islandEventName, ['id', { type: 'first' }]);
+  assert.deepEqual(firstListener.mock.calls, [[{ type: 'first' }]]);
+  assert.deepEqual(secondListener.mock.calls, [[{ type: 'second' }]]);
+  cleanup();
+  await Promise.resolve();
+  assert.deepEqual(first.listeners.get(islandEventName), []);
 });

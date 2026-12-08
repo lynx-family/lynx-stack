@@ -186,6 +186,7 @@ test('mounts without onEvent skip GlobalEventEmitter registration until a handle
   );
   const addListener = rstest.spyOn(emitter, 'addListener');
   const removeListener = rstest.spyOn(emitter, 'removeListener');
+  const eventName = '@lynx-js/islands:event';
   let readyId;
   inlineModules.main.registerInlineIsland('quiet', () => ({
     create: () => ({
@@ -205,30 +206,21 @@ test('mounts without onEvent skip GlobalEventEmitter registration until a handle
   });
   await waitSchedule();
   expect(readyId).toEqual(expect.any(String));
-  expect(
-    addListener.mock.calls.filter(([name]) =>
-      String(name).startsWith('@lynx-js/islands:event:')
-    ),
-  ).toHaveLength(0);
+  expect(addListener.mock.calls.filter(([name]) => name === eventName))
+    .toHaveLength(0);
 
   const onEvent = rstest.fn();
   rerender(<Island entry={{ name: 'quiet' }} props={{}} onEvent={onEvent} />);
   await waitSchedule();
-  expect(
-    addListener.mock.calls.filter(([name]) =>
-      String(name).startsWith('@lynx-js/islands:event:')
-    ),
-  ).toHaveLength(1);
+  expect(addListener.mock.calls.filter(([name]) => name === eventName))
+    .toHaveLength(1);
   emitIslandEvent(readyId, { type: 'ping' });
   expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'ping' });
 
   rerender(<Island entry={{ name: 'quiet' }} props={{}} />);
   await waitSchedule();
-  expect(
-    removeListener.mock.calls.filter(([name]) =>
-      String(name).startsWith('@lynx-js/islands:event:')
-    ),
-  ).toHaveLength(1);
+  expect(removeListener.mock.calls.filter(([name]) => name === eventName))
+    .toHaveLength(1);
   emitIslandEvent(readyId, { type: 'ping' });
   expect(onEvent).toHaveBeenCalledTimes(1);
 });

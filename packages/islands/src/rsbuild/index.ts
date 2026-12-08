@@ -58,7 +58,7 @@ export function pluginIslands(
         })
       );
       const emitHelper = fileURLToPath(
-        new URL('./emit-island-event.js', import.meta.url),
+        new URL('../emit-island-event.js', import.meta.url),
       );
       api.modifyRspackConfig((config, { rspack }) => {
         config.plugins ??= [];

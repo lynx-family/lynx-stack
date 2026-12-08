@@ -56,6 +56,8 @@ Use short event names in Island examples and append the instance's element ID to
 
 For producer-to-host events, use `allocateIslandInstanceId()` on the background thread per mount, not an element ID or adapter-local counter. Keep the ID stable across updates and unsubscribe on replacement or unmount. Preserve single-argument `onBackgroundReady(props)` for previews and hosts without event support; producers must tolerate a missing context.
 
+Use one fixed emitter event for producer-to-host notifications, with the instance ID in the argument list. Share the sender with the build plugin. Model Core's live `forEach` and in-place `splice` in dispatch tests: another bundle can unsubscribe a host listener while Core is still iterating, so remove local registrations immediately but defer detaching the empty router.
+
 Keep the event constraint structural: a string `type` is sufficient for a named interface, including nested payloads. Use a function-valued `onEvent` prop so strict function parameter checking applies. Invoke handlers without a receiver and keep synchronous error reporting separate from caller-owned promise rejections.
 
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.

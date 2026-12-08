@@ -2,7 +2,7 @@
 "@lynx-js/islands": minor
 ---
 
-Support direct background-to-background business events from an Island producer to its mounted host via `emitIslandEvent(instanceId, event)`, `registerIslandEventListener(instanceId, listener)`, and the ReactLynx `Island` `onEvent` prop, routed through `GlobalEventEmitter` per mount without adding custom globals on `lynx`.
+Support direct background-to-background business events from an Island producer to its mounted host via `emitIslandEvent(instanceId, event)`, `registerIslandEventListener(instanceId, listener)`, and the ReactLynx `Island` `onEvent` prop. A single `GlobalEventEmitter` event carries the instance ID, without retaining a host event name per mount or adding custom globals on `lynx`.
 
 Use plain TypeScript interfaces for events: only a string `type` is required, and producers remain responsible for JSON-serializable payloads. `onEvent` and `onError` accept explicit `undefined`. `onEvent` runs without a receiver; only synchronous exceptions go to the host error handler, so async callbacks must handle their own rejections.
 

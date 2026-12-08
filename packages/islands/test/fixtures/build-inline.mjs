@@ -155,7 +155,7 @@ try {
   };
   const eventsDeps = getDependencyResources(events);
   assert(
-    eventsDeps.some(dep => dep.endsWith('/rsbuild/emit-island-event.js')),
+    eventsDeps.some(dep => dep.endsWith('/lib/emit-island-event.js')),
     JSON.stringify(eventsDeps),
   );
   const explicitDeps = getDependencyResources(explicitImport);
@@ -164,7 +164,7 @@ try {
     JSON.stringify(explicitDeps),
   );
   assert(
-    !explicitDeps.some(dep => dep.endsWith('/rsbuild/emit-island-event.js')),
+    !explicitDeps.some(dep => dep.endsWith('/lib/emit-island-event.js')),
     JSON.stringify(explicitDeps),
   );
   const template = await readFile(path.join(root, 'dist/main.lynx.bundle'));
@@ -177,7 +177,7 @@ try {
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
-    assert(content.includes('@lynx-js/islands:event:'));
+    assert(content.includes('@lynx-js/islands:event'));
     assert(content.includes('pong'));
     assert(content.includes('explicit-pong'));
     assert(content.includes('CUSTOM_EMIT_SENTINEL'));
