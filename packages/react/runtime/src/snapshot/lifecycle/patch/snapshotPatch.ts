@@ -70,23 +70,3 @@ export const SnapshotOperationParams: Record<number, { name: string; params: str
 } as const;
 
 export type SnapshotPatch = unknown[];
-
-export let __globalSnapshotPatch: SnapshotPatch | undefined;
-
-export function takeGlobalSnapshotPatch(): SnapshotPatch | undefined {
-  if (__globalSnapshotPatch) {
-    const list = __globalSnapshotPatch;
-    __globalSnapshotPatch = [];
-    return list;
-  } else {
-    return undefined;
-  }
-}
-
-export function initGlobalSnapshotPatch(): void {
-  __globalSnapshotPatch = [];
-}
-
-export function deinitGlobalSnapshotPatch(): void {
-  __globalSnapshotPatch = undefined;
-}

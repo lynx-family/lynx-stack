@@ -1,3 +1,4 @@
+import { pageSnapshotRoot } from '../../src/snapshot/lifecycle/root';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { BackgroundSnapshotInstance } from '../../src/snapshot';
@@ -6,10 +7,10 @@ describe('BackgroundSnapshotInstance', () => {
   let root, child1, child2, child3;
 
   beforeEach(() => {
-    root = new BackgroundSnapshotInstance(null);
-    child1 = new BackgroundSnapshotInstance(null);
-    child2 = new BackgroundSnapshotInstance(null);
-    child3 = new BackgroundSnapshotInstance(null);
+    root = pageSnapshotRoot.createElement(null);
+    child1 = pageSnapshotRoot.createElement(null);
+    child2 = pageSnapshotRoot.createElement(null);
+    child3 = pageSnapshotRoot.createElement(null);
   });
 
   it('insertBefore', () => {

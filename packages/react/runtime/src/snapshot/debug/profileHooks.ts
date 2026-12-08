@@ -11,18 +11,18 @@ import {
   COMMIT,
   COMPONENT,
   COMPONENT_DIRTY,
-  DIFF,
   DIFF2,
   DIFFED,
   HOOKS,
   LIST,
   NEXT_VALUE,
+  PARENT_DOM,
   RENDER,
   VNODE,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
-import { __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -190,15 +190,32 @@ export function initProfileHook(): void {
   if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
     const sPatchLength = Symbol('PATCH_LENGTH');
 
-    type PatchedVNode = VNode & { [sPatchLength]?: number };
+    type PatchedVNode = VNode & {
+      [sPatchLength]?: number;
+    };
+    function capturePatchLength(vnode: PatchedVNode, component: Component): void {
+      const patch = (component[PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument.patch;
+      if (patch) vnode[sPatchLength] = patch.length;
+    }
 
     // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldDiff = options[DIFF];
-    options[DIFF] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function' && __globalSnapshotPatch) {
-        vnode[sPatchLength] = __globalSnapshotPatch.length;
+    const oldDiff2 = options[DIFF2];
+    options[DIFF2] = (vnode: PatchedVNode, oldVNode) => {
+      const component = oldVNode[COMPONENT];
+      if (typeof vnode.type === 'function' && component?.[PARENT_DOM]) {
+        capturePatchLength(vnode, component);
       }
-      oldDiff?.(vnode);
+      oldDiff2?.(vnode, oldVNode);
+    };
+    // A mounting component has no parent container during DIFF; Preact assigns
+    // it before RENDER. Updates are captured earlier so bailouts keep their marker.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const oldPatchRender = options[RENDER];
+    options[RENDER] = (vnode: PatchedVNode) => {
+      if (vnode[sPatchLength] === undefined) {
+        capturePatchLength(vnode, vnode[COMPONENT]!);
+      }
+      oldPatchRender?.(vnode);
     };
 
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -207,13 +224,16 @@ export function initProfileHook(): void {
       if (typeof vnode.type === 'function') {
         const patchLength = vnode[sPatchLength];
         delete vnode[sPatchLength];
-        if (__globalSnapshotPatch && patchLength === __globalSnapshotPatch.length) {
-          // "NoPatch" is a conventional name in Lynx
-          profileMark('ReactLynx::diffFinishNoPatch', {
-            args: {
-              componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
-            },
-          });
+        if (patchLength !== undefined) {
+          const patch = (vnode[COMPONENT]![PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument.patch;
+          if (patch && patchLength === patch.length) {
+            // "NoPatch" is a conventional name in Lynx
+            profileMark('ReactLynx::diffFinishNoPatch', {
+              args: {
+                componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
+              },
+            });
+          }
         }
       }
       oldPatchDiffed?.(vnode);

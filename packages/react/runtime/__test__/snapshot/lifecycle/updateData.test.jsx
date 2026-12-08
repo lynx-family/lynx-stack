@@ -2,12 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { Component, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createProcessData } from '../../../src/core/lynx-data-processors';
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import {
   InitDataConsumer,
   InitDataProvider,
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
   elementTree.clear();
   vi.restoreAllMocks();
 });
@@ -110,7 +110,7 @@ describe('triggerDataUpdated', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
+              "data": "{"patchList":[{"id":2}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {
@@ -1097,7 +1097,7 @@ describe('flush pending `renderComponent` before hydrate', () => {
       globalThis[rLynxChange[0]](rLynxChange[1]);
       expect(rLynxChange[1]).toMatchInlineSnapshot(`
         {
-          "data": "{"patchList":[{"snapshotPatch":[],"id":24}]}",
+          "data": "{"patchList":[{"id":24}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {
@@ -1198,7 +1198,7 @@ describe('flush pending `renderComponent` before hydrate', () => {
       globalThis[rLynxChange[0]](rLynxChange[1]);
       expect(rLynxChange[1]).toMatchInlineSnapshot(`
         {
-          "data": "{"patchList":[{"snapshotPatch":[3,-3,0,"true"],"id":26}]}",
+          "data": "{"patchList":[{"id":26,"snapshotPatch":[3,-3,0,"true"]}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {

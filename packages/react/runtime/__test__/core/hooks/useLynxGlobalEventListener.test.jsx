@@ -3,6 +3,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { EventEmitter } from 'node:events';
 
 import { render } from 'preact';
@@ -44,7 +45,7 @@ describe('useLynxGlobalEventListener', () => {
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = pageSnapshotRoot.createElement('root');
   });
 
   afterEach(() => {

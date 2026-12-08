@@ -8,11 +8,11 @@ import {
 } from '../../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
-import { __globalSnapshotPatch } from '../../lifecycle/patch/snapshotPatch.js';
+import { pageSnapshotRoot } from '../../lifecycle/root.js';
 
 const runOnMainThreadImpl = createRunOnMainThread({
   shouldDispatchRunOnMainThreadDirectly() {
-    return __globalSnapshotPatch !== undefined && !isRendering.value;
+    return pageSnapshotRoot.patch !== undefined && !isRendering.value;
   },
 });
 

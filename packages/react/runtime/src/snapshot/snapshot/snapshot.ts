@@ -18,19 +18,12 @@ import { snapshotDestroyList } from './list.js';
 import { getListItemPlatformInfoFromIndexedValue } from './platformInfo.js';
 import type { PlatformInfo } from './platformInfo.js';
 import { unref } from './ref.js';
-import {
-  devOnlySentSnapshots,
-  setSnapshotCreatorMap,
-  snapshotCreatorMap,
-  snapshotCreatorRuntime,
-} from './snapshotCreatorMap.js';
-import type { SnapshotCreator } from './snapshotCreatorMap.js';
+import { snapshotCreatorMap, snapshotCreatorRuntime } from './snapshotCreatorMap.js';
 import { SnapshotDocument } from './snapshotDocument.js';
 import { snapshotInstanceManager } from './snapshotInstanceManager.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { ListUpdateInfoRecording } from '../list/listUpdateInfo.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 
@@ -96,35 +89,6 @@ function clearTransientChildPropRefs(owner: SnapshotInstance, removedSnapshots: 
 export { snapshotCreatorMap } from './snapshotCreatorMap.js';
 export { snapshotInstanceManager };
 
-if (__DEV__ && __JS__) {
-  setSnapshotCreatorMap(
-    new Proxy(snapshotCreatorMap, {
-      set(target, prop: string, value: SnapshotCreator) {
-        if (
-          // `__globalSnapshotPatch` does not exist before hydration,
-          // so the snapshot of the first screen will not be sent to the main thread.
-          __globalSnapshotPatch
-          // `prop` will be `https://example.com/main.lynx.bundle:__snapshot_835da_eff1e_1` when loading a standalone lazy bundle after hydration.
-          && !prop.includes(':')
-        ) {
-          __globalSnapshotPatch.push(
-            SnapshotOperation.DEV_ONLY_AddSnapshot,
-            prop,
-            // We use `Function.prototype.toString` to serialize the `() => createSnapshot()` function for main thread.
-            // This allows the updates to be applied to main thread.
-            value.toString(),
-          );
-          devOnlySentSnapshots.add(prop);
-        } else {
-          devOnlySentSnapshots.delete(prop);
-        }
-        target[prop] = value;
-        return true;
-      },
-    }),
-  );
-}
-
 /**
  * The runtime instance of a {@link Snapshot} on the main thread that manages
  * the actual elements and handles updates to dynamic parts.
@@ -135,7 +99,7 @@ if (__DEV__ && __JS__) {
 export class SnapshotInstance {
   get ownerDocument(): SnapshotDocument<SnapshotInstance> {
     // Eager construction retains this main-thread class in background bundles.
-    return mainThreadSnapshotDocument ??= new SnapshotDocument(SnapshotInstance);
+    return mainThreadSnapshotDocument ??= new SnapshotDocument(type => new SnapshotInstance(type));
   }
 
   __id: number;

@@ -1,13 +1,13 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { getJSModule } from './jsModule.js';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
@@ -65,7 +65,7 @@ export class EnvManager {
       this.switchSnapshotManagerValues();
     }
     if (!(__root instanceof BackgroundSnapshotInstance)) {
-      setRoot(new BackgroundSnapshotInstance('root'));
+      setRoot(pageSnapshotRoot.createElement('root'));
     }
     this.target.__LEPUS__ = false;
     this.target.__JS__ = true;
@@ -91,7 +91,7 @@ export class EnvManager {
     hydrationMap.clear();
     shouldDelayUiOps.value = true;
     clearListGlobal();
-    deinitGlobalSnapshotPatch();
+    pageSnapshotRoot.reset();
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
     // `renderPage` / `ssrHydrate` no longer resets the first-screen state (it is

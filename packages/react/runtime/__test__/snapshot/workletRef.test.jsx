@@ -278,7 +278,7 @@ describe('WorkletRef', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[3,-2,0,{"_wvid":1},3,-3,0,{"_wkltId":233,"_execId":2},3,-4,0,{"_wkltId":233,"_execId":3}],"id":6}]}",
+              "data": "{"patchList":[{"id":6,"snapshotPatch":[3,-2,0,{"_wvid":1},3,-3,0,{"_wkltId":233,"_execId":2},3,-4,0,{"_wkltId":233,"_execId":3}]}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {

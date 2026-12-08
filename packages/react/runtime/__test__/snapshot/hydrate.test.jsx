@@ -1,10 +1,10 @@
+import { pageSnapshotRoot } from '../../src/snapshot/lifecycle/root';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { elementTree } from './utils/nativeMethod';
 import {
   SnapshotInstance,
   snapshotInstanceManager,
   backgroundSnapshotInstanceManager,
-  BackgroundSnapshotInstance,
   hydrate,
 } from '../../src/snapshot';
 
@@ -98,17 +98,17 @@ describe('dual-runtime hydrate', () => {
     `);
 
     {
-      const aa = new BackgroundSnapshotInstance(s);
+      const aa = pageSnapshotRoot.createElement(s);
 
-      const bb1 = new BackgroundSnapshotInstance(s1);
+      const bb1 = pageSnapshotRoot.createElement(s1);
       bb1.__slotIndex = 0;
-      const bb2 = new BackgroundSnapshotInstance(s2);
+      const bb2 = pageSnapshotRoot.createElement(s2);
       bb2.__slotIndex = 0;
-      const bb3 = new BackgroundSnapshotInstance(s1);
+      const bb3 = pageSnapshotRoot.createElement(s1);
       bb3.__slotIndex = 0;
-      const bb4 = new BackgroundSnapshotInstance(s1);
+      const bb4 = pageSnapshotRoot.createElement(s1);
       bb4.__slotIndex = 0;
-      const bb5 = new BackgroundSnapshotInstance(s1);
+      const bb5 = pageSnapshotRoot.createElement(s1);
       bb5.__slotIndex = 0;
       bb1.setAttribute(0, '~id');
       bb5.setAttribute(0, '~id2');
@@ -118,11 +118,11 @@ describe('dual-runtime hydrate', () => {
       aa.insertBefore(bb4);
       aa.insertBefore(bb5);
 
-      const cc1 = new BackgroundSnapshotInstance(s3);
+      const cc1 = pageSnapshotRoot.createElement(s3);
       cc1.__slotIndex = 0;
-      const cc2 = new BackgroundSnapshotInstance(s3);
+      const cc2 = pageSnapshotRoot.createElement(s3);
       cc2.__slotIndex = 0;
-      const cc3 = new BackgroundSnapshotInstance(s1);
+      const cc3 = pageSnapshotRoot.createElement(s1);
       cc3.__slotIndex = 0;
       cc3.setAttribute(0, '~id3');
       bb2.insertBefore(cc1);
@@ -209,13 +209,13 @@ describe('dual-runtime hydrate', () => {
     a.insertBefore(b3);
     a.insertBefore(b4);
 
-    const aa = new BackgroundSnapshotInstance(s);
+    const aa = pageSnapshotRoot.createElement(s);
 
-    const bb1 = new BackgroundSnapshotInstance(s1);
+    const bb1 = pageSnapshotRoot.createElement(s1);
     bb1.__slotIndex = 0;
-    const bb2 = new BackgroundSnapshotInstance(s1);
+    const bb2 = pageSnapshotRoot.createElement(s1);
     bb2.__slotIndex = 0;
-    const bb3 = new BackgroundSnapshotInstance(s1);
+    const bb3 = pageSnapshotRoot.createElement(s1);
     bb3.__slotIndex = 0;
     aa.insertBefore(bb1);
     aa.insertBefore(bb2);
@@ -246,15 +246,15 @@ describe('dual-runtime hydrate', () => {
     a.insertBefore(b3);
     a.insertBefore(b4);
 
-    const aa = new BackgroundSnapshotInstance(s);
+    const aa = pageSnapshotRoot.createElement(s);
 
-    const bb1 = new BackgroundSnapshotInstance(s1);
+    const bb1 = pageSnapshotRoot.createElement(s1);
     bb1.__slotIndex = 0;
-    const bb2 = new BackgroundSnapshotInstance(s2);
+    const bb2 = pageSnapshotRoot.createElement(s2);
     bb2.__slotIndex = 0;
-    const bb3 = new BackgroundSnapshotInstance(s1);
+    const bb3 = pageSnapshotRoot.createElement(s1);
     bb3.__slotIndex = 0;
-    const bb4 = new BackgroundSnapshotInstance(s1);
+    const bb4 = pageSnapshotRoot.createElement(s1);
     bb4.__slotIndex = 0;
     aa.insertBefore(bb1);
     aa.insertBefore(bb2);
@@ -273,10 +273,10 @@ describe('dual-runtime hydrate', () => {
   });
 
   it('should works - upon empty render', async function() {
-    const aa = new BackgroundSnapshotInstance('root');
+    const aa = pageSnapshotRoot.createElement('root');
 
-    const bb1 = new BackgroundSnapshotInstance(s1);
-    const bb2 = new BackgroundSnapshotInstance(s2);
+    const bb1 = pageSnapshotRoot.createElement(s1);
+    const bb2 = pageSnapshotRoot.createElement(s2);
     aa.insertBefore(bb1);
     aa.insertBefore(bb2);
 
@@ -336,18 +336,18 @@ describe('dual-runtime hydrate - with slot (multi-children)', () => {
     b1.insertBefore(c2);
     b2.insertBefore(c3);
 
-    const aa = new BackgroundSnapshotInstance(s);
-    const bb1 = new BackgroundSnapshotInstance(slot1);
+    const aa = pageSnapshotRoot.createElement(s);
+    const bb1 = pageSnapshotRoot.createElement(slot1);
     bb1.__slotIndex = 0;
-    const bb2 = new BackgroundSnapshotInstance(slot2);
+    const bb2 = pageSnapshotRoot.createElement(slot2);
     bb2.__slotIndex = 1;
     aa.insertBefore(bb1);
     aa.insertBefore(bb2);
-    const cc1 = new BackgroundSnapshotInstance(s1);
+    const cc1 = pageSnapshotRoot.createElement(s1);
     cc1.__slotIndex = 0;
-    const cc2 = new BackgroundSnapshotInstance(s1);
+    const cc2 = pageSnapshotRoot.createElement(s1);
     cc2.__slotIndex = 0;
-    const cc3 = new BackgroundSnapshotInstance(s1);
+    const cc3 = pageSnapshotRoot.createElement(s1);
     cc3.__slotIndex = 0;
     bb1.insertBefore(cc1);
     bb2.insertBefore(cc2);

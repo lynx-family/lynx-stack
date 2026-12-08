@@ -1,6 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { render } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 import { expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { root } from '../../../src/lynx-api.js';
 import { __root } from '../../../src/root.js';
 import { setupPage } from '../../../src/snapshot/index.js';
 import { destroyBackground } from '../../../src/snapshot/lifecycle/destroy.js';
-import { globalCommitTaskMap, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit.js';
+import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit.js';
 import { onPostWorkletCtx } from '../../../src/snapshot/worklet/ctx.js';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality.js';
 import { registerWorklet } from '../../../src/worklet-runtime/bindings/index.js';
@@ -160,7 +161,7 @@ it('retires old and unmount background functions across ordinary reload and hydr
     destroyBackground();
     resetBackgroundFunctionRuntime();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.commitTasks.clear();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);
@@ -295,7 +296,7 @@ it('rebinds and retains module-scope main-thread callbacks across ordinary reloa
     destroyBackground();
     resetBackgroundFunctionRuntime();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.commitTasks.clear();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);

@@ -1,3 +1,4 @@
+import { pageSnapshotRoot } from '../../../runtime/lib/snapshot/lifecycle/root.js';
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 import { test } from 'vitest';
@@ -6,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { createRef } from 'preact';
 import { Component } from 'preact';
 import { expect } from 'vitest';
-import { __globalSnapshotPatch } from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch.js';
+
 import { snapshotInstanceManager } from '../../../runtime/lib/snapshot/index.js';
 
 test('render calls useEffect immediately', async () => {
@@ -150,7 +151,7 @@ test('findByTestId returns the element', async () => {
 });
 
 test('fireEvent triggers useEffect calls', async () => {
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`undefined`);
+  expect(pageSnapshotRoot.patch).toMatchInlineSnapshot(`undefined`);
   // mock lynx.getNativeApp().callLepusMethod
   vi.spyOn(lynx.getNativeApp(), 'callLepusMethod');
   const callLepusMethodCalls = lynx.getNativeApp().callLepusMethod.mock.calls;
@@ -201,7 +202,7 @@ test('fireEvent triggers useEffect calls', async () => {
       [
         "rLynxChange",
         {
-          "data": "{"patchList":[{"snapshotPatch":[0,"__snapshot_268b9_test_4",2,4,2,[1],0,null,3,4,3,[0],1,2,3,null,0,1,-1,2,null,0],"id":2}]}",
+          "data": "{"patchList":[{"id":2,"snapshotPatch":[0,"__snapshot_268b9_test_4",2,4,2,[1],0,null,3,4,3,[0],1,2,3,null,0,1,-1,2,null,0]}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {
@@ -277,15 +278,15 @@ test('fireEvent triggers useEffect calls', async () => {
       },
     }
   `);
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`[]`);
+  expect(pageSnapshotRoot.patch).toMatchInlineSnapshot(`[]`);
   fireEvent.tap(buttonNode);
-  expect(__globalSnapshotPatch).toMatchInlineSnapshot(`[]`);
+  expect(pageSnapshotRoot.patch).toMatchInlineSnapshot(`[]`);
   expect(callLepusMethodCalls).toMatchInlineSnapshot(`
     [
       [
         "rLynxChange",
         {
-          "data": "{"patchList":[{"snapshotPatch":[0,"__snapshot_268b9_test_4",2,4,2,[1],0,null,3,4,3,[0],1,2,3,null,0,1,-1,2,null,0],"id":2}]}",
+          "data": "{"patchList":[{"id":2,"snapshotPatch":[0,"__snapshot_268b9_test_4",2,4,2,[1],0,null,3,4,3,[0],1,2,3,null,0,1,-1,2,null,0]}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {

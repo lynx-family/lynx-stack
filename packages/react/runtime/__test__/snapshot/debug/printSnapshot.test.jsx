@@ -3,14 +3,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { elementTree } from '../utils/nativeMethod';
-import {
-  BackgroundSnapshotInstance,
-  backgroundSnapshotInstanceManager,
-  SnapshotInstance,
-  snapshotInstanceManager,
-} from '../../../src/snapshot';
+import { backgroundSnapshotInstanceManager, SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot';
 import { printSerializedSnapshotInstance, printSnapshotInstance } from '../../../src/snapshot/debug/printSnapshot';
 
 const HOLE = null;
@@ -55,10 +51,10 @@ describe('printSnapshotInstance', () => {
   });
 
   it('basic', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi22 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi3 = new BackgroundSnapshotInstance(snapshot3);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi22 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi3 = pageSnapshotRoot.createElement(snapshot3);
     bsi1.insertBefore(bsi2);
     bsi1.insertBefore(bsi22);
     bsi2.insertBefore(bsi3);
@@ -111,10 +107,10 @@ describe('printSnapshotInstance', () => {
   });
 
   it('printToScreen', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi22 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi3 = new BackgroundSnapshotInstance(snapshot3);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi22 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi3 = pageSnapshotRoot.createElement(snapshot3);
     bsi1.insertBefore(bsi2);
     bsi1.insertBefore(bsi22);
     bsi2.insertBefore(bsi3);

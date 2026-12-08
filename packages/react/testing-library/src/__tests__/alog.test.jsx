@@ -228,8 +228,8 @@ describe('alog', () => {
         "data": {
           "patchList": [
             {
-              "snapshotPatch": [],
-              "id": 2
+              "id": 2,
+              "snapshotPatch": []
             }
           ]
         },
@@ -489,8 +489,8 @@ describe('alog', () => {
         "data": {
           "patchList": [
             {
-              "snapshotPatch": [],
-              "id": 2
+              "id": 2,
+              "snapshotPatch": []
             }
           ]
         },

@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { render } from 'preact';
 import { Suspense } from 'preact/compat';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -22,7 +23,7 @@ describe('use', () => {
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = pageSnapshotRoot.createElement('root');
   });
 
   afterEach(() => {

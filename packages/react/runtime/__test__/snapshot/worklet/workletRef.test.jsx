@@ -134,7 +134,7 @@ describe('WorkletRef in js', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
+              "data": "{"patchList":[{"id":2}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {
@@ -231,7 +231,7 @@ describe('WorkletRef in js', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[],"id":4}]}",
+              "data": "{"patchList":[{"id":4}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {
@@ -290,7 +290,7 @@ describe('WorkletRef in js', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[],"id":6}]}",
+              "data": "{"patchList":[{"id":6}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {

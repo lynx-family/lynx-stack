@@ -1,21 +1,16 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
+import { pageSnapshotRoot } from '../../src/snapshot/lifecycle/root';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { globalEnvManager } from './utils/envManager';
 import { elementTree } from './utils/nativeMethod';
 import { addCtxNotFoundEventListener } from '../../src/snapshot/lifecycle/patch/error';
-import {
-  SnapshotOperation,
-  __globalSnapshotPatch,
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  takeGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import {
-  BackgroundSnapshotInstance,
   SnapshotInstance,
   createSnapshot,
   snapshotCreatorMap,
@@ -76,20 +71,20 @@ const snapshot5 = __SNAPSHOT__(
 
 describe('SnapshotPatch', () => {
   it('before init', async function() {
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`undefined`);
   });
 });
 
 describe('createElement', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('basic', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const patch = takeGlobalSnapshotPatch();
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -132,14 +127,14 @@ describe('createElement', () => {
 
 describe('insertBefore', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('basic', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
     bsi1.insertBefore(bsi2);
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -240,12 +235,12 @@ describe('insertBefore', () => {
   });
 
   it('insert in the middle', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi3 = new BackgroundSnapshotInstance(snapshot3);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi3 = pageSnapshotRoot.createElement(snapshot3);
     bsi1.insertBefore(bsi3);
     bsi1.insertBefore(bsi2, bsi3);
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -303,10 +298,10 @@ describe('insertBefore', () => {
   });
 
   it('error', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const patch = takeGlobalSnapshotPatch();
-    const bsi3 = new BackgroundSnapshotInstance(snapshot3);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const patch = pageSnapshotRoot.takePatch();
+    const bsi3 = pageSnapshotRoot.createElement(snapshot3);
     patch.push(
       SnapshotOperation.InsertBefore,
       2,
@@ -393,14 +388,14 @@ describe('insertBefore', () => {
 
 describe('removeChild', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('basic', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
     bsi1.insertBefore(bsi2);
-    let patch = takeGlobalSnapshotPatch();
+    let patch = pageSnapshotRoot.takePatch();
     snapshotPatchApply(patch, 42, false);
 
     const si1 = snapshotInstanceManager.values.get(bsi1.__id);
@@ -425,7 +420,7 @@ describe('removeChild', () => {
     `);
 
     bsi1.removeChild(bsi2);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         2,
@@ -447,12 +442,12 @@ describe('removeChild', () => {
   });
 
   it('basic 2', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
-    const bsi2 = new BackgroundSnapshotInstance(snapshot2);
-    const bsi3 = new BackgroundSnapshotInstance(snapshot3);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot2);
+    const bsi3 = pageSnapshotRoot.createElement(snapshot3);
     bsi1.insertBefore(bsi2);
     bsi1.insertBefore(bsi3);
-    let patch = takeGlobalSnapshotPatch();
+    let patch = pageSnapshotRoot.takePatch();
     snapshotPatchApply(patch, 42, false);
 
     const si1 = snapshotInstanceManager.values.get(bsi1.__id);
@@ -484,7 +479,7 @@ describe('removeChild', () => {
     `);
 
     bsi1.removeChild(bsi2);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         2,
@@ -512,7 +507,7 @@ describe('removeChild', () => {
       </view>
     `);
 
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     patch.push(SnapshotOperation.RemoveChild, 1, 2, SnapshotOperation.RemoveChild, 2, 1);
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -563,7 +558,7 @@ describe('removeChild', () => {
     `);
 
     bsi1.removeChild(bsi3);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         2,
@@ -587,14 +582,14 @@ describe('removeChild', () => {
 
 describe('setAttribute', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('basic', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot4);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot4);
     bsi1.setAttribute(0, 'attr 1');
     bsi1.setAttribute(1, 'attr 2');
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -628,9 +623,9 @@ describe('setAttribute', () => {
   });
 
   it('basic - setAttributes', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot4);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot4);
     bsi1.setAttribute('values', ['attr 1', 'attr 2']);
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -662,9 +657,9 @@ describe('setAttribute', () => {
   });
 
   it('basic - setAttributes - when __values exists', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot4);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot4);
     bsi1.setAttribute('values', ['attr 1', 'attr 2']);
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -698,8 +693,8 @@ describe('setAttribute', () => {
   });
 
   it('basic - setAttributes - error', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot4);
-    const patch = takeGlobalSnapshotPatch();
+    const bsi1 = pageSnapshotRoot.createElement(snapshot4);
+    const patch = pageSnapshotRoot.takePatch();
     patch.push(SnapshotOperation.SetAttributes, 100, ['attr']);
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -744,8 +739,8 @@ describe('setAttribute', () => {
   });
 
   it('error', async function() {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot4);
-    const patch = takeGlobalSnapshotPatch();
+    const bsi1 = pageSnapshotRoot.createElement(snapshot4);
+    const patch = pageSnapshotRoot.takePatch();
     patch.push(SnapshotOperation.SetAttribute, 3, 2, 1, 'attr');
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -786,12 +781,12 @@ describe('setAttribute', () => {
 describe('DEV_ONLY_addSnapshot', () => {
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('basic', () => {
     const uniqID1 = 'basic-0';
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -819,7 +814,7 @@ describe('DEV_ONLY_addSnapshot', () => {
         true,
       );
     };
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -879,7 +874,7 @@ describe('DEV_ONLY_addSnapshot', () => {
 
   it('with non-standalone lazy bundle', () => {
     const uniqID1 = 'basic-1';
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -907,7 +902,7 @@ describe('DEV_ONLY_addSnapshot', () => {
         true,
       );
     };
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -949,7 +944,7 @@ describe('DEV_ONLY_addSnapshot', () => {
     const originalSize = snapshotManager.values.size;
 
     {
-      const patch1 = takeGlobalSnapshotPatch();
+      const patch1 = pageSnapshotRoot.takePatch();
       expect(patch1).toMatchInlineSnapshot(`
         [
           102,
@@ -991,7 +986,7 @@ describe('DEV_ONLY_addSnapshot', () => {
 
   it('with lazy bundle loaded before hydration', () => {
     const uniqID1 = 'first-screen-lazy-0';
-    deinitGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = undefined;
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -1010,14 +1005,14 @@ describe('DEV_ONLY_addSnapshot', () => {
         true,
       );
     };
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     const oldDynamicComponentEntry = global.globDynamicComponentEntry;
     global.globDynamicComponentEntry = 'https://example.com/lazy-bundle.js';
     new SnapshotInstance(uniqID1);
     global.globDynamicComponentEntry = oldDynamicComponentEntry;
 
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`);
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`[]`);
   });
 
   it('with a creator that cannot be re-evaluated', () => {
@@ -1081,7 +1076,7 @@ describe('DEV_ONLY_addSnapshot', () => {
 
   it('with update', () => {
     const uniqID1 = 'with-update-0';
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -1110,7 +1105,7 @@ describe('DEV_ONLY_addSnapshot', () => {
       );
     };
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -1199,7 +1194,7 @@ describe('DEV_ONLY_addSnapshot', () => {
       );
     };
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -1290,7 +1285,7 @@ describe('DEV_ONLY_addSnapshot', () => {
       );
     };
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -1352,7 +1347,7 @@ describe('DEV_ONLY_addSnapshot', () => {
 
   it('with cssId', () => {
     const uniqID1 = 'with-cssId-0';
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -1381,7 +1376,7 @@ describe('DEV_ONLY_addSnapshot', () => {
       );
     };
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -1446,7 +1441,7 @@ describe('DEV_ONLY_addSnapshot', () => {
   it('with cssId and entryName', () => {
     globalThis.entryName = 'FOO';
     const uniqID1 = `${entryName}:with-cssId-entryName-0`;
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -1477,7 +1472,7 @@ describe('DEV_ONLY_addSnapshot', () => {
 
     expect(uniqID1.startsWith(entryName)).toBeTruthy();
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     // it is expected that the patch is empty
     // since only standalone lazy bundle will has entryName
@@ -1506,7 +1501,7 @@ describe('DEV_ONLY_addSnapshot', () => {
   it('with entryName only', () => {
     globalThis.entryName = 'BAR';
     const uniqID1 = `${entryName}:with-entryName-only-0`;
-    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after `initGlobalSnapshotPatch`
+    // We have to use `snapshotCreatorMap[uniqID1] =` so that it can be created after initializing the document patch
     snapshotCreatorMap[uniqID1] = (uniqID1) => {
       globalThis.createSnapshot(
         uniqID1,
@@ -1536,7 +1531,7 @@ describe('DEV_ONLY_addSnapshot', () => {
     };
     expect(uniqID1.startsWith(entryName)).toBeTruthy();
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     // it is expected that the patch is empty
     // since only standalone lazy bundle will has entryName
@@ -1584,7 +1579,7 @@ describe('DEV_ONLY_addSnapshot', () => {
       );
     };
 
-    const patch = takeGlobalSnapshotPatch();
+    const patch = pageSnapshotRoot.takePatch();
 
     expect(patch).toMatchInlineSnapshot(`
       [
@@ -1638,23 +1633,23 @@ describe('DEV_ONLY_addSnapshot', () => {
 
 describe('list', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('should works when created by `snapshotPatchApply`', () => {
-    const bsi1 = new BackgroundSnapshotInstance(snapshot1);
+    const bsi1 = pageSnapshotRoot.createElement(snapshot1);
 
     let patch;
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch.length).toMatchInlineSnapshot(`3`);
     snapshotPatchApply(patch, 42, false);
     const si1 = snapshotInstanceManager.values.get(bsi1.__id);
     si1.ensureElements();
 
-    const bsi2 = new BackgroundSnapshotInstance(snapshot5);
+    const bsi2 = pageSnapshotRoot.createElement(snapshot5);
     bsi2.setAttribute('values', ['test']);
     bsi1.insertBefore(bsi2);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch.length).toMatchInlineSnapshot(`11`);
     snapshotPatchApply(patch, 42, false);
     expect(si1.__element_root).toMatchInlineSnapshot(`
@@ -1676,11 +1671,11 @@ describe('list', () => {
 
 describe('missing snapshot', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   it('should throw error when missing snapshot', () => {
-    expect(() => new BackgroundSnapshotInstance('__snapshot_missing-snapshot')).toThrowError(
+    expect(() => pageSnapshotRoot.createElement('__snapshot_missing-snapshot')).toThrowError(
       new Error('BackgroundSnapshot not found: __snapshot_missing-snapshot'),
     );
     expect(() => new SnapshotInstance('__snapshot_missing-snapshot')).toThrowError(
@@ -1740,8 +1735,8 @@ describe('lazy snapshot', () => {
     expect(si.type).toBe('https://example.com/main.lynx.bundle:snapshot-1');
   });
   it('standalone lazy bundle snapshotCreatorMap set should not generate DEV_ONLY_AddSnapshot and DEV_ONLY_SetSnapshotEntryName', () => {
-    initGlobalSnapshotPatch();
-    expect(__globalSnapshotPatch).toMatchInlineSnapshot(`[]`);
+    pageSnapshotRoot.patch = [];
+    expect(pageSnapshotRoot.patch).toMatchInlineSnapshot(`[]`);
 
     const globDynamicComponentEntry = 'https://example.com/main.lynx.bundle';
     const uniqID = `${globDynamicComponentEntry}:${'__snapshot_835da_eff1e_1'}`;
@@ -1765,13 +1760,13 @@ describe('lazy snapshot', () => {
       );
     };
 
-    expect(__globalSnapshotPatch.length).toBe(0);
+    expect(pageSnapshotRoot.patch.length).toBe(0);
 
     vi.stubGlobal('__JS__', true);
     snapshotCreatorMap[uniqID](uniqID);
-    expect(__globalSnapshotPatch.length).toBe(0);
+    expect(pageSnapshotRoot.patch.length).toBe(0);
 
-    deinitGlobalSnapshotPatch();
-    expect(__globalSnapshotPatch).toMatchInlineSnapshot(`undefined`);
+    pageSnapshotRoot.patch = undefined;
+    expect(pageSnapshotRoot.patch).toMatchInlineSnapshot(`undefined`);
   });
 });

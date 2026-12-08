@@ -12,7 +12,6 @@ import { __root } from '../../src/root';
 import { globalEnvManager } from './utils/envManager';
 import { snapshotManager } from '../../src/snapshot';
 import { injectUpdateMainThread } from '../../src/snapshot/lifecycle/patch/updateMainThread';
-import { __globalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { createRef, render } from 'preact';
 import { useState } from 'preact/hooks';
 import { clearCommitTaskId, replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';
@@ -656,7 +655,7 @@ describe('createElement', () => {
       globalThis[rLynxChange[0]](rLynxChange[1]);
       expect(rLynxChange[1]).toMatchInlineSnapshot(`
         {
-          "data": "{"patchList":[{"snapshotPatch":[0,"view",2,4,2,[{"className":"a-0","style":{"color":"red"},"bindtap":"2:0:bindtap"}],1,-1,2,null,0],"id":2}]}",
+          "data": "{"patchList":[{"id":2,"snapshotPatch":[0,"view",2,4,2,[{"className":"a-0","style":{"color":"red"},"bindtap":"2:0:bindtap"}],1,-1,2,null,0]}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {

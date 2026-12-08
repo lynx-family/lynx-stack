@@ -3,60 +3,61 @@
 // LICENSE file in the root directory of this source tree.
 
 /**
- * Portal-side queue + drain — extracted into its own module to avoid an
- * import cycle:
- *   - `portals.ts` (Portal component) writes into `pendingInsertBefore`
- *   - `backgroundSnapshot.ts` (hydrate) calls `clearPendingPortalInsertBefore`
+ * Per-root replay queue for pre-hydrate `Portal` insertions.
  *
- * Splitting the queue out keeps `backgroundSnapshot.ts` from having to
- * import `portals.ts`.
+ * Kept in a separate module from `portals.ts` so `backgroundSnapshot.ts`
+ * (`hydrate()`) can replay queued insertions without pulling in `preact`'s
+ * `render`/`createElement` (which `portals.ts` uses) or forming an import
+ * cycle.
  */
 
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotRoot } from '../snapshot/backgroundRoot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js';
 
 /**
- * Tuples of `(container, child, before)` queued by `Portal`'s pre-hydrate
- * `fakeRoot.insertBefore` — the global patch buffer is `undefined` before
- * hydrate, so the BSI constructor's `CreateElement` push and our
- * `nodesRefInsertBefore` push would both be silently dropped. We hold them
- * here and replay during `clearPendingPortalInsertBefore` (called from
- * `hydrate()` once the global buffer is initialized).
+ * Replays tuples of `(container, child, before)` queued by `Portal`'s pre-hydrate
+ * `fakeRoot.insertBefore` for `root` once `root.patch` is initialized.
+ * Consumes each successfully replayed tuple even if a later entry throws.
  */
-export const pendingInsertBefore: unknown[] = [];
+export const clearPendingPortalInsertBefore = (root: BackgroundSnapshotRoot): void => {
+  const pendingInsertBefore = root.portalInserts;
+  let consumed = 0;
+  try {
+    while (consumed < pendingInsertBefore.length) {
+      const container = pendingInsertBefore[consumed] as NodesRef;
+      const child = pendingInsertBefore[consumed + 1] as BackgroundSnapshotInstance;
+      const before = pendingInsertBefore[consumed + 2] as
+        | BackgroundSnapshotInstance
+        | undefined;
+      const identifier = serializeNodesRef(container);
 
-export const clearPendingPortalInsertBefore = (): void => {
-  let i = 0;
-  while (i < pendingInsertBefore.length) {
-    const container = pendingInsertBefore[i++] as NodesRef;
-    const child = pendingInsertBefore[i++] as BackgroundSnapshotInstance;
-    const before = pendingInsertBefore[i++] as
-      | BackgroundSnapshotInstance
-      | undefined;
+      // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
+      // `InsertBefore` ops — they were dropped pre-hydrate because
+      // `root.patch` was `undefined`. Pass `parentId=undefined` so the topmost
+      // node is left orphan; we link it to the host element via the following
+      // `nodesRefInsertBefore` instead.
+      reconstructInstanceTree([child]);
 
-    // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
-    // `InsertBefore` ops — they were dropped pre-hydrate because
-    // `__globalSnapshotPatch` was `undefined`. Pass `parentId=undefined` so
-    // the topmost node is left orphan; we link it to the host element via
-    // the following `nodesRefInsertBefore` instead.
-    reconstructInstanceTree([child]);
-
-    // Pre-hydrate `before` is effectively always undefined: preact's
-    // initial diff appends each child sequentially, so the queued tuple's
-    // third slot is undefined in normal flows. The `before?.__id` truthy
-    // branch is exercised post-hydrate in the prepend-keyed-children test.
-    /* v8 ignore start */
-    __globalSnapshotPatch!.push(
-      SnapshotOperation.nodesRefInsertBefore,
-      serializeNodesRef(container),
-      child.__id,
-      before?.__id,
-    );
-    /* v8 ignore stop */
+      // Pre-hydrate `before` is effectively always undefined: preact's
+      // initial diff appends each child sequentially, so the queued tuple's
+      // third slot is undefined in normal flows. The `before?.__id` truthy
+      // branch is exercised post-hydrate in the prepend-keyed-children test.
+      /* v8 ignore start */
+      root.patch!.push(
+        SnapshotOperation.nodesRefInsertBefore,
+        identifier,
+        child.__id,
+        before?.__id,
+      );
+      /* v8 ignore stop */
+      consumed += 3;
+    }
+  } finally {
+    pendingInsertBefore.splice(0, consumed);
   }
-  pendingInsertBefore.length = 0;
 };
