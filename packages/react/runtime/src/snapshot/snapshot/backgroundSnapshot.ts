@@ -825,16 +825,11 @@ export function hydrate(
       });
     };
 
-    try {
-      helper(before, after);
-      // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
-      clearQueuedRefs();
-      clearPendingPortalInsertBefore(root);
-      return root.takePatch()!;
-    } catch (e) {
-      root.patch = undefined;
-      throw e;
-    }
+    helper(before, after);
+    // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
+    clearQueuedRefs();
+    clearPendingPortalInsertBefore(root);
+    return root.takePatch()!;
   } finally {
     if (shouldProfile) {
       profileEnd();
