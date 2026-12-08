@@ -1,0 +1,19 @@
+:root {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+}
+
+.linear {
+  display: linear;
+  linear-direction: row-reverse;
+  linear-gravity: center;
+}
+
+.item {
+  width: 32px;
+  height: 16px;
+  flex-shrink: 0.5;
+  linear-weight: 2;
+  linear-layout-gravity: top;
+}
