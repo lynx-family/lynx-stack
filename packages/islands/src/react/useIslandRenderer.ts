@@ -2,21 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import {
-  runOnBackground,
-  useEffect,
-  useMainThreadRef,
-  useMemo,
-  useRef,
-} from '@lynx-js/react';
+import { runOnBackground, useMainThreadRef, useRef } from '@lynx-js/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import type { MainThread, ViewProps } from '@lynx-js/types';
 
-import {
-  allocateIslandInstanceId,
-  registerIslandEventListener,
-} from '../background.js';
-import type { IslandEvent } from '../background.js';
 import { mountIsland } from '../main.js' with { runtime: 'shared' };
 import type { IslandRenderer } from '../main.js';
 import type { IslandResource } from './useIsland.js';
@@ -207,19 +196,18 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   };
 }
 
-export function useIslandRenderer<Props, Event extends IslandEvent>({
+export function useIslandRenderer<Props>({
   url,
   name,
+  instanceId,
   props,
   mainRef,
   bundleName,
   backgroundReady,
   report,
-  onEvent,
 }: IslandResource & {
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
-  onEvent: ((this: void, event: Event) => void) | undefined;
 }): (element: MainThread.Element | null) => (() => void) | undefined {
   // Compare identities before worklet captures are serialized for the main thread.
   const tracked =
@@ -235,29 +223,6 @@ export function useIslandRenderer<Props, Event extends IslandEvent>({
   const { propsRevision, refRevision } = tracked;
   const firstScreen = __MAIN_THREAD__;
   const containerRef = useMainThreadRef<IslandContainer<Props>>();
-  const owner = useMemo(() => ({
-    instanceId: __MAIN_THREAD__ ? '' : allocateIslandInstanceId(),
-  }), [url, name]);
-  const { instanceId } = owner;
-  const listener = useRef({ owner, onEvent, report });
-  listener.current = { owner, onEvent, report };
-  const listening = onEvent !== undefined;
-  useEffect(() => {
-    if (!listening) return undefined;
-    return registerIslandEventListener<Event>(instanceId, event => {
-      if (listener.current.owner !== owner) return;
-      const handler = listener.current.onEvent;
-      try {
-        handler?.(event);
-      } catch (error) {
-        const reportError = listener.current.report;
-        reportError(String(error));
-      }
-    });
-  }, [instanceId, listening, owner]);
-  useEffect(() => () => {
-    listener.current.onEvent = undefined;
-  }, []);
   return element => {
     'main thread';
     if (!element) return undefined;

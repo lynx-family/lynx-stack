@@ -55,16 +55,10 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
     }: IslandProps<Props, Event>,
     ref: ForwardedRef<NodesRef>,
   ) {
-    const resource = useIsland(
-      entry.url ?? 'default',
-      entry.name,
-      onError,
-      entry.mode,
-    );
+    const resource = useIsland(entry, onEvent, onError);
     const attach = useIslandRenderer({
       props,
       mainRef,
-      onEvent,
       ...resource,
     });
     return <view {...viewProps} ref={ref} main-thread:ref={attach} />;

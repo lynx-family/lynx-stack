@@ -32,6 +32,8 @@ In the default asynchronous mode, available bundles can render in the host's fir
 
 Synchronous loading waits for the bundle, not for background interactions. Create first-frame content from initial props in `render`, then start background-dependent work in `onBackgroundReady`.
 
+`onBackgroundReady` runs once per mount, with the latest props and, if `onEvent` was provided, after its subscription is installed. It is a signal to start work, not a second props update. Use `update(props)` for changes to the data; these do not wait for readiness. Adding `onEvent` after readiness takes effect when the background subscription is installed: earlier events are not replayed, and readiness is not signaled again.
+
 Choose the loading policy through `entry.mode`. The Island runtime passes the resource URL through unchanged and does not interpret URL query parameters as a loading mode.
 
 Both threads request the resource during render. The background thread shares the download and evaluates the entry once for islands still waiting for it. If every island switches entries or unmounts during the download, the bundle stays cached for a later mount. An entry that has already executed keeps its page-level listeners for their registered lifetime.

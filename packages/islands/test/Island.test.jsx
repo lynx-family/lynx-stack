@@ -187,41 +187,51 @@ test('mounts without onEvent skip GlobalEventEmitter registration until a handle
   const addListener = rstest.spyOn(emitter, 'addListener');
   const removeListener = rstest.spyOn(emitter, 'removeListener');
   const eventName = '@lynx-js/islands:event';
-  let readyId;
+  const ready = rstest.fn();
+  const update = rstest.fn();
   inlineModules.main.registerInlineIsland('quiet', () => ({
     create: () => ({
       render: rstest.fn(),
-      onBackgroundReady(_props, { instanceId }) {
-        readyId = instanceId;
-      },
-      update: rstest.fn(),
+      onBackgroundReady: ready,
+      update,
       dispose: rstest.fn(),
     }),
   }));
   inlineModules.background.registerInlineIsland('quiet', () => ({}));
 
-  const { rerender } = render(<Island entry={{ name: 'quiet' }} props={{}} />, {
+  const ui = (value, onEvent) => (
+    <Island entry={{ name: 'quiet' }} props={{ value }} onEvent={onEvent} />
+  );
+  const { rerender } = render(ui(1), {
     enableMainThread: true,
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  expect(readyId).toEqual(expect.any(String));
+  expect(ready).toHaveBeenCalledExactlyOnceWith(
+    { value: 1 },
+    { instanceId: expect.any(String) },
+  );
+  const { instanceId } = ready.mock.calls[0][1];
   expect(addListener.mock.calls.filter(([name]) => name === eventName))
     .toHaveLength(0);
 
   const onEvent = rstest.fn();
-  rerender(<Island entry={{ name: 'quiet' }} props={{}} onEvent={onEvent} />);
+  emitIslandEvent(instanceId, { type: 'before-subscription' });
+  rerender(ui(2, onEvent));
   await waitSchedule();
+  expect(ready).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledExactlyOnceWith({ value: 2 });
+  expect(onEvent).not.toHaveBeenCalled();
   expect(addListener.mock.calls.filter(([name]) => name === eventName))
     .toHaveLength(1);
-  emitIslandEvent(readyId, { type: 'ping' });
+  emitIslandEvent(instanceId, { type: 'ping' });
   expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'ping' });
 
-  rerender(<Island entry={{ name: 'quiet' }} props={{}} />);
+  rerender(ui(3));
   await waitSchedule();
   expect(removeListener.mock.calls.filter(([name]) => name === eventName))
     .toHaveLength(1);
-  emitIslandEvent(readyId, { type: 'ping' });
+  emitIslandEvent(instanceId, { type: 'ping' });
   expect(onEvent).toHaveBeenCalledTimes(1);
 });
 
@@ -397,6 +407,67 @@ test('switching between inline entries and a pending external entry ignores late
   expect(renderers[1].render).toHaveBeenCalledTimes(1);
   expect(renderers[1].onBackgroundReady).toHaveBeenCalledTimes(1);
   expect(background.loadScript).not.toHaveBeenCalled();
+});
+
+test('returning to an entry subscribes the new mount before its first ready reply', async () => {
+  const { mainThread, backgroundThread } = globalThis.lynxTestingEnv;
+  let finish;
+  backgroundThread.lynx.fetchBundle = () => ({
+    then(resolve) {
+      finish = resolve;
+    },
+  });
+  backgroundThread.lynx.loadScript = rstest.fn();
+  const readyIds = [];
+  const updates = rstest.fn();
+  const entry = inlineModules.main.registerInlineIsland('returning', () => ({
+    create: () => ({
+      render: rstest.fn(),
+      update: updates,
+      dispose: rstest.fn(),
+      onBackgroundReady({ value }, { instanceId }) {
+        readyIds.push(instanceId);
+        mainThread.lynx.getJSContext().dispatchEvent({
+          type: 'returning:request',
+          data: { instanceId, value },
+        });
+      },
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('returning', () => {
+    backgroundThread.lynx.getCoreContext().addEventListener(
+      'returning:request',
+      ({ data }) =>
+        emitIslandEvent(data.instanceId, {
+          type: 'reply',
+          value: data.value,
+        }),
+    );
+  });
+  const onEvent = rstest.fn();
+  const ui = (resource, value) => (
+    <Island entry={resource} props={{ value }} onEvent={onEvent} />
+  );
+  const { rerender } = render(ui(entry, 1));
+  await waitSchedule();
+  rerender(ui({ url: 'pending-return', name: 'other' }, 2));
+  await waitSchedule();
+  rerender(ui(entry, 3));
+  await waitSchedule();
+  expect(readyIds).toHaveLength(2);
+  expect(readyIds[0]).not.toBe(readyIds[1]);
+  expect(onEvent.mock.calls).toEqual([
+    [{ type: 'reply', value: 1 }],
+    [{ type: 'reply', value: 3 }],
+  ]);
+  finish({ code: 0, url: 'pending-return' });
+  emitIslandEvent(readyIds[0], { type: 'stale' });
+  rerender(ui(entry, 4));
+  await waitSchedule();
+  expect(updates).toHaveBeenCalledExactlyOnceWith({ value: 4 });
+  expect(readyIds).toHaveLength(2);
+  expect(onEvent).toHaveBeenCalledTimes(2);
+  expect(backgroundThread.lynx.loadScript).not.toHaveBeenCalled();
 });
 
 test('an inline background failure reports once while its main content remains mounted', async () => {
