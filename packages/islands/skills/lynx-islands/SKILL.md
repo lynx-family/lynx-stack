@@ -39,7 +39,7 @@ The host passes a native container to the runtime, which reads the current page 
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `render(context, props)`             | Mount into `context.container`, using `context.pageId` when creating native nodes. Create first-frame content synchronously from the initial JSON-serializable props (never expect function props). |
 | `update(props)`                      | Apply the latest JSON-serializable props to the same instance. Updates can arrive while background initialization is pending.                                                                       |
-| `onBackgroundReady(props, context?)` | Start work that depends on the background entry. Forward `context?.instanceId` to the background script and call `emitIslandEvent(instanceId, event)` only if the ID is present.                    |
+| `onBackgroundReady(props, context?)` | Start background-dependent work on the main thread and forward `context?.instanceId` to the background script. Only that script calls `emitIslandEvent(instanceId, event)`, and only with an ID.    |
 | `dispose()`                          | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                                                                               |
 
 For a local LynXML resource bundled with its consumer, configure
