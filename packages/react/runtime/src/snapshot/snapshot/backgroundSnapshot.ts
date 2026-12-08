@@ -587,8 +587,8 @@ export function hydrate(
   if (shouldProfile) {
     profileStart('ReactLynx::BSI::hydrate');
   }
-  const root = after.ownerDocument;
   try {
+    const root = after.ownerDocument;
     const snapshotPatch: SnapshotPatch = root.patch = [];
 
     const helper = (
@@ -881,9 +881,6 @@ export function hydrate(
     clearPendingPortalInsertBefore();
     root.patch = [];
     return snapshotPatch;
-  } catch (error) {
-    root.patch = undefined;
-    throw error;
   } finally {
     if (shouldProfile) {
       profileEnd();

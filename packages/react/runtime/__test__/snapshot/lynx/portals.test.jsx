@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { createContext, createPortal, useContext, useState } from '../../../src/index';
 import { __root } from '../../../src/root';
-import { hydrate, setupPage, SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot';
+import { setupPage, SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot';
 
 const HOLE = null;
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
@@ -111,17 +111,6 @@ describe('createPortal', () => {
     // Portal vnode itself isn't a host element — its `type` is the internal
     // Portal function component.
     expect(typeof vnode.type).toBe('function');
-  });
-
-  it('discards the partial hydration patch when portal replay throws', () => {
-    const target = { _nodeSelectToken: { type: 2, identifier: '42' } };
-    globalEnvManager.switchToBackground();
-    render(createPortal(<text>child</text>, target), __root);
-
-    expect(() => hydrate({ id: -1, type: 'root' }, __root)).toThrow('unsupported NodesRef type 2');
-    expect(pageSnapshotRoot.patch).toBeUndefined();
-    render(null, __root);
-    expect(pageSnapshotRoot.takePatch()).toBeUndefined();
   });
 
   /**
