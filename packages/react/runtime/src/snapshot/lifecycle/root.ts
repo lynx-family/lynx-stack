@@ -49,7 +49,7 @@ function createPageRootOptions(): BackgroundSnapshotRootOptions {
         if (delayedRunOnMainThreadData.length) {
           patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
         }
-        const obj = commitPatchUpdate(patchList, { isHydration: true });
+        const obj = commitPatchUpdate(patchList, patchOptions);
         sendMTRefInitValueToMainThread();
         lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
         return;

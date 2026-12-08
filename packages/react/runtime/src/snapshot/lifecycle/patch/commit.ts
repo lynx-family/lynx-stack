@@ -28,7 +28,6 @@ import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/pe
 import { getReloadVersion } from '../../../core/reload-version.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT, COMPONENT, PARENT_DOM } from '../../../shared/render-constants.js';
-import { hook } from '../../../shared/utils.js';
 import type { BackgroundSnapshotRoot } from '../../snapshot/backgroundRoot.js';
 import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from '../../snapshot/backgroundSnapshot.js';
@@ -103,11 +102,11 @@ function dispatchRootPatch(
     ? { id: commitTaskId, snapshotPatch }
     : { id: commitTaskId };
   const patchList: PatchList = { patchList: [patch] };
-  const patchOptions: PatchOptions = {
-    ...extraPatchOptions,
-    reloadVersion: getReloadVersion(),
-    ...(isHydration ? { isHydration: true } : {}),
-  };
+  const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
+  patchOptions.reloadVersion = getReloadVersion();
+  if (isHydration) {
+    patchOptions.isHydration = true;
+  }
 
   root.dispatchPatch(
     { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
@@ -167,28 +166,20 @@ function replaceCommitHook(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
 
-  hook(
-    options,
-    COMMIT,
-    (
-      originalPreactCommit, // This is actually not used since Preact use `hooks._commit` for callbacks of `useLayoutEffect`.
-      vnode,
-      commitQueue,
-    ) => {
-      // Skip commit phase for MT runtime
-      if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
-        // for testing only
-        commitQueue.length = 0;
-        return;
-      }
+  options[COMMIT] = (vnode, commitQueue) => {
+    // Skip commit phase for MT runtime
+    if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
+      // for testing only
+      commitQueue.length = 0;
+      return;
+    }
 
-      isRendering.value = false;
+    isRendering.value = false;
 
-      const container = vnode[COMPONENT]![PARENT_DOM]! as unknown as BackgroundSnapshotInstance;
-      flushSnapshotRoot(container.ownerDocument);
-      originalPreactCommit?.(vnode, commitQueue);
-    },
-  );
+    const container = vnode[COMPONENT]![PARENT_DOM]! as unknown as BackgroundSnapshotInstance;
+    flushSnapshotRoot(container.ownerDocument);
+    previousCommit?.(vnode, commitQueue);
+  };
 }
 
 /**
@@ -214,7 +205,7 @@ function removeCommitHookForTesting(): void {
 /**
  * Prepares the patch update for transmission to the native layer
  */
-function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOptions): {
+function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   data: string;
   patchOptions: PatchOptions;
 } {
@@ -233,10 +224,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOption
     patchOptions: PatchOptions;
   } = {
     data: JSON.stringify(patchList),
-    patchOptions: {
-      ...patchOptions,
-      reloadVersion: getReloadVersion(),
-    },
+    patchOptions,
   };
   markTiming('packChangesEnd');
   if (globalPipelineOptions) {

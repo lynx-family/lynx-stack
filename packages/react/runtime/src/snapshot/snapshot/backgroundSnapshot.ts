@@ -145,13 +145,19 @@ function prepareSpreadForCommit(
   return committed ?? spread;
 }
 
+const OWNER_DOCUMENT = Symbol('ownerDocument');
+
+interface BackgroundSnapshotInstanceWithOwner {
+  [OWNER_DOCUMENT]: BackgroundSnapshotRoot;
+}
+
 export class BackgroundSnapshotInstance {
-  declare readonly ownerDocument: BackgroundSnapshotRoot;
+  get ownerDocument(): BackgroundSnapshotRoot {
+    return (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT];
+  }
 
   constructor(public type: string, ownerDocument: BackgroundSnapshotRoot) {
-    // Keep ownership immutable and out of debug serialization without lowering
-    // every hot ownerDocument read to a private-field WeakMap lookup.
-    Object.defineProperty(this, 'ownerDocument', { value: ownerDocument });
+    (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT] = ownerDocument;
     const patch = ownerDocument.patch;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
@@ -225,7 +231,7 @@ export class BackgroundSnapshotInstance {
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
     } else {
-      this.ownerDocument.patch?.push(
+      (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT].patch?.push(
         SnapshotOperation.InsertBefore,
         this.__id,
         node.__id,
@@ -278,7 +284,7 @@ export class BackgroundSnapshotInstance {
   }
 
   removeChild(node: BackgroundSnapshotInstance): void {
-    this.ownerDocument.patch?.push(
+    (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT].patch?.push(
       SnapshotOperation.RemoveChild,
       this.__id,
       node.__id,
@@ -316,7 +322,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
-    this.ownerDocument.removals.push(node.__id);
+    (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT].removals.push(node.__id);
   }
 
   tearDown(): void {
@@ -342,7 +348,7 @@ export class BackgroundSnapshotInstance {
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
       profileStart('ReactLynx::BSI::setAttribute');
     }
-    const snapshotPatch = this.ownerDocument.patch;
+    const snapshotPatch = (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT].patch;
     if (key === 'values') {
       if (snapshotPatch) {
         const oldValues = this.__values;
@@ -466,7 +472,13 @@ export class BackgroundSnapshotInstance {
         );
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareSpreadForCommit(newSpread, oldSpread, this.ownerDocument) : newSpread,
+          valueToCommit: needUpdate
+            ? prepareSpreadForCommit(
+              newSpread,
+              oldSpread,
+              (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT],
+            )
+            : newSpread,
         };
       }
       if ('__ref' in newValueObj) {
@@ -497,7 +509,7 @@ export class BackgroundSnapshotInstance {
         // __lynx_timing_flag
         if (
           (oldValue as { __ltf?: unknown } | undefined)?.__ltf != newValueObj['__ltf']
-          && this.ownerDocument.timing?.enableTimestamps()
+          && (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT].timing?.enableTimestamps()
         ) {
           return { needUpdate: true, valueToCommit: newValue };
         }

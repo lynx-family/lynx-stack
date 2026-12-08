@@ -5,7 +5,6 @@ import { options } from 'preact';
 import type { Component, ContainerNode } from 'preact';
 
 import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
-import { hook } from '../shared/utils.js';
 import { isSdkVersionGt } from '../shared/version.js';
 
 const PerformanceTimingKeys = [
@@ -167,25 +166,25 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     }
   };
 
-  const onRenderComponent = <T extends unknown[]>(old: ((...args: T) => void) | undefined, ...args: T) => {
-    const component = args[1] as Component | null | undefined;
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const oldRenderComponent = options[RENDER_COMPONENT];
+  options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
     helper(
       (component?.[PARENT_DOM] as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument,
     );
     /* v8 ignore start */
-    if (old) old(...args);
+    oldRenderComponent?.(vnode, component);
     /* v8 ignore stop */
   };
 
-  const onRoot = <T extends unknown[]>(old: ((...args: T) => void) | undefined, ...args: T) => {
-    helper((args[1] as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument);
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const oldRoot = options[ROOT];
+  options[ROOT] = (vnode, parentDom) => {
+    helper((parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument);
     /* v8 ignore start */
-    if (old) old(...args);
+    oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */
   };
-
-  hook(options, RENDER_COMPONENT, onRenderComponent);
-  hook(options, ROOT, onRoot);
 }
 
 export {
