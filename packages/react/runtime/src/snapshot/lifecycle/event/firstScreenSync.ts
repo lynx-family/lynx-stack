@@ -7,8 +7,9 @@ import { __root } from '../../../root.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 
-// Initialized once at module load (`renderPage` runs once per runtime and does
-// not reset), so a ready mark set before `renderPage` (e.g. in `defaultDataProcessor`)
+// Initialized once at module load (`renderPage` / `ssrHydrate` runs once per runtime
+// and does not reset), so a ready signal arriving before the first-screen tree is
+// ready (e.g. in `defaultDataProcessor` or from background before `ssrHydrate`)
 // survives. In `'manual'` mode the first screen syncs only after both are true.
 const firstScreenSync: {
   isSynced: boolean;
@@ -64,7 +65,7 @@ function onFirstScreenSyncReady(): void {
   }
 }
 
-// tree built (`renderPage` / `updatePage` done). Syncs if the ready signal already came.
+// tree built (`renderPage` / `updatePage` / `ssrHydrate` done). Syncs if the ready signal already came.
 function onFirstScreenTreeReady(): void {
   firstScreenSync.isTreeReady = true;
   if (firstScreenSync.isMarkedReady && !firstScreenSync.isSynced) {
@@ -82,7 +83,7 @@ function clearFirstScreenEventIdSwap(): void {
   firstScreenSync.eventIdSwap = {};
 }
 
-// Full reset of all first-screen state. Used by SSR hydration to re-initialize.
+// Full reset of all first-screen state (used by tests to reset between runs).
 function resetFirstScreenSyncState(): void {
   firstScreenSync.isSynced = false;
   firstScreenSync.eventIdSwap = {};

@@ -9,7 +9,6 @@ import {
   firstScreenSync,
   onFirstScreenSyncReady,
   onFirstScreenTreeReady,
-  resetFirstScreenSyncState,
   resetFirstScreenTreeReady,
   syncFirstScreen,
 } from '../lifecycle/event/firstScreenSync.js';
@@ -55,7 +54,6 @@ function ssrHydrate(info: string) {
     throw new Error('SSR Hydration Failed! Please check if the SSR content loaded successfully!');
   }
 
-  resetFirstScreenSyncState();
   setupPage(nativePage);
   const refsMap = __GetTemplateParts(nativePage);
 
@@ -70,6 +68,8 @@ function ssrHydrate(info: string) {
 
   (__root as SnapshotInstance).__elements = [nativePage];
   (__root as SnapshotInstance).__element_root = nativePage;
+
+  onFirstScreenTreeReady();
 }
 
 function injectCalledByNative(): void {
