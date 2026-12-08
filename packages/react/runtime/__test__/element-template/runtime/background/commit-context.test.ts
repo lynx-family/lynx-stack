@@ -14,6 +14,7 @@ import {
   BackgroundElementTemplateInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
   collectElementTemplateSubtreeHandleIds,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 
@@ -21,7 +22,22 @@ describe('ElementTemplate commit context', () => {
   beforeEach(() => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takeOps();
     resetGlobalCommitContext();
+  });
+
+  it('rotates the page document command stream when taking ops', () => {
+    const node = new BackgroundElementTemplateInstance('view');
+    const doc = node.ownerDocument;
+    node.emitCreate();
+    const queued = doc.ops;
+    expect(queued.length).toBeGreaterThan(0);
+    expect(pageElementTemplateRoot.ops).toBe(queued);
+
+    expect(doc.takeOps()).toBe(queued);
+    expect(doc.ops).toEqual([]);
+    expect(doc.ops).not.toBe(queued);
+    expect(queued.length).toBeGreaterThan(0);
   });
 
   it('takes removed subtree roots from the current commit once', () => {

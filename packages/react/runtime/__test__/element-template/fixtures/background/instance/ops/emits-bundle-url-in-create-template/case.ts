@@ -1,4 +1,4 @@
-import { BackgroundElementTemplateInstance, globalCommitContext, runCase } from '../../_shared.js';
+import { BackgroundElementTemplateInstance, pageElementTemplateRoot, runCase } from '../../_shared.js';
 
 export function run() {
   return runCase(() => {
@@ -6,6 +6,6 @@ export function run() {
 
     instance.emitCreate();
 
-    return globalCommitContext.ops;
+    return pageElementTemplateRoot.ops;
   });
 }

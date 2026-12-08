@@ -1,9 +1,9 @@
-import {
-  globalCommitContext,
-  resetGlobalCommitContext,
-} from '../../../../src/element-template/background/commit-context.js';
+import { resetGlobalCommitContext } from '../../../../src/element-template/background/commit-context.js';
 import { hydrateRootChildrenIntoContext } from '../../../../src/element-template/background/hydrate.js';
-import { BackgroundElementTemplateInstance } from '../../../../src/element-template/background/instance.js';
+import {
+  BackgroundElementTemplateInstance,
+  pageElementTemplateRoot,
+} from '../../../../src/element-template/background/instance.js';
 import type {
   ElementTemplateUpdateCommandStream,
   SerializedEtNode,
@@ -13,11 +13,16 @@ export function hydrateBackground(
   serialized: SerializedEtNode,
   instance: BackgroundElementTemplateInstance,
 ): ElementTemplateUpdateCommandStream {
-  const root = { childNodes: [instance] } as unknown as BackgroundElementTemplateInstance;
+  const root = {
+    ownerDocument: instance.ownerDocument,
+    childNodes: [instance],
+  } as unknown as BackgroundElementTemplateInstance;
 
+  pageElementTemplateRoot.takeOps();
   resetGlobalCommitContext();
   if (!hydrateRootChildrenIntoContext([serialized], root)) {
+    pageElementTemplateRoot.takeOps();
     resetGlobalCommitContext();
   }
-  return globalCommitContext.ops;
+  return pageElementTemplateRoot.ops;
 }

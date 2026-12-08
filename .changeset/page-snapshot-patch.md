@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Store the default page's background Snapshot patch on its owner document.
+Store background operations on the default page's owner document in the Snapshot and Element Template runtimes.

@@ -22,6 +22,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../src/element-template/background/manager.js';
 import { root, useEffect } from '../../../src/element-template/index.js';
@@ -63,7 +64,7 @@ describe('callDestroyLifetimeFun', () => {
     const child = new BackgroundElementTemplateInstance('_et_child');
     root.appendChild(child);
     markRemovedSubtreeForPostDispatchTeardown(root);
-    globalCommitContext.ops = [
+    pageElementTemplateRoot.ops = [
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_child',
@@ -76,7 +77,7 @@ describe('callDestroyLifetimeFun', () => {
     callDestroyLifetimeFun();
 
     expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.ops).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.values.size).toBe(0);
   });
 

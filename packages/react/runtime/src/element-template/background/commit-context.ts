@@ -15,7 +15,7 @@ interface ElementTemplateCommitNonPayloadState {
   removedSubtreesAwaitingTeardown: Set<BackgroundElementTemplateInstance>;
 }
 
-type ElementTemplateGlobalCommitContext = ElementTemplateUpdateCommitContext & {
+type ElementTemplateGlobalCommitContext = Pick<ElementTemplateUpdateCommitContext, 'flushOptions' | 'flowIds'> & {
   nonPayload: ElementTemplateCommitNonPayloadState;
 };
 

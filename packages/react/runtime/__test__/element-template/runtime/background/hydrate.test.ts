@@ -9,6 +9,7 @@ import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
@@ -261,10 +262,10 @@ describe('hydrate', () => {
     const root = new BackgroundElementTemplateInstance('root', [{ _wkltId: 'tap' }]);
 
     markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.ops = [];
     root.setAttribute('attributeSlots', [{ _wkltId: 'tap' }]);
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.ops).toEqual([]);
   });
 
   it('forces spread slot hydration only when live main-thread capabilities or main-thread:ref keys exist', () => {
@@ -1041,10 +1042,10 @@ describe('hydrate', () => {
     expect(backgroundElementTemplateInstanceManager.get(childHandleId)).toBe(child);
 
     markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.ops = [];
     child.setAttribute('attributeSlots', ['after']);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.ops).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       childHandleId,
       0,

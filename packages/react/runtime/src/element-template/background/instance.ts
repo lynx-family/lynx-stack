@@ -7,8 +7,7 @@ import {
   prepareAttributeSlots as prepareRawAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
-import { globalCommitContext, markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
-import { isElementTemplateHydrated } from './commit-hook.js';
+import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -32,10 +31,6 @@ import {
   TYPED_LIST_ATTR_PLAN,
 } from '../runtime/template/typed-attributes.js';
 
-function pushOp(...items: ElementTemplateUpdateCommandStream): void {
-  globalCommitContext.ops.push(...items);
-}
-
 export const BUILTIN_RAW_TEXT_TEMPLATE_KEY = '_et_builtin_raw_text';
 
 function isBuiltinRawTextTemplateKey(type: string): boolean {
@@ -55,21 +50,35 @@ function stringifyRawTextValue(value: SerializableValue | undefined): string {
 const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
-const backgroundElementTemplateDocument = {
+export class BackgroundElementTemplateRoot {
+  ops: ElementTemplateUpdateCommandStream = [];
+  hydrated = false;
+
   createElement(type: string): BackgroundElementTemplateInstance {
     return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
-  },
+  }
+
   createElementNS(_namespace: string | null, type: string): BackgroundElementTemplateInstance {
-    return backgroundElementTemplateDocument.createElement(type);
-  },
+    return this.createElement(type);
+  }
+
   createTextNode(text: string | number): BackgroundElementTemplateInstance {
     return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
-  },
-};
+  }
+
+  takeOps(): ElementTemplateUpdateCommandStream {
+    const ops = this.ops;
+    this.ops = [];
+    return ops;
+  }
+}
+
+export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
+  /* @__PURE__ */ new BackgroundElementTemplateRoot();
 
 export class BackgroundElementTemplateInstance {
-  get ownerDocument(): typeof backgroundElementTemplateDocument {
-    return backgroundElementTemplateDocument;
+  get ownerDocument(): BackgroundElementTemplateRoot {
+    return pageElementTemplateRoot;
   }
 
   public instanceId: number = 0; // Assigned by manager
@@ -162,7 +171,7 @@ export class BackgroundElementTemplateInstance {
 
     // Pass List item platform info to native with the create command for
     // serialization and List diffing.
-    pushOp(
+    this.ownerDocument.ops.push(
       ElementTemplateUpdateOps.createTemplate,
       this.instanceId,
       nativeTemplate.templateKey,
@@ -244,7 +253,7 @@ export class BackgroundElementTemplateInstance {
   }
 
   protected canEmitUpdatePatch(): boolean {
-    return isElementTemplateHydrated() && !this.needsMainThreadCreate();
+    return this.ownerDocument.hydrated && !this.needsMainThreadCreate();
   }
 
   protected cleanupDetachedChildForLifetimeRemoval(
@@ -265,7 +274,7 @@ export class BackgroundElementTemplateInstance {
     // to user effects. Post-hydration unmaterialized children defer attach
     // to `emitCreate`, which never fires for a subtree torn down before
     // insert — so cleaning up there would emit a spurious detach.
-    const refAttachWasPublished = !isElementTemplateHydrated()
+    const refAttachWasPublished = !this.ownerDocument.hydrated
       || !child.needsMainThreadCreate();
     if (refAttachWasPublished) {
       // Run before any tearDown below: `tearDown` clears `rawAttributeSlots`,
@@ -302,7 +311,7 @@ export class BackgroundElementTemplateInstance {
         && previousParent.canEmitUpdatePatch();
       previousParent.removeChild(child, true);
       if (shouldRecordOldListRemove) {
-        pushOp(
+        this.ownerDocument.ops.push(
           ElementTemplateUpdateOps.removeNode,
           previousParent.instanceId,
           0,
@@ -343,7 +352,7 @@ export class BackgroundElementTemplateInstance {
     const containingListItem = getContainingListItem(child);
     const movedMainThreadRefHandleIds = collectMainThreadRefSubtreeHandleIds(child);
     child.emitMainThreadCreateIfNeeded();
-    pushOp(
+    this.ownerDocument.ops.push(
       ElementTemplateUpdateOps.insertNode,
       this.instanceId,
       child.__slotIndex,
@@ -389,7 +398,7 @@ export class BackgroundElementTemplateInstance {
     }
     const canEmitUpdatePatch = this.canEmitUpdatePatch();
     if (canEmitUpdatePatch) {
-      pushOp(
+      this.ownerDocument.ops.push(
         ElementTemplateUpdateOps.removeNode,
         this.instanceId,
         slotId,
@@ -513,7 +522,7 @@ export class BackgroundElementTemplateInstance {
     } else if (key === 'attributeSlots' && Array.isArray(value)) {
       const previousSlots = this.attributeSlots;
       const previousRawSlots = this.rawAttributeSlots ?? previousSlots;
-      const isHydrated = isElementTemplateHydrated();
+      const isHydrated = this.ownerDocument.hydrated;
       const canEmitUpdatePatch = this.canEmitUpdatePatch();
       // Pre-hydration commits must expose refs to effects, while post-hydration
       // unmaterialized nodes defer ref attach to create emission to avoid dupes.
@@ -542,6 +551,7 @@ export class BackgroundElementTemplateInstance {
       if (!canEmitUpdatePatch) {
         return;
       }
+      const ops = this.ownerDocument.ops;
       const maxLength = Math.max(previousSlots.length, nextSlots.length);
       for (let slotIndex = 0; slotIndex < maxLength; slotIndex += 1) {
         const previousValue = previousSlots[slotIndex];
@@ -549,7 +559,7 @@ export class BackgroundElementTemplateInstance {
         if (isDirectOrDeepEqual(previousValue, nextValue)) {
           continue;
         }
-        pushOp(
+        ops.push(
           getAttributeSlotUpdateOp(this.type, slotIndex),
           this.instanceId,
           slotIndex,
@@ -575,7 +585,7 @@ export class BackgroundElementTemplateInstance {
     if (!this.canEmitUpdatePatch()) {
       return;
     }
-    pushOp(ElementTemplateUpdateOps.setAttribute, this.instanceId, 0, text);
+    this.ownerDocument.ops.push(ElementTemplateUpdateOps.setAttribute, this.instanceId, 0, text);
   }
 
   get data(): string {
@@ -629,7 +639,7 @@ export class BackgroundTypedElementTemplateInstance extends BackgroundElementTem
       return;
     }
 
-    pushOp(
+    this.ownerDocument.ops.push(
       ElementTemplateUpdateOps.createTypedElement,
       this.instanceId,
       this.type,
@@ -701,7 +711,7 @@ export class BackgroundPageRootInstance extends BackgroundTypedElementTemplateIn
     if (isDirectOrDeepEqual(mainThreadAttributes, backgroundAttributes)) {
       return;
     }
-    pushOp(
+    this.ownerDocument.ops.push(
       ElementTemplateUpdateOps.setAttribute,
       this.instanceId,
       TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX,
@@ -728,11 +738,12 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
     if (!this.isMaterializedOnMainThread) {
       return;
     }
+    const ops = this.ownerDocument.ops;
     let item = this.firstChild;
     while (item) {
       // Collect main-thread ref candidates separately for each direct item.
       // Passing false sends only ref candidates and leaves platformInfo null.
-      pushOp(
+      ops.push(
         ElementTemplateUpdateOps.updateTypedListItem,
         this.instanceId,
         toUpdateTypedListItemCommand(item, false),
@@ -758,10 +769,10 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
   }
 
   emitTypedListItemUpdate(child: BackgroundElementTemplateInstance, isUpdatePlatformInfo: boolean): void {
-    if (!isElementTemplateHydrated() || !this.isMaterializedOnMainThread) {
+    if (!this.ownerDocument.hydrated || !this.isMaterializedOnMainThread) {
       return;
     }
-    pushOp(
+    this.ownerDocument.ops.push(
       ElementTemplateUpdateOps.updateTypedListItem,
       this.instanceId,
       toUpdateTypedListItemCommand(child, isUpdatePlatformInfo),

@@ -64,6 +64,7 @@ export function installElementTemplateHydrationListener(): void {
       markTiming('hydrateParseSnapshotEnd');
       markTiming('diffVdomStart');
 
+      root.ownerDocument.takeOps();
       resetGlobalCommitContext();
       if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
         console.alog?.(
@@ -100,6 +101,7 @@ export function installElementTemplateHydrationListener(): void {
         clearDelayedRefUiOps();
         resetElementTemplateMainThreadFunctionRuntime();
         takeMainThreadRefInitValuePatch();
+        root.ownerDocument.takeOps();
         resetGlobalCommitContext();
       }
 
@@ -112,7 +114,7 @@ export function installElementTemplateHydrationListener(): void {
         if (pipelineOptions) {
           globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
         }
-        const removedSubtreesAwaitingTeardown = globalCommitContext.ops.length > 0
+        const removedSubtreesAwaitingTeardown = root.ownerDocument.ops.length > 0
           ? takeRemovedSubtreesForPostDispatchTeardown()
           : [];
         let hydrateUpdateEvent: ElementTemplateUpdateEvent | undefined;
@@ -140,6 +142,7 @@ export function installElementTemplateHydrationListener(): void {
         if (__PROFILE__) {
           profileEnd();
         }
+        root.ownerDocument.takeOps();
         resetGlobalCommitContext();
         scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 

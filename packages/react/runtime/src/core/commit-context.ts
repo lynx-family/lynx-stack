@@ -2,19 +2,16 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-export interface GlobalCommitContext<Ops = unknown[]> {
-  ops: Ops;
+export interface GlobalCommitContext {
   flushOptions: FlushOptions;
   flowIds?: number[];
 }
 
 export const globalCommitContext: GlobalCommitContext = {
-  ops: [],
   flushOptions: {},
 };
 
 export function resetGlobalCommitContext(): void {
-  globalCommitContext.ops = [];
   globalCommitContext.flushOptions = {};
   delete globalCommitContext.flowIds;
 }

@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { getAttributeSlotUpdateOp } from './attr-slots.js';
-import { globalCommitContext, markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
+import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import {
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
   BackgroundListElementTemplateInstance,
@@ -26,6 +26,7 @@ import {
   parseElementTemplateType,
 } from '../protocol/template-type.js';
 import type {
+  ElementTemplateUpdateCommandStream,
   SerializableValue,
   SerializedCompiledNode,
   SerializedEtNode,
@@ -43,6 +44,7 @@ export function hydrateRootChildrenIntoContext(
 ): boolean {
   try {
     return hydrateChildListIntoContext(
+      root.ownerDocument.ops,
       ELEMENT_TEMPLATE_PAGE_HANDLE_ID,
       ELEMENT_TEMPLATE_PAGE_ROOT_SLOT_INDEX,
       serializedChildren,
@@ -162,9 +164,16 @@ function hydrateCompiledInstance(
   if (!bindHydrationHandleId(instance, handleId, serialized.templateKey)) {
     return false;
   }
+  const ops = instance.ownerDocument.ops;
   if (serialized.attributeSlots?.length || instance.attributeSlots.length) {
     instance.prepareAttributeSlotsForHydration();
-    hydrateAttributeSlots(instance.type, handleId, serialized.attributeSlots ?? [], instance.attributeSlots);
+    hydrateAttributeSlots(
+      ops,
+      instance.type,
+      handleId,
+      serialized.attributeSlots ?? [],
+      instance.attributeSlots,
+    );
   }
 
   if (serialized.templateKey === BUILTIN_RAW_TEXT_TEMPLATE_KEY) {
@@ -189,6 +198,7 @@ function hydrateCompiledInstance(
     }
     if (
       !hydrateChildListIntoContext(
+        ops,
         instance.instanceId,
         slotId,
         serializedSlot ?? [],
@@ -291,7 +301,9 @@ function hydrateListInstance(
 
   instance.prepareAttributeSlotsForHydration();
 
+  const ops = instance.ownerDocument.ops;
   hydrateAttributeSlots(
+    ops,
     serialized.tag,
     handleId,
     [serialized.attributes ?? null],
@@ -313,7 +325,7 @@ function hydrateListInstance(
 
   // Reuse child-slot structural commands so native records List changes in slot
   // 0.
-  if (!emitHydrateChildrenDiff(handleId, 0, serializedChildren, listDiff)) {
+  if (!emitHydrateChildrenDiff(ops, handleId, 0, serializedChildren, listDiff)) {
     return false;
   }
   for (let index = 0; index < backgroundChildren.length; index += 1) {
@@ -321,7 +333,7 @@ function hydrateListInstance(
     if (!hydratedListItemsNeedingSubtreeSync.delete(child)) {
       continue;
     }
-    globalCommitContext.ops.push(
+    ops.push(
       ElementTemplateUpdateOps.updateTypedListItem,
       handleId,
       toUpdateTypedListItemCommand(child, false),
@@ -443,7 +455,7 @@ function hydrateListItemPlatformInfo(
   if (isDirectOrDeepEqual(before, after)) {
     return;
   }
-  globalCommitContext.ops.push(
+  instance.ownerDocument.ops.push(
     ElementTemplateUpdateOps.updateTypedListItem,
     listHandleId,
     {
@@ -456,6 +468,7 @@ function hydrateListItemPlatformInfo(
 }
 
 function hydrateChildListIntoContext(
+  ops: ElementTemplateUpdateCommandStream,
   targetHandleId: number,
   slotId: number,
   serializedChildren: SerializedEtNode[],
@@ -463,7 +476,7 @@ function hydrateChildListIntoContext(
 ): boolean {
   if (backgroundChildren.length === 0) {
     for (const serialized of serializedChildren) {
-      if (!emitSerializedSubtreeRemove(targetHandleId, slotId, serialized)) {
+      if (!emitSerializedSubtreeRemove(ops, targetHandleId, slotId, serialized)) {
         return false;
       }
     }
@@ -501,10 +514,11 @@ function hydrateChildListIntoContext(
 
   // Hydrate emits patches directly here. Replaying against serialized order
   // keeps insert targets in the main-thread slot without reshaping background.
-  return emitHydrateChildrenDiff(targetHandleId, slotId, serializedChildren, listDiff);
+  return emitHydrateChildrenDiff(ops, targetHandleId, slotId, serializedChildren, listDiff);
 }
 
 function emitHydrateChildrenDiff(
+  ops: ElementTemplateUpdateCommandStream,
   targetHandleId: number,
   slotId: number,
   serializedChildren: SerializedEtNode[],
@@ -526,7 +540,7 @@ function emitHydrateChildrenDiff(
   while (currentSerializedChild || insertOrMovePatchesWaitingForInsertionPoint > 0) {
     let keepCurrentSerializedChild = false;
     if (currentSerializedChild && removalIndexes.has(oldIndex)) {
-      if (!emitSerializedSubtreeRemove(targetHandleId, slotId, currentSerializedChild)) {
+      if (!emitSerializedSubtreeRemove(ops, targetHandleId, slotId, currentSerializedChild)) {
         return false;
       }
     } else if (currentSerializedChild && moves[oldIndex] !== undefined) {
@@ -538,7 +552,7 @@ function emitHydrateChildrenDiff(
       const movedChild = movesWaitingForInsertionPoint.get(newIndex);
       if (movedChild) {
         keepCurrentSerializedChild = true;
-        globalCommitContext.ops.push(
+        ops.push(
           ElementTemplateUpdateOps.insertNode,
           targetHandleId,
           slotId,
@@ -553,7 +567,7 @@ function emitHydrateChildrenDiff(
         const subtreeHandleIds = collectMainThreadRefSubtreeHandleIds(insertedChild);
         keepCurrentSerializedChild = true;
         emitCreateSubtree(insertedChild);
-        globalCommitContext.ops.push(
+        ops.push(
           ElementTemplateUpdateOps.insertNode,
           targetHandleId,
           slotId,
@@ -578,6 +592,7 @@ function emitHydrateChildrenDiff(
 }
 
 function emitSerializedSubtreeRemove(
+  ops: ElementTemplateUpdateCommandStream,
   targetHandleId: number,
   slotId: number,
   serialized: SerializedEtNode,
@@ -590,7 +605,7 @@ function emitSerializedSubtreeRemove(
   }
   const childId = removedSubtreeHandleIds[0]!;
   const existing = backgroundElementTemplateInstanceManager.get(childId);
-  globalCommitContext.ops.push(
+  ops.push(
     ElementTemplateUpdateOps.removeNode,
     targetHandleId,
     slotId,
@@ -713,6 +728,7 @@ function bindHydrationHandleId(
 }
 
 function hydrateAttributeSlots(
+  ops: ElementTemplateUpdateCommandStream,
   templateType: string,
   handleId: number,
   beforeSlots: SerializableValue[],
@@ -730,7 +746,7 @@ function hydrateAttributeSlots(
     ) {
       continue;
     }
-    globalCommitContext.ops.push(
+    ops.push(
       getAttributeSlotUpdateOp(templateType, slotIndex),
       handleId,
       slotIndex,
