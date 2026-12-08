@@ -21,6 +21,9 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
     props: Props;
     /**
      * Receive this instance's business events directly on the background thread.
+     * When the producer provides a reply callback, it is passed as the optional
+     * second argument and may be invoked at most once with a JSON-serializable value;
+     * calls after the mount switches entries or unmounts are ignored.
      * Synchronous exceptions go to `onError`. The host does not await the handler;
      * async handlers must handle their own promise rejections.
      * @example
@@ -28,7 +31,13 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
      * <Island entry={{ name: 'quote' }} props={{ symbol: 'LYNX' }} onEvent={handleQuote} />
      * ```
      */
-    onEvent?: ((this: void, event: Event) => void) | undefined;
+    onEvent?:
+      | ((
+        this: void,
+        event: Event,
+        callback?: (this: void, result?: unknown) => void,
+      ) => void)
+      | undefined;
     /** Handle loading errors, rendering errors and synchronous exceptions from `onEvent` on the background thread. @defaultValue Report through lynx.reportError. */
     onError?: ((message: string) => void) | undefined;
   };

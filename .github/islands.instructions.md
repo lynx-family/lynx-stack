@@ -60,7 +60,7 @@ Match React readiness to the mount ID, not just the resource URL and name. A ret
 
 Use one fixed emitter event for producer-to-host notifications, with the instance ID in the argument list. Share the sender with the build plugin. Model Core's live `forEach` and in-place `splice` in dispatch tests: another bundle can unsubscribe a host listener while Core is still iterating, so remove local registrations immediately but defer detaching the empty router.
 
-Keep the event constraint structural: a string `type` is sufficient for a named interface, including nested payloads. Use a function-valued `onEvent` prop so strict function parameter checking applies. Invoke handlers without a receiver and keep synchronous error reporting separate from caller-owned promise rejections.
+Keep the event constraint structural: a string `type` is sufficient for a named interface, including nested payloads. Use a function-valued `onEvent` prop so strict function parameter checking applies. Invoke handlers without a receiver and keep synchronous error reporting separate from caller-owned promise rejections. Support optional background-only reply callbacks as the third argument to `emitIslandEvent` (and second argument to `onEvent` / `registerIslandEventListener`), wrapped once with no receiver, preserving 0/1 argument arity, and guarded so calls after listener cleanup, entry switch, or unmount are ignored without consuming active listeners' once guard.
 
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 

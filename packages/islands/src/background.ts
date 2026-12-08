@@ -27,18 +27,31 @@ const initializedBundles = new Map<string, Set<string>>();
 const runtimeToken = Math.random().toString(36).slice(2, 10);
 let nextInstanceId = 0;
 
-type EventListener = (event: unknown) => void;
+type EventResponder = (this: void, result?: unknown) => void;
+type EventListener = (event: unknown, callback?: EventResponder) => void;
 type Subscribe = (instanceId: string, listener: EventListener) => () => void;
 let eventRouters: WeakMap<GlobalEventEmitter, Subscribe> | undefined;
 
 function createEventRouter(emitter: GlobalEventEmitter): Subscribe {
   const listenersById = new Map<string, Set<EventListener>>();
-  const dispatch = (instanceId: unknown, event: unknown): void => {
+  const dispatch = (
+    instanceId: unknown,
+    event: unknown,
+    callback?: unknown,
+  ): void => {
     if (typeof instanceId !== 'string') return;
     const listeners = listenersById.get(instanceId);
     if (!listeners) return;
+    const reply = typeof callback === 'function'
+      ? (callback as EventResponder)
+      : undefined;
     for (const listener of [...listeners]) {
-      if (listeners.has(listener)) listener(event);
+      if (!listeners.has(listener)) continue;
+      if (reply) {
+        listener(event, reply);
+      } else {
+        listener(event);
+      }
     }
   };
   emitter.addListener(islandEventName, dispatch);
@@ -79,13 +92,18 @@ export function allocateIslandInstanceId(): string {
  * Register a background-thread event listener for one mounted island instance.
  * Host adapters call this with the mount's `instanceId` and invoke the returned
  * cleanup function when the entry changes or the mount unmounts. An empty ID registers no listener.
+ * When the producer supplies a reply callback, the listener receives it as its optional
+ * second argument; calls after cleanup are ignored.
  * @public
  */
 export function registerIslandEventListener<
   Event extends IslandEvent = IslandEvent,
 >(
   instanceId: string,
-  listener: (event: Event) => void,
+  listener: (
+    event: Event,
+    callback?: (this: void, result?: unknown) => void,
+  ) => void,
 ): () => void {
   'background only';
   const emitter = instanceId && getIslandEventEmitter();
@@ -96,7 +114,27 @@ export function registerIslandEventListener<
     subscribe = createEventRouter(emitter);
     eventRouters.set(emitter, subscribe);
   }
-  return subscribe(instanceId, event => listener(event as Event));
+  let active = true;
+  const unsubscribe = subscribe(instanceId, (event, callback) => {
+    if (!active) return;
+    if (callback) {
+      const guarded: EventResponder = (...args: [result?: unknown]) => {
+        if (!active) return;
+        if (args.length === 0) {
+          callback();
+        } else {
+          callback(args[0]);
+        }
+      };
+      listener(event as Event, guarded);
+    } else {
+      listener(event as Event);
+    }
+  });
+  return () => {
+    active = false;
+    unsubscribe();
+  };
 }
 
 /**

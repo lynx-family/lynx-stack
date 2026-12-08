@@ -782,3 +782,82 @@ test('a runtime isolates identical instance IDs on different page emitters', asy
   await Promise.resolve();
   assert.deepEqual(first.listeners.get(islandEventName), []);
 });
+
+test('background event callbacks reply once across bundles, preserve arity, and ignore calls after cleanup', async () => {
+  installEventEmitter();
+  const producer = await loadRuntime();
+  const id = allocateIslandInstanceId();
+
+  // Synchronous reply with value, once semantics, and undefined `this`.
+  const syncResults = [];
+  const syncThis = [];
+  let secondReply;
+  const cleanupFirst = registerIslandEventListener(id, (event, callback) => {
+    assert.equal(event.type, 'confirm');
+    assert.equal(typeof callback, 'function');
+    callback({ accepted: true });
+    callback({ accepted: false });
+  });
+  const cleanupSecond = registerIslandEventListener(id, (_event, callback) => {
+    secondReply = callback;
+  });
+  producer.emitIslandEvent(id, { type: 'confirm' }, function(result) {
+    syncThis.push(this);
+    syncResults.push(result);
+  });
+  secondReply({ accepted: false });
+  assert.deepEqual(syncResults, [{ accepted: true }]);
+  assert.deepEqual(syncThis, [undefined]);
+  cleanupFirst();
+  cleanupSecond();
+
+  // Async reply with 0 arguments preserves arity, and stale unsubscribed listeners
+  // neither fire the callback nor consume the once guard for active listeners.
+  let staleReply;
+  let activeReply;
+  const cleanupStale = registerIslandEventListener(id, (_event, callback) => {
+    staleReply = callback;
+  });
+  const cleanupActive = registerIslandEventListener(id, (_event, callback) => {
+    activeReply = callback;
+  });
+  const ack = rstest.fn();
+  producer.emitIslandEvent(id, { type: 'ping' }, ack);
+  cleanupStale();
+  staleReply('stale');
+  assert.equal(ack.mock.calls.length, 0);
+  activeReply();
+  activeReply('late');
+  assert.deepEqual(ack.mock.calls, [[]]);
+  cleanupActive();
+
+  // Re-entrant reply inside the producer callback is ignored.
+  let reentrantReply;
+  const reentrantCalls = [];
+  const cleanupReentrant = registerIslandEventListener(
+    id,
+    (_event, callback) => {
+      reentrantReply = callback;
+      callback('first');
+    },
+  );
+  producer.emitIslandEvent(id, { type: 'reenter' }, value => {
+    reentrantCalls.push(value);
+    reentrantReply('nested');
+  });
+  assert.deepEqual(reentrantCalls, ['first']);
+  cleanupReentrant();
+
+  // Omitting callback passes a single argument; empty instanceId never invokes callback.
+  const argCounts = [];
+  const cleanupArity = registerIslandEventListener(id, function() {
+    argCounts.push(arguments.length);
+  });
+  producer.emitIslandEvent(id, { type: 'notify' });
+  producer.emitIslandEvent(id, { type: 'notify' }, undefined);
+  assert.deepEqual(argCounts, [1, 1]);
+  const neverCalled = rstest.fn();
+  producer.emitIslandEvent('', { type: 'ignored' }, neverCalled);
+  assert.equal(neverCalled.mock.calls.length, 0);
+  cleanupArity();
+});

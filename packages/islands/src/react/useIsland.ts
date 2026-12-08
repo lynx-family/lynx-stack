@@ -27,9 +27,15 @@ function reportIslandError(message: string): void {
   lynx.reportError(message);
 }
 
+type IslandEventHandler<Event extends IslandEvent> = (
+  this: void,
+  event: Event,
+  callback?: (this: void, result?: unknown) => void,
+) => void;
+
 function useIslandEventSubscription<Event extends IslandEvent>(
   instanceId: string,
-  onEvent: ((this: void, event: Event) => void) | undefined,
+  onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void,
 ): boolean {
   const latest = useRef({ instanceId, onEvent, report });
@@ -42,13 +48,35 @@ function useIslandEventSubscription<Event extends IslandEvent>(
   const [installed, setInstalled] = useState<typeof subscription>();
   useEffect(() => {
     if (!subscription) return;
+    let active = true;
     const unsubscribe = registerIslandEventListener<Event>(
       subscription.instanceId,
-      event => {
-        if (latest.current.instanceId !== subscription.instanceId) return;
+      (event, callback) => {
+        if (!active || latest.current.instanceId !== subscription.instanceId) {
+          return;
+        }
         const handler = latest.current.onEvent;
+        const reply = callback
+          ? (...args: [result?: unknown]) => {
+            if (
+              !active
+              || latest.current.instanceId !== subscription.instanceId
+            ) {
+              return;
+            }
+            if (args.length === 0) {
+              callback();
+            } else {
+              callback(args[0]);
+            }
+          }
+          : undefined;
         try {
-          handler?.(event);
+          if (reply) {
+            handler?.(event, reply);
+          } else {
+            handler?.(event);
+          }
         } catch (error) {
           const reportError = latest.current.report;
           reportError(String(error));
@@ -56,14 +84,17 @@ function useIslandEventSubscription<Event extends IslandEvent>(
       },
     );
     setInstalled(subscription);
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [subscription]);
   return !subscription || installed === subscription;
 }
 
 export function useIsland<Event extends IslandEvent>(
   { url = 'default', name, mode = 'async' }: IslandEntry,
-  onEvent: ((this: void, event: Event) => void) | undefined,
+  onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void = reportIslandError,
 ): IslandResource {
   const bundleName = requestIslandBundle(url, mode);

@@ -20,9 +20,10 @@ export function App() {
           id='format-island'
           entry={{ name: 'format' }}
           props={{ title: 'Hello from inline Island' }}
-          onEvent={event => {
+          onEvent={(event, callback) => {
             if (event.type === 'formatted') {
               setFormatEventStatus(`Host onEvent (BTS): ${event.title}`);
+              callback?.({ badge: 'Verified by host (sync)' });
             }
           }}
           onError={setError}
@@ -46,11 +47,16 @@ export function App() {
           accessibility-label='Math results'
           entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }}
           props={{ a: 6, b: 7 }}
-          onEvent={event => {
+          onEvent={(event, callback) => {
             if (event.type === 'product') {
               setMathEventStatus(
                 `Host onEvent (BTS): ${event.a} * ${event.b} = ${event.product}`,
               );
+              void Promise.resolve().then(() => {
+                callback?.({
+                  label: `Host confirmed ${event.product} (async)`,
+                });
+              });
             }
           }}
           onError={setError}

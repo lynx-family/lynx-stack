@@ -10,7 +10,7 @@ import type { ElementRef } from '@lynx-js/type-element-api';
 export function allocateIslandInstanceId(): string;
 
 // @public
-export function emitIslandEvent<Event extends IslandEvent = IslandEvent>(instanceId: string, event: Event): void;
+export function emitIslandEvent<Event extends IslandEvent = IslandEvent, Result = unknown>(instanceId: string, event: Event, callback?: IslandEventCallback<Result>): void;
 
 // @public
 export function initializeIslandBackground(url: string | undefined, name: string): Promise<string>;
@@ -34,6 +34,9 @@ export interface IslandEntry {
 export interface IslandEvent {
     readonly type: string;
 }
+
+// @public
+export type IslandEventCallback<Result = unknown> = (this: void, result: Result) => void;
 
 // @public
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
@@ -67,7 +70,7 @@ export function mountIsland<Props>(bundleName: string, name: string, container: 
 export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;
 
 // @public
-export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event) => void): () => void;
+export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event, callback?: (this: void, result?: unknown) => void) => void): () => void;
 
 // @public
 export function requestIslandBundle(url?: string, mode?: IslandEntry['mode']): string | undefined;
