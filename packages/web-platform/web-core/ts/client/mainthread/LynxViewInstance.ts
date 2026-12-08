@@ -167,6 +167,20 @@ export class LynxViewInstance implements AsyncDisposable {
     }
     // create element APIs
     this.#pageConfig = config;
+    const enableCSSInheritance = config.enableCSSInheritance === 'true';
+    if (!enableCSSInheritance) {
+      const fontSheet = new CSSStyleSheet();
+      fontSheet.insertRule(':host {}');
+      this.rootDom.adoptedStyleSheets = [
+        ...this.rootDom.adoptedStyleSheets,
+        fontSheet,
+      ];
+      const hostRule = fontSheet.cssRules[0] as CSSStyleRule;
+      hostRule.style.setProperty(
+        '--lynx-host-font-family',
+        getComputedStyle(this.parentDom).fontFamily,
+      );
+    }
     const enableCSSSelector = config['enableCSSSelector'] == 'true';
     const defaultDisplayLinear = config['defaultDisplayLinear'] == 'true';
     const defaultOverflowVisible = config['defaultOverflowVisible'] == 'true';
@@ -182,7 +196,7 @@ export class LynxViewInstance implements AsyncDisposable {
         this.transformVH,
         this.transformREM,
         this.transformSP,
-        config['enableCSSInheritance'] === 'true',
+        enableCSSInheritance,
       ),
       createMainThreadGlobalAPIs(
         this,

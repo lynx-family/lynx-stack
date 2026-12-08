@@ -100,6 +100,9 @@ test.describe('reactlynx3 tests', () => {
       test(`config-css-inheritance-${setting}`, async ({ page }, { title }) => {
         await goto(page, title);
         const enabled = setting === 'true';
+        const hostFont = await page.locator('lynx-view').evaluate(
+          host => getComputedStyle(host).fontFamily,
+        );
         const pageElement = page.locator('[part="page"]');
         if (enabled) {
           await expect(pageElement).toHaveAttribute(
@@ -112,12 +115,22 @@ test.describe('reactlynx3 tests', () => {
           );
         }
         for (const id of ['solid-text', 'wrapped-text', 'nested-text']) {
+          const parentFont = id === 'nested-text' ? 'fantasy' : 'monospace';
+          await expect(page.locator(`#${id}`)).toHaveCSS(
+            'font-family',
+            enabled ? parentFont : hostFont,
+          );
           await expect(page.locator(`#${id}`)).toHaveCSS(
             'color',
             enabled ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 0)',
           );
         }
         const gradient = page.locator('#gradient-text');
+        await expect(gradient).toHaveCSS('font-family', hostFont);
+        await expect(page.locator('#override-text')).toHaveCSS(
+          'font-family',
+          'cursive',
+        );
         await expect(page.locator('#wrapped-gradient')).toHaveCSS(
           'background-image',
           enabled ? 'linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))' : 'none',
@@ -149,7 +162,6 @@ test.describe('reactlynx3 tests', () => {
           for (
             const [property, value] of Object.entries({
               direction: 'rtl',
-              'font-family': 'monospace',
               'font-size': '24px',
               'font-style': 'italic',
               'font-weight': '700',

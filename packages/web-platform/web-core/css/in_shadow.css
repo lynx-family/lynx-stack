@@ -10,6 +10,11 @@
   overflow: visible;
 }
 
+:where([part="page"]:not([lynx-enable-css-inheritance="true"]))
+  :where(x-text, inline-text) {
+  font-family: var(--lynx-host-font-family, inherit);
+}
+
 /* Keep specificity low enough for authored text styles to override inheritance.
  * Gradient text also needs the background and clipping used by x-text.css. */
 [lynx-enable-css-inheritance="true"]
