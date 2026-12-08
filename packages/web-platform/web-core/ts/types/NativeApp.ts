@@ -5,6 +5,7 @@
 import type { ErrorCode, IdentifierType } from '../constants.js';
 import type { CloneableObject } from './Cloneable.js';
 import type { LynxContextEventTarget } from './LynxContextEventTarget.js';
+import type { LynxHostEventSource } from './LynxEngineContext.js';
 import type { PerformancePipelineOptions } from './TimingAPIs.js';
 import type { II18nResource } from './I18nTypes.js';
 import type { LynxIntersectionObserverEntry } from './IntersectionObserver.js';
@@ -40,6 +41,8 @@ export type NativeLynx = {
   getJSModule(_moduleName: string): unknown;
   getNativeApp(): NativeApp;
   getCoreContext(): LynxContextEventTarget;
+  getEngine(): LynxHostEventSource;
+  getNative(): LynxHostEventSource;
   getDevtool(): LynxContextEventTarget;
   getCustomSectionSync(key: string): CloneableObject;
   getCustomSection(key: string): Promise<CloneableObject>;

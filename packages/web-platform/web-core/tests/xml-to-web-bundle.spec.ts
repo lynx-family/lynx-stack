@@ -29,6 +29,7 @@ import {
   get_style_content,
 } from '../binary/encode/encode.js';
 import { TemplateSectionLabel } from '../ts/constants.js';
+import { executeTemplate } from '../ts/server/deploy.js';
 import {
   diagnoseDiscardedAtRules,
   encodeLynxXML,
@@ -169,6 +170,23 @@ function build(source: string) {
 }
 
 describe('XML markup document to web bundle', () => {
+  test('SSR renders through Engine and propagates render errors', () => {
+    const { buffer } = build(`<lynx engine-version="4.2"><script thread="main">
+      lynx.getNative().addEventListener('__RenderPage', () => { throw Error('wrong source'); });
+      lynx.getEngine().addEventListener('__RenderPage', ({ data: [id] }) => {
+        if (!id) throw Error('missing id');
+        __SetID(__CreatePage('0', 0), id);
+      });
+      lynx.getEngine().addEventListener('__RenderPage', ({ data: [id] }) => {
+        if (!id) throw Error('later error');
+      });
+    </script></lynx>`);
+    const render = (id: string) =>
+      executeTemplate(Buffer.from(buffer), id, {}, [], false, false);
+    expect(render('first-frame')).toContain('id="first-frame"');
+    expect(() => render('')).toThrow('missing id');
+  });
+
   test('produces a bundle the decoder frames and reads', () => {
     const { buffer } = build(
       xml({

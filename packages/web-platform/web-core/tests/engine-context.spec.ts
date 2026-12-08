@@ -30,7 +30,6 @@ describe('Engine context proxy (lynx.getEngine)', () => {
     // core/runtime/js/runtime_constant.h
     expect(EngineMessageEventType.RenderPage).toBe('__RenderPage');
     expect(EngineMessageEventType.UpdatePage).toBe('__UpdatePage');
-    expect(EngineMessageEventType.DestroyLifetime).toBe('__DestroyLifetime');
     expect(EngineMessageEventType.UpdateGlobalProps).toBe(
       '__UpdateGlobalProps',
     );
@@ -38,8 +37,10 @@ describe('Engine context proxy (lynx.getEngine)', () => {
 
   test('lynx.getEngine() returns the instance engine context', () => {
     const engineContext = new LynxEngineContextImpl();
+    const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
     const { lynx } = createMainThreadGlobalAPIs({
       engineContext,
+      nativeContext,
       globalprops: {},
       systemInfo: {},
       templateUrl: 'http://localhost/a.bundle',
@@ -49,7 +50,10 @@ describe('Engine context proxy (lynx.getEngine)', () => {
       },
       i18nManager: { _I18nResourceTranslation: rstest.fn() },
     } as unknown as LynxViewInstance);
-    expect(lynx.getEngine()).toBe(engineContext);
+    expect(lynx.getEngine()).toBe(engineContext.source);
+    expect(lynx.getNative()).toBe(nativeContext.source);
+    expect(lynx.getEngine()).not.toHaveProperty('dispatchEvent');
+    expect(lynx.getNative()).not.toHaveProperty('dispatchEvent');
     // getEngine and getJSContext must be distinct channels
     expect(lynx.getEngine()).not.toBe(lynx.getJSContext());
   });
@@ -67,6 +71,7 @@ describe('Engine context proxy (lynx.getEngine)', () => {
       expect(received).toHaveLength(1);
       const event = received[0]!;
       expect(event.type).toBe('__RenderPage');
+      expect(event.origin).toBe('ENGINECONTEXT');
       expect(event.data).toStrictEqual([{ hello: 'world' }]);
       expect(result).toBe(DispatchEventResult.NotCanceled);
     });
@@ -95,7 +100,7 @@ describe('Engine context proxy (lynx.getEngine)', () => {
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
-    test('all four engine event types round-trip', () => {
+    test('all engine event types round-trip', () => {
       const seen: string[] = [];
       for (const type of Object.values(EngineMessageEventType)) {
         engine.addEventListener(type, (e) => seen.push(e.type));
@@ -106,7 +111,6 @@ describe('Engine context proxy (lynx.getEngine)', () => {
       expect(seen).toStrictEqual([
         '__RenderPage',
         '__UpdatePage',
-        '__DestroyLifetime',
         '__UpdateGlobalProps',
       ]);
     });

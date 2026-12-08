@@ -9,6 +9,7 @@ import type {
   LynxEngineContext,
 } from '../../types/index.js';
 import { DispatchEventResult } from '../LynxCrossThreadContext.js';
+import { destroyLifetimeEvent } from '../../constants.js';
 
 type EngineEventListener = (event: EngineMessageEvent) => void;
 
@@ -69,7 +70,7 @@ function engineEvent(type: string, data: Cloneable[] | undefined): Event {
  * ```js
  * const engine = lynx.getEngine();
  * engine.addEventListener('__RenderPage', onRenderPage);
- * engine.addEventListener('__DestroyLifetime', cleanup);
+ * lynx.getNative().addEventListener('__DestroyLifetime', cleanup);
  * ```
  *
  * The engine side (`LynxViewInstance`) must consult {@link hasEventListener}
@@ -92,6 +93,18 @@ function engineEvent(type: string, data: Cloneable[] | undefined): Event {
 export class LynxEngineContextImpl extends EventTarget
   implements LynxEngineContext
 {
+  readonly source = {
+    addEventListener: this.addEventListener.bind(this),
+    removeEventListener: this.removeEventListener.bind(this),
+  };
+
+  constructor(
+    private readonly origin: EngineMessageEvent['origin'] = 'ENGINECONTEXT',
+    private readonly onListenerError?: (error: unknown) => void,
+  ) {
+    super();
+  }
+
   /**
    * Mirror of what has been handed to `EventTarget`, keyed by
    * {@link ledgerKey} and mapping each card callback to the wrapper actually
@@ -140,14 +153,16 @@ export class LynxEngineContextImpl extends EventTarget
       // this removal and is correctly kept.
       if (once) this.#forget(key, listener);
       try {
-        listener(event as unknown as EngineMessageEvent);
+        const { type, data } = event as unknown as EngineMessageEvent;
+        listener({ type, data, origin: this.origin });
       } catch (e) {
         // Report and carry on, so one broken card callback cannot stop the
         // remaining listeners — or, on the `__DestroyLifetime` path, abort
         // teardown and leak the worker. `EventTarget` would otherwise hand the
         // throw to the host's "report an exception" step, which a bare jsdom
         // realm discards silently.
-        console.error(`[lynx-web] error in engine "${type}" listener`, e);
+        if (this.onListenerError) this.onListenerError(e);
+        else console.error(`[lynx-web] error in "${type}" listener`, e);
       }
     }) as EventListener;
     bucket.set(listener, wrapper);
@@ -194,13 +209,11 @@ export class LynxEngineContextImpl extends EventTarget
   /**
    * Dispatch an engine message event to the main-thread script.
    *
-   * Accepts the `{ type, data }` shape used by `LynxCrossThreadContext` so card
-   * code can dispatch onto the engine proxy with the same call shape it uses
-   * for `lynx.getJSContext()`. Listeners run synchronously.
+   * Only the host dispatches events here. Listeners run synchronously.
    */
   // @ts-expect-error the engine dispatches the `{ type, data }` shape and reads
   // back a `DispatchEventResult`, not the DOM `boolean`.
-  override dispatchEvent(event: EngineMessageEvent): number {
+  override dispatchEvent(event: Omit<EngineMessageEvent, 'origin'>): number {
     if (this.#disposed) return DispatchEventResult.NotCanceled;
     // `once` bookkeeping is settled by the wrapper itself, as `EventTarget`
     // invokes it, so nothing has to be reconciled around this call.
@@ -222,6 +235,15 @@ export class LynxEngineContextImpl extends EventTarget
     this.#disposed = true;
     this.#ledger.clear();
   }
+}
+
+export function disposeHostContexts(
+  engineContext: LynxEngineContextImpl,
+  nativeContext: LynxEngineContextImpl,
+): void {
+  nativeContext.dispatchEvent({ type: destroyLifetimeEvent, data: undefined });
+  nativeContext.dispose();
+  engineContext.dispose();
 }
 
 /**
