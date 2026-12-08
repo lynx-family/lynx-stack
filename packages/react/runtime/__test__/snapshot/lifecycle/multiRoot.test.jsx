@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { render } from 'preact';
+import { Suspense } from 'preact/compat';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { root as pageRoot, useState } from '../../../src/index';
@@ -288,4 +289,61 @@ it('destroys one background root without affecting sibling roots or the page roo
   expect(rootB.childNodes).toHaveLength(1);
   expect(rootB.ownerDocument.patch).toEqual([]);
   expect(pageSnapshotRoot.patch).toEqual([]);
+});
+
+it('handles a mounted component suspending during its own state update without throwing', async () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+  const commits = [];
+  const root = createBackgroundSnapshotRoot({
+    dispatchPatch(payload, onApplied) {
+      commits.push(payload);
+      onApplied();
+    },
+  });
+
+  let triggerSuspend;
+  let resolvePromise;
+  let pendingPromise;
+  let resumed = false;
+  function SuspendingChild() {
+    const [phase, setPhase] = useState('ready');
+    triggerSuspend = () => {
+      pendingPromise = new Promise(resolve => {
+        resolvePromise = () => {
+          pendingPromise = undefined;
+          resumed = true;
+          resolve();
+        };
+      });
+      setPhase('loading');
+    };
+    if (phase === 'loading' && pendingPromise) {
+      throw pendingPromise;
+    }
+    return <view id={resumed ? 'resumed' : 'ready'} />;
+  }
+
+  let fallbackId = 'fallback';
+  render(
+    <Suspense fallback={<view id={fallbackId} />}>
+      <SuspendingChild />
+    </Suspense>,
+    root,
+  );
+  hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' });
+  commits.length = 0;
+
+  triggerSuspend();
+  await waitSchedule();
+  expect(commits.length).toBeGreaterThan(0);
+  expect(JSON.stringify(commits)).toContain('fallback');
+
+  commits.length = 0;
+  resolvePromise();
+  await waitSchedule();
+  await waitSchedule();
+  expect(commits.length).toBeGreaterThan(0);
+  expect(JSON.stringify(commits)).toContain('resumed');
 });

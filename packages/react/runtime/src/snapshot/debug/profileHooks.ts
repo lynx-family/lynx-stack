@@ -22,6 +22,8 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
+import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotRoot } from '../snapshot/backgroundRoot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
@@ -189,13 +191,22 @@ export function initProfileHook(): void {
 
   if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
     const sPatchLength = Symbol('PATCH_LENGTH');
+    const sPatchRoot = Symbol('PATCH_ROOT');
+    const sPatchRef = Symbol('PATCH_REF');
 
     type PatchedVNode = VNode & {
       [sPatchLength]?: number;
+      [sPatchRoot]?: BackgroundSnapshotRoot;
+      [sPatchRef]?: SnapshotPatch;
     };
     function capturePatchLength(vnode: PatchedVNode, component: Component): void {
-      const patch = (component[PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument.patch;
-      if (patch) vnode[sPatchLength] = patch.length;
+      const root = (component[PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument;
+      const patch = root.patch;
+      if (patch) {
+        vnode[sPatchRoot] = root;
+        vnode[sPatchRef] = patch;
+        vnode[sPatchLength] = patch.length;
+      }
     }
 
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -223,17 +234,18 @@ export function initProfileHook(): void {
     options[DIFFED] = (vnode: PatchedVNode) => {
       if (typeof vnode.type === 'function') {
         const patchLength = vnode[sPatchLength];
+        const root = vnode[sPatchRoot];
+        const patch = vnode[sPatchRef];
         delete vnode[sPatchLength];
-        if (patchLength !== undefined) {
-          const patch = (vnode[COMPONENT]![PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument.patch;
-          if (patch && patchLength === patch.length) {
-            // "NoPatch" is a conventional name in Lynx
-            profileMark('ReactLynx::diffFinishNoPatch', {
-              args: {
-                componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
-              },
-            });
-          }
+        delete vnode[sPatchRoot];
+        delete vnode[sPatchRef];
+        if (patchLength !== undefined && root!.patch === patch && patchLength === patch!.length) {
+          // "NoPatch" is a conventional name in Lynx
+          profileMark('ReactLynx::diffFinishNoPatch', {
+            args: {
+              componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
+            },
+          });
         }
       }
       oldPatchDiffed?.(vnode);
