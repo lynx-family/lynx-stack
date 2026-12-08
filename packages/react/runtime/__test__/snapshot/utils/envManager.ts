@@ -6,7 +6,7 @@ import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
-import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
+import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
 import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
@@ -94,9 +94,14 @@ export class EnvManager {
     deinitGlobalSnapshotPatch();
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
-    // `renderPage` no longer resets the first-screen state (it is initialized once
-    // at module load), so reset it here for test isolation across tests.
-    resetFirstScreenSyncState();
+    // `renderPage` / `ssrHydrate` no longer resets the first-screen state (it is
+    // initialized once at module load), so reset it here for test isolation across tests.
+    Object.assign(firstScreenSync, {
+      isSynced: false,
+      eventIdSwap: {},
+      isMarkedReady: false,
+      isTreeReady: false,
+    });
     const workletImpl = this.target.lynxWorkletImpl;
     if (workletImpl?._jsFunctionLifecycleManager?.recreate) {
       workletImpl._jsFunctionLifecycleManager = workletImpl._jsFunctionLifecycleManager.recreate();
