@@ -27,7 +27,6 @@ import {
   globalBackgroundSnapshotInstancesToRemove,
   setGlobalBackgroundSnapshotInstancesToRemove,
 } from './globalState.js';
-import { takeGlobalSnapshotPatch } from './snapshotPatch.js';
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../../core/performance.js';
@@ -40,7 +39,7 @@ import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT } from '../../../shared/render-constants.js';
 import { hook, isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
-import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
+import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
@@ -143,7 +142,7 @@ function replaceCommitHook(): void {
       sendMTRefInitValueToMainThread();
 
       // Collect patches for this update
-      const snapshotPatch = takeGlobalSnapshotPatch();
+      const snapshotPatch = pageSnapshotRoot.takePatch();
       const flushOptions = takeGlobalFlushOptions();
       const patchOptions = takeGlobalPatchOptions();
       if (!snapshotPatch) {

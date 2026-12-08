@@ -3,10 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 import { render } from 'preact';
 
+import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import { delayedEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { globalCommitTaskMap } from './patch/commit.js';
-import { deinitGlobalSnapshotPatch } from './patch/snapshotPatch.js';
 import { delayedUiOps } from './ref/delay.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import { __root } from '../../root.js';
@@ -19,7 +19,7 @@ function destroyBackground(): void {
     profileStart('ReactLynx::destroyBackground');
   }
 
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
 
   try {
     withSyncEffectFlush(() => {

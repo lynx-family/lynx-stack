@@ -30,4 +30,12 @@ export function setSnapshotCreatorRuntime(runtime: SnapshotCreatorRuntime): void
   snapshotCreatorRuntime = runtime;
 }
 
-export const devOnlySentSnapshots: Set<string> = new Set();
+/**
+ * Optional dev-only hook called by `createSnapshot` when a snapshot is created
+ * with an `entryName`, so the page HMR bridge can emit `DEV_ONLY_SetSnapshotEntryName`.
+ */
+export let onDevSnapshotCreated: ((uniqID: string, entryName: string) => void) | undefined;
+
+export function setOnDevSnapshotCreated(handler: (uniqID: string, entryName: string) => void): void {
+  onDevSnapshotCreated = handler;
+}

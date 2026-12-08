@@ -5,9 +5,9 @@ import { getJSModule } from './jsModule.js';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
+  pageSnapshotRoot,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
@@ -91,7 +91,7 @@ export class EnvManager {
     hydrationMap.clear();
     shouldDelayUiOps.value = true;
     clearListGlobal();
-    deinitGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = undefined;
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
     // `renderPage` / `ssrHydrate` no longer resets the first-screen state (it is
