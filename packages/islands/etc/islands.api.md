@@ -36,7 +36,7 @@ export interface IslandEvent {
 }
 
 // @public
-export type IslandEventCallback<Result = unknown> = (this: void, result: Result) => void;
+export type IslandEventCallback<Result = unknown> = (this: void, result?: Result) => void;
 
 // @public
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
@@ -70,7 +70,7 @@ export function mountIsland<Props>(bundleName: string, name: string, container: 
 export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;
 
 // @public
-export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event, callback?: (this: void, result?: unknown) => void) => void): () => void;
+export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event, callback?: IslandEventCallback) => void): () => void;
 
 // @public
 export function requestIslandBundle(url?: string, mode?: IslandEntry['mode']): string | undefined;

@@ -107,7 +107,7 @@ interface QuoteReply {
   accepted: boolean;
 }
 const onQuoteReply: IslandEventCallback<QuoteReply> = reply => {
-  const accepted: boolean = reply.accepted;
+  const accepted: boolean | undefined = reply?.accepted;
   void accepted;
 };
 const reactReplyTypeCheck: ReactIslandEventCallback<QuoteReply> = onQuoteReply;
@@ -117,11 +117,24 @@ const handleQuoteWithReply = (
   callback?: ReactIslandEventCallback<QuoteReply>,
 ) => {
   callback?.({ accepted: event.payload.price > 0 });
+  callback?.();
+};
+const handleQuoteWithDefaultCallback = (
+  _event: QuoteEvent,
+  callback?: ReactIslandEventCallback,
+) => {
+  callback?.();
+  callback?.({ accepted: true });
 };
 const handleQuoteAck = (_event: QuoteEvent, callback?: () => void) => {
   callback?.();
 };
 <Island entry={inline} props={quoteProps} onEvent={handleQuoteWithReply} />;
+<Island
+  entry={inline}
+  props={quoteProps}
+  onEvent={handleQuoteWithDefaultCallback}
+/>;
 <Island entry={inline} props={quoteProps} onEvent={handleQuoteAck} />;
 <Island
   entry={inline}
@@ -142,8 +155,16 @@ emitIslandEvent<QuoteEvent, QuoteReply>(
   context.instanceId,
   { type: 'quote', payload: { symbol: 'LYNX', price: 42 } },
   reply => {
-    const accepted: boolean = reply.accepted;
+    const accepted: boolean | undefined = reply?.accepted;
     void accepted;
+  },
+);
+emitIslandEvent<QuoteEvent, QuoteReply>(
+  context.instanceId,
+  { type: 'quote', payload: { symbol: 'LYNX', price: 42 } },
+  // @ts-expect-error Reply callbacks must tolerate bare acknowledgments without a value.
+  (reply: QuoteReply) => {
+    return reply.accepted;
   },
 );
 emitIslandEvent(

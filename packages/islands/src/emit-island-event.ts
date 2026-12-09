@@ -17,12 +17,12 @@ export function getIslandEventEmitter(): GlobalEventEmitter | undefined {
 
 /**
  * Background-thread callback invoked when the host replies to an Island event.
- * Hosts must pass JSON-serializable values.
+ * Hosts may omit the argument for a bare acknowledgment or pass a JSON-serializable value.
  * @public
  */
 export type IslandEventCallback<Result = unknown> = (
   this: void,
-  result: Result,
+  result?: Result,
 ) => void;
 
 /**
@@ -45,14 +45,15 @@ export function emitIslandEvent<
   const emitter = getIslandEventEmitter();
   if (!emitter) return;
   if (typeof callback === 'function') {
-    let called = false;
-    const reply = (...args: [result?: unknown]): void => {
-      if (called) return;
-      called = true;
+    let pending: IslandEventCallback<Result> | undefined = callback;
+    const reply: IslandEventCallback = (...args: [result?: unknown]): void => {
+      const fn = pending;
+      if (!fn) return;
+      pending = undefined;
       if (args.length === 0) {
-        (callback as (this: void) => void)();
+        fn();
       } else {
-        callback(args[0] as Result);
+        fn(args[0] as Result);
       }
     };
     emitter.emit(islandEventName, [instanceId, event, reply]);

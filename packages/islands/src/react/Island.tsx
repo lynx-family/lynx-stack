@@ -7,6 +7,7 @@ import type { ForwardedRef, ReactNode } from '@lynx-js/react';
 import type { NodesRef, ViewProps } from '@lynx-js/types';
 
 import type { IslandEvent } from '../background.js';
+import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 import { useIsland } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
@@ -22,8 +23,9 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
     /**
      * Receive this instance's business events directly on the background thread.
      * When the producer provides a reply callback, it is passed as the optional
-     * second argument and may be invoked at most once with a JSON-serializable value;
-     * calls after the mount switches entries or unmounts are ignored.
+     * second argument and may be invoked at most once (with a JSON-serializable value
+     * or no argument); calls after `onEvent` is removed or the mount switches entries
+     * or unmounts are ignored.
      * Synchronous exceptions go to `onError`. The host does not await the handler;
      * async handlers must handle their own promise rejections.
      * @example
@@ -35,7 +37,7 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
       | ((
         this: void,
         event: Event,
-        callback?: (this: void, result?: unknown) => void,
+        callback?: IslandEventCallback,
       ) => void)
       | undefined;
     /** Handle loading errors, rendering errors and synchronous exceptions from `onEvent` on the background thread. @defaultValue Report through lynx.reportError. */

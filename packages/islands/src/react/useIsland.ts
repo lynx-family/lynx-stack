@@ -11,6 +11,7 @@ import {
 } from '../background.js';
 import type { IslandEvent } from '../background.js';
 import { requestIslandBundle } from '../bundle.js';
+import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 
 export interface IslandResource {
@@ -30,7 +31,7 @@ function reportIslandError(message: string): void {
 type IslandEventHandler<Event extends IslandEvent> = (
   this: void,
   event: Event,
-  callback?: (this: void, result?: unknown) => void,
+  callback?: IslandEventCallback,
 ) => void;
 
 function useIslandEventSubscription<Event extends IslandEvent>(

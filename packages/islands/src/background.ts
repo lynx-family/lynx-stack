@@ -6,6 +6,7 @@ import type { GlobalEventEmitter } from '@lynx-js/types';
 
 import { fetchIslandBundle } from './bundle.js';
 import { getIslandEventEmitter, islandEventName } from './emit-island-event.js';
+import type { IslandEventCallback } from './emit-island-event.js';
 import { loadInlineIsland } from './inline.js';
 
 /** A JSON value that can travel in an Island event. @public */
@@ -27,8 +28,7 @@ const initializedBundles = new Map<string, Set<string>>();
 const runtimeToken = Math.random().toString(36).slice(2, 10);
 let nextInstanceId = 0;
 
-type EventResponder = (this: void, result?: unknown) => void;
-type EventListener = (event: unknown, callback?: EventResponder) => void;
+type EventListener = (event: unknown, callback?: IslandEventCallback) => void;
 type Subscribe = (instanceId: string, listener: EventListener) => () => void;
 let eventRouters: WeakMap<GlobalEventEmitter, Subscribe> | undefined;
 
@@ -43,7 +43,7 @@ function createEventRouter(emitter: GlobalEventEmitter): Subscribe {
     const listeners = listenersById.get(instanceId);
     if (!listeners) return;
     const reply = typeof callback === 'function'
-      ? (callback as EventResponder)
+      ? (callback as IslandEventCallback)
       : undefined;
     for (const listener of [...listeners]) {
       if (!listeners.has(listener)) continue;
@@ -93,7 +93,8 @@ export function allocateIslandInstanceId(): string {
  * Host adapters call this with the mount's `instanceId` and invoke the returned
  * cleanup function when the entry changes or the mount unmounts. An empty ID registers no listener.
  * When the producer supplies a reply callback, the listener receives it as its optional
- * second argument; calls after cleanup are ignored.
+ * second argument; calls after cleanup are ignored, and if multiple listeners share an ID,
+ * the first active reply wins.
  * @public
  */
 export function registerIslandEventListener<
@@ -102,7 +103,7 @@ export function registerIslandEventListener<
   instanceId: string,
   listener: (
     event: Event,
-    callback?: (this: void, result?: unknown) => void,
+    callback?: IslandEventCallback,
   ) => void,
 ): () => void {
   'background only';
@@ -117,7 +118,7 @@ export function registerIslandEventListener<
   let active = true;
   const unsubscribe = subscribe(instanceId, (event, callback) => {
     if (callback) {
-      const guarded: EventResponder = (...args: [result?: unknown]) => {
+      const guarded: IslandEventCallback = (...args: [result?: unknown]) => {
         if (!active) return;
         callback(...args);
       };
