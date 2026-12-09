@@ -26,7 +26,7 @@ import {
   snapshotCreatorMap,
   snapshotCreatorRuntime,
 } from './snapshotCreatorMap.js';
-import { SnapshotDocument } from './snapshotDocument.js';
+import { createSnapshotTextNode } from './snapshotDocument.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
@@ -527,18 +527,25 @@ export class BackgroundSnapshotInstance {
   }
 }
 
-export class BackgroundSnapshotRoot extends SnapshotDocument<BackgroundSnapshotInstance> {
+// Kept standalone rather than extending `SnapshotDocument` so bundlers can
+// prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
+// out of main-thread bundles.
+export class BackgroundSnapshotRoot {
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
   readonly portalInserts: unknown[] = [];
   readonly commitTasks: Map<number, () => void> = new Map();
 
-  constructor() {
-    super(BackgroundSnapshotInstance);
+  createElement(type: string): BackgroundSnapshotInstance {
+    return new BackgroundSnapshotInstance(type, this);
   }
 
-  override createElement(type: string): BackgroundSnapshotInstance {
-    return new BackgroundSnapshotInstance(type, this);
+  createElementNS(_namespace: string | null, type: string): BackgroundSnapshotInstance {
+    return this.createElement(type);
+  }
+
+  createTextNode(text: string | number): BackgroundSnapshotInstance {
+    return createSnapshotTextNode(this, text);
   }
 
   takePatch(): SnapshotPatch | undefined {

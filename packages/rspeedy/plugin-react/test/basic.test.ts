@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { existsSync } from 'node:fs'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path, { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -113,7 +113,12 @@ describe('ReactLynx rsbuild', () => {
 
     await rsbuild.build()
 
-    expect(1).toBe(1)
+    const mainThreadJs = await readFile(
+      path.join(tmp, '.lynx/main/main-thread.js'),
+      'utf8',
+    )
+    expect(mainThreadJs).not.toContain('BackgroundSnapshot not found:')
+    expect(mainThreadJs).not.toContain('Invalid ctx format:')
   })
 
   test.each([
