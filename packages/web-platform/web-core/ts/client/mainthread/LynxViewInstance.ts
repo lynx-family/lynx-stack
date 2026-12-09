@@ -368,6 +368,7 @@ export class LynxViewInstance implements AsyncDisposable {
     const promise = templateManager.fetchBundle(
       url,
       Promise.resolve(this),
+      this.parentDom,
       this.transformVW,
       this.transformVH,
       this.transformREM,
@@ -375,7 +376,6 @@ export class LynxViewInstance implements AsyncDisposable {
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
       },
-      this.parentDom,
     )
       .then(async () => {
         const urlMap = this.lepusCodeUrls.get(url);
@@ -411,6 +411,7 @@ export class LynxViewInstance implements AsyncDisposable {
     const promise = templateManager.fetchBundle(
       url,
       Promise.resolve(this),
+      this.parentDom,
       this.transformVW,
       this.transformVH,
       this.transformREM,
@@ -425,7 +426,6 @@ export class LynxViewInstance implements AsyncDisposable {
         // (`lepusCode`) chunks with a CommonJS `module`/`exports` env.
         isExternalBundle: 'true',
       },
-      this.parentDom,
     ).then(
       () => ({ url, code: 0, errorMsg: '' }),
       (error) => ({

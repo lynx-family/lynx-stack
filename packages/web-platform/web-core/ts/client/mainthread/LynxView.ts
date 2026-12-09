@@ -706,12 +706,12 @@ export class LynxViewElement extends HTMLElement {
           templateManager.fetchBundle(
             this.#url,
             lynxViewInstance,
+            this,
             this.transformVW,
             this.transformVH,
             this.transformREM,
             this.transformSP,
             undefined, // overrideConfig
-            this,
           );
 
           const lynxGroupId = this.lynxGroupId;

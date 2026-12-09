@@ -45,6 +45,9 @@ const sampleTasm: TasmJSONInfo = {
   elementTemplates: {},
 };
 
+/** The `<lynx-view>` whose `fetch` event no listener answers. */
+const mockLynxView = document.createElement('div');
+
 const mockLynxViewInstance = {
   onPageConfigReady: rstest.fn(),
   onStyleInfoReady: rstest.fn(),
@@ -122,6 +125,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -162,6 +166,7 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -208,6 +213,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       'http://example.com/template',
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -266,6 +272,7 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -301,6 +308,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -344,6 +352,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -365,6 +374,7 @@ describe('Template Manager', () => {
       await templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -408,6 +418,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -424,6 +435,7 @@ describe('Template Manager', () => {
       await templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -466,6 +478,7 @@ describe('Template Manager', () => {
     const firstLoad = templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -476,6 +489,7 @@ describe('Template Manager', () => {
     const secondLoad = templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -553,6 +567,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -606,6 +621,7 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
       false,
       false,
       false,
@@ -656,6 +672,7 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         'http://example.com/template_concurrent',
         Promise.resolve(instance1 as unknown as LynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -664,6 +681,7 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         'http://example.com/template_concurrent',
         Promise.resolve(instance2 as unknown as LynxViewInstance),
+        mockLynxView,
         false,
         false,
         false,
@@ -699,12 +717,11 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         url,
         Promise.resolve(mockLynxViewInstance),
-        false,
-        false,
-        false,
-        false,
-        undefined,
         view,
+        false,
+        false,
+        false,
+        false,
       );
 
     test('decodes the response given to respondWith() without fetching', async () => {
@@ -782,23 +799,15 @@ describe('Template Manager', () => {
       const templateUrl = 'http://user:secret@example.com/template_credentials';
       const view = document.createElement('div');
 
-      await expect(load(templateUrl, view)).rejects.toBeInstanceOf(TypeError);
+      const first = await load(templateUrl, view).catch((error) => error);
+      expect(first).toBeInstanceOf(TypeError);
       expect(templateManager.getBundle(templateUrl)).toBeUndefined();
 
-      (globalThis.fetch as any).mockResolvedValue(
-        new Response(encode(sampleTasm)),
-      );
-      await templateManager.fetchBundle(
-        templateUrl,
-        Promise.resolve(mockLynxViewInstance),
-        false,
-        false,
-        false,
-        false,
-      );
-      expect(decodeCustomSections(templateUrl)).toEqual(
-        sampleTasm.customSections,
-      );
+      // A stuck url would hand back the rejection of the first load.
+      const second = await load(templateUrl, view).catch((error) => error);
+      expect(second).toBeInstanceOf(TypeError);
+      expect(second).not.toBe(first);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     test('rejects a response the worker cannot use', async () => {
@@ -878,6 +887,7 @@ describe('Template Manager', () => {
       return templateManager.fetchBundle(
         url,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
         transforms,
         transforms,
         transforms,

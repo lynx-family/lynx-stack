@@ -48,18 +48,18 @@ export class TemplateManager {
   /**
    * Loads and decodes the bundle at `url`, or reuses the one already loaded.
    *
-   * @param fetchEventTarget the `<lynx-view>` a `fetch` event is fired on
-   * before the bundle is fetched. Without it the bundle is fetched directly.
+   * @param fetchEventTarget the `<lynx-view>` that loads the bundle. Its
+   * `fetch` event is fired before the bundle is fetched.
    */
   public fetchBundle(
     url: string,
     lynxViewInstancePromise: Promise<LynxViewInstance>,
+    fetchEventTarget: EventTarget,
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Record<string, string>,
-    fetchEventTarget?: EventTarget,
   ): Promise<void> {
     if (this.#bundles.has(url)) {
       return (async () => {
@@ -88,12 +88,12 @@ export class TemplateManager {
       const promise = this.#load(
         url,
         lynxViewInstancePromise,
+        fetchEventTarget,
         transformVW,
         transformVH,
         transformREM,
         transformSP,
         overrideConfig,
-        fetchEventTarget,
       );
       this.#loadingPromises.set(url, promise);
       return promise;
@@ -103,12 +103,12 @@ export class TemplateManager {
   async #load(
     url: string,
     lynxViewInstancePromise: Promise<LynxViewInstance>,
+    fetchEventTarget: EventTarget,
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Partial<PageConfig>,
-    fetchEventTarget?: EventTarget,
   ): Promise<void> {
     const currentTime = performance.now() + performance.timeOrigin;
     lynxViewInstancePromise.then((instance) => {
@@ -126,13 +126,12 @@ export class TemplateManager {
     // response body over; the worker still reads and decodes it.
     let respondedResponse: ReturnType<typeof dispatchFetchEvent>;
     try {
-      respondedResponse = fetchEventTarget
-        && dispatchFetchEvent(
-          fetchEventTarget,
-          new Request(fetchUrl, {
-            headers: { 'Accept': templateAcceptHeader },
-          }),
-        );
+      respondedResponse = dispatchFetchEvent(
+        fetchEventTarget,
+        new Request(fetchUrl, {
+          headers: { 'Accept': templateAcceptHeader },
+        }),
+      );
     } catch (error) {
       // Such as a url with credentials, which `fetch()` rejects as well. Fail
       // after the first `await`, once `fetchBundle` has recorded this load.
