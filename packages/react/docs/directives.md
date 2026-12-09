@@ -82,7 +82,6 @@ Some important notes:
 
 - Main thread functions can and must only run on the main thread. Main thread functions can call each other.
 - Captured variables need to be passed between threads using `JSON.stringify()`, so they must be serializable to JSON.
-- Main thread functions can only execute after TTI (Time to Interactive). This means they cannot execute during the initial screen load.
 - Main thread functions do not support nested definitions.
 - The constructor, getter, and setter of class components do not support being specified as main thread functions.
 - You cannot modify variables captured from the external scope within a main thread function.

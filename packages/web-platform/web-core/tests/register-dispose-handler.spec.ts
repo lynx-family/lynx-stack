@@ -34,7 +34,8 @@ describe('registerDisposeHandler', () => {
   let handler: () => void;
   let rpc: Rpc;
   let nativeApp: NativeApp;
-  let nativeLynx: ReturnType<typeof createBackgroundLynx>;
+  let nativeLynx: ReturnType<typeof createBackgroundLynx>['nativeLynx'];
+  let dispose: () => void;
   let consoleError: ReturnType<typeof rstest.spyOn>;
 
   beforeEach(() => {
@@ -49,7 +50,12 @@ describe('registerDisposeHandler', () => {
       },
     } as unknown as Rpc;
     nativeApp = { id: '0' } as unknown as NativeApp;
-    nativeLynx = createBackgroundLynx({}, {}, nativeApp, rpc);
+    ({ nativeLynx, dispose } = createBackgroundLynx(
+      {},
+      {},
+      nativeApp,
+      rpc,
+    ));
     // Spy rather than assign, so real error output is restored for other specs
     // that may share this worker.
     consoleError = rstest.spyOn(console, 'error').mockImplementation(() => {});
@@ -59,76 +65,74 @@ describe('registerDisposeHandler', () => {
     consoleError.mockRestore();
   });
 
-  test('dispatches the BTS engine event before the lifetime hook and card teardown', () => {
+  test('dispatches the BTS native event before the lifetime hook and card teardown', () => {
     const calls: string[] = [];
-    const engine = nativeLynx.getEngine();
+    const native = nativeLynx.getNative();
     const cleanup = rstest.fn((event) => {
       expect(event.type).toBe('__DestroyLifetime');
       expect(event.data).toBeUndefined();
       expect(nativeLynx.getNativeApp()).toBe(nativeApp);
-      calls.push('engine');
+      calls.push('native');
     });
-    engine.addEventListener('__DestroyLifetime', cleanup);
+    native.addEventListener('__DestroyLifetime', cleanup);
     registerDisposeHandler(
       rpc,
       nativeApp,
       () => calls.push('destroyCard'),
       () => calls.push('lifetimeHook'),
-      engine,
+      dispose,
     );
 
     handler();
 
-    expect(calls).toStrictEqual(['engine', 'lifetimeHook', 'destroyCard']);
+    expect(calls).toStrictEqual(['native', 'lifetimeHook', 'destroyCard']);
     expect(cleanup).toHaveBeenCalledTimes(1);
-    expect(engine.hasEventListener('__DestroyLifetime')).toBe(false);
-    engine.dispatchEvent({ type: '__DestroyLifetime', data: undefined });
+    dispose();
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
-  test('isolates engine listeners between cards in a shared worker', () => {
-    const engine = nativeLynx.getEngine();
-    const otherEngine = createBackgroundLynx(
+  test('isolates native listeners between cards in a shared worker', () => {
+    const native = nativeLynx.getNative();
+    const other = createBackgroundLynx(
       {},
       {},
       { id: '1' } as NativeApp,
       rpc,
-    ).getEngine();
+    );
+    const otherNative = other.nativeLynx.getNative();
     const otherCleanup = rstest.fn();
     const removedCleanup = rstest.fn();
-    otherEngine.addEventListener('__DestroyLifetime', otherCleanup);
-    engine.addEventListener('__DestroyLifetime', removedCleanup);
-    engine.removeEventListener('__DestroyLifetime', removedCleanup);
-    registerDisposeHandler(rpc, nativeApp, () => {}, () => {}, engine);
+    otherNative.addEventListener('__DestroyLifetime', otherCleanup);
+    native.addEventListener('__DestroyLifetime', removedCleanup);
+    native.removeEventListener('__DestroyLifetime', removedCleanup);
+    registerDisposeHandler(rpc, nativeApp, () => {}, () => {}, dispose);
 
     handler();
 
-    expect(nativeLynx.getEngine()).toBe(engine);
-    expect(engine).not.toBe(nativeLynx.getCoreContext());
+    expect(nativeLynx.getNative()).toBe(native);
+    expect(native).not.toBe(nativeLynx.getCoreContext());
     expect(otherCleanup).not.toHaveBeenCalled();
     expect(removedCleanup).not.toHaveBeenCalled();
-    otherEngine.dispatchEvent({ type: '__DestroyLifetime', data: undefined });
+    other.dispose();
     expect(otherCleanup).toHaveBeenCalledTimes(1);
-    otherEngine.dispose();
   });
 
-  test('a throwing engine listener does not skip other listeners or card teardown', () => {
-    const engine = nativeLynx.getEngine();
+  test('a throwing native listener does not skip other listeners or card teardown', () => {
+    const native = nativeLynx.getNative();
     const cleanup = rstest.fn();
     const destroy = rstest.fn();
     const lifetimeHook = rstest.fn();
-    engine.addEventListener('__DestroyLifetime', () => {
-      throw new Error('engine cleanup failed');
+    native.addEventListener('__DestroyLifetime', () => {
+      throw new Error('native cleanup failed');
     });
-    engine.addEventListener('__DestroyLifetime', cleanup);
-    registerDisposeHandler(rpc, nativeApp, destroy, lifetimeHook, engine);
+    native.addEventListener('__DestroyLifetime', cleanup);
+    registerDisposeHandler(rpc, nativeApp, destroy, lifetimeHook, dispose);
 
     expect(() => handler()).not.toThrow();
 
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(lifetimeHook).toHaveBeenCalledWith('0');
     expect(destroy).toHaveBeenCalledWith('0');
-    expect(engine.hasEventListener('__DestroyLifetime')).toBe(false);
     expect(consoleError).toHaveBeenCalledTimes(1);
   });
 
@@ -139,7 +143,7 @@ describe('registerDisposeHandler', () => {
       nativeApp,
       (id) => calls.push(`destroyCard:${id}`),
       (id) => calls.push(`callDestroyLifetimeFun:${id}`),
-      nativeLynx.getEngine(),
+      dispose,
     );
 
     handler();
@@ -164,7 +168,7 @@ describe('registerDisposeHandler', () => {
           'nativeGlobal.multiApps[id].callDestroyLifetimeFun is not a function',
         );
       },
-      nativeLynx.getEngine(),
+      dispose,
     );
 
     expect(() => handler()).not.toThrow();
@@ -184,7 +188,7 @@ describe('registerDisposeHandler', () => {
       () => {
         throw failure;
       },
-      nativeLynx.getEngine(),
+      dispose,
     );
 
     expect(() => handler()).not.toThrow();
@@ -217,7 +221,7 @@ describe('registerDisposeHandler', () => {
             destroy();
           },
           () => {},
-          nativeLynx.getEngine(),
+          dispose,
         );
 
         try {

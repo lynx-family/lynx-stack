@@ -50,7 +50,7 @@ export function startBackgroundThread(
   Promise.all([lynxCore, nativeApp, napiLoader]).then(
     ([lynxCore, nativeApp, napiLoader]) => {
       timingSystem.markTimingInternal('load_core_end');
-      const nativeLynx = createBackgroundLynx(
+      const { nativeLynx, dispose } = createBackgroundLynx(
         globalProps,
         customSections,
         nativeApp,
@@ -85,7 +85,7 @@ export function startBackgroundThread(
         nativeApp,
         destroyCard,
         callDestroyLifetimeFun,
-        nativeLynx.getEngine(),
+        dispose,
       );
     },
   );

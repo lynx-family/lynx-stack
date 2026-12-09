@@ -6,7 +6,7 @@
 import type { Cloneable } from './Cloneable.js';
 import type { ExternalBundleLynxAPIs } from './ExternalBundle.js';
 import type { LynxContextEventTarget } from './LynxContextEventTarget.js';
-import type { LynxEngineContext } from './LynxEngineContext.js';
+import type { LynxHostEventSource } from './LynxEngineContext.js';
 import type { LynxPerformance } from './NativeApp.js';
 import type { MainThreadModule } from './NativeModules.js';
 /** The DevTool APIs of the main-thread `lynx`. */
@@ -33,12 +33,10 @@ export interface MainThreadLynx extends ExternalBundleLynxAPIs {
   module(name: string): MainThreadModule | undefined;
   performance: LynxPerformance;
   getJSContext: () => LynxContextEventTarget;
-  /**
-   * The Engine context proxy. Buildless cards use it to subscribe to engine
-   * lifecycle events (`__RenderPage`, `__UpdatePage`, `__DestroyLifetime`,
-   * `__UpdateGlobalProps`) instead of exporting `globalThis.renderPage`.
-   */
-  getEngine: () => LynxEngineContext;
+  /** Subscribe to rendering events: `__RenderPage`, `__UpdatePage`, and `__UpdateGlobalProps`. */
+  getEngine: () => LynxHostEventSource;
+  /** Subscribe to host teardown (`__DestroyLifetime`). */
+  getNative: () => LynxHostEventSource;
   /**
    * The DevTool APIs available on the main thread. The CSS hot update runtime
    * of `@lynx-js/css-extract-webpack-plugin` uses it to replace style sheets.

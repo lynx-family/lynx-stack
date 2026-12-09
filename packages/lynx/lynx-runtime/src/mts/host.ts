@@ -157,6 +157,15 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     options?: MTSFlushContext,
   ): void => {
     if (state.destroyed) return;
+    if (host.lynx) {
+      // On Lynx Engine 2.11-2.12, UpdateGlobalProps replaces globalThis.lynx
+      // with a new dictionary before invoking updateGlobalProps(data). Re-bind
+      // it so subsequent flushElementTree() / MTS calls stay on the active state.
+      mtsStateMap.set(host.lynx, state);
+      if (host.lynx.SystemInfo && !host.SystemInfo) {
+        host.SystemInfo = host.lynx.SystemInfo;
+      }
+    }
     const normalizedData = data ?? {};
     dispatchListeners(state.globalPropsListeners, (listener) => {
       listener(normalizedData, options);

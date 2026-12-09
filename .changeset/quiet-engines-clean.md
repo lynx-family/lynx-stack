@@ -2,4 +2,4 @@
 "@lynx-js/web-core": patch
 ---
 
-Support `lynx.getEngine().addEventListener('__DestroyLifetime', callback)` in background scripts. Dispatch the event before the background lifetime hook and card teardown, with listeners scoped to each card.
+Move `__DestroyLifetime` listeners from `lynx.getEngine()` to `lynx.getNative()` on both threads. Render and data updates remain on `lynx.getEngine()`; both sources are listener-only and scoped to the card.

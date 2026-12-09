@@ -32,6 +32,7 @@ import { createElementAPI } from './elementAPIs/createElementAPI.js';
 import { createMainThreadGlobalAPIs } from './createMainThreadGlobalAPIs.js';
 import {
   dispatchEngineEventWithFallback,
+  disposeHostContexts,
   LynxEngineContextImpl,
 } from './LynxEngineContext.js';
 import { templateManager } from './TemplateManager.js';
@@ -79,13 +80,8 @@ export class LynxViewInstance implements AsyncDisposable {
   readonly exposureServices: ExposureServices;
   readonly intersectionObserverService: IntersectionObserverService;
   readonly webElementsLoadingPromises: Promise<void>[] = [];
-  /**
-   * The Engine context proxy handed to main-thread scripts via
-   * `lynx.getEngine()`. Buildless cards subscribe here for engine lifecycle
-   * events; see {@link dispatchEngineEvent} for the fallback semantics that
-   * keep `globalThis.renderPage`-style bundles working.
-   */
   readonly engineContext: LynxEngineContextImpl = new LynxEngineContextImpl();
+  readonly nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
 
   // A `.web.bundle` url is only ever loaded one way — as a lazy component
   // (`queryComponent`) or as an external bundle (`loadExternalBundle`), never
@@ -501,21 +497,7 @@ export class LynxViewInstance implements AsyncDisposable {
     // `LynxShell::Destroy` / `BTSRuntime`, which likewise fires before the
     // engine is torn down. `dispatchEvent` runs listeners synchronously, so
     // the card's cleanup has completed by the time this returns.
-    try {
-      // `data` is `undefined` rather than an empty array on purpose: unlike
-      // `__RenderPage` / `__UpdatePage`, this event does not travel through the
-      // engine's argument-packing path, so it carries no positional arguments.
-      // Cards subscribe to it purely as a teardown signal.
-      this.engineContext.dispatchEvent({
-        type: EngineMessageEventType.DestroyLifetime,
-        data: undefined,
-      });
-    } catch (e) {
-      // A throwing card cleanup must not abort teardown of the rest of the
-      // instance, otherwise we leak workers and DOM listeners.
-      console.error('[lynx-web] error while dispatching __DestroyLifetime', e);
-    }
-    this.engineContext.dispose();
+    disposeHostContexts(this.engineContext, this.nativeContext);
     this.boundingClientRectService.dispose();
     this.intersectionObserverService.dispose();
     await this.backgroundThread[Symbol.asyncDispose]();

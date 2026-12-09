@@ -112,6 +112,7 @@
   initial-value: flex-start;
 }
 
+:where([part="page"]),
 x-view,
 x-blur-view,
 scroll-view,
@@ -154,6 +155,7 @@ x-view::--webkit-scrollbar {
 /**
  * only enable this toggle logic for those container elements
  */
+:where([part="page"]),
 x-view,
 scroll-view,
 x-foldview-header-ng,
@@ -206,6 +208,7 @@ list-item {
   );
 }
 
+:where([part="page"]),
 x-view,
 x-foldview-header-ng,
 x-foldview-ng,

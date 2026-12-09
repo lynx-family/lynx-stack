@@ -2,10 +2,23 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { requestIslandBundle } from '@lynx-js/islands';
-import type { IslandEntry, IslandRenderer } from '@lynx-js/islands';
+import {
+  allocateIslandInstanceId,
+  emitIslandEvent,
+  registerIslandEventListener,
+  requestIslandBundle,
+} from '@lynx-js/islands';
+import type {
+  IslandBackgroundContext,
+  IslandEntry,
+  IslandEvent,
+  IslandRenderer,
+} from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
-import type { IslandEntry as ReactIslandEntry } from '@lynx-js/islands/react';
+import type {
+  IslandProps,
+  IslandEntry as ReactIslandEntry,
+} from '@lynx-js/islands/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 const entry: IslandEntry = {
@@ -39,7 +52,51 @@ const renderer: IslandRenderer<{ title: string }> = {
     __AppendElement(node, __CreateRawText(props.title));
     void nativePage;
   },
+  onBackgroundReady(_props, context) {
+    const id: string | undefined = context?.instanceId;
+    void id;
+  },
   update: () => undefined,
   dispose: () => undefined,
 };
-void renderer;
+renderer.onBackgroundReady?.({ title: 'Preview' });
+const context: IslandBackgroundContext = {
+  instanceId: allocateIslandInstanceId(),
+};
+renderer.onBackgroundReady?.({ title: 'Mounted' }, context);
+
+interface Quote {
+  symbol: string;
+  price: number;
+}
+interface QuoteEvent {
+  type: 'quote';
+  payload: Quote;
+}
+const handleQuote = (event: QuoteEvent) => event.payload.price;
+declare const enabled: boolean;
+declare const handleError: (message: string) => void;
+const quoteProps = { symbol: 'LYNX' };
+<Island
+  entry={inline}
+  props={quoteProps}
+  onEvent={enabled ? handleQuote : undefined}
+  onError={enabled ? handleError : undefined}
+/>;
+// @ts-expect-error A quote-only handler cannot handle every IslandEvent.
+const tooNarrow: IslandProps<typeof quoteProps, IslandEvent>['onEvent'] =
+  handleQuote;
+void tooNarrow;
+const unregister = registerIslandEventListener<QuoteEvent>(
+  context.instanceId,
+  handleQuote,
+);
+emitIslandEvent<QuoteEvent>(context.instanceId, {
+  type: 'quote',
+  payload: { symbol: 'LYNX', price: 42 },
+});
+// @ts-expect-error QuoteEvent requires a payload.
+emitIslandEvent<QuoteEvent>(context.instanceId, { type: 'quote' });
+unregister();
+// @ts-expect-error Events must have a string type.
+emitIslandEvent(context.instanceId, { type: 123 });

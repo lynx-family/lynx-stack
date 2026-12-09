@@ -653,6 +653,30 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await expect(target).toHaveCSS('background-color', 'rgb(0, 128, 0)'); // green
     });
+    test('basic-page-container-layout', async ({ page }, { title }) => {
+      await goto(page, title);
+      const target = page.locator('[part="page"]');
+      await expect(target).toHaveCSS('display', 'flex');
+      await expect(target).toHaveCSS('flex-direction', 'column');
+      await expect(target).toHaveCSS('flex-wrap', 'wrap');
+      const first = page.locator('#first');
+      const second = page.locator('#second');
+      await expect(first).toHaveCSS('flex-shrink', '0.5');
+      await expect(second).toHaveCSS('flex-shrink', '0.5');
+      const firstBox = await first.boundingBox();
+      const secondBox = await second.boundingBox();
+      expect(secondBox!.y).toBe(firstBox!.y + firstBox!.height);
+      expect(secondBox!.x).toBe(firstBox!.x);
+      await first.click();
+      await expect(target).toHaveCSS('flex-direction', 'row-reverse');
+      await expect(target).toHaveCSS('flex-wrap', 'nowrap');
+      await expect(target).toHaveCSS('justify-content', 'center');
+      for (const item of [first, second]) {
+        await expect(item).toHaveCSS('flex-shrink', '0');
+        await expect(item).toHaveCSS('flex-grow', '2');
+        await expect(item).toHaveCSS('align-self', 'start');
+      }
+    });
     test('basic-useeffect-hydrate', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(100);

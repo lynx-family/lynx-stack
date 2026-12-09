@@ -26,9 +26,13 @@ Load bundle URLs from trusted producers. Their scripts execute in the host's run
 
 Pass native view attributes to `Island`, including `id`, `className`, `style`, accessibility attributes, event handlers and refs. Use `props` for the producer's JSON-serializable data and `onError` to handle loading or rendering errors.
 
+Use `onEvent` for producer notifications. The host and producer must agree on the event shape: TypeScript only requires a string `type`; payloads must still be JSON-serializable and are not validated at runtime. A callback typed with a plain interface (including nested interfaces) needs no index signature. The host calls it synchronously on the background thread without a `this` receiver. Synchronous exceptions go to `onError` (or `lynx.reportError` by default). Returned promises are not awaited: handle rejections inside an async callback.
+
 In the default asynchronous mode, available bundles can render in the host's first frame, while pending bundles load without blocking. Use `entry={{ url: bundleUrl, name: 'card', mode: 'sync' }}` to call Native `wait(5)` for a pending bundle so its content can participate in the first frame. The five-second wait budget adds resource loading time to rendering. If the wait times out, throws, or is unavailable (including on Web), the same request continues asynchronously; provide a host placeholder when needed. A pending request is shared across modes and waits at most once in each thread's runtime.
 
 Synchronous loading waits for the bundle, not for background interactions. Create first-frame content from initial props in `render`, then start background-dependent work in `onBackgroundReady`.
+
+`onBackgroundReady` runs once per mount, with the latest props and, if `onEvent` was provided, after its subscription is installed. It is a signal to start work, not a second props update. Use `update(props)` for changes to the data; these do not wait for readiness. Adding `onEvent` after readiness takes effect when the background subscription is installed: earlier events are not replayed, and readiness is not signaled again.
 
 Choose the loading policy through `entry.mode`. The Island runtime passes the resource URL through unchanged and does not interpret URL query parameters as a loading mode.
 
@@ -110,7 +114,7 @@ For first-frame rendering, create visible nodes from the initial props in `rende
 
 ## Other hosts
 
-The root entry point provides three functions for implementing a host adapter in another DSL.
+The root entry point provides the loading and mounting APIs for host adapters in other DSLs.
 
 | Thread     | API                                               | When to use it                                                                                                                                                         |
 | ---------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,5 +125,9 @@ The root entry point provides three functions for implementing a host adapter in
 For a host with a mount lifecycle, pass a third argument to `initializeIslandBackground(url, name, isActive)`. The runtime checks `isActive()` after the shared download. An inactive caller receives `undefined` and skips evaluation. Other callers can still use the same bundle.
 
 When background initialization completes, pass the resolved name to the main thread and mount any instance still waiting. Call `onBackgroundReady?.(props)` once on the mounted renderer, using the latest props. Forward later prop changes to `update` and call `dispose` on unmount. Use a new resource URL for a new deployment.
+
+To support producer events, call `allocateIslandInstanceId()` from `@lynx-js/islands` on the background thread for each mount. Subscribe with `registerIslandEventListener(instanceId, listener)` before signaling readiness. Pass the same ID to the main thread for `onBackgroundReady?.(props, { instanceId })`. Keep the ID on prop updates; on entry replacement or unmount, call the returned cleanup function. Do not derive IDs from container IDs or adapter-local counters: independently bundled hosts share the page's event emitter.
+
+The ReactLynx adapter supplies the context; older hosts and standalone previews can omit it. In producers, read `context?.instanceId` and emit host events only when an ID is present. Other background interactions do not need an ID.
 
 The [ReactLynx host and Vanilla producer](../../examples/lynxml-external) show these roles in a running application, with the producer's scripts and stylesheet authored in LynXML.

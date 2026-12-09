@@ -5,7 +5,7 @@ import './jsdom.js';
 import { beforeEach, describe, expect, rstest, test } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import { LynxEngineContextImpl } from '../ts/client/mainthread/LynxEngineContext.js';
-import { EngineMessageEventType } from '../ts/constants.js';
+import { destroyLifetimeEvent } from '../ts/constants.js';
 
 /**
  * Drive `LynxViewInstance`'s teardown path without standing up a real worker,
@@ -22,14 +22,9 @@ describe('__DestroyLifetime on teardown', () => {
     disposeCalls = [];
 
     instance = Object.create(LynxViewInstance.prototype) as LynxViewInstance;
-    // `engineContext` is a readonly class field, so install it the way the
-    // real constructor would.
-    Object.defineProperty(instance, 'engineContext', {
-      value: new LynxEngineContextImpl(),
-      writable: false,
-      configurable: true,
-    });
     Object.assign(instance, {
+      engineContext: new LynxEngineContextImpl(),
+      nativeContext: new LynxEngineContextImpl('NATIVECONTEXT'),
       boundingClientRectService: {
         dispose: () => disposeCalls.push('boundingClientRect'),
       },
@@ -51,24 +46,26 @@ describe('__DestroyLifetime on teardown', () => {
 
   test('dispatches __DestroyLifetime when the instance is disposed', async () => {
     const cleanup = rstest.fn();
-    instance.engineContext.addEventListener(
-      EngineMessageEventType.DestroyLifetime,
-      cleanup,
-    );
+    const wrongSource = rstest.fn();
+    instance.engineContext.addEventListener(destroyLifetimeEvent, wrongSource);
+    instance.nativeContext.addEventListener(destroyLifetimeEvent, cleanup);
 
     await instance[Symbol.asyncDispose]();
 
     expect(cleanup).toHaveBeenCalledTimes(1);
-    expect(
-      (cleanup.mock.calls[0]![0] as unknown as { type: string }).type,
-    ).toBe('__DestroyLifetime');
+    expect(cleanup).toHaveBeenCalledWith({
+      type: '__DestroyLifetime',
+      origin: 'NATIVECONTEXT',
+      data: undefined,
+    });
+    expect(wrongSource).not.toHaveBeenCalled();
   });
 
   test('the card can still clean up element listeners during the event', async () => {
     // The card's cleanup must run while the element tree is still intact, so
     // __DestroyLifetime has to fire *before* the binding is torn down.
-    instance.engineContext.addEventListener(
-      EngineMessageEventType.DestroyLifetime,
+    instance.nativeContext.addEventListener(
+      destroyLifetimeEvent,
       () => disposeCalls.push('cardCleanup'),
     );
 
@@ -83,8 +80,8 @@ describe('__DestroyLifetime on teardown', () => {
 
   test('listeners are dropped after disposal', async () => {
     const cleanup = rstest.fn();
-    instance.engineContext.addEventListener(
-      EngineMessageEventType.DestroyLifetime,
+    instance.nativeContext.addEventListener(
+      destroyLifetimeEvent,
       cleanup,
     );
 
@@ -93,12 +90,10 @@ describe('__DestroyLifetime on teardown', () => {
 
     // the proxy must not retain card closures past teardown
     expect(
-      instance.engineContext.hasEventListener(
-        EngineMessageEventType.DestroyLifetime,
-      ),
+      instance.nativeContext.hasEventListener(destroyLifetimeEvent),
     ).toBe(false);
-    instance.engineContext.dispatchEvent({
-      type: EngineMessageEventType.DestroyLifetime,
+    instance.nativeContext.dispatchEvent({
+      type: destroyLifetimeEvent,
       data: undefined,
     });
     expect(cleanup).toHaveBeenCalledTimes(1);
@@ -115,8 +110,8 @@ describe('__DestroyLifetime on teardown', () => {
     const consoleError = rstest.spyOn(console, 'error').mockImplementation(
       () => {},
     );
-    instance.engineContext.addEventListener(
-      EngineMessageEventType.DestroyLifetime,
+    instance.nativeContext.addEventListener(
+      destroyLifetimeEvent,
       () => {
         throw new Error('card cleanup blew up');
       },

@@ -2,10 +2,102 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { GlobalEventEmitter } from '@lynx-js/types';
+
 import { fetchIslandBundle } from './bundle.js';
+import { getIslandEventEmitter, islandEventName } from './emit-island-event.js';
 import { loadInlineIsland } from './inline.js';
 
+/** A JSON value that can travel in an Island event. @public */
+export type IslandEventValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly IslandEventValue[]
+  | { readonly [key: string]: IslandEventValue };
+
+/** A named notification from one Island instance. Producers must keep all event fields JSON-serializable. @public */
+export interface IslandEvent {
+  /** The business action reported by the producer. */
+  readonly type: string;
+}
+
 const initializedBundles = new Map<string, Set<string>>();
+const runtimeToken = Math.random().toString(36).slice(2, 10);
+let nextInstanceId = 0;
+
+type EventListener = (event: unknown) => void;
+type Subscribe = (instanceId: string, listener: EventListener) => () => void;
+let eventRouters: WeakMap<GlobalEventEmitter, Subscribe> | undefined;
+
+function createEventRouter(emitter: GlobalEventEmitter): Subscribe {
+  const listenersById = new Map<string, Set<EventListener>>();
+  const dispatch = (instanceId: unknown, event: unknown): void => {
+    if (typeof instanceId !== 'string') return;
+    const listeners = listenersById.get(instanceId);
+    if (!listeners) return;
+    for (const listener of [...listeners]) {
+      if (listeners.has(listener)) listener(event);
+    }
+  };
+  emitter.addListener(islandEventName, dispatch);
+  let detachPending = false;
+  return (instanceId, listener) => {
+    let listeners = listenersById.get(instanceId);
+    if (!listeners) {
+      listeners = new Set();
+      listenersById.set(instanceId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      if (!listeners.delete(listener) || listeners.size > 0) return;
+      listenersById.delete(instanceId);
+      if (listenersById.size > 0 || detachPending) return;
+      detachPending = true;
+      void Promise.resolve().then(() => {
+        detachPending = false;
+        if (listenersById.size > 0) return;
+        emitter.removeListener(islandEventName, dispatch);
+        eventRouters?.delete(emitter);
+      });
+    };
+  };
+}
+
+/**
+ * Allocate an opaque event ID on the background thread for one Island mount.
+ * Keep the ID across prop updates and allocate a new one when replacing the mount.
+ * @public
+ */
+export function allocateIslandInstanceId(): string {
+  'background only';
+  return `island:${runtimeToken}:${++nextInstanceId}`;
+}
+
+/**
+ * Register a background-thread event listener for one mounted island instance.
+ * Host adapters call this with the mount's `instanceId` and invoke the returned
+ * cleanup function when the entry changes or the mount unmounts. An empty ID registers no listener.
+ * @public
+ */
+export function registerIslandEventListener<
+  Event extends IslandEvent = IslandEvent,
+>(
+  instanceId: string,
+  listener: (event: Event) => void,
+): () => void {
+  'background only';
+  const emitter = instanceId && getIslandEventEmitter();
+  if (!emitter) return () => undefined;
+  eventRouters ??= new WeakMap();
+  let subscribe = eventRouters.get(emitter);
+  if (!subscribe) {
+    subscribe = createEventRouter(emitter);
+    eventRouters.set(emitter, subscribe);
+  }
+  return subscribe(instanceId, event => listener(event as Event));
+}
 
 /**
  * Initialize the logical entry on the background thread and resolve with its bundle name.

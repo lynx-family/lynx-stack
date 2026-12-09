@@ -3,6 +3,25 @@ import { test, expect } from '@lynx-js/playwright-fixtures';
 test.describe('SSR No JS', () => {
   test.use({ javaScriptEnabled: false });
 
+  for (
+    const [caseName, direction] of [
+      ['basic-page-container-layout', 'column'],
+      ['basic-pink-rect', 'column'],
+      ['config-css-default-display-linear-false', 'row'],
+    ] as const
+  ) {
+    test(`page layout: ${caseName}`, async ({ page }) => {
+      await page.goto(`/ssr?casename=${caseName}`);
+      const root = page.locator('[part="page"]');
+      await expect(root).toHaveCSS('display', 'flex');
+      await expect(root).toHaveCSS('flex-direction', direction);
+      if (caseName === 'basic-page-container-layout') {
+        await expect(root).toHaveCSS('flex-wrap', 'wrap');
+        await expect(page.locator('#second')).toHaveCSS('flex-shrink', '0.5');
+      }
+    });
+  }
+
   for (const setting of ['true', 'false', 'default']) {
     test(`config-css-inheritance-${setting}`, async ({ page }) => {
       const query = new URLSearchParams({

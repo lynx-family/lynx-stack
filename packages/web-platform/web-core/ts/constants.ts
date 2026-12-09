@@ -45,9 +45,10 @@ export const i18nResourceMissedEventName = 'i18nResourceMissed' as const;
 export const EngineMessageEventType = /*#__PURE__*/ {
   RenderPage: '__RenderPage',
   UpdatePage: '__UpdatePage',
-  DestroyLifetime: '__DestroyLifetime',
   UpdateGlobalProps: '__UpdateGlobalProps',
 } as const;
+
+export const destroyLifetimeEvent = '__DestroyLifetime' as const;
 
 export const uniqueIdSymbol = /*#__PURE__*/ Symbol('uniqueId');
 

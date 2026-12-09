@@ -79,7 +79,6 @@
   const page = __CreatePage('0', 0);
   const pageId = __GetElementUniqueID(page);
   const engine = lynx.getEngine();
-  const backgroundThread = lynx.getJSContext();
   const listeners = [];
   const tabNodes = [];
   let activeIndex = 0;
@@ -174,23 +173,22 @@
       __RemoveEventListener(listener.node, listener.name, listener.handler, listener.options);
     });
     engine.removeEventListener('__RenderPage', onRenderPage);
-    engine.removeEventListener('__DestroyLifetime', cleanup);
-    backgroundThread.dispatchEvent({ type: '__DestroyLifetime', data: undefined });
+    lynx.getNative().removeEventListener('__DestroyLifetime', cleanup);
     tabNodes.splice(0);
     panelSlot = undefined;
   }
 
   engine.addEventListener('__RenderPage', onRenderPage);
-  engine.addEventListener('__DestroyLifetime', cleanup);
+  lynx.getNative().addEventListener('__DestroyLifetime', cleanup);
 </script>
 
 <script thread="background">
-  const mainThread = lynx.getCoreContext();
+  const native = lynx.getNative();
 
   function cleanupBackground() {
-    mainThread.removeEventListener('__DestroyLifetime', cleanupBackground);
+    native.removeEventListener('__DestroyLifetime', cleanupBackground);
   }
 
-  mainThread.addEventListener('__DestroyLifetime', cleanupBackground);
+  native.addEventListener('__DestroyLifetime', cleanupBackground);
 </script>
 </lynx>
