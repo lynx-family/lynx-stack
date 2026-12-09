@@ -95,17 +95,19 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
     ref: ForwardedRef<NodesRef>,
   ) {
     const resource = useIsland(entry, onEvent, onError);
+    const fallbackState = fallback === undefined
+      ? undefined
+      : resource.fallbackState;
     const attach = useIslandRenderer({
       props,
       mainRef: viewProps['main-thread:ref'],
+      showingFallback: fallbackState !== undefined,
       ...resource,
     });
-    if (fallback !== undefined && resource.fallbackState !== undefined) {
+    if (fallbackState !== undefined) {
       return (
-        <view {...viewProps} key='fallback' ref={ref}>
-          {typeof fallback === 'function'
-            ? fallback(resource.fallbackState)
-            : fallback}
+        <view {...viewProps} key='fallback' ref={ref} main-thread:ref={attach}>
+          {typeof fallback === 'function' ? fallback(fallbackState) : fallback}
         </view>
       );
     }

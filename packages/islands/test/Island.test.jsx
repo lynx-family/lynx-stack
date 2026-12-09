@@ -6,7 +6,7 @@ import { beforeEach, expect, rstest, test } from '@rstest/core';
 
 import { emitIslandEvent } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
-import { useEffect } from '@lynx-js/react';
+import { runOnMainThread, useEffect, useMainThreadRef } from '@lynx-js/react';
 import {
   fireEvent,
   render,
@@ -1789,6 +1789,196 @@ test('fallback retry called after unmount is a no-op', async () => {
   capturedRetry();
   await waitSchedule();
   expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+});
+
+test('a failed sibling island restarts background initialization after another sibling recovers the shared bundle', async () => {
+  const url = 'shared-recovery';
+  const { main, background } = setupFirstScreen(url, () => undefined);
+  const resolvers = [];
+  background.fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      resolvers.push(resolve);
+    },
+  }));
+  const renderers = {
+    alpha: {
+      render: rstest.fn(),
+      update: rstest.fn(),
+      onBackgroundReady: rstest.fn(),
+      dispose: rstest.fn(),
+    },
+    beta: {
+      render: rstest.fn(),
+      update: rstest.fn(),
+      onBackgroundReady: rstest.fn(),
+      dispose: rstest.fn(),
+    },
+  };
+  main.lynx.loadScript = section => ({
+    create: () =>
+      section === 'alpha__main-thread' ? renderers.alpha : renderers.beta,
+  });
+
+  let retryAlpha;
+  const ui = tick => (
+    <view>
+      <Island
+        entry={{ url, name: 'alpha' }}
+        props={{ tick }}
+        onError={() => undefined}
+        fallback={state => {
+          if (state.status === 'error') retryAlpha = state.retry;
+          return <text>{`alpha:${state.status}`}</text>;
+        }}
+      />
+      <Island
+        entry={{ url, name: 'beta' }}
+        props={{ tick }}
+        onError={() => undefined}
+        fallback={state => <text>{`beta:${state.status}`}</text>}
+      />
+    </view>
+  );
+
+  const { rerender } = render(ui(0));
+  await waitSchedule();
+  resolvers[0]({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(typeof retryAlpha).toBe('function');
+
+  retryAlpha();
+  await waitSchedule();
+  resolvers[1]({ code: 0, url });
+  await waitSchedule();
+
+  // Rerender sibling beta now that the shared bundle is resolved.
+  rerender(ui(1));
+  await waitSchedule();
+
+  expect(renderers.alpha.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(renderers.beta.render).toHaveBeenCalledTimes(1);
+  expect(renderers.beta.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).toHaveBeenCalledWith('alpha', {
+    bundleName: url,
+  });
+  expect(background.loadScript).toHaveBeenCalledWith('beta', {
+    bundleName: url,
+  });
+});
+
+test('switching from a mounted island to a pending fallback preserves main-thread ref and forwards fallback ref errors', async () => {
+  inlineModules.main.registerInlineIsland('ref-ready', () => ({
+    create: () => ({
+      render: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('ref-ready', () => ({}));
+
+  const url = 'ref-pending';
+  setupFirstScreen(url, () => undefined);
+  const errors = [];
+  let markRefAlive;
+  function Host({ entry, useThrowingRef }) {
+    const ref = useMainThreadRef(null);
+    markRefAlive = runOnMainThread(tag => {
+      'main thread';
+      ref.current?.setAttribute('ref-alive', tag);
+    });
+    return (
+      <Island
+        main-thread:ref={useThrowingRef ? throwingRef : ref}
+        entry={entry}
+        props={{}}
+        fallback={<text>loading</text>}
+        onError={msg => errors.push(msg)}
+      />
+    );
+  }
+
+  const { container, rerender } = render(
+    <Host entry={{ name: 'ref-ready' }} useThrowingRef={false} />,
+  );
+  await waitSchedule();
+  await markRefAlive('initial');
+  expect(container.firstChild.getAttribute('ref-alive')).toBe('initial');
+
+  // Switch to pending external entry: old island cleanup must not clear fallback ref.
+  rerender(
+    <Host entry={{ url, name: 'card' }} useThrowingRef={false} />,
+  );
+  globalThis.lynxTestingEnv.switchToMainThread();
+  await Promise.resolve();
+  globalThis.lynxTestingEnv.switchToBackgroundThread();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  await markRefAlive('fallback');
+  expect(container.firstChild.getAttribute('ref-alive')).toBe('fallback');
+
+  // Throwing main-thread:ref while fallback is displayed reports through onError.
+  rerender(
+    <Host entry={{ url, name: 'card' }} useThrowingRef />,
+  );
+  await waitSchedule();
+  expect(errors).toContain('Error: ref attach');
+});
+
+test('removing fallback to allow a successful remount clears the previous mount error', async () => {
+  let attempts = 0;
+  inlineModules.main.registerInlineIsland('recover-toggle', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('first render failed');
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('recover-toggle', () => ({}));
+
+  const fallback = state => (
+    <text>{state.status === 'error' ? `err:${state.error}` : 'loading'}</text>
+  );
+  const { container, rerender } = render(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      fallback={fallback}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'err:Error: first render failed',
+  );
+
+  // Disable fallback so the island container mounts and succeeds on attempt 2.
+  rerender(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
+
+  // Restoring fallback keeps showing the healthy mounted island.
+  rerender(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      fallback={fallback}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
 });
 
 test('fallback retry remounts after a transient main-thread mount error', async () => {

@@ -44,12 +44,14 @@ export interface IslandResource {
   instanceId: string;
   bundleName: string | undefined;
   backgroundReady: boolean;
+  hadMountError: boolean;
   fallbackState: IslandFallbackState | undefined;
   onMainThreadError: (
     instanceId: string,
     message: string,
     isMountError: boolean,
   ) => void;
+  onMountSuccess: (instanceId: string) => void;
 }
 
 function reportIslandError(message: string): void {
@@ -126,6 +128,7 @@ export function useIsland<Event extends IslandEvent>(
   const [result, setResult] = useState<{
     instanceId: string;
     error?: string;
+    downloadFailed?: boolean;
   }>();
   const [mountError, setMountError] = useState<{
     instanceId: string;
@@ -161,6 +164,14 @@ export function useIsland<Event extends IslandEvent>(
     [],
   );
 
+  const onMountSuccess = useCallback((mountedInstanceId: string) => {
+    'background only';
+    if (mountedInstanceId !== latestMount.current.instanceId) return;
+    setMountError(current =>
+      current?.instanceId === mountedInstanceId ? undefined : current
+    );
+  }, []);
+
   // Initialize the background entry on mount and whenever its URL or name changes.
   useEffect(() => {
     let active = true;
@@ -170,7 +181,11 @@ export function useIsland<Event extends IslandEvent>(
       }
     }, error => {
       if (active) {
-        setResult({ instanceId, error: String(error) });
+        setResult({
+          instanceId,
+          error: String(error),
+          downloadFailed: requestIslandBundle(url) === undefined,
+        });
       }
     });
     return () => {
@@ -183,6 +198,16 @@ export function useIsland<Event extends IslandEvent>(
 
   const matchesMount = result?.instanceId === instanceId;
   const error = matchesMount ? result.error : undefined;
+  const shouldRecover = Boolean(
+    matchesMount && result.downloadFailed && bundleName,
+  );
+  // Restart background initialization if a shared bundle download later recovered.
+  useEffect(() => {
+    if (shouldRecover) {
+      setAttempt(current => current + 1);
+    }
+  }, [shouldRecover]);
+
   // Report each failure once to the latest handler without restarting initialization.
   useEffect(() => {
     if (error !== undefined && reportedError.current !== instanceId) {
@@ -191,8 +216,9 @@ export function useIsland<Event extends IslandEvent>(
     }
   }, [instanceId, error, report]);
 
+  const hadMountError = mountError?.instanceId === instanceId;
   let fallbackError: string | undefined;
-  if (mountError?.instanceId === instanceId) {
+  if (hadMountError) {
     fallbackError = mountError.error;
   } else if (!bundleName) {
     fallbackError = error;
@@ -217,7 +243,9 @@ export function useIsland<Event extends IslandEvent>(
     instanceId,
     bundleName,
     backgroundReady: matchesMount && error === undefined && subscriptionReady,
+    hadMountError,
     fallbackState,
     onMainThreadError,
+    onMountSuccess,
   };
 }

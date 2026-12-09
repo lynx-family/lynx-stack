@@ -9,7 +9,7 @@ const mathBundleURL = new URL(
     ?? `http://localhost:${port}/math.lynx.bundle`,
 );
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   source: {
     entry: { host: './src/index.jsx' },
     define: {
@@ -18,7 +18,9 @@ export default defineConfig({
         `http://localhost:${port}/label.lynx.bundle`,
       ),
       __SLOW_LABEL_BUNDLE_URL__: JSON.stringify(
-        `http://localhost:${port}/slow/label.lynx.bundle`,
+        command === 'dev'
+          ? `http://localhost:${port}/slow/label.lynx.bundle`
+          : `http://localhost:${port}/label.lynx.bundle`,
       ),
       __MISSING_BUNDLE_URL__: JSON.stringify(
         `http://localhost:${port}/missing.lynx.bundle`,
@@ -49,4 +51,4 @@ export default defineConfig({
       { name: 'dist-external-bundle/label' },
     ],
   },
-});
+}));
