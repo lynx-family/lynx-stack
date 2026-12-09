@@ -38,37 +38,25 @@ function useIslandEventSubscription<Event extends IslandEvent>(
   onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void,
 ): boolean {
-  const latest = useRef({ instanceId, onEvent, report });
-  latest.current = { instanceId, onEvent, report };
   const listening = onEvent !== undefined;
   const subscription = useMemo(
     () => listening ? { instanceId } : undefined,
     [instanceId, listening],
   );
+  const latest = useRef({ subscription, onEvent, report });
+  latest.current = { subscription, onEvent, report };
   const [installed, setInstalled] = useState<typeof subscription>();
   useEffect(() => {
     if (!subscription) return;
-    let active = true;
     const unsubscribe = registerIslandEventListener<Event>(
       subscription.instanceId,
       (event, callback) => {
-        if (!active || latest.current.instanceId !== subscription.instanceId) {
-          return;
-        }
+        if (latest.current.subscription !== subscription) return;
         const handler = latest.current.onEvent;
         const reply = callback
           ? (...args: [result?: unknown]) => {
-            if (
-              !active
-              || latest.current.instanceId !== subscription.instanceId
-            ) {
-              return;
-            }
-            if (args.length === 0) {
-              callback();
-            } else {
-              callback(args[0]);
-            }
+            if (latest.current.subscription !== subscription) return;
+            callback(...args);
           }
           : undefined;
         try {
@@ -84,10 +72,7 @@ function useIslandEventSubscription<Event extends IslandEvent>(
       },
     );
     setInstalled(subscription);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
+    return unsubscribe;
   }, [subscription]);
   return !subscription || installed === subscription;
 }

@@ -6,6 +6,7 @@ import { beforeEach, expect, rstest, test } from '@rstest/core';
 
 import { emitIslandEvent } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
+import { useEffect } from '@lynx-js/react';
 import {
   fireEvent,
   render,
@@ -313,6 +314,90 @@ test('background event callbacks reply once synchronously or asynchronously and 
   await waitSchedule();
   unmountedReply?.({ accepted: true });
   expect(afterUnmount).not.toHaveBeenCalled();
+});
+
+test('same-commit sibling effects running before Island cleanup cannot deliver stale events or replies', async () => {
+  const instanceIds = [];
+  for (const name of ['dialog', 'other']) {
+    inlineModules.main.registerInlineIsland(name, () => ({
+      create: () => ({
+        render: rstest.fn(),
+        onBackgroundReady(_props, { instanceId }) {
+          instanceIds.push(instanceId);
+        },
+        update: rstest.fn(),
+        dispose: rstest.fn(),
+      }),
+    }));
+    inlineModules.background.registerInlineIsland(name, () => ({}));
+  }
+
+  let onCleanup;
+  let cleanupRuns = 0;
+  function Trigger({ step }) {
+    useEffect(() => () => {
+      cleanupRuns++;
+      onCleanup?.();
+    }, [step]);
+    return <view />;
+  }
+
+  const received = [];
+  let savedReply;
+  const ui = (step, name, onEvent) => (
+    <view>
+      <Trigger step={step} />
+      <Island entry={{ name }} props={{ step }} onEvent={onEvent} />
+    </view>
+  );
+
+  const handler = (event, callback) => {
+    received.push(event);
+    savedReply = callback;
+  };
+  const { rerender } = render(ui(1, 'dialog', handler), {
+    enableMainThread: true,
+    enableBackgroundThread: true,
+  });
+  await waitSchedule();
+  const [mountId] = instanceIds;
+
+  // Case 1: Removing onEvent invalidates saved replies and events before Island cleanup runs.
+  const replyOnRemove = rstest.fn();
+  emitIslandEvent(mountId, { type: 'before-remove' }, replyOnRemove);
+  expect(received).toEqual([{ type: 'before-remove' }]);
+  onCleanup = () => {
+    savedReply?.({ accepted: true });
+    emitIslandEvent(mountId, { type: 'during-remove-commit' });
+  };
+  rerender(ui(2, 'dialog', undefined));
+  await waitSchedule();
+  expect(cleanupRuns).toBe(1);
+  expect(replyOnRemove).not.toHaveBeenCalled();
+  expect(received).toEqual([{ type: 'before-remove' }]);
+
+  // Case 2: Switching entries invalidates saved replies and events before Island cleanup runs.
+  onCleanup = undefined;
+  rerender(ui(3, 'dialog', handler));
+  await waitSchedule();
+  const replyOnSwitch = rstest.fn();
+  emitIslandEvent(mountId, { type: 'before-switch' }, replyOnSwitch);
+  expect(received).toEqual([
+    { type: 'before-remove' },
+    { type: 'before-switch' },
+  ]);
+  onCleanup = () => {
+    savedReply?.({ accepted: true });
+    emitIslandEvent(mountId, { type: 'during-switch-commit' });
+  };
+  rerender(ui(4, 'other', handler));
+  await waitSchedule();
+  expect(cleanupRuns).toBe(3);
+  expect(replyOnSwitch).not.toHaveBeenCalled();
+  expect(received).toEqual([
+    { type: 'before-remove' },
+    { type: 'before-switch' },
+  ]);
 });
 
 test('mounts without onEvent skip GlobalEventEmitter registration until a handler is provided', async () => {

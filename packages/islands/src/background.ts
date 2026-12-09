@@ -116,15 +116,10 @@ export function registerIslandEventListener<
   }
   let active = true;
   const unsubscribe = subscribe(instanceId, (event, callback) => {
-    if (!active) return;
     if (callback) {
       const guarded: EventResponder = (...args: [result?: unknown]) => {
         if (!active) return;
-        if (args.length === 0) {
-          callback();
-        } else {
-          callback(args[0]);
-        }
+        callback(...args);
       };
       listener(event as Event, guarded);
     } else {
