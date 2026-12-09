@@ -8,10 +8,13 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
 import {
   globalCommitContext,
+  isElementTemplateHydrated,
+  resetElementTemplateHydrated,
   resetGlobalCommitContext,
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
+import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
@@ -27,19 +30,11 @@ import { clearPendingRefs, flushPendingRefs, hasPendingRefs } from '../prop-adap
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
-let hasHydrated = false;
 const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
 
-export function markElementTemplateHydrated(): void {
-  hasHydrated = true;
-}
-
-export function isElementTemplateHydrated(): boolean {
-  return hasHydrated;
-}
-
 export function resetElementTemplateCommitState(): void {
-  hasHydrated = false;
+  resetElementTemplateHydrated();
+  pageElementTemplateRoot.takePatch();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
 }
@@ -72,13 +67,14 @@ function cleanupFailedElementTemplateCommit(
 ): void {
   dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
   clearPendingRefs();
+  pageElementTemplateRoot.takePatch();
   resetGlobalCommitContext();
   setPipeline(undefined);
   scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 }
 
 function flushElementTemplateCommitChanges(): void {
-  const hasNativeOps = globalCommitContext.ops.length > 0;
+  const hasNativeOps = pageElementTemplateRoot.patch.length > 0;
   const hasDelayedRunOnMainThread = delayedRunOnMainThreadData.length > 0;
   const hasUpdatePayload = hasNativeOps
     || !isEmptyObject(globalCommitContext.flushOptions)
@@ -113,7 +109,10 @@ function flushElementTemplateCommitChanges(): void {
 
     let updateEvent: ReturnType<typeof packElementTemplateCommitUpdateEvent>;
     try {
-      updateEvent = packElementTemplateCommitUpdateEvent(delayedRunOnMainThreadPayload);
+      updateEvent = packElementTemplateCommitUpdateEvent(
+        pageElementTemplateRoot.patch,
+        delayedRunOnMainThreadPayload,
+      );
     } catch (error) {
       cleanupFailedElementTemplateCommit(removedSubtreesAwaitingTeardown, delayedRunOnMainThreadPayload);
       throw error;
@@ -124,6 +123,7 @@ function flushElementTemplateCommitChanges(): void {
   // When native ops exist, patch first so a newly attached ref observes the
   // committed native state. Ref-only commits still flush through this path.
   flushPendingRefs();
+  pageElementTemplateRoot.takePatch();
   resetGlobalCommitContext();
   // Match Snapshot's cleanup boundary: start the delayed teardown only
   // after the bridge dispatch, so background JS objects are not torn down
@@ -153,14 +153,14 @@ export function installElementTemplateCommitHook(): void {
       }
     }
 
-    if (__BACKGROUND__ && !hasHydrated && hasPendingRefs()) {
+    if (__BACKGROUND__ && !isElementTemplateHydrated() && hasPendingRefs()) {
       // User effects can run before ET hydrate arrives, so ordinary refs must be
       // attached on the background commit even though native UI ops are delayed.
       flushPendingRefs();
     } else if (
-      __BACKGROUND__ && hasHydrated
+      __BACKGROUND__ && isElementTemplateHydrated()
       && (
-        globalCommitContext.ops.length > 0
+        pageElementTemplateRoot.patch.length > 0
         || !isEmptyObject(globalCommitContext.flushOptions)
         || hasPendingRefs()
         || delayedRunOnMainThreadData.length > 0

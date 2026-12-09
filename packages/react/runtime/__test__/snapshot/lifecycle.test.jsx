@@ -1,3 +1,4 @@
+import { pageSnapshotRoot } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component, options, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -5,11 +6,6 @@ import { useEffect, useLayoutEffect, useState } from '../../src/index';
 import { globalEnvManager } from './utils/envManager';
 import { waitSchedule } from './utils/nativeMethod';
 import { globalCommitTaskMap, replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';
-import {
-  __globalSnapshotPatch,
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { LifecycleConstant } from '../../src/snapshot/lifecycle/constant';
 import { destroyBackground } from '../../src/snapshot/lifecycle/destroy';
 import { CATCH_ERROR } from '../../src/shared/render-constants';
@@ -33,7 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   globalCommitTaskMap.clear();
   globalEnvManager.resetEnv();
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
   vi.restoreAllMocks();
 });
 
@@ -48,7 +44,7 @@ describe('useEffect', () => {
       return <text>{val}</text>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     globalEnvManager.switchToBackground();
 
     render(<Comp />, __root);
@@ -82,7 +78,7 @@ describe('useEffect', () => {
       return <text>{val}</text>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     render(<Comp />, __root);
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -116,7 +112,7 @@ describe('componentDidMount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -164,7 +160,7 @@ describe('componentDidMount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -217,7 +213,7 @@ describe('componentWillUnmount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     await waitSchedule();
@@ -308,7 +304,7 @@ describe('componentWillUnmount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     showA = false;
@@ -408,7 +404,7 @@ describe('BackgroundSnapshotInstance remove', () => {
       return <view>{show && <text>1</text>}</view>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     await Promise.resolve().then(() => {});
@@ -595,7 +591,7 @@ describe('componentDidUpdate', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     expect(callback).toHaveBeenCalledTimes(0);
@@ -653,7 +649,7 @@ describe('componentDidUpdate', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     expect(callback).toHaveBeenCalledTimes(0);
@@ -697,7 +693,7 @@ it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners 
   const oldResolve = vi.fn();
   let patchDuringUnmount = null;
   const unmount = vi.fn(() => {
-    patchDuringUnmount = __globalSnapshotPatch;
+    patchDuringUnmount = pageSnapshotRoot.patch;
     // Cleanup can itself create a pending cross-thread call.
     onFunctionCall(oldResolve);
   });
@@ -714,8 +710,8 @@ it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners 
   try {
     __root.__jsx = <Comp />;
     render(__root.__jsx, __root);
-    initGlobalSnapshotPatch();
-    __globalSnapshotPatch.push('pending patch');
+    pageSnapshotRoot.patch = [];
+    pageSnapshotRoot.patch.push('pending patch');
     onFunctionCall(oldResolve);
 
     if (boundary === 'page close') lynx.getApp().callDestroyLifetimeFun();
@@ -723,7 +719,7 @@ it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners 
 
     expect(unmount).toHaveBeenCalledOnce();
     expect.soft(patchDuringUnmount).toBeUndefined();
-    expect.soft(__globalSnapshotPatch).toBeUndefined();
+    expect.soft(pageSnapshotRoot.patch).toBeUndefined();
     for (const [type, listener] of addListener.mock.calls) {
       if (type === WorkletEvents.FunctionCallRet) {
         expect.soft(removeListener).toHaveBeenCalledWith(type, listener);

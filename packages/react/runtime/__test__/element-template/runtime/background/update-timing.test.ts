@@ -3,10 +3,13 @@ import { options } from 'preact';
 
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import {
+  globalCommitContext,
+  markElementTemplateHydrated,
+} from '../../../../src/element-template/background/commit-context.js';
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { beginPipeline, markTimingLegacy, PipelineOrigins, setPipeline } from '../../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
@@ -86,7 +89,7 @@ describe('ElementTemplate update timing (background commit)', () => {
     beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
     markTimingLegacy('updateSetStateTrigger', 'flag');
 
-    globalCommitContext.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 9 };
 
     options.__c?.({} as unknown as object, []);
@@ -132,7 +135,7 @@ describe('ElementTemplate update timing (background commit)', () => {
 
     envManager.resetEnv('background');
     nativeMarkTiming.mockClear();
-    globalCommitContext.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
     options.__c?.({} as unknown as object, []);
 

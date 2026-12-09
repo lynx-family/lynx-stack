@@ -1,14 +1,10 @@
+import { pageSnapshotRoot } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { cloneElement, Component, render } from 'preact';
 import { Suspense, lazy } from 'preact/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { globalBackgroundSnapshotInstancesToRemove } from '../../src/snapshot/lifecycle/patch/commit';
-import {
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-  takeGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { runWithForce } from '../../src/snapshot/lynx/tt';
 import {
   SnapshotInstance,
@@ -531,7 +527,7 @@ describe('document - background', () => {
       </root>
     `);
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     render(jsx(vi.fn()), scratch);
     expect(scratch).toMatchInlineSnapshot(`
       <root>
@@ -540,8 +536,8 @@ describe('document - background', () => {
         />
       </root>
     `);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`);
-    deinitGlobalSnapshotPatch();
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`[]`);
+    pageSnapshotRoot.patch = undefined;
 
     delete BackgroundSnapshotInstance.prototype.toJSON;
   });
@@ -851,10 +847,10 @@ describe('document - dual-runtime', () => {
       ]
     `);
 
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`); // empty before init
-    initGlobalSnapshotPatch();
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`[]`); // empty before init
+    pageSnapshotRoot.patch = [];
     render(jsx('W1rld'), backgroundRoot);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`
       [
         2,
         -61,

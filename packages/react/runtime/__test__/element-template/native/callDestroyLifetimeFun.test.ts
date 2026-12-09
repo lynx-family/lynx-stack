@@ -7,11 +7,11 @@ import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-r
 import { clearMtsConfigCacheForTesting } from '../../../src/core/mts-capability.js';
 import {
   globalCommitContext,
+  markElementTemplateHydrated,
   markRemovedSubtreeForPostDispatchTeardown,
 } from '../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../src/element-template/background/commit-hook.js';
@@ -22,6 +22,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../src/element-template/background/manager.js';
 import { root, useEffect } from '../../../src/element-template/index.js';
@@ -63,7 +64,7 @@ describe('callDestroyLifetimeFun', () => {
     const child = new BackgroundElementTemplateInstance('_et_child');
     root.appendChild(child);
     markRemovedSubtreeForPostDispatchTeardown(root);
-    globalCommitContext.ops = [
+    pageElementTemplateRoot.patch = [
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_child',
@@ -76,7 +77,7 @@ describe('callDestroyLifetimeFun', () => {
     callDestroyLifetimeFun();
 
     expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.values.size).toBe(0);
   });
 

@@ -43,16 +43,15 @@ describe('Destroy', () => {
     const { globalCommitTaskMap, replaceCommitHook } = await import(
       '../../../src/snapshot/lifecycle/patch/commit'
     );
-    const snapshotPatch = await import(
-      '../../../src/snapshot/lifecycle/patch/snapshotPatch'
-    );
     const { takeMainThreadRefInitValuePatch } = await import('../../../src/core/main-thread-ref-init-value');
     const initialRef = new MainThreadRef('initial');
     expect(takeMainThreadRefInitValuePatch()).toEqual([[initialRef.toJSON()._wvid, 'initial']]);
     const patchState = await import(
       '../../../src/snapshot/lifecycle/patch/globalState'
     );
-    const { backgroundSnapshotInstanceManager } = await import('../../../src/snapshot/snapshot/backgroundSnapshot');
+    const { backgroundSnapshotInstanceManager, pageSnapshotRoot } = await import(
+      '../../../src/snapshot/snapshot/backgroundSnapshot'
+    );
     const events = await import('../../../src/snapshot/lifecycle/event/delayEvents');
     const lifecycleEvents = await import('../../../src/snapshot/lifecycle/event/delayLifecycleEvents');
     replaceCommitHook();
@@ -78,7 +77,7 @@ describe('Destroy', () => {
       }
     }
 
-    snapshotPatch.initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     __root.__jsx = h(Comp, { ref });
     render(__root.__jsx, __root);
     await Promise.resolve();
@@ -95,7 +94,7 @@ describe('Destroy', () => {
     expect(renderedRefs.at(-1)).toBe(sharedRef);
     expect(cleanup).toHaveBeenCalledTimes(1);
     cleanup.mockClear();
-    snapshotPatch.initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     const removedId = __root.childNodes[0].__id;
     const completed = vi.fn();
     globalCommitTaskMap.set(-1, completed);
@@ -113,7 +112,7 @@ describe('Destroy', () => {
     expect(patchState.globalBackgroundSnapshotInstancesToRemove).toEqual([]);
     expect(events.delayedEvents).toEqual([]);
     expect(lifecycleEvents.delayedLifecycleEvents).toEqual([]);
-    expect(snapshotPatch.__globalSnapshotPatch).toBeUndefined();
+    expect(pageSnapshotRoot.patch).toBeUndefined();
     vi.runAllTimers();
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(false);
   });

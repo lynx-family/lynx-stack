@@ -6,15 +6,12 @@ import type { Unsubscribe } from '@lynx-js/lynx-runtime/bts';
 
 import {
   globalCommitContext,
+  markElementTemplateHydrated,
   resetGlobalCommitContext,
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-  scheduleElementTemplateRemovedSubtreeCleanup,
-} from './commit-hook.js';
+import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeCleanup } from './commit-hook.js';
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
@@ -67,6 +64,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     markTiming('hydrateParseSnapshotEnd');
     markTiming('diffVdomStart');
 
+    root.ownerDocument.takePatch();
     resetGlobalCommitContext();
     if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
       console.alog?.(
@@ -103,6 +101,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       clearDelayedRefUiOps();
       resetElementTemplateMainThreadFunctionRuntime();
       takeMainThreadRefInitValuePatch();
+      root.ownerDocument.takePatch();
       resetGlobalCommitContext();
     }
 
@@ -115,7 +114,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       if (pipelineOptions) {
         globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
       }
-      const removedSubtreesAwaitingTeardown = globalCommitContext.ops.length > 0
+      const removedSubtreesAwaitingTeardown = root.ownerDocument.patch.length > 0
         ? takeRemovedSubtreesForPostDispatchTeardown()
         : [];
       let hydrateUpdateEvent: ElementTemplateUpdateEvent | undefined;
@@ -125,7 +124,11 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       markTiming('packChangesStart');
       try {
         sendMTRefInitValueToMainThread();
-        hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(delayedRunOnMainThreadPayload, true);
+        hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
+          root.ownerDocument.patch,
+          delayedRunOnMainThreadPayload,
+          true,
+        );
       } catch (error) {
         dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
         // Do not expose refs or replay delayed selector ops if the hydrate
@@ -143,6 +146,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       if (__PROFILE__) {
         profileEnd();
       }
+      root.ownerDocument.takePatch();
       resetGlobalCommitContext();
       scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 

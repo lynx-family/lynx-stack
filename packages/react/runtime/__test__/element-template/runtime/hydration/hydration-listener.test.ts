@@ -24,6 +24,7 @@ import { callDestroyLifetimeFun } from '../../../../src/element-template/native/
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { PerformanceTimingFlags, PipelineOrigins, globalPipelineOptions } from '../../../../src/core/performance.js';
@@ -431,7 +432,7 @@ describe('ElementTemplate hydration listener', () => {
       envManager.switchToBackground();
 
       expect(reportError).not.toHaveBeenCalled();
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(oldListId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(oldItemId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(list);
@@ -669,7 +670,7 @@ describe('ElementTemplate hydration listener', () => {
       expect(reportError).toHaveBeenCalledExactlyOnceWith(
         failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
       );
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);

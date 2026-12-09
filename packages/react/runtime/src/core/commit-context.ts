@@ -8,19 +8,16 @@ export type CommitFlushOptions = MTSFlushOptions & {
   __lynx_timing_flag?: string | undefined;
 };
 
-export interface GlobalCommitContext<Ops = unknown[]> {
-  ops: Ops;
+export interface GlobalCommitContext {
   flushOptions: CommitFlushOptions;
   flowIds?: number[];
 }
 
 export const globalCommitContext: GlobalCommitContext = {
-  ops: [],
   flushOptions: {},
 };
 
 export function resetGlobalCommitContext(): void {
-  globalCommitContext.ops = [];
   globalCommitContext.flushOptions = {};
   delete globalCommitContext.flowIds;
 }

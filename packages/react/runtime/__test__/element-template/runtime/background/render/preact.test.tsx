@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'preact';
 
+import { markElementTemplateHydrated } from '../../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../../src/element-template/background/commit-hook.js';
 import {

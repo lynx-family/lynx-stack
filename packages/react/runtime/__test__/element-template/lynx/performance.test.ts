@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { options } from 'preact';
 
-import { globalCommitContext } from '../../../src/element-template/background/commit-context.js';
+import { pageElementTemplateRoot } from '../../../src/element-template/background/instance.js';
 import { initTimingAPI } from '../../../src/element-template/lynx/performance.js';
 import {
   beginPipeline,
@@ -51,7 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetTimingState();
-  globalCommitContext.ops = [];
+  pageElementTemplateRoot.patch = [];
   globalThis.lynx = originalLynx as typeof lynx;
 });
 
@@ -96,7 +96,7 @@ describe('ElementTemplate performance timing (current api)', () => {
   it('initTimingAPI hooks diff timing when updates are detected', () => {
     initTimingAPI();
 
-    globalCommitContext.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     options[RENDER_COMPONENT]?.({} as unknown as object, null);
 
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
@@ -109,7 +109,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
 
     markTimingLegacy('updateSetStateTrigger', 'flag');
-    globalCommitContext.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
     options.__?.({} as unknown as object, {} as unknown as object);
 
@@ -125,7 +125,7 @@ describe('ElementTemplate performance timing (current api)', () => {
 
     initTimingAPI();
     nativeMarkTiming.mockClear();
-    globalCommitContext.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     options[RENDER_COMPONENT]?.({} as unknown as object, null);
 
     expect(nativeMarkTiming).not.toHaveBeenCalled();

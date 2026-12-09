@@ -11,7 +11,6 @@ import {
 
 describe('globalCommitContext', () => {
   it('resets shared commit state used by snapshot flush options', () => {
-    globalCommitContext.ops = ['op'];
     globalCommitContext.flushOptions = { triggerDataUpdated: true };
     globalCommitContext.flowIds = [1, 2];
 
@@ -22,7 +21,6 @@ describe('globalCommitContext', () => {
 
     resetGlobalCommitContext();
 
-    expect(globalCommitContext.ops).toEqual([]);
     expect(globalCommitContext.flushOptions).toEqual({});
     expect(globalCommitContext.flowIds).toBeUndefined();
   });

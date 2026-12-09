@@ -1,6 +1,6 @@
 import {
   BackgroundElementTemplateInstance,
-  globalCommitContext,
+  pageElementTemplateRoot,
   markElementTemplateHydrated,
   resetGlobalCommitContext,
   runCase,
@@ -16,7 +16,7 @@ export function run() {
     resetGlobalCommitContext();
 
     instance.setAttribute('attributeSlots', [props]);
-    const stream = globalCommitContext.ops;
+    const stream = pageElementTemplateRoot.patch;
     resetGlobalCommitContext();
 
     return stream;

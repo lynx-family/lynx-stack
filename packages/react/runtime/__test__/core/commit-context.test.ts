@@ -24,13 +24,11 @@ describe('globalCommitContext', () => {
   });
 
   it('resets payload state', () => {
-    globalCommitContext.ops = ['op'];
     globalCommitContext.flushOptions = { __lynx_timing_flag: 'timing' };
     globalCommitContext.flowIds = [1, 2];
 
     resetGlobalCommitContext();
 
-    expect(globalCommitContext.ops).toEqual([]);
     expect(globalCommitContext.flushOptions).toEqual({});
     expect(globalCommitContext.flowIds).toBeUndefined();
   });

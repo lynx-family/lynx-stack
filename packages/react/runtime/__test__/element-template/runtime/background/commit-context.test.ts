@@ -12,8 +12,10 @@ import {
 } from '../../../../src/element-template/background/commit-context.js';
 import {
   BackgroundElementTemplateInstance,
+  BackgroundElementTemplateRoot,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
   collectElementTemplateSubtreeHandleIds,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 
@@ -21,7 +23,30 @@ describe('ElementTemplate commit context', () => {
   beforeEach(() => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
+  });
+
+  it('rotates the page document command stream when taking ops', () => {
+    const node = new BackgroundElementTemplateInstance('view');
+    const doc = node.ownerDocument;
+    node.emitCreate();
+    const queued = doc.patch;
+    expect(queued.length).toBeGreaterThan(0);
+    expect(pageElementTemplateRoot.patch).toBe(queued);
+
+    expect(doc.takePatch()).toBe(queued);
+    expect(doc.patch).toEqual([]);
+    expect(doc.patch).not.toBe(queued);
+    expect(queued.length).toBeGreaterThan(0);
+  });
+
+  it('constructs standalone BackgroundElementTemplateRoot instances with full document methods', () => {
+    const customRoot = new BackgroundElementTemplateRoot();
+    expect(customRoot.createElement('view').type).toBe('view');
+    expect(customRoot.createElementNS(null, 'list').type).toBe('list');
+    expect(customRoot.createTextNode('hello').text).toBe('hello');
+    expect(customRoot.takePatch()).toEqual([]);
   });
 
   it('takes removed subtree roots from the current commit once', () => {

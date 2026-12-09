@@ -20,6 +20,7 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalCommitContext } from '../background/commit-context.js';
+import { pageElementTemplateRoot } from '../background/instance.js';
 
 let installed = false;
 
@@ -181,7 +182,7 @@ export function initProfileHook(): void {
     const oldDiff = options[DIFF];
     options[DIFF] = (vnode: PatchedVNode) => {
       if (typeof vnode.type === 'function') {
-        vnode[sPatchLength] = globalCommitContext.ops.length;
+        vnode[sPatchLength] = pageElementTemplateRoot.patch.length;
       }
       oldDiff?.(vnode);
     };
@@ -190,7 +191,7 @@ export function initProfileHook(): void {
     const oldPatchDiffed = options[DIFFED];
     options[DIFFED] = (vnode: PatchedVNode) => {
       if (typeof vnode.type === 'function') {
-        if (vnode[sPatchLength] === globalCommitContext.ops.length) {
+        if (vnode[sPatchLength] === pageElementTemplateRoot.patch.length) {
           // "NoPatch" is a conventional name in Lynx
           profileMark('ReactLynx::diffFinishNoPatch', {
             args: {

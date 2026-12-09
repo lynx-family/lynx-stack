@@ -1,5 +1,5 @@
+import { pageSnapshotRoot } from '../../../../runtime/lib/snapshot/snapshot/backgroundSnapshot.js';
 import { clearCommitTaskId, replaceCommitHook } from '../../../../runtime/lib/snapshot/lifecycle/patch/commit.js';
-import { deinitGlobalSnapshotPatch } from '../../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch.js';
 import { injectUpdateMainThread } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import { injectUpdateMTRefInitValue } from '../../../../runtime/lib/snapshot/worklet/ref/updateInitValue.js';
 import { injectCalledByNative } from '../../../../runtime/lib/snapshot/lynx/calledByNative.js';
@@ -100,7 +100,7 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
   }
 
   // re-init global snapshot patch to undefined
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
   clearCommitTaskId();
 };
 globalThis.onResetLynxTestingEnv = () => {
