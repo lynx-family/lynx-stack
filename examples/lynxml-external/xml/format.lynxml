@@ -22,7 +22,7 @@
   </style>
   <script thread="main">
     module.exports.create = function () {
-      let container, title, result, background, reply, instanceId;
+      let container, title, result, hostCallback, background, reply, instanceId;
       let revision = 0;
       let ready = false;
       let disposed = false;
@@ -38,7 +38,16 @@
 
       function showResult({ data }) {
         if (disposed || data.revision !== revision) return;
-        __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
+        if (data.title !== undefined) {
+          __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
+        }
+        if (data.hostReply !== undefined) {
+          __SetAttribute(
+            hostCallback.raw,
+            'text',
+            'Host callback reply: ' + data.hostReply,
+          );
+        }
         __FlushElementTree();
       }
 
@@ -54,6 +63,11 @@
           container = context.container;
           title = row(context.pageId, props.title.trim(), 'format-title');
           result = row(context.pageId, 'Background thread: waiting', 'format-result');
+          hostCallback = row(
+            context.pageId,
+            'Host callback reply: waiting',
+            'format-result',
+          );
           reply = 'format-result:' + __GetElementUniqueID(title.text);
         },
         onBackgroundReady(props, context) {
@@ -67,6 +81,11 @@
         update(props) {
           __SetAttribute(title.raw, 'text', props.title.trim());
           __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+          __SetAttribute(
+            hostCallback.raw,
+            'text',
+            'Host callback reply: waiting',
+          );
           if (ready) requestFormat(props);
         },
         dispose() {
@@ -74,7 +93,8 @@
           if (ready) background.removeEventListener(reply, showResult);
           if (title) __RemoveElement(container, title.text);
           if (result) __RemoveElement(container, result.text);
-          container = title = result = background = undefined;
+          if (hostCallback) __RemoveElement(container, hostCallback.text);
+          container = title = result = hostCallback = background = undefined;
         },
       };
     };
@@ -88,7 +108,18 @@
         data: { title: formatted, revision: data.revision },
       });
       if (data.instanceId) {
-        emitIslandEvent(data.instanceId, { type: 'formatted', title: formatted });
+        emitIslandEvent(
+          data.instanceId,
+          { type: 'formatted', title: formatted },
+          reply => {
+            if (reply && typeof reply.badge === 'string') {
+              main.dispatchEvent({
+                type: data.reply,
+                data: { hostReply: reply.badge, revision: data.revision },
+              });
+            }
+          },
+        );
       }
     });
   </script>

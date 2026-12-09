@@ -23,6 +23,9 @@ export interface IslandEvent {
 }
 
 // @public
+export type IslandEventCallback<Result = unknown> = (this: void, result?: Result) => void;
+
+// @public
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
     readonly [key: string]: IslandEventValue;
 };
@@ -31,7 +34,7 @@ export type IslandEventValue = string | number | boolean | null | readonly Islan
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
-    onEvent?: ((this: void, event: Event) => void) | undefined;
+    onEvent?: ((this: void, event: Event, callback?: IslandEventCallback) => void) | undefined;
     onError?: ((message: string) => void) | undefined;
 };
 

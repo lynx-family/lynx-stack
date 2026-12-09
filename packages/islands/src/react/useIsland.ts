@@ -11,6 +11,7 @@ import {
 } from '../background.js';
 import type { IslandEvent } from '../background.js';
 import { requestIslandBundle } from '../bundle.js';
+import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 
 export interface IslandResource {
@@ -27,28 +28,44 @@ function reportIslandError(message: string): void {
   lynx.reportError(message);
 }
 
+type IslandEventHandler<Event extends IslandEvent> = (
+  this: void,
+  event: Event,
+  callback?: IslandEventCallback,
+) => void;
+
 function useIslandEventSubscription<Event extends IslandEvent>(
   instanceId: string,
-  onEvent: ((this: void, event: Event) => void) | undefined,
+  onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void,
 ): boolean {
-  const latest = useRef({ instanceId, onEvent, report });
-  latest.current = { instanceId, onEvent, report };
   const listening = onEvent !== undefined;
   const subscription = useMemo(
     () => listening ? { instanceId } : undefined,
     [instanceId, listening],
   );
+  const latest = useRef({ subscription, onEvent, report });
+  latest.current = { subscription, onEvent, report };
   const [installed, setInstalled] = useState<typeof subscription>();
   useEffect(() => {
     if (!subscription) return;
     const unsubscribe = registerIslandEventListener<Event>(
       subscription.instanceId,
-      event => {
-        if (latest.current.instanceId !== subscription.instanceId) return;
+      (event, callback) => {
+        if (latest.current.subscription !== subscription) return;
         const handler = latest.current.onEvent;
+        const reply = callback
+          ? (...args: [result?: unknown]) => {
+            if (latest.current.subscription !== subscription) return;
+            callback(...args);
+          }
+          : undefined;
         try {
-          handler?.(event);
+          if (reply) {
+            handler?.(event, reply);
+          } else {
+            handler?.(event);
+          }
         } catch (error) {
           const reportError = latest.current.report;
           reportError(String(error));
@@ -63,7 +80,7 @@ function useIslandEventSubscription<Event extends IslandEvent>(
 
 export function useIsland<Event extends IslandEvent>(
   { url = 'default', name, mode = 'async' }: IslandEntry,
-  onEvent: ((this: void, event: Event) => void) | undefined,
+  onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void = reportIslandError,
 ): IslandResource {
   const bundleName = requestIslandBundle(url, mode);
