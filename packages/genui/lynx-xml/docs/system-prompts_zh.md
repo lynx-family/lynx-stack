@@ -84,6 +84,10 @@ Prompt 结合固定版本 `@lynx-js/skill-vanilla-lynx` 中选中的指导和 `s
 代码块。混合运行时章节保留主线程要求，移除后台和跨线程指令；样式参考不受这项
 过滤影响，仍包含 CSS background 属性。
 
+主线程通过 `lynx.SystemInfo` 读取系统信息。渲染、页面数据和 GlobalProps 更新
+由 `lynx.getEngine()` 通知，销毁由 `lynx.getNative()` 通知。启用 ScriptReuse
+时，这些监听器由共享运行时注册。
+
 本地 Prompt 将公共指导适配到单文件 `.lynxml` 产物，优先级高于导入指导：
 
 - **节点引用**：`__AppendElement` 和追加辅助方法接收节点，不是数字 id。

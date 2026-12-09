@@ -78,6 +78,12 @@ it through Rslib and Rstest. Do not duplicate shared guidance or add runtime
 filesystem reads, Rspeedy, external bundles, or a required `globalThis.processData`
 contract. Keep local prompt overrides deterministic and tested.
 
+When updating the pinned skill, keep its main-thread global constraints and
+manual artifact checks, not its filesystem templates or checker CLI workflow.
+Match the host's event sources in prompts, the ScriptReuse runtime, and examples:
+render, page data, and GlobalProps use Engine; each script cleans up its own
+resources on Native `__DestroyLifetime`, not via Engine or a forwarded message.
+
 Generation currently targets a single main-thread script in every
 Template/StylePreset/ScriptReuse combination. Omit background references,
 cross-thread context routing, task dispatch, and cleanup forwarding from the

@@ -92,6 +92,33 @@ describe('buildLynxXmlSystemPrompt', () => {
   });
 
   test.each(PROMPT_MODES)(
+    'keeps main-thread authoring rules without skill tooling in %s',
+    (_mode, options) => {
+      const prompt = buildLynxXmlSystemPrompt(options);
+      expect(prompt).toContain('`lynx.SystemInfo` on the main thread');
+      expect(prompt).toContain('`Intl` is not built in');
+      expect(prompt).not.toMatch(
+        /globalThis\.SystemInfo|NativeModules|thread="background"|getJSContext|cross-thread|Rspeedy|assets\/examples|SKILL_DIR|check-lynxml|--json/u,
+      );
+      if (!options.enableScriptReuse) {
+        expect(prompt).toContain(
+          '| `lynx.getNative()` | `__DestroyLifetime` |',
+        );
+        for (
+          const event of ['__RenderPage', '__UpdatePage', '__UpdateGlobalProps']
+        ) {
+          expect(prompt).toContain(`| \`lynx.getEngine()\` | \`${event}\` |`);
+        }
+        expect(prompt).toContain('`event.data[1]?.resetPageData`');
+        expect(prompt).toContain('`lynx.getCoreContext()`');
+        expect(prompt).toContain('`{ type: "EventName", data: payload }`');
+        expect(prompt).toContain('`event.ref`');
+        expect(prompt).toContain('`lynx.__globalProps ?? {}`');
+      }
+    },
+  );
+
+  test.each(PROMPT_MODES)(
     'preserves the upstream CSS property lists for %s',
     (_mode, options) => {
       // Keep this independent of snapshots so an update cannot silently bless
@@ -151,7 +178,7 @@ describe('buildLynxXmlSystemPrompt', () => {
   test('keeps raw Element PAPI guidance outside Template plus ScriptReuse', () => {
     const prompt = buildLynxXmlSystemPrompt({ enableScriptReuse: true });
 
-    expect(prompt).toContain('`__CreateView(pageId: number)`');
+    expect(prompt).toContain('`__CreateView(pageId)`');
     expect(prompt).toContain('`__SetAttribute');
     expect(prompt).toContain('`__AppendElement');
   });
