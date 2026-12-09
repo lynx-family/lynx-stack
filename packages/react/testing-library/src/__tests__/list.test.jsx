@@ -949,7 +949,7 @@ describe('list - deferred <list-item/> should render as normal', () => {
         [
           "rLynxChange",
           {
-            "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
+            "data": "{"patchList":[{"id":2}]}",
             "patchOptions": {
               "isHydration": true,
               "pipelineOptions": {
@@ -967,7 +967,7 @@ describe('list - deferred <list-item/> should render as normal', () => {
       ]
     `);
     expect(callLepusMethodCalls[0][0]).toBe('rLynxChange');
-    expect(JSON.parse(callLepusMethodCalls[0][1]['data']).patchList[0].snapshotPatch.length).toBe(0);
+    expect(JSON.parse(callLepusMethodCalls[0][1]['data']).patchList[0].snapshotPatch).toBeUndefined();
   });
 });
 

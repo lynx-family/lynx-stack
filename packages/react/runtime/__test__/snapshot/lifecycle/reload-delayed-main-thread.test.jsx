@@ -1,6 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { createElement } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 import { expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import { resetFunctionCallReturnListener } from '../../../src/core/thread-functi
 import { root } from '../../../src/lynx-api.js';
 import { __root } from '../../../src/root.js';
 import { destroyBackground } from '../../../src/snapshot/lifecycle/destroy.js';
-import { globalCommitTaskMap } from '../../../src/snapshot/lifecycle/patch/commit.js';
+
 import { reloadBackground } from '../../../src/snapshot/lifecycle/reload.js';
 import { setupPage } from '../../../src/snapshot/index.js';
 import { runOnMainThread } from '../../../src/snapshot/worklet/call/runOnMainThread.js';
@@ -93,7 +94,7 @@ it('drops pre-hydration and unmount calls before a reload reuses their return ID
     destroyBackground();
     takeDelayedRunOnMainThreadData();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.commitTasks.clear();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);

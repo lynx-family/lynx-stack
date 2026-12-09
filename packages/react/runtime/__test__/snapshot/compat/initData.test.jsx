@@ -1,3 +1,4 @@
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { Component, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  scratch = new BackgroundSnapshotInstance('root');
+  scratch = pageSnapshotRoot.createElement('root');
   lynx.__initData = {};
 });
 

@@ -7,10 +7,6 @@ import { runWithForce } from './runWithForce.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
 import { PerformanceTimingFlags, PipelineOrigins, beginPipeline, markTiming } from '../../core/performance.js';
-import {
-  delayedRunOnMainThreadData,
-  takeDelayedRunOnMainThreadData,
-} from '../../core/thread-function-call/main-thread.js';
 import { __root } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { CHILDREN } from '../../shared/render-constants.js';
@@ -21,19 +17,13 @@ import type { FirstScreenData } from '../lifecycle/constant.js';
 import { destroyBackground } from '../lifecycle/destroy.js';
 import { delayedEvents, delayedPublishEvent } from '../lifecycle/event/delayEvents.js';
 import { delayLifecycleEvent, delayedLifecycleEvents } from '../lifecycle/event/delayLifecycleEvents.js';
-import { commitPatchUpdate, genCommitTaskId, globalCommitTaskMap } from '../lifecycle/patch/commit.js';
-import type { PatchList } from '../lifecycle/patch/commit.js';
 import { removeCtxNotFoundEventListener } from '../lifecycle/patch/error.js';
 import { runDelayedUiOps } from '../lifecycle/ref/delay.js';
 import { reloadBackground } from '../lifecycle/reload.js';
-import {
-  BackgroundSnapshotInstance,
-  backgroundSnapshotInstanceManager,
-  hydrate,
-} from '../snapshot/backgroundSnapshot.js';
+import { hydrateBackgroundSnapshotRoot } from '../lifecycle/root.js';
+import { BackgroundSnapshotInstance, backgroundSnapshotInstanceManager } from '../snapshot/backgroundSnapshot.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
 import { destroyWorklet } from '../worklet/destroy.js';
-import { sendMTRefInitValueToMainThread } from '../worklet/ref/updateInitValue.js';
 
 export { runWithForce };
 
@@ -118,61 +108,45 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       }
       markTiming('hydrateParseSnapshotEnd');
       markTiming('diffVdomStart');
-      const snapshotPatch = hydrate(
-        before,
+      hydrateBackgroundSnapshotRoot(
         __root as BackgroundSnapshotInstance,
+        before,
+        {
+          afterHydrate() {
+            if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
+              console.alog?.(
+                '[ReactLynxDebug] BackgroundSnapshotInstance after hydration:\n'
+                  + printSnapshotInstanceToString(__root as BackgroundSnapshotInstance),
+              );
+            }
+            if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
+              profileEnd();
+            }
+            markTiming('diffVdomEnd');
+          },
+          beforeDispatch() {
+            // TODO: It seems `delayedEvents` and `delayedLifecycleEvents` should be merged into one array to ensure the proper order of events.
+            flushDelayedLifecycleEvents();
+            if (delayedEvents) {
+              delayedEvents.forEach((args) => {
+                const [handlerName, data] = args;
+                // eslint-disable-next-line prefer-const
+                let [idStr, ...rest] = handlerName.split(':');
+                while (firstScreenEventIdSwap[idStr!]) idStr = firstScreenEventIdSwap[idStr!]?.toString();
+                try {
+                  publishEvent([idStr, ...rest].join(':'), data);
+                } catch (e) {
+                  lynx.reportError(e as Error);
+                }
+              });
+              delayedEvents.length = 0;
+            }
+
+            lynx.getApp().publishEvent = publishEvent;
+            lynx.getApp().publicComponentEvent = publicComponentEvent;
+          },
+        },
       );
-      if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
-        console.alog?.(
-          '[ReactLynxDebug] BackgroundSnapshotInstance after hydration:\n'
-            + printSnapshotInstanceToString(__root as BackgroundSnapshotInstance),
-        );
-      }
-      if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
-        profileEnd();
-      }
-      markTiming('diffVdomEnd');
-
-      // TODO: It seems `delayedEvents` and `delayedLifecycleEvents` should be merged into one array to ensure the proper order of events.
-      flushDelayedLifecycleEvents();
-      if (delayedEvents) {
-        delayedEvents.forEach((args) => {
-          const [handlerName, data] = args;
-          // eslint-disable-next-line prefer-const
-          let [idStr, ...rest] = handlerName.split(':');
-          while (firstScreenEventIdSwap[idStr!]) idStr = firstScreenEventIdSwap[idStr!]?.toString();
-          try {
-            publishEvent([idStr, ...rest].join(':'), data);
-          } catch (e) {
-            lynx.reportError(e as Error);
-          }
-        });
-        delayedEvents.length = 0;
-      }
-
-      lynx.getApp().publishEvent = publishEvent;
-      lynx.getApp().publicComponentEvent = publicComponentEvent;
-
-      // console.debug("********** After hydration:");
-      // printSnapshotInstance(__root as BackgroundSnapshotInstance);
-      const commitTaskId = genCommitTaskId();
-      const patchList: PatchList = {
-        patchList: [{ snapshotPatch, id: commitTaskId }],
-      };
-      if (delayedRunOnMainThreadData.length) {
-        patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
-      }
-      const obj = commitPatchUpdate(patchList, { isHydration: true });
-      sendMTRefInitValueToMainThread();
-      lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, () => {
-        globalCommitTaskMap.forEach((commitTask, id) => {
-          if (id > commitTaskId) {
-            return;
-          }
-          commitTask();
-          globalCommitTaskMap.delete(id);
-        });
-      });
       runDelayedUiOps();
 
       if (processErr) {

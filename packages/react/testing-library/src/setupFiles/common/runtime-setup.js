@@ -1,5 +1,5 @@
+import { pageSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/root.js';
 import { clearCommitTaskId, replaceCommitHook } from '../../../../runtime/lib/snapshot/lifecycle/patch/commit.js';
-import { deinitGlobalSnapshotPatch } from '../../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch.js';
 import { injectUpdateMainThread } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import { injectUpdateMTRefInitValue } from '../../../../runtime/lib/snapshot/worklet/ref/updateInitValue.js';
 import { injectCalledByNative } from '../../../../runtime/lib/snapshot/lynx/calledByNative.js';
@@ -9,7 +9,6 @@ import { addCtxNotFoundEventListener } from '../../../../runtime/lib/snapshot/li
 import { setRoot } from '../../../../runtime/lib/root.js';
 import {
   SnapshotInstance,
-  BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
   snapshotInstanceManager,
 } from '../../../../runtime/lib/snapshot/index.js';
@@ -76,7 +75,7 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
 
   backgroundSnapshotInstanceManager.clear();
   backgroundSnapshotInstanceManager.nextId = 0;
-  target.__root = new BackgroundSnapshotInstance('root');
+  target.__root = pageSnapshotRoot.createElement('root');
 
   target.globalPipelineOptions = undefined;
 
@@ -91,8 +90,8 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
     globalThis.lynx = oldLynx;
   }
 
-  // re-init global snapshot patch to undefined
-  deinitGlobalSnapshotPatch();
+  // The page root starts with no first-screen patch stream.
+  pageSnapshotRoot.reset();
   clearCommitTaskId();
 };
 globalThis.onResetLynxTestingEnv = () => {

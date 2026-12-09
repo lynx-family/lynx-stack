@@ -40,7 +40,7 @@ describe('should only render text when it is not empty', () => {
       [
         "rLynxChange",
         {
-          "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
+          "data": "{"patchList":[{"id":2}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {
@@ -102,25 +102,25 @@ describe('should only render text when it is not empty', () => {
       }"
     `);
     expect(callLepusMethodCalls[0]).toMatchInlineSnapshot(`
-    [
-      "rLynxChange",
-      {
-        "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
-        "patchOptions": {
-          "isHydration": true,
-          "pipelineOptions": {
-            "dsl": "reactLynx",
-            "needTimestamps": true,
-            "pipelineID": "pipelineID",
-            "pipelineOrigin": "reactLynxHydrate",
-            "stage": "hydrate",
+      [
+        "rLynxChange",
+        {
+          "data": "{"patchList":[{"id":2}]}",
+          "patchOptions": {
+            "isHydration": true,
+            "pipelineOptions": {
+              "dsl": "reactLynx",
+              "needTimestamps": true,
+              "pipelineID": "pipelineID",
+              "pipelineOrigin": "reactLynxHydrate",
+              "stage": "hydrate",
+            },
+            "reloadVersion": 0,
           },
-          "reloadVersion": 0,
         },
-      },
-      [Function],
-    ]
-  `);
+        [Function],
+      ]
+    `);
     {
       const snapshotPatch = JSON.parse(callLepusMethodCalls[0][1]['data']).patchList[0].snapshotPatch;
       const formattedSnapshotPatch = prettyFormatSnapshotPatch(snapshotPatch);

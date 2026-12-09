@@ -3,9 +3,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BackgroundSnapshotInstance, setupPage, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
+import { setupPage, backgroundSnapshotInstanceManager } from '../../../src/snapshot';
 import { elementTree } from '../utils/nativeMethod';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -41,7 +42,7 @@ describe('react hooks profile', () => {
   beforeEach(() => {
     globalEnvManager.switchToBackground();
     backgroundSnapshotInstanceManager.clear();
-    scratch = new BackgroundSnapshotInstance('root');
+    scratch = pageSnapshotRoot.createElement('root');
   });
 
   afterEach(() => {

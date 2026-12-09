@@ -1,3 +1,4 @@
+import { pageSnapshotRoot } from '../../src/snapshot/lifecycle/root';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { __page } from '../../src/snapshot';
@@ -7,7 +8,6 @@ import { useRef, useState } from '../../src/index';
 import { __root } from '../../src/root';
 import { render } from 'preact';
 import { replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';
-import { deinitGlobalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 
 beforeAll(() => {
   replaceCommitHook();
@@ -25,7 +25,7 @@ afterEach(async () => {
   await Promise.resolve().then(() => {
     //
   });
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
 });
 
 describe('support <page /> element attributes', () => {

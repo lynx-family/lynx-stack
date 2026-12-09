@@ -35,7 +35,7 @@ test('setState generates insertBefore operation', async () => {
     [
       "rLynxChange",
       {
-        "data": "{"patchList":[{"snapshotPatch":[],"id":2}]}",
+        "data": "{"patchList":[{"id":2}]}",
         "patchOptions": {
           "isHydration": true,
           "pipelineOptions": {

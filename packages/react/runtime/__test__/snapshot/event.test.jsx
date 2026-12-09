@@ -3,11 +3,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import { pageSnapshotRoot } from '../../src/snapshot/lifecycle/root';
 import { render } from 'preact';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { delayedLifecycleEvents } from '../../src/snapshot/lifecycle/event/delayLifecycleEvents';
-import { takeGlobalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import { injectUpdateMainThread } from '../../src/snapshot/lifecycle/patch/updateMainThread';
 import { injectTt } from '../../src/snapshot/lynx/tt';
@@ -91,7 +91,7 @@ describe('eventUpdate', () => {
           [
             "rLynxChange",
             {
-              "data": "{"patchList":[{"snapshotPatch":[],"id":1}]}",
+              "data": "{"patchList":[{"id":1}]}",
               "patchOptions": {
                 "isHydration": true,
                 "pipelineOptions": {
@@ -207,7 +207,7 @@ describe('eventUpdate', () => {
     handleTap1 = vi.fn();
     handleTap2 = vi.fn();
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -292,7 +292,7 @@ describe('eventUpdate', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[],"id":3}]}"`,
+        `"{"patchList":[{"id":3}]}"`,
       );
 
       // rLynxChange
@@ -305,7 +305,7 @@ describe('eventUpdate', () => {
 
     show = true;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,
@@ -411,7 +411,7 @@ describe('eventUpdate', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[],"id":4}]}"`,
+        `"{"patchList":[{"id":4}]}"`,
       );
 
       // rLynxChange
@@ -434,7 +434,7 @@ describe('eventUpdate', () => {
     handleTap1 = vi.fn();
     handleTap2 = vi.fn();
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`[]`);
     globalEnvManager.switchToMainThread();
     snapshotPatchApply(patch, 42, false);
@@ -507,7 +507,7 @@ describe('eventUpdate', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[3,-2,1,"-2:1:"],"id":5}]}"`,
+        `"{"patchList":[{"id":5,"snapshotPatch":[3,-2,1,"-2:1:"]}]}"`,
       );
 
       // rLynxChange
@@ -589,7 +589,7 @@ describe('eventUpdate', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[],"id":6}]}"`,
+        `"{"patchList":[{"id":6}]}"`,
       );
 
       // rLynxChange
@@ -602,7 +602,7 @@ describe('eventUpdate', () => {
     handleTap1 = undefined;
     handleTap2 = null;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -722,7 +722,7 @@ describe('event in spread', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[],"id":7}]}"`,
+        `"{"patchList":[{"id":7}]}"`,
       );
 
       // rLynxChange
@@ -765,7 +765,7 @@ describe('event in spread', () => {
     spread1 = { bindtap: handleTap1 };
     spread2 = { bindtap: handleTap2 };
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -833,13 +833,13 @@ describe('event in spread', () => {
     spread1 = { bindtap: vi.fn() };
     spread2 = { bindtap: vi.fn() };
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`[]`);
 
     spread1 = { bindtap: null };
     spread2 = {};
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         3,
@@ -920,7 +920,7 @@ describe('event in spread', () => {
       // LifecycleConstant.firstScreen
       lynx.getApp().OnLifecycleEvent(...globalThis.__OnLifecycleEvent.mock.calls[0]);
       expect(lynx.getNativeApp().callLepusMethod.mock.calls[0][1].data).toMatchInlineSnapshot(
-        `"{"patchList":[{"snapshotPatch":[],"id":8}]}"`,
+        `"{"patchList":[{"id":8}]}"`,
       );
 
       // rLynxChange
@@ -932,7 +932,7 @@ describe('event in spread', () => {
     globalEnvManager.switchToBackground();
     show = true;
     render(<Comp />, __root);
-    patch = takeGlobalSnapshotPatch();
+    patch = pageSnapshotRoot.takePatch();
     expect(patch).toMatchInlineSnapshot(`
       [
         0,

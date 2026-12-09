@@ -9,11 +9,9 @@ import type { ReactNode } from 'react';
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { pendingInsertBefore } from './portalsPending.js';
-import { CHILDREN, MASK, PARENT, VNODE } from '../../shared/render-constants.js';
-import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
-import { backgroundSnapshotDocument } from '../snapshot/backgroundSnapshot.js';
+import { CHILDREN, MASK, PARENT, PARENT_DOM, VNODE } from '../../shared/render-constants.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotRoot } from '../snapshot/backgroundRoot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 export { clearPendingPortalInsertBefore } from './portalsPending.js';
@@ -69,7 +67,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     // Create a fake DOM parent node that manages a subset of `container`'s children:
     interface FakeRoot {
       nodeType: number;
-      ownerDocument: typeof backgroundSnapshotDocument;
+      ownerDocument: BackgroundSnapshotRoot;
       parentNode: NodesRef;
       childNodes: BackgroundSnapshotInstance[];
       [CHILDREN]: { [MASK]: VNode[typeof MASK] };
@@ -78,7 +76,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     }
     const fakeRoot: FakeRoot = {
       nodeType: 1,
-      ownerDocument: backgroundSnapshotDocument,
+      ownerDocument: (_this[PARENT_DOM]! as unknown as BackgroundSnapshotInstance).ownerDocument,
       parentNode: container,
       childNodes: [],
       [CHILDREN]: { [MASK]: root![MASK] },
@@ -92,16 +90,16 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         this.childNodes.push(child);
         (child as unknown as { __parent: unknown }).__parent = this;
 
-        if (!__globalSnapshotPatch) {
+        if (!this.ownerDocument.patch) {
           // Pre-hydrate: queue for replay in `clearPendingPortalInsertBefore`.
-          pendingInsertBefore.push(_this._container, child, before);
+          this.ownerDocument.portalInserts.push(_this._container, child, before);
           return;
         }
 
         // Post-hydrate: `_this._container` is always set here (we assigned
-        // it just above when creating `fakeRoot`), and the global buffer is
-        // initialized — emit directly.
-        __globalSnapshotPatch.push(
+        // it just above when creating `fakeRoot`), and the owning root's patch
+        // buffer is initialized — emit directly.
+        this.ownerDocument.patch.push(
           SnapshotOperation.nodesRefInsertBefore,
           serializeNodesRef(_this._container!),
           child.__id,
@@ -120,10 +118,10 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // post-hydrate paths because the BSI was registered in the manager
         // at construction time regardless of hydration state.
         (child as unknown as { __removed_from_tree: boolean }).__removed_from_tree = true;
-        globalBackgroundSnapshotInstancesToRemove.push(child.__id);
+        this.ownerDocument.removals.push(child.__id);
 
-        if (__globalSnapshotPatch) {
-          __globalSnapshotPatch.push(
+        if (this.ownerDocument.patch) {
+          this.ownerDocument.patch.push(
             SnapshotOperation.nodesRefRemoveChild,
             serializeNodesRef(_this._container!),
             child.__id,
@@ -132,10 +130,11 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         }
 
         // Pre-hydrate cancellation: an unmount that fires before hydrate
-        // would otherwise be silently dropped (the global patch buffer is
+        // would otherwise be silently dropped (the root's patch buffer is
         // `undefined`), and the still-pending `nodesRefInsertBefore` from
         // earlier `insertBefore` would resurrect this child during the
         // queue replay. Drain the matching tuple from the queue.
+        const pendingInsertBefore = this.ownerDocument.portalInserts;
         for (let i = 0; i < pendingInsertBefore.length; i += 3) {
           if (pendingInsertBefore[i + 1] === child) {
             pendingInsertBefore.splice(i, 3);

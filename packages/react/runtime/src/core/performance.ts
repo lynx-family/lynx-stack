@@ -2,9 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { options } from 'preact';
+import type { Component, ContainerNode } from 'preact';
 
-import { RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
-import { hook } from '../shared/utils.js';
+import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
 import { isSdkVersionGt } from '../shared/version.js';
 
 const PerformanceTimingKeys = [
@@ -52,7 +52,8 @@ let activeTimingAPIOptions: TimingAPIOptions | undefined;
 let didInstallTimingAPIHooks = false;
 
 interface TimingAPIOptions {
-  shouldStartUpdatePipeline: () => boolean;
+  shouldStartUpdatePipeline: (ownerDocument?: unknown) => boolean;
+  shouldTrackLegacyTiming?: (ownerDocument?: unknown) => boolean;
   beginPipeline?: typeof beginPipeline;
 }
 
@@ -119,6 +120,10 @@ function setPipeline(pipeline: PipelineOptions | undefined): void {
   globalPipelineOptions = pipeline;
 }
 
+function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
+  return activeTimingAPIOptions?.shouldTrackLegacyTiming?.(ownerDocument) ?? true;
+}
+
 function resetTimingState(): void {
   timingFlag = undefined;
   shouldMarkDiffVdomStart = false;
@@ -141,7 +146,7 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
   }
   didInstallTimingAPIHooks = true;
 
-  const helper = () => {
+  const helper = (ownerDocument?: unknown) => {
     const timingAPIOptions = activeTimingAPIOptions;
     /* v8 ignore start */
     if (!timingAPIOptions) {
@@ -150,7 +155,7 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     /* v8 ignore stop */
 
     const startPipeline = timingAPIOptions.beginPipeline ?? beginPipeline;
-    if (__JS__ && timingAPIOptions.shouldStartUpdatePipeline()) {
+    if (__JS__ && timingAPIOptions.shouldStartUpdatePipeline(ownerDocument)) {
       if (!globalPipelineOptions) {
         startPipeline(false, PipelineOrigins.updateTriggeredByBts);
         markTiming('diffVdomStart', true);
@@ -161,15 +166,25 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     }
   };
 
-  const onHook = <T extends unknown[]>(old: ((...args: T) => void) | undefined, ...args: T) => {
-    helper();
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const oldRenderComponent = options[RENDER_COMPONENT];
+  options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
+    helper(
+      (component?.[PARENT_DOM] as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument,
+    );
     /* v8 ignore start */
-    if (old) old(...args);
+    oldRenderComponent?.(vnode, component);
     /* v8 ignore stop */
   };
 
-  hook(options, RENDER_COMPONENT, onHook);
-  hook(options, ROOT, onHook);
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const oldRoot = options[ROOT];
+  options[ROOT] = (vnode, parentDom) => {
+    helper((parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument);
+    /* v8 ignore start */
+    oldRoot?.(vnode, parentDom);
+    /* v8 ignore stop */
+  };
 }
 
 export {
@@ -181,6 +196,7 @@ export {
   beginPipeline,
   markTiming,
   setPipeline,
+  shouldTrackLegacyTiming,
   resetTimingState,
   globalPipelineOptions,
 };

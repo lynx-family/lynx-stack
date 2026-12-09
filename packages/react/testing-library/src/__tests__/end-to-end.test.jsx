@@ -100,7 +100,7 @@ test('state change will cause re-render', async () => {
       [
         "rLynxChange",
         {
-          "data": "{"patchList":[{"snapshotPatch":[0,"__snapshot_f46c5_test_1",2,1,-1,2,null,0],"id":2}]}",
+          "data": "{"patchList":[{"id":2,"snapshotPatch":[0,"__snapshot_f46c5_test_1",2,1,-1,2,null,0]}]}",
           "patchOptions": {
             "isHydration": true,
             "pipelineOptions": {

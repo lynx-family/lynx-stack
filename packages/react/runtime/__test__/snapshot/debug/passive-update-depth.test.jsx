@@ -2,13 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import 'preact/debug';
 import { options, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPortal, root, useEffect, useState } from '../../../src/index';
 import { __root } from '../../../src/root';
-import { BackgroundSnapshotInstance } from '../../../src/snapshot';
 import { clearPendingPortalInsertBefore } from '../../../src/snapshot/lynx/portalsPending';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -43,7 +43,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   beforeEach(() => {
     globalEnvManager.resetEnv();
     globalEnvManager.switchToBackground();
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(pageSnapshotRoot);
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -51,7 +51,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   afterEach(async () => {
     root.render(null);
     await drainMicrotasks(10);
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(pageSnapshotRoot);
     consoleError.mockRestore();
     consoleWarn.mockRestore();
   });
@@ -387,7 +387,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   });
 
   it('tracks independent roots separately, falsifying cross-root inflation and cross-root reset', async () => {
-    const secondRoot = new BackgroundSnapshotInstance('root');
+    const secondRoot = pageSnapshotRoot.createElement('root');
     secondRoot.nodeType = 1;
     const portalTarget = { _nodeSelectToken: { identifier: '#portal', type: 0 } };
 
