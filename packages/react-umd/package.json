@@ -44,6 +44,7 @@
   },
   "devDependencies": {
     "@lynx-js/lynx-bundle-rslib-config": "workspace:*",
+    "@lynx-js/lynx-runtime": "workspace:*",
     "@lynx-js/react": "workspace:*",
     "@lynx-js/react-rsbuild-plugin": "workspace:*",
     "cross-env": "^10.1.0",

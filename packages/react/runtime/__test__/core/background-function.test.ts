@@ -40,10 +40,13 @@ function createCrossThreadLynxMock() {
     }),
   };
 
-  globalThis.lynx = {
+  const app = {};
+  vi.stubGlobal('tt', app);
+  vi.stubGlobal('lynx', {
+    getApp: () => app,
     getCoreContext: vi.fn(() => coreContext),
     getJSContext: vi.fn(() => jsContext),
-  } as unknown as typeof lynx;
+  });
 
   return { coreContext, jsContext };
 }
@@ -51,9 +54,7 @@ function createCrossThreadLynxMock() {
 describe('background-function core primitives', () => {
   beforeEach(() => {
     vi.stubGlobal('__JS__', false);
-    globalThis.SystemInfo = {
-      lynxSdkVersion: '999.999',
-    } as SystemInfo;
+    vi.stubGlobal('SystemInfo', { lynxSdkVersion: '999.999' });
     resetBackgroundFunctionHandleIdForTesting();
   });
 
@@ -163,6 +164,54 @@ describe('background-function core primitives', () => {
       delayedTask!(1, ctx._execId!);
       expect(jsContext.addEventListener).toHaveBeenCalledTimes(1);
       await expect(pending).resolves.toBe('first-hydrated');
+    } finally {
+      delete (globalThis as { lynxWorkletImpl?: unknown }).lynxWorkletImpl;
+    }
+  });
+
+  it('drops runOnBackground calls once MTS host destruction is observed', async () => {
+    const { onDestroy } = await import('@lynx-js/lynx-runtime/mts');
+    const nativeListeners = new Map<string, () => void>();
+    const native = {
+      addEventListener: vi.fn((type: string, cb: () => void) => nativeListeners.set(type, cb)),
+      removeEventListener: vi.fn((type: string) => nativeListeners.delete(type)),
+    };
+    const { jsContext } = createCrossThreadLynxMock();
+    Object.assign(lynx, { getNative: () => native });
+
+    onDestroy(() => {});
+    nativeListeners.get('__DestroyLifetime')?.();
+    void runOnBackground({ _jsFnId: 1, _execId: 1 } as unknown as () => void)();
+    expect(jsContext.addEventListener).not.toHaveBeenCalled();
+    expect(jsContext.dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it('skips dispatching a delayed runOnBackground call if MTS is destroyed before flush', async () => {
+    const { onDestroy } = await import('@lynx-js/lynx-runtime/mts');
+    const nativeListeners = new Map<string, () => void>();
+    const native = {
+      addEventListener: vi.fn((type: string, cb: () => void) => nativeListeners.set(type, cb)),
+      removeEventListener: vi.fn((type: string) => nativeListeners.delete(type)),
+    };
+    const { jsContext } = createCrossThreadLynxMock();
+    Object.assign(lynx, { getNative: () => native });
+    onDestroy(() => {});
+
+    let delayedTask: ((fnId: number, execId: number) => void) | undefined;
+    globalThis.lynxWorkletImpl = {
+      _runOnBackgroundDelayImpl: {
+        delayRunOnBackground: vi.fn((_obj, task: (fnId: number, execId: number) => void) => {
+          delayedTask = task;
+        }),
+      },
+    } as unknown as typeof globalThis.lynxWorkletImpl;
+
+    try {
+      void runOnBackground({ _isFirstScreen: true } as unknown as (v: string) => string)('first');
+      nativeListeners.get('__DestroyLifetime')?.();
+      expect(() => delayedTask!(1, 1)).not.toThrow();
+      expect(jsContext.addEventListener).not.toHaveBeenCalled();
+      expect(jsContext.dispatchEvent).not.toHaveBeenCalled();
     } finally {
       delete (globalThis as { lynxWorkletImpl?: unknown }).lynxWorkletImpl;
     }

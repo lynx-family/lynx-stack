@@ -1,24 +1,15 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+import { getSystemInfo, setDataProcessor } from '@lynx-js/lynx-runtime/mts';
 
 import { createProcessData } from '../lynx-data-processors.js';
 import type { DataProcessorDefinition } from '../lynx-data-processors.js';
 
 export function setupSharedLynxEnv(): void {
   if (!__LEPUS__) {
-    let initData: Record<string, unknown> = {};
-    let updateData: Record<string, unknown> = {};
-
-    try {
-      const params = lynx.getApp()._params;
-      if (params) {
-        initData = params.initData ?? {};
-        updateData = params.updateData ?? {};
-      }
-    } catch {}
-
-    lynx.__initData = { ...initData, ...updateData };
+    lynx.__initData = bindPage().getInitData();
     lynx.registerDataProcessors = function() {};
   }
 
@@ -26,8 +17,7 @@ export function setupSharedLynxEnv(): void {
     lynx.__initData = {
       /* available only in renderPage */
     };
-    (globalThis as typeof globalThis & { SystemInfo?: unknown }).SystemInfo =
-      (lynx as typeof lynx & { SystemInfo?: unknown }).SystemInfo ?? {};
+    (globalThis as typeof globalThis & { SystemInfo?: unknown }).SystemInfo = getSystemInfo();
 
     lynx.triggerGlobalEventFromLepus = function(
       eventName: string,
@@ -52,7 +42,7 @@ export function setupSharedLynxEnv(): void {
     lynx.registerDataProcessors = function(
       dataProcessorDefinition?: DataProcessorDefinition,
     ) {
-      globalThis.processData = createProcessData(dataProcessorDefinition);
+      setDataProcessor(createProcessData(dataProcessorDefinition));
     };
 
     // register empty DataProcessors to make sure `globalThis.processData` is set
