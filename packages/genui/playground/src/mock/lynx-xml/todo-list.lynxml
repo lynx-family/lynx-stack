@@ -211,6 +211,7 @@
 </style>
 <script thread="main">
 const engine = lynx.getEngine();
+const native = lynx.getNative();
 const page = __CreatePage("0", 0);
 const pageId = __GetElementUniqueID(page);
 const tapOptions = {};
@@ -443,11 +444,15 @@ function renderPage() {
   __AppendElement(page, scroll);
 }
 
+function ignoreHostUpdate() {}
+
 function cleanup() {
   clearListeners(rowListeners);
   clearListeners(persistentListeners);
   engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener(destroyLifetimeEventName, cleanup);
+  engine.removeEventListener("__UpdatePage", ignoreHostUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+  native.removeEventListener(destroyLifetimeEventName, cleanup);
   filterButtons.length = 0;
   filterTexts.length = 0;
   summaryText = undefined;
@@ -456,6 +461,8 @@ function cleanup() {
 }
 
 engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener(destroyLifetimeEventName, cleanup);
+engine.addEventListener("__UpdatePage", ignoreHostUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+native.addEventListener(destroyLifetimeEventName, cleanup);
 </script>
 </lynx>

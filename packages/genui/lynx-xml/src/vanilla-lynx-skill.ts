@@ -16,7 +16,6 @@ interface SkillReferenceSelection {
   sections: string[];
   templateReuseSections?: string[];
   omitLineContaining?: string;
-  omitListItemStartingWith?: string;
 }
 
 const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
@@ -24,18 +23,11 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
     file: 'SKILL.md',
     markdown: vanillaLynxSkill,
     sections: ['Core Rules'],
-    omitListItemStartingWith: 'Keep external bundle',
   },
   {
     file: 'references/lynxml.md',
     markdown: lynxXmlReference,
-    sections: [
-      'Document Contract',
-      'Assemble the Artifact',
-      'Pre-delivery Check',
-    ],
-    templateReuseSections: ['Document Contract', 'Pre-delivery Check'],
-    omitLineContaining: 'external-build.md',
+    sections: ['Document Contract', 'Pre-delivery Check'],
   },
   {
     file: 'references/main-thread.md',
@@ -57,10 +49,11 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
     markdown: eventReference,
     sections: [
       'Choose a Context',
-      'Thread-Local Events',
-      'Lifecycle Event Names',
+      'Engine and Native Events',
+      'Element Event PAPI',
     ],
-    templateReuseSections: ['Choose a Context', 'Thread-Local Events'],
+    templateReuseSections: ['Choose a Context'],
+    omitLineContaining: '__SSRHydrate',
   },
   {
     file: 'references/style.md',
@@ -97,9 +90,13 @@ function buildSkillGuidance(
       ? selection.templateReuseSections ?? selection.sections
       : selection.sections;
     const sections = selectedSections.filter(sectionName =>
-      mode === 'full' || selection.file !== 'references/main-thread.md'
-      || !['Bind Element Events', 'Render', 'Update', 'Lifecycle Cleanup']
-        .includes(sectionName)
+      mode === 'full' || ![
+        'Bind Element Events',
+        'Render',
+        'Update',
+        'Lifecycle Cleanup',
+        'Element Event PAPI',
+      ].includes(sectionName)
     ).map(sectionName => {
       let section = extractLevelTwoSection(
         selection.markdown,
@@ -107,17 +104,31 @@ function buildSkillGuidance(
         selection.file,
       );
       section = stripFencedExamples(section);
-      if (selection.file !== 'references/style.md') {
+      if (selection.file === 'references/style.md') {
+        section = section.replace(
+          'In Rspeedy main-thread code (or when targeting older Lynx versions without CSS `pointer-events` support)',
+          'When targeting older Lynx versions without CSS `pointer-events` support',
+        );
+      } else {
         section = keepMainThreadGuidance(section);
+      }
+      if (sectionName === 'Pre-delivery Check') {
+        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
+          '- The document closes',
+          '- Main-thread JavaScript',
+          '- Every lifecycle',
+          '- Later UI mutation',
+          '- No source block',
+        ]);
+      }
+      if (sectionName === 'Element Event PAPI') {
+        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
+          'Both listener APIs',
+          'A callback receives',
+        ]);
       }
       if (selection.omitLineContaining) {
         section = omitLinesContaining(section, selection.omitLineContaining);
-      }
-      if (selection.omitListItemStartingWith) {
-        section = omitListItemStartingWith(
-          section,
-          selection.omitListItemStartingWith,
-        );
       }
       if (mode === 'template-script-reuse') {
         section = compactTemplateReuseSection(
@@ -151,7 +162,7 @@ function compactTemplateReuseSection(
   heading: string,
 ): string {
   if (file === 'SKILL.md') {
-    return selectParagraphs(section, ['- Do not use ReactLynx']);
+    return selectParagraphs(section, ['- Rely only', '- In Vanilla Lynx']);
   }
   if (file === 'references/lynxml.md') {
     return section.split('\n').filter(line =>
@@ -176,12 +187,10 @@ enumerate, clone, spread, serialize, or attach application state to them. Use
 the ctx UI helpers to create or mutate nodes. Do not call raw Element PAPI.`;
   }
   if (file === 'references/event.md') {
-    return heading === 'Choose a Context'
-      ? `## App Event Payloads
+    return `## App Event Payloads
 
 Use ctx.emit(eventName, data) to dispatch main-thread app events and
-ctx.listen(eventName, handler) to receive their payload from event.data.`
-      : '';
+ctx.listen(eventName, handler) to receive their payload from event.data.`;
   }
   if (
     file === 'references/style.md'
@@ -262,23 +271,31 @@ function keepMainThreadGuidance(markdown: string): string {
   // Style guidance bypasses this filter: CSS background properties are valid.
   return markdown
     .replace(
-      /^## Choose a Context\n[\s\S]*?(?=^Dispatch app-defined events)/mu,
-      '## App Event Payloads\n\n',
+      ', `requestAnimationFrame`/`cancelAnimationFrame`, and background-only `SystemInfo`/`NativeModules`/`fetch`',
+      ', and `requestAnimationFrame`/`cancelAnimationFrame`',
     )
-    .replace(/ Never call Element PAPI APIs[^\n]*/gu, '')
-    .replace(/ Background-thread (?:source|workflows)[^\n]*/gu, '')
-    .replaceAll('thread-local or cross-thread events', 'local events')
-    .replaceAll('long-lived and cross-thread listeners', 'long-lived listeners')
+    .replace(
+      'global `SystemInfo` (or `globalThis.SystemInfo`) on the background thread and ',
+      '',
+    )
+    .replace(/ See \[runtime sources and framework aliases\].*/u, '')
+    .replace(/^- For a complete authoring request,.*\n/mu, '')
+    .replace(' or `main-thread.ts` for Rspeedy', '')
+    .replace(
+      'the paired script contexts for app messages',
+      'the local context for app messages',
+    )
+    .replace('local or cross-thread messages', 'local messages')
+    .replace(/^For script-to-script messages, [^.]+\. /mu, '')
+    .replace(
+      /[.;] (?:Never call Element PAPI APIs|Background-thread source|Keep cross-thread payloads|background cleanup|A background script)\b[^\n]*/gu,
+      '.',
+    )
     .replaceAll(', then optional `<script thread="background">`', '')
     .replaceAll(
       'Main and optional background JavaScript are',
       'Main-thread JavaScript is',
     )
-    .replaceAll(
-      ' and dispatch an app-defined destroy event to the background when present',
-      '',
-    )
-    .replaceAll('either local event loop', 'the local event loop')
     .split('\n')
     .filter(line => !/\bbackground\b|cross-thread/iu.test(line))
     .join('\n')
@@ -290,18 +307,6 @@ function omitLinesContaining(markdown: string, value: string): string {
   return markdown
     .split('\n')
     .filter(line => !line.includes(value))
-    .join('\n')
-    .replace(/\n{3,}/gu, '\n\n')
-    .trim();
-}
-
-function omitListItemStartingWith(
-  markdown: string,
-  value: string,
-): string {
-  return markdown
-    .split('\n')
-    .filter(line => !line.startsWith(`- ${value}`))
     .join('\n')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
