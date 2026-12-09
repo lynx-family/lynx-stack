@@ -10,7 +10,17 @@ import type { IslandEvent } from '../background.js';
 import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 import { useIsland } from './useIsland.js';
+import type { IslandFallbackState } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
+
+/**
+ * Fallback content rendered while an island is loading or has failed to load or mount.
+ * Pass a static node or a render function receiving the current {@link IslandFallbackState}.
+ * @public
+ */
+export type IslandFallback =
+  | ReactNode
+  | ((this: void, state: IslandFallbackState) => ReactNode);
 
 /** Inputs for an island in a ReactLynx host. @public */
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
@@ -20,6 +30,24 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
     entry: IslandEntry;
     /** Serializable data passed to this island instance. */
     props: Props;
+    /**
+     * Render placeholder or error content inside the host view while the island bundle is
+     * loading or has failed to load or mount. Accepts a static `ReactNode` or a render
+     * function receiving `{ status: 'loading' }` or `{ status: 'error', error, retry }`.
+     * @example
+     * ```tsx
+     * <Island
+     *   entry={{ url: bundleUrl, name: 'card' }}
+     *   props={{ title: 'Hello' }}
+     *   fallback={({ status, error, retry }) =>
+     *     status === 'error'
+     *       ? <text bindtap={retry}>{error}</text>
+     *       : <text>Loading...</text>
+     *   }
+     * />
+     * ```
+     */
+    fallback?: IslandFallback | undefined;
     /**
      * Receive this instance's business events directly on the background thread.
      * When the producer provides a reply callback, it is passed as the optional
@@ -59,9 +87,9 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
     {
       entry,
       props,
+      fallback,
       onEvent,
       onError,
-      'main-thread:ref': mainRef,
       ...viewProps
     }: IslandProps<Props, Event>,
     ref: ForwardedRef<NodesRef>,
@@ -69,9 +97,20 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
     const resource = useIsland(entry, onEvent, onError);
     const attach = useIslandRenderer({
       props,
-      mainRef,
+      mainRef: viewProps['main-thread:ref'],
       ...resource,
     });
-    return <view {...viewProps} ref={ref} main-thread:ref={attach} />;
+    if (fallback !== undefined && resource.fallbackState !== undefined) {
+      return (
+        <view {...viewProps} key='fallback' ref={ref}>
+          {typeof fallback === 'function'
+            ? fallback(resource.fallbackState)
+            : fallback}
+        </view>
+      );
+    }
+    return (
+      <view {...viewProps} key='island' ref={ref} main-thread:ref={attach} />
+    );
   },
 );

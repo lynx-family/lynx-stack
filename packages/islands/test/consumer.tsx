@@ -17,6 +17,8 @@ import type {
 } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
 import type {
+  IslandFallback,
+  IslandFallbackState,
   IslandProps,
   IslandEntry as ReactIslandEntry,
   IslandEventCallback as ReactIslandEventCallback,
@@ -186,3 +188,43 @@ emitIslandEvent(
   },
 );
 unregisterWithReply();
+
+const renderFallback: IslandFallback = state => {
+  if (state.status === 'error') {
+    const message: string = state.error;
+    const retry: () => void = state.retry;
+    return <text bindtap={retry}>{message}</text>;
+  }
+  const missing: undefined = state.error;
+  const noRetry: undefined = state.retry;
+  void missing;
+  void noRetry;
+  return <text>Loading</text>;
+};
+const fallbackStateCheck: IslandFallbackState = { status: 'loading' };
+const fallbackErrorStateCheck: IslandFallbackState = {
+  status: 'error',
+  error: 'failed',
+  retry: () => undefined,
+};
+void fallbackStateCheck;
+void fallbackErrorStateCheck;
+<Island entry={entry} props={{ title: 'Hello' }} fallback={renderFallback} />;
+<Island
+  entry={entry}
+  props={{ title: 'Hello' }}
+  fallback={<text>Loading</text>}
+/>;
+<Island
+  entry={entry}
+  props={{ title: 'Hello' }}
+  fallback={enabled ? renderFallback : undefined}
+/>;
+<Island
+  entry={entry}
+  props={{ title: 'Hello' }}
+  // @ts-expect-error Fallback renderers run without a receiver.
+  fallback={function(this: { ok: boolean }) {
+    return this.ok ? <text>ok</text> : null;
+  }}
+/>;

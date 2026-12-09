@@ -24,7 +24,7 @@ interface IslandContainer<Props> {
   attach(
     element: MainThread.Element,
     input: ContainerInput<Props>,
-    report: (error: unknown) => void,
+    report: (error: unknown, isMountError?: boolean) => void,
   ): () => void;
 }
 
@@ -124,7 +124,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   function updateRenderer(
     container: ElementRef,
     input: ContainerInput<Props>,
-    report: (error: unknown) => void,
+    report: (error: unknown, isMountError?: boolean) => void,
   ): void {
     if (
       instance && (instance.url !== input.url || instance.name !== input.name)
@@ -170,7 +170,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
         });
       }
     } catch (error) {
-      report(error);
+      report(error, !instance);
     }
   }
 
@@ -204,7 +204,7 @@ export function useIslandRenderer<Props>({
   mainRef,
   bundleName,
   backgroundReady,
-  report,
+  onMainThreadError,
 }: IslandResource & {
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
@@ -227,20 +227,24 @@ export function useIslandRenderer<Props>({
     'main thread';
     if (!element) return undefined;
     const container = containerRef.current ??= createIslandContainer<Props>();
-    const reportOnBackground = runOnBackground(report);
-    return container.attach(element, {
-      url,
-      name,
-      instanceId,
-      props,
-      mainRef,
-      bundleName,
-      backgroundReady,
-      firstScreen,
-      propsRevision,
-      refRevision,
-    }, error => {
-      void reportOnBackground(String(error));
-    });
+    const reportOnBackground = runOnBackground(onMainThreadError);
+    return container.attach(
+      element,
+      {
+        url,
+        name,
+        instanceId,
+        props,
+        mainRef,
+        bundleName,
+        backgroundReady,
+        firstScreen,
+        propsRevision,
+        refRevision,
+      },
+      (error, isMountError = false) => {
+        void reportOnBackground(instanceId, String(error), isMountError);
+      },
+    );
   };
 }

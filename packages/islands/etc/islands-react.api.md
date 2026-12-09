@@ -31,9 +31,24 @@ export type IslandEventValue = string | number | boolean | null | readonly Islan
 };
 
 // @public
+export type IslandFallback = ReactNode | ((this: void, state: IslandFallbackState) => ReactNode);
+
+// @public
+export type IslandFallbackState = {
+    readonly status: 'loading';
+    readonly error?: undefined;
+    readonly retry?: undefined;
+} | {
+    readonly status: 'error';
+    readonly error: string;
+    readonly retry: (this: void) => void;
+};
+
+// @public
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
+    fallback?: IslandFallback | undefined;
     onEvent?: ((this: void, event: Event, callback?: IslandEventCallback) => void) | undefined;
     onError?: ((message: string) => void) | undefined;
 };

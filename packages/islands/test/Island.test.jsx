@@ -40,6 +40,12 @@ rstest.mock('../lib/bundle.js', () => ({
       : bundleModules.background;
     return bundle.requestIslandBundle(url, mode);
   },
+  clearFailedIslandBundle(url) {
+    const bundle = globalThis.__MAIN_THREAD__
+      ? bundleModules.main
+      : bundleModules.background;
+    bundle.clearFailedIslandBundle(url);
+  },
   fetchIslandBundle(url, listener) {
     return bundleModules.background.fetchIslandBundle(url, listener);
   },
@@ -1482,4 +1488,351 @@ test('ref and disposal errors are reported without interrupting entry replacemen
       'Error: ref cleanup',
     ]),
   );
+});
+
+test('fallback renders loading on first screen and swaps to the island once loaded', async () => {
+  const url = 'fallback-loading';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  const states = [];
+  const { container } = render(
+    <Island
+      id='host-box'
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Loaded' }}
+      fallback={state => {
+        states.push(state);
+        return (
+          <text>
+            {state.status === 'error' ? `err:${state.error}` : 'loading'}
+          </text>
+        );
+      }}
+    />,
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  expect(container.firstChild.id).toBe('host-box');
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.firstChild.id).toBe('host-box');
+  expect(container.querySelector('text')?.textContent).toBe('Loaded');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(states.every(state => state.status === 'loading')).toBe(true);
+});
+
+test('fallback transitions from loading to error on failed download and persists across rerenders and remounts', async () => {
+  const url = 'fallback-fetch-error';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const onError = rstest.fn();
+  const renderFallback = rstest.fn(state => (
+    <text>
+      {state.status === 'error' ? `err:${state.error}` : 'loading'}
+    </text>
+  ));
+  const ui = title => (
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title }}
+      onError={onError}
+      fallback={renderFallback}
+    />
+  );
+
+  const { container, rerender } = render(ui('First'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('err:');
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('offline'),
+  );
+
+  // Stays in error state on rerender without reporting again.
+  rerender(ui('Second'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(1);
+
+  // Remounting the same failed URL transitions to error and reports once.
+  rerender(<view />);
+  await waitSchedule();
+  rerender(ui('Third'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(2);
+});
+
+test('fallback shows error when main-thread mount throws and recovers when switching entries', async () => {
+  inlineModules.main.registerInlineIsland('broken', () => ({
+    create: () => ({
+      render() {
+        throw Error('render boom');
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('broken', () => ({}));
+  inlineModules.main.registerInlineIsland('healthy', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('healthy', () => ({}));
+
+  const onError = rstest.fn();
+  const ui = name => (
+    <Island
+      entry={{ name }}
+      props={{ title: 'Healthy' }}
+      onError={onError}
+      fallback={state => (
+        <text>
+          {state.status === 'error' ? `err:${state.error}` : 'loading'}
+        </text>
+      )}
+    />
+  );
+
+  const { container, rerender } = render(ui('broken'), {
+    enableMainThread: true,
+    enableBackgroundThread: true,
+  });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'err:Error: render boom',
+  );
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: render boom');
+
+  rerender(ui('healthy'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
+});
+
+test('fallback is skipped for ready inline bundles and stays hidden when only background evaluation throws', async () => {
+  const url = 'fallback-bg-error';
+  const { background, finish } = setupFirstScreen(url, () => undefined);
+  background.loadScript = () => {
+    throw Error('bg boom');
+  };
+  const onError = rstest.fn();
+  const renderFallback = rstest.fn(state => (
+    <text>{state.status === 'error' ? state.error : 'loading'}</text>
+  ));
+
+  const { container } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Main Visible' }}
+      onError={onError}
+      fallback={renderFallback}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Main Visible');
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: bg boom');
+  expect(renderFallback.mock.calls.every(([s]) => s.status === 'loading')).toBe(
+    true,
+  );
+});
+
+test('static fallback node renders while loading and switching from a mounted island to a pending entry shows loading', async () => {
+  inlineModules.main.registerInlineIsland('ready', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('ready', () => ({}));
+
+  const url = 'fallback-switch-pending';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  const { container, rerender } = render(
+    <Island
+      entry={{ name: 'ready' }}
+      props={{ title: 'Inline Ready' }}
+      fallback={<text>Static Loading</text>}
+    />,
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Inline Ready');
+
+  rerender(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'External Ready' }}
+      fallback={<text>Static Loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Static Loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('External Ready');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+});
+
+test('fallback retry clears a cached download failure, refetches once, and ignores stale calls', async () => {
+  const url = 'fallback-retry-download';
+  const { background, renderer } = setupFirstScreen(url, () => undefined);
+  const resolvers = [];
+  background.fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      resolvers.push(resolve);
+    },
+  }));
+  const onError = rstest.fn();
+  let lastRetry;
+  const { container } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Recovered' }}
+      onError={onError}
+      fallback={state => {
+        if (state.status === 'error') {
+          lastRetry = state.retry;
+          return <text bindtap={state.retry}>{`err:${state.error}`}</text>;
+        }
+        return <text>loading</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+
+  resolvers[0]({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(1);
+
+  // Rapid duplicate calls to the same retry callback only trigger one refetch.
+  const firstRetry = lastRetry;
+  firstRetry();
+  firstRetry();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
+
+  // A second failure reports again and provides a working retry callback.
+  resolvers[1]({ code: 1, error_msg: 'timeout' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('timeout');
+  expect(onError).toHaveBeenCalledTimes(2);
+
+  const secondRetry = lastRetry;
+  secondRetry();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(3);
+
+  resolvers[2]({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Recovered');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+
+  // Calling an old retry callback after recovery is a no-op.
+  firstRetry();
+  secondRetry();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(3);
+  expect(container.querySelector('text')?.textContent).toBe('Recovered');
+});
+
+test('fallback retry called after unmount is a no-op', async () => {
+  const url = 'fallback-retry-unmounted';
+  const { background, finish } = setupFirstScreen(url, () => undefined);
+  let capturedRetry;
+  const { rerender } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Unmounted' }}
+      onError={() => undefined}
+      fallback={state => {
+        if (state.status === 'error') capturedRetry = state.retry;
+        return <text>{state.status}</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(typeof capturedRetry).toBe('function');
+
+  rerender(<view />);
+  await waitSchedule();
+  capturedRetry();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+});
+
+test('fallback retry remounts after a transient main-thread mount error', async () => {
+  let attempts = 0;
+  inlineModules.main.registerInlineIsland('flaky', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('transient mount error');
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('flaky', () => ({}));
+
+  const onError = rstest.fn();
+  const { container } = render(
+    <Island
+      entry={{ name: 'flaky' }}
+      props={{ title: 'Mounted on retry' }}
+      onError={onError}
+      fallback={state =>
+        state.status === 'error'
+          ? (
+            <text id='retry-btn' bindtap={state.retry}>
+              {state.error}
+            </text>
+          )
+          : <text>loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'Error: transient mount error',
+  );
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    'Error: transient mount error',
+  );
+
+  fireEvent.tap(container.querySelector('#retry-btn'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Mounted on retry');
 });

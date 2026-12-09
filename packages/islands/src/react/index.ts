@@ -7,4 +7,5 @@ export { Island } from './Island.jsx';
 export type { IslandEvent, IslandEventValue } from '../background.js';
 export type { IslandEventCallback } from '../emit-island-event.js';
 export type { IslandEntry } from '../entry.js';
-export type { IslandProps } from './Island.jsx';
+export type { IslandFallback, IslandProps } from './Island.jsx';
+export type { IslandFallbackState } from './useIsland.js';
