@@ -2,7 +2,14 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { useEffect, useMemo, useRef, useState } from '@lynx-js/react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from '@lynx-js/react';
 
 import {
   allocateIslandInstanceId,
@@ -46,6 +53,12 @@ function useIslandEventSubscription<Event extends IslandEvent>(
   );
   const latest = useRef({ subscription, onEvent, report });
   latest.current = { subscription, onEvent, report };
+  // Invalidate synchronously during the unmount commit so earlier siblings'
+  // passive cleanups cannot invoke saved replies or deliver stale events.
+  const invalidateOnUnmount = useCallback((mounted: true | null) => {
+    if (!mounted) latest.current.subscription = undefined;
+  }, []);
+  useImperativeHandle(invalidateOnUnmount, () => true as const, []);
   const [installed, setInstalled] = useState<typeof subscription>();
   useEffect(() => {
     if (!subscription) return;
