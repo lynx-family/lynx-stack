@@ -4,8 +4,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { TemplateSectionLabel } from '../../constants.js';
+import { TemplateSectionLabel, templateAcceptHeader } from '../../constants.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import { dispatchFetchEvent } from './LynxFetchEvent.js';
 import type {
   MainMessage,
   LoadTemplateMessage,
@@ -44,6 +45,12 @@ export class TemplateManager {
     this.#ensureWorker();
   }
 
+  /**
+   * Loads and decodes the bundle at `url`, or reuses the one already loaded.
+   *
+   * @param fetchEventTarget the `<lynx-view>` a `fetch` event is fired on
+   * before the bundle is fetched. Without it the bundle is fetched directly.
+   */
   public fetchBundle(
     url: string,
     lynxViewInstancePromise: Promise<LynxViewInstance>,
@@ -52,6 +59,7 @@ export class TemplateManager {
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Record<string, string>,
+    fetchEventTarget?: EventTarget,
   ): Promise<void> {
     if (this.#bundles.has(url)) {
       return (async () => {
@@ -85,6 +93,7 @@ export class TemplateManager {
         transformREM,
         transformSP,
         overrideConfig,
+        fetchEventTarget,
       );
       this.#loadingPromises.set(url, promise);
       return promise;
@@ -99,6 +108,7 @@ export class TemplateManager {
     transformREM: boolean,
     transformSP: boolean,
     overrideConfig?: Partial<PageConfig>,
+    fetchEventTarget?: EventTarget,
   ): Promise<void> {
     const currentTime = performance.now() + performance.timeOrigin;
     lynxViewInstancePromise.then((instance) => {
@@ -110,22 +120,58 @@ export class TemplateManager {
     });
     this.#lynxViewInstancesMap.set(url, lynxViewInstancePromise);
 
-    await this.#ensureWorker();
+    const fetchUrl = (new URL(url, location.href)).toString();
+    // The event is fired here rather than from the decode worker, so that an
+    // unanswered event costs no round trip. An answered one only hands the
+    // response body over; the worker still reads and decodes it.
+    let respondedResponse: ReturnType<typeof dispatchFetchEvent>;
+    try {
+      respondedResponse = fetchEventTarget
+        && dispatchFetchEvent(
+          fetchEventTarget,
+          new Request(fetchUrl, {
+            headers: { 'Accept': templateAcceptHeader },
+          }),
+        );
+    } catch (error) {
+      // Such as a url with credentials, which `fetch()` rejects as well. Fail
+      // after the first `await`, once `fetchBundle` has recorded this load.
+      respondedResponse = Promise.reject(error);
+    }
+    let transferable: Awaited<typeof respondedResponse>;
+    try {
+      [, transferable] = await Promise.all([
+        this.#ensureWorker(),
+        respondedResponse,
+      ]);
+    } catch (error) {
+      this.#fail(url, error as Error);
+      throw error;
+    }
 
     const msg: LoadTemplateMessage = {
       type: 'load',
       url,
-      fetchUrl: (new URL(url, location.href)).toString(),
+      fetchUrl,
       transformVW,
       transformVH,
       transformREM,
       transformSP,
       overrideConfig,
+      response: transferable?.response,
     };
-    this.#worker!.postMessage(msg);
+    this.#worker!.postMessage(msg, transferable?.transfer ?? []);
     return new Promise<void>((resolve, reject) => {
       this.#pendingResolves.set(url, { resolve, reject });
     });
+  }
+
+  #fail(url: string, error: Error) {
+    console.error(`Error decoding bundle ${url}:`, error.message);
+    this.#cleanup(url);
+    this.#removeBundle(url);
+    this.#rejectPromise(url, error);
+    this.#loadingPromises.delete(url);
   }
 
   #resolvePromise(url: string) {
@@ -201,11 +247,7 @@ export class TemplateManager {
         this.#handleSection(msg, lynxViewInstancePromise);
         break;
       case 'error':
-        console.error(`Error decoding bundle ${url}:`, msg.error);
-        this.#cleanup(url);
-        this.#removeBundle(url);
-        this.#rejectPromise(url, new Error(msg.error));
-        this.#loadingPromises.delete(url);
+        this.#fail(url, new Error(msg.error));
         break;
       case 'done':
         this.#cleanup(url);

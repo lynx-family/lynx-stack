@@ -2,7 +2,9 @@ import {
   TemplateSectionLabel,
   MagicHeader0,
   MagicHeader1,
+  templateAcceptHeader,
 } from '../../constants.js';
+import { reviveResponse } from '../transferredResponse.js';
 import type {
   HeartbreakMessage,
   InitMessage,
@@ -182,13 +184,18 @@ self.onmessage = async (
       transformVH,
       transformREM,
       transformSP,
+      response: respondedResponse,
     } = data;
     try {
-      const response = await fetch(fetchUrl, {
-        headers: {
-          'Accept': 'application/octet-stream, application/json',
-        },
-      });
+      // A `fetch` event listener on the main thread may have answered the
+      // request; its body is still read and decoded here.
+      const response = respondedResponse
+        ? reviveResponse(respondedResponse)
+        : await fetch(fetchUrl, {
+          headers: {
+            'Accept': templateAcceptHeader,
+          },
+        });
       if (!response.body || response.status !== 200) {
         throw new Error(`Failed to fetch template: ${response.statusText}`);
       }

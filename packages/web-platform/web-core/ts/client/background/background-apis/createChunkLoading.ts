@@ -8,9 +8,14 @@ import type {
   BundleInitReturnObj,
 } from '../../../types/index.js';
 
+/**
+ * @param fetchResource fetches a script for `loadScriptAsync`; the background
+ * thread passes one that fires the view's `fetch` event first.
+ */
 export function createChunkLoading(
   entryTemplateUrl: string,
   cardType: string,
+  fetchResource: (url: string) => Promise<Response> = (url) => fetch(url),
 ): {
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
@@ -46,7 +51,7 @@ export function createChunkLoading(
     const finalSourceURL = templateCache.get(templateUrl!)
       ?.[`/${sourceURL}`] ?? sourceURL;
     return new Promise((resolve, reject) => {
-      fetch(finalSourceURL).then((response) => {
+      fetchResource(finalSourceURL).then((response) => {
         if (response.ok) {
           response.text().then((text) => resolve(text), reject);
         } else {

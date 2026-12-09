@@ -17,6 +17,7 @@ import type {
 import { lynxDisposedAttribute } from '../../constants.js';
 import { createIFrameRealm } from './createIFrameRealm.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import type { LynxFetchEvent } from './LynxFetchEvent.js';
 import { templateManager } from './TemplateManager.js';
 export type { NapiModulesCall };
 import(
@@ -56,6 +57,7 @@ export interface BrowserConfig {
  * @event error lynx card fired an error
  * @event i18nResourceMissed i18n resource cache miss
  * @event devtoolMessage a devtool event dispatched by the background thread
+ * @event fetch a {@link LynxFetchEvent} fired before the view fetches a template bundle or an asynchronously loaded background script over http(s); call `respondWith()` to provide the response
  *
  * @example
  * HTML Example
@@ -709,6 +711,7 @@ export class LynxViewElement extends HTMLElement {
             this.transformREM,
             this.transformSP,
             undefined, // overrideConfig
+            this,
           );
 
           const lynxGroupId = this.lynxGroupId;

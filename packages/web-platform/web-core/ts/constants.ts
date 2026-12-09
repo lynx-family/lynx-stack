@@ -72,6 +72,9 @@ export const LynxEventNameToW3cCommon: Record<string, string> =
     Object.entries(W3cEventNameToLynx).map(([k, v]) => [v, k]),
   );
 
+/** The `Accept` header of a template bundle request. */
+export const templateAcceptHeader =
+  'application/octet-stream, application/json' as const;
 export const MagicHeader0 = /*#__PURE__*/ 0x41524453; // 'SDRA'
 export const MagicHeader1 = /*#__PURE__*/ 0x464F5257; // 'WROF'
 

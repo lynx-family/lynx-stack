@@ -1,4 +1,5 @@
 import type { PageConfig } from '../../types/PageConfig.js';
+import type { TransferredResponse } from '../../types/FetchEvent.js';
 
 export interface DecodeWorkerMessage {
   type: string;
@@ -18,6 +19,11 @@ export interface LoadTemplateMessage extends DecodeWorkerMessage {
   transformREM: boolean;
   transformSP: boolean;
   overrideConfig?: Record<string, string>;
+  /**
+   * The response a `fetch` event listener gave for `fetchUrl`. Without it the
+   * worker fetches `fetchUrl` itself.
+   */
+  response?: TransferredResponse;
 }
 
 export interface SectionMessage extends DecodeWorkerMessage {
