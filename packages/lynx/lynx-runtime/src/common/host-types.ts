@@ -78,8 +78,6 @@ export interface HostBTSApp {
     srcName?: string | undefined;
   } | undefined;
   lynx?: HostLynxObject | undefined;
-  GlobalEventEmitter?: HostGlobalEventEmitter | null | undefined;
-  getJSModule?: ((moduleName: string) => unknown) | undefined;
   updateCardData?:
     | ((
       data: Record<string, unknown>,
