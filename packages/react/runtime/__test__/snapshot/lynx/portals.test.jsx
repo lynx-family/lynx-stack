@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,11 +12,7 @@ import { setupPage, SnapshotInstance, snapshotInstanceManager } from '../../../s
 
 const HOLE = null;
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
-import {
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-} from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { installComponentCompat } from '../../../src/core/component';
@@ -120,7 +117,7 @@ describe('createPortal', () => {
    * Walks the pre-hydrate → hydrate → unmount path:
    *
    *   1. Background's first render queues the portal child into
-   *      `pendingInsertBefore` (because `__globalSnapshotPatch` is `undefined`
+   *      `pendingInsertBefore` (because `pageSnapshotRoot.patch` is `undefined`
    *      pre-hydrate).
    *   2. `clearPendingPortalInsertBefore`, called from inside hydrate, replays
    *      the queue: `reconstructInstanceTree` re-emits the portal subtree's
@@ -225,7 +222,7 @@ describe('createPortal', () => {
 
   /**
    * Pre-hydrate cancellation: a portal child queued by `fakeRoot.insertBefore`
-   * (because `__globalSnapshotPatch` is `undefined`) and then immediately
+   * (because `pageSnapshotRoot.patch` is `undefined`) and then immediately
    * removed by `fakeRoot.removeChild` (still pre-hydrate) must be dropped
    * from `pendingInsertBefore` so the queue replay during hydrate doesn't
    * resurrect a node that was already torn down on background.
@@ -248,21 +245,21 @@ describe('createPortal', () => {
     globalEnvManager.switchToBackground();
     render(<App show={true} />, __root);
     // Re-render without the portal — Portal unmounts, `fakeRoot.removeChild`
-    // fires while `__globalSnapshotPatch` is still undefined and our
+    // fires while `pageSnapshotRoot.patch` is still undefined and our
     // cancellation path drains the matching tuple from the queue.
     render(<App show={false} />, __root);
 
     // Hydrate flushes the queue — the cancelled child must NOT appear.
     globalEnvManager.switchToMainThread();
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     clearPendingPortalInsertBefore();
-    expect(__globalSnapshotPatch).toEqual([]);
+    expect(pageSnapshotRoot.patch).toEqual([]);
   });
 
   /**
    * Portal mounts AFTER hydrate (state flips from "no portal" to "portal").
    * Exercises the post-hydrate branch of `fakeRoot.insertBefore`, where
-   * `__globalSnapshotPatch` is already initialized and the op is pushed
+   * `pageSnapshotRoot.patch` is already initialized and the op is pushed
    * directly instead of going through `pendingInsertBefore`.
    */
   it('mounts a portal post-hydrate via state change', async () => {
@@ -508,7 +505,7 @@ describe('serializeNodesRef', () => {
 
 describe('snapshotPatchApply for nodesRef ops', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   /**

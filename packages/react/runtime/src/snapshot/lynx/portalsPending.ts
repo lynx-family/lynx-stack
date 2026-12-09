@@ -15,17 +15,17 @@
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js';
 
 /**
  * Tuples of `(container, child, before)` queued by `Portal`'s pre-hydrate
- * `fakeRoot.insertBefore` — the global patch buffer is `undefined` before
+ * `fakeRoot.insertBefore` — the page patch buffer is `undefined` before
  * hydrate, so the BSI constructor's `CreateElement` push and our
  * `nodesRefInsertBefore` push would both be silently dropped. We hold them
  * here and replay during `clearPendingPortalInsertBefore` (called from
- * `hydrate()` once the global buffer is initialized).
+ * `hydrate()` once the page buffer is initialized).
  */
 export const pendingInsertBefore: unknown[] = [];
 
@@ -40,7 +40,7 @@ export const clearPendingPortalInsertBefore = (): void => {
 
     // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
     // `InsertBefore` ops — they were dropped pre-hydrate because
-    // `__globalSnapshotPatch` was `undefined`. Pass `parentId=undefined` so
+    // `child.ownerDocument.patch` was `undefined`. Pass `parentId=undefined` so
     // the topmost node is left orphan; we link it to the host element via
     // the following `nodesRefInsertBefore` instead.
     reconstructInstanceTree([child]);
@@ -50,7 +50,7 @@ export const clearPendingPortalInsertBefore = (): void => {
     // third slot is undefined in normal flows. The `before?.__id` truthy
     // branch is exercised post-hydrate in the prepend-keyed-children test.
     /* v8 ignore start */
-    __globalSnapshotPatch!.push(
+    child.ownerDocument.patch!.push(
       SnapshotOperation.nodesRefInsertBefore,
       serializeNodesRef(container),
       child.__id,

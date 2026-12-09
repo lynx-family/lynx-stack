@@ -7,14 +7,14 @@
 
     module.exports.create = function () {
       const background = lynx.getJSContext();
-      let container, sum, product, reply, instanceId;
+      let container, sum, product, hostCallback, reply, instanceId;
       let revision = 0;
       let ready = false;
 
-      function row(pageId) {
+      function row(pageId, initialText) {
         const text = __CreateText(pageId);
         __SetClasses(text, 'result positive');
-        const raw = __CreateRawText('');
+        const raw = __CreateRawText(initialText || '');
         __AppendElement(text, raw);
         __AppendElement(container, text);
         return { text, raw };
@@ -22,7 +22,20 @@
 
       function showProduct({ data }) {
         if (data.revision !== revision) return;
-        __SetAttribute(product.raw, 'text', `Background thread: multiply(${data.a}, ${data.b}) = ${data.product}`);
+        if (data.product !== undefined) {
+          __SetAttribute(
+            product.raw,
+            'text',
+            `Background thread: multiply(${data.a}, ${data.b}) = ${data.product}`,
+          );
+        }
+        if (data.hostReply !== undefined) {
+          __SetAttribute(
+            hostCallback.raw,
+            'text',
+            `Host callback reply: ${data.hostReply}`,
+          );
+        }
         __FlushElementTree();
       }
 
@@ -42,6 +55,7 @@
           container = hostContainer;
           sum = row(pageId);
           product = row(pageId);
+          hostCallback = row(pageId, 'Host callback reply: waiting');
           reply = 'math:product:' + __GetElementUniqueID(sum.text);
           showSum(props);
         },
@@ -53,12 +67,14 @@
         },
         update(props) {
           showSum(props);
+          __SetAttribute(hostCallback.raw, 'text', 'Host callback reply: waiting');
           if (ready) requestProduct(props);
         },
         dispose() {
           if (ready) background.removeEventListener(reply, showProduct);
           if (sum) __RemoveElement(container, sum.text);
           if (product) __RemoveElement(container, product.text);
+          if (hostCallback) __RemoveElement(container, hostCallback.text);
           __FlushElementTree();
         },
       };
@@ -74,7 +90,18 @@
       const product = multiply(a, b);
       main.dispatchEvent({ type: reply, data: { a, b, revision, product } });
       if (instanceId) {
-        emitIslandEvent(instanceId, { type: 'product', a, b, product });
+        emitIslandEvent(
+          instanceId,
+          { type: 'product', a, b, product },
+          hostReply => {
+            if (hostReply && typeof hostReply.label === 'string') {
+              main.dispatchEvent({
+                type: reply,
+                data: { revision, hostReply: hostReply.label },
+              });
+            }
+          },
+        );
       }
     });
   </script>

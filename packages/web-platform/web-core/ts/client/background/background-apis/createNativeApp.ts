@@ -35,6 +35,7 @@ import { createGetFields } from './crossThreadHandlers/createGetFields.js';
 import { createAnimationFrame } from './createAnimationFrame.js';
 import { createChunkLoading } from './createChunkLoading.js';
 import { createQueryComponent } from './createQueryComponent.js';
+import { createFetchWithEvent } from './createFetchWithEvent.js';
 import type { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
 
 let nativeAppCount = 0;
@@ -82,7 +83,11 @@ export async function createNativeApp(
     loadScriptAsync,
     registerBundle,
     readScript,
-  } = createChunkLoading(entryTemplateUrl, cardType);
+  } = createChunkLoading(
+    entryTemplateUrl,
+    cardType,
+    createFetchWithEvent(mainThreadRpc),
+  );
   const loadQueryComponent = createQueryComponent(queryComponent);
 
   mainThreadRpc.registerHandler(

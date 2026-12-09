@@ -26,7 +26,7 @@ Other module formats can use their own export syntax as long as the compiled mai
 
 `defineExternalBundleRslibConfig` can assemble the thread entries and styles into an external bundle. Choose the source compiler or DSL plugin that fits the producer. The following LynXML setup is one supported path.
 
-For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand on the main thread and `emitIslandEvent(instanceId, event)` on the background thread:
+For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand on the main thread and `emitIslandEvent(instanceId, event, callback?)` on the background thread:
 
 ```js
 registerIsland(createLabel);

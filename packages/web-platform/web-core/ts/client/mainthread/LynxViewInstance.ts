@@ -493,6 +493,7 @@ export class LynxViewInstance implements AsyncDisposable {
         templateManager.fetchBundle(
           url,
           Promise.resolve(this),
+          this.parentDom,
           this.transformVW,
           this.transformVH,
           this.transformREM,

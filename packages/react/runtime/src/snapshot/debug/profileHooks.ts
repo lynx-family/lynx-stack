@@ -22,7 +22,7 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
-import { __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -195,8 +195,8 @@ export function initProfileHook(): void {
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const oldDiff = options[DIFF];
     options[DIFF] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function' && __globalSnapshotPatch) {
-        vnode[sPatchLength] = __globalSnapshotPatch.length;
+      if (typeof vnode.type === 'function' && pageSnapshotRoot.patch) {
+        vnode[sPatchLength] = pageSnapshotRoot.patch.length;
       }
       oldDiff?.(vnode);
     };
@@ -207,7 +207,7 @@ export function initProfileHook(): void {
       if (typeof vnode.type === 'function') {
         const patchLength = vnode[sPatchLength];
         delete vnode[sPatchLength];
-        if (__globalSnapshotPatch && patchLength === __globalSnapshotPatch.length) {
+        if (pageSnapshotRoot.patch && patchLength === pageSnapshotRoot.patch.length) {
           // "NoPatch" is a conventional name in Lynx
           profileMark('ReactLynx::diffFinishNoPatch', {
             args: {

@@ -17,6 +17,7 @@ import type {
   LynxIntersectionObserverEntry,
   UpdateDataOptions,
   TimingEntry,
+  FetchEventResult,
 } from '../types/index.js';
 import type { IdentifierType } from '../constants.js';
 
@@ -274,6 +275,17 @@ export const fetchExternalBundleEndpoint = createRpcEndpoint<
   [url: string, options?: FetchBundleOptions],
   ExternalBundleResponse
 >('fetchExternalBundle', false, true);
+
+/**
+ * Fires the `fetch` event of the view for a resource the background thread is
+ * about to fetch. A response given to `respondWith()` comes back with its body
+ * transferred, so the background thread reads it; without one the background
+ * thread fetches the url itself.
+ */
+export const dispatchFetchEventEndpoint = createRpcEndpoint<
+  [url: string],
+  FetchEventResult
+>('dispatchFetchEvent', false, true, true);
 
 export const updateBTSChunkEndpoint = createRpcEndpoint<
   [

@@ -10,10 +10,8 @@ import { createElement } from 'preact/compat';
 import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { root, runOnMainThread } from '@lynx-js/react/element-template';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../../src/element-template/background/destroy.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import {

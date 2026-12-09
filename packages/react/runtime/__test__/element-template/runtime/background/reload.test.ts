@@ -5,9 +5,9 @@ import { MainThreadRef, clearMainThreadRefLastIdForTesting } from '../../../../s
 import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { getReloadVersion } from '../../../../src/core/reload-version.js';
+import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../../src/element-template/background/commit-hook.js';

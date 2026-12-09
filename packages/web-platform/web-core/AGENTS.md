@@ -81,7 +81,7 @@ Build-time utilities.
 
 ### 1. Template Loading & Rendering
 
-1. **Fetch**: `TemplateManager` fetches the binary template bundle.
+1. **Fetch**: `TemplateManager` fires the `<lynx-view>` `fetch` event (see "Fetch event" below), then the decode worker fetches the binary template bundle, or reads the body a listener gave `respondWith()`.
 2. **Decode**: The bundle is sent to `decode.worker.js`, where it is parsed into `ElementTemplateSection`s.
 3. **Render**: `LynxViewInstance` receives the decoded data.
 4. **Assembly**: The Wasm core executes `leo_asm` opcodes to construct the actual DOM nodes via `createElementAPI`.
@@ -154,6 +154,17 @@ External bundles let a card load extra `.web.bundle`s at runtime (used by `@lynx
 
 - **bts** (`createBackgroundLynx`): the worker's `lynx` is built by `@lynx-js/lynx-core` (web-core requires **>= 0.1.4**). lynx-core calls `getNativeLynx().loadScript` / `getNativeLynx().fetchBundle` — forwarded from `createBackgroundLynx`, so those methods **must** be defined there (removing `loadScript` makes `lynx.loadScript` `undefined` and the externals call throws — verified by the `external-bundle` e2e). In **>= 0.1.4** lynx-core's own `loadScript` wrapper runs `_$executeInit` (and caches) on the returned `{ init }` object, so `createBackgroundLynx.loadScript` returns `nativeApp.loadScript(...)` **without** calling `.init`. (Historical: 0.1.3 forwarded `lynx.loadScript = getNativeLynx().loadScript` verbatim with no init handling, so there the method had to call `.init` itself.)
 - **mts** (`createMainThreadGlobalAPIs` / `createMainThreadLynx`): injected into the iframe realm; `loadScript` resolves the section's blob url from `lepusCodeUrls` and evals it via `mtsRealm.loadScriptSync`.
+
+### Fetch event (`<lynx-view>` `fetch`)
+
+`LynxFetchEvent` (`ts/client/mainthread/LynxFetchEvent.ts`) follows the service worker `FetchEvent`: `request` plus `respondWith()`, which must be called synchronously during the dispatch, at most once, and stops propagation. A rejected promise, a non-`Response`, a used body, or an `error`/`opaque`/`opaqueredirect` response is a network error (`TypeError`). No `respondWith()` means the original fetch runs unchanged. The event bubbles and is composed.
+
+**The main thread only dispatches; the thread that needs the bytes reads them.** `transferResponse` posts the status, headers and body: the body `ReadableStream` itself where streams are transferable (`canTransferStreams()`), otherwise a `MessagePort` that `pumpStreamToPort` feeds with each chunk's `ArrayBuffer` transferred (chunks that do not own their whole buffer are copied first). `reviveResponse` (`ts/client/transferredResponse.ts`) rebuilds the `Response` in the worker.
+
+- **Decode worker**: every template load starts on the main thread, so `TemplateManager.#load` fires the event _before_ posting `load` (no extra round trip when unanswered) and sends the response in `LoadTemplateMessage.response`. `fetchBundle` requires the view that loads the bundle (`fetchEventTarget`), so no load can skip the event. Bundles cached by the shared `templateManager` are reused without a new event, also across views.
+- **Background thread**: `createFetchWithEvent` is the `fetch` of `loadScriptAsync`. For http(s) urls only (`toInterceptedUrl`; `blob:` chunk urls skip it, like a service worker) it calls `dispatchFetchEventEndpoint`, a transfer-returning RPC handled by `registerFetchEventHandler` on that view's own port, so shared workers (`lynx-group-id`) reach the right view.
+- **Main thread script**: its `lynx.fetchBundle` and `__QueryComponent` go through `TemplateManager`, as do the background thread's `fetchBundle`/`queryComponent` RPCs.
+- **Not intercepted**: synchronous loads (`readScript`/`loadScript` sync XHR in the background thread, `loadScriptSync`/`__LoadLepusChunk` in the main thread script realm), which cannot wait for an asynchronous `respondWith()`; ESM `import()` of `nativeModulesMap`/`napiModulesMap`; and web-core's own wasm and chunks, which load before any view exists.
 
 ### Web binary external bundle build
 

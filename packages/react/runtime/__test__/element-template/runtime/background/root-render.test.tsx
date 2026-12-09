@@ -9,10 +9,10 @@ import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import {
@@ -181,7 +181,7 @@ describe('ElementTemplate root render timing', () => {
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0')).toBeNull();
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:1')).toBeUndefined();
     expect((__root as BackgroundPageRootInstance).getRawAttributeSlot(1)).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('keeps the keyed replacement attrs when the old helper cleanup runs', async () => {

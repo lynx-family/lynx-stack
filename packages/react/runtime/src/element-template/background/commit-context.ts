@@ -15,7 +15,7 @@ interface ElementTemplateCommitNonPayloadState {
   removedSubtreesAwaitingTeardown: Set<BackgroundElementTemplateInstance>;
 }
 
-type ElementTemplateGlobalCommitContext = ElementTemplateUpdateCommitContext & {
+type ElementTemplateGlobalCommitContext = Pick<ElementTemplateUpdateCommitContext, 'flushOptions' | 'flowIds'> & {
   nonPayload: ElementTemplateCommitNonPayloadState;
 };
 
@@ -26,6 +26,20 @@ const nonPayload: ElementTemplateCommitNonPayloadState = {
 export const globalCommitContext = coreGlobalCommitContext as unknown as ElementTemplateGlobalCommitContext;
 
 globalCommitContext.nonPayload = nonPayload;
+
+let hasHydrated = false;
+
+export function markElementTemplateHydrated(): void {
+  hasHydrated = true;
+}
+
+export function isElementTemplateHydrated(): boolean {
+  return hasHydrated;
+}
+
+export function resetElementTemplateHydrated(): void {
+  hasHydrated = false;
+}
 
 export function resetGlobalCommitContext(): void {
   resetCoreGlobalCommitContext();

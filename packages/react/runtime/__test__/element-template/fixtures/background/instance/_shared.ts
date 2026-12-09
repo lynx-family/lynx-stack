@@ -1,12 +1,12 @@
 import {
-  globalCommitContext,
+  markElementTemplateHydrated,
   resetGlobalCommitContext,
 } from '../../../../../src/element-template/background/commit-context.js';
+import { resetElementTemplateCommitState } from '../../../../../src/element-template/background/commit-hook.js';
 import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../../src/element-template/background/commit-hook.js';
-import { BackgroundElementTemplateInstance } from '../../../../../src/element-template/background/instance.js';
+  BackgroundElementTemplateInstance,
+  pageElementTemplateRoot,
+} from '../../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../../src/element-template/background/manager.js';
 
 export function runCase<T>(runner: () => T): T {
@@ -24,7 +24,7 @@ export function runCase<T>(runner: () => T): T {
 
 export {
   BackgroundElementTemplateInstance,
-  globalCommitContext,
+  pageElementTemplateRoot,
   markElementTemplateHydrated,
   resetGlobalCommitContext,
 };

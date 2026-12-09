@@ -53,9 +53,14 @@ function createExecutionGlobal(sourceURL: string): typeof globalThis {
   return executionGlobal;
 }
 
+/**
+ * @param fetchResource fetches a script for `loadScriptAsync`; the background
+ * thread passes one that fires the view's `fetch` event first.
+ */
 export function createChunkLoading(
   entryTemplateUrl: string,
   cardType: string,
+  fetchResource: (url: string) => Promise<Response> = (url) => fetch(url),
 ): {
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
@@ -112,7 +117,7 @@ export function createChunkLoading(
     const resolvedTemplateURL = resolveTemplateURL(templateUrl);
     const finalSourceURL = templateCache.get(resolvedTemplateURL)
       ?.scripts[`/${sourceURL}`] ?? sourceURL;
-    const response = await fetch(finalSourceURL);
+    const response = await fetchResource(finalSourceURL);
     if (!response.ok) {
       throw new Error(
         `Failed to load ${sourceURL}, status: ${response.status}`,

@@ -1,9 +1,6 @@
 import { vi } from 'vitest';
 
-import {
-  globalCommitContext,
-  resetGlobalCommitContext,
-} from '../../../../../src/element-template/background/commit-context.js';
+import { resetGlobalCommitContext } from '../../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -12,6 +9,7 @@ import '../../../../../src/element-template/native/index.js';
 import {
   BackgroundElementTemplateInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
+  pageElementTemplateRoot,
 } from '../../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../../src/element-template/background/manager.js';
 import { root } from '../../../../../src/element-template/index.js';
@@ -511,11 +509,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = createTextNode('raw');
     rawText.emitCreate();
-    const ops = [...globalCommitContext.ops];
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };
@@ -526,11 +525,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text-non-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY);
     rawText.emitCreate();
-    const ops = [...globalCommitContext.ops];
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };
