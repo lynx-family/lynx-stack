@@ -13,13 +13,17 @@ Load only trusted bundle URLs. Scripts run in the host's runtimes, styles apply 
 
 For a ReactLynx host, import `Island` from `@lynx-js/islands/react`. Pass `entry={{ url: bundleUrl, name: 'card' }}` to identify the bundle and its logical entry, and pass producer data as `props`. Put container attributes directly on `Island`. The component manages loading, mounting, updates and disposal.
 
+**Callback and props constraints**: On `Island`, only `onError` and `onEvent` accept Island callback functions (container-level native view attributes such as `bindtap` or `ref` still forward to the host `<view>`). `props` must contain only JSON-serializable basic data (strings, numbers, booleans, `null`, plain arrays, and plain objects). Do not pass functions, class instances, or other non-serializable values in `props` — `props` are serialized across threads for the main-thread `render` and `update` calls, so any function inside `props` is dropped and cannot be received inside the Island. To notify the host of business events, emit serializable `IslandEvent` payloads from the producer's background script with `emitIslandEvent(instanceId, event)` and handle them in the host's `onEvent` callback on the background thread.
+
+A host and producer can share a plain TypeScript interface with a string `type` and JSON-serializable fields; no index signature is needed. The runtime does not validate the event shape. `onEvent` runs synchronously with no receiver. React installs a requested listener before signaling readiness for that mount. A handler added after readiness only receives events emitted after it is subscribed; it does not trigger another readiness notification. Synchronous exceptions are reported through `onError` or the default error reporter; handle promise rejections inside an async handler.
+
 The optional `entry.mode` defaults to `'async'`: available bundles can render immediately, while pending bundles load without blocking. Set `mode: 'sync'` to wait up to five seconds on Native so an uncached bundle can join the first frame. A timeout or a host without `wait()` continues asynchronously. Waiting adds to render time and does not wait for background interactions.
 
 Host adapters in other DSLs coordinate loading and mounting with the root exports from `@lynx-js/islands`.
 
 1. During render, call `requestIslandBundle(url, mode)` with the entry's optional mode. When the main thread gets a bundle name, mount as soon as the container exists so the island can appear in the host's first frame. If the request is still pending, commit the container and keep loading.
-2. On the background thread, call `initializeIslandBackground(url, name, () => active)`. Set `active` to false when the container unmounts or switches entries. The runtime checks it after the shared download and returns `undefined` for an inactive caller. Deliver the resolved bundle name and readiness to the main thread only while the container is still active.
-3. On the main thread, call `mountIsland(bundleName, name, container, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady` once with the latest props. Forward prop changes to `update` and call `dispose` on removal or replacement.
+2. On the background thread, hosts that support events call `allocateIslandInstanceId()` once per mount and subscribe with `registerIslandEventListener(instanceId, listener)`. Keep the ID across prop updates; invoke the returned cleanup on entry switch or unmount. Do not use adapter-local counters or container IDs: the event emitter is page-wide. Call `initializeIslandBackground(url, name, () => active)` and set `active` to false on entry switch or unmount. Deliver the resolved bundle name, readiness, and any allocated ID to the main thread only while the container is still active.
+3. On the main thread, call `mountIsland(bundleName, name, container, props)` once per mounted instance. Reuse an instance created on the first frame. Once it is mounted and the background entry has executed, call its optional `onBackgroundReady(props, { instanceId })` once with the latest props. Hosts without event support can call `onBackgroundReady(props)` instead. Forward prop changes to `update` and call `dispose` on removal or replacement.
 
 Other active consumers and later mounts can reuse the download. The two-argument form of `initializeIslandBackground` explicitly requests evaluation once the bundle is available.
 
@@ -27,16 +31,16 @@ Other active consumers and later mounts can reuse the download. The two-argument
 
 Keep the producer's source format and build tooling native to its DSL. For a logical entry named `card`, the external bundle provides a background section `card` (or its mapping in `__sectionMap`), a main-thread section `card__main-thread` and an optional stylesheet `card:CSS`.
 
-The compiled main-thread module exports `create()`. Return a fresh renderer per call. Keep node handles, listeners and interaction state on that instance so two hosts can mount the same module independently. TypeScript producers can use the exported `IslandModule<Props>`, `IslandRenderer<Props>`, and `IslandRenderContext` types.
+The compiled main-thread module exports `create()`. Return a fresh renderer per call. Keep node handles, listeners and interaction state on that instance so two hosts can mount the same module independently. TypeScript producers can use the exported `IslandModule<Props>`, `IslandRenderer<Props>`, `IslandRenderContext`, `IslandBackgroundContext`, `IslandEvent`, and `emitIslandEvent` exports.
 
 The host passes a native container to the runtime, which reads the current page at mount time and calls `render(context, props)`. The context supplies the native `page`, its `pageId`, and the resolved `container`. Keep these handles on the main thread and release producer-held references when disposing the instance.
 
-| Renderer method            | Producer responsibility                                                                                                                             |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `render(context, props)`   | Mount into `context.container`, using `context.pageId` when creating native nodes. Create first-frame content synchronously from the initial props. |
-| `update(props)`            | Apply the latest props to the same instance. Updates can arrive while background initialization is pending.                                         |
-| `onBackgroundReady(props)` | Start work that depends on the background entry. Implement this hook when the producer needs it.                                                    |
-| `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                               |
+| Renderer method                      | Producer responsibility                                                                                                                                                                             |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `render(context, props)`             | Mount into `context.container`, using `context.pageId` when creating native nodes. Create first-frame content synchronously from the initial JSON-serializable props (never expect function props). |
+| `update(props)`                      | Apply the latest JSON-serializable props to the same instance. Updates can arrive while background initialization is pending.                                                                       |
+| `onBackgroundReady(props, context?)` | Start background-dependent work on the main thread and forward `context?.instanceId` to the background script. Only that script calls `emitIslandEvent(instanceId, event)`, and only with an ID.    |
+| `dispose()`                          | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                                                                               |
 
 For a local LynXML resource bundled with its consumer, configure
 `pluginIslands({ inline: { label: './xml/label.lynxml' } })` in the current build and

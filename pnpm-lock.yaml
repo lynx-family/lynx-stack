@@ -182,8 +182,8 @@ catalogs:
       specifier: 5.0.1-20261123125323-a3af24e
       version: 5.0.1-20261123125323-a3af24e
     preact:
-      specifier: npm:@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422
-      version: 11.0.0-rc.1-20261117064723-40db422
+      specifier: npm:@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3
+      version: 11.0.0-rc.1-20261204064228-0223bd3
   rsbuild:
     '@rsbuild/core':
       specifier: 2.3.3
@@ -1235,34 +1235,6 @@ importers:
         specifier: ^19.2.18
         version: 19.2.18
 
-  examples/react-transfer:
-    dependencies:
-      '@lynx-js/react':
-        specifier: workspace:*
-        version: link:../../packages/react
-    devDependencies:
-      '@lynx-js/preact-devtools':
-        specifier: catalog:lynxjs
-        version: 5.0.1-20261123125323-a3af24e
-      '@lynx-js/react-rsbuild-plugin':
-        specifier: workspace:*
-        version: link:../../packages/rspeedy/plugin-react
-      '@lynx-js/rsbuild-plugin':
-        specifier: workspace:*
-        version: link:../../packages/rspeedy/plugin-lynx
-      '@lynx-js/types':
-        specifier: 4.1.0
-        version: 4.1.0
-      '@rsbuild/core':
-        specifier: catalog:rsbuild
-        version: 2.3.3(core-js@3.50.0)
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
-      preact:
-        specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
-
   examples/react-ui-sourcemap:
     dependencies:
       '@lynx-js/react':
@@ -1347,8 +1319,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1
       tailwind-merge:
-        specifier: ^3.7.1
-        version: 3.7.1
+        specifier: ^3.7.3
+        version: 3.7.3
     devDependencies:
       '@lynx-js/config-rsbuild-plugin':
         specifier: workspace:*
@@ -1678,8 +1650,8 @@ importers:
         specifier: ^2.3.7
         version: 2.3.7(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@uiw/react-codemirror':
-        specifier: ^4.25.13
-        version: 4.25.13(@babel/runtime@7.29.2)(@codemirror/autocomplete@6.20.1)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/theme-one-dark@6.1.3)(@codemirror/view@6.41.1)(codemirror@6.0.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: ^4.25.14
+        version: 4.25.14(@babel/runtime@7.29.2)(@codemirror/autocomplete@6.20.1)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/theme-one-dark@6.1.3)(@codemirror/view@6.41.1)(codemirror@6.0.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -2050,7 +2022,7 @@ importers:
     dependencies:
       preact:
         specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
     devDependencies:
       '@lynx-js/types':
         specifier: 4.1.0
@@ -2066,7 +2038,7 @@ importers:
     dependencies:
       '@preact/signals':
         specifier: ^2.11.2
-        version: 2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422)
+        version: 2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)
       '@preact/signals-core':
         specifier: ^1.14.4
         version: 1.14.4
@@ -2079,7 +2051,7 @@ importers:
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@24.13.3))(core-js@3.50.0)(typescript@6.0.3)
       preact:
         specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
 
   packages/react-umd:
     devDependencies:
@@ -2106,13 +2078,13 @@ importers:
         version: link:..
       '@prefresh/core':
         specifier: ^1.5.11
-        version: 1.5.11(@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422)
+        version: 1.5.11(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)
       '@prefresh/utils':
         specifier: ^1.2.1
         version: 1.2.1
       preact:
         specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
 
   packages/react/runtime:
     devDependencies:
@@ -2172,7 +2144,7 @@ importers:
         version: 7.0.0(@testing-library/dom@10.4.1)
       preact:
         specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
       pretty-format:
         specifier: ^30.4.1
         version: 30.4.1
@@ -2239,8 +2211,8 @@ importers:
         specifier: ^4.13.3
         version: 4.13.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       tailwind-merge:
-        specifier: ^3.7.1
-        version: 3.7.1
+        specifier: ^3.7.3
+        version: 3.7.3
     devDependencies:
       '@lynx-js/lynx-core':
         specifier: 0.1.4
@@ -3291,8 +3263,8 @@ importers:
   packages/web-platform/web-elements:
     dependencies:
       dompurify:
-        specifier: ^3.4.18
-        version: 3.4.18
+        specifier: ^3.5.1
+        version: 3.5.1
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
@@ -3524,7 +3496,7 @@ importers:
         version: 24.13.3
       preact:
         specifier: catalog:lynxjs
-        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+        version: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
       swc-loader:
         specifier: ^0.2.7
         version: 0.2.7(@swc/core@1.15.47(@swc/helpers@0.5.24))(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
@@ -5379,8 +5351,8 @@ packages:
       '@lynx-js/react': workspace:*
       '@lynx-js/types': '*'
 
-  '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422':
-    resolution: {integrity: sha512-INm8Fnb+kNjeYxw3TwF/uG7G8HNCFfZaBQk1xHTpw0k9dPcY/04pxXP8b+VawzFxlWbPTa6Abc6c6YEnLLPqGg==}
+  '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3':
+    resolution: {integrity: sha512-QfinSEUWJLU4Mi4msmxRJ33rKoOeNsiLuJXxVuIuksB0dT5vw72CAi5qKx9AW96dcF6wC+QdmgFeww2J+4re3A==}
     peerDependencies:
       preact-render-to-string: '>=6.7.0'
     peerDependenciesMeta:
@@ -7676,8 +7648,8 @@ packages:
   '@typia/utils@12.2.1':
     resolution: {integrity: sha512-SI83b5G/Tplk5nxmwjVwazV97AOf1aC6Rrbb3A1PXbauwa+W0Os2+Xmn7KqGgJNm2Iq4chm94CheHKZihZnqiA==}
 
-  '@uiw/codemirror-extensions-basic-setup@4.25.13':
-    resolution: {integrity: sha512-/dEr0owbwo+XfqxWnzd6ihw4+Qictft0EHcH/4roOyMB3HvD13wAPATn1VSbnXd3HscxgvlGOB/oojPQeRGnUA==}
+  '@uiw/codemirror-extensions-basic-setup@4.25.14':
+    resolution: {integrity: sha512-y0GOb9FqDuLh1/PyA2UN0rcEncF+hCPUZFi1Hz4dYVpx6HzfHDJ4Iof6ADaCIS4wGMSjOh+5SfWmVOuXZ6tucQ==}
     peerDependencies:
       '@codemirror/autocomplete': '>=6.0.0'
       '@codemirror/commands': '>=6.0.0'
@@ -7687,8 +7659,8 @@ packages:
       '@codemirror/state': '>=6.0.0'
       '@codemirror/view': '>=6.0.0'
 
-  '@uiw/react-codemirror@4.25.13':
-    resolution: {integrity: sha512-MPiVnDr6p5u0m75V7l7kkXJvxZjENJ6ua6TVYkgLx9EyDeCT3+TPgLa6si6558DflGfwwk2yhpSi95JfuCwAnA==}
+  '@uiw/react-codemirror@4.25.14':
+    resolution: {integrity: sha512-DpllBOE0uNWG+SQWu6qEQvdHSD2Lcyaw+1chK+ieWgq0Lnpkqaf5hCdf8V8JgrYD8zkalnuLpWJzAGTuR8pQMA==}
     peerDependencies:
       '@babel/runtime': '>=7.11.0'
       '@codemirror/state': '>=6.0.0'
@@ -8848,11 +8820,11 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
-  dompurify@3.4.18:
-    resolution: {integrity: sha512-ofe3wI/uNm68HInABYFJYqQxRw1EaKAjNdrFVKqjUY+UZurvNd2L/HuQe097s/4RivWiZyP6tT7aoT8atjfhwg==}
-
   dompurify@3.4.8:
     resolution: {integrity: sha512-yb1cEmaOum7wFvOCSQxyfgVlv5D47Rc30iZWoMpbDIWTnJ6grDDQyu2KFJzB2k7u0pMuJcQ1zphH//fFnw2tjQ==}
+
+  dompurify@3.5.1:
+    resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
 
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
@@ -9560,6 +9532,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-prefix@4.0.0:
     resolution: {integrity: sha512-w0Uf9Y9/nyHinEk5vMJKRie+wa4kR5hmDbEhGGds/kG1PwGLLHKRoNMeJOyCQjjBkANlnScqgzcFwGHgmgLkVA==}
@@ -12671,8 +12644,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tailwind-merge@3.7.1:
-    resolution: {integrity: sha512-v7y4BV4FUlO8exj/4M5UXKeoowDiuugVUg3tkMNIyOUCOHy5xp8+5aWQeXCtZ2491sUV1YPsVeM9EveZ6/xuZQ==}
+  tailwind-merge@3.7.3:
+    resolution: {integrity: sha512-mso1nJGehpi+6B8vjy21KqSBRiH07O2gTohSaf7TjbNTYRtT8CHqKJ+6IykDEhfE8e1UpKX7Cx5WjL3QI7jbrQ==}
 
   tailwindcss@3.4.19:
     resolution: {integrity: sha512-3ofp+LL8E+pK/JuPLPggVAIaEuhvIz4qNcf3nA1Xn2o/7fb7s/TYpHhwGDv1ZU3PkBluUVaF8PyCHcm48cKLWQ==}
@@ -15162,7 +15135,7 @@ snapshots:
       '@lynx-js/react': link:packages/react
       '@lynx-js/types': 4.1.0
 
-  '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422': {}
+  '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3': {}
 
   '@lynx-js/luna-styles@0.2.2': {}
 
@@ -16104,14 +16077,14 @@ snapshots:
 
   '@preact/signals-core@1.14.4': {}
 
-  '@preact/signals@2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422)':
+  '@preact/signals@2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)':
     dependencies:
       '@preact/signals-core': 1.14.4
-      preact: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+      preact: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
 
-  '@prefresh/core@1.5.11(@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422)':
+  '@prefresh/core@1.5.11(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)':
     dependencies:
-      preact: '@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422'
+      preact: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
 
   '@prefresh/utils@1.2.1': {}
 
@@ -17789,7 +17762,7 @@ snapshots:
     dependencies:
       '@typia/interface': 12.2.1
 
-  '@uiw/codemirror-extensions-basic-setup@4.25.13(@codemirror/autocomplete@6.20.1)(@codemirror/commands@6.10.3)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/view@6.41.1)':
+  '@uiw/codemirror-extensions-basic-setup@4.25.14(@codemirror/autocomplete@6.20.1)(@codemirror/commands@6.10.3)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/view@6.41.1)':
     dependencies:
       '@codemirror/autocomplete': 6.20.1
       '@codemirror/commands': 6.10.3
@@ -17799,14 +17772,14 @@ snapshots:
       '@codemirror/state': 6.6.0
       '@codemirror/view': 6.41.1
 
-  '@uiw/react-codemirror@4.25.13(@babel/runtime@7.29.2)(@codemirror/autocomplete@6.20.1)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/theme-one-dark@6.1.3)(@codemirror/view@6.41.1)(codemirror@6.0.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@uiw/react-codemirror@4.25.14(@babel/runtime@7.29.2)(@codemirror/autocomplete@6.20.1)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/theme-one-dark@6.1.3)(@codemirror/view@6.41.1)(codemirror@6.0.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@babel/runtime': 7.29.2
       '@codemirror/commands': 6.10.3
       '@codemirror/state': 6.6.0
       '@codemirror/theme-one-dark': 6.1.3
       '@codemirror/view': 6.41.1
-      '@uiw/codemirror-extensions-basic-setup': 4.25.13(@codemirror/autocomplete@6.20.1)(@codemirror/commands@6.10.3)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/view@6.41.1)
+      '@uiw/codemirror-extensions-basic-setup': 4.25.14(@codemirror/autocomplete@6.20.1)(@codemirror/commands@6.10.3)(@codemirror/language@6.12.3)(@codemirror/lint@6.9.5)(@codemirror/search@6.7.0)(@codemirror/state@6.6.0)(@codemirror/view@6.41.1)
       codemirror: 6.0.2
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
@@ -19007,11 +18980,11 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
-  dompurify@3.4.18:
+  dompurify@3.4.8:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  dompurify@3.4.8:
+  dompurify@3.5.1:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -23465,7 +23438,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tailwind-merge@3.7.1: {}
+  tailwind-merge@3.7.3: {}
 
   tailwindcss@3.4.19:
     dependencies:

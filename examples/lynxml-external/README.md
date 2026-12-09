@@ -3,11 +3,11 @@
 The [ReactLynx host](./src/App.jsx) shows three Islands with the same renderer
 contract and different resource locations:
 
-| Island   | Resource                         | Loading                                                       |
-| -------- | -------------------------------- | ------------------------------------------------------------- |
-| `format` | Compiled into `host.lynx.bundle` | Available with the host; no fetch or wait                     |
-| `label`  | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native |
-| `math`   | `math.lynx.bundle`               | Default `async`, rendering once the resource is available     |
+| Island   | Resource                         | Loading                                                                   |
+| -------- | -------------------------------- | ------------------------------------------------------------------------- |
+| `format` | Compiled into `host.lynx.bundle` | Available with the host; emits inline BTS -> BTS events to `onEvent`      |
+| `label`  | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native             |
+| `math`   | `math.lynx.bundle`               | Default `async`, emitting external BTS -> BTS product events to `onEvent` |
 
 The [host build](./rsbuild.config.js) declares `format.lynxml` as an inline
 resource. Application code references its name without importing the XML file:

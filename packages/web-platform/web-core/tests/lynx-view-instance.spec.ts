@@ -37,6 +37,7 @@ function createInstance(
 ) {
   const parentDom = document.createElement('div') as LynxViewElement;
   const rootDom = parentDom.attachShadow({ mode: 'open' });
+  rootDom.adoptedStyleSheets ??= [];
   const globalWindow = {} as typeof globalThis;
   globalThis.requestAnimationFrame ??= rstest.fn();
   globalThis.cancelAnimationFrame ??= rstest.fn();

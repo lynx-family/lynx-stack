@@ -1,5 +1,21 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.6
+
+### Patch Changes
+
+- Support the normalized `{ enable, format }` object form of `output.filenameHash` in `getHash()` for compatibility with `@rsbuild/core` >= 2.3.8. ([#4497](https://github.com/lynx-family/lynx-stack/pull/4497))
+
+- Reuse CSS preprocessor (`sass-loader`, `less-loader`, `stylus-loader`) results across the main-thread and background layers within each compilation, replaying `@use`, `@import`, and resolver dependencies so HMR updates both layers when shared variables change. ([#4477](https://github.com/lynx-family/lynx-stack/pull/4477))
+- Updated dependencies [[`7db23a2`](https://github.com/lynx-family/lynx-stack/commit/7db23a281cd18a2d1f7e91527bd6b1cacf9c02bd), [`740646d`](https://github.com/lynx-family/lynx-stack/commit/740646df22493f9a78c0929ff4113c176274098f), [`b97866d`](https://github.com/lynx-family/lynx-stack/commit/b97866d3bc9874360f8a557d5a86f28c5507c2db), [`3676a2b`](https://github.com/lynx-family/lynx-stack/commit/3676a2bce22baca2c4860930a6cbf52398aa9ddd), [`ebb0529`](https://github.com/lynx-family/lynx-stack/commit/ebb05295d7300e9e22b7338d406a3262c20acf12), [`26b1129`](https://github.com/lynx-family/lynx-stack/commit/26b1129d76e4da997473a03665c1b6532032c284)]:
+  - @lynx-js/react-webpack-plugin@0.15.4
+  - @lynx-js/rsbuild-plugin@0.3.0
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.6
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.11
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
 ## 0.22.5
 
 ### Patch Changes

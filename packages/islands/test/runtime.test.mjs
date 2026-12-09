@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 
 import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 
+let allocateIslandInstanceId;
+let emitIslandEvent;
 let initializeIslandBackground;
 let mountIsland;
+let registerIslandEventListener;
 let requestIslandBundle;
 
 function loadRuntime() {
@@ -32,8 +35,14 @@ function globals(values) {
 }
 
 beforeEach(async () => {
-  ({ initializeIslandBackground, mountIsland, requestIslandBundle } =
-    await loadRuntime());
+  ({
+    allocateIslandInstanceId,
+    emitIslandEvent,
+    initializeIslandBackground,
+    mountIsland,
+    registerIslandEventListener,
+    requestIslandBundle,
+  } = await loadRuntime());
   const page = { id: 0 };
   globals({
     __GetPageElement: () => page,
@@ -588,4 +597,188 @@ test('a missing mount page or container disposes the renderer before its render 
     assert.equal(renders, 0);
     assert.equal(disposals, 1);
   }
+});
+
+test('empty mount IDs neither subscribe nor emit, including the injected LynXML helper', async () => {
+  const { emitIslandEvent: emitFromLynXML } = await import(
+    '../lib/emit-island-event.js'
+  );
+  globals({ lynx: { getJSModule: assert.fail } });
+  const cleanup = registerIslandEventListener('', assert.fail);
+  emitIslandEvent('', { type: 'tick' });
+  emitFromLynXML('', { type: 'tick' });
+  cleanup();
+});
+
+const islandEventName = '@lynx-js/islands:event';
+
+function installEventEmitter() {
+  const listeners = new Map();
+  const emitter = {
+    addListener(name, fn) {
+      const list = listeners.get(name) ?? [];
+      list.push(fn);
+      listeners.set(name, list);
+    },
+    removeListener(name, fn) {
+      const list = listeners.get(name);
+      if (!list) return;
+      const index = list.indexOf(fn);
+      if (index !== -1) list.splice(index, 1);
+    },
+    emit(name, args) {
+      listeners.get(name)?.forEach(fn => fn(...args));
+    },
+  };
+  const host = Object.freeze({
+    getJSModule(name) {
+      return name === 'GlobalEventEmitter' ? emitter : undefined;
+    },
+  });
+  globals({ lynx: host });
+  return { listeners, emitter };
+}
+
+test('background events route through GlobalEventEmitter by instanceId without mutating lynx', async () => {
+  installEventEmitter();
+  const nested = await loadRuntime();
+  const mountA = allocateIslandInstanceId();
+  const mountB = nested.allocateIslandInstanceId();
+  assert.ok(mountA && mountB);
+  assert.notEqual(mountA, allocateIslandInstanceId());
+  assert.notEqual(mountA, mountB);
+  const receivedA = [];
+  const receivedB = [];
+  const cleanupA = registerIslandEventListener(mountA, event => {
+    receivedA.push(event);
+  });
+  const cleanupB = nested.registerIslandEventListener(mountB, event => {
+    receivedB.push(event);
+  });
+
+  nested.emitIslandEvent(mountA, { type: 'tick', value: 1 });
+  emitIslandEvent(mountB, { type: 'tick', value: 2 });
+  emitIslandEvent('unknown', { type: 'tick', value: 3 });
+  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
+  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
+
+  // Cleaning up an earlier listener leaves another listener on the same ID intact.
+  const second = [];
+  const cleanupSecond = registerIslandEventListener(mountA, event => {
+    second.push(event);
+  });
+  cleanupA();
+  emitIslandEvent(mountA, { type: 'tick', value: 4 });
+  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
+  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
+
+  cleanupSecond();
+  cleanupB();
+  emitIslandEvent(mountA, { type: 'tick', value: 5 });
+  emitIslandEvent(mountB, { type: 'tick', value: 6 });
+  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
+  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
+
+  // Missing global lynx or getJSModule is a safe no-op for both register and emit.
+  globals({ lynx: {} });
+  const noopCleanup = registerIslandEventListener('mount-a', assert.fail);
+  assert.equal(noopCleanup(), undefined);
+  assert.equal(
+    emitIslandEvent('mount-a', { type: 'tick', value: 7 }),
+    undefined,
+  );
+  globals({ lynx: undefined });
+  assert.equal(
+    registerIslandEventListener('mount-a', assert.fail)(),
+    undefined,
+  );
+  assert.equal(
+    emitIslandEvent('mount-a', { type: 'tick', value: 8 }),
+    undefined,
+  );
+});
+
+test('mount churn leaves one host event key and detaches only after the last subscription', async () => {
+  const { listeners } = installEventEmitter();
+  emitIslandEvent('unknown', { type: 'ignored' });
+  assert.equal(listeners.size, 0);
+  for (let index = 0; index < 1000; index++) {
+    registerIslandEventListener(`mount-${index}`, assert.fail)();
+  }
+  const active = rstest.fn();
+  const cleanup = registerIslandEventListener('active', active);
+  assert.deepEqual([...listeners.keys()], [islandEventName]);
+  assert.equal(listeners.get(islandEventName).length, 1);
+  await Promise.resolve();
+  emitIslandEvent('mount-999', { type: 'ignored' });
+  emitIslandEvent('active', { type: 'tick' });
+  assert.deepEqual(active.mock.calls, [[{ type: 'tick' }]]);
+  cleanup();
+  await Promise.resolve();
+  assert.deepEqual(listeners.get(islandEventName), []);
+});
+
+test('each registration of the same callback has an independent cleanup', () => {
+  const { listeners } = installEventEmitter();
+  const handler = rstest.fn();
+  const first = registerIslandEventListener('id', handler);
+  const second = registerIslandEventListener('id', handler);
+  assert.equal(listeners.get(islandEventName).length, 1);
+  const event = { type: 'tick' };
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 2);
+  first();
+  first();
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 3);
+  second();
+  emitIslandEvent('id', event);
+  assert.equal(handler.mock.calls.length, 3);
+});
+
+test('nested dispatch sees new listeners while the outer dispatch respects cancellations', () => {
+  installEventEmitter();
+  const calls = [];
+  const id = allocateIslandInstanceId();
+  const self = registerIslandEventListener(id, () => {
+    self();
+    cancel();
+    registerIslandEventListener(id, event => calls.push(`new:${event.type}`));
+    emitIslandEvent(id, { type: 'nested' });
+  });
+  registerIslandEventListener(id, event => calls.push(`next:${event.type}`));
+  const cancel = registerIslandEventListener(id, assert.fail);
+  emitIslandEvent(id, { type: 'outer' });
+  assert.deepEqual(calls, ['next:nested', 'new:nested', 'next:outer']);
+});
+
+test('cleanup from another bundle does not skip later host listeners', async () => {
+  const { emitter, listeners } = installEventEmitter();
+  const otherBundle = await loadRuntime();
+  const cleanup = registerIslandEventListener('earlier', assert.fail);
+  const cleanupOther = otherBundle.registerIslandEventListener('id', cleanup);
+  const last = rstest.fn();
+  emitter.addListener(islandEventName, last);
+  const event = { type: 'tick' };
+  emitIslandEvent('id', event);
+  assert.deepEqual(last.mock.calls, [['id', event]]);
+  cleanupOther();
+  await Promise.resolve();
+  assert.deepEqual(listeners.get(islandEventName), [last]);
+});
+
+test('a runtime isolates identical instance IDs on different page emitters', async () => {
+  const first = installEventEmitter();
+  const firstListener = rstest.fn();
+  const cleanup = registerIslandEventListener('id', firstListener);
+  installEventEmitter();
+  const secondListener = rstest.fn();
+  registerIslandEventListener('id', secondListener);
+  emitIslandEvent('id', { type: 'second' });
+  first.emitter.emit(islandEventName, ['id', { type: 'first' }]);
+  assert.deepEqual(firstListener.mock.calls, [[{ type: 'first' }]]);
+  assert.deepEqual(secondListener.mock.calls, [[{ type: 'second' }]]);
+  cleanup();
+  await Promise.resolve();
+  assert.deepEqual(first.listeners.get(islandEventName), []);
 });

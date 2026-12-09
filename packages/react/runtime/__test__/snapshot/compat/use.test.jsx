@@ -8,23 +8,21 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createContext } from '../../../src/index';
 import { use } from '../../../compat';
-import { setupBackgroundDocument } from '../../../src/document';
-import { backgroundSnapshotInstanceManager, setupPage } from '../../../src/snapshot';
+import { BackgroundSnapshotInstance, backgroundSnapshotInstanceManager, setupPage } from '../../../src/snapshot';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
 
 describe('use', () => {
-  /** @type {import('../../../src/snapshot').SnapshotInstance} */
+  /** @type {BackgroundSnapshotInstance} */
   let scratch;
 
   beforeAll(() => {
-    setupBackgroundDocument();
     setupPage(__CreatePage('0', 0));
   });
 
   beforeEach(() => {
     globalEnvManager.switchToBackground();
-    scratch = document.createElement('root');
+    scratch = new BackgroundSnapshotInstance('root');
   });
 
   afterEach(() => {

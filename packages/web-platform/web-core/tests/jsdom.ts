@@ -104,6 +104,8 @@ Object.assign(globalThis, {
   KeyboardEvent: window.KeyboardEvent,
   HTMLElement: window.HTMLElement,
   customElements: window.customElements,
+  CSSStyleSheet: window.CSSStyleSheet,
+  getComputedStyle: window.getComputedStyle.bind(window),
   requestAnimationFrame: (cb: any) => setTimeout(cb, 0),
   Worker: MockWorker,
   location: window.location,

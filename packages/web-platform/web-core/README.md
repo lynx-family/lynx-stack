@@ -33,6 +33,23 @@ document.body.innerHTML = `
 </lynx-view>`;
 ```
 
+### Lynx XML lifecycle events
+
+Listen for render and data updates on `lynx.getEngine()` during main-thread script execution. On either thread, listen for card destruction on `lynx.getNative()`:
+
+```javascript
+const native = lynx.getNative();
+const timer = setInterval(() => {}, 1000);
+native.addEventListener('__DestroyLifetime', () => {
+  clearInterval(timer);
+});
+```
+
+The event runs synchronously before the background lifetime hook and card
+teardown. It has `type: '__DestroyLifetime'` and `data: undefined`. Each card
+has its own event sources, including cards that share a worker. Use
+`native.removeEventListener('__DestroyLifetime', callback)` to unsubscribe.
+
 ### Enable profiling
 
 Profiling is off by default. Add `is-profiling` to enable it for a view:

@@ -75,7 +75,7 @@ test('background lynx shares an in-flight FetchBundle load', async () => {
   const rpc = {
     createCall: () => fetchBundle,
   } as unknown as Rpc;
-  const lynx = createBackgroundLynx({}, {}, nativeApp, rpc);
+  const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
 
   const first = lynx.loadLazyBundle('shared.bundle');
   const second = lynx.loadLazyBundle('shared.bundle');
@@ -113,7 +113,7 @@ test('background lynx loads FetchBundle sections before the app entry', async ()
   const rpc = {
     createCall: () => fetchBundle,
   } as unknown as Rpc;
-  const lynx = createBackgroundLynx({}, {}, nativeApp, rpc);
+  const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
 
   await expect(
     (lynx.loadLazyBundle as (
@@ -160,7 +160,7 @@ test('background lynx retries a lazy bundle after section execution throws', asy
   const rpc = {
     createCall: () => fetchBundle,
   } as unknown as Rpc;
-  const lynx = createBackgroundLynx({}, {}, nativeApp, rpc);
+  const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
 
   await expect(lynx.loadLazyBundle('shared.bundle')).rejects.toThrow(
     'load failed',

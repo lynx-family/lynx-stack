@@ -43,12 +43,13 @@ export function createLynxCacheEventsSetupListRuntimeModule(
           `{
       name: 'renderPage',
       setup: () => {
+        const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
         let renderPage = globalThis.renderPage;
         const mockRenderPage = (...args) => {
-          if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
+          if (cache.loaded) {
             return renderPage && renderPage(...args);
           }
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
+          cache.cachedActions.push({
             type: 'renderPage',
             data: { args },
           });
@@ -59,20 +60,80 @@ export function createLynxCacheEventsSetupListRuntimeModule(
           set: value => { renderPage = value; },
         });
 
+        // Engine dispatch takes precedence over the global entry once a render
+        // listener exists. Cache one event (and flush once) for all its listeners.
+        const engine = lynx.getEngine?.();
+        let restoreEngine;
+        let listeners;
+        if (engine) {
+          const type = '__RenderPage';
+          const add = engine.addEventListener;
+          const remove = engine.removeEventListener;
+          const ownAdd = Object.getOwnPropertyDescriptor(engine, 'addEventListener');
+          const ownRemove = Object.getOwnPropertyDescriptor(engine, 'removeEventListener');
+          listeners = new Set();
+          const receive = event => {
+            if (cache.loaded) {
+              for (const listener of listeners) listener(event);
+            } else {
+              cache.cachedActions.push({ type: 'engineRenderPage', data: { event } });
+            }
+          };
+          engine.addEventListener = function(name, listener) {
+            if (!restoreEngine || name !== type) return add.apply(this, arguments);
+            if (!listeners.size) add.call(engine, type, receive);
+            listeners.add(listener);
+          };
+          engine.removeEventListener = function(name, listener) {
+            if (name !== type || !listeners.delete(listener)) return remove.apply(this, arguments);
+            if (!listeners.size) remove.call(engine, type, receive);
+          };
+          restoreEngine = () => {
+            if (ownAdd) engine.addEventListener = add;
+            else delete engine.addEventListener;
+            if (ownRemove) engine.removeEventListener = remove;
+            else delete engine.removeEventListener;
+            if (listeners.size) {
+              remove.call(engine, type, receive);
+              for (const listener of listeners) add.call(engine, type, listener);
+            }
+            listeners.clear();
+            restoreEngine = undefined;
+          };
+        }
+
         return () => {
           Object.defineProperty(globalThis, 'renderPage', {
             configurable: true,
             writable: true,
             value: renderPage,
           });
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'renderPage') {
-              // now the real renderPage installed by ReactLynx
-              globalThis.renderPage(...action.data.args);
+          try {
+            for (const action of cache.cachedActions) {
+              if (action.type === 'renderPage') {
+                if (typeof globalThis.renderPage === 'function') {
+                  globalThis.renderPage(...action.data.args);
+                } else if (listeners?.size) {
+                  const event = {
+                    type: '__RenderPage',
+                    data: action.data.args,
+                    origin: 'Engine',
+                  };
+                  for (const listener of listeners) listener(event);
+                } else {
+                  continue;
+                }
+              } else if (action.type === 'engineRenderPage' && listeners?.size) {
+                for (const listener of listeners) listener(action.data.event);
+              } else {
+                continue;
+              }
               // Async replay is outside native's implicit first-screen flush.
               if (typeof __FlushElementTree === 'function') __FlushElementTree();
             }
-          });
+          } finally {
+            restoreEngine?.();
+          }
         }
       },
     }`,
@@ -87,56 +148,61 @@ export function createLynxCacheEventsSetupListRuntimeModule(
     }`,
         ]
         : [
-          `{
-      name: 'ttMethod',
-      setup: () => {
-        const tt = lynx.getApp();
-        const methodsToMock = [
-          'OnLifecycleEvent',
-          'publishEvent',
-          'publicComponentEvent',
-          'callDestroyLifetimeFun',
-          'updateGlobalProps',
-          'updateCardData',
-          'onAppReload',
-          'processCardConfig',
-        ];
-        const methodsToOldFn = {};
-        const methodsToMockFn = {};
-
-        methodsToMock.forEach(methodName => {
-          methodsToOldFn[methodName] = tt[methodName] && tt[methodName].bind(tt);
-          tt[methodName] = methodsToMockFn[methodName] = (...args) => {
-            if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
-              return methodsToOldFn[methodName]
-                && methodsToOldFn[methodName](...args);
-            }
-
-            ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
-              type: 'ttMethod',
-              data: {
-                type: methodName,
-                args,
+          `(() => {
+      // A wrapper may retain the previous method before installing itself.
+      // Once loaded, that reference must call its own predecessor without
+      // retaining setup()'s restore list or sibling slot closures.
+      const createGate = (cache, tt, methodName, fn) => (...args) => {
+        if (cache.loaded) return fn?.apply(tt, args);
+        cache.cachedActions.push({ type: 'ttMethod', data: { type: methodName, args } });
+      };
+      return {
+        name: 'ttMethod',
+        setup: () => {
+          const tt = lynx.getApp();
+          const methodsToMock = [
+            'OnLifecycleEvent',
+            'publishEvent',
+            'publicComponentEvent',
+            'callDestroyLifetimeFun',
+            'updateGlobalProps',
+            'updateCardData',
+            'onAppReload',
+            'processCardConfig',
+          ];
+          const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
+          const restore = [];
+          methodsToMock.forEach(methodName => {
+            const descriptor = Object.getOwnPropertyDescriptor(tt, methodName);
+            let current = tt[methodName];
+            let entry = createGate(cache, tt, methodName, current);
+            let assigned = false;
+            Object.defineProperty(tt, methodName, {
+              configurable: true,
+              enumerable: descriptor?.enumerable ?? true,
+              get: () => entry,
+              set: fn => {
+                assigned = true;
+                current = fn;
+                entry = createGate(cache, tt, methodName, fn);
               },
             });
+            restore.push(() => {
+              if (descriptor) Object.defineProperty(tt, methodName, descriptor);
+              else delete tt[methodName];
+              if (assigned) tt[methodName] = current;
+            });
+          });
+
+          return () => {
+            while (restore.length) restore.shift()();
+            for (const action of cache.cachedActions) {
+              if (action.type === 'ttMethod') tt[action.data.type]?.(...action.data.args);
+            }
           };
-        });
-        
-        return () => {
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'ttMethod') {
-              tt[action.data.type](...action.data.args);
-            }
-          });
-          // uninstall mocks so the closures over tt can be released
-          methodsToMock.forEach(methodName => {
-            if (tt[methodName] === methodsToMockFn[methodName]) {
-              tt[methodName] = methodsToOldFn[methodName];
-            }
-          });
-        }
-      },
-    }`,
+        },
+      };
+    })()`,
           `{
       name: 'performanceEvent',
       setup: () => {

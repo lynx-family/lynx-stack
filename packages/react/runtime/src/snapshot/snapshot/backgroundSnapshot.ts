@@ -20,6 +20,7 @@ import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
 import type { Ref } from './ref.js';
 import { snapshotCreatorMap } from './snapshot.js';
 import { snapshotCreatorRuntime } from './snapshotCreatorMap.js';
+import { SnapshotDocument } from './snapshotDocument.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
@@ -152,6 +153,10 @@ function prepareSpreadForCommit(
 }
 
 export class BackgroundSnapshotInstance {
+  get ownerDocument(): SnapshotDocument<BackgroundSnapshotInstance> {
+    return backgroundSnapshotDocument;
+  }
+
   constructor(public type: string) {
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
@@ -513,6 +518,11 @@ export class BackgroundSnapshotInstance {
     return { needUpdate: oldValue !== newValue, valueToCommit: newValue };
   }
 }
+
+export const backgroundSnapshotDocument: SnapshotDocument<BackgroundSnapshotInstance> =
+  /* @__PURE__ */ new SnapshotDocument(
+    BackgroundSnapshotInstance,
+  );
 
 export function hydrate(
   before: SerializedSnapshotInstance,

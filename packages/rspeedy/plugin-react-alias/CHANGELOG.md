@@ -1,5 +1,9 @@
 # @lynx-js/react-alias-rsbuild-plugin
 
+## 0.22.6
+
+No changes in this release.
+
 ## 0.22.5
 
 ### Patch Changes

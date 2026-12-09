@@ -57,6 +57,17 @@ export function pluginIslands(
           source: { define: { __ISLAND__: 'true' } },
         })
       );
+      const emitHelper = fileURLToPath(
+        new URL('../emit-island-event.js', import.meta.url),
+      );
+      api.modifyRspackConfig((config, { rspack }) => {
+        config.plugins ??= [];
+        config.plugins.push(
+          new rspack.ProvidePlugin({
+            emitIslandEvent: [emitHelper, 'emitIslandEvent'],
+          }),
+        );
+      });
       if (api.context.callerName === 'rslib') {
         const loader = fileURLToPath(
           new URL('./register-loader.js', import.meta.url),

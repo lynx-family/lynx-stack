@@ -37,7 +37,17 @@ export function applyDefinesInjection(
 ): void {
   const { EntryPlugin, experiments } = compiler.webpack;
   const virtualModules = new experiments.VirtualModulesPlugin({});
+  const virtualModulesCache = new Map<string, string>();
   virtualModules.apply(compiler);
+
+  compiler.hooks.afterCompile.tap(pluginName, (compilation) => {
+    // Virtual defines modules live only in memory and are driven by finishMake.
+    // Remove them from fileDependencies so watchers do not report missing-file
+    // removals and trigger spurious rebuilds.
+    for (const virtualPath of virtualModulesCache.keys()) {
+      compilation.fileDependencies.delete(virtualPath);
+    }
+  });
 
   compiler.hooks.finishMake.tapPromise(
     pluginName,
@@ -47,10 +57,81 @@ export function applyDefinesInjection(
       type ModuleWithMeta = Module & {
         resource?: string;
         layer?: string | null;
+        modules?: Iterable<Module>;
       };
       const definesImports = definesImportByBoundary(compiler);
       const previousDefinesImports = new Map(definesImports);
       definesImports.clear();
+      const modulesByResource = new Map<string, Module>();
+      const previousBoundaryModules: Module[] = [];
+      for (const module of compilation.modules) {
+        const { resource, layer } = module as ModuleWithMeta;
+        if (!resource) {
+          continue;
+        }
+        modulesByResource.set(resource, module);
+        if (previousDefinesImports.has(boundaryKey(layer, resource))) {
+          previousBoundaryModules.push(module);
+        }
+      }
+      const writtenRequests = new Set<string>();
+      const edgesCache = new Map<
+        Module,
+        { sync: Module[]; async: [string, Module][] }
+      >();
+      const getEdges = (module: Module) => {
+        const cached = edgesCache.get(module);
+        if (cached) {
+          return cached;
+        }
+        const sync: Module[] = [];
+        const async: [string, Module][] = [];
+        for (const connection of moduleGraph.getOutgoingConnections(module)) {
+          const next = connection.module;
+          if (!next) {
+            continue;
+          }
+          if (
+            connection.dependency?.type?.startsWith('import()')
+            && connection.dependency.type !== 'import() eager'
+          ) {
+            const resource = (next as ModuleWithMeta).resource;
+            if (resource) {
+              async.push([resource, next]);
+            }
+            continue;
+          }
+          sync.push(next);
+        }
+        const edges = { sync, async };
+        edgesCache.set(module, edges);
+        return edges;
+      };
+      const hasDefinesCache = new Map<Module, boolean>();
+      const moduleHasDefines = (module: Module): boolean => {
+        const cached = hasDefinesCache.get(module);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const buildInfo = module.buildInfo;
+        const snapshot: unknown = buildInfo?.[DEFINES_FOR_SNAPSHOT_BUILD_INFO];
+        const worklet: unknown = buildInfo?.[DEFINES_FOR_WORKLET_BUILD_INFO];
+        let result = (Array.isArray(snapshot) && snapshot.length > 0)
+          || (Array.isArray(worklet) && worklet.length > 0);
+        if (!result) {
+          const nested = (module as ModuleWithMeta).modules;
+          if (nested) {
+            for (const child of nested) {
+              if (moduleHasDefines(child)) {
+                result = true;
+                break;
+              }
+            }
+          }
+        }
+        hasDefinesCache.set(module, result);
+        return result;
+      };
       const requirementsByRequest = new Map<
         string,
         ReactRuntimeRequirementsBuildInfo
@@ -70,6 +151,7 @@ export function applyDefinesInjection(
 
       const traverse = (roots: Module[]) => {
         const visited = new Set<Module>();
+        const defineModules: Module[] = [];
         const asyncBoundaries = new Map<string, Module>();
         const queue = [...roots];
         while (queue.length > 0) {
@@ -78,23 +160,14 @@ export function applyDefinesInjection(
             continue;
           }
           visited.add(module);
-          for (
-            const connection of moduleGraph.getOutgoingConnections(module)
-          ) {
-            const next = connection.module;
-            if (!next) {
-              continue;
-            }
-            if (
-              connection.dependency?.type?.startsWith('import()')
-              && connection.dependency.type !== 'import() eager'
-            ) {
-              const resource = (next as ModuleWithMeta).resource;
-              if (resource) {
-                asyncBoundaries.set(resource, next);
-              }
-              continue;
-            }
+          if (moduleHasDefines(module)) {
+            defineModules.push(module);
+          }
+          const { sync, async } = getEdges(module);
+          for (const [resource, next] of async) {
+            asyncBoundaries.set(resource, next);
+          }
+          for (const next of sync) {
             if (!visited.has(next)) {
               queue.push(next);
             }
@@ -103,12 +176,12 @@ export function applyDefinesInjection(
         return {
           defines: {
             snapshot: collectDefines(
-              visited,
+              defineModules,
               DEFINES_FOR_SNAPSHOT_BUILD_INFO,
               (module) => module.identifier(),
             ),
             worklet: collectDefines(
-              visited,
+              defineModules,
               DEFINES_FOR_WORKLET_BUILD_INFO,
               (module) => module.identifier(),
             ),
@@ -121,7 +194,15 @@ export function applyDefinesInjection(
         new Promise<void>((resolve, reject) => {
           compilation.rebuildModule(
             module,
-            (err) => err ? reject(err) : resolve(),
+            (err) => {
+              edgesCache.delete(module);
+              hasDefinesCache.delete(module);
+              if (err) {
+                reject(err);
+              } else {
+                resolve();
+              }
+            },
           );
         });
 
@@ -183,18 +264,28 @@ export function applyDefinesInjection(
         if (
           keepEmpty || missingSnapshot.length > 0 || missingWorklet.length > 0
         ) {
-          const previousModule = [...compilation.modules].find(module =>
-            (module as ModuleWithMeta).resource === request
-          );
-          virtualModules.writeModule(
-            request,
+          let previousModule = modulesByResource.get(request);
+          if (!previousModule && writtenRequests.has(request)) {
+            for (const module of compilation.modules) {
+              if ((module as ModuleWithMeta).resource === request) {
+                previousModule = module;
+                modulesByResource.set(request, module);
+                break;
+              }
+            }
+          }
+          const content =
             renderDefinesModule(missingSnapshot, missingWorklet, runtimePkg)
-              + ((compiler as unknown as Record<symbol, unknown>)[
-                  MAIN_THREAD_HMR
-                ]
-                ? '\nif (module.hot) module.hot.accept();'
-                : ''),
-          );
+            + ((compiler as unknown as Record<symbol, unknown>)[
+                MAIN_THREAD_HMR
+              ]
+              ? '\nif (module.hot) module.hot.accept();'
+              : '');
+          if (virtualModulesCache.get(request) !== content) {
+            virtualModules.writeModule(request, content);
+            virtualModulesCache.set(request, content);
+          }
+          writtenRequests.add(request);
           // Updating the virtual file does not invalidate a module already
           // reused by this compilation. Rebuild it before reusing its imports.
           if (previousModule) {
@@ -237,58 +328,53 @@ export function applyDefinesInjection(
         }
       };
 
-      await Promise.all(
-        entryPairs.map(async ({ mainThread, background }) => {
-          await processScope(
-            entryRoots(background),
-            entryRoots(mainThread),
-            { snapshot: [], worklet: [] },
-            new Set(),
-            path.join(
-              compiler.context,
-              `__lynx-react-defines.${mainThread}.js`,
-            ),
-            async (request) => {
-              const addEntry = (entryRequest: string) =>
-                new Promise<void>((resolve, reject) => {
-                  compilation.addEntry(
-                    compiler.context,
-                    EntryPlugin.createDependency(entryRequest),
-                    { name: mainThread, layer: LAYERS.MAIN_THREAD },
-                    (err) => err ? reject(err) : resolve(),
-                  );
-                });
-              const originalRequests = compilation.entries.get(mainThread)!
-                .dependencies.flatMap((dependency) =>
-                  typeof dependency.request === 'string'
-                    ? [dependency.request]
-                    : []
+      // Each pair reads the graph before mutating it. Finish those mutations
+      // before another pair traverses a graph that Rspack is still building.
+      for (const { mainThread, background } of entryPairs) {
+        await processScope(
+          entryRoots(background),
+          entryRoots(mainThread),
+          { snapshot: [], worklet: [] },
+          new Set(),
+          path.join(
+            compiler.context,
+            `__lynx-react-defines.${mainThread}.js`,
+          ),
+          async (request) => {
+            const addEntry = (entryRequest: string) =>
+              new Promise<void>((resolve, reject) => {
+                compilation.addEntry(
+                  compiler.context,
+                  EntryPlugin.createDependency(entryRequest),
+                  { name: mainThread, layer: LAYERS.MAIN_THREAD },
+                  (err) => err ? reject(err) : resolve(),
                 );
-              await addEntry(request);
-              for (const originalRequest of originalRequests) {
-                await addEntry(originalRequest);
-              }
-            },
-            // HMR only reexecutes cached self-accepted modules. Keep the root
-            // definition module executed even before its first definition.
-            Boolean(
-              (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
-            ),
-          );
-        }),
-      );
+              });
+            const originalRequests = compilation.entries.get(mainThread)!
+              .dependencies.flatMap((dependency) =>
+                typeof dependency.request === 'string'
+                  ? [dependency.request]
+                  : []
+              );
+            await addEntry(request);
+            for (const originalRequest of originalRequests) {
+              await addEntry(originalRequest);
+            }
+          },
+          // HMR only reexecutes cached self-accepted modules. Keep the root
+          // definition module executed even before its first definition.
+          Boolean(
+            (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
+          ),
+        );
+      }
       // A background boundary can lose its last definition or disappear
       // entirely while its main-thread module remains cached and reachable.
       // Rebuild every former owner that no longer needs a synthetic import.
-      await Promise.all([...compilation.modules].flatMap(module => {
+      await Promise.all(previousBoundaryModules.flatMap(module => {
         const { resource, layer } = module as ModuleWithMeta;
-        if (!resource) {
-          return [];
-        }
-        const key = boundaryKey(layer, resource);
-        return previousDefinesImports.has(key) && !definesImports.has(key)
-          ? [rebuildModule(module)]
-          : [];
+        const key = boundaryKey(layer, resource!);
+        return definesImports.has(key) ? [] : [rebuildModule(module)];
       }));
     },
   );

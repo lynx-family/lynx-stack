@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { globalEnvManager } from './utils/envManager';
 import { elementTree, options } from './utils/nativeMethod';
 import { __page as __internalPage } from '../../src/internal';
+import { LifecycleConstant } from '../../src/snapshot/lifecycle/constant';
 import { firstScreenSync } from '../../src/snapshot/lifecycle/event/firstScreenSync';
 import { __root } from '../../src/root';
 import { clearPage } from '../../src/snapshot';
@@ -570,5 +571,103 @@ describe('ssr', () => {
     globalThis.__GetPageElement = () => ({});
     globalThis.__GetTemplateParts = () => new Map();
     expect(() => ssrHydrate(JSON.stringify(encoded))).not.toThrow();
+  });
+
+  it('ssrHydrate - rLynxFirstScreenSyncReady triggers firstScreen lifecycle event', () => {
+    function App() {
+      return (
+        <view>
+          <text>Hello SSR</text>
+        </view>
+      );
+    }
+
+    __root.__jsx = <App />;
+    renderPage();
+
+    const __page = __root.__element_root;
+    const info = ssrEncode();
+
+    globalEnvManager.resetEnv();
+    globalEnvManager.switchToMainThread();
+    elementTree.clear();
+    globalThis.__OnLifecycleEvent.mockClear();
+
+    vi.stubGlobal('__GetPageElement', () => __page);
+    vi.stubGlobal('__GetTemplateParts', () => Object.fromEntries(ssrIDMap.entries()));
+
+    try {
+      ssrHydrate(info);
+
+      expect(firstScreenSync.isTreeReady).toBe(true);
+      expect(firstScreenSync.isSynced).toBe(false);
+      expect(globalThis.__OnLifecycleEvent).not.toHaveBeenCalled();
+
+      globalThis[LifecycleConstant.firstScreenSyncReady]();
+
+      expect(firstScreenSync.isSynced).toBe(true);
+      expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledTimes(1);
+      expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledWith([
+        LifecycleConstant.firstScreen,
+        {
+          root: JSON.stringify(__root),
+          firstScreenEventIdSwap: {},
+        },
+      ]);
+
+      // Subsequent ready signals are idempotent
+      globalThis[LifecycleConstant.firstScreenSyncReady]();
+      expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ssrHydrate - syncs immediately if rLynxFirstScreenSyncReady arrived before ssrHydrate', () => {
+    function App() {
+      return (
+        <view>
+          <text>Hello SSR</text>
+        </view>
+      );
+    }
+
+    __root.__jsx = <App />;
+    renderPage();
+
+    const __page = __root.__element_root;
+    const info = ssrEncode();
+
+    globalEnvManager.resetEnv();
+    globalEnvManager.switchToMainThread();
+    elementTree.clear();
+    globalThis.__OnLifecycleEvent.mockClear();
+
+    vi.stubGlobal('__GetPageElement', () => __page);
+    vi.stubGlobal('__GetTemplateParts', () => Object.fromEntries(ssrIDMap.entries()));
+
+    try {
+      globalThis[LifecycleConstant.firstScreenSyncReady]();
+
+      expect(firstScreenSync.isMarkedReady).toBe(true);
+      expect(firstScreenSync.isTreeReady).toBe(false);
+      expect(firstScreenSync.isSynced).toBe(false);
+      expect(globalThis.__OnLifecycleEvent).not.toHaveBeenCalled();
+
+      ssrHydrate(info);
+
+      expect(firstScreenSync.isTreeReady).toBe(true);
+      expect(firstScreenSync.isSynced).toBe(true);
+      expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledTimes(1);
+      expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledWith([
+        LifecycleConstant.firstScreen,
+        {
+          root: JSON.stringify(__root),
+          firstScreenEventIdSwap: {},
+        },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

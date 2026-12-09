@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/lynx-runtime",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "DSL-neutral Lynx host runtime primitives for main thread (MTS) and background thread (BTS) (Preview).",
   "keywords": [
     "lynx",
@@ -55,6 +55,6 @@
     "typescript": "catalog:"
   },
   "engines": {
-    "node": "^20 || ^22 || ^24"
+    "node": ">=18"
   }
 }

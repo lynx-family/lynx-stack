@@ -19,6 +19,10 @@ import type {
   NativeApp,
 } from '../../../types/index.js';
 import { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
+import {
+  disposeHostContexts,
+  LynxEngineContextImpl,
+} from '../../mainthread/LynxEngineContext.js';
 
 const PREPARE_LAZY_BUNDLE_MTS = 'rLynxPrepareLazyBundleMTS';
 
@@ -28,6 +32,8 @@ export function createBackgroundLynx(
   nativeApp: NativeApp,
   mainThreadRpc: Rpc,
 ) {
+  const engineContext = new LynxEngineContextImpl();
+  const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
   const coreContext = new LynxCrossThreadContext({
     rpc: mainThreadRpc,
     receiveEventEndpoint: dispatchCoreContextOnBackgroundEndpoint,
@@ -98,7 +104,7 @@ export function createBackgroundLynx(
     lazyBundleLoads.set(source, retryable);
     return retryable;
   };
-  return {
+  const nativeLynx = {
     __globalProps: globalProps,
     getJSModule(_moduleName: string): any {
     },
@@ -107,6 +113,12 @@ export function createBackgroundLynx(
     },
     getCoreContext() {
       return coreContext;
+    },
+    getEngine() {
+      return engineContext.source;
+    },
+    getNative() {
+      return nativeContext.source;
     },
     getDevtool() {
       return devtoolContext;
@@ -148,5 +160,9 @@ export function createBackgroundLynx(
       // the resulting exports.
       return nativeApp.loadScript(sectionPath, options.bundleName);
     },
+  };
+  return {
+    nativeLynx,
+    dispose: () => disposeHostContexts(engineContext, nativeContext),
   };
 }

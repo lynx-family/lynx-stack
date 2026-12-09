@@ -5,22 +5,23 @@
 // LICENSE file in the root directory of this source tree.
 const { readFileSync } = require('node:fs');
 
-const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
-const found = lockfile.match(/^ {2}'?preact@[^:]*:/gm) ?? [];
+const { parse } = require('yaml');
 
-if (found.length > 0) {
-  console.error(
-    `A standalone \`preact\` package appeared in pnpm-lock.yaml:\n\n${
-      found.map((line) => `  ${line.trim()}`).join('\n')
-    }\n\nEvery \`preact\` specifier must resolve to the vendored`
-      + ' `@lynx-js/internal-preact` (the `lynxjs` catalog in'
-      + ' pnpm-workspace.yaml), or two preact module instances exist at'
-      + ' runtime. Alias `preact: "catalog:lynxjs"` in the package that'
-      + ' pulled it in.',
-  );
+const { catalogs } = parse(readFileSync('pnpm-workspace.yaml', 'utf8'));
+const spec = catalogs.lynxjs.preact;
+const expected = spec.startsWith('npm:') ? spec.slice(4) : `preact@${spec}`;
+const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
+const keys = lockfile.matchAll(
+  /^ {2}['"]?((?:preact|@lynx-js\/internal-preact)@[^\s'"]+)['"]?:(?=\s|$)/gm,
+);
+const instances = new Set(Array.from(keys, match => match[1]));
+
+if (instances.size !== 1 || !instances.has(expected)) {
   throw new Error(
-    `${found.length} standalone preact instance(s) in pnpm-lock.yaml.`,
+    `Expected only ${expected} in pnpm-lock.yaml. Found: ${
+      [...instances].join(', ') || 'none'
+    }.`,
   );
 }
 
-console.info('All preact specifiers resolve to @lynx-js/internal-preact.');
+console.info(`All preact specifiers resolve to ${expected}.`);

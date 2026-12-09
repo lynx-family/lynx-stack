@@ -18,7 +18,6 @@ import { setupSharedLynxEnv } from '../../core/lynx/env.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
 import { lynxQueueMicrotask } from '../../shared/microtask.js';
 import { installElementTemplateCommitHook } from '../background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../background/document.js';
 import { installElementTemplateHydrationListener } from '../background/hydration-listener.js';
 import { BackgroundPageRootInstance } from '../background/instance.js';
 import { installElementTemplateRenderScopeHooks } from '../background/render-scope.js';
@@ -73,7 +72,6 @@ function init(): void {
     options.requestAnimationFrame = lynxQueueMicrotask;
     console.log('experimental_useElementTemplate:', __USE_ELEMENT_TEMPLATE__);
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateHydrationListener();
     resetEventStateForRuntime();
     lynx.getApp().callDestroyLifetimeFun = callDestroyLifetimeFun;

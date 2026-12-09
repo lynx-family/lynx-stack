@@ -36,9 +36,7 @@ const knownTransformSourcePathExceptions = new Set([
   'transform/tests/__swc_snapshots__/src/swc_plugin_compat_post/mod.rs/should_compat_dark_mode_custom_theme_expr.js',
 ]);
 const snapshotRootFiles = new Set(
-  ['document', 'index', 'internal', 'lynx', 'lynx-api', 'root', 'runtime-marker'].map((name) =>
-    path.join(srcRoot, name)
-  ),
+  ['index', 'internal', 'lynx', 'lynx-api', 'root', 'runtime-marker'].map((name) => path.join(srcRoot, name)),
 );
 
 function toPosixPath(file: string): string {

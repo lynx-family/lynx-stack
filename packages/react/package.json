@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/react",
-  "version": "0.129.5",
+  "version": "0.129.6",
   "description": "ReactLynx is a framework for developing Lynx applications with familiar React.",
   "repository": {
     "type": "git",
@@ -32,18 +32,10 @@
       "types": "./runtime/lib/core/lynx/lazy-bundle.d.ts",
       "default": "./runtime/lib/core/lynx/lazy-bundle.js"
     },
-    "./experimental/transfer": {
-      "types": "./runtime/lib/snapshot/experimental/transfer.d.ts",
-      "default": "./runtime/lib/snapshot/experimental/transfer.js"
-    },
     "./internal": {
       "types": "./runtime/lib/internal.d.ts",
       "lazy": "./runtime/lazy/internal.js",
       "default": "./runtime/lib/internal.js"
-    },
-    "./internal/document": {
-      "types": "./runtime/lib/document.d.ts",
-      "default": "./runtime/lib/document.js"
     },
     "./element-template": {
       "types": "./runtime/lib/element-template/index.d.ts",
@@ -163,9 +155,6 @@
       "experimental/lazy/load": [
         "./runtime/lib/core/lynx/lazy-bundle.d.ts"
       ],
-      "experimental/transfer": [
-        "./runtime/lib/snapshot/experimental/transfer.d.ts"
-      ],
       "hooks": [
         "./runtime/lib/core/hooks/react.d.ts"
       ],
@@ -174,9 +163,6 @@
       ],
       "internal": [
         "./runtime/lib/internal.d.ts"
-      ],
-      "internal/document": [
-        "./runtime/lib/document.d.ts"
       ],
       "element-template": [
         "./runtime/lib/element-template/index.d.ts"

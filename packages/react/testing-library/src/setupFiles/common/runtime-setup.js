@@ -1,5 +1,3 @@
-import { options } from 'preact';
-
 import { clearCommitTaskId, replaceCommitHook } from '../../../../runtime/lib/snapshot/lifecycle/patch/commit.js';
 import { deinitGlobalSnapshotPatch } from '../../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch.js';
 import { injectUpdateMainThread } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
@@ -20,7 +18,6 @@ import { clearDelayedRunOnBackgroundFunctions } from '../../../../runtime/lib/wo
 import { initApiEnv } from '../../../../runtime/lib/worklet-runtime/api/lynxApi.js';
 import { initEventListeners } from '../../../../runtime/lib/worklet-runtime/listeners.js';
 import { initWorklet } from '../../../../runtime/lib/worklet-runtime/workletRuntime.js';
-import { setupDocument, setupBackgroundDocument } from '../../../../runtime/lib/document.js';
 
 const {
   onInjectMainThreadGlobals,
@@ -62,9 +59,6 @@ globalThis.onInjectMainThreadGlobals = (target) => {
   snapshotInstanceManager.nextId = 0;
   target.__root = new SnapshotInstance('root');
 
-  target._document = {};
-  setupDocument(target._document);
-
   target.globalPipelineOptions = undefined;
 
   if (
@@ -84,8 +78,6 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
   backgroundSnapshotInstanceManager.nextId = 0;
   target.__root = new BackgroundSnapshotInstance('root');
 
-  target._document = {};
-  setupBackgroundDocument(target._document);
   target.globalPipelineOptions = undefined;
 
   // TODO: can we only inject to target(mainThread.globalThis) instead of globalThis?
@@ -125,7 +117,6 @@ globalThis.onSwitchedToMainThread = () => {
   }
 
   setRoot(globalThis.__root);
-  options.document = globalThis._document;
 };
 globalThis.onSwitchedToBackgroundThread = () => {
   if (onSwitchedToBackgroundThread) {
@@ -133,7 +124,6 @@ globalThis.onSwitchedToBackgroundThread = () => {
   }
 
   setRoot(globalThis.__root);
-  options.document = globalThis._document;
 };
 
 globalThis.onInjectMainThreadGlobals(

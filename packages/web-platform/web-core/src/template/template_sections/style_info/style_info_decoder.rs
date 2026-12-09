@@ -74,6 +74,21 @@ impl StyleInfoDecoder {
     flattened_style_info: FlattenedStyleInfo,
   ) -> Result<(), wasm_bindgen::JsError> {
     for (_, style_sheet) in flattened_style_info.css_id_to_style_sheet.into_iter() {
+      let css_scope_guard =
+        if style_sheet.imported_by.contains(&0) || style_sheet.imported_by.is_empty() {
+          None
+        } else {
+          let mut imported_by = style_sheet.imported_by.clone();
+          imported_by.sort_unstable();
+          Some(format!(
+            "where({})",
+            imported_by
+              .iter()
+              .map(|css_id| format!("[{}=\"{}\"]", crate::constants::CSS_ID_ATTRIBUTE, css_id))
+              .collect::<Vec<_>>()
+              .join(",")
+          ))
+        };
       for mut style_rule in style_sheet.rules.into_iter() {
         match style_rule.rule_type {
           RuleType::Declaration => {
@@ -81,8 +96,7 @@ impl StyleInfoDecoder {
               self.css_og_current_processing_css_ids = Some(style_sheet.imported_by.clone());
               self.css_og_current_processing_class_selector_names = Some(Vec::new());
             }
-            let mut new_selectors_to_add = Vec::new(); // selectors will be added for removeCSSScope false
-                                                       // handle selectors
+            // handle selectors
             for (selector_index, selector) in
               style_rule.prelude.selector_list.iter_mut().enumerate()
             {
@@ -96,7 +110,7 @@ impl StyleInfoDecoder {
                      the current selector should be skipped in following phases.
                5 if the self.entryName is Some, we should add a [{constants::LYNX_CSS_ENTRY_NAME_ATTRIBUTE}="{entry_name}"] to the last compound selector just before the first pseudo class or pseudo element
                    otherwise, we should add a :not({constants::LYNX_CSS_ENTRY_NAME_ATTRIBUTE}) just before the first pseudo class or pseudo element in the current compound selector
-               6 if imported_by_css_id != 0, we should add a :where([{constants::LYNX_CSS_ID_ATTRIBUTE}="{imported_by_css_id}"]) to the last compound selector just before the first pseudo class or pseudo element
+               6 if imported_by is nonempty and does not contain 0, add one :where() containing all css id attribute selectors to the last compound selector
               */
               // process rule 4
               if !self.config_enable_css_selector
@@ -193,40 +207,21 @@ impl StyleInfoDecoder {
                 );
               }
 
-              // for rule 6, we should copy selectors and add the css id attribute selector
-              for (imported_by_index, imported_by_css_id) in
-                style_sheet.imported_by.iter().enumerate()
-              {
-                // add a comma separator if not the last selector
-                if selector_index != 0 || imported_by_index != 0 {
-                  self.style_content.push(',');
-                }
-
-                if *imported_by_css_id == 0 {
-                  selector.generate_to_string_buf(&mut self.style_content);
-                } else {
-                  let mut new_selector = selector.clone();
-                  // for the first imported_by_css_id, we can reuse the current selector
-                  new_selector.simple_selectors.insert(
-                    the_index_of_last_compound_selector,
-                    OneSimpleSelector {
-                      selector_type: OneSimpleSelectorType::PseudoClassSelector,
-                      value: format!(
-                        "where([{}=\"{}\"])",
-                        crate::constants::CSS_ID_ATTRIBUTE,
-                        imported_by_css_id
-                      ),
-                    },
-                  );
-                  new_selector.generate_to_string_buf(&mut self.style_content);
-                  new_selectors_to_add.push(new_selector);
-                };
+              // Rule 6 mutates the selector so child rules reuse the same scope guard.
+              if let Some(css_scope_guard) = &css_scope_guard {
+                selector.simple_selectors.insert(
+                  the_index_of_last_compound_selector,
+                  OneSimpleSelector {
+                    selector_type: OneSimpleSelectorType::PseudoClassSelector,
+                    value: css_scope_guard.clone(),
+                  },
+                );
               }
+              if selector_index != 0 {
+                self.style_content.push(',');
+              }
+              selector.generate_to_string_buf(&mut self.style_content);
             }
-            style_rule
-              .prelude
-              .selector_list
-              .extend(new_selectors_to_add);
             self.temp_child_rules_buffer.clear();
             self.generate_one_declaration_block(style_rule.declaration_block);
             if !self.temp_child_rules_buffer.is_empty() {
@@ -402,6 +397,114 @@ mod test {
     let raw_style_info = RawStyleInfo::new();
     let result = generate_string_buf(raw_style_info, true, None);
     assert_eq!(result.style_content, "");
+  }
+
+  fn imported_style_info(importers: &[i32], complex_selector: bool) -> RawStyleInfo {
+    let mut raw = RawStyleInfo::new();
+    for css_id in importers {
+      raw.append_import(*css_id, 20);
+    }
+    let mut rule = Rule::new("StyleRule".to_string()).unwrap();
+    let mut prelude = RulePrelude::new();
+    for name in ["foo", "bar"] {
+      let mut selector = Selector::new();
+      selector
+        .push_one_selector_section("ClassSelector".to_string(), name.to_string())
+        .unwrap();
+      if complex_selector {
+        for (selector_type, value) in [
+          ("Combinator", ">"),
+          ("TypeSelector", "view"),
+          ("PseudoClassSelector", "hover"),
+          ("PseudoElementSelector", "before"),
+        ] {
+          selector
+            .push_one_selector_section(selector_type.to_string(), value.to_string())
+            .unwrap();
+        }
+      }
+      prelude.push_selector(selector);
+    }
+    rule.set_prelude(prelude);
+    rule.push_declaration("width".to_string(), "100px".to_string());
+    rule.push_declaration("linear-weight-sum".to_string(), "2".to_string());
+    raw.push_rule(20, rule);
+    raw
+  }
+
+  #[test]
+  fn test_imported_scope_guards_and_child_rules() {
+    for (importers, scope) in [
+      (vec![], ":where([l-css-id=\"20\"])"),
+      (
+        vec![2, 1],
+        ":where([l-css-id=\"1\"],[l-css-id=\"2\"],[l-css-id=\"20\"])",
+      ),
+      (
+        vec![1, 2],
+        ":where([l-css-id=\"1\"],[l-css-id=\"2\"],[l-css-id=\"20\"])",
+      ),
+      (vec![2, 0, 1], ""),
+    ] {
+      for (entry_name, entry_guard) in [
+        (None, ":not([l-e-name])"),
+        (Some("lazy-entry".to_string()), "[l-e-name=\"lazy-entry\"]"),
+      ] {
+        for complex_selector in [false, true] {
+          let result = generate_string_buf(
+            imported_style_info(&importers, complex_selector),
+            true,
+            entry_name.clone(),
+          );
+          let selectors: Vec<_> = ["foo", "bar"]
+            .iter()
+            .map(|name| {
+              if complex_selector {
+                format!(".{name} > x-view:hover{scope}{entry_guard}::before")
+              } else {
+                format!(".{name}{scope}{entry_guard}")
+              }
+            })
+            .collect();
+          let child_selectors = selectors
+            .iter()
+            .map(|selector| format!("{selector} > *"))
+            .collect::<Vec<_>>()
+            .join(",");
+          assert_eq!(
+            result.style_content,
+            format!(
+              "{}{{width:100px;linear-weight-sum:2;}}{child_selectors}{{--lynx-linear-weight-sum:2;}}",
+              selectors.join(",")
+            )
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn test_imported_css_og_declarations() {
+    for importers in [vec![2, 1], vec![2, 0, 1]] {
+      let result = generate_string_buf(imported_style_info(&importers, false), false, None);
+      assert_eq!(
+        result.style_content,
+        "{width:100px;linear-weight-sum:2;}.foo > *,.bar > *{--lynx-linear-weight-sum:2;}"
+      );
+      let declarations = result
+        .css_og_css_id_to_class_selector_name_to_declarations_map
+        .unwrap();
+      assert_eq!(declarations.len(), importers.len() + 1);
+      for css_id in importers.iter().chain([20].iter()) {
+        assert_eq!(declarations[css_id].len(), 2);
+        for name in ["foo", "bar"] {
+          assert_eq!(
+            declarations[css_id][name],
+            "width:100px;--lynx-linear-weight-sum:2;linear-weight-sum:2;"
+          );
+        }
+      }
+    }
   }
 
   #[test]

@@ -367,6 +367,7 @@ describe('Template Manager', () => {
       const parent = document.createElement('div') as LynxViewElement;
       rstest.stubGlobal('cancelAnimationFrame', rstest.fn());
       const root = parent.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets ??= [];
       const instance = new LynxViewInstance(
         parent,
         {},
