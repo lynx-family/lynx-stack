@@ -10,11 +10,7 @@ import { resetFunctionCallReturnListener } from '../../../core/thread-function-c
 import { isRendering } from '../../lifecycle/isRendering.js';
 import { pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 
-const runOnMainThreadImpl = createRunOnMainThread({
-  shouldDispatchRunOnMainThreadDirectly() {
-    return pageSnapshotRoot.patch !== undefined && !isRendering.value;
-  },
-});
+let runOnMainThreadImpl: ReturnType<typeof createRunOnMainThread> | undefined;
 
 /**
  * `runOnMainThread` allows triggering main thread functions on the main thread asynchronously.
@@ -39,7 +35,14 @@ const runOnMainThreadImpl = createRunOnMainThread({
 export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
   fn: Fn,
 ): (...args: Parameters<Fn>) => Promise<R> {
-  return runOnMainThreadImpl(fn);
+  if (__LEPUS__) {
+    throw new Error('runOnMainThread can only be used on the background thread.');
+  }
+  return (runOnMainThreadImpl ??= createRunOnMainThread({
+    shouldDispatchRunOnMainThreadDirectly() {
+      return pageSnapshotRoot.patch !== undefined && !isRendering.value;
+    },
+  }))(fn);
 }
 
 export function resetSnapshotMainThreadFunctionRuntime(): void {

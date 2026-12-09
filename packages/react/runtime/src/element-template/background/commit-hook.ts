@@ -6,13 +6,16 @@ import { options } from 'preact';
 
 import {
   globalCommitContext,
+  isElementTemplateHydrated,
+  markElementTemplateHydrated,
+  resetElementTemplateHydrated,
   resetGlobalCommitContext,
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
+import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
-import { pageElementTemplateRoot } from './root.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
@@ -26,19 +29,12 @@ import { clearPendingRefs, flushPendingRefs, hasPendingRefs } from '../prop-adap
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
-let hasHydrated = false;
 const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
 
-export function markElementTemplateHydrated(): void {
-  hasHydrated = true;
-}
-
-export function isElementTemplateHydrated(): boolean {
-  return hasHydrated;
-}
+export { isElementTemplateHydrated, markElementTemplateHydrated };
 
 export function resetElementTemplateCommitState(): void {
-  hasHydrated = false;
+  resetElementTemplateHydrated();
   pageElementTemplateRoot.takePatch();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
@@ -114,7 +110,10 @@ function flushElementTemplateCommitChanges(): void {
 
     let updateEvent: ReturnType<typeof packElementTemplateCommitUpdateEvent>;
     try {
-      updateEvent = packElementTemplateCommitUpdateEvent(delayedRunOnMainThreadPayload);
+      updateEvent = packElementTemplateCommitUpdateEvent(
+        pageElementTemplateRoot.patch,
+        delayedRunOnMainThreadPayload,
+      );
     } catch (error) {
       cleanupFailedElementTemplateCommit(removedSubtreesAwaitingTeardown, delayedRunOnMainThreadPayload);
       throw error;
@@ -155,12 +154,12 @@ export function installElementTemplateCommitHook(): void {
       }
     }
 
-    if (__BACKGROUND__ && !hasHydrated && hasPendingRefs()) {
+    if (__BACKGROUND__ && !isElementTemplateHydrated() && hasPendingRefs()) {
       // User effects can run before ET hydrate arrives, so ordinary refs must be
       // attached on the background commit even though native UI ops are delayed.
       flushPendingRefs();
     } else if (
-      __BACKGROUND__ && hasHydrated
+      __BACKGROUND__ && isElementTemplateHydrated()
       && (
         pageElementTemplateRoot.patch.length > 0
         || !isEmptyObject(globalCommitContext.flushOptions)

@@ -167,6 +167,18 @@ describe('thread-function-call main-thread primitives', () => {
     expect(() => dropFunctionCallReturnIds([1])).not.toThrow();
   });
 
+  it('rejects main-thread invocations inside createRunOnMainThread', () => {
+    vi.stubGlobal('__JS__', false);
+    vi.stubGlobal('__LEPUS__', true);
+    const runOnMainThread = createRunOnMainThread({
+      shouldDispatchRunOnMainThreadDirectly: () => true,
+    });
+
+    expect(() => runOnMainThread({ _wkltId: 'lepus-call' } as unknown as () => void)).toThrowError(
+      'runOnMainThread can only be used on the background thread.',
+    );
+  });
+
   it('uses the shared SDK support gate', () => {
     createLynxMock();
     globalThis.SystemInfo = {

@@ -7,16 +7,15 @@ import {
   prepareAttributeSlots as prepareRawAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
-import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
-import { isElementTemplateHydrated } from './commit-hook.js';
+import { isElementTemplateHydrated, markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
-import { BackgroundElementTemplateRoot, pageElementTemplateRoot } from './root.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
 import { parseElementTemplateType } from '../protocol/template-type.js';
 import type {
   ElementTemplateHandleSlotsCommand,
+  ElementTemplateUpdateCommandStream,
   RuntimeOptionsCommand,
   SerializableValue,
   TypedElementAttributesCommand,
@@ -51,7 +50,30 @@ function stringifyRawTextValue(value: SerializableValue | undefined): string {
 const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
-export { BackgroundElementTemplateRoot, pageElementTemplateRoot };
+export class BackgroundElementTemplateRoot {
+  patch: ElementTemplateUpdateCommandStream = [];
+
+  createElement(type: string): BackgroundElementTemplateInstance {
+    return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
+  }
+
+  createElementNS(_namespace: string | null, type: string): BackgroundElementTemplateInstance {
+    return this.createElement(type);
+  }
+
+  createTextNode(text: string | number): BackgroundElementTemplateInstance {
+    return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
+  }
+
+  takePatch(): ElementTemplateUpdateCommandStream {
+    const patch = this.patch;
+    this.patch = [];
+    return patch;
+  }
+}
+
+export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
+  /* @__PURE__ */ new BackgroundElementTemplateRoot();
 
 export class BackgroundElementTemplateInstance {
   get ownerDocument(): BackgroundElementTemplateRoot {
@@ -821,8 +843,3 @@ function collectElementTemplateSubtreeHandleIdsImpl(
     child = child.nextSibling;
   }
 }
-
-pageElementTemplateRoot.createElement = (type: string): BackgroundElementTemplateInstance =>
-  type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
-pageElementTemplateRoot.createTextNode = (text: string | number): BackgroundElementTemplateInstance =>
-  new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);

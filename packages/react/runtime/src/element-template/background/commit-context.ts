@@ -27,6 +27,20 @@ export const globalCommitContext = coreGlobalCommitContext as unknown as Element
 
 globalCommitContext.nonPayload = nonPayload;
 
+let hasHydrated = false;
+
+export function markElementTemplateHydrated(): void {
+  hasHydrated = true;
+}
+
+export function isElementTemplateHydrated(): boolean {
+  return hasHydrated;
+}
+
+export function resetElementTemplateHydrated(): void {
+  hasHydrated = false;
+}
+
 export function resetGlobalCommitContext(): void {
   resetCoreGlobalCommitContext();
   nonPayload.removedSubtreesAwaitingTeardown.clear();

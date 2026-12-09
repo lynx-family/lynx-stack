@@ -124,7 +124,11 @@ export function installElementTemplateHydrationListener(): void {
         markTiming('packChangesStart');
         try {
           sendMTRefInitValueToMainThread();
-          hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(delayedRunOnMainThreadPayload, true);
+          hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
+            root.ownerDocument.patch,
+            delayedRunOnMainThreadPayload,
+            true,
+          );
         } catch (error) {
           dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
           // Do not expose refs or replay delayed selector ops if the hydrate
