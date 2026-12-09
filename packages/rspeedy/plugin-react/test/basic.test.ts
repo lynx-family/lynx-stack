@@ -199,7 +199,6 @@ describe('ReactLynx rsbuild', () => {
         const forbiddenSuffix of [
           '/packages/react/runtime/lib/element-template/background/instance.js',
           '/packages/react/runtime/lib/element-template/background/commit-hook.js',
-          '/packages/react/runtime/lib/element-template/background/commit-context.js',
           '/packages/react/runtime/lib/element-template/background/render-scope.js',
           '/packages/react/runtime/lib/element-template/background/manager.js',
           '/packages/react/runtime/lib/element-template/background/attr-slots.js',

@@ -9,9 +9,7 @@ import type { ReactNode } from 'react';
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { pendingInsertBefore } from './portalsPending.js';
 import { CHILDREN, MASK, PARENT, VNODE } from '../../shared/render-constants.js';
-import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
@@ -94,7 +92,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
 
         if (!this.ownerDocument.patch) {
           // Pre-hydrate: queue for replay in `clearPendingPortalInsertBefore`.
-          pendingInsertBefore.push(_this._container, child, before);
+          this.ownerDocument.portalInserts.push(_this._container, child, before);
           return;
         }
 
@@ -120,7 +118,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // post-hydrate paths because the BSI was registered in the manager
         // at construction time regardless of hydration state.
         (child as unknown as { __removed_from_tree: boolean }).__removed_from_tree = true;
-        globalBackgroundSnapshotInstancesToRemove.push(child.__id);
+        this.ownerDocument.removals.push(child.__id);
 
         if (this.ownerDocument.patch) {
           this.ownerDocument.patch.push(
@@ -136,9 +134,10 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // `undefined`), and the still-pending `nodesRefInsertBefore` from
         // earlier `insertBefore` would resurrect this child during the
         // queue replay. Drain the matching tuple from the queue.
-        for (let i = 0; i < pendingInsertBefore.length; i += 3) {
-          if (pendingInsertBefore[i + 1] === child) {
-            pendingInsertBefore.splice(i, 3);
+        const portalInserts = this.ownerDocument.portalInserts;
+        for (let i = 0; i < portalInserts.length; i += 3) {
+          if (portalInserts[i + 1] === child) {
+            portalInserts.splice(i, 3);
             break;
           }
         }

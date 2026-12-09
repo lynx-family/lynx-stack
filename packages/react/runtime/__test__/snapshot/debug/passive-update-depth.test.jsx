@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPortal, root, useEffect, useState } from '../../../src/index';
 import { __root } from '../../../src/root';
-import { BackgroundSnapshotInstance } from '../../../src/snapshot';
+import { BackgroundSnapshotInstance, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { clearPendingPortalInsertBefore } from '../../../src/snapshot/lynx/portalsPending';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -43,7 +43,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   beforeEach(() => {
     globalEnvManager.resetEnv();
     globalEnvManager.switchToBackground();
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(pageSnapshotRoot);
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -51,7 +51,7 @@ describe('preact/debug - Snapshot passive effect update depth', () => {
   afterEach(async () => {
     root.render(null);
     await drainMicrotasks(10);
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(pageSnapshotRoot);
     consoleError.mockRestore();
     consoleWarn.mockRestore();
   });

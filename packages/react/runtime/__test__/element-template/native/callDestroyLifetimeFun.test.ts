@@ -6,11 +6,6 @@ import { MainThreadRef, clearMainThreadRefLastIdForTesting } from '../../../src/
 import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-ref-init-value.js';
 import { clearMtsConfigCacheForTesting } from '../../../src/core/mts-capability.js';
 import {
-  globalCommitContext,
-  markElementTemplateHydrated,
-  markRemovedSubtreeForPostDispatchTeardown,
-} from '../../../src/element-template/background/commit-context.js';
-import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
@@ -63,7 +58,7 @@ describe('callDestroyLifetimeFun', () => {
     const root = new BackgroundElementTemplateInstance('_et_test');
     const child = new BackgroundElementTemplateInstance('_et_child');
     root.appendChild(child);
-    markRemovedSubtreeForPostDispatchTeardown(root);
+    pageElementTemplateRoot.removals.add(root);
     pageElementTemplateRoot.patch = [
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
@@ -76,7 +71,7 @@ describe('callDestroyLifetimeFun', () => {
 
     callDestroyLifetimeFun();
 
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.values.size).toBe(0);
   });
@@ -142,7 +137,7 @@ describe('callDestroyLifetimeFun', () => {
     setEtAttrPlan(oldView.type, [0, adaptRefAttrSlot]);
     oldView.setAttribute('attributeSlots', [callbackRef]);
     oldView.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     dispatch.mockClear();
 
     vi.useFakeTimers();
@@ -176,7 +171,7 @@ describe('callDestroyLifetimeFun', () => {
 
     root.render(createElement(ThrowingOnCleanup, null));
     await Promise.resolve();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     try {
       expect(() => callDestroyLifetimeFun()).toThrow(cleanupError);

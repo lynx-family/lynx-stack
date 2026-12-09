@@ -7,7 +7,6 @@ import {
   prepareAttributeSlots as prepareRawAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
-import { isElementTemplateHydrated, markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -51,10 +50,14 @@ const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
 export class BackgroundElementTemplateRoot {
+  hydrated = false;
   patch: ElementTemplateUpdateCommandStream = [];
+  readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
   createElement(type: string): BackgroundElementTemplateInstance {
-    return type === 'list' ? new BackgroundListElementTemplateInstance() : new BackgroundElementTemplateInstance(type);
+    return type === 'list'
+      ? new BackgroundListElementTemplateInstance(this)
+      : new BackgroundElementTemplateInstance(type, undefined, this);
   }
 
   createElementNS(_namespace: string | null, type: string): BackgroundElementTemplateInstance {
@@ -62,7 +65,7 @@ export class BackgroundElementTemplateRoot {
   }
 
   createTextNode(text: string | number): BackgroundElementTemplateInstance {
-    return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)]);
+    return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [String(text)], this);
   }
 
   takePatch(): ElementTemplateUpdateCommandStream {
@@ -70,14 +73,36 @@ export class BackgroundElementTemplateRoot {
     this.patch = [];
     return patch;
   }
+
+  takeRemovals(): BackgroundElementTemplateInstance[] {
+    if (this.removals.size === 0) {
+      return [];
+    }
+    // Each delayed cleanup owns its batch after the current commit is reset.
+    const roots = [...this.removals];
+    this.removals.clear();
+    return roots;
+  }
+
+  reset(): void {
+    this.hydrated = false;
+    this.patch = [];
+    this.removals.clear();
+  }
 }
 
 export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
   /* @__PURE__ */ new BackgroundElementTemplateRoot();
 
+const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
+
+interface BackgroundElementTemplateInstanceWithOwner {
+  [OWNER_DOCUMENT]: BackgroundElementTemplateRoot;
+}
+
 export class BackgroundElementTemplateInstance {
   get ownerDocument(): BackgroundElementTemplateRoot {
-    return pageElementTemplateRoot;
+    return (this as unknown as BackgroundElementTemplateInstanceWithOwner)[OWNER_DOCUMENT];
   }
 
   public instanceId: number = 0; // Assigned by manager
@@ -132,7 +157,9 @@ export class BackgroundElementTemplateInstance {
   constructor(
     type: string,
     initialAttributeSlots?: SerializableValue[],
+    ownerDocument: BackgroundElementTemplateRoot = pageElementTemplateRoot,
   ) {
+    (this as unknown as BackgroundElementTemplateInstanceWithOwner)[OWNER_DOCUMENT] = ownerDocument;
     this.type = type;
     this.nodeType = isBuiltinRawTextTemplateKey(type) ? 3 : 1;
     backgroundElementTemplateInstanceManager.register(this);
@@ -252,7 +279,7 @@ export class BackgroundElementTemplateInstance {
   }
 
   protected canEmitUpdatePatch(): boolean {
-    return isElementTemplateHydrated() && !this.needsMainThreadCreate();
+    return this.ownerDocument.hydrated && !this.needsMainThreadCreate();
   }
 
   protected cleanupDetachedChildForLifetimeRemoval(
@@ -263,7 +290,7 @@ export class BackgroundElementTemplateInstance {
       child.markSubtreeDetachedFromMainThread();
       // The removed JS object graph may outlive the detach until GC, so keep
       // it pending and tear it down on the Snapshot-aligned delayed boundary.
-      markRemovedSubtreeForPostDispatchTeardown(child);
+      this.ownerDocument.removals.add(child);
       child.queueRefCleanupForSubtree();
       return;
     }
@@ -273,7 +300,7 @@ export class BackgroundElementTemplateInstance {
     // to user effects. Post-hydration unmaterialized children defer attach
     // to `emitCreate`, which never fires for a subtree torn down before
     // insert — so cleaning up there would emit a spurious detach.
-    const refAttachWasPublished = !isElementTemplateHydrated()
+    const refAttachWasPublished = !this.ownerDocument.hydrated
       || !child.needsMainThreadCreate();
     if (refAttachWasPublished) {
       // Run before any tearDown below: `tearDown` clears `rawAttributeSlots`,
@@ -521,7 +548,7 @@ export class BackgroundElementTemplateInstance {
     } else if (key === 'attributeSlots' && Array.isArray(value)) {
       const previousSlots = this.attributeSlots;
       const previousRawSlots = this.rawAttributeSlots ?? previousSlots;
-      const isHydrated = isElementTemplateHydrated();
+      const isHydrated = this.ownerDocument.hydrated;
       const canEmitUpdatePatch = this.canEmitUpdatePatch();
       // Pre-hydration commits must expose refs to effects, while post-hydration
       // unmaterialized nodes defer ref attach to create emission to avoid dupes.
@@ -624,8 +651,11 @@ function notifyListItemSubtreeUpdated(
 }
 
 export class BackgroundTypedElementTemplateInstance extends BackgroundElementTemplateInstance {
-  constructor(type: string) {
-    super(type);
+  constructor(
+    type: string,
+    ownerDocument: BackgroundElementTemplateRoot = pageElementTemplateRoot,
+  ) {
+    super(type, undefined, ownerDocument);
     this.attributeSlots = [null];
   }
 
@@ -679,8 +709,8 @@ export class BackgroundPageRootInstance extends BackgroundTypedElementTemplateIn
   // Only the current helper lifetime may clear the shared root attributes.
   private authoredPageLifetime: object | undefined;
 
-  constructor() {
-    super(ELEMENT_TEMPLATE_PAGE_TYPE);
+  constructor(ownerDocument: BackgroundElementTemplateRoot = pageElementTemplateRoot) {
+    super(ELEMENT_TEMPLATE_PAGE_TYPE, ownerDocument);
     backgroundElementTemplateInstanceManager.registerPageRoot(this);
     this.isMaterializedOnMainThread = true;
   }
@@ -720,8 +750,8 @@ export class BackgroundPageRootInstance extends BackgroundTypedElementTemplateIn
 }
 
 export class BackgroundListElementTemplateInstance extends BackgroundTypedElementTemplateInstance {
-  constructor() {
-    super('list');
+  constructor(ownerDocument: BackgroundElementTemplateRoot = pageElementTemplateRoot) {
+    super('list', ownerDocument);
   }
 
   override emitCreate(): void {
@@ -768,7 +798,7 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
   }
 
   emitTypedListItemUpdate(child: BackgroundElementTemplateInstance, isUpdatePlatformInfo: boolean): void {
-    if (!isElementTemplateHydrated() || !this.isMaterializedOnMainThread) {
+    if (!this.ownerDocument.hydrated || !this.isMaterializedOnMainThread) {
       return;
     }
     this.ownerDocument.patch.push(

@@ -99,8 +99,8 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
     globalThis.lynx = oldLynx;
   }
 
-  // re-init global snapshot patch to undefined
-  pageSnapshotRoot.patch = undefined;
+  // reset page snapshot root state
+  pageSnapshotRoot.reset();
   clearCommitTaskId();
 };
 globalThis.onResetLynxTestingEnv = () => {

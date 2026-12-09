@@ -11,7 +11,7 @@ import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-threa
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { getReloadVersion, increaseReloadVersion } from '../../../../src/core/reload-version.js';
 import * as elementTemplateAlog from '../../../../src/element-template/debug/alog.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -671,7 +671,7 @@ describe('ElementTemplate hydration listener', () => {
         failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
       );
       expect(pageElementTemplateRoot.patch).toEqual([]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([]);
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));

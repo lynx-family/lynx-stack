@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { isElementTemplateHydrated } from './commit-context.js';
+import { pageElementTemplateRoot } from './instance.js';
 import { isElementTemplateRendering } from './render-scope.js';
 import { createRunOnMainThread, takeDelayedRunOnMainThreadData } from '../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../core/thread-function-call/return-value.js';
@@ -21,7 +21,7 @@ export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
   }
   return (runOnMainThreadImpl ??= createRunOnMainThread({
     shouldDispatchRunOnMainThreadDirectly() {
-      return isElementTemplateHydrated() && !isElementTemplateRendering();
+      return pageElementTemplateRoot.hydrated && !isElementTemplateRendering();
     },
   }))(fn);
 }

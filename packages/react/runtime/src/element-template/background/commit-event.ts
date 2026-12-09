@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { globalCommitContext } from './commit-context.js';
+import { globalCommitContext } from '../../core/commit-context.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';

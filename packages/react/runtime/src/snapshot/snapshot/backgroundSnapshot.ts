@@ -37,7 +37,6 @@ import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
-import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
@@ -153,12 +152,19 @@ function prepareSpreadForCommit(
   return committed ?? spread;
 }
 
+const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
+
+interface BackgroundSnapshotInstanceWithOwner {
+  [OWNER_DOCUMENT]: BackgroundSnapshotRoot;
+}
+
 export class BackgroundSnapshotInstance {
   get ownerDocument(): BackgroundSnapshotRoot {
-    return pageSnapshotRoot;
+    return (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT];
   }
 
-  constructor(public type: string) {
+  constructor(public type: string, ownerDocument: BackgroundSnapshotRoot = pageSnapshotRoot) {
+    (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT] = ownerDocument;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
       if (snapshotCreatorMap[type]) {
@@ -176,7 +182,7 @@ export class BackgroundSnapshotInstance {
     const id = this.__id = backgroundSnapshotInstanceManager.nextId += 1;
     backgroundSnapshotInstanceManager.values.set(id, this);
 
-    this.ownerDocument.patch?.push(SnapshotOperation.CreateElement, type, id);
+    ownerDocument.patch?.push(SnapshotOperation.CreateElement, type, id);
   }
 
   __id: number;
@@ -322,7 +328,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
-    globalBackgroundSnapshotInstancesToRemove.push(node.__id);
+    this.ownerDocument.removals.push(node.__id);
   }
 
   tearDown(): void {
@@ -523,6 +529,17 @@ export class BackgroundSnapshotInstance {
 
 export class BackgroundSnapshotRoot extends SnapshotDocument<BackgroundSnapshotInstance> {
   patch: SnapshotPatch | undefined;
+  removals: number[] = [];
+  readonly portalInserts: unknown[] = [];
+  readonly commitTasks: Map<number, () => void> = new Map();
+
+  constructor() {
+    super(BackgroundSnapshotInstance);
+  }
+
+  override createElement(type: string): BackgroundSnapshotInstance {
+    return new BackgroundSnapshotInstance(type, this);
+  }
 
   takePatch(): SnapshotPatch | undefined {
     const patch = this.patch;
@@ -531,11 +548,22 @@ export class BackgroundSnapshotRoot extends SnapshotDocument<BackgroundSnapshotI
     }
     return patch;
   }
+
+  takeRemovals(): number[] {
+    const removals = this.removals;
+    this.removals = [];
+    return removals;
+  }
+
+  reset(): void {
+    this.patch = undefined;
+    this.removals = [];
+    this.portalInserts.length = 0;
+    this.commitTasks.clear();
+  }
 }
 
-export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot(
-  BackgroundSnapshotInstance,
-);
+export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot();
 
 if (__DEV__ && __JS__) {
   const devOnlySentSnapshots = new Set<string>();
@@ -878,7 +906,7 @@ export function hydrate(
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
     clearQueuedRefs();
-    clearPendingPortalInsertBefore();
+    clearPendingPortalInsertBefore(root);
     root.patch = [];
     return snapshotPatch;
   } finally {

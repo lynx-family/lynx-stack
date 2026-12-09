@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransformNodiffOutput } from '@lynx-js/react-transform';
 import { transformReactLynx } from '@lynx-js/react-transform';
 
-import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
@@ -511,7 +510,7 @@ describe('render transform contract', () => {
     globalThis.__JS__ = true;
     globalThis.__MAIN_THREAD__ = false;
     globalThis.__BACKGROUND__ = true;
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = [];
 
     list.removeChild(first);

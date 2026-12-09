@@ -14,7 +14,7 @@ export class SnapshotDocument<Node extends { setAttribute(key: number, value: st
   }
 
   createTextNode(text: string | number): Node {
-    const node = new this.NodeConstructor(null as unknown as string);
+    const node = this.createElement(null as unknown as string);
     node.setAttribute(0, text);
     Object.defineProperty(node, 'data', {
       set(value: string | number) {

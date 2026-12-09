@@ -15,7 +15,8 @@ import { root } from '../../../src/lynx-api.js';
 import { __root } from '../../../src/root.js';
 import { setupPage } from '../../../src/snapshot/index.js';
 import { destroyBackground } from '../../../src/snapshot/lifecycle/destroy.js';
-import { globalCommitTaskMap, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit.js';
+import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit.js';
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { onPostWorkletCtx } from '../../../src/snapshot/worklet/ctx.js';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality.js';
 import { registerWorklet } from '../../../src/worklet-runtime/bindings/index.js';
@@ -160,7 +161,7 @@ it('retires old and unmount background functions across ordinary reload and hydr
     destroyBackground();
     resetBackgroundFunctionRuntime();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.reset();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);
@@ -295,7 +296,7 @@ it('rebinds and retains module-scope main-thread callbacks across ordinary reloa
     destroyBackground();
     resetBackgroundFunctionRuntime();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.reset();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);

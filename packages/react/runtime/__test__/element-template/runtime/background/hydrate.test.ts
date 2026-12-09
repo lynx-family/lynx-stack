@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  globalCommitContext,
-  markElementTemplateHydrated,
-} from '../../../../src/element-template/background/commit-context.js';
 import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
@@ -261,7 +257,7 @@ describe('hydrate', () => {
     setEtAttrPlan('root', [0, adaptMTEventAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root', [{ _wkltId: 'tap' }]);
 
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = [];
     root.setAttribute('attributeSlots', [{ _wkltId: 'tap' }]);
 
@@ -531,7 +527,7 @@ describe('hydrate', () => {
       [101, 102, 103],
     ]);
     expect(root.childSlots[0]).toBeUndefined();
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.get(101)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(102)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(103)).toBeUndefined();
@@ -562,7 +558,7 @@ describe('hydrate', () => {
       [stale.instanceId],
     ]);
     expect(root.childSlots[0]).toEqual([keep]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([stale]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([stale]);
   });
 
   it('moves serialized children to match the background slot order', () => {
@@ -595,7 +591,7 @@ describe('hydrate', () => {
       null,
     ]);
     expect(root.childSlots[0]).toEqual([b, a, c]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
   });
 
   it('treats a source-before-target cross-slot hydrate candidate as remove and recreate', () => {
@@ -639,7 +635,7 @@ describe('hydrate', () => {
     ]);
     expect(root.childSlots[0]).toBeUndefined();
     expect(root.childSlots[1]).toEqual([moved]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.get(mainThreadId)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(localId)).toBe(moved);
   });
@@ -721,7 +717,7 @@ describe('hydrate', () => {
     ]);
     expect(root.childSlots[0]).toEqual([keep]);
     expect(root.childSlots[1]).toEqual([moved]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.get(-2)).toBeUndefined();
   });
 
@@ -765,7 +761,7 @@ describe('hydrate', () => {
     ]);
     expect(root.childSlots[0]).toEqual([moved]);
     expect(root.childSlots[1]).toBeUndefined();
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.get(mainThreadId)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(localId)).toBe(moved);
   });
@@ -832,7 +828,7 @@ describe('hydrate', () => {
     ]);
     expect(root.childSlots[0]).toBeUndefined();
     expect(root.childSlots[1]).toEqual([first, second]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.get(-2)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(-3)).toBeUndefined();
     expect(backgroundElementTemplateInstanceManager.get(firstLocalId)).toBe(first);
@@ -1004,7 +1000,7 @@ describe('hydrate', () => {
     expect(root.childSlots[0]).toEqual([entryB, entryA]);
     expect(backgroundElementTemplateInstanceManager.get(-11)).toBe(entryA);
     expect(backgroundElementTemplateInstanceManager.get(-12)).toBe(entryB);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
   });
 
   it('ignores native main-bundle sentinel urls during hydrate', () => {
@@ -1041,7 +1037,7 @@ describe('hydrate', () => {
 
     expect(backgroundElementTemplateInstanceManager.get(childHandleId)).toBe(child);
 
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = [];
     child.setAttribute('attributeSlots', ['after']);
 

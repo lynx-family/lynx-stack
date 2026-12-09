@@ -3,7 +3,6 @@
 // LICENSE file in the root directory of this source tree.
 
 import { getAttributeSlotUpdateOp } from './attr-slots.js';
-import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import {
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
   BackgroundListElementTemplateInstance,
@@ -613,7 +612,7 @@ function emitSerializedSubtreeRemove(
     removedSubtreeHandleIds,
   );
   if (existing && !existing.parent) {
-    markRemovedSubtreeForPostDispatchTeardown(existing);
+    existing.ownerDocument.removals.add(existing);
   }
   return true;
 }

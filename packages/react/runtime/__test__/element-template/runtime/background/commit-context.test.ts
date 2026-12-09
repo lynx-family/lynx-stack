@@ -4,12 +4,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  globalCommitContext,
-  markRemovedSubtreeForPostDispatchTeardown,
-  resetGlobalCommitContext,
-  takeRemovedSubtreesForPostDispatchTeardown,
-} from '../../../../src/element-template/background/commit-context.js';
+import { resetGlobalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundElementTemplateRoot,
@@ -23,7 +18,7 @@ describe('ElementTemplate commit context', () => {
   beforeEach(() => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
-    pageElementTemplateRoot.takePatch();
+    pageElementTemplateRoot.reset();
     resetGlobalCommitContext();
   });
 
@@ -41,49 +36,78 @@ describe('ElementTemplate commit context', () => {
     expect(queued.length).toBeGreaterThan(0);
   });
 
-  it('constructs standalone BackgroundElementTemplateRoot instances with full document methods', () => {
-    const customRoot = new BackgroundElementTemplateRoot();
-    expect(customRoot.createElement('view').type).toBe('view');
-    expect(customRoot.createElementNS(null, 'list').type).toBe('list');
-    expect(customRoot.createTextNode('hello').text).toBe('hello');
-    expect(customRoot.takePatch()).toEqual([]);
+  it('constructs standalone BackgroundElementTemplateRoot instances with isolated ownerDocument and state', () => {
+    const rootA = new BackgroundElementTemplateRoot();
+    const rootB = new BackgroundElementTemplateRoot();
+
+    const parentA = rootA.createElement('view');
+    const listA = rootA.createElementNS(null, 'list');
+    const textA = rootA.createTextNode('hello');
+    const nodeB = rootB.createElement('view');
+
+    expect(parentA.ownerDocument).toBe(rootA);
+    expect(listA.ownerDocument).toBe(rootA);
+    expect(textA.ownerDocument).toBe(rootA);
+    expect(nodeB.ownerDocument).toBe(rootB);
+    expect(Object.keys(parentA)).not.toContain('ownerDocument');
+
+    rootA.hydrated = true;
+    parentA.markMaterializedByHydration();
+    listA.markMaterializedByHydration();
+    parentA.appendChild(listA);
+    parentA.removeChild(listA);
+
+    expect(rootA.patch.length).toBeGreaterThan(0);
+    expect(rootB.patch).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
+    expect([...rootA.removals]).toEqual([listA]);
+    expect([...rootB.removals]).toEqual([]);
+    expect(rootB.hydrated).toBe(false);
+
+    rootA.reset();
+    expect(rootA.hydrated).toBe(false);
+    expect(rootA.patch).toEqual([]);
+    expect(rootA.takeRemovals()).toEqual([]);
   });
 
   it('takes removed subtree roots from the current commit once', () => {
     const root = new BackgroundElementTemplateInstance('view');
-    markRemovedSubtreeForPostDispatchTeardown(root);
+    pageElementTemplateRoot.removals.add(root);
 
-    expect(takeRemovedSubtreesForPostDispatchTeardown()).toEqual([root]);
-    expect(takeRemovedSubtreesForPostDispatchTeardown()).toEqual([]);
+    expect(pageElementTemplateRoot.takeRemovals()).toEqual([root]);
+    expect(pageElementTemplateRoot.takeRemovals()).toEqual([]);
   });
 
-  it('clears non-payload state when the global commit context resets', () => {
+  it('clears root-scoped state when the document resets', () => {
     const root = new BackgroundElementTemplateInstance('view');
-    markRemovedSubtreeForPostDispatchTeardown(root);
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.removals.add(root);
 
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.reset();
 
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect(pageElementTemplateRoot.hydrated).toBe(false);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
   });
 
   it('deduplicates a removal batch in first-seen order and keeps dispatched batches independent', () => {
     const roots = Array.from({ length: 512 }, () => new BackgroundElementTemplateInstance('view'));
     for (const root of roots) {
-      markRemovedSubtreeForPostDispatchTeardown(root);
+      pageElementTemplateRoot.removals.add(root);
     }
     for (let i = roots.length - 1; i >= 0; i -= 1) {
-      markRemovedSubtreeForPostDispatchTeardown(roots[i]!);
+      pageElementTemplateRoot.removals.add(roots[i]!);
     }
-    const dispatched = takeRemovedSubtreesForPostDispatchTeardown();
+    const dispatched = pageElementTemplateRoot.takeRemovals();
     expect(dispatched).toEqual(roots);
 
-    markRemovedSubtreeForPostDispatchTeardown(roots[0]!);
-    resetGlobalCommitContext();
-    expect(takeRemovedSubtreesForPostDispatchTeardown()).toEqual([]);
+    pageElementTemplateRoot.removals.add(roots[0]!);
+    pageElementTemplateRoot.reset();
+    expect(pageElementTemplateRoot.takeRemovals()).toEqual([]);
     expect(dispatched).toEqual(roots);
 
-    markRemovedSubtreeForPostDispatchTeardown(roots[1]!);
-    expect(takeRemovedSubtreesForPostDispatchTeardown()).toEqual([roots[1]]);
+    pageElementTemplateRoot.removals.add(roots[1]!);
+    expect(pageElementTemplateRoot.takeRemovals()).toEqual([roots[1]]);
   });
 
   it('collects only handles that are registered in the main-thread registry', () => {
