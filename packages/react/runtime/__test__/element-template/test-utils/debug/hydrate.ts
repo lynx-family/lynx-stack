@@ -15,11 +15,11 @@ export function hydrateBackground(
     childNodes: [instance],
   } as unknown as BackgroundElementTemplateInstance;
 
-  root.ownerDocument.takeOps();
+  root.ownerDocument.takePatch();
   resetGlobalCommitContext();
   if (!hydrateRootChildrenIntoContext([serialized], root)) {
-    root.ownerDocument.takeOps();
+    root.ownerDocument.takePatch();
     resetGlobalCommitContext();
   }
-  return root.ownerDocument.ops;
+  return root.ownerDocument.patch;
 }

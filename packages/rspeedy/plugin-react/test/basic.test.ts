@@ -69,6 +69,57 @@ describe('ReactLynx rsbuild', () => {
     const tmp = await mkdtemp(
       path.join(tmpdir(), 'rspeedy-react-test-element-template-'),
     )
+    const mainThreadResources = new Set<string>()
+    const backgroundResources = new Set<string>()
+
+    const collectChunkResources: Rspack.RspackPluginInstance = {
+      name: 'collectChunkResources',
+      apply(compiler) {
+        compiler.hooks.thisCompilation.tap(
+          'collectChunkResources',
+          (compilation) => {
+            compilation.hooks.processAssets.tap(
+              'collectChunkResources',
+              () => {
+                const visit = (mod: unknown, target: Set<string>) => {
+                  if (!mod || typeof mod !== 'object') {
+                    return
+                  }
+                  const record = mod as {
+                    resource?: string
+                    nameForCondition?: () => string | null | undefined
+                    modules?: Iterable<unknown>
+                  }
+                  const resource = record.resource
+                    ?? record.nameForCondition?.()
+                  if (resource) {
+                    target.add(resource.replaceAll(path.sep, '/'))
+                  }
+                  if (record.modules) {
+                    for (const nested of record.modules) {
+                      visit(nested, target)
+                    }
+                  }
+                }
+
+                for (const chunk of compilation.chunks) {
+                  const target = chunk.name?.includes('main-thread')
+                    ? mainThreadResources
+                    : backgroundResources
+                  for (
+                    const mod of compilation.chunkGraph.getChunkModulesIterable(
+                      chunk,
+                    )
+                  ) {
+                    visit(mod, target)
+                  }
+                }
+              },
+            )
+          },
+        )
+      },
+    }
 
     const rsbuild = await createRspeedy({
       rspeedyConfig: {
@@ -96,6 +147,7 @@ describe('ReactLynx rsbuild', () => {
                 '.jsx': ['.tsx', '.jsx'],
               },
             },
+            plugins: [collectChunkResources],
           },
         },
         plugins: [
@@ -109,7 +161,43 @@ describe('ReactLynx rsbuild', () => {
 
     await rsbuild.build()
 
-    expect(1).toBe(1)
+    const mainThread = [...mainThreadResources]
+    const background = [...backgroundResources]
+
+    expect(
+      mainThread.some(resource =>
+        resource.endsWith(
+          '/packages/react/runtime/lib/element-template/native/index.js',
+        )
+      ),
+    ).toBe(true)
+    expect(
+      background.some(resource =>
+        resource.endsWith(
+          '/packages/react/runtime/lib/element-template/background/instance.js',
+        )
+      ),
+    ).toBe(true)
+    expect(
+      background.some(resource =>
+        resource.endsWith(
+          '/packages/react/runtime/lib/element-template/background/root.js',
+        )
+      ),
+    ).toBe(true)
+
+    for (
+      const forbiddenSuffix of [
+        '/packages/react/runtime/lib/element-template/background/instance.js',
+        '/packages/react/runtime/lib/element-template/background/manager.js',
+        '/packages/react/runtime/lib/element-template/background/attr-slots.js',
+        '/packages/react/runtime/lib/element-template/background/root.js',
+      ]
+    ) {
+      expect(
+        mainThread.some(resource => resource.endsWith(forbiddenSuffix)),
+      ).toBe(false)
+    }
   })
 
   test('Element Template dynamic import build resolves the ET lazy import entry', async () => {

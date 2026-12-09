@@ -160,7 +160,7 @@ describe('ElementTemplate commit hook', () => {
 
   it('dispatches update after commit when hydrated', () => {
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'hello');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
 
     options.__c?.({} as unknown as object, []);
@@ -174,7 +174,7 @@ describe('ElementTemplate commit hook', () => {
       reloadVersion: getReloadVersion(),
     });
     envManager.switchToBackground();
-    expect(pageElementTemplateRoot.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('dispatches flush-only update after commit when hydrated', () => {
@@ -273,7 +273,7 @@ describe('ElementTemplate commit hook', () => {
         markElementTemplateHydrated();
         queueRefAttrUpdate(null, ref, { instanceId: -2 }, 0);
         markRemovedSubtreeForPostDispatchTeardown(removedRoot);
-        pageElementTemplateRoot.ops = createRawTextOps(1, failure === 'update' ? throwingValue : 'failed');
+        pageElementTemplateRoot.patch = createRawTextOps(1, failure === 'update' ? throwingValue : 'failed');
         enqueueDelayedRunOnMainThreadData({
           worklet: { _wkltId: 'failed-serialize-main-thread-function' },
           params: [],
@@ -294,12 +294,12 @@ describe('ElementTemplate commit hook', () => {
         expect(takeMainThreadRefInitValuePatch()).toEqual([]);
         expect(takeDelayedRunOnMainThreadData()).toEqual([]);
         expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
-        expect(pageElementTemplateRoot.ops).toEqual([]);
+        expect(pageElementTemplateRoot.patch).toEqual([]);
         expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
 
         dispatch.mockClear();
         new MainThreadRef('next-ref');
-        pageElementTemplateRoot.ops = createRawTextOps(2, 'next-commit');
+        pageElementTemplateRoot.patch = createRawTextOps(2, 'next-commit');
         options.__c?.({} as unknown as object, []);
         expect(ref).not.toHaveBeenCalled();
         expect(dispatch.mock.calls.map(([event]) => event.type)).toEqual([
@@ -327,7 +327,7 @@ describe('ElementTemplate commit hook', () => {
     new MainThreadRef(circularValue);
     const ref = vi.fn();
     queueRefAttrUpdate(null, ref, { instanceId: -2 }, 0);
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'failed');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'failed');
     enqueueDelayedRunOnMainThreadData({
       worklet: { _wkltId: 'failed-ref-init' },
       params: [],
@@ -336,7 +336,7 @@ describe('ElementTemplate commit hook', () => {
     const removeEventListener = vi.spyOn(lynx.getCoreContext(), 'removeEventListener');
 
     expect(() => options.__c?.({} as unknown as object, [])).toThrow(TypeError);
-    expect(pageElementTemplateRoot.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(takeDelayedRunOnMainThreadData()).toEqual([]);
     expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
     options.__c?.({} as unknown as object, []);
@@ -508,7 +508,7 @@ describe('ElementTemplate commit hook', () => {
   });
 
   it('skips dispatch before hydration', () => {
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'hello');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
 
     options.__c?.({} as unknown as object, []);
 
@@ -519,7 +519,7 @@ describe('ElementTemplate commit hook', () => {
   it('does not leak pre-hydration patches into later commits', () => {
     installElementTemplateHydrationListener();
 
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'before');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'before');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 1 };
 
     envManager.switchToMainThread();
@@ -537,7 +537,7 @@ describe('ElementTemplate commit hook', () => {
     });
     envManager.switchToBackground();
 
-    pageElementTemplateRoot.ops.push(...createRawTextOps(1, 'after'));
+    pageElementTemplateRoot.patch.push(...createRawTextOps(1, 'after'));
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 2 };
 
     options.__c?.({} as unknown as object, []);
@@ -580,7 +580,7 @@ describe('ElementTemplate commit hook', () => {
     alog.mockClear();
 
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'hello');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
     globalCommitContext.flowIds = [101, 202];
 
@@ -600,7 +600,7 @@ describe('ElementTemplate commit hook', () => {
     const formatSpy = vi.spyOn(elementTemplateAlog, 'formatElementTemplateUpdateCommands');
 
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'hello');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
 
     options.__c?.({} as unknown as object, []);
@@ -615,7 +615,7 @@ describe('ElementTemplate commit hook', () => {
       markElementTemplateHydrated();
       const root = new BackgroundElementTemplateInstance('root');
       markRemovedSubtreeForPostDispatchTeardown(root);
-      pageElementTemplateRoot.ops = createRawTextOps(1, 'flush');
+      pageElementTemplateRoot.patch = createRawTextOps(1, 'flush');
 
       options.__c?.({} as unknown as object, []);
       envManager.switchToMainThread();
@@ -683,12 +683,12 @@ describe('ElementTemplate commit hook', () => {
       expect(child.parent).toBe(root);
       expect(child.attributeSlots).toEqual(['value']);
 
-      pageElementTemplateRoot.ops = [];
+      pageElementTemplateRoot.patch = [];
       parent.appendChild(root);
 
       expect(backgroundElementTemplateInstanceManager.get(root.instanceId)).toBe(root);
       expect(backgroundElementTemplateInstanceManager.get(child.instanceId)).toBe(child);
-      expect(pageElementTemplateRoot.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         child.instanceId,
         'child',
@@ -732,13 +732,13 @@ describe('ElementTemplate commit hook', () => {
 
       const conflicting = new BackgroundElementTemplateInstance('conflicting');
       backgroundElementTemplateInstanceManager.updateId(conflicting.instanceId, root.instanceId);
-      pageElementTemplateRoot.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       expect(() => parent.appendChild(root)).toThrow(
         `ElementTemplate handleId ${root.instanceId} is already bound.`,
       );
       expect(backgroundElementTemplateInstanceManager.get(root.instanceId)).toBe(conflicting);
-      expect(pageElementTemplateRoot.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

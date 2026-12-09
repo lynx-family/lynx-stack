@@ -44,7 +44,7 @@ export function hydrateRootChildrenIntoContext(
 ): boolean {
   try {
     return hydrateChildListIntoContext(
-      root.ownerDocument.ops,
+      root.ownerDocument.patch,
       ELEMENT_TEMPLATE_PAGE_HANDLE_ID,
       ELEMENT_TEMPLATE_PAGE_ROOT_SLOT_INDEX,
       serializedChildren,
@@ -164,7 +164,7 @@ function hydrateCompiledInstance(
   if (!bindHydrationHandleId(instance, handleId, serialized.templateKey)) {
     return false;
   }
-  const ops = instance.ownerDocument.ops;
+  const ops = instance.ownerDocument.patch;
   if (serialized.attributeSlots?.length || instance.attributeSlots.length) {
     instance.prepareAttributeSlotsForHydration();
     hydrateAttributeSlots(
@@ -301,7 +301,7 @@ function hydrateListInstance(
 
   instance.prepareAttributeSlotsForHydration();
 
-  const ops = instance.ownerDocument.ops;
+  const ops = instance.ownerDocument.patch;
   hydrateAttributeSlots(
     ops,
     serialized.tag,
@@ -455,7 +455,7 @@ function hydrateListItemPlatformInfo(
   if (isDirectOrDeepEqual(before, after)) {
     return;
   }
-  instance.ownerDocument.ops.push(
+  instance.ownerDocument.patch.push(
     ElementTemplateUpdateOps.updateTypedListItem,
     listHandleId,
     {

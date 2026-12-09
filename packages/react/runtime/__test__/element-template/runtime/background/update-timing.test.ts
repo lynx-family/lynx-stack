@@ -87,7 +87,7 @@ describe('ElementTemplate update timing (background commit)', () => {
     beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
     markTimingLegacy('updateSetStateTrigger', 'flag');
 
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 9 };
 
     options.__c?.({} as unknown as object, []);
@@ -133,7 +133,7 @@ describe('ElementTemplate update timing (background commit)', () => {
 
     envManager.resetEnv('background');
     nativeMarkTiming.mockClear();
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
     options.__c?.({} as unknown as object, []);
 

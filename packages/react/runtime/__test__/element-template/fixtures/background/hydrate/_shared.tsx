@@ -509,12 +509,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
-    pageElementTemplateRoot.takeOps();
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = createTextNode('raw');
     rawText.emitCreate();
-    const ops = pageElementTemplateRoot.takeOps();
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };
@@ -525,12 +525,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text-non-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
-    pageElementTemplateRoot.takeOps();
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY);
     rawText.emitCreate();
-    const ops = pageElementTemplateRoot.takeOps();
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };

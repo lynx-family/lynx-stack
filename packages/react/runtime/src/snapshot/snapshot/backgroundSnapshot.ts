@@ -521,7 +521,7 @@ export class BackgroundSnapshotInstance {
   }
 }
 
-class BackgroundSnapshotRoot extends SnapshotDocument<BackgroundSnapshotInstance> {
+export class BackgroundSnapshotRoot extends SnapshotDocument<BackgroundSnapshotInstance> {
   patch: SnapshotPatch | undefined;
 
   takePatch(): SnapshotPatch | undefined {

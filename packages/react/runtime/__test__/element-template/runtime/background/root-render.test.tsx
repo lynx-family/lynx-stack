@@ -131,7 +131,7 @@ describe('ElementTemplate root render timing', () => {
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0')).toBeNull();
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:1')).toBeUndefined();
     expect((__root as BackgroundPageRootInstance).getRawAttributeSlot(1)).toBeUndefined();
-    expect(pageElementTemplateRoot.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('keeps the keyed replacement attrs when the old helper cleanup runs', async () => {

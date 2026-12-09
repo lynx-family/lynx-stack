@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { globalCommitContext } from './commit-context.js';
-import { pageElementTemplateRoot } from './document.js';
+import { pageElementTemplateRoot } from './root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
@@ -30,7 +30,7 @@ export function packElementTemplateCommitUpdateEvent(
         : '[ReactLynxDebug] ElementTemplate BTS -> MTS update:\n')
         + JSON.stringify(
           {
-            ops: formatElementTemplateUpdateCommands(pageElementTemplateRoot.ops),
+            ops: formatElementTemplateUpdateCommands(pageElementTemplateRoot.patch),
             flushOptions: globalCommitContext.flushOptions,
             flowIds: globalCommitContext.flowIds,
             isHydration: isHydration || undefined,
@@ -43,7 +43,7 @@ export function packElementTemplateCommitUpdateEvent(
   }
 
   return createElementTemplateUpdateEvent({
-    ops: pageElementTemplateRoot.ops,
+    ops: pageElementTemplateRoot.patch,
     flushOptions: globalCommitContext.flushOptions,
     isHydration: isHydration || undefined,
     reloadVersion: getReloadVersion(),

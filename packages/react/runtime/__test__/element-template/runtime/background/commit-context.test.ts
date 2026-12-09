@@ -22,7 +22,7 @@ describe('ElementTemplate commit context', () => {
   beforeEach(() => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
-    pageElementTemplateRoot.takeOps();
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
   });
 
@@ -30,13 +30,13 @@ describe('ElementTemplate commit context', () => {
     const node = new BackgroundElementTemplateInstance('view');
     const doc = node.ownerDocument;
     node.emitCreate();
-    const queued = doc.ops;
+    const queued = doc.patch;
     expect(queued.length).toBeGreaterThan(0);
-    expect(pageElementTemplateRoot.ops).toBe(queued);
+    expect(pageElementTemplateRoot.patch).toBe(queued);
 
-    expect(doc.takeOps()).toBe(queued);
-    expect(doc.ops).toEqual([]);
-    expect(doc.ops).not.toBe(queued);
+    expect(doc.takePatch()).toBe(queued);
+    expect(doc.patch).toEqual([]);
+    expect(doc.patch).not.toBe(queued);
     expect(queued.length).toBeGreaterThan(0);
   });
 

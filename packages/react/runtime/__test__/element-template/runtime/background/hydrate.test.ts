@@ -262,10 +262,10 @@ describe('hydrate', () => {
     const root = new BackgroundElementTemplateInstance('root', [{ _wkltId: 'tap' }]);
 
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = [];
+    pageElementTemplateRoot.patch = [];
     root.setAttribute('attributeSlots', [{ _wkltId: 'tap' }]);
 
-    expect(pageElementTemplateRoot.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('forces spread slot hydration only when live main-thread capabilities or main-thread:ref keys exist', () => {
@@ -1042,10 +1042,10 @@ describe('hydrate', () => {
     expect(backgroundElementTemplateInstanceManager.get(childHandleId)).toBe(child);
 
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = [];
+    pageElementTemplateRoot.patch = [];
     child.setAttribute('attributeSlots', ['after']);
 
-    expect(pageElementTemplateRoot.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       childHandleId,
       0,

@@ -64,7 +64,7 @@ describe('callDestroyLifetimeFun', () => {
     const child = new BackgroundElementTemplateInstance('_et_child');
     root.appendChild(child);
     markRemovedSubtreeForPostDispatchTeardown(root);
-    pageElementTemplateRoot.ops = [
+    pageElementTemplateRoot.patch = [
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_child',
@@ -77,7 +77,7 @@ describe('callDestroyLifetimeFun', () => {
     callDestroyLifetimeFun();
 
     expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
-    expect(pageElementTemplateRoot.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.values.size).toBe(0);
   });
 

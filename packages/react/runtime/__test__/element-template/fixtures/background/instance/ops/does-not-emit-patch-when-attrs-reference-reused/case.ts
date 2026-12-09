@@ -16,7 +16,7 @@ export function run() {
     resetGlobalCommitContext();
 
     instance.setAttribute('attributeSlots', [props]);
-    const stream = pageElementTemplateRoot.ops;
+    const stream = pageElementTemplateRoot.patch;
     resetGlobalCommitContext();
 
     return stream;

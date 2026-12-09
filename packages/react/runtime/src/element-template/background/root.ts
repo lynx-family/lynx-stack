@@ -5,8 +5,11 @@
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import type { ElementTemplateUpdateCommandStream } from '../protocol/types.js';
 
+// Kept in a side-effect-free module separate from `instance.ts` so the shared
+// Element Template entrypoint can tree-shake background instance classes out of
+// `main-thread.js` when commit/profile/timing modules read `pageElementTemplateRoot`.
 export class BackgroundElementTemplateRoot {
-  ops: ElementTemplateUpdateCommandStream = [];
+  patch: ElementTemplateUpdateCommandStream = [];
 
   createElement!: (type: string) => BackgroundElementTemplateInstance;
   createTextNode!: (text: string | number) => BackgroundElementTemplateInstance;
@@ -15,10 +18,10 @@ export class BackgroundElementTemplateRoot {
     return this.createElement(type);
   }
 
-  takeOps(): ElementTemplateUpdateCommandStream {
-    const ops = this.ops;
-    this.ops = [];
-    return ops;
+  takePatch(): ElementTemplateUpdateCommandStream {
+    const patch = this.patch;
+    this.patch = [];
+    return patch;
   }
 }
 

@@ -10,9 +10,9 @@ import {
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
-import { pageElementTemplateRoot } from './document.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
+import { pageElementTemplateRoot } from './root.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
@@ -39,7 +39,7 @@ export function isElementTemplateHydrated(): boolean {
 
 export function resetElementTemplateCommitState(): void {
   hasHydrated = false;
-  pageElementTemplateRoot.takeOps();
+  pageElementTemplateRoot.takePatch();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
 }
@@ -72,14 +72,14 @@ function cleanupFailedElementTemplateCommit(
 ): void {
   dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
   clearPendingRefs();
-  pageElementTemplateRoot.takeOps();
+  pageElementTemplateRoot.takePatch();
   resetGlobalCommitContext();
   setPipeline(undefined);
   scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 }
 
 function flushElementTemplateCommitChanges(): void {
-  const hasNativeOps = pageElementTemplateRoot.ops.length > 0;
+  const hasNativeOps = pageElementTemplateRoot.patch.length > 0;
   const hasDelayedRunOnMainThread = delayedRunOnMainThreadData.length > 0;
   const hasUpdatePayload = hasNativeOps
     || !isEmptyObject(globalCommitContext.flushOptions)
@@ -125,7 +125,7 @@ function flushElementTemplateCommitChanges(): void {
   // When native ops exist, patch first so a newly attached ref observes the
   // committed native state. Ref-only commits still flush through this path.
   flushPendingRefs();
-  pageElementTemplateRoot.takeOps();
+  pageElementTemplateRoot.takePatch();
   resetGlobalCommitContext();
   // Match Snapshot's cleanup boundary: start the delayed teardown only
   // after the bridge dispatch, so background JS objects are not torn down
@@ -162,7 +162,7 @@ export function installElementTemplateCommitHook(): void {
     } else if (
       __BACKGROUND__ && hasHydrated
       && (
-        pageElementTemplateRoot.ops.length > 0
+        pageElementTemplateRoot.patch.length > 0
         || !isEmptyObject(globalCommitContext.flushOptions)
         || hasPendingRefs()
         || delayedRunOnMainThreadData.length > 0

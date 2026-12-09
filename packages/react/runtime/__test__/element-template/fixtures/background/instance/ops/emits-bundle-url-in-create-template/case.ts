@@ -6,6 +6,6 @@ export function run() {
 
     instance.emitCreate();
 
-    return pageElementTemplateRoot.ops;
+    return pageElementTemplateRoot.patch;
   });
 }

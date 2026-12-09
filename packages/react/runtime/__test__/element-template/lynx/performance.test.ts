@@ -51,7 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetTimingState();
-  pageElementTemplateRoot.ops = [];
+  pageElementTemplateRoot.patch = [];
   globalThis.lynx = originalLynx as typeof lynx;
 });
 
@@ -96,7 +96,7 @@ describe('ElementTemplate performance timing (current api)', () => {
   it('initTimingAPI hooks diff timing when updates are detected', () => {
     initTimingAPI();
 
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     options[RENDER_COMPONENT]?.({} as unknown as object, null);
 
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
@@ -109,7 +109,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
 
     markTimingLegacy('updateSetStateTrigger', 'flag');
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
     options.__?.({} as unknown as object, {} as unknown as object);
 
@@ -125,7 +125,7 @@ describe('ElementTemplate performance timing (current api)', () => {
 
     initTimingAPI();
     nativeMarkTiming.mockClear();
-    pageElementTemplateRoot.ops = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     options[RENDER_COMPONENT]?.({} as unknown as object, null);
 
     expect(nativeMarkTiming).not.toHaveBeenCalled();

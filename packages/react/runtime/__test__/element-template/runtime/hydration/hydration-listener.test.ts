@@ -435,7 +435,7 @@ describe('ElementTemplate hydration listener', () => {
       envManager.switchToBackground();
 
       expect(reportError).not.toHaveBeenCalled();
-      expect(pageElementTemplateRoot.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(oldListId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(oldItemId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(list);
@@ -673,7 +673,7 @@ describe('ElementTemplate hydration listener', () => {
       expect(reportError).toHaveBeenCalledExactlyOnceWith(
         failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
       );
-      expect(pageElementTemplateRoot.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);

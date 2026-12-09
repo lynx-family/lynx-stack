@@ -9,8 +9,8 @@ import {
 } from './attr-slots.js';
 import { markRemovedSubtreeForPostDispatchTeardown } from './commit-context.js';
 import { isElementTemplateHydrated } from './commit-hook.js';
-import { BackgroundElementTemplateRoot, pageElementTemplateRoot } from './document.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
+import { BackgroundElementTemplateRoot, pageElementTemplateRoot } from './root.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
@@ -148,7 +148,7 @@ export class BackgroundElementTemplateInstance {
 
     // Pass List item platform info to native with the create command for
     // serialization and List diffing.
-    this.ownerDocument.ops.push(
+    this.ownerDocument.patch.push(
       ElementTemplateUpdateOps.createTemplate,
       this.instanceId,
       nativeTemplate.templateKey,
@@ -288,7 +288,7 @@ export class BackgroundElementTemplateInstance {
         && previousParent.canEmitUpdatePatch();
       previousParent.removeChild(child, true);
       if (shouldRecordOldListRemove) {
-        this.ownerDocument.ops.push(
+        this.ownerDocument.patch.push(
           ElementTemplateUpdateOps.removeNode,
           previousParent.instanceId,
           0,
@@ -329,7 +329,7 @@ export class BackgroundElementTemplateInstance {
     const containingListItem = getContainingListItem(child);
     const movedMainThreadRefHandleIds = collectMainThreadRefSubtreeHandleIds(child);
     child.emitMainThreadCreateIfNeeded();
-    this.ownerDocument.ops.push(
+    this.ownerDocument.patch.push(
       ElementTemplateUpdateOps.insertNode,
       this.instanceId,
       child.__slotIndex,
@@ -375,7 +375,7 @@ export class BackgroundElementTemplateInstance {
     }
     const canEmitUpdatePatch = this.canEmitUpdatePatch();
     if (canEmitUpdatePatch) {
-      this.ownerDocument.ops.push(
+      this.ownerDocument.patch.push(
         ElementTemplateUpdateOps.removeNode,
         this.instanceId,
         slotId,
@@ -528,7 +528,7 @@ export class BackgroundElementTemplateInstance {
       if (!canEmitUpdatePatch) {
         return;
       }
-      const ops = this.ownerDocument.ops;
+      const patch = this.ownerDocument.patch;
       const maxLength = Math.max(previousSlots.length, nextSlots.length);
       for (let slotIndex = 0; slotIndex < maxLength; slotIndex += 1) {
         const previousValue = previousSlots[slotIndex];
@@ -536,7 +536,7 @@ export class BackgroundElementTemplateInstance {
         if (isDirectOrDeepEqual(previousValue, nextValue)) {
           continue;
         }
-        ops.push(
+        patch.push(
           getAttributeSlotUpdateOp(this.type, slotIndex),
           this.instanceId,
           slotIndex,
@@ -562,7 +562,7 @@ export class BackgroundElementTemplateInstance {
     if (!this.canEmitUpdatePatch()) {
       return;
     }
-    this.ownerDocument.ops.push(ElementTemplateUpdateOps.setAttribute, this.instanceId, 0, text);
+    this.ownerDocument.patch.push(ElementTemplateUpdateOps.setAttribute, this.instanceId, 0, text);
   }
 
   get data(): string {
@@ -616,7 +616,7 @@ export class BackgroundTypedElementTemplateInstance extends BackgroundElementTem
       return;
     }
 
-    this.ownerDocument.ops.push(
+    this.ownerDocument.patch.push(
       ElementTemplateUpdateOps.createTypedElement,
       this.instanceId,
       this.type,
@@ -688,7 +688,7 @@ export class BackgroundPageRootInstance extends BackgroundTypedElementTemplateIn
     if (isDirectOrDeepEqual(mainThreadAttributes, backgroundAttributes)) {
       return;
     }
-    this.ownerDocument.ops.push(
+    this.ownerDocument.patch.push(
       ElementTemplateUpdateOps.setAttribute,
       this.instanceId,
       TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX,
@@ -715,12 +715,12 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
     if (!this.isMaterializedOnMainThread) {
       return;
     }
-    const ops = this.ownerDocument.ops;
+    const patch = this.ownerDocument.patch;
     let item = this.firstChild;
     while (item) {
       // Collect main-thread ref candidates separately for each direct item.
       // Passing false sends only ref candidates and leaves platformInfo null.
-      ops.push(
+      patch.push(
         ElementTemplateUpdateOps.updateTypedListItem,
         this.instanceId,
         toUpdateTypedListItemCommand(item, false),
@@ -749,7 +749,7 @@ export class BackgroundListElementTemplateInstance extends BackgroundTypedElemen
     if (!isElementTemplateHydrated() || !this.isMaterializedOnMainThread) {
       return;
     }
-    this.ownerDocument.ops.push(
+    this.ownerDocument.patch.push(
       ElementTemplateUpdateOps.updateTypedListItem,
       this.instanceId,
       toUpdateTypedListItemCommand(child, isUpdatePlatformInfo),

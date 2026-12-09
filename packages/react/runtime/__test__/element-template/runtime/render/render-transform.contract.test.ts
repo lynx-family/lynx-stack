@@ -514,10 +514,10 @@ describe('render transform contract', () => {
     globalThis.__MAIN_THREAD__ = false;
     globalThis.__BACKGROUND__ = true;
     markElementTemplateHydrated();
-    pageElementTemplateRoot.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(first);
-    const updateOps = [...pageElementTemplateRoot.ops];
+    const updateOps = [...pageElementTemplateRoot.patch];
 
     globalThis.__LEPUS__ = true;
     globalThis.__JS__ = false;
