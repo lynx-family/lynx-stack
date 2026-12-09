@@ -9,6 +9,7 @@ import type { NodesRef, ViewProps } from '@lynx-js/types';
 import type { IslandEvent } from '../background.js';
 import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
+import type { IslandMetrics } from '../metrics.js';
 import { useIsland } from './useIsland.js';
 import type { IslandFallbackState } from './useIsland.js';
 import { useIslandRenderer } from './useIslandRenderer.js';
@@ -70,6 +71,23 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
       | undefined;
     /** Handle loading errors, rendering errors and synchronous exceptions from `onEvent` on the background thread. @defaultValue Report through lynx.reportError. */
     onError?: ((message: string) => void) | undefined;
+    /**
+     * Receive performance metrics once per mount on the background thread when the
+     * island completes loading and first paint (reusing Lynx's native `PipelineEntry`
+     * via `__lynx_timing_flag` and `lynx.performance.createObserver`), unmounts after
+     * loading before paint, or fails to load or mount. Synchronous exceptions go to `onError`.
+     * @example
+     * ```tsx
+     * <Island
+     *   entry={{ url: bundleUrl, name: 'card' }}
+     *   props={{ title: 'Hello' }}
+     *   onMetrics={(metrics) => {
+     *     console.log(metrics.loadDuration, metrics.pipeline?.paintEnd, metrics.error);
+     *   }}
+     * />
+     * ```
+     */
+    onMetrics?: ((this: void, metrics: IslandMetrics) => void) | undefined;
   };
 
 /**
@@ -90,11 +108,18 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
       fallback,
       onEvent,
       onError,
+      onMetrics,
       ...viewProps
     }: IslandProps<Props, Event>,
     ref: ForwardedRef<NodesRef>,
   ) {
-    const resource = useIsland(entry, onEvent, onError);
+    const resource = useIsland(
+      entry,
+      onEvent,
+      onError,
+      onMetrics,
+      viewProps.__lynx_timing_flag,
+    );
     const fallbackState = fallback === undefined
       ? undefined
       : resource.fallbackState;
@@ -110,6 +135,9 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
           {typeof fallback === 'function' ? fallback(fallbackState) : fallback}
         </view>
       );
+    }
+    if (resource.timingFlag !== undefined) {
+      viewProps.__lynx_timing_flag = resource.timingFlag;
     }
     return (
       <view {...viewProps} key='island' ref={ref} main-thread:ref={attach} />

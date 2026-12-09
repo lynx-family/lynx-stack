@@ -26,6 +26,24 @@ function renderIslandFallback(label) {
   );
 }
 
+function formatMetrics(metrics) {
+  if (metrics.error) {
+    return `error: ${metrics.error}${
+      metrics.loadDuration === undefined ? '' : ` (${metrics.loadDuration}ms)`
+    }`;
+  }
+  if (metrics.pipeline) {
+    const p = metrics.pipeline;
+    const paint = Math.round(p.paintEnd - p.pipelineStart);
+    const mts = Math.round(p.mtsRenderEnd - p.mtsRenderStart);
+    const layout = Math.round(p.layoutEnd - p.layoutStart);
+    return `load=${
+      metrics.loadDuration ?? 0
+    }ms | pipeline=${paint}ms (mts=${mts}ms, layout=${layout}ms)`;
+  }
+  return `load=${metrics.loadDuration ?? 0}ms (cacheHit=${metrics.cacheHit})`;
+}
+
 export function App() {
   const [error, setError] = useState('');
   const [formatEventStatus, setFormatEventStatus] = useState(
@@ -34,6 +52,7 @@ export function App() {
   const [mathEventStatus, setMathEventStatus] = useState(
     'Waiting for external BTS event...',
   );
+  const [slowMetrics, setSlowMetrics] = useState('Waiting for metrics...');
 
   return (
     <scroll-view scroll-y className='results'>
@@ -99,8 +118,12 @@ export function App() {
           entry={{ url: __SLOW_LABEL_BUNDLE_URL__, name: 'label' }}
           props={{ title: 'Loaded after 2.5s delay' }}
           fallback={renderIslandFallback('Slow Island')}
+          onMetrics={metrics => setSlowMetrics(formatMetrics(metrics))}
           onError={setError}
         />
+        <text id='slow-metrics' className='event-status'>
+          {slowMetrics}
+        </text>
       </view>
       <view className='island-section'>
         <text className='section-title'>Missing Island (Fallback Error)</text>

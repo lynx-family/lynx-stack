@@ -19,6 +19,8 @@ import type { IslandEvent } from '../background.js';
 import { clearFailedIslandBundle, requestIslandBundle } from '../bundle.js';
 import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
+import { useIslandMetrics } from './useIslandMetrics.js';
+import type { IslandMetricsCallback } from './useIslandMetrics.js';
 
 /**
  * State passed to an `Island` `fallback` renderer while the island is loading
@@ -45,6 +47,7 @@ export interface IslandResource {
   bundleName: string | undefined;
   backgroundReady: boolean;
   hadMountError: boolean;
+  timingFlag: string | undefined;
   fallbackState: IslandFallbackState | undefined;
   onMainThreadError: (
     instanceId: string,
@@ -98,8 +101,7 @@ function useIslandEventSubscription<Event extends IslandEvent>(
             handler?.(event);
           }
         } catch (error) {
-          const reportError = latest.current.report;
-          reportError(String(error));
+          latest.current.report(String(error));
         }
       },
     );
@@ -110,10 +112,13 @@ function useIslandEventSubscription<Event extends IslandEvent>(
 }
 
 export function useIsland<Event extends IslandEvent>(
-  { url = 'default', name, mode = 'async' }: IslandEntry,
+  entry: IslandEntry,
   onEvent: IslandEventHandler<Event> | undefined,
   report: (message: string) => void = reportIslandError,
+  onMetrics?: IslandMetricsCallback,
+  userTimingFlag?: string,
 ): IslandResource {
+  const { url = 'default', name, mode = 'async' } = entry;
   const [attempt, setAttempt] = useState(0);
   const bundleName = requestIslandBundle(url, mode);
   const instanceId = useMemo(
@@ -124,6 +129,14 @@ export function useIsland<Event extends IslandEvent>(
     instanceId,
     onEvent,
     report,
+  );
+  const { timingFlag, recordLoad, recordError } = useIslandMetrics(
+    entry,
+    instanceId,
+    bundleName !== undefined,
+    onMetrics,
+    report,
+    userTimingFlag,
   );
   const [result, setResult] = useState<{
     instanceId: string;
@@ -159,9 +172,10 @@ export function useIsland<Event extends IslandEvent>(
             ? current
             : { instanceId: failedInstanceId, error: message }
         );
+        recordError(failedInstanceId, message);
       }
     },
-    [],
+    [recordError],
   );
 
   const onMountSuccess = useCallback((mountedInstanceId: string) => {
@@ -175,18 +189,20 @@ export function useIsland<Event extends IslandEvent>(
   // Initialize the background entry on mount and whenever its URL or name changes.
   useEffect(() => {
     let active = true;
+    const loadStart = Date.now();
     void initializeIslandBackground(url, name, () => active).then(() => {
-      if (active) {
-        setResult({ instanceId });
-      }
+      if (!active) return;
+      recordLoad(instanceId, Math.max(0, Date.now() - loadStart));
+      setResult({ instanceId });
     }, error => {
-      if (active) {
-        setResult({
-          instanceId,
-          error: String(error),
-          downloadFailed: requestIslandBundle(url) === undefined,
-        });
-      }
+      if (!active) return;
+      const message = String(error);
+      recordError(instanceId, message, Math.max(0, Date.now() - loadStart));
+      setResult({
+        instanceId,
+        error: message,
+        downloadFailed: requestIslandBundle(url) === undefined,
+      });
     });
     return () => {
       active = false;
@@ -194,7 +210,7 @@ export function useIsland<Event extends IslandEvent>(
         latestMount.current.instanceId = '';
       }
     };
-  }, [url, name, instanceId]);
+  }, [url, name, instanceId, recordLoad, recordError]);
 
   const matchesMount = result?.instanceId === instanceId;
   const error = matchesMount ? result.error : undefined;
@@ -244,6 +260,7 @@ export function useIsland<Event extends IslandEvent>(
     bundleName,
     backgroundReady: matchesMount && error === undefined && subscriptionReady,
     hadMountError,
+    timingFlag,
     fallbackState,
     onMainThreadError,
     onMountSuccess,

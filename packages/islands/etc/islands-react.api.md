@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { PipelineEntry } from '@lynx-js/types';
 import type { ReactNode } from '@lynx-js/react';
 import type { ViewProps } from '@lynx-js/types';
 
@@ -45,12 +46,22 @@ export type IslandFallbackState = {
 };
 
 // @public
+export interface IslandMetrics {
+    readonly cacheHit: boolean;
+    readonly entry: IslandEntry;
+    readonly error?: string | undefined;
+    readonly loadDuration?: number | undefined;
+    readonly pipeline?: PipelineEntry | undefined;
+}
+
+// @public
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
     fallback?: IslandFallback | undefined;
     onEvent?: ((this: void, event: Event, callback?: IslandEventCallback) => void) | undefined;
     onError?: ((message: string) => void) | undefined;
+    onMetrics?: ((this: void, metrics: IslandMetrics) => void) | undefined;
 };
 
 ```

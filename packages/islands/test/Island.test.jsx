@@ -1981,6 +1981,201 @@ test('removing fallback to allow a successful remount clears the previous mount 
   expect(container.querySelector('text')?.textContent).toBe('Healthy');
 });
 
+test('onMetrics emits once with loadDuration and native PipelineEntry and cleans up observer on unmount', async () => {
+  const url = 'metrics-full';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  let observerCallback;
+  const observe = rstest.fn();
+  const disconnect = rstest.fn();
+  const originalPerformance = background.performance;
+  background.performance = {
+    createObserver: rstest.fn(cb => {
+      observerCallback = cb;
+      return { observe, disconnect };
+    }),
+  };
+
+  try {
+    const received = [];
+    const { container, unmount } = render(
+      <Island
+        entry={{ url, name: 'card' }}
+        props={{ title: 'Timed' }}
+        onMetrics={m => received.push(m)}
+      />,
+    );
+    await waitSchedule();
+    expect(observe).toHaveBeenCalledWith(['pipeline']);
+    // No auto timing flag while bundle is still pending.
+    expect(container.firstChild.getAttribute('__lynx_timing_flag')).toBeNull();
+
+    finish({ code: 0, url });
+    await waitSchedule();
+    // Waits for the native pipeline entry when createObserver is supported.
+    expect(received).toEqual([]);
+
+    const timingFlag = container.firstChild.getAttribute('__lynx_timing_flag');
+    expect(typeof timingFlag).toBe('string');
+    expect(timingFlag.length).toBeGreaterThan(0);
+
+    const pipelineEntry = {
+      entryType: 'pipeline',
+      name: 'pipeline',
+      typeResolved: true,
+      identifier: timingFlag,
+      pipelineStart: 100,
+      mtsRenderStart: 102,
+      mtsRenderEnd: 108,
+      layoutStart: 110,
+      layoutEnd: 115,
+      paintEnd: 125,
+      pipelineEnd: 125,
+    };
+    // Unrelated entry is ignored; matching entry emits once.
+    observerCallback({
+      entryType: 'pipeline',
+      identifier: 'other-flag',
+      paintEnd: 99,
+    });
+    observerCallback(pipelineEntry);
+    observerCallback(pipelineEntry);
+
+    expect(received).toHaveLength(1);
+    expect(received[0].cacheHit).toBe(false);
+    expect(received[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(received[0].pipeline).toBe(pipelineEntry);
+
+    unmount();
+    await waitSchedule();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    background.performance = originalPerformance;
+  }
+});
+
+test('onMetrics preserves custom __lynx_timing_flag, flushes on unmount before paint, falls back without PerformanceObserver, and reports load/mount errors once', async () => {
+  inlineModules.main.registerInlineIsland('inline-metrics', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      onBackgroundReady: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('inline-metrics', () => ({}));
+
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  let observerCallback;
+  const originalPerformance = background.performance;
+  background.performance = {
+    createObserver: rstest.fn(cb => {
+      observerCallback = cb;
+      return { observe: rstest.fn(), disconnect: rstest.fn() };
+    }),
+  };
+
+  try {
+    const received = [];
+    const first = render(
+      <Island
+        __lynx_timing_flag='custom_fmp_flag'
+        entry={{ name: 'inline-metrics' }}
+        props={{ title: 'Fast' }}
+        onMetrics={m => received.push(m)}
+      />,
+      { enableMainThread: true, enableBackgroundThread: true },
+    );
+    await waitSchedule();
+    expect(first.container.firstChild.getAttribute('__lynx_timing_flag')).toBe(
+      'custom_fmp_flag',
+    );
+    expect(received).toEqual([]);
+
+    observerCallback({
+      entryType: 'pipeline',
+      identifier: 'custom_fmp_flag',
+      paintEnd: 200,
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0].cacheHit).toBe(true);
+    expect(received[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(received[0].pipeline?.paintEnd).toBe(200);
+    first.unmount();
+    await waitSchedule();
+
+    // Unmounting after load completes but before paint arrives flushes loadDuration once.
+    const earlyUnmount = [];
+    const { unmount } = render(
+      <Island
+        entry={{ name: 'inline-metrics' }}
+        props={{ title: 'EarlyExit' }}
+        onMetrics={m => earlyUnmount.push(m)}
+      />,
+    );
+    await waitSchedule();
+    expect(earlyUnmount).toEqual([]);
+    unmount();
+    await waitSchedule();
+    expect(earlyUnmount).toHaveLength(1);
+    expect(earlyUnmount[0].cacheHit).toBe(true);
+    expect(earlyUnmount[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(earlyUnmount[0].pipeline).toBeUndefined();
+    expect(earlyUnmount[0].error).toBeUndefined();
+  } finally {
+    background.performance = originalPerformance;
+  }
+
+  // Without PerformanceObserver, onMetrics still fires once after load completes.
+  const fallbackMetrics = [];
+  render(
+    <Island
+      entry={{ name: 'inline-metrics' }}
+      props={{ title: 'NoObserver' }}
+      onMetrics={m => fallbackMetrics.push(m)}
+    />,
+  );
+  await waitSchedule();
+  expect(fallbackMetrics).toHaveLength(1);
+  expect(fallbackMetrics[0].cacheHit).toBe(true);
+  expect(fallbackMetrics[0].loadDuration).toBeGreaterThanOrEqual(0);
+  expect(fallbackMetrics[0].pipeline).toBeUndefined();
+
+  // Fetch failures emit once with error + loadDuration, and synchronous exceptions route to onError.
+  const url = 'metrics-error';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const errors = [];
+  const failedMetrics = [];
+  render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{}}
+      onError={msg => errors.push(msg)}
+      onMetrics={m => {
+        failedMetrics.push(m);
+        throw Error('metrics boom');
+      }}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(failedMetrics).toHaveLength(1);
+  expect(failedMetrics[0].error).toContain('offline');
+  expect(failedMetrics[0].loadDuration).toBeGreaterThanOrEqual(0);
+  expect(errors).toEqual(
+    expect.arrayContaining([
+      'Error: metrics boom',
+      expect.stringContaining('offline'),
+    ]),
+  );
+});
+
 test('fallback retry remounts after a transient main-thread mount error', async () => {
   let attempts = 0;
   inlineModules.main.registerInlineIsland('flaky', () => ({

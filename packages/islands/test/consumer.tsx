@@ -19,6 +19,7 @@ import { Island } from '@lynx-js/islands/react';
 import type {
   IslandFallback,
   IslandFallbackState,
+  IslandMetrics,
   IslandProps,
   IslandEntry as ReactIslandEntry,
   IslandEventCallback as ReactIslandEventCallback,
@@ -226,5 +227,29 @@ void fallbackErrorStateCheck;
   // @ts-expect-error Fallback renderers run without a receiver.
   fallback={function(this: { ok: boolean }) {
     return this.ok ? <text>ok</text> : null;
+  }}
+/>;
+
+const handleMetrics = (metrics: IslandMetrics) => {
+  const cached: boolean = metrics.cacheHit;
+  const loadMs: number | undefined = metrics.loadDuration;
+  const paintEnd: number | undefined = metrics.pipeline?.paintEnd;
+  const error: string | undefined = metrics.error;
+  void cached;
+  void loadMs;
+  void paintEnd;
+  void error;
+};
+<Island
+  entry={entry}
+  props={{ title: 'Hello' }}
+  onMetrics={enabled ? handleMetrics : undefined}
+/>;
+<Island
+  entry={entry}
+  props={{ title: 'Hello' }}
+  // @ts-expect-error Metrics handlers run without a receiver.
+  onMetrics={function(this: { ok: boolean }) {
+    void this.ok;
   }}
 />;
