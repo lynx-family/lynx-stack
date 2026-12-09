@@ -548,8 +548,9 @@ export class BackgroundElementTemplateInstance {
     } else if (key === 'attributeSlots' && Array.isArray(value)) {
       const previousSlots = this.attributeSlots;
       const previousRawSlots = this.rawAttributeSlots ?? previousSlots;
-      const isHydrated = this.ownerDocument.hydrated;
-      const canEmitUpdatePatch = this.canEmitUpdatePatch();
+      const doc = this.ownerDocument;
+      const isHydrated = doc.hydrated;
+      const canEmitUpdatePatch = isHydrated && !this.needsMainThreadCreate();
       // Pre-hydration commits must expose refs to effects, while post-hydration
       // unmaterialized nodes defer ref attach to create emission to avoid dupes.
       const shouldQueueRefEffects = !isHydrated || canEmitUpdatePatch;
@@ -577,7 +578,7 @@ export class BackgroundElementTemplateInstance {
       if (!canEmitUpdatePatch) {
         return;
       }
-      const patch = this.ownerDocument.patch;
+      const patch = doc.patch;
       const maxLength = Math.max(previousSlots.length, nextSlots.length);
       for (let slotIndex = 0; slotIndex < maxLength; slotIndex += 1) {
         const previousValue = previousSlots[slotIndex];

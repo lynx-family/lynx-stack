@@ -290,7 +290,8 @@ export class BackgroundSnapshotInstance {
   }
 
   removeChild(node: BackgroundSnapshotInstance): void {
-    this.ownerDocument.patch?.push(
+    const doc = this.ownerDocument;
+    doc.patch?.push(
       SnapshotOperation.RemoveChild,
       this.__id,
       node.__id,
@@ -328,7 +329,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
-    this.ownerDocument.removals.push(node.__id);
+    doc.removals.push(node.__id);
   }
 
   tearDown(): void {
