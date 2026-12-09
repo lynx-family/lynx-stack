@@ -46,6 +46,12 @@ rstest.mock('../lib/bundle.js', () => ({
       : bundleModules.background;
     bundle.clearFailedIslandBundle(url);
   },
+  hasResolvedIslandBundle(url) {
+    const bundle = globalThis.__MAIN_THREAD__
+      ? bundleModules.main
+      : bundleModules.background;
+    return bundle.hasResolvedIslandBundle(url);
+  },
   fetchIslandBundle(url, listener) {
     return bundleModules.background.fetchIslandBundle(url, listener);
   },
@@ -1791,7 +1797,7 @@ test('fallback retry called after unmount is a no-op', async () => {
   expect(background.fetchBundle).toHaveBeenCalledTimes(1);
 });
 
-test('a failed sibling island restarts background initialization after another sibling recovers the shared bundle', async () => {
+test('a failed sibling island keeps its error fallback after another sibling recovers the shared bundle until retried', async () => {
   const url = 'shared-recovery';
   const { main, background } = setupFirstScreen(url, () => undefined);
   const resolvers = [];
@@ -1820,6 +1826,7 @@ test('a failed sibling island restarts background initialization after another s
   });
 
   let retryAlpha;
+  let retryBeta;
   const ui = tick => (
     <view>
       <Island
@@ -1835,27 +1842,37 @@ test('a failed sibling island restarts background initialization after another s
         entry={{ url, name: 'beta' }}
         props={{ tick }}
         onError={() => undefined}
-        fallback={state => <text>{`beta:${state.status}`}</text>}
+        fallback={state => {
+          if (state.status === 'error') retryBeta = state.retry;
+          return <text>{`beta:${state.status}`}</text>;
+        }}
       />
     </view>
   );
 
-  const { rerender } = render(ui(0));
+  const { container, rerender } = render(ui(0));
   await waitSchedule();
   resolvers[0]({ code: 1, error_msg: 'offline' });
   await waitSchedule();
   expect(typeof retryAlpha).toBe('function');
+  expect(typeof retryBeta).toBe('function');
 
   retryAlpha();
   await waitSchedule();
   resolvers[1]({ code: 0, url });
   await waitSchedule();
 
-  // Rerender sibling beta now that the shared bundle is resolved.
+  // Rerendering sibling beta keeps its error fallback instead of half-mounting without backgroundReady.
   rerender(ui(1));
   await waitSchedule();
-
   expect(renderers.alpha.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(renderers.beta.render).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('beta:error');
+
+  // Retrying sibling beta reuses the warm cache and initializes its background entry without refetching.
+  retryBeta();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
   expect(renderers.beta.render).toHaveBeenCalledTimes(1);
   expect(renderers.beta.onBackgroundReady).toHaveBeenCalledTimes(1);
   expect(background.loadScript).toHaveBeenCalledWith('alpha', {
@@ -2221,3 +2238,125 @@ test('fallback retry remounts after a transient main-thread mount error', async 
   await waitSchedule();
   expect(container.querySelector('text')?.textContent).toBe('Mounted on retry');
 });
+
+test('mount failure without fallback reports onError once and does not retry mountIsland', async () => {
+  const url = 'broken-no-fallback';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  renderer.render.mockImplementation(() => {
+    throw Error('no-fallback boom');
+  });
+
+  const onError = rstest.fn();
+  render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Broken' }}
+      onError={onError}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: no-fallback boom');
+});
+
+test('stale retry callback after mount recovery does not rotate instanceId or break onEvent', async () => {
+  let attempts = 0;
+  let capturedInstanceId;
+  inlineModules.main.registerInlineIsland('recover-event', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('first mount boom');
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      onBackgroundReady(_props, context) {
+        capturedInstanceId = context?.instanceId;
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('recover-event', () => ({}));
+
+  const events = [];
+  let staleRetry;
+  const { rerender } = render(
+    <Island
+      entry={{ name: 'recover-event' }}
+      props={{ title: 'Healthy' }}
+      onEvent={event => events.push(event)}
+      onError={() => undefined}
+      fallback={state => {
+        if (state.status === 'error') staleRetry = state.retry;
+        return <text>{state.status}</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  expect(typeof staleRetry).toBe('function');
+
+  // Removing fallback lets the mount recover on the same instanceId.
+  rerender(
+    <Island
+      entry={{ name: 'recover-event' }}
+      props={{ title: 'Healthy' }}
+      onEvent={event => events.push(event)}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(typeof capturedInstanceId).toBe('string');
+
+  // Calling the old retry callback must be a no-op and keep onEvent connected.
+  staleRetry();
+  await waitSchedule();
+  emitIslandEvent(capturedInstanceId, { type: 'ping' });
+  expect(events).toEqual([{ type: 'ping' }]);
+});
+
+test.each(['cached', 'sync'])(
+  'first-screen %s island with fallback survives hydration without disposing when background resolves synchronously',
+  async kind => {
+    const entry = 'https://example.com/first-frame-fallback-' + kind;
+    const resolved = entry + '.bundle';
+    const wait = rstest.fn(() => ({ code: 0, url: resolved }));
+    const ready = kind === 'cached'
+      ? resolve => resolve({ code: 0, url: resolved })
+      : () => undefined;
+    const mode = kind === 'sync' ? 'sync' : undefined;
+    const { background, create, renderer } = setupFirstScreen(
+      entry,
+      ready,
+      wait,
+    );
+    background.fetchBundle = rstest.fn(() => ({
+      then: ready,
+      wait,
+    }));
+    const ui = title => (
+      <Island
+        entry={{ url: entry, name: 'card', ...(mode ? { mode } : {}) }}
+        props={{ title }}
+        fallback={state => <text>{`fallback:${state.status}`}</text>}
+      />
+    );
+    const { container } = render(ui('First'), {
+      enableMainThread: true,
+      enableBackgroundThread: false,
+    });
+    const text = container.querySelector('text');
+    expect(text?.textContent).toBe('First');
+
+    render(ui('First'), { isRerender: true });
+    await waitSchedule();
+    expect(container.querySelector('text')).toBe(text);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(renderer.dispose).not.toHaveBeenCalled();
+    expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+  },
+);

@@ -16,7 +16,11 @@ import {
   registerIslandEventListener,
 } from '../background.js';
 import type { IslandEvent } from '../background.js';
-import { clearFailedIslandBundle, requestIslandBundle } from '../bundle.js';
+import {
+  clearFailedIslandBundle,
+  hasResolvedIslandBundle,
+  requestIslandBundle,
+} from '../bundle.js';
 import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 import { useIslandMetrics } from './useIslandMetrics.js';
@@ -117,6 +121,7 @@ export function useIsland<Event extends IslandEvent>(
   report: (message: string) => void = reportIslandError,
   onMetrics?: IslandMetricsCallback,
   userTimingFlag?: string,
+  hasFallback = false,
 ): IslandResource {
   const { url = 'default', name, mode = 'async' } = entry;
   const [attempt, setAttempt] = useState(0);
@@ -142,37 +147,55 @@ export function useIsland<Event extends IslandEvent>(
     instanceId: string;
     error?: string;
     downloadFailed?: boolean;
+    retryToken?: object;
   }>();
   const [mountError, setMountError] = useState<{
     instanceId: string;
     error: string;
+    retryToken: object;
   }>();
-  const reportedError = useRef<string | undefined>(undefined);
-  const latestMount = useRef({ instanceId, url, report });
-  latestMount.current = { instanceId, url, report };
+  const latest = useRef({
+    instanceId,
+    url,
+    hasFallback,
+    report,
+    reportedError: undefined as string | undefined,
+    retryToken: undefined as object | undefined,
+  });
+  latest.current.instanceId = instanceId;
+  latest.current.url = url;
+  latest.current.hasFallback = hasFallback;
+  latest.current.report = report;
 
-  const retryMount = useCallback((failedInstanceId: string) => {
+  const retryMount = useCallback((token: object) => {
     'background only';
-    if (failedInstanceId !== latestMount.current.instanceId) return;
-    latestMount.current.instanceId = '';
-    clearFailedIslandBundle(latestMount.current.url);
+    if (latest.current.retryToken !== token) return;
+    latest.current.retryToken = undefined;
+    clearFailedIslandBundle(latest.current.url);
     setAttempt(current => current + 1);
   }, []);
 
   const onMainThreadError = useCallback(
     (failedInstanceId: string, message: string, isMountError: boolean) => {
       'background only';
-      if (isMountError && failedInstanceId !== latestMount.current.instanceId) {
+      const current = latest.current;
+      if (
+        isMountError
+        && failedInstanceId
+        && failedInstanceId !== current.instanceId
+      ) {
         return;
       }
-      latestMount.current.report(message);
-      if (isMountError) {
-        setMountError(current =>
-          current?.instanceId === failedInstanceId
-            ? current
-            : { instanceId: failedInstanceId, error: message }
+      current.report(message);
+      if (!isMountError) return;
+      const targetInstanceId = failedInstanceId || current.instanceId;
+      if (targetInstanceId) recordError(targetInstanceId, message);
+      if (current.hasFallback && targetInstanceId) {
+        setMountError(prev =>
+          prev?.instanceId === targetInstanceId
+            ? prev
+            : { instanceId: targetInstanceId, error: message, retryToken: {} }
         );
-        recordError(failedInstanceId, message);
       }
     },
     [recordError],
@@ -180,7 +203,8 @@ export function useIsland<Event extends IslandEvent>(
 
   const onMountSuccess = useCallback((mountedInstanceId: string) => {
     'background only';
-    if (mountedInstanceId !== latestMount.current.instanceId) return;
+    if (mountedInstanceId !== latest.current.instanceId) return;
+    latest.current.retryToken = undefined;
     setMountError(current =>
       current?.instanceId === mountedInstanceId ? undefined : current
     );
@@ -201,57 +225,56 @@ export function useIsland<Event extends IslandEvent>(
       setResult({
         instanceId,
         error: message,
-        downloadFailed: requestIslandBundle(url) === undefined,
+        downloadFailed: !hasResolvedIslandBundle(url),
+        retryToken: {},
       });
     });
     return () => {
       active = false;
-      if (latestMount.current.instanceId === instanceId) {
-        latestMount.current.instanceId = '';
+      if (latest.current.instanceId === instanceId) {
+        latest.current.retryToken = undefined;
       }
     };
   }, [url, name, instanceId, recordLoad, recordError]);
 
   const matchesMount = result?.instanceId === instanceId;
   const error = matchesMount ? result.error : undefined;
-  const shouldRecover = Boolean(
-    matchesMount && result.downloadFailed && bundleName,
-  );
-  // Restart background initialization if a shared bundle download later recovered.
-  useEffect(() => {
-    if (shouldRecover) {
-      setAttempt(current => current + 1);
-    }
-  }, [shouldRecover]);
 
   // Report each failure once to the latest handler without restarting initialization.
   useEffect(() => {
-    if (error !== undefined && reportedError.current !== instanceId) {
-      reportedError.current = instanceId;
+    if (error !== undefined && latest.current.reportedError !== instanceId) {
+      latest.current.reportedError = instanceId;
       report(error);
     }
   }, [instanceId, error, report]);
 
   const hadMountError = mountError?.instanceId === instanceId;
   let fallbackError: string | undefined;
+  let fallbackRetryToken: object | undefined;
   if (hadMountError) {
     fallbackError = mountError.error;
-  } else if (!bundleName) {
+    fallbackRetryToken = mountError.retryToken;
+  } else if (!bundleName || (matchesMount && result.downloadFailed)) {
     fallbackError = error;
+    fallbackRetryToken = matchesMount ? result.retryToken : undefined;
   }
 
   let fallbackState: IslandFallbackState | undefined;
-  if (fallbackError !== undefined) {
+  if (fallbackError !== undefined && fallbackRetryToken !== undefined) {
+    const retryToken = fallbackRetryToken;
     fallbackState = {
       status: 'error',
       error: fallbackError,
       retry: () => {
-        retryMount(instanceId);
+        retryMount(retryToken);
       },
     };
   } else if (!bundleName) {
     fallbackState = { status: 'loading' };
   }
+  latest.current.retryToken = hasFallback && fallbackState?.status === 'error'
+    ? fallbackRetryToken
+    : undefined;
 
   return {
     url,

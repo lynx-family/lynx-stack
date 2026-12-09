@@ -1270,7 +1270,7 @@
   "Render numeric slices as a pie or donut chart.": "把数值切片渲染成饼图或环形图。",
   "Render one component definition with the active catalog. A node subscribes\nto its own definition and data, so re-rendering its parent with the same\ndefinition does not re-render it.": "使用当前 catalog 渲染一个组件定义。节点订阅自身的定义和数据，因此父节点以相同定义重新渲染时，该节点不会重新渲染。",
   "Render one or more numeric line series over shared labels.": "在共享的标签上渲染一条或多条数值折线。",
-  "Render placeholder or error content inside the host view while the island bundle is\nloading or has failed to load or mount. Accepts a static `ReactNode` or a render\nfunction receiving `{ status: 'loading' }` or `{ status: 'error', error, retry }`.": "在 Island 资源包加载中或加载、挂载失败时，在宿主视图内渲染占位或错误兜底内容。支持传入静态 `ReactNode`，或接收 `{ status: 'loading' }` / `{ status: 'error', error, retry }` 的渲染函数。",
+  "Render placeholder or error content inside the host view while the island bundle is\nloading or has failed to load or mount. Accepts a static `ReactNode` or a render\nfunction receiving `{ status: 'loading' }` or `{ status: 'error', error, retry }`.\nRuntime errors after mount and background-only script failures report through\n`onError` without replacing mounted content.": "在 Island 资源包加载中或加载、挂载失败时，在宿主视图内渲染占位或错误兜底内容。支持传入静态 `ReactNode`，或接收 `{ status: 'loading' }` / `{ status: 'error', error, retry }` 的渲染函数。挂载后的运行期错误与纯后台脚本失败仅通过 `onError` 上报，不会替换已挂载内容。",
   "Render styled text from a literal value, data binding, or function call.": "根据字面量、数据绑定或函数调用渲染带样式的文本。",
   "Render when a non-null messageStore has no surface ready yet.": "当 messageStore 非 null 且尚无准备就绪的 surface 时渲染。",
   "Render when the active resource fails.": "当前活动 resource 失败时渲染。",

@@ -42,14 +42,17 @@ export function useIslandMetrics(
     loadDuration?: number,
   ) => void;
 } {
-  const callbacks = useRef({ onMetrics, report });
-  callbacks.current = { onMetrics, report };
-
-  const state = useRef<MountMetricsState | undefined>(undefined);
-  if (state.current?.instanceId === instanceId) {
-    state.current.hasBundle = hasBundle;
+  const ref = useRef<{
+    onMetrics: IslandMetricsCallback | undefined;
+    report: (message: string) => void;
+    mount: MountMetricsState | undefined;
+  }>({ onMetrics, report, mount: undefined });
+  ref.current.onMetrics = onMetrics;
+  ref.current.report = report;
+  if (ref.current.mount?.instanceId === instanceId) {
+    ref.current.mount.hasBundle = hasBundle;
   } else {
-    state.current = {
+    ref.current.mount = {
       instanceId,
       entry: { ...entry },
       cacheHit: hasBundle,
@@ -65,7 +68,7 @@ export function useIslandMetrics(
 
   const flushMount = useCallback((mount: MountMetricsState) => {
     'background only';
-    const { onMetrics: notify, report: reportError } = callbacks.current;
+    const { onMetrics: notify, report: reportError } = ref.current;
     if (mount.emitted || !notify) return;
     if (mount.error === undefined) {
       if (mount.loadDuration === undefined) return;
@@ -95,7 +98,7 @@ export function useIslandMetrics(
   const recordLoad = useCallback(
     (targetInstanceId: string, loadDuration: number) => {
       'background only';
-      const mount = state.current;
+      const mount = ref.current.mount;
       if (mount?.instanceId !== targetInstanceId) return;
       mount.loadDuration = loadDuration;
       flushMount(mount);
@@ -106,7 +109,7 @@ export function useIslandMetrics(
   const recordError = useCallback(
     (targetInstanceId: string, error: string, loadDuration?: number) => {
       'background only';
-      const mount = state.current;
+      const mount = ref.current.mount;
       if (mount?.instanceId !== targetInstanceId) return;
       if (loadDuration !== undefined) mount.loadDuration = loadDuration;
       mount.error = error;
@@ -121,7 +124,7 @@ export function useIslandMetrics(
     : undefined;
 
   useEffect(() => {
-    const mount = state.current;
+    const mount = ref.current.mount;
     if (!mount || !observedFlag || mount.emitted) {
       if (mount) mount.awaitingPipeline = false;
       return;
@@ -153,7 +156,7 @@ export function useIslandMetrics(
 
   // Flush loadDuration if this mount unmounts or switches entries before paint arrives.
   useEffect(() => {
-    const mount = state.current;
+    const mount = ref.current.mount;
     return () => {
       if (!mount) return;
       mount.awaitingPipeline = false;

@@ -38,7 +38,7 @@ Choose the loading policy through `entry.mode`. The Island runtime passes the re
 
 Both threads request the resource during render. The background thread shares the download and evaluates the entry once for islands still waiting for it. If every island switches entries or unmounts during the download, the bundle stays cached for a later mount. An entry that has already executed keeps its page-level listeners for their registered lifetime.
 
-Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
+Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. When `fallback` is provided, switching between fallback content and the mounted island replaces the host `<view>`, rebinding `ref` and `main-thread:ref`. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
 ## Inline resources
 

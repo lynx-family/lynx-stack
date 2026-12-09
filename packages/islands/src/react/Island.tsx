@@ -35,6 +35,8 @@ export type IslandProps<Props, Event extends IslandEvent = IslandEvent> =
      * Render placeholder or error content inside the host view while the island bundle is
      * loading or has failed to load or mount. Accepts a static `ReactNode` or a render
      * function receiving `{ status: 'loading' }` or `{ status: 'error', error, retry }`.
+     * Runtime errors after mount and background-only script failures report through
+     * `onError` without replacing mounted content.
      * @example
      * ```tsx
      * <Island
@@ -119,6 +121,7 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
       onError,
       onMetrics,
       viewProps.__lynx_timing_flag,
+      fallback !== undefined,
     );
     const fallbackState = fallback === undefined
       ? undefined
