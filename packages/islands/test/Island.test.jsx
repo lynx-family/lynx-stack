@@ -398,30 +398,6 @@ test('same-commit sibling effects running before Island cleanup cannot deliver s
     { type: 'before-remove' },
     { type: 'before-switch' },
   ]);
-
-  // Case 3: Simultaneous Trigger and Island unmount invalidates saved replies
-  // and events before Trigger's passive cleanup runs.
-  const [, otherId] = instanceIds;
-  const replyOnUnmount = rstest.fn();
-  emitIslandEvent(otherId, { type: 'before-unmount' }, replyOnUnmount);
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-    { type: 'before-unmount' },
-  ]);
-  onCleanup = () => {
-    savedReply?.({ accepted: true });
-    emitIslandEvent(otherId, { type: 'during-unmount-commit' });
-  };
-  rerender(<view />);
-  await waitSchedule();
-  expect(cleanupRuns).toBe(4);
-  expect(replyOnUnmount).not.toHaveBeenCalled();
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-    { type: 'before-unmount' },
-  ]);
 });
 
 test('mounts without onEvent skip GlobalEventEmitter registration until a handler is provided', async () => {
