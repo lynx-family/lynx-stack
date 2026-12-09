@@ -222,6 +222,7 @@
 </style>
 <script thread="main">
 const engine = lynx.getEngine();
+const native = lynx.getNative();
 const page = __CreatePage("0", 0);
 const pageId = __GetElementUniqueID(page);
 const tapOptions = {};
@@ -420,12 +421,16 @@ function renderPage() {
   __AppendElement(page, card);
 }
 
+function ignoreHostUpdate() {}
+
 function cleanup() {
   for (const { node, handler } of buttonListeners.splice(0)) {
     __RemoveEventListener(node, "tap", handler, tapOptions);
   }
   engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener(destroyLifetimeEventName, cleanup);
+  engine.removeEventListener("__UpdatePage", ignoreHostUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+  native.removeEventListener(destroyLifetimeEventName, cleanup);
   swatchNodes.length = 0;
   visual = undefined;
   optionLabel = undefined;
@@ -436,6 +441,8 @@ function cleanup() {
 }
 
 engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener(destroyLifetimeEventName, cleanup);
+engine.addEventListener("__UpdatePage", ignoreHostUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+native.addEventListener(destroyLifetimeEventName, cleanup);
 </script>
 </lynx>
