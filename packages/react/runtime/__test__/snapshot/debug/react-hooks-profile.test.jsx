@@ -16,17 +16,21 @@ async function importHooksWithProfileRecording(isRecording) {
   const original = lynx.performance.isProfileRecording;
   lynx.performance.isProfileRecording = vi.fn(() => isRecording);
   vi.resetModules();
+  const wasJS = globalThis.__JS__;
+  globalThis.__JS__ = false;
   try {
     const [hooks, preact, microtask] = await Promise.all([
       import('../../../src/core/hooks/react'),
       import('preact'),
       import('../../../src/shared/microtask'),
     ]);
+    globalThis.__JS__ = wasJS;
     preact.options.requestAnimationFrame = microtask.lynxQueueMicrotask;
     currentRender = preact.render;
     currentCreateElement = preact.h;
     return hooks;
   } finally {
+    globalThis.__JS__ = wasJS;
     lynx.performance.isProfileRecording = original;
   }
 }

@@ -5,7 +5,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext } from 'node:vm';
 
 import { rspack } from '@rspack/core';
 import type { Configuration, Stats } from '@rspack/core';
@@ -249,9 +249,16 @@ function runMainThread(source: string) {
     };
   }
 
-  runInNewContext(source, host, { filename: 'main__main-thread.js' });
+  const vmContext = createContext(host);
+  runInContext(source, vmContext, { filename: 'main__main-thread.js' });
+  // Match real Lynx where host callbacks receive plain objects from the same JS realm.
+  const parseInRealm = runInContext('JSON.parse', vmContext) as (
+    json: string,
+  ) => unknown;
   const call = (name: string, ...args: unknown[]) =>
-    (host[name] as (...args: unknown[]) => unknown)(...args);
+    (host[name] as (...args: unknown[]) => unknown)(
+      ...args.map(arg => parseInRealm(JSON.stringify(arg))),
+    );
 
   const elements = (
     root = page!,
