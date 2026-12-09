@@ -172,14 +172,15 @@ export function createChunkLoading(
       );
     },
     loadScriptAsync: async (sourceURL, callback, templateUrl: string) => {
-      readScriptAsync(sourceURL, templateUrl).then((jsContent) => {
-        callback(
-          null,
-          createBundleInitReturnObj(
-            jsContent,
-          ),
+      // A failed load is reported to the callback too, so a chunk loader that
+      // waits for it can reject instead of waiting forever.
+      readScriptAsync(sourceURL, templateUrl)
+        .then(createBundleInitReturnObj)
+        .then(
+          (exports) => callback(null, exports),
+          (error: unknown) =>
+            callback(error instanceof Error ? error.message : String(error)),
         );
-      });
     },
     templateCache,
   };

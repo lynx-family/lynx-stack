@@ -298,27 +298,54 @@ describe('background thread fetch', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  /** Settles with the arguments `loadScriptAsync` calls its callback with. */
+  const loadScriptAsync = (url: string) =>
+    new Promise<[string | null, BundleInitReturnObj | undefined]>(
+      (resolve) => {
+        createChunkLoading('/main.web.bundle', 'react', fetchWithEvent)
+          .loadScriptAsync(
+            url,
+            (message, exports) => resolve([message, exports]),
+            '/main.web.bundle',
+          );
+      },
+    );
+
   test('loads an async script through the event', async () => {
     view.addEventListener('fetch', (event) => {
       (event as LynxFetchEvent).respondWith(
         new Response('module.exports = 42;'),
       );
     });
-    const bundle = await new Promise<BundleInitReturnObj>((resolve, reject) => {
-      createChunkLoading('/main.web.bundle', 'react', fetchWithEvent)
-        .loadScriptAsync(
-          'https://example.com/async-chunk.js',
-          (message, exports) => {
-            if (message || !exports) {
-              reject(new Error(message ?? 'Bundle was not loaded'));
-            } else {
-              resolve(exports);
-            }
-          },
-          '/main.web.bundle',
-        );
-    });
-    expect(bundle.init({ tt: { NativeModules: {} } } as never)).toBe(42);
+    const [message, bundle] = await loadScriptAsync(
+      'https://example.com/async-chunk.js',
+    );
+    expect(message).toBeNull();
+    expect(bundle!.init({ tt: { NativeModules: {} } } as never)).toBe(42);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  test('reports a rejected respondWith() to the loadScriptAsync callback', async () => {
+    view.addEventListener('fetch', (event) => {
+      (event as LynxFetchEvent).respondWith(
+        Promise.reject(new Error('offline')),
+      );
+    });
+    const [message, bundle] = await loadScriptAsync(
+      'https://example.com/async-chunk.js',
+    );
+    expect(message).toContain('offline');
+    expect(bundle).toBeUndefined();
+  });
+
+  test('reports a failed status to the loadScriptAsync callback', async () => {
+    globalThis.fetch = rstest.fn(() =>
+      Promise.resolve(new Response('', { status: 404 }))
+    );
+    const [message, bundle] = await loadScriptAsync(
+      'https://example.com/async-chunk.js',
+    );
+    expect(message).toContain('status: 404');
+    expect(bundle).toBeUndefined();
   });
 });
