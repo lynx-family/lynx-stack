@@ -810,6 +810,37 @@ describe('Template Manager', () => {
       expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
+    test('fails a response it cannot post without sticking the url', async () => {
+      const firstUrl = 'http://example.com/template_shared_response_a';
+      const secondUrl = 'http://example.com/template_shared_response_b';
+      const view = document.createElement('div');
+      // One `Response` for two urls: its body can only be posted once.
+      const shared = new Response(encode(sampleTasm));
+      view.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(shared);
+      });
+
+      const [first, second] = await Promise.allSettled([
+        load(firstUrl, view),
+        load(secondUrl, view),
+      ]);
+      expect(first.status).toBe('fulfilled');
+      expect(second.status).toBe('rejected');
+      expect(templateManager.getBundle(secondUrl)).toBeUndefined();
+
+      // The url is not stuck: the next load fires the event again.
+      const retry = document.createElement('div');
+      retry.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(
+          new Response(encode(sampleTasm)),
+        );
+      });
+      await load(secondUrl, retry);
+      expect(decodeCustomSections(secondUrl)).toEqual(
+        sampleTasm.customSections,
+      );
+    });
+
     test('rejects a response the worker cannot use', async () => {
       const templateUrl = 'http://example.com/template_fetch_event_404';
       const view = document.createElement('div');

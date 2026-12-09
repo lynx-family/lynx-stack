@@ -137,29 +137,29 @@ export class TemplateManager {
       // after the first `await`, once `fetchBundle` has recorded this load.
       respondedResponse = Promise.reject(error);
     }
-    let transferable: Awaited<typeof respondedResponse>;
     try {
-      [, transferable] = await Promise.all([
+      const [, transferable] = await Promise.all([
         this.#ensureWorker(),
         respondedResponse,
       ]);
+      const msg: LoadTemplateMessage = {
+        type: 'load',
+        url,
+        fetchUrl,
+        transformVW,
+        transformVH,
+        transformREM,
+        transformSP,
+        overrideConfig,
+        response: transferable?.response,
+      };
+      // Throws a `DataCloneError` when the body was already transferred, such
+      // as one `Response` given to the events of two urls.
+      this.#worker!.postMessage(msg, transferable?.transfer ?? []);
     } catch (error) {
       this.#fail(url, error as Error);
       throw error;
     }
-
-    const msg: LoadTemplateMessage = {
-      type: 'load',
-      url,
-      fetchUrl,
-      transformVW,
-      transformVH,
-      transformREM,
-      transformSP,
-      overrideConfig,
-      response: transferable?.response,
-    };
-    this.#worker!.postMessage(msg, transferable?.transfer ?? []);
     return new Promise<void>((resolve, reject) => {
       this.#pendingResolves.set(url, { resolve, reject });
     });
