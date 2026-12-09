@@ -7,11 +7,11 @@ import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-r
 import { clearMtsConfigCacheForTesting } from '../../../src/core/mts-capability.js';
 import {
   globalCommitContext,
+  markElementTemplateHydrated,
   markRemovedSubtreeForPostDispatchTeardown,
 } from '../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../src/element-template/background/commit-hook.js';

@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  isElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
 import {

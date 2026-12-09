@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, render } from 'preact';
 import { Component } from 'preact/compat';
 
+import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../../src/element-template/background/commit-hook.js';
 import { callDestroyLifetimeFun } from '../../../../src/element-template/native/callDestroyLifetimeFun.js';

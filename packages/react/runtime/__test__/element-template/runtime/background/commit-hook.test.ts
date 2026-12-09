@@ -11,7 +11,6 @@ import { getReloadVersion } from '../../../../src/core/reload-version.js';
 import * as elementTemplateAlog from '../../../../src/element-template/debug/alog.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   scheduleElementTemplateRemovedSubtreeCleanup,
   uninstallElementTemplateCommitHookForTesting,
@@ -28,6 +27,7 @@ import {
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import {
   globalCommitContext,
+  markElementTemplateHydrated,
   markRemovedSubtreeForPostDispatchTeardown,
   takeRemovedSubtreesForPostDispatchTeardown,
 } from '../../../../src/element-template/background/commit-context.js';

@@ -7,7 +7,6 @@ import { options } from 'preact';
 import {
   globalCommitContext,
   isElementTemplateHydrated,
-  markElementTemplateHydrated,
   resetElementTemplateHydrated,
   resetGlobalCommitContext,
   takeRemovedSubtreesForPostDispatchTeardown,
@@ -30,8 +29,6 @@ import { clearPendingRefs, flushPendingRefs, hasPendingRefs } from '../prop-adap
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
 const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
-
-export { isElementTemplateHydrated, markElementTemplateHydrated };
 
 export function resetElementTemplateCommitState(): void {
   resetElementTemplateHydrated();

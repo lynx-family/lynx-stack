@@ -3,15 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 import {
   globalCommitContext,
+  markElementTemplateHydrated,
   resetGlobalCommitContext,
   takeRemovedSubtreesForPostDispatchTeardown,
 } from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-  scheduleElementTemplateRemovedSubtreeCleanup,
-} from './commit-hook.js';
+import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeCleanup } from './commit-hook.js';
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';

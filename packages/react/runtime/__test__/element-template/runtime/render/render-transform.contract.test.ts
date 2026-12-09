@@ -8,10 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransformNodiffOutput } from '@lynx-js/react-transform';
 import { transformReactLynx } from '@lynx-js/react-transform';
 
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,

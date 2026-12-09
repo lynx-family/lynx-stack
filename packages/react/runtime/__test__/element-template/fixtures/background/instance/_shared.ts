@@ -1,8 +1,8 @@
-import { resetGlobalCommitContext } from '../../../../../src/element-template/background/commit-context.js';
 import {
   markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../../src/element-template/background/commit-hook.js';
+  resetGlobalCommitContext,
+} from '../../../../../src/element-template/background/commit-context.js';
+import { resetElementTemplateCommitState } from '../../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   pageElementTemplateRoot,

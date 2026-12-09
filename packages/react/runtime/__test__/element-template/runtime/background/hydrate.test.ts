@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
 import {
+  globalCommitContext,
   markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+} from '../../../../src/element-template/background/commit-context.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,

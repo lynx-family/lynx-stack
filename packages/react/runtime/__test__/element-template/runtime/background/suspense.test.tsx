@@ -2,9 +2,9 @@ import { Component, Fragment, createElement, options } from 'preact';
 import type { ComponentChildren, ComponentType } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
 import { BackgroundElementTemplateInstance } from '../../../../src/element-template/background/instance.js';

@@ -3,10 +3,12 @@ import { options } from 'preact';
 
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import {
+  globalCommitContext,
+  markElementTemplateHydrated,
+} from '../../../../src/element-template/background/commit-context.js';
 import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { beginPipeline, markTimingLegacy, PipelineOrigins, setPipeline } from '../../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';

@@ -20,7 +20,10 @@ async function setupGlobalPropsRuntime(mode: 'reactive' | 'event') {
   const { ElementTemplateLifecycleConstant } = await import(
     '../../../../src/element-template/protocol/lifecycle-constant.js'
   );
-  const { markElementTemplateHydrated, resetElementTemplateCommitState } = await import(
+  const { markElementTemplateHydrated } = await import(
+    '../../../../src/element-template/background/commit-context.js'
+  );
+  const { resetElementTemplateCommitState } = await import(
     '../../../../src/element-template/background/commit-hook.js'
   );
   const { resetElementTemplateHydrationListener } = await import(
