@@ -80,6 +80,7 @@ export class BackgroundThread implements AsyncDisposable {
   #cardDisposal: Promise<void> | undefined;
   #nextMacroTask: ReturnType<typeof setTimeout> | null = null;
   #caughtTimingInfo: TimingEntry[] = [];
+  readonly setupTiming: Record<string, number> = {};
   #batchSendTimingInfo: RpcCallType<typeof markTimingEndpoint>;
 
   readonly jsContext: LynxCrossThreadContext;
@@ -397,10 +398,13 @@ export class BackgroundThread implements AsyncDisposable {
     pipelineId?: string,
     timeStamp?: number,
   ): void {
+    const resolvedTimeStamp = timeStamp
+      ?? (performance.now() + performance.timeOrigin);
+    this.setupTiming[timingKey] ??= resolvedTimeStamp;
     this.#caughtTimingInfo.push({
       timingKey,
       pipelineId,
-      timeStamp: timeStamp ?? (performance.now() + performance.timeOrigin),
+      timeStamp: resolvedTimeStamp,
     });
     if (this.#nextMacroTask === null) {
       this.#nextMacroTask = setTimeout(() => {
