@@ -7,6 +7,7 @@
 import type { MainThreadLynx } from '../types/MainThreadLynx.js';
 import type { Cloneable } from '../types/index.js';
 import { LynxEngineContextImpl } from '../client/mainthread/LynxEngineContext.js';
+import { LynxLocalContext } from '../client/LynxLocalContext.js';
 
 export function createServerLynx(
   globalProps: Cloneable,
@@ -14,6 +15,7 @@ export function createServerLynx(
   engineContext = new LynxEngineContextImpl(),
 ): MainThreadLynx {
   const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
+  const coreContext = new LynxLocalContext('CoreContext');
   let pipelineIdInc = 0;
   return {
     // SSR has no host view from which to resolve main-thread modules.
@@ -35,6 +37,9 @@ export function createServerLynx(
     getJSContext() {
       // Return a basic mock for SSR
       return {} as any;
+    },
+    getCoreContext() {
+      return coreContext;
     },
     getDevtool() {
       // SSR renders once, so there are no CSS hot updates to apply.
