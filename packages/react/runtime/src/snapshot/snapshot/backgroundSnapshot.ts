@@ -154,17 +154,13 @@ function prepareSpreadForCommit(
 
 const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
 
-interface BackgroundSnapshotInstanceWithOwner {
-  [OWNER_DOCUMENT]: BackgroundSnapshotRoot;
-}
-
 export class BackgroundSnapshotInstance {
   get ownerDocument(): BackgroundSnapshotRoot {
-    return (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT];
+    return (this as unknown as { [OWNER_DOCUMENT]: BackgroundSnapshotRoot })[OWNER_DOCUMENT];
   }
 
   constructor(public type: string, ownerDocument: BackgroundSnapshotRoot = pageSnapshotRoot) {
-    (this as unknown as BackgroundSnapshotInstanceWithOwner)[OWNER_DOCUMENT] = ownerDocument;
+    (this as unknown as { [OWNER_DOCUMENT]: BackgroundSnapshotRoot })[OWNER_DOCUMENT] = ownerDocument;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
       if (snapshotCreatorMap[type]) {

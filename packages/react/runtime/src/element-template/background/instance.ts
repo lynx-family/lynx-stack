@@ -96,13 +96,9 @@ export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
 
 const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
 
-interface BackgroundElementTemplateInstanceWithOwner {
-  [OWNER_DOCUMENT]: BackgroundElementTemplateRoot;
-}
-
 export class BackgroundElementTemplateInstance {
   get ownerDocument(): BackgroundElementTemplateRoot {
-    return (this as unknown as BackgroundElementTemplateInstanceWithOwner)[OWNER_DOCUMENT];
+    return (this as unknown as { [OWNER_DOCUMENT]: BackgroundElementTemplateRoot })[OWNER_DOCUMENT];
   }
 
   public instanceId: number = 0; // Assigned by manager
@@ -159,7 +155,7 @@ export class BackgroundElementTemplateInstance {
     initialAttributeSlots?: SerializableValue[],
     ownerDocument: BackgroundElementTemplateRoot = pageElementTemplateRoot,
   ) {
-    (this as unknown as BackgroundElementTemplateInstanceWithOwner)[OWNER_DOCUMENT] = ownerDocument;
+    (this as unknown as { [OWNER_DOCUMENT]: BackgroundElementTemplateRoot })[OWNER_DOCUMENT] = ownerDocument;
     this.type = type;
     this.nodeType = isBuiltinRawTextTemplateKey(type) ? 3 : 1;
     backgroundElementTemplateInstanceManager.register(this);
