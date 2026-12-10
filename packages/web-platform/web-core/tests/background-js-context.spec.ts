@@ -12,9 +12,10 @@ test('background getJSContext dispatches synchronously within one card without R
   const { nativeLynx, dispose } = createCard();
   const otherCard = createCard();
   const local = nativeLynx.getJSContext();
-  const listener = rstest.fn();
+  const listener = rstest.fn((event: Event) => event.currentTarget);
   const unrelated = rstest.fn();
   expect(nativeLynx.getJSContext()).toBe(local);
+  expect(local).toBeInstanceOf(EventTarget);
   local.addEventListener('ping', listener);
   nativeLynx.getCoreContext().addEventListener('ping', unrelated);
   otherCard.nativeLynx.getJSContext().addEventListener('ping', unrelated);
@@ -22,6 +23,7 @@ test('background getJSContext dispatches synchronously within one card without R
   const event = { type: 'ping', data: { id: 7 } };
   expect(local.dispatchEvent(event)).toBe(DispatchEventResult.NotCanceled);
   expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener.mock.results[0]?.value).toBe(local);
   expect(listener).toHaveBeenCalledWith(
     expect.objectContaining({ ...event, origin: 'JSContext' }),
   );
@@ -30,8 +32,10 @@ test('background getJSContext dispatches synchronously within one card without R
 
   local.removeEventListener('ping', listener);
   local.dispatchEvent(event);
+  expect(listener).toHaveBeenCalledTimes(1);
   local.addEventListener('ping', listener);
-  dispose();
+  local.onTriggerEvent = dispose;
+  local.dispatchEvent(event);
   local.dispatchEvent(event);
   expect(listener).toHaveBeenCalledTimes(1);
   otherCard.nativeLynx.getJSContext().dispatchEvent(event);

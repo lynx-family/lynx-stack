@@ -4,28 +4,25 @@ import type {
 } from '../types/index.js';
 import { DispatchEventResult } from './LynxCrossThreadContext.js';
 
-export class LynxLocalContext implements LynxContextEventTarget {
-  #target: EventTarget | undefined = new EventTarget();
+export class LynxLocalContext extends EventTarget
+  implements LynxContextEventTarget
+{
+  #disposed = false;
   onTriggerEvent?: (event: ContextCrossThreadEvent) => void;
 
-  constructor(private readonly origin: 'JSContext' | 'CoreContext') {}
-
-  addEventListener(type: string, listener: (event: Event) => void): void {
-    this.#target?.addEventListener(type, listener);
+  constructor(private readonly origin: 'JSContext' | 'CoreContext') {
+    super();
   }
 
-  removeEventListener(type: string, listener: (event: Event) => void): void {
-    this.#target?.removeEventListener(type, listener);
-  }
-
-  dispatchEvent({ type, data }: ContextCrossThreadEvent): number {
-    if (this.#target) {
+  // @ts-expect-error Lynx dispatch takes a plain event and returns a numeric status.
+  override dispatchEvent({ type, data }: ContextCrossThreadEvent): number {
+    if (!this.#disposed) {
       const event = Object.assign(new Event(type), {
         data,
         origin: this.origin,
       });
       this.onTriggerEvent?.(event);
-      this.#target?.dispatchEvent(event);
+      if (!this.#disposed) super.dispatchEvent(event);
     }
     return DispatchEventResult.NotCanceled;
   }
@@ -35,7 +32,7 @@ export class LynxLocalContext implements LynxContextEventTarget {
   }
 
   dispose(): void {
-    this.#target = undefined;
+    this.#disposed = true;
     delete this.onTriggerEvent;
   }
 }
