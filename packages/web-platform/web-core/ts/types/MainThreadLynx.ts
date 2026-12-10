@@ -33,8 +33,6 @@ export interface MainThreadLynx extends ExternalBundleLynxAPIs {
   module(name: string): MainThreadModule | undefined;
   performance: LynxPerformance;
   getJSContext: () => LynxContextEventTarget;
-  /** Returns this view's synchronous, main-thread event target. */
-  getCoreContext: () => LynxContextEventTarget;
   /** Subscribe to rendering events: `__RenderPage`, `__UpdatePage`, and `__UpdateGlobalProps`. */
   getEngine: () => LynxHostEventSource;
   /** Subscribe to host teardown (`__DestroyLifetime`). */

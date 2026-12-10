@@ -5,7 +5,6 @@ import './jsdom.js';
 import { beforeEach, describe, expect, rstest, test } from '@rstest/core';
 import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import { LynxEngineContextImpl } from '../ts/client/mainthread/LynxEngineContext.js';
-import { LynxLocalContext } from '../ts/client/LynxLocalContext.js';
 import { destroyLifetimeEvent } from '../ts/constants.js';
 
 /**
@@ -26,7 +25,6 @@ describe('__DestroyLifetime on teardown', () => {
     Object.assign(instance, {
       engineContext: new LynxEngineContextImpl(),
       nativeContext: new LynxEngineContextImpl('NATIVECONTEXT'),
-      coreContext: new LynxLocalContext('CoreContext'),
       boundingClientRectService: {
         dispose: () => disposeCalls.push('boundingClientRect'),
       },

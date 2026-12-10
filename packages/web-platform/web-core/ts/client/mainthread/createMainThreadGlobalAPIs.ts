@@ -34,9 +34,6 @@ function createMainThreadLynx(
     getJSContext() {
       return lynxViewInstance.backgroundThread.jsContext;
     },
-    getCoreContext() {
-      return lynxViewInstance.coreContext;
-    },
     getEngine() {
       return lynxViewInstance.engineContext.source;
     },

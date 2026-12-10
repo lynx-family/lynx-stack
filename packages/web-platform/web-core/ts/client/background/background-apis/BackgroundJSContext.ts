@@ -1,14 +1,12 @@
 import type {
   ContextCrossThreadEvent,
   LynxContextEventTarget,
-} from '../types/index.js';
-import { DispatchEventResult } from './LynxCrossThreadContext.js';
+} from '../../../types/index.js';
+import { DispatchEventResult } from '../../LynxCrossThreadContext.js';
 
-export class LynxLocalContext implements LynxContextEventTarget {
+export class BackgroundJSContext implements LynxContextEventTarget {
   #target: EventTarget | undefined = new EventTarget();
   onTriggerEvent?: (event: ContextCrossThreadEvent) => void;
-
-  constructor(private readonly origin: 'JSContext' | 'CoreContext') {}
 
   addEventListener(type: string, listener: (event: Event) => void): void {
     this.#target?.addEventListener(type, listener);
@@ -22,7 +20,7 @@ export class LynxLocalContext implements LynxContextEventTarget {
     if (this.#target) {
       const event = Object.assign(new Event(type), {
         data,
-        origin: this.origin,
+        origin: 'JSContext',
       });
       this.onTriggerEvent?.(event);
       this.#target?.dispatchEvent(event);
