@@ -5,7 +5,7 @@
  */
 
 import type { MainThreadLynx } from '../types/MainThreadLynx.js';
-import type { Cloneable } from '../types/index.js';
+import type { Cloneable, LynxContextEventTarget } from '../types/index.js';
 import { LynxEngineContextImpl } from '../client/mainthread/LynxEngineContext.js';
 
 export function createServerLynx(
@@ -35,6 +35,9 @@ export function createServerLynx(
     getJSContext() {
       // Return a basic mock for SSR
       return {} as any;
+    },
+    getCoreContext() {
+      return {} as LynxContextEventTarget;
     },
     getDevtool() {
       // SSR renders once, so there are no CSS hot updates to apply.

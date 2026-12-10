@@ -41,6 +41,8 @@ export type NativeLynx = {
   getJSModule(_moduleName: string): unknown;
   getNativeApp(): NativeApp;
   getCoreContext(): LynxContextEventTarget;
+  /** Returns this card's synchronous, background-thread event target. */
+  getJSContext(): LynxContextEventTarget;
   getEngine(): LynxHostEventSource;
   getNative(): LynxHostEventSource;
   getDevtool(): LynxContextEventTarget;
