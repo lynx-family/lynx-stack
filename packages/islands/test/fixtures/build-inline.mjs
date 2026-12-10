@@ -64,14 +64,15 @@ await writeFile(
   events,
   `<lynx engine-version="3.9">
 <script thread="main">
-registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
+registerIsland(() => ({
+  render(context) {
+    context.emit?.({ type: 'pong', value: 1 });
+  },
+  update() {},
+  dispose() {},
+}));
 </script>
-<script thread="background">
-const send = (id, value) => emitIslandEvent(id, { type: 'pong', value });
-lynx.getCoreContext().addEventListener('ping', ({ data }) => {
-  send(data.instanceId, data.value);
-});
-</script></lynx>`,
+</lynx>`,
 );
 await writeFile(
   explicitImport,
@@ -155,7 +156,7 @@ try {
   };
   const eventsDeps = getDependencyResources(events);
   assert(
-    eventsDeps.some(dep => dep.endsWith('/lib/emit-island-event.js')),
+    !eventsDeps.some(dep => dep.endsWith('/lib/emit-island-event.js')),
     JSON.stringify(eventsDeps),
   );
   const explicitDeps = getDependencyResources(explicitImport);
@@ -177,7 +178,6 @@ try {
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
-    assert(content.includes('@lynx-js/islands:event'));
     assert(content.includes('pong'));
     assert(content.includes('explicit-pong'));
     assert(content.includes('CUSTOM_EMIT_SENTINEL'));

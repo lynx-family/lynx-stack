@@ -5,7 +5,6 @@
 /** Embed islands in a ReactLynx host with the Island component. @packageDocumentation */
 export { Island } from './Island.jsx';
 export type { IslandEvent, IslandEventValue } from '../background.js';
-export type { IslandEventCallback } from '../emit-island-event.js';
 export type { IslandEntry } from '../entry.js';
 export type { IslandMetrics } from '../metrics.js';
 export type { IslandFallback, IslandProps } from './Island.jsx';

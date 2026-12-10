@@ -3,13 +3,13 @@
 The [ReactLynx host](./src/App.jsx) shows five Islands with the same renderer
 contract, `fallback` handling (`loading` and `error` states with `retry`), and different resource locations:
 
-| Island    | Resource                         | Loading                                                                                |
-| --------- | -------------------------------- | -------------------------------------------------------------------------------------- |
-| `format`  | Compiled into `host.lynx.bundle` | Available with the host; emits inline BTS -> BTS events with a sync `onEvent` callback |
-| `label`   | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                          |
-| `math`    | `math.lynx.bundle`               | Default `async`, emitting external BTS -> BTS events with an async `onEvent` callback  |
-| `slow`    | `/slow/label.lynx.bundle`        | Default `async` delayed by 2.5s in the dev server to showcase the `loading` fallback   |
-| `missing` | `missing.lynx.bundle` (404)      | Demonstrates `fallback` transitioning from `loading` to `error` with `retry()`         |
+| Island    | Resource                         | Loading                                                                                                      |
+| --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `format`  | Compiled into `host.lynx.bundle` | Available with the host; emits one-way `context.emit` events to `onEvent` and renders host state via `props` |
+| `label`   | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                                                |
+| `math`    | `math.lynx.bundle`               | Default `async`, emitting `context.emit` events and awaiting the async `onEvent` return value                |
+| `slow`    | `/slow/label.lynx.bundle`        | Default `async` delayed by 2.5s in the dev server to showcase the `loading` fallback                         |
+| `missing` | `missing.lynx.bundle` (404)      | Demonstrates `fallback` transitioning from `loading` to `error` with `retry()`                               |
 
 The [host build](./rsbuild.config.js) declares `format.lynxml` as an inline
 resource. Application code references its name without importing the XML file:
@@ -57,15 +57,22 @@ an independent bundle.
 
 The [label entry](./xml/label.lynxml) calls `registerIsland(factory)` in its
 main script when `__ISLAND__` is true. The Rslib configuration applies
-`pluginIslands()` from `@lynx-js/islands/rsbuild` to the label and math bundles.
-The plugin defines the boolean flag at build time for both threads.
+`pluginIslands()` from `@lynx-js/islands/rsbuild` to the label and math bundles,
+and the host Rsbuild configuration applies `pluginIslands({ inline })` to the
+inline format entry. The plugin defines the `__ISLAND__` boolean flag at build
+time for both threads.
+
 The host calls the factory for each mounted instance. The label renders its
 title immediately, then requests an uppercase copy from the background thread
 in `onBackgroundReady`. Each instance uses its own reply event and a revision
 number so replies cannot cross instances or overwrite a newer update. The
-[math entry](./xml/math.lynxml) exposes the same factory through
-`module.exports.create` and exports `add` separately. Its background script
-registers its request listener when the entry loads.
+[format entry](./xml/format.lynxml) and [math entry](./xml/math.lynxml) expose
+their factories through `module.exports.create` (with `math` also exporting
+`add` and `multiply`) and notify the host via `context.emit` from `render`:
+`format` uses one-way emission with host state flowing back via `update(props)`,
+while `math` reads the Promise returned by `context.emit` to receive the host's
+async `onEvent` return value. Their background scripts stay completely decoupled
+from host events.
 Keep ES module `import` and `export` declarations in the host or build files.
 
 ## Run in Android Lynx Explorer
@@ -95,7 +102,9 @@ The standalone page shows `Hello from standalone LynXML` by default and accepts
 a `title` through page data. A second row changes from `Background thread: waiting`
 to `Background thread: HELLO FROM STANDALONE LYNXML` after the background reply.
 Its local `mountAsPage` adapter includes the
-prebuilt `@lynx-js/lynx-runtime/iife/mts` script for lifecycle and flushing.
+prebuilt `@lynx-js/lynx-runtime/iife/mts` script for lifecycle and flushing,
+and supplies a preview `context.emit` that resolves to `undefined` (or to an
+optional preview handler's return value), so the renderer runs unchanged.
 The main thread listens for a ready announcement and sends a probe; the
 background thread announces readiness and answers probes after registering its
 request listener. This supports either thread starting first. The production

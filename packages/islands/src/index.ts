@@ -8,19 +8,12 @@
  * its renderer on the main thread. Each renderer owns its container contents.
  * @packageDocumentation
  */
-export {
-  allocateIslandInstanceId,
-  initializeIslandBackground,
-  registerIslandEventListener,
-} from './background.js';
+export { initializeIslandBackground } from './background.js';
 export type { IslandEvent, IslandEventValue } from './background.js';
-export { emitIslandEvent } from './emit-island-event.js';
-export type { IslandEventCallback } from './emit-island-event.js';
 export { requestIslandBundle } from './bundle.js';
 export { mountIsland } from './main.js';
 export { registerInlineIsland } from './inline.js';
 export type {
-  IslandBackgroundContext,
   IslandModule,
   IslandRenderContext,
   IslandRenderer,
