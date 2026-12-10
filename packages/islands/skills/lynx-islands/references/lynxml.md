@@ -118,9 +118,52 @@ This example keeps the initial title visible and adds a second row with the uppe
 </lynx>
 ```
 
-The host calls `onBackgroundReady(props, context)` after the background entry has executed and the renderer is mounted. Register the reply listener before sending the first request, and use the latest props supplied to that hook. Prop updates reuse the same instance; disposal removes only that instance's listener and nodes. Only JSON-serializable basic data crosses threads in `props` — never expect function callbacks inside `props`, as they cannot be received in `render` or `update`.
+The host calls `onBackgroundReady(props)` after the background entry has executed and the renderer is mounted. Register the reply listener before sending the first request, and use the latest props supplied to that hook. Prop updates reuse the same instance; disposal removes only that instance's listener and nodes. Only JSON-serializable basic data crosses threads in `props` — never expect function callbacks inside `props`, as they cannot be received in `render` or `update`.
 
-To send business events from `<script thread="background">` directly to the host's `onEvent` handler, read `context?.instanceId` in `onBackgroundReady` and forward it in your request payload. Call `emitIslandEvent(instanceId, event, callback?)` only when the ID is present; pass an optional third `callback` argument when you expect a single background-thread reply from the host rather than embedding functions in `event`. Older hosts and standalone previews may omit the context or ignore the callback; request/reply interactions still work. `pluginIslands()` injects `emitIslandEvent` without an ES module `import`.
+## Emit business events to the host
+
+Use standard one-way data flow between the host and the island: `props` flow down into `render` and `update`, and business events flow up through `context.emit(event)` supplied to `render(context, props)`.
+
+Save `context.emit` in `render` and call it whenever the island needs to notify the host's `onEvent` handler (for example, on user tap via `__AddEventListener`, or after a background result arrives):
+
+```js
+// Inside createLabel() in <script thread="main">
+let emit;
+
+const renderer = {
+  render(context, props) {
+    container = context.container;
+    emit = context.emit;
+    // ...create nodes and attach listeners...
+    __AddEventListener(button, 'tap', onTap, {});
+  },
+  update(props) {
+    // Reflect any updated state the host passes back through props.
+    __SetAttribute(statusRaw, 'text', props.status || 'waiting');
+  },
+  dispose() {
+    __RemoveEventListener(button, 'tap', onTap, {});
+    emit = undefined;
+    // ...remove nodes...
+  },
+};
+
+function onTap() {
+  // 1) One-way notification (preferred when host updates UI via props):
+  // emit?.({ type: 'submit', title: currentTitle });
+
+  // 2) Or read the return value (sync or async) from the host's onEvent handler:
+  void emit?.({ type: 'submit', title: currentTitle }).then(reply => {
+    if (disposed || !reply) return;
+    __SetAttribute(statusRaw, 'text', reply.status);
+    __FlushElementTree();
+  });
+}
+```
+
+- **No background script required for UI events**: pure UI islands can notify the host directly from `<script thread="main">` without `<script thread="background">`, `GlobalEventEmitter`, or `pluginIslands()`.
+- **One-way `props` or direct return value**: for UI state updates, the host can update state and pass new `props` to `update(props)`. When the producer needs a direct reply, return a JSON-serializable value (or a Promise resolving to one) from `onEvent`, and read it from the Promise returned by `context.emit(event)` (remembering to check `disposed` and call `__FlushElementTree()` before mutating nodes asynchronously).
+- **Standalone native preview**: `mountAsPage` does not supply `context.emit`, so calling `emit?.(...)` is a safe no-op in raw previews.
 
 Read [Build and mount the Island](./build.md) when preparing the renderer for a consuming host.
 

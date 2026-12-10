@@ -2,13 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { runOnBackground, useMainThreadRef, useRef } from '@lynx-js/react';
+import {
+  runOnBackground,
+  runOnMainThread,
+  useMainThreadRef,
+  useRef,
+} from '@lynx-js/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
 import type { MainThread, ViewProps } from '@lynx-js/types';
 
+import type { IslandEvent } from '../background.js';
 import { mountIsland } from '../main.js' with { runtime: 'shared' };
 import type { IslandRenderer } from '../main.js';
-import type { IslandResource } from './useIsland.js';
+import type { IslandEventDispatchResult, IslandResource } from './useIsland.js';
 
 interface MountedIsland<Props> {
   url: string;
@@ -18,7 +24,13 @@ interface MountedIsland<Props> {
   propsRevision: number;
   firstScreen: boolean;
   notified: boolean;
+  active: boolean;
 }
+
+type MainThreadEventBridge = (
+  replyId: number,
+  event: IslandEvent,
+) => Promise<IslandEventDispatchResult | undefined>;
 
 interface IslandContainer<Props> {
   attach(
@@ -26,13 +38,14 @@ interface IslandContainer<Props> {
     input: ContainerInput<Props>,
     report: (error: unknown, isMountError?: boolean) => void,
     notifyMountSuccess?: () => void,
+    emitEvent?: MainThreadEventBridge,
   ): () => void;
+  resolveReply(replyId: number, value: unknown): void;
 }
 
 interface ContainerInput<Props> {
   url: string;
   name: string;
-  instanceId: string;
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
   bundleName: string | undefined;
@@ -51,6 +64,16 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   let instance: MountedIsland<Props> | undefined;
   let refRevision: number | undefined;
   let unbind: (() => void) | undefined;
+  let currentEmit: MainThreadEventBridge | undefined;
+  let nextReplyId = 0;
+  const pendingReplies = new Map<number, (value: unknown) => void>();
+
+  function clearPendingReplies(): void {
+    for (const resolve of pendingReplies.values()) {
+      resolve(undefined);
+    }
+    pendingReplies.clear();
+  }
 
   function bindContainer(
     container: ElementRef,
@@ -77,6 +100,9 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       unbind = undefined;
       refRevision = undefined;
       lease = undefined;
+      currentEmit = undefined;
+      if (previousInstance) previousInstance.active = false;
+      clearPendingReplies();
       try {
         previousUnbind?.();
       } catch (error) {
@@ -132,6 +158,8 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
     if (
       instance && (instance.url !== input.url || instance.name !== input.name)
     ) {
+      instance.active = false;
+      clearPendingReplies();
       const previous = instance.renderer;
       instance = undefined;
       try {
@@ -142,20 +170,48 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
     }
     try {
       if (!input.showingFallback && !instance && input.bundleName) {
-        instance = {
+        const mounted: MountedIsland<Props> = {
           url: input.url,
           name: input.name,
-          renderer: mountIsland(
-            input.bundleName,
-            input.name,
-            container,
-            input.props,
-          ),
+          renderer: undefined as unknown as IslandRenderer<Props>,
           props: input.props,
           propsRevision: input.propsRevision,
           firstScreen: input.firstScreen,
           notified: false,
+          active: true,
         };
+        const emit = (event: IslandEvent): Promise<unknown> => {
+          if (!mounted.active || !currentEmit) {
+            return Promise.resolve(undefined);
+          }
+          const replyId = ++nextReplyId;
+          const bridge = currentEmit;
+          return new Promise(resolve => {
+            pendingReplies.set(replyId, resolve);
+            void bridge(replyId, event).then(result => {
+              if (!result || result.done) {
+                const finish = pendingReplies.get(replyId);
+                if (finish) {
+                  pendingReplies.delete(replyId);
+                  finish(mounted.active ? result?.value : undefined);
+                }
+              }
+            });
+          });
+        };
+        try {
+          mounted.renderer = mountIsland(
+            input.bundleName,
+            input.name,
+            container,
+            input.props,
+            emit,
+          );
+        } catch (error) {
+          mounted.active = false;
+          throw error;
+        }
+        instance = mounted;
         notifyMountSuccess?.();
       } else if (instance) {
         const hydrating = instance.firstScreen && !input.firstScreen;
@@ -169,9 +225,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       }
       if (instance && input.backgroundReady && !instance.notified) {
         instance.notified = true;
-        instance.renderer.onBackgroundReady?.(input.props, {
-          instanceId: input.instanceId,
-        });
+        instance.renderer.onBackgroundReady?.(input.props);
       }
     } catch (error) {
       report(error, !instance);
@@ -179,12 +233,14 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   }
 
   return {
-    attach(element, input, report, notifyMountSuccess) {
+    attach(element, input, report, notifyMountSuccess, emitEvent) {
       // ReactLynx's main-thread ref wraps the native handle in a non-enumerable getter.
       const container =
         (element as MainThread.Element & { readonly element: ElementRef })
           .element;
       bindContainer(container, report);
+      currentEmit = emitEvent;
+      if (!emitEvent) clearPendingReplies();
       bindRef(element, input, report);
       updateRenderer(container, input, report, notifyMountSuccess);
 
@@ -196,6 +252,12 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
           if (lease === currentLease) release?.(report);
         });
       };
+    },
+    resolveReply(replyId, value) {
+      const finish = pendingReplies.get(replyId);
+      if (!finish) return;
+      pendingReplies.delete(replyId);
+      finish(value);
     },
   };
 }
@@ -210,6 +272,9 @@ export function useIslandRenderer<Props>({
   backgroundReady,
   hadMountError,
   showingFallback,
+  hasOnEvent,
+  replyResolverRef,
+  onIslandEvent,
   onMainThreadError,
   onMountSuccess,
 }: IslandResource & {
@@ -231,6 +296,21 @@ export function useIslandRenderer<Props>({
   const { propsRevision, refRevision } = tracked;
   const firstScreen = __MAIN_THREAD__;
   const containerRef = useMainThreadRef<IslandContainer<Props>>();
+  const resolveReplyOnMainThread = (
+    replyId: number,
+    payload: { value?: unknown },
+  ): void => {
+    'main thread';
+    containerRef.current?.resolveReply(replyId, payload.value);
+  };
+  if (!__MAIN_THREAD__) {
+    replyResolverRef.current = (replyId: number, value: unknown): void => {
+      void runOnMainThread(resolveReplyOnMainThread)(
+        replyId,
+        value === undefined ? {} : { value },
+      );
+    };
+  }
   return element => {
     'main thread';
     if (!element) return undefined;
@@ -239,12 +319,14 @@ export function useIslandRenderer<Props>({
     const notifyMountSuccessOnBackground = hadMountError
       ? runOnBackground(onMountSuccess)
       : undefined;
+    const emitOnBackground = hasOnEvent
+      ? runOnBackground(onIslandEvent)
+      : undefined;
     return container.attach(
       element,
       {
         url,
         name,
-        instanceId,
         props,
         mainRef,
         bundleName,
@@ -261,6 +343,14 @@ export function useIslandRenderer<Props>({
         ? () => {
           void notifyMountSuccessOnBackground(instanceId);
         }
+        : undefined,
+      emitOnBackground
+        ? (replyId, event) =>
+          emitOnBackground(
+            instanceId,
+            replyId,
+            event,
+          ) as Promise<IslandEventDispatchResult | undefined>
         : undefined,
     );
   };

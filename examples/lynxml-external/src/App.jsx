@@ -47,10 +47,11 @@ function formatMetrics(metrics) {
 export function App() {
   const [error, setError] = useState('');
   const [formatEventStatus, setFormatEventStatus] = useState(
-    'Waiting for inline BTS event...',
+    'Waiting for inline Island event...',
   );
+  const [formatBadge, setFormatBadge] = useState('Waiting for host');
   const [mathEventStatus, setMathEventStatus] = useState(
-    'Waiting for external BTS event...',
+    'Waiting for external Island event...',
   );
   const [slowMetrics, setSlowMetrics] = useState('Waiting for metrics...');
 
@@ -62,12 +63,12 @@ export function App() {
         <Island
           id='format-island'
           entry={{ name: 'format' }}
-          props={{ title: 'Hello from inline Island' }}
+          props={{ title: 'Hello from inline Island', badge: formatBadge }}
           fallback={renderIslandFallback('Format Island')}
-          onEvent={(event, callback) => {
+          onEvent={event => {
             if (event.type === 'formatted') {
-              setFormatEventStatus(`Host onEvent (BTS): ${event.title}`);
-              callback?.({ badge: 'Verified by host (sync)' });
+              setFormatEventStatus(`Host onEvent: ${event.title}`);
+              setFormatBadge('Verified by host (props)');
             }
           }}
           onError={setError}
@@ -93,16 +94,15 @@ export function App() {
           entry={{ url: __MATH_BUNDLE_URL__, name: 'math' }}
           props={{ a: 6, b: 7 }}
           fallback={renderIslandFallback('Math Island')}
-          onEvent={(event, callback) => {
+          onEvent={async event => {
             if (event.type === 'product') {
               setMathEventStatus(
-                `Host onEvent (BTS): ${event.a} * ${event.b} = ${event.product}`,
+                `Host onEvent: ${event.a} * ${event.b} = ${event.product}`,
               );
-              void Promise.resolve().then(() => {
-                callback?.({
-                  label: `Host confirmed ${event.product} (async)`,
-                });
-              });
+              await Promise.resolve();
+              return {
+                label: `Host confirmed ${event.product} (async return)`,
+              };
             }
           }}
           onError={setError}

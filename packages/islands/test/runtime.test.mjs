@@ -6,11 +6,8 @@ import assert from 'node:assert/strict';
 
 import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 
-let allocateIslandInstanceId;
-let emitIslandEvent;
 let initializeIslandBackground;
 let mountIsland;
-let registerIslandEventListener;
 let requestIslandBundle;
 
 function loadRuntime() {
@@ -36,11 +33,8 @@ function globals(values) {
 
 beforeEach(async () => {
   ({
-    allocateIslandInstanceId,
-    emitIslandEvent,
     initializeIslandBackground,
     mountIsland,
-    registerIslandEventListener,
     requestIslandBundle,
   } = await loadRuntime());
   const page = { id: 0 };
@@ -545,18 +539,27 @@ test('mount context uses the current page and each resolved container without ca
   mountIsland('context', 'card', firstContainer, { title: 'First' });
   page = nextPage;
   mountIsland('context', 'card', nextContainer, { title: 'Next' });
-  assert.deepEqual(contexts, [
-    [{
-      page: firstPage,
-      pageId: 0,
-      container: firstContainer,
-    }, { title: 'First' }],
-    [{
-      page: nextPage,
-      pageId: 9,
-      container: nextContainer,
-    }, { title: 'Next' }],
-  ]);
+  assert.equal(contexts.length, 2);
+  assert.equal(typeof contexts[0][0].emit, 'function');
+  assert.equal(typeof contexts[1][0].emit, 'function');
+  assert.deepEqual(
+    contexts.map(([{ page: p, pageId, container }, props]) => [
+      { page: p, pageId, container },
+      props,
+    ]),
+    [
+      [{
+        page: firstPage,
+        pageId: 0,
+        container: firstContainer,
+      }, { title: 'First' }],
+      [{
+        page: nextPage,
+        pageId: 9,
+        container: nextContainer,
+      }, { title: 'Next' }],
+    ],
+  );
   assert.equal(loads, 1);
 });
 
@@ -599,265 +602,62 @@ test('a missing mount page or container disposes the renderer before its render 
   }
 });
 
-test('empty mount IDs neither subscribe nor emit, including the injected LynXML helper', async () => {
-  const { emitIslandEvent: emitFromLynXML } = await import(
-    '../lib/emit-island-event.js'
-  );
-  globals({ lynx: { getJSModule: assert.fail } });
-  const cleanup = registerIslandEventListener('', assert.fail);
-  emitIslandEvent('', { type: 'tick' });
-  emitFromLynXML('', { type: 'tick' });
-  cleanup();
-});
-
-const islandEventName = '@lynx-js/islands:event';
-
-function installEventEmitter() {
-  const listeners = new Map();
-  const emitter = {
-    addListener(name, fn) {
-      const list = listeners.get(name) ?? [];
-      list.push(fn);
-      listeners.set(name, list);
+test('mountIsland passes emit into render context and resolves sync, async, and default replies', async () => {
+  const received = [];
+  let defaultEmit;
+  let customEmit;
+  let asyncEmit;
+  globals({
+    lynx: {
+      loadScript: () => ({
+        create: () => ({
+          render(context, props) {
+            if (props.mode === 'custom') {
+              customEmit = context.emit;
+            } else if (props.mode === 'async') {
+              asyncEmit = context.emit;
+            } else {
+              defaultEmit = context.emit;
+            }
+          },
+          update: () => undefined,
+          dispose: () => undefined,
+        }),
+      }),
     },
-    removeListener(name, fn) {
-      const list = listeners.get(name);
-      if (!list) return;
-      const index = list.indexOf(fn);
-      if (index !== -1) list.splice(index, 1);
-    },
-    emit(name, args) {
-      listeners.get(name)?.forEach(fn => fn(...args));
-    },
-  };
-  const host = Object.freeze({
-    getJSModule(name) {
-      return name === 'GlobalEventEmitter' ? emitter : undefined;
-    },
-  });
-  globals({ lynx: host });
-  return { listeners, emitter };
-}
-
-test('background events route through GlobalEventEmitter by instanceId without mutating lynx', async () => {
-  installEventEmitter();
-  const nested = await loadRuntime();
-  const mountA = allocateIslandInstanceId();
-  const mountB = nested.allocateIslandInstanceId();
-  assert.ok(mountA && mountB);
-  assert.notEqual(mountA, allocateIslandInstanceId());
-  assert.notEqual(mountA, mountB);
-  const receivedA = [];
-  const receivedB = [];
-  const cleanupA = registerIslandEventListener(mountA, event => {
-    receivedA.push(event);
-  });
-  const cleanupB = nested.registerIslandEventListener(mountB, event => {
-    receivedB.push(event);
+    __LoadStyleSheet: undefined,
+    __AdoptStyleSheet: undefined,
   });
 
-  nested.emitIslandEvent(mountA, { type: 'tick', value: 1 });
-  emitIslandEvent(mountB, { type: 'tick', value: 2 });
-  emitIslandEvent('unknown', { type: 'tick', value: 3 });
-  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
-  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
+  mountIsland('emit-bundle', 'card', { id: 1 }, { mode: 'default' });
+  assert.equal(typeof defaultEmit, 'function');
+  assert.equal(await defaultEmit({ type: 'ignored' }), undefined);
 
-  // Cleaning up an earlier listener leaves another listener on the same ID intact.
-  const second = [];
-  const cleanupSecond = registerIslandEventListener(mountA, event => {
-    second.push(event);
-  });
-  cleanupA();
-  emitIslandEvent(mountA, { type: 'tick', value: 4 });
-  assert.deepEqual(receivedA, [{ type: 'tick', value: 1 }]);
-  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
-
-  cleanupSecond();
-  cleanupB();
-  emitIslandEvent(mountA, { type: 'tick', value: 5 });
-  emitIslandEvent(mountB, { type: 'tick', value: 6 });
-  assert.deepEqual(second, [{ type: 'tick', value: 4 }]);
-  assert.deepEqual(receivedB, [{ type: 'tick', value: 2 }]);
-
-  // Missing global lynx or getJSModule is a safe no-op for both register and emit.
-  globals({ lynx: {} });
-  const noopCleanup = registerIslandEventListener('mount-a', assert.fail);
-  assert.equal(noopCleanup(), undefined);
-  assert.equal(
-    emitIslandEvent('mount-a', { type: 'tick', value: 7 }),
-    undefined,
-  );
-  globals({ lynx: undefined });
-  assert.equal(
-    registerIslandEventListener('mount-a', assert.fail)(),
-    undefined,
-  );
-  assert.equal(
-    emitIslandEvent('mount-a', { type: 'tick', value: 8 }),
-    undefined,
-  );
-});
-
-test('mount churn leaves one host event key and detaches only after the last subscription', async () => {
-  const { listeners } = installEventEmitter();
-  emitIslandEvent('unknown', { type: 'ignored' });
-  assert.equal(listeners.size, 0);
-  for (let index = 0; index < 1000; index++) {
-    registerIslandEventListener(`mount-${index}`, assert.fail)();
-  }
-  const active = rstest.fn();
-  const cleanup = registerIslandEventListener('active', active);
-  assert.deepEqual([...listeners.keys()], [islandEventName]);
-  assert.equal(listeners.get(islandEventName).length, 1);
-  await Promise.resolve();
-  emitIslandEvent('mount-999', { type: 'ignored' });
-  emitIslandEvent('active', { type: 'tick' });
-  assert.deepEqual(active.mock.calls, [[{ type: 'tick' }]]);
-  cleanup();
-  await Promise.resolve();
-  assert.deepEqual(listeners.get(islandEventName), []);
-});
-
-test('each registration of the same callback has an independent cleanup', () => {
-  const { listeners } = installEventEmitter();
-  const handler = rstest.fn();
-  const first = registerIslandEventListener('id', handler);
-  const second = registerIslandEventListener('id', handler);
-  assert.equal(listeners.get(islandEventName).length, 1);
-  const event = { type: 'tick' };
-  emitIslandEvent('id', event);
-  assert.equal(handler.mock.calls.length, 2);
-  first();
-  first();
-  emitIslandEvent('id', event);
-  assert.equal(handler.mock.calls.length, 3);
-  second();
-  emitIslandEvent('id', event);
-  assert.equal(handler.mock.calls.length, 3);
-});
-
-test('nested dispatch sees new listeners while the outer dispatch respects cancellations', () => {
-  installEventEmitter();
-  const calls = [];
-  const id = allocateIslandInstanceId();
-  const self = registerIslandEventListener(id, () => {
-    self();
-    cancel();
-    registerIslandEventListener(id, event => calls.push(`new:${event.type}`));
-    emitIslandEvent(id, { type: 'nested' });
-  });
-  registerIslandEventListener(id, event => calls.push(`next:${event.type}`));
-  const cancel = registerIslandEventListener(id, assert.fail);
-  emitIslandEvent(id, { type: 'outer' });
-  assert.deepEqual(calls, ['next:nested', 'new:nested', 'next:outer']);
-});
-
-test('cleanup from another bundle does not skip later host listeners', async () => {
-  const { emitter, listeners } = installEventEmitter();
-  const otherBundle = await loadRuntime();
-  const cleanup = registerIslandEventListener('earlier', assert.fail);
-  const cleanupOther = otherBundle.registerIslandEventListener('id', cleanup);
-  const last = rstest.fn();
-  emitter.addListener(islandEventName, last);
-  const event = { type: 'tick' };
-  emitIslandEvent('id', event);
-  assert.deepEqual(last.mock.calls, [['id', event]]);
-  cleanupOther();
-  await Promise.resolve();
-  assert.deepEqual(listeners.get(islandEventName), [last]);
-});
-
-test('a runtime isolates identical instance IDs on different page emitters', async () => {
-  const first = installEventEmitter();
-  const firstListener = rstest.fn();
-  const cleanup = registerIslandEventListener('id', firstListener);
-  installEventEmitter();
-  const secondListener = rstest.fn();
-  registerIslandEventListener('id', secondListener);
-  emitIslandEvent('id', { type: 'second' });
-  first.emitter.emit(islandEventName, ['id', { type: 'first' }]);
-  assert.deepEqual(firstListener.mock.calls, [[{ type: 'first' }]]);
-  assert.deepEqual(secondListener.mock.calls, [[{ type: 'second' }]]);
-  cleanup();
-  await Promise.resolve();
-  assert.deepEqual(first.listeners.get(islandEventName), []);
-});
-
-test('background event callbacks reply once across bundles, preserve arity, and ignore calls after cleanup', async () => {
-  installEventEmitter();
-  const producer = await loadRuntime();
-  const id = allocateIslandInstanceId();
-
-  // Synchronous reply with value, once semantics, and undefined `this`.
-  const syncResults = [];
-  const syncThis = [];
-  let secondReply;
-  const cleanupFirst = registerIslandEventListener(id, (event, callback) => {
-    assert.equal(event.type, 'confirm');
-    assert.equal(typeof callback, 'function');
-    callback({ accepted: true });
-    callback({ accepted: false });
-  });
-  const cleanupSecond = registerIslandEventListener(id, (_event, callback) => {
-    secondReply = callback;
-  });
-  producer.emitIslandEvent(id, { type: 'confirm' }, function(result) {
-    syncThis.push(this);
-    syncResults.push(result);
-  });
-  secondReply({ accepted: false });
-  assert.deepEqual(syncResults, [{ accepted: true }]);
-  assert.deepEqual(syncThis, [undefined]);
-  cleanupFirst();
-  cleanupSecond();
-
-  // Async reply with 0 arguments preserves arity, and stale unsubscribed listeners
-  // neither fire the callback nor consume the once guard for active listeners.
-  let staleReply;
-  let activeReply;
-  const cleanupStale = registerIslandEventListener(id, (_event, callback) => {
-    staleReply = callback;
-  });
-  const cleanupActive = registerIslandEventListener(id, (_event, callback) => {
-    activeReply = callback;
-  });
-  const ack = rstest.fn();
-  producer.emitIslandEvent(id, { type: 'ping' }, ack);
-  cleanupStale();
-  staleReply('stale');
-  assert.equal(ack.mock.calls.length, 0);
-  activeReply();
-  activeReply('late');
-  assert.deepEqual(ack.mock.calls, [[]]);
-  cleanupActive();
-
-  // Re-entrant reply inside the producer callback is ignored.
-  let reentrantReply;
-  const reentrantCalls = [];
-  const cleanupReentrant = registerIslandEventListener(
-    id,
-    (_event, callback) => {
-      reentrantReply = callback;
-      callback('first');
+  mountIsland(
+    'emit-bundle',
+    'card',
+    { id: 2 },
+    { mode: 'custom' },
+    event => {
+      received.push(event);
+      return { accepted: true };
     },
   );
-  producer.emitIslandEvent(id, { type: 'reenter' }, value => {
-    reentrantCalls.push(value);
-    reentrantReply('nested');
+  assert.equal(typeof customEmit, 'function');
+  assert.deepEqual(await customEmit({ type: 'submitted', ok: true }), {
+    accepted: true,
   });
-  assert.deepEqual(reentrantCalls, ['first']);
-  cleanupReentrant();
+  assert.deepEqual(received, [{ type: 'submitted', ok: true }]);
 
-  // Omitting callback passes a single argument; empty instanceId never invokes callback.
-  const argCounts = [];
-  const cleanupArity = registerIslandEventListener(id, function() {
-    argCounts.push(arguments.length);
-  });
-  producer.emitIslandEvent(id, { type: 'notify' });
-  producer.emitIslandEvent(id, { type: 'notify' }, undefined);
-  assert.deepEqual(argCounts, [1, 1]);
-  const neverCalled = rstest.fn();
-  producer.emitIslandEvent('', { type: 'ignored' }, neverCalled);
-  assert.equal(neverCalled.mock.calls.length, 0);
-  cleanupArity();
+  mountIsland(
+    'emit-bundle',
+    'card',
+    { id: 3 },
+    { mode: 'async' },
+    async event => {
+      await Promise.resolve();
+      return { echoed: event.type };
+    },
+  );
+  assert.deepEqual(await asyncEmit({ type: 'ping' }), { echoed: 'ping' });
 });

@@ -7,9 +7,10 @@
 
     module.exports.create = function () {
       const background = lynx.getJSContext();
-      let container, sum, product, hostCallback, reply, instanceId;
+      let container, sum, product, hostReplyRow, reply, emit;
       let revision = 0;
       let ready = false;
+      let disposed = false;
 
       function row(pageId, initialText) {
         const text = __CreateText(pageId);
@@ -21,22 +22,30 @@
       }
 
       function showProduct({ data }) {
-        if (data.revision !== revision) return;
-        if (data.product !== undefined) {
-          __SetAttribute(
-            product.raw,
-            'text',
-            `Background thread: multiply(${data.a}, ${data.b}) = ${data.product}`,
-          );
-        }
-        if (data.hostReply !== undefined) {
-          __SetAttribute(
-            hostCallback.raw,
-            'text',
-            `Host callback reply: ${data.hostReply}`,
-          );
-        }
+        if (disposed || data.revision !== revision) return;
+        const currentRevision = data.revision;
+        __SetAttribute(
+          product.raw,
+          'text',
+          `Background thread: multiply(${data.a}, ${data.b}) = ${data.product}`,
+        );
         __FlushElementTree();
+        void emit?.({
+          type: 'product',
+          a: data.a,
+          b: data.b,
+          product: data.product,
+        }).then(hostReply => {
+          if (disposed || currentRevision !== revision) return;
+          if (hostReply && typeof hostReply.label === 'string') {
+            __SetAttribute(
+              hostReplyRow.raw,
+              'text',
+              `Host return value: ${hostReply.label}`,
+            );
+            __FlushElementTree();
+          }
+        });
       }
 
       function showSum({ a, b }) {
@@ -46,35 +55,37 @@
       function requestProduct({ a, b }) {
         background.dispatchEvent({
           type: 'math:multiply',
-          data: { a, b, reply, revision: ++revision, instanceId },
+          data: { a, b, reply, revision: ++revision },
         });
       }
 
       return {
-        render({ container: hostContainer, pageId }, props) {
+        render({ container: hostContainer, pageId, emit: hostEmit }, props) {
           container = hostContainer;
+          emit = hostEmit;
           sum = row(pageId);
           product = row(pageId);
-          hostCallback = row(pageId, 'Host callback reply: waiting');
+          hostReplyRow = row(pageId, 'Host return value: waiting');
           reply = 'math:product:' + __GetElementUniqueID(sum.text);
           showSum(props);
         },
-        onBackgroundReady(props, context) {
+        onBackgroundReady(props) {
           ready = true;
-          instanceId = context?.instanceId;
           background.addEventListener(reply, showProduct);
           requestProduct(props);
         },
         update(props) {
           showSum(props);
-          __SetAttribute(hostCallback.raw, 'text', 'Host callback reply: waiting');
+          __SetAttribute(hostReplyRow.raw, 'text', 'Host return value: waiting');
           if (ready) requestProduct(props);
         },
         dispose() {
+          disposed = true;
           if (ready) background.removeEventListener(reply, showProduct);
           if (sum) __RemoveElement(container, sum.text);
           if (product) __RemoveElement(container, product.text);
-          if (hostCallback) __RemoveElement(container, hostCallback.text);
+          if (hostReplyRow) __RemoveElement(container, hostReplyRow.text);
+          emit = undefined;
           __FlushElementTree();
         },
       };
@@ -86,23 +97,11 @@
 
     const main = lynx.getCoreContext();
     main.addEventListener('math:multiply', ({ data }) => {
-      const { a, b, revision, reply, instanceId } = data;
-      const product = multiply(a, b);
-      main.dispatchEvent({ type: reply, data: { a, b, revision, product } });
-      if (instanceId) {
-        emitIslandEvent(
-          instanceId,
-          { type: 'product', a, b, product },
-          hostReply => {
-            if (hostReply && typeof hostReply.label === 'string') {
-              main.dispatchEvent({
-                type: reply,
-                data: { revision, hostReply: hostReply.label },
-              });
-            }
-          },
-        );
-      }
+      const { a, b, revision, reply } = data;
+      main.dispatchEvent({
+        type: reply,
+        data: { a, b, revision, product: multiply(a, b) },
+      });
     });
   </script>
 </lynx>

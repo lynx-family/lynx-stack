@@ -4,9 +4,8 @@
 
 import { beforeEach, expect, rstest, test } from '@rstest/core';
 
-import { emitIslandEvent } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
-import { runOnMainThread, useEffect, useMainThreadRef } from '@lynx-js/react';
+import { runOnMainThread, useMainThreadRef } from '@lynx-js/react';
 import {
   fireEvent,
   render,
@@ -69,17 +68,23 @@ beforeEach(async () => {
   ]);
 });
 
-test('background events route directly by mount without main-thread round-trips or stale deliveries', async () => {
-  const main = globalThis.lynxTestingEnv.mainThread;
-  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
-  const instanceIds = [];
+function emitOnMainThread(emit, event) {
+  globalThis.lynxTestingEnv.switchToMainThread();
+  try {
+    return emit(event);
+  } finally {
+    globalThis.lynxTestingEnv.switchToBackgroundThread();
+  }
+}
+
+test('context.emit routes one-way events per mount to onEvent and ignores stale instances', async () => {
+  const emits = [];
   const updates = rstest.fn();
   for (const name of ['quote', 'other']) {
     inlineModules.main.registerInlineIsland(name, () => ({
       create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
+        render(context) {
+          emits.push(context.emit);
         },
         update: updates,
         dispose: rstest.fn(),
@@ -114,95 +119,96 @@ test('background events route directly by mount without main-thread round-trips 
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  expect(instanceIds).toHaveLength(2);
-  const [leftId, rightId] = instanceIds;
-  expect(leftId).not.toBe(rightId);
-
-  const mainDispatch = rstest.spyOn(main.lynx.getJSContext(), 'dispatchEvent');
-  const bgDispatch = rstest.spyOn(background.getCoreContext(), 'dispatchEvent');
+  expect(emits).toHaveLength(2);
+  const [emitLeft, emitRight] = emits;
   const tick = { type: 'tick', price: 42 };
 
-  // Producer background calls emitIslandEvent synchronously on BTS: zero cross-thread hops.
-  expect(emitIslandEvent(leftId, tick)).toBeUndefined();
+  const firstPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
+  await expect(firstPromise).resolves.toBeUndefined();
   expect(first).toHaveBeenCalledExactlyOnceWith(tick);
   expect(first.mock.contexts).toEqual([undefined]);
   expect(sibling).not.toHaveBeenCalled();
-  expect(mainDispatch).not.toHaveBeenCalled();
-  expect(bgDispatch).not.toHaveBeenCalled();
 
   // Updating onEvent uses the latest handler without triggering renderer.update(props).
   rerender(ui('quote', latest));
   await waitSchedule();
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(rightId, tick);
+  void emitOnMainThread(emitLeft, tick);
+  void emitOnMainThread(emitRight, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledExactlyOnceWith(tick);
   expect(sibling).toHaveBeenCalledExactlyOnceWith(tick);
   expect(updates).not.toHaveBeenCalled();
 
-  // Errors thrown by onEvent are caught and reported to onError.
+  // Sync throws and rejected Promises from onEvent route to onError and resolve emit to undefined.
   const failing = rstest.fn(() => {
     throw Error('listener failed');
   });
   rerender(ui('quote', failing));
   await waitSchedule();
-  expect(() => emitIslandEvent(leftId, tick)).not.toThrow();
+  const failedPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
+  await expect(failedPromise).resolves.toBeUndefined();
   expect(report).toHaveBeenCalledExactlyOnceWith('Error: listener failed');
 
   const rejecting = rstest.fn(() => Promise.reject(Error('async failure')));
   rerender(ui('quote', rejecting));
   await waitSchedule();
-  expect(emitIslandEvent(leftId, tick)).toBeUndefined();
+  const rejectedPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
   await expect(rejecting.mock.results[0].value).rejects.toThrow(
     'async failure',
   );
-  expect(report).toHaveBeenCalledTimes(1);
+  await waitSchedule();
+  await expect(rejectedPromise).resolves.toBeUndefined();
+  expect(report).toHaveBeenCalledTimes(2);
+  expect(report).toHaveBeenLastCalledWith('Error: async failure');
 
-  // Removing onEvent turns background emissions into a no-op.
+  // Removing onEvent resolves context.emit immediately to undefined.
   rerender(ui('quote', undefined));
   await waitSchedule();
-  emitIslandEvent(leftId, tick);
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(1);
 
-  // Switching entries (quote -> other -> quote) allocates fresh IDs and invalidates old IDs.
+  // Switching entries (quote -> other -> quote) invalidates old emit functions.
   rerender(ui('other', latest));
   await waitSchedule();
-  expect(instanceIds).toHaveLength(3);
-  const otherId = instanceIds[2];
-  expect(otherId).not.toBe(leftId);
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(otherId, tick);
+  expect(emits).toHaveLength(3);
+  const emitOther = emits[2];
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  void emitOnMainThread(emitOther, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(2);
 
   rerender(ui('quote', latest));
   await waitSchedule();
-  expect(instanceIds).toHaveLength(4);
-  const returnedId = instanceIds[3];
-  expect(returnedId).not.toBe(leftId);
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(otherId, tick);
-  emitIslandEvent(returnedId, tick);
+  expect(emits).toHaveLength(4);
+  const emitReturned = emits[3];
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  await expect(emitOnMainThread(emitOther, tick)).resolves.toBeUndefined();
+  void emitOnMainThread(emitReturned, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(3);
 
-  // Unmounting cleans up all registered listeners.
+  // Unmounting silences all emit functions.
   rerender(<view />);
   await waitSchedule();
-  emitIslandEvent(returnedId, tick);
-  emitIslandEvent(rightId, tick);
+  await expect(emitOnMainThread(emitReturned, tick)).resolves.toBeUndefined();
+  await expect(emitOnMainThread(emitRight, tick)).resolves.toBeUndefined();
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(3);
   expect(sibling).toHaveBeenCalledTimes(1);
   expect(first).toHaveBeenCalledTimes(1);
 });
 
-test('background event callbacks reply once synchronously or asynchronously and ignore stale mounts', async () => {
-  const main = globalThis.lynxTestingEnv.mainThread;
-  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
-  const instanceIds = [];
+test('context.emit resolves sync and async onEvent return values and cancels stale mounts', async () => {
+  const emits = [];
   for (const name of ['dialog', 'other']) {
     inlineModules.main.registerInlineIsland(name, () => ({
       create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
+        render(context) {
+          emits.push(context.emit);
         },
         update: rstest.fn(),
         dispose: rstest.fn(),
@@ -221,209 +227,142 @@ test('background event callbacks reply once synchronously or asynchronously and 
     />
   );
 
-  // Sync reply with value, once semantics, undefined receiver, and zero cross-thread hops.
-  const syncHandler = rstest.fn((event, callback) => {
-    if (event.type === 'confirm') {
-      callback?.({ accepted: true });
-      callback?.({ accepted: false });
-    }
-  });
-  const { rerender } = render(ui('dialog', syncHandler), {
-    enableMainThread: true,
-    enableBackgroundThread: true,
-  });
+  // Sync return value (including falsy JSON values) and undefined.
+  const { rerender } = render(
+    ui('dialog', event => {
+      if (event.type === 'confirm') return { accepted: true };
+      if (event.type === 'falsy') return event.value;
+      return undefined;
+    }),
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
   await waitSchedule();
-  const [mountId] = instanceIds;
+  const [emitDialog] = emits;
 
-  const mainDispatch = rstest.spyOn(main.lynx.getJSContext(), 'dispatchEvent');
-  const bgDispatch = rstest.spyOn(background.getCoreContext(), 'dispatchEvent');
-  const syncReply = rstest.fn();
-  emitIslandEvent(mountId, { type: 'confirm', id: 1 }, syncReply);
-  expect(syncReply).toHaveBeenCalledExactlyOnceWith({ accepted: true });
-  expect(syncReply.mock.contexts).toEqual([undefined]);
-  expect(mainDispatch).not.toHaveBeenCalled();
-  expect(bgDispatch).not.toHaveBeenCalled();
+  const syncPromise = emitOnMainThread(emitDialog, { type: 'confirm' });
+  await waitSchedule();
+  await expect(syncPromise).resolves.toEqual({ accepted: true });
 
-  // Zero-argument ack reply and replacing onEvent keeps in-flight replies for the same mount valid.
-  let pendingReply;
+  for (const value of [false, 0, '', null]) {
+    const falsyPromise = emitOnMainThread(emitDialog, { type: 'falsy', value });
+    await waitSchedule();
+    await expect(falsyPromise).resolves.toBe(value);
+  }
+
+  const undefinedPromise = emitOnMainThread(emitDialog, { type: 'noop' });
+  await waitSchedule();
+  await expect(undefinedPromise).resolves.toBeUndefined();
+
+  // Async Promise return value stays valid when onEvent is replaced on the same mount.
+  let resolveAsync;
   rerender(
-    ui('dialog', (_event, callback) => {
-      pendingReply = callback;
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveAsync = resolve;
+        }),
+    ),
+  );
+  await waitSchedule();
+  const asyncPromise = emitOnMainThread(emitDialog, { type: 'async' });
+  await waitSchedule();
+  rerender(ui('dialog', () => ({ replaced: true })));
+  await waitSchedule();
+  resolveAsync({ label: 'confirmed' });
+  await waitSchedule();
+  await expect(asyncPromise).resolves.toEqual({ label: 'confirmed' });
+
+  // Async undefined and async null stay distinct across cross-thread serialization.
+  rerender(
+    ui('dialog', async event => {
+      await Promise.resolve();
+      return event.type === 'null' ? null : undefined;
     }),
   );
   await waitSchedule();
-  const asyncAck = rstest.fn();
-  emitIslandEvent(mountId, { type: 'ack' }, asyncAck);
-  rerender(ui('dialog', rstest.fn()));
+  const asyncNull = emitOnMainThread(emitDialog, { type: 'null' });
+  const asyncUndefined = emitOnMainThread(emitDialog, { type: 'undef' });
   await waitSchedule();
-  pendingReply?.();
-  pendingReply?.('ignored');
-  expect(asyncAck).toHaveBeenCalledExactlyOnceWith();
+  await expect(asyncNull).resolves.toBeNull();
+  await expect(asyncUndefined).resolves.toBeUndefined();
 
-  // Synchronous errors thrown by the producer callback route to onError without double-firing.
-  const throwingReply = rstest.fn(() => {
-    throw Error('reply failed');
-  });
+  // Removing onEvent resolves pending async emit to undefined.
+  let resolveRemoved;
   rerender(
-    ui('dialog', (_event, callback) => {
-      callback?.({ accepted: true });
-      callback?.({ accepted: false });
-    }),
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveRemoved = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  expect(() =>
-    emitIslandEvent(mountId, { type: 'confirm', id: 2 }, throwingReply)
-  ).not.toThrow();
-  expect(throwingReply).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenCalledExactlyOnceWith('Error: reply failed');
-
-  // Removing onEvent ignores pending replies.
-  let removedReply;
-  rerender(
-    ui('dialog', (_event, callback) => {
-      removedReply = callback;
-    }),
-  );
+  const removedPromise = emitOnMainThread(emitDialog, { type: 'pending' });
   await waitSchedule();
-  const afterRemove = rstest.fn();
-  emitIslandEvent(mountId, { type: 'pending' }, afterRemove);
   rerender(ui('dialog', undefined));
   await waitSchedule();
-  removedReply?.({ accepted: true });
-  expect(afterRemove).not.toHaveBeenCalled();
+  resolveRemoved({ stale: true });
+  await waitSchedule();
+  await expect(removedPromise).resolves.toBeUndefined();
 
-  // Switching entries ignores pending replies from the superseded mount.
-  let switchedReply;
+  // Switching entries resolves pending async emit from the superseded mount to undefined.
+  let resolveSwitched;
   rerender(
-    ui('dialog', (_event, callback) => {
-      switchedReply = callback;
-    }),
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveSwitched = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  const afterSwitch = rstest.fn();
-  emitIslandEvent(mountId, { type: 'pending' }, afterSwitch);
-  rerender(
-    ui('other', (_event, callback) => {
-      callback?.({ accepted: true });
-    }),
-  );
+  const switchedPromise = emitOnMainThread(emitDialog, { type: 'pending' });
   await waitSchedule();
-  switchedReply?.({ accepted: true });
-  expect(afterSwitch).not.toHaveBeenCalled();
+  rerender(ui('other', () => ({ ok: true })));
+  await waitSchedule();
+  resolveSwitched({ stale: true });
+  await waitSchedule();
+  await expect(switchedPromise).resolves.toBeUndefined();
 
-  // Unmounting ignores pending replies from the unmounted instance.
-  let unmountedReply;
+  // Unmounting resolves pending async emit to undefined.
+  const emitOther = emits[1];
+  let resolveUnmounted;
   rerender(
-    ui('other', (_event, callback) => {
-      unmountedReply = callback;
-    }),
+    ui(
+      'other',
+      () =>
+        new Promise(resolve => {
+          resolveUnmounted = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  const [, otherId] = instanceIds;
-  const afterUnmount = rstest.fn();
-  emitIslandEvent(otherId, { type: 'pending' }, afterUnmount);
+  const unmountedPromise = emitOnMainThread(emitOther, { type: 'pending' });
+  await waitSchedule();
   rerender(<view />);
   await waitSchedule();
-  unmountedReply?.({ accepted: true });
-  expect(afterUnmount).not.toHaveBeenCalled();
+  resolveUnmounted({ stale: true });
+  await waitSchedule();
+  await expect(unmountedPromise).resolves.toBeUndefined();
+  expect(report).not.toHaveBeenCalled();
 });
 
-test('same-commit sibling effects running before Island cleanup cannot deliver stale events or replies', async () => {
-  const instanceIds = [];
-  for (const name of ['dialog', 'other']) {
-    inlineModules.main.registerInlineIsland(name, () => ({
-      create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
-        },
-        update: rstest.fn(),
-        dispose: rstest.fn(),
-      }),
-    }));
-    inlineModules.background.registerInlineIsland(name, () => ({}));
-  }
-
-  let onCleanup;
-  let cleanupRuns = 0;
-  function Trigger({ step }) {
-    useEffect(() => () => {
-      cleanupRuns++;
-      onCleanup?.();
-    }, [step]);
-    return <view />;
-  }
-
-  const received = [];
-  let savedReply;
-  const ui = (step, name, onEvent) => (
-    <view>
-      <Trigger step={step} />
-      <Island entry={{ name }} props={{ step }} onEvent={onEvent} />
-    </view>
-  );
-
-  const handler = (event, callback) => {
-    received.push(event);
-    savedReply = callback;
-  };
-  const { rerender } = render(ui(1, 'dialog', handler), {
-    enableMainThread: true,
-    enableBackgroundThread: true,
-  });
-  await waitSchedule();
-  const [mountId] = instanceIds;
-
-  // Case 1: Removing onEvent invalidates saved replies and events before Island cleanup runs.
-  const replyOnRemove = rstest.fn();
-  emitIslandEvent(mountId, { type: 'before-remove' }, replyOnRemove);
-  expect(received).toEqual([{ type: 'before-remove' }]);
-  onCleanup = () => {
-    savedReply?.({ accepted: true });
-    emitIslandEvent(mountId, { type: 'during-remove-commit' });
-  };
-  rerender(ui(2, 'dialog', undefined));
-  await waitSchedule();
-  expect(cleanupRuns).toBe(1);
-  expect(replyOnRemove).not.toHaveBeenCalled();
-  expect(received).toEqual([{ type: 'before-remove' }]);
-
-  // Case 2: Switching entries invalidates saved replies and events before Island cleanup runs.
-  onCleanup = undefined;
-  rerender(ui(3, 'dialog', handler));
-  await waitSchedule();
-  const replyOnSwitch = rstest.fn();
-  emitIslandEvent(mountId, { type: 'before-switch' }, replyOnSwitch);
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-  ]);
-  onCleanup = () => {
-    savedReply?.({ accepted: true });
-    emitIslandEvent(mountId, { type: 'during-switch-commit' });
-  };
-  rerender(ui(4, 'other', handler));
-  await waitSchedule();
-  expect(cleanupRuns).toBe(3);
-  expect(replyOnSwitch).not.toHaveBeenCalled();
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-  ]);
-});
-
-test('mounts without onEvent skip GlobalEventEmitter registration until a handler is provided', async () => {
+test('adding or removing onEvent updates the existing mount without remounting or touching GlobalEventEmitter', async () => {
   const emitter = globalThis.lynxTestingEnv.backgroundThread.lynx.getJSModule(
     'GlobalEventEmitter',
   );
   const addListener = rstest.spyOn(emitter, 'addListener');
-  const removeListener = rstest.spyOn(emitter, 'removeListener');
-  const eventName = '@lynx-js/islands:event';
   const ready = rstest.fn();
   const update = rstest.fn();
+  let capturedEmit;
   inlineModules.main.registerInlineIsland('quiet', () => ({
     create: () => ({
-      render: rstest.fn(),
+      render(context) {
+        capturedEmit = context.emit;
+      },
       onBackgroundReady: ready,
       update,
       dispose: rstest.fn(),
@@ -439,43 +378,40 @@ test('mounts without onEvent skip GlobalEventEmitter registration until a handle
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  expect(ready).toHaveBeenCalledExactlyOnceWith(
-    { value: 1 },
-    { instanceId: expect.any(String) },
-  );
-  const { instanceId } = ready.mock.calls[0][1];
-  expect(addListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(0);
+  expect(ready).toHaveBeenCalledExactlyOnceWith({ value: 1 });
+  expect(typeof capturedEmit).toBe('function');
+  expect(addListener).not.toHaveBeenCalled();
 
   const onEvent = rstest.fn();
-  emitIslandEvent(instanceId, { type: 'before-subscription' });
+  emitOnMainThread(capturedEmit, { type: 'before-subscription' });
+  await waitSchedule();
   rerender(ui(2, onEvent));
   await waitSchedule();
   expect(ready).toHaveBeenCalledTimes(1);
   expect(update).toHaveBeenCalledExactlyOnceWith({ value: 2 });
   expect(onEvent).not.toHaveBeenCalled();
-  expect(addListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(1);
-  emitIslandEvent(instanceId, { type: 'ping' });
+  expect(addListener).not.toHaveBeenCalled();
+
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'ping' });
 
   rerender(ui(3));
   await waitSchedule();
-  expect(removeListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(1);
-  emitIslandEvent(instanceId, { type: 'ping' });
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledTimes(1);
 });
 
-test('first-frame external island receives its background instanceId after hydration for direct BTS events', async () => {
-  const url = 'external-bts-event';
+test('first-frame external island context.emit delivers events after hydration', async () => {
+  const url = 'external-mts-event';
   const { renderer, finish } = setupFirstScreen(
     url,
     resolve => resolve({ code: 0, url }),
   );
-  let readyInstanceId;
-  renderer.onBackgroundReady.mockImplementation((_props, context) => {
-    readyInstanceId = context.instanceId;
+  let capturedEmit;
+  renderer.render.mockImplementation(context => {
+    capturedEmit = context.emit;
   });
   const onEvent = rstest.fn();
   const ui = () => (
@@ -489,16 +425,15 @@ test('first-frame external island receives its background instanceId after hydra
     enableMainThread: true,
     enableBackgroundThread: false,
   });
-  expect(readyInstanceId).toBeUndefined();
+  expect(typeof capturedEmit).toBe('function');
 
   render(ui(), { isRerender: true });
   finish({ code: 0, url });
   await waitSchedule();
-  expect(readyInstanceId).toEqual(expect.any(String));
-  expect(readyInstanceId.length).toBeGreaterThan(0);
 
   const event = { type: 'ready-result', value: 100 };
-  emitIslandEvent(readyInstanceId, event);
+  emitOnMainThread(capturedEmit, event);
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledExactlyOnceWith(event);
 });
 
@@ -642,7 +577,7 @@ test('switching between inline entries and a pending external entry ignores late
 });
 
 test('returning to an entry subscribes the new mount before its first ready reply', async () => {
-  const { mainThread, backgroundThread } = globalThis.lynxTestingEnv;
+  const { backgroundThread } = globalThis.lynxTestingEnv;
   let finish;
   backgroundThread.lynx.fetchBundle = () => ({
     then(resolve) {
@@ -650,32 +585,25 @@ test('returning to an entry subscribes the new mount before its first ready repl
     },
   });
   backgroundThread.lynx.loadScript = rstest.fn();
-  const readyIds = [];
+  const emits = [];
   const updates = rstest.fn();
   const entry = inlineModules.main.registerInlineIsland('returning', () => ({
-    create: () => ({
-      render: rstest.fn(),
-      update: updates,
-      dispose: rstest.fn(),
-      onBackgroundReady({ value }, { instanceId }) {
-        readyIds.push(instanceId);
-        mainThread.lynx.getJSContext().dispatchEvent({
-          type: 'returning:request',
-          data: { instanceId, value },
-        });
-      },
-    }),
+    create: () => {
+      let emit;
+      return {
+        render(context) {
+          emit = context.emit;
+          emits.push(emit);
+        },
+        update: updates,
+        dispose: rstest.fn(),
+        onBackgroundReady({ value }) {
+          emit({ type: 'reply', value });
+        },
+      };
+    },
   }));
-  inlineModules.background.registerInlineIsland('returning', () => {
-    backgroundThread.lynx.getCoreContext().addEventListener(
-      'returning:request',
-      ({ data }) =>
-        emitIslandEvent(data.instanceId, {
-          type: 'reply',
-          value: data.value,
-        }),
-    );
-  });
+  inlineModules.background.registerInlineIsland('returning', () => ({}));
   const onEvent = rstest.fn();
   const ui = (resource, value) => (
     <Island entry={resource} props={{ value }} onEvent={onEvent} />
@@ -686,18 +614,18 @@ test('returning to an entry subscribes the new mount before its first ready repl
   await waitSchedule();
   rerender(ui(entry, 3));
   await waitSchedule();
-  expect(readyIds).toHaveLength(2);
-  expect(readyIds[0]).not.toBe(readyIds[1]);
+  expect(emits).toHaveLength(2);
+  expect(emits[0]).not.toBe(emits[1]);
   expect(onEvent.mock.calls).toEqual([
     [{ type: 'reply', value: 1 }],
     [{ type: 'reply', value: 3 }],
   ]);
   finish({ code: 0, url: 'pending-return' });
-  emitIslandEvent(readyIds[0], { type: 'stale' });
+  emitOnMainThread(emits[0], { type: 'stale' });
   rerender(ui(entry, 4));
   await waitSchedule();
   expect(updates).toHaveBeenCalledExactlyOnceWith({ value: 4 });
-  expect(readyIds).toHaveLength(2);
+  expect(emits).toHaveLength(2);
   expect(onEvent).toHaveBeenCalledTimes(2);
   expect(backgroundThread.lynx.loadScript).not.toHaveBeenCalled();
 });
@@ -1075,12 +1003,9 @@ test('a remaining island initializes the shared pending entry once', async () =>
   expect(background.loadScript).toHaveBeenCalledExactlyOnceWith('card', {
     bundleName: url,
   });
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Second',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Second',
+  });
 });
 
 test.each(['cached', 'sync'])(
@@ -1132,12 +1057,9 @@ test.each(['cached', 'sync'])(
     expect(background.loadScript).toHaveBeenCalledWith('card', {
       bundleName: resolved,
     });
-    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-      {
-        title: 'Latest',
-      },
-      { instanceId: expect.any(String) },
-    );
+    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+      title: 'Latest',
+    });
     expect(create).toHaveBeenCalledTimes(1);
     expect(renderer.render).toHaveBeenCalledTimes(1);
     expect(main.lynx.fetchBundle).toHaveBeenCalledTimes(1);
@@ -1171,12 +1093,9 @@ test('switching a pending entry to sync waits on its request and preserves the c
   expect(wait).toHaveBeenCalledExactlyOnceWith(5);
   expect(background.fetchBundle).toHaveBeenCalledTimes(1);
   expect(background.loadScript).toHaveBeenCalledTimes(1);
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Latest',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Latest',
+  });
   expect(main.lynx.loadScript).toHaveBeenCalledTimes(1);
 
   rerender(island('After switch', 'async'));
@@ -1207,12 +1126,9 @@ test('a sync first-frame timeout mounts asynchronously with current props', asyn
   await waitSchedule();
   expect(container.querySelector('text')?.textContent).toBe('Latest');
   expect(renderer.render).toHaveBeenCalledTimes(1);
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Latest',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Latest',
+  });
   expect(wait).toHaveBeenCalledTimes(1);
 });
 
@@ -1240,12 +1156,9 @@ test.each([
     await waitSchedule();
     expect(container.querySelector('text')?.textContent).toBe('Latest');
     expect(renderer.render).toHaveBeenCalledTimes(1);
-    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-      {
-        title: 'Latest',
-      },
-      { instanceId: expect.any(String) },
-    );
+    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+      title: 'Latest',
+    });
   },
 );
 
@@ -2261,20 +2174,18 @@ test('mount failure without fallback reports onError once and does not retry mou
   expect(onError).toHaveBeenCalledExactlyOnceWith('Error: no-fallback boom');
 });
 
-test('stale retry callback after mount recovery does not rotate instanceId or break onEvent', async () => {
+test('stale retry callback after mount recovery keeps context.emit connected to onEvent', async () => {
   let attempts = 0;
-  let capturedInstanceId;
+  let capturedEmit;
   inlineModules.main.registerInlineIsland('recover-event', () => ({
     create: () => ({
       render(context, { title }) {
         if (++attempts === 1) throw Error('first mount boom');
+        capturedEmit = context.emit;
         const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
         const text = tree.__CreateElement('text', 0);
         tree.__SetAttribute(text, 'text', title);
         tree.__AppendElement(context.container, text);
-      },
-      onBackgroundReady(_props, context) {
-        capturedInstanceId = context?.instanceId;
       },
       update: rstest.fn(),
       dispose: rstest.fn(),
@@ -2299,7 +2210,7 @@ test('stale retry callback after mount recovery does not rotate instanceId or br
   await waitSchedule();
   expect(typeof staleRetry).toBe('function');
 
-  // Removing fallback lets the mount recover on the same instanceId.
+  // Removing fallback lets the mount recover cleanly.
   rerender(
     <Island
       entry={{ name: 'recover-event' }}
@@ -2309,12 +2220,13 @@ test('stale retry callback after mount recovery does not rotate instanceId or br
     />,
   );
   await waitSchedule();
-  expect(typeof capturedInstanceId).toBe('string');
+  expect(typeof capturedEmit).toBe('function');
 
   // Calling the old retry callback must be a no-op and keep onEvent connected.
   staleRetry();
   await waitSchedule();
-  emitIslandEvent(capturedInstanceId, { type: 'ping' });
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
   expect(events).toEqual([{ type: 'ping' }]);
 });
 

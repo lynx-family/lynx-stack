@@ -10,21 +10,18 @@ import {
   useState,
 } from '@lynx-js/react';
 
-import {
-  allocateIslandInstanceId,
-  initializeIslandBackground,
-  registerIslandEventListener,
-} from '../background.js';
+import { initializeIslandBackground } from '../background.js';
 import type { IslandEvent } from '../background.js';
 import {
   clearFailedIslandBundle,
   hasResolvedIslandBundle,
   requestIslandBundle,
 } from '../bundle.js';
-import type { IslandEventCallback } from '../emit-island-event.js';
 import type { IslandEntry } from '../entry.js';
 import { useIslandMetrics } from './useIslandMetrics.js';
 import type { IslandMetricsCallback } from './useIslandMetrics.js';
+
+let nextMountId = 0;
 
 /**
  * State passed to an `Island` `fallback` renderer while the island is loading
@@ -44,6 +41,11 @@ export type IslandFallbackState =
     readonly retry: (this: void) => void;
   };
 
+export interface IslandEventDispatchResult {
+  readonly done: boolean;
+  readonly value?: unknown;
+}
+
 export interface IslandResource {
   url: string;
   name: string;
@@ -53,6 +55,15 @@ export interface IslandResource {
   hadMountError: boolean;
   timingFlag: string | undefined;
   fallbackState: IslandFallbackState | undefined;
+  hasOnEvent: boolean;
+  replyResolverRef: {
+    current: ((replyId: number, value: unknown) => void) | undefined;
+  };
+  onIslandEvent: (
+    emittedInstanceId: string,
+    replyId: number,
+    event: IslandEvent,
+  ) => IslandEventDispatchResult;
   onMainThreadError: (
     instanceId: string,
     message: string,
@@ -69,50 +80,14 @@ function reportIslandError(message: string): void {
 type IslandEventHandler<Event extends IslandEvent> = (
   this: void,
   event: Event,
-  callback?: IslandEventCallback,
-) => void;
+) => unknown;
 
-function useIslandEventSubscription<Event extends IslandEvent>(
-  instanceId: string,
-  onEvent: IslandEventHandler<Event> | undefined,
-  report: (message: string) => void,
-): boolean {
-  const listening = onEvent !== undefined;
-  const subscription = useMemo(
-    () => listening ? { instanceId } : undefined,
-    [instanceId, listening],
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function')
+    && value !== null
+    && typeof (value as { then?: unknown }).then === 'function'
   );
-  const latest = useRef({ subscription, onEvent, report });
-  latest.current = { subscription, onEvent, report };
-  const [installed, setInstalled] = useState<typeof subscription>();
-  useEffect(() => {
-    if (!subscription) return;
-    const unsubscribe = registerIslandEventListener<Event>(
-      subscription.instanceId,
-      (event, callback) => {
-        if (latest.current.subscription !== subscription) return;
-        const handler = latest.current.onEvent;
-        const reply = callback
-          ? (...args: [result?: unknown]) => {
-            if (latest.current.subscription !== subscription) return;
-            callback(...args);
-          }
-          : undefined;
-        try {
-          if (reply) {
-            handler?.(event, reply);
-          } else {
-            handler?.(event);
-          }
-        } catch (error) {
-          latest.current.report(String(error));
-        }
-      },
-    );
-    setInstalled(subscription);
-    return unsubscribe;
-  }, [subscription]);
-  return !subscription || installed === subscription;
 }
 
 export function useIsland<Event extends IslandEvent>(
@@ -135,13 +110,8 @@ export function useIsland<Event extends IslandEvent>(
     ? undefined
     : resolvedBundle;
   const instanceId = useMemo(
-    () => __MAIN_THREAD__ ? '' : allocateIslandInstanceId(),
+    () => __MAIN_THREAD__ ? '' : `island:${++nextMountId}`,
     [url, name, attempt],
-  );
-  const subscriptionReady = useIslandEventSubscription(
-    instanceId,
-    onEvent,
-    report,
   );
   const { timingFlag, recordLoad, recordError } = useIslandMetrics(
     entry,
@@ -164,9 +134,11 @@ export function useIsland<Event extends IslandEvent>(
     retryToken: object;
   }>();
   const latest = useRef({
+    mounted: true,
     instanceId,
     url,
     hasFallback,
+    onEvent,
     report,
     reportedError: undefined as string | undefined,
     retryToken: undefined as object | undefined,
@@ -174,7 +146,62 @@ export function useIsland<Event extends IslandEvent>(
   latest.current.instanceId = instanceId;
   latest.current.url = url;
   latest.current.hasFallback = hasFallback;
+  latest.current.onEvent = onEvent;
   latest.current.report = report;
+
+  const replyResolverRef = useRef<
+    ((replyId: number, value: unknown) => void) | undefined
+  >(undefined);
+
+  useEffect(() => {
+    latest.current.mounted = true;
+    return () => {
+      latest.current.mounted = false;
+    };
+  }, []);
+
+  const onIslandEvent = useCallback(
+    (
+      emittedInstanceId: string,
+      replyId: number,
+      event: IslandEvent,
+    ): IslandEventDispatchResult => {
+      'background only';
+      const current = latest.current;
+      if (
+        !current.mounted
+        || (emittedInstanceId && emittedInstanceId !== current.instanceId)
+      ) {
+        return { done: true };
+      }
+      const handler = current.onEvent;
+      if (!handler) return { done: true };
+      try {
+        const output = handler(event as Event);
+        if (isThenable(output)) {
+          void Promise.resolve(output).then(
+            value => {
+              const active = latest.current.mounted
+                && (!emittedInstanceId
+                  || emittedInstanceId === latest.current.instanceId)
+                && latest.current.onEvent !== undefined;
+              replyResolverRef.current?.(replyId, active ? value : undefined);
+            },
+            error => {
+              latest.current.report(String(error));
+              replyResolverRef.current?.(replyId, undefined);
+            },
+          );
+          return { done: false };
+        }
+        return { done: true, value: output };
+      } catch (error) {
+        latest.current.report(String(error));
+        return { done: true };
+      }
+    },
+    [],
+  );
 
   const retryMount = useCallback((token: object) => {
     'background only';
@@ -290,10 +317,13 @@ export function useIsland<Event extends IslandEvent>(
     name,
     instanceId,
     bundleName,
-    backgroundReady: matchesMount && error === undefined && subscriptionReady,
+    backgroundReady: matchesMount && error === undefined,
     hadMountError,
     timingFlag,
     fallbackState,
+    hasOnEvent: onEvent !== undefined,
+    replyResolverRef,
+    onIslandEvent,
     onMainThreadError,
     onMountSuccess,
   };

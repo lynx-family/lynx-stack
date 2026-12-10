@@ -12,7 +12,7 @@ For a logical entry named `card`, the external bundle provides:
 | `card__main-thread` | Main-thread module exporting `create()`, which returns a fresh renderer per mounted instance.               |
 | `card:CSS`          | Optional stylesheet adopted by the Island runtime.                                                          |
 
-The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props, context?)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
+The renderer implements `render(context, props)`, `update(props)` and `dispose()`, with an optional `onBackgroundReady(props)` hook. Given an existing `createRenderer` factory, a CommonJS producer can expose it directly:
 
 <!-- eslint-disable import/no-commonjs -- Compiled Lynx sections support CommonJS exports. -->
 
@@ -26,13 +26,13 @@ Other module formats can use their own export syntax as long as the compiled mai
 
 `defineExternalBundleRslibConfig` can assemble the thread entries and styles into an external bundle. Choose the source compiler or DSL plugin that fits the producer. The following LynXML setup is one supported path.
 
-For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand on the main thread and `emitIslandEvent(instanceId, event, callback?)` on the background thread:
+For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand in main-thread `.lynxml` entries:
 
 ```js
 registerIsland(createLabel);
 ```
 
-It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Producers that already export `create` can keep their existing registration and build setup.
+It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Producers that already export `create` can keep their existing registration and build setup. Host event notifications (`context.emit`) do not depend on `pluginIslands()`.
 
 For example, use this `rslib.config.js` to enable the shorthand for a `label.lynxml` document from the [LynXML authoring guide](./lynxml.md):
 
