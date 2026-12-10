@@ -102,7 +102,9 @@ The standalone page shows `Hello from standalone LynXML` by default and accepts
 a `title` through page data. A second row changes from `Background thread: waiting`
 to `Background thread: HELLO FROM STANDALONE LYNXML` after the background reply.
 Its local `mountAsPage` adapter includes the
-prebuilt `@lynx-js/lynx-runtime/iife/mts` script for lifecycle and flushing.
+prebuilt `@lynx-js/lynx-runtime/iife/mts` script for lifecycle and flushing,
+and supplies a preview `context.emit` that resolves to `undefined` (or to an
+optional preview handler's return value), so the renderer runs unchanged.
 The main thread listens for a ready announcement and sends a probe; the
 background thread announces readiness and answers probes after registering its
 request listener. This supports either thread starting first. The production
