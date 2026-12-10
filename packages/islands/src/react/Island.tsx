@@ -111,6 +111,7 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
       onEvent,
       onError,
       onMetrics,
+      __lynx_timing_flag: userTimingFlag,
       ...viewProps
     }: IslandProps<Props, Event>,
     ref: ForwardedRef<NodesRef>,
@@ -120,7 +121,7 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
       onEvent,
       onError,
       onMetrics,
-      viewProps.__lynx_timing_flag,
+      userTimingFlag,
       fallback !== undefined,
     );
     const fallbackState = fallback === undefined
@@ -139,11 +140,11 @@ export const Island: <Props, Event extends IslandEvent = IslandEvent>(
         </view>
       );
     }
-    if (resource.timingFlag !== undefined) {
-      viewProps.__lynx_timing_flag = resource.timingFlag;
-    }
+    const islandProps = resource.timingFlag === undefined
+      ? viewProps
+      : { ...viewProps, __lynx_timing_flag: resource.timingFlag };
     return (
-      <view {...viewProps} key='island' ref={ref} main-thread:ref={attach} />
+      <view {...islandProps} key='island' ref={ref} main-thread:ref={attach} />
     );
   },
 );

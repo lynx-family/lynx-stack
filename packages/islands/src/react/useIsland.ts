@@ -125,6 +125,7 @@ export function useIsland<Event extends IslandEvent>(
 ): IslandResource {
   const { url = 'default', name, mode = 'async' } = entry;
   const [attempt, setAttempt] = useState(0);
+  const wasCached = hasResolvedIslandBundle(url);
   const bundleName = requestIslandBundle(url, mode);
   const instanceId = useMemo(
     () => __MAIN_THREAD__ ? '' : allocateIslandInstanceId(),
@@ -139,6 +140,7 @@ export function useIsland<Event extends IslandEvent>(
     entry,
     instanceId,
     bundleName !== undefined,
+    wasCached,
     onMetrics,
     report,
     userTimingFlag,

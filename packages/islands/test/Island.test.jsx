@@ -2360,3 +2360,44 @@ test.each(['cached', 'sync'])(
     expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
   },
 );
+
+test('fallback omits custom __lynx_timing_flag until loaded and cold sync loads report cacheHit false', async () => {
+  const url = 'metrics-fallback-flag';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const first = render(
+    <Island
+      __lynx_timing_flag='custom_flag'
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Loaded' }}
+      fallback={<text>loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(first.container.firstChild.getAttribute('__lynx_timing_flag'))
+    .toBeNull();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(first.container.firstChild.getAttribute('__lynx_timing_flag')).toBe(
+    'custom_flag',
+  );
+  first.unmount();
+  await waitSchedule();
+
+  // A cold sync bundle resolved via wait() is not a cache hit.
+  const syncUrl = 'metrics-cold-sync';
+  const wait = rstest.fn(() => ({ code: 0, url: syncUrl }));
+  const { background } = setupFirstScreen(syncUrl, () => undefined, wait);
+  background.fetchBundle = rstest.fn(() => ({ then: () => undefined, wait }));
+  const syncMetrics = [];
+  render(
+    <Island
+      entry={{ url: syncUrl, name: 'card', mode: 'sync' }}
+      props={{ title: 'Sync' }}
+      onMetrics={m => syncMetrics.push(m)}
+    />,
+  );
+  await waitSchedule();
+  expect(syncMetrics).toHaveLength(1);
+  expect(syncMetrics[0].cacheHit).toBe(false);
+});

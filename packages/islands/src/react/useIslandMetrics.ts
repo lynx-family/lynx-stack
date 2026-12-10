@@ -30,6 +30,7 @@ export function useIslandMetrics(
   entry: IslandEntry,
   instanceId: string,
   hasBundle: boolean,
+  wasCached: boolean,
   onMetrics: IslandMetricsCallback | undefined,
   report: (message: string) => void,
   userTimingFlag: string | undefined,
@@ -55,7 +56,7 @@ export function useIslandMetrics(
     ref.current.mount = {
       instanceId,
       entry: { ...entry },
-      cacheHit: hasBundle,
+      cacheHit: wasCached,
       hasBundle,
       loadDuration: undefined,
       pipeline: undefined,
@@ -164,9 +165,9 @@ export function useIslandMetrics(
     };
   }, [instanceId, flushMount]);
 
-  const timingFlag = onMetrics !== undefined && !customFlag && hasBundle
-      && instanceId
-    ? instanceId
-    : undefined;
+  const timingFlag = customFlag
+    ?? (onMetrics !== undefined && hasBundle && instanceId
+      ? instanceId
+      : userTimingFlag);
   return { timingFlag, recordLoad, recordError };
 }
