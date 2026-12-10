@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import path from 'node:path'
+
 import type { Artifact, LepusNGDebugInfoBody } from '@lynx-js/debug-metadata'
 
 // The unit a card's root lepus code is filed under.
@@ -82,17 +84,20 @@ export function attachBytecodeDebugInfo(
   }
 }
 
+export interface LazyDebugInfoEntry {
+  raw: string
+  units?: Map<string, LepusNGDebugInfoBody> | undefined
+  parsed?: boolean | undefined
+}
+
 export type LazyDebugInfoMap = WeakMap<
   object,
-  Map<
-    string,
-    {
-      raw: string
-      units?: Map<string, LepusNGDebugInfoBody> | undefined
-      parsed?: boolean | undefined
-    }
-  >
+  Map<string, LazyDebugInfoEntry>
 >
+
+function normalizeLazyAssetPath(assetPath: string): string {
+  return path.posix.normalize(assetPath.replace(/\\/g, '/')).replace(/^\/+/, '')
+}
 
 export function setLazyDebugInfo(
   cache: LazyDebugInfoMap,
@@ -105,5 +110,13 @@ export function setLazyDebugInfo(
     byAsset = new Map()
     cache.set(compiler, byAsset)
   }
-  byAsset.set(assetPath, { raw })
+  byAsset.set(normalizeLazyAssetPath(assetPath), { raw })
+}
+
+export function getLazyDebugInfo(
+  cache: LazyDebugInfoMap,
+  compiler: object,
+  assetPath: string,
+): LazyDebugInfoEntry | undefined {
+  return cache.get(compiler)?.get(normalizeLazyAssetPath(assetPath))
 }
