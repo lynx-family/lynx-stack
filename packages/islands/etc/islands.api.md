@@ -37,7 +37,10 @@ export interface IslandModule<Props> {
 // @public
 export interface IslandRenderContext {
     readonly container: ElementRef;
-    readonly emit: <Result = unknown>(this: void, event: IslandEvent) => Promise<Result | undefined>;
+    readonly emit: {
+        <Result = unknown>(this: void, event: IslandEvent & Readonly<Record<string, unknown>>): Promise<Result | undefined>;
+        <Result = unknown>(this: void, event: IslandEvent): Promise<Result | undefined>;
+    };
     readonly page: ElementRef;
     readonly pageId: number;
 }

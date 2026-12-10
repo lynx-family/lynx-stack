@@ -162,7 +162,7 @@ function onTap() {
 ```
 
 - **No background script required for UI events**: pure UI islands can notify the host directly from `<script thread="main">` without `<script thread="background">`, `GlobalEventEmitter`, or `pluginIslands()`.
-- **One-way `props` or direct return value**: for UI state updates, the host can update state and pass new `props` to `update(props)`. When the producer needs a direct reply, return a JSON-serializable value (or a Promise resolving to one) from `onEvent`, and read it from the Promise returned by `context.emit(event)` (remembering to check `disposed` and call `__FlushElementTree()` before mutating nodes asynchronously).
+- **One-way `props` or direct return value**: for UI state updates, the host can update state and pass new `props` to `update(props)`. When the producer needs a direct reply, return a JSON-serializable value (or a Promise resolving to one) from `onEvent`, and read it from the Promise returned by `context.emit(event)` (remembering to check `disposed` and call `__FlushElementTree()` after mutating nodes asynchronously).
 - **Standalone native preview**: `mountAsPage` does not supply `context.emit`, so calling `emit?.(...)` is a safe no-op in raw previews.
 
 Read [Build and mount the Island](./build.md) when preparing the renderer for a consuming host.

@@ -350,6 +350,141 @@ test('context.emit resolves sync and async onEvent return values and cancels sta
   expect(report).not.toHaveBeenCalled();
 });
 
+test('context.emit still resolves to undefined when onError throws on sync or async onEvent failures', async () => {
+  let capturedEmit;
+  inlineModules.main.registerInlineIsland('throwing-error-handler', () => ({
+    create: () => ({
+      render(context) {
+        capturedEmit = context.emit;
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland(
+    'throwing-error-handler',
+    () => ({}),
+  );
+
+  const reportError = rstest.spyOn(
+    globalThis.lynxTestingEnv.backgroundThread.lynx,
+    'reportError',
+  );
+  const brokenOnError = rstest.fn(() => {
+    throw Error('onError crashed');
+  });
+  const ui = onEvent => (
+    <Island
+      entry={{ name: 'throwing-error-handler' }}
+      props={{}}
+      onEvent={onEvent}
+      onError={brokenOnError}
+    />
+  );
+
+  const { rerender } = render(
+    ui(() => {
+      throw Error('sync event failed');
+    }),
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  await waitSchedule();
+
+  const syncPromise = emitOnMainThread(capturedEmit, { type: 'sync-fail' });
+  await waitSchedule();
+  await expect(syncPromise).resolves.toBeUndefined();
+  expect(brokenOnError).toHaveBeenCalledExactlyOnceWith(
+    'Error: sync event failed',
+  );
+  expect(reportError).toHaveBeenCalledWith('Error: onError crashed');
+
+  const rejecting = rstest.fn(() =>
+    Promise.reject(Error('async event failed'))
+  );
+  rerender(ui(rejecting));
+  await waitSchedule();
+  const asyncPromise = emitOnMainThread(capturedEmit, { type: 'async-fail' });
+  await waitSchedule();
+  await expect(rejecting.mock.results[0].value).rejects.toThrow(
+    'async event failed',
+  );
+  await waitSchedule();
+  await expect(asyncPromise).resolves.toBeUndefined();
+  expect(brokenOnError).toHaveBeenCalledTimes(2);
+  expect(brokenOnError).toHaveBeenLastCalledWith('Error: async event failed');
+  expect(reportError).toHaveBeenCalledTimes(2);
+});
+
+test('failed mount settles pending context.emit replies to undefined even without a fallback', async () => {
+  const pendingReplies = [];
+  const receivedReplies = [];
+  const dispose = rstest.fn();
+  let failMount = false;
+  inlineModules.main.registerInlineIsland('emit-then-throw', () => ({
+    create: () => ({
+      render(context) {
+        if (!failMount) return;
+        const reply = context.emit({ type: 'during-render' });
+        pendingReplies.push(reply);
+        void reply.then(value => {
+          receivedReplies.push(value);
+        });
+        throw Error('render crashed');
+      },
+      update: rstest.fn(),
+      dispose,
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('emit-then-throw', () => ({}));
+  inlineModules.main.registerInlineIsland('placeholder', () => ({
+    create: () => ({
+      render: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('placeholder', () => ({}));
+
+  const resolvers = [];
+  const onEvent = rstest.fn(
+    () =>
+      new Promise(resolve => {
+        resolvers.push(resolve);
+      }),
+  );
+  const onError = rstest.fn();
+  const ui = name => (
+    <Island
+      entry={{ name }}
+      props={{}}
+      onEvent={onEvent}
+      onError={onError}
+    />
+  );
+
+  const { rerender } = render(ui('placeholder'), {
+    enableMainThread: true,
+    enableBackgroundThread: true,
+  });
+  await waitSchedule();
+
+  failMount = true;
+  rerender(ui('emit-then-throw'));
+  await waitSchedule();
+  expect(dispose).toHaveBeenCalled();
+  expect(onError).toHaveBeenCalledWith('Error: render crashed');
+  expect(pendingReplies.length).toBeGreaterThan(0);
+  expect(resolvers.length).toBeGreaterThan(0);
+  await expect(Promise.all(pendingReplies)).resolves.toEqual(
+    pendingReplies.map(() => undefined),
+  );
+  expect(receivedReplies).toEqual(pendingReplies.map(() => undefined));
+
+  for (const resolve of resolvers) resolve({ late: true });
+  await waitSchedule();
+  expect(receivedReplies).toEqual(pendingReplies.map(() => undefined));
+});
+
 test('adding or removing onEvent updates the existing mount without remounting or touching GlobalEventEmitter', async () => {
   const emitter = globalThis.lynxTestingEnv.backgroundThread.lynx.getJSModule(
     'GlobalEventEmitter',

@@ -32,10 +32,16 @@ export interface IslandRenderContext {
    * or `undefined` when the host has no `onEvent` handler or returns nothing.
    * Callers that only need a one-way notification can ignore the returned Promise.
    */
-  readonly emit: <Result = unknown>(
-    this: void,
-    event: IslandEvent,
-  ) => Promise<Result | undefined>;
+  readonly emit: {
+    <Result = unknown>(
+      this: void,
+      event: IslandEvent & Readonly<Record<string, unknown>>,
+    ): Promise<Result | undefined>;
+    <Result = unknown>(
+      this: void,
+      event: IslandEvent,
+    ): Promise<Result | undefined>;
+  };
 }
 
 /** Main-thread lifecycle of one mounted island. @public */

@@ -196,6 +196,12 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
                   finish(mounted.active ? result?.value : undefined);
                 }
               }
+            }, () => {
+              const finish = pendingReplies.get(replyId);
+              if (finish) {
+                pendingReplies.delete(replyId);
+                finish(undefined);
+              }
             });
           });
         };
@@ -209,6 +215,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
           );
         } catch (error) {
           mounted.active = false;
+          clearPendingReplies();
           throw error;
         }
         instance = mounted;

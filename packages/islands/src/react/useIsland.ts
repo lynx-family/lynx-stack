@@ -77,6 +77,24 @@ function reportIslandError(message: string): void {
   lynx.reportError(message);
 }
 
+function reportEventError(
+  report: (message: string) => void,
+  error: unknown,
+): void {
+  'background only';
+  try {
+    report(String(error));
+  } catch (reportError) {
+    if (report !== reportIslandError) {
+      try {
+        reportIslandError(String(reportError));
+      } catch {
+        // Keep emit settlement independent of error-reporter failures.
+      }
+    }
+  }
+}
+
 type IslandEventHandler<Event extends IslandEvent> = (
   this: void,
   event: Event,
@@ -188,15 +206,15 @@ export function useIsland<Event extends IslandEvent>(
               replyResolverRef.current?.(replyId, active ? value : undefined);
             },
             error => {
-              latest.current.report(String(error));
               replyResolverRef.current?.(replyId, undefined);
+              reportEventError(latest.current.report, error);
             },
           );
           return { done: false };
         }
         return { done: true, value: output };
       } catch (error) {
-        latest.current.report(String(error));
+        reportEventError(latest.current.report, error);
         return { done: true };
       }
     },

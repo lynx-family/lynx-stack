@@ -48,12 +48,21 @@ const renderer: IslandRenderer<{ title: string }> = {
     __AppendElement(nativeContainer, node);
     __AppendElement(node, __CreateRawText(props.title));
     void emit({ type: 'mounted' });
+    void emit({ type: 'quote', payload: { price: 42 } });
+    void emit({ type: 'quote', payload: quote });
     const typedReply: Promise<{ accepted: boolean } | undefined> = emit<{
       accepted: boolean;
-    }>({ type: 'confirm' });
+    }>({ type: 'confirm', payload: { price: 42 } });
+    void emit(quoteEvent);
+    const typedNamedReply: Promise<{ accepted: boolean } | undefined> = emit<{
+      accepted: boolean;
+    }>(quoteEvent);
     void typedReply;
+    void typedNamedReply;
     // @ts-expect-error Events must have a string type.
     void emit({ type: 123 });
+    // @ts-expect-error Events must declare a type field.
+    void emit({ payload: { price: 42 } });
     void nativePage;
   },
   onBackgroundReady(_props) {
@@ -78,6 +87,8 @@ interface QuoteEvent {
   type: 'quote';
   payload: Quote;
 }
+declare const quote: Quote;
+declare const quoteEvent: QuoteEvent;
 const handleQuote = (event: QuoteEvent) => event.payload.price;
 const handleQuoteAsync = async (event: QuoteEvent) => {
   await Promise.resolve(event.payload.price);
