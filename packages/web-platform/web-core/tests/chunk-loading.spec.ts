@@ -175,7 +175,7 @@ test('bundle execution selects its source URL by bundle kind', () => {
   class FakeXMLHttpRequest {
     status = 200;
     responseText =
-      'module.exports = [globalThis.location.href, globalThis.self === globalThis];';
+      'module.exports = [__lynxExecutionURL, globalThis.self === globalThis];';
     open() {}
     send() {}
   }
@@ -208,6 +208,40 @@ test('bundle execution selects its source URL by bundle kind', () => {
     globalThis.XMLHttpRequest = originalXMLHttpRequest;
   }
 });
+
+test.each(['sync', 'async'] as const)(
+  'separate %s bundles preserve shared callback identity and removal',
+  async mode => {
+    const key = '__lynxSharedCallback';
+    const realm = globalThis as typeof globalThis & { [key]?: () => void };
+    const callback = rstest.fn();
+    realm[key] = callback;
+    const run = async () => {
+      const source = 'module.exports = globalThis.__lynxSharedCallback;';
+      const bundle = mode === 'sync'
+        ? loadSyncBundle(source)
+        : await loadAsyncBundle(source);
+      return bundle.init({ tt: createTT({}) }) as () => void;
+    };
+    try {
+      const first = await run();
+      const second = await run();
+      expect(first).toBe(callback);
+      expect(second).toBe(callback);
+      const target = new EventTarget();
+      target.addEventListener('probe', first);
+      target.removeEventListener('probe', second);
+      target.dispatchEvent(new Event('probe'));
+      expect(callback).not.toHaveBeenCalled();
+      target.addEventListener('probe', callback);
+      target.removeEventListener('probe', first);
+      target.dispatchEvent(new Event('probe'));
+      expect(callback).not.toHaveBeenCalled();
+    } finally {
+      delete realm[key];
+    }
+  },
+);
 
 test('external bundle execution preserves global method receivers', () => {
   const originalXMLHttpRequest = globalThis.XMLHttpRequest;

@@ -647,7 +647,7 @@ describe('Template Manager', () => {
         });
         expect(failedBlobURLs).toHaveLength(2);
         for (const blobURL of failedBlobURLs) {
-          expect(resolveObjectURL(blobURL)).toBeUndefined();
+          await expect.poll(() => resolveObjectURL(blobURL)).toBeUndefined();
         }
         expect(templateManager.getBundle(url)).toBeUndefined();
 
@@ -770,9 +770,6 @@ describe('Template Manager', () => {
           );
           expect(templateManager.getStyleSheet(templateUrl)).toBeDefined();
           expect(instance.backgroundThread.markTiming).toHaveBeenCalledWith(
-            'decode_end',
-          );
-          expect(instance.backgroundThread.markTiming).toHaveBeenCalledWith(
             'load_template_start',
           );
           if (reject) throw new Error('main-thread execution failed');
@@ -894,6 +891,186 @@ describe('Template Manager', () => {
     }).toThrow();
   });
   */
+
+  test('renders a streamed card before trailing sections and EOF', async () => {
+    const url = 'http://example.com/streamed-card.bundle';
+    const encoded = encode({
+      ...sampleTasm,
+      appType: 'card',
+      cardType: 'react',
+      lepusCode: {
+        root:
+          'globalThis.renderPage = () => { const page = globalThis.__CreatePage("0", 0); globalThis.__SetID(page, "streamed-page"); };',
+      },
+      manifest: { '/app-service.js': 'module.exports = {};' },
+      customSections: {
+        ...sampleTasm.customSections,
+        'extra.css': { encoding: 'CSS', content: { ruleList: [] } },
+      },
+    });
+    const view = new DataView(
+      encoded.buffer,
+      encoded.byteOffset,
+      encoded.byteLength,
+    );
+    let trailingOffset = 12;
+    while (
+      view.getUint32(trailingOffset, true)
+        !== TemplateSectionLabel.CustomSectionsStyleInfo
+    ) {
+      trailingOffset += 8 + view.getUint32(trailingOffset + 4, true);
+    }
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value;
+      },
+    });
+    rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
+    rstest.stubGlobal('cancelAnimationFrame', rstest.fn());
+    const parent = document.createElement('div') as LynxViewElement;
+    const root = parent.attachShadow({ mode: 'open' });
+    root.adoptedStyleSheets ??= [];
+    const realm = {} as typeof globalThis;
+    const instance = new LynxViewInstance(
+      parent,
+      {},
+      {},
+      url,
+      root,
+      {
+        globalWindow: realm,
+        loadScript: async blobUrl => {
+          expect(instance.template?.config?.isLazy).toBe('false');
+          expect(instance.template?.styleSheet).toBeDefined();
+          expect(instance.template?.customSections).toBeDefined();
+          new Function('globalThis', await resolveObjectURL(blobUrl)!.text())(
+            realm,
+          );
+        },
+        loadScriptSync: rstest.fn(),
+      },
+      false,
+      undefined,
+    );
+    rstest.spyOn(instance.backgroundThread, 'startWebWorker')
+      .mockImplementation(() => {});
+    rstest.spyOn(instance.backgroundThread, 'updateBTSChunk')
+      .mockResolvedValue();
+    const started = Promise.withResolvers<void>();
+    const startBTS = rstest.spyOn(instance.backgroundThread, 'startBTS')
+      .mockImplementation(() => started.resolve());
+    let settled = false;
+    const load = templateManager.fetchBundle(
+      url,
+      Promise.resolve(instance),
+      parent,
+      false,
+      false,
+      false,
+      false,
+    );
+    void load.then(() => {
+      settled = true;
+    });
+    try {
+      controller.enqueue(encoded.subarray(0, trailingOffset));
+      await started.promise;
+      expect(root.querySelector('#streamed-page')).not.toBeNull();
+      expect(settled).toBe(false);
+      controller.enqueue(encoded.subarray(trailingOffset));
+    } finally {
+      controller.close();
+      await load;
+    }
+    expect(startBTS).toHaveBeenCalledTimes(1);
+    expect(root.querySelectorAll('#streamed-page')).toHaveLength(1);
+  });
+
+  test.each(['main', 'background'] as const)(
+    'rejects %s startup before EOF and isolates a same-key retry',
+    async thread => {
+      const url = 'http://example.com/stream-retry-' + thread + '.bundle';
+      const encoded = encode({
+        ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
+      });
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+          controller = value;
+        },
+      });
+      rstest.mocked(globalThis.fetch)
+        .mockResolvedValueOnce(new Response(stream))
+        .mockResolvedValueOnce(new Response(encoded));
+      const error = new Error('startup failed');
+      const instance = {
+        ...mockLynxViewInstance,
+        onMTSScriptsLoaded: rstest.fn(async () => {
+          if (thread === 'main') throw error;
+        }),
+        onBTSScriptsLoaded: rstest.fn(async () => {
+          if (thread === 'background') throw error;
+        }),
+      } as unknown as LynxViewInstance;
+      const messages = rstest.spyOn(globalThis, 'postMessage');
+      try {
+        const first = templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        const rejected = expect(first).rejects.toBe(error);
+        controller.enqueue(encoded);
+        await rejected;
+        expect(templateManager.getBundle(url)).toBeUndefined();
+        if (thread === 'main') {
+          expect(instance.onBTSScriptsLoaded).not.toHaveBeenCalled();
+        }
+        const oldSection = messages.mock.calls.map(([message]) =>
+          message as MainMessage
+        )
+          .find(message => message.type === 'section' && message.url === url)!;
+        const retry = templateManager.fetchBundle(
+          url,
+          Promise.resolve(mockLynxViewInstance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        const staleBlob = URL.createObjectURL(
+          new Blob(['throw new Error("stale")']),
+        );
+        globalThis.postMessage({
+          type: 'section',
+          url,
+          decodeKey: oldSection.decodeKey,
+          label: TemplateSectionLabel.LepusCode,
+          data: { root: staleBlob },
+        });
+        globalThis.postMessage({
+          type: 'done',
+          url,
+          decodeKey: oldSection.decodeKey,
+        });
+        controller.error(new Error('old stream failed after retry'));
+        const bundle = await retry;
+        expect(bundle.config?.isLazy).toBe('false');
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(resolveObjectURL(staleBlob)).toBeUndefined();
+      } finally {
+        messages.mockRestore();
+      }
+    },
+  );
 
   test('should handle streaming', async () => {
     const encoded = encode(sampleTasm);

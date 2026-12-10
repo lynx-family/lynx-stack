@@ -31,6 +31,18 @@ export class WebEncodePlugin {
           compilation,
         );
 
+        compilation.hooks.runtimeModule.tap(WebEncodePlugin.name, runtime => {
+          if (runtime.name !== 'auto_public_path' || !runtime.source) return;
+          const { RuntimeGlobals } = compiler.webpack;
+          const source = runtime.source.source.toString();
+          runtime.source.source = Buffer.from([
+            'var lynxPublicPathGlobal = typeof __lynxExecutionURL === "string"',
+            '  ? { importScripts: true, location: __lynxExecutionURL }',
+            `  : ${RuntimeGlobals.global};`,
+            source.replaceAll(RuntimeGlobals.global, 'lynxPublicPathGlobal'),
+          ].join('\n'));
+        });
+
         const inlinedAssets = new Set<string>();
 
         const { Compilation } = compiler.webpack;

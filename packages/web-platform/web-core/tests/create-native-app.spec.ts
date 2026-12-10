@@ -184,7 +184,8 @@ describe('createNativeApp', () => {
     const url = './remote.web.bundle';
     const sourceURL = 'https://example.com/app/remote.web.bundle';
     const workerURL = 'https://example.com/assets/worker.js';
-    const source = 'module.exports = globalThis.location.href;';
+    const source =
+      'module.exports = { source: __lynxExecutionURL, location: globalThis.location.href };';
     const open = rstest.fn();
     const fetch = rstest.fn(async () => new Response(source));
     rstest.stubGlobal('location', new URL(workerURL));
@@ -221,7 +222,10 @@ describe('createNativeApp', () => {
           : `${sourceURL}/background`;
         const syncBundle = nativeApp.loadScript('background', url);
         const injected = { tt: {} } as Parameters<typeof syncBundle.init>[0];
-        expect(syncBundle.init(injected)).toBe(expectedSource);
+        expect(syncBundle.init(injected)).toEqual({
+          source: expectedSource,
+          location: workerURL,
+        });
 
         const pending = new Promise<ReturnType<typeof nativeApp.loadScript>>((
           resolve,
@@ -243,7 +247,10 @@ describe('createNativeApp', () => {
           !isExternalBundle,
           sourceURL,
         );
-        expect((await pending).init(injected)).toBe(expectedSource);
+        expect((await pending).init(injected)).toEqual({
+          source: expectedSource,
+          location: workerURL,
+        });
       }
       expect(open).toHaveBeenCalledTimes(3);
       expect(open).toHaveBeenCalledWith('GET', 'blob:remote-background', false);

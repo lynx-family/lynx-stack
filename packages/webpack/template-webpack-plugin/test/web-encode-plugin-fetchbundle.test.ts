@@ -25,6 +25,7 @@ function makeFakeCompilation(): webpack.Compilation {
     chunks: [],
     outputOptions: {},
     hooks: {
+      runtimeModule: new SyncHook(['runtimeModule']),
       processAssets: { tap: () => void 0 },
     },
     deleteAsset: () => void 0,

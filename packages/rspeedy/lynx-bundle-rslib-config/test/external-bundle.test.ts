@@ -2001,7 +2001,8 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
           source: bundle.manifest[`/${name}`],
           globals: {
             importScripts: () => undefined,
-            location: new URL(bundleUrl),
+            location: new URL('https://worker.example.com/worker.js'),
+            __lynxExecutionURL: bundleUrl,
           },
         },
         {
