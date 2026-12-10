@@ -15,7 +15,7 @@ import { createGetCustomSection } from './crossThreadHandlers/createGetCustomSec
 import { createElement } from './createElement.js';
 import type { Cloneable, NativeApp } from '../../../types/index.js';
 import { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
-import { BackgroundJSContext } from './BackgroundJSContext.js';
+import { LynxLocalContext } from '../../LynxLocalContext.js';
 import {
   disposeHostContexts,
   LynxEngineContextImpl,
@@ -29,7 +29,7 @@ export function createBackgroundLynx(
 ) {
   const engineContext = new LynxEngineContextImpl();
   const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
-  const jsContext = new BackgroundJSContext();
+  const jsContext = new LynxLocalContext('JSContext');
   const coreContext = new LynxCrossThreadContext({
     rpc: mainThreadRpc,
     receiveEventEndpoint: dispatchCoreContextOnBackgroundEndpoint,

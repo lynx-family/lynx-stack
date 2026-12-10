@@ -22,6 +22,7 @@ import {
 } from '../../constants.js';
 import { createStyleSheetResourceFromBundle } from './hotUpdateStyleSheet.js';
 import { BackgroundThread } from './Background.js';
+import { LynxLocalContext } from '../LynxLocalContext.js';
 import { BoundingClientRectService } from './BoundingClientRectService.js';
 import { I18nManager } from './I18n.js';
 import { IntersectionObserverService } from './IntersectionObserverService.js';
@@ -82,6 +83,7 @@ export class LynxViewInstance implements AsyncDisposable {
   readonly webElementsLoadingPromises: Promise<void>[] = [];
   readonly engineContext: LynxEngineContextImpl = new LynxEngineContextImpl();
   readonly nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
+  readonly coreContext = new LynxLocalContext('CoreContext');
 
   // A `.web.bundle` url is only ever loaded one way — as a lazy component
   // (`queryComponent`) or as an external bundle (`loadExternalBundle`), never
@@ -500,6 +502,7 @@ export class LynxViewInstance implements AsyncDisposable {
     // engine is torn down. `dispatchEvent` runs listeners synchronously, so
     // the card's cleanup has completed by the time this returns.
     disposeHostContexts(this.engineContext, this.nativeContext);
+    this.coreContext.dispose();
     this.boundingClientRectService.dispose();
     this.intersectionObserverService.dispose();
     await this.backgroundThread[Symbol.asyncDispose]();
