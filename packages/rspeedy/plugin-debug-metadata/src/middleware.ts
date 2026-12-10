@@ -14,6 +14,7 @@ import type { DebugMetadataAsset, QueryParams } from '@lynx-js/debug-metadata'
 
 import {
   attachBytecodeDebugInfo,
+  getLazyDebugInfo,
   parseDebugInfoUnits,
 } from './collectors/bytecode-debug-info.js'
 import type { LazyDebugInfoMap } from './collectors/bytecode-debug-info.js'
@@ -148,7 +149,9 @@ async function handleQuery(args: {
   if (
     FIELDS_REQUIRING_BYTECODE_DEBUG_INFO.has(field) && options.lazyDebugInfo
   ) {
-    const entry = options.lazyDebugInfo.get(matched.compiler)?.get(
+    const entry = getLazyDebugInfo(
+      options.lazyDebugInfo,
+      matched.compiler,
       matched.relPath,
     )
     if (entry) {
@@ -218,11 +221,42 @@ async function readMetadataAsset(
   const handle = options.compilerHandle.compiler
   if (!handle) return undefined
   const compilers = isMultiCompiler(handle) ? handle.compilers : [handle]
+  const candidates: {
+    compiler: Rspack.Compiler
+    relPath: string
+    absPath: string
+    hasLazyDebugInfo: boolean
+  }[] = []
   for (const compiler of compilers) {
     if (!compiler.outputFileSystem) continue
-    const result = await readFromCompiler(pathname, compiler)
-    if (result !== undefined) {
-      return { ...result, compiler }
+    const resolved = resolveCompilerAssetPath(pathname, compiler)
+    if (!resolved) continue
+    candidates.push({
+      compiler,
+      ...resolved,
+      hasLazyDebugInfo: options.lazyDebugInfo
+        ? getLazyDebugInfo(options.lazyDebugInfo, compiler, resolved.relPath)
+          !== undefined
+        : false,
+    })
+  }
+  // Prefer compilers that recorded lazy bytecode debug info for this asset
+  // before falling back to other compilers. In multi-env builds (e.g. `web` +
+  // `lynx` or multiple `lynx-*` envs) sharing an `outputPath` and
+  // `outputFileSystem`, an earlier compiler (such as `web`) can read the same
+  // `debug-metadata.json` file even though a later `lynx` compiler produced it
+  // and owns its `lazyDebugInfo` entry.
+  candidates.sort(
+    (a, b) => Number(b.hasLazyDebugInfo) - Number(a.hasLazyDebugInfo),
+  )
+  for (const candidate of candidates) {
+    const json = await readAssetFromFs(candidate.absPath, candidate.compiler)
+    if (json !== undefined) {
+      return {
+        json,
+        compiler: candidate.compiler,
+        relPath: candidate.relPath,
+      }
     }
   }
   return undefined
@@ -234,36 +268,41 @@ function isMultiCompiler(
   return Array.isArray((c as Rspack.MultiCompiler).compilers)
 }
 
-function readFromCompiler(
+function resolveCompilerAssetPath(
   pathname: string,
   compiler: Rspack.Compiler,
-): Promise<{ json: string, relPath: string } | undefined> {
+): { relPath: string, absPath: string } | undefined {
+  const outputPath = compiler.outputPath
+    ?? compiler.options?.output?.path
+    ?? ''
+  const publicPathPrefix = extractPublicPathPrefix(
+    compiler.options?.output?.publicPath,
+  )
+  let stripped = pathname
+  if (
+    publicPathPrefix
+    && (stripped === publicPathPrefix
+      || stripped.startsWith(`${publicPathPrefix}/`))
+  ) {
+    stripped = stripped.slice(publicPathPrefix.length)
+  }
+  const relPath = stripped.replace(/^\/+/, '')
+  const absPath = joinOutputPath(outputPath, relPath)
+  if (absPath === undefined) {
+    return undefined
+  }
+  return { relPath, absPath }
+}
+
+function readAssetFromFs(
+  absPath: string,
+  compiler: Rspack.Compiler,
+): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     if (!compiler.outputFileSystem) {
       resolve(undefined)
       return
     }
-    const outputPath = compiler.outputPath
-      ?? compiler.options?.output?.path
-      ?? ''
-    const publicPathPrefix = extractPublicPathPrefix(
-      compiler.options?.output?.publicPath,
-    )
-    let stripped = pathname
-    if (
-      publicPathPrefix
-      && (stripped === publicPathPrefix
-        || stripped.startsWith(`${publicPathPrefix}/`))
-    ) {
-      stripped = stripped.slice(publicPathPrefix.length)
-    }
-    const relPath = stripped.replace(/^\/+/, '')
-    const absPath = joinOutputPath(outputPath, relPath)
-    if (absPath === undefined) {
-      resolve(undefined)
-      return
-    }
-
     compiler.outputFileSystem.readFile(absPath, (err, data) => {
       if (err) {
         if (err.code === 'ENOENT') {
@@ -277,10 +316,7 @@ function readFromCompiler(
         resolve(undefined)
         return
       }
-      resolve({
-        json: typeof data === 'string' ? data : data.toString('utf8'),
-        relPath,
-      })
+      resolve(typeof data === 'string' ? data : data.toString('utf8'))
     })
   })
 }
