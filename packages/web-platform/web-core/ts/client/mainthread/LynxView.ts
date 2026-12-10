@@ -673,6 +673,10 @@ export class LynxViewElement extends HTMLElement {
             .adoptedStyleSheets.concat(styleSheet);
         }
         const mtsRealm = await mtsRealmPromise;
+        if (!this.#connected) {
+          this.#rendering = false;
+          return;
+        }
         if (this.#url) {
           const lynxViewInstance = import(
             /* webpackChunkName: "web-core-main-chunk" */
@@ -715,7 +719,13 @@ export class LynxViewElement extends HTMLElement {
           );
 
           const lynxGroupId = this.lynxGroupId;
-          this.#instance = await lynxViewInstance;
+          const instance = await lynxViewInstance;
+          if (!this.#connected) {
+            this.#rendering = false;
+            void instance[Symbol.asyncDispose]();
+            return;
+          }
+          this.#instance = instance;
           this.#rendering = false;
         }
       });
