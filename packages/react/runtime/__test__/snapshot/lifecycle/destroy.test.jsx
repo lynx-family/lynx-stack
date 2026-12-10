@@ -155,4 +155,52 @@ describe('Destroy', () => {
     expect(callback).toHaveBeenCalledTimes(1);
     expect(removeEventListener).toHaveBeenCalledTimes(addEventListener.mock.calls.length);
   });
+
+  test('schedules teardown for un-committed removals when unmount throws during destroy', async function() {
+    const previousApp = lynx.getApp();
+    const app = {
+      GlobalEventEmitter: previousApp.GlobalEventEmitter,
+      _params: {},
+    };
+    vi.spyOn(lynx, 'getApp').mockReturnValue(app);
+    vi.resetModules();
+    const wasJS = globalThis.__JS__;
+    globalThis.__JS__ = false;
+    await import('@lynx-js/lynx-runtime/mts');
+    globalThis.__JS__ = wasJS;
+    const { globalEnvManager } = await import('../utils/envManager');
+    globalEnvManager.switchToBackground();
+    await import('../../../src/lynx');
+
+    const { Component, Fragment, h, render } = await import('preact');
+    const { __root } = await import('../../../src/root');
+    const { replaceCommitHook } = await import('../../../src/snapshot/lifecycle/patch/commit');
+    const { backgroundSnapshotInstanceManager, pageSnapshotRoot } = await import(
+      '../../../src/snapshot/snapshot/backgroundSnapshot'
+    );
+    replaceCommitHook();
+
+    class ThrowingUnmount extends Component {
+      componentWillUnmount() {
+        throw new Error('unmount boom');
+      }
+
+      render() {
+        return h('view');
+      }
+    }
+
+    pageSnapshotRoot.patch = [];
+    render(h(Fragment, null, h('view'), h(ThrowingUnmount)), __root);
+    const removedId = __root.childNodes[0].__id;
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
+
+    vi.useFakeTimers();
+    expect(() => app.callDestroyLifetimeFun()).toThrow('unmount boom');
+    expect(pageSnapshotRoot.removals).toEqual([]);
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
+
+    vi.runAllTimers();
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(false);
+  });
 });

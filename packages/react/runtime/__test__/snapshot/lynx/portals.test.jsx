@@ -31,8 +31,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   globalEnvManager.resetEnv();
-  // Drain any portal ops queued by previous tests so they don't leak across.
-  clearPendingPortalInsertBefore(pageSnapshotRoot);
 });
 
 afterEach(() => {

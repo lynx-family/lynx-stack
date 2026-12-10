@@ -12,7 +12,7 @@ import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import { __root } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
-import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
+import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import { resetSnapshotMainThreadFunctionRuntime } from '../worklet/call/runOnMainThread.js';
 import { resetSnapshotBackgroundFunctionRuntime } from '../worklet/ctx.js';
 
@@ -35,6 +35,14 @@ function destroyBackground(): void {
   } finally {
     // Reload keeps refs alive; only host destruction discards their pending sync.
     if (bindPage().isDestroyed()) takeMainThreadRefInitValuePatch();
+    if (pageSnapshotRoot.removals.length) {
+      const pendingRemovals = pageSnapshotRoot.takeRemovals();
+      setTimeout(() => {
+        pendingRemovals.forEach(id => {
+          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
+        });
+      }, 10000);
+    }
     pageSnapshotRoot.reset();
     // Clear delayed events which should not be executed after destroyed.
     // This is important when the page is performing a reload.
