@@ -1,13 +1,15 @@
 # Inline and external LynXML Islands in a ReactLynx host
 
-The [ReactLynx host](./src/App.jsx) shows three Islands with the same renderer
-contract and different resource locations:
+The [ReactLynx host](./src/App.jsx) shows five Islands with the same renderer
+contract, `fallback` handling (`loading` and `error` states with `retry`), and different resource locations:
 
-| Island   | Resource                         | Loading                                                                                |
-| -------- | -------------------------------- | -------------------------------------------------------------------------------------- |
-| `format` | Compiled into `host.lynx.bundle` | Available with the host; emits inline BTS -> BTS events with a sync `onEvent` callback |
-| `label`  | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                          |
-| `math`   | `math.lynx.bundle`               | Default `async`, emitting external BTS -> BTS events with an async `onEvent` callback  |
+| Island    | Resource                         | Loading                                                                                |
+| --------- | -------------------------------- | -------------------------------------------------------------------------------------- |
+| `format`  | Compiled into `host.lynx.bundle` | Available with the host; emits inline BTS -> BTS events with a sync `onEvent` callback |
+| `label`   | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                          |
+| `math`    | `math.lynx.bundle`               | Default `async`, emitting external BTS -> BTS events with an async `onEvent` callback  |
+| `slow`    | `/slow/label.lynx.bundle`        | Default `async` delayed by 2.5s in the dev server to showcase the `loading` fallback   |
+| `missing` | `missing.lynx.bundle` (404)      | Demonstrates `fallback` transitioning from `loading` to `error` with `retry()`         |
 
 The [host build](./rsbuild.config.js) declares `format.lynxml` as an inline
 resource. Application code references its name without importing the XML file:

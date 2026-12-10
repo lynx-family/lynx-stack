@@ -24,7 +24,8 @@ interface IslandContainer<Props> {
   attach(
     element: MainThread.Element,
     input: ContainerInput<Props>,
-    report: (error: unknown) => void,
+    report: (error: unknown, isMountError?: boolean) => void,
+    notifyMountSuccess?: () => void,
   ): () => void;
 }
 
@@ -36,6 +37,7 @@ interface ContainerInput<Props> {
   mainRef: ViewProps['main-thread:ref'];
   bundleName: string | undefined;
   backgroundReady: boolean;
+  showingFallback: boolean;
   firstScreen: boolean;
   propsRevision: number;
   refRevision: number;
@@ -113,7 +115,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       } else if (ref) {
         ref.current = element;
         unbind = () => {
-          ref.current = null;
+          if (ref.current === element) ref.current = null;
         };
       }
     } catch (error) {
@@ -124,7 +126,8 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   function updateRenderer(
     container: ElementRef,
     input: ContainerInput<Props>,
-    report: (error: unknown) => void,
+    report: (error: unknown, isMountError?: boolean) => void,
+    notifyMountSuccess?: () => void,
   ): void {
     if (
       instance && (instance.url !== input.url || instance.name !== input.name)
@@ -138,7 +141,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       }
     }
     try {
-      if (!instance && input.bundleName) {
+      if (!input.showingFallback && !instance && input.bundleName) {
         instance = {
           url: input.url,
           name: input.name,
@@ -153,6 +156,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
           firstScreen: input.firstScreen,
           notified: false,
         };
+        notifyMountSuccess?.();
       } else if (instance) {
         const hydrating = instance.firstScreen && !input.firstScreen;
         const changed = hydrating
@@ -170,19 +174,19 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
         });
       }
     } catch (error) {
-      report(error);
+      report(error, !instance);
     }
   }
 
   return {
-    attach(element, input, report) {
+    attach(element, input, report, notifyMountSuccess) {
       // ReactLynx's main-thread ref wraps the native handle in a non-enumerable getter.
       const container =
         (element as MainThread.Element & { readonly element: ElementRef })
           .element;
       bindContainer(container, report);
       bindRef(element, input, report);
-      updateRenderer(container, input, report);
+      updateRenderer(container, input, report, notifyMountSuccess);
 
       // A ref replacement reattaches in the same commit. Only the last lease can unmount.
       const currentLease = {};
@@ -204,10 +208,14 @@ export function useIslandRenderer<Props>({
   mainRef,
   bundleName,
   backgroundReady,
-  report,
+  hadMountError,
+  showingFallback,
+  onMainThreadError,
+  onMountSuccess,
 }: IslandResource & {
   props: Props;
   mainRef: ViewProps['main-thread:ref'];
+  showingFallback: boolean;
 }): (element: MainThread.Element | null) => (() => void) | undefined {
   // Compare identities before worklet captures are serialized for the main thread.
   const tracked =
@@ -227,20 +235,33 @@ export function useIslandRenderer<Props>({
     'main thread';
     if (!element) return undefined;
     const container = containerRef.current ??= createIslandContainer<Props>();
-    const reportOnBackground = runOnBackground(report);
-    return container.attach(element, {
-      url,
-      name,
-      instanceId,
-      props,
-      mainRef,
-      bundleName,
-      backgroundReady,
-      firstScreen,
-      propsRevision,
-      refRevision,
-    }, error => {
-      void reportOnBackground(String(error));
-    });
+    const reportOnBackground = runOnBackground(onMainThreadError);
+    const notifyMountSuccessOnBackground = hadMountError
+      ? runOnBackground(onMountSuccess)
+      : undefined;
+    return container.attach(
+      element,
+      {
+        url,
+        name,
+        instanceId,
+        props,
+        mainRef,
+        bundleName,
+        backgroundReady,
+        showingFallback,
+        firstScreen,
+        propsRevision,
+        refRevision,
+      },
+      (error, isMountError = false) => {
+        void reportOnBackground(instanceId, String(error), isMountError);
+      },
+      notifyMountSuccessOnBackground
+        ? () => {
+          void notifyMountSuccessOnBackground(instanceId);
+        }
+        : undefined,
+    );
   };
 }
