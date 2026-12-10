@@ -126,7 +126,14 @@ export function useIsland<Event extends IslandEvent>(
   const { url = 'default', name, mode = 'async' } = entry;
   const [attempt, setAttempt] = useState(0);
   const wasCached = hasResolvedIslandBundle(url);
-  const bundleName = requestIslandBundle(url, mode);
+  const resolvedBundle = requestIslandBundle(url, mode);
+  // Match ReactLynx lazy-bundle: with `fallback` in `async` mode, warm the
+  // cache on first screen without mounting so BTS hydration cannot tear down
+  // a first-screen mount if its async fetch callback resolves after hydration.
+  const bundleName = __MAIN_THREAD__ && hasFallback && mode !== 'sync'
+      && url !== 'default'
+    ? undefined
+    : resolvedBundle;
   const instanceId = useMemo(
     () => __MAIN_THREAD__ ? '' : allocateIslandInstanceId(),
     [url, name, attempt],

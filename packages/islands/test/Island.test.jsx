@@ -2318,48 +2318,79 @@ test('stale retry callback after mount recovery does not rotate instanceId or br
   expect(events).toEqual([{ type: 'ping' }]);
 });
 
-test.each(['cached', 'sync'])(
-  'first-screen %s island with fallback survives hydration without disposing when background resolves synchronously',
-  async kind => {
-    const entry = 'https://example.com/first-frame-fallback-' + kind;
-    const resolved = entry + '.bundle';
-    const wait = rstest.fn(() => ({ code: 0, url: resolved }));
-    const ready = kind === 'cached'
-      ? resolve => resolve({ code: 0, url: resolved })
-      : () => undefined;
-    const mode = kind === 'sync' ? 'sync' : undefined;
-    const { background, create, renderer } = setupFirstScreen(
-      entry,
-      ready,
-      wait,
-    );
-    background.fetchBundle = rstest.fn(() => ({
-      then: ready,
-      wait,
-    }));
-    const ui = title => (
-      <Island
-        entry={{ url: entry, name: 'card', ...(mode ? { mode } : {}) }}
-        props={{ title }}
-        fallback={state => <text>{`fallback:${state.status}`}</text>}
-      />
-    );
-    const { container } = render(ui('First'), {
-      enableMainThread: true,
-      enableBackgroundThread: false,
-    });
-    const text = container.querySelector('text');
-    expect(text?.textContent).toBe('First');
+test('first-screen sync island with fallback survives hydration without disposing', async () => {
+  const entry = 'https://example.com/first-frame-fallback-sync';
+  const resolved = entry + '.bundle';
+  const wait = rstest.fn(() => ({ code: 0, url: resolved }));
+  const { background, create, renderer } = setupFirstScreen(
+    entry,
+    () => undefined,
+    wait,
+  );
+  background.fetchBundle = rstest.fn(() => ({
+    then: () => undefined,
+    wait,
+  }));
+  const ui = title => (
+    <Island
+      entry={{ url: entry, name: 'card', mode: 'sync' }}
+      props={{ title }}
+      fallback={state => <text>{`fallback:${state.status}`}</text>}
+    />
+  );
+  const { container } = render(ui('First'), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  const text = container.querySelector('text');
+  expect(text?.textContent).toBe('First');
 
-    render(ui('First'), { isRerender: true });
-    await waitSchedule();
-    expect(container.querySelector('text')).toBe(text);
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(renderer.render).toHaveBeenCalledTimes(1);
-    expect(renderer.dispose).not.toHaveBeenCalled();
-    expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
-  },
-);
+  render(ui('First'), { isRerender: true });
+  await waitSchedule();
+  expect(container.querySelector('text')).toBe(text);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.dispose).not.toHaveBeenCalled();
+  expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
+
+test('first-screen cached async island with fallback warms cache without tearing down on async hydration', async () => {
+  const entry = 'https://example.com/first-frame-fallback-cached-async';
+  const resolved = entry + '.bundle';
+  const { main, create, renderer, finish } = setupFirstScreen(
+    entry,
+    resolve => resolve({ code: 0, url: resolved }),
+  );
+  const ui = title => (
+    <Island
+      entry={{ url: entry, name: 'card' }}
+      props={{ title }}
+      fallback={state => <text>{`fallback:${state.status}`}</text>}
+    />
+  );
+  // First screen warms the native cache and renders fallback instead of mounting eagerly.
+  const { container } = render(ui('First'), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  expect(main.lynx.fetchBundle).toHaveBeenCalledWith(entry, {});
+  expect(container.querySelector('text')?.textContent).toBe('fallback:loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  // Hydration stays on fallback while BTS fetchBundle resolves asynchronously, then mounts once.
+  render(ui('First'), { isRerender: true });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('fallback:loading');
+  expect(renderer.dispose).not.toHaveBeenCalled();
+
+  finish({ code: 0, url: resolved });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('First');
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.dispose).not.toHaveBeenCalled();
+  expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
 
 test('fallback omits custom __lynx_timing_flag until loaded and cold sync loads report cacheHit false', async () => {
   const url = 'metrics-fallback-flag';
