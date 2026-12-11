@@ -4,6 +4,7 @@
 
 import type { ElementRef } from '@lynx-js/type-element-api';
 
+import type { IslandEvent } from './background.js';
 import { loadInlineIsland } from './inline.js';
 
 /** The main-thread exports provided by an island in any Lynx DSL. @public */
@@ -13,8 +14,9 @@ export interface IslandModule<Props> {
 }
 
 /**
- * Native mount handles supplied by the runtime on the main thread.
- * Handles belong to the current page and must not be sent to the background thread.
+ * Native mount handles and host event emitter supplied by the runtime
+ * on the main thread. Handles belong to the current page and must not be sent
+ * to the background thread.
  * @public
  */
 export interface IslandRenderContext {
@@ -24,27 +26,30 @@ export interface IslandRenderContext {
   readonly pageId: number;
   /** The resolved host container. The producer owns only its rendered children. */
   readonly container: ElementRef;
-}
-
-/**
- * Optional mount metadata from a host that supports Island events.
- * @public
- */
-export interface IslandBackgroundContext {
   /**
-   * Stable identifier for this mounted island instance on the background thread.
-   * Forward it to the producer's background script to emit business events directly
-   * with `emitIslandEvent(instanceId, event)`.
+   * Emit a JSON-serializable business event to the host's `onEvent` handler and
+   * resolve with the JSON-serializable value returned (or resolved) by `onEvent`,
+   * or `undefined` when the host has no `onEvent` handler or returns nothing.
+   * Callers that only need a one-way notification can ignore the returned Promise.
    */
-  readonly instanceId: string;
+  readonly emit: {
+    <Result = unknown>(
+      this: void,
+      event: IslandEvent & Readonly<Record<string, unknown>>,
+    ): Promise<Result | undefined>;
+    <Result = unknown>(
+      this: void,
+      event: IslandEvent,
+    ): Promise<Result | undefined>;
+  };
 }
 
 /** Main-thread lifecycle of one mounted island. @public */
 export interface IslandRenderer<Props> {
   /** Mount native nodes into the resolved host container using the initial props. */
   render(context: IslandRenderContext, props: Props): void;
-  /** Start interactions once per mounted instance with the latest props after background initialization. Hosts without event support may omit the context. */
-  onBackgroundReady?(props: Props, context?: IslandBackgroundContext): void;
+  /** Start interactions once per mounted instance with the latest props after background initialization. */
+  onBackgroundReady?(props: Props): void;
   /** Apply the latest serializable props to the mounted nodes. */
   update(props: Props): void;
   /** Release the instance's nodes and listeners, including after a partial mount. */
@@ -52,11 +57,14 @@ export interface IslandRenderer<Props> {
 }
 
 const moduleBundles = new Map<string, Map<string, IslandModule<unknown>>>();
+const noopEmit = <Result = unknown>(): Promise<Result | undefined> =>
+  Promise.resolve(undefined);
 
 /**
  * Mount an independent renderer into an existing native view on the main thread.
  * The host adapter signals background readiness and forwards prop updates and disposal
- * to the returned instance.
+ * to the returned instance. Pass `emit` to forward producer events to the host's
+ * `onEvent` handler and optionally resolve with its return value.
  * Use `'default'` as the bundle name for a resource compiled with this runtime.
  * @public
  */
@@ -65,6 +73,7 @@ export function mountIsland<Props>(
   name: string,
   container: ElementRef,
   props: Props,
+  emit?: (this: void, event: IslandEvent) => unknown,
 ): IslandRenderer<Props> {
   if (bundleName === 'default') {
     const module = loadInlineIsland(name) as IslandModule<Props> | undefined;
@@ -73,7 +82,7 @@ export function mountIsland<Props>(
         `Inline island "${name}" must export create() from its main script`,
       );
     }
-    return mountModule(module, container, props);
+    return mountModule(module, container, props, emit);
   }
   let modules = moduleBundles.get(bundleName);
   if (!modules) {
@@ -101,13 +110,14 @@ export function mountIsland<Props>(
     modules.set(name, loaded);
     module = loaded;
   }
-  return mountModule(module, container, props);
+  return mountModule(module, container, props, emit);
 }
 
 function mountModule<Props>(
   module: IslandModule<Props>,
   container: ElementRef,
   props: Props,
+  emit?: (this: void, event: IslandEvent) => unknown,
 ): IslandRenderer<Props> {
   const renderer = module.create();
   try {
@@ -117,10 +127,17 @@ function mountModule<Props>(
     if (!container) {
       throw new Error('Cannot mount an island without a container');
     }
+    const emitEvent: IslandRenderContext['emit'] = emit
+      ? <Result = unknown>(event: IslandEvent): Promise<Result | undefined> =>
+        Promise.resolve(
+          emit(event) as Result | PromiseLike<Result> | undefined,
+        )
+      : noopEmit;
     renderer.render({
       page,
       pageId: __GetElementUniqueID(page),
       container,
+      emit: emitEvent,
     }, props);
   } catch (error) {
     try {

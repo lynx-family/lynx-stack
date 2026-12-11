@@ -4,9 +4,8 @@
 
 import { beforeEach, expect, rstest, test } from '@rstest/core';
 
-import { emitIslandEvent } from '@lynx-js/islands';
 import { Island } from '@lynx-js/islands/react';
-import { useEffect } from '@lynx-js/react';
+import { runOnMainThread, useMainThreadRef } from '@lynx-js/react';
 import {
   fireEvent,
   render,
@@ -40,6 +39,18 @@ rstest.mock('../lib/bundle.js', () => ({
       : bundleModules.background;
     return bundle.requestIslandBundle(url, mode);
   },
+  clearFailedIslandBundle(url) {
+    const bundle = globalThis.__MAIN_THREAD__
+      ? bundleModules.main
+      : bundleModules.background;
+    bundle.clearFailedIslandBundle(url);
+  },
+  hasResolvedIslandBundle(url) {
+    const bundle = globalThis.__MAIN_THREAD__
+      ? bundleModules.main
+      : bundleModules.background;
+    return bundle.hasResolvedIslandBundle(url);
+  },
   fetchIslandBundle(url, listener) {
     return bundleModules.background.fetchIslandBundle(url, listener);
   },
@@ -57,17 +68,23 @@ beforeEach(async () => {
   ]);
 });
 
-test('background events route directly by mount without main-thread round-trips or stale deliveries', async () => {
-  const main = globalThis.lynxTestingEnv.mainThread;
-  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
-  const instanceIds = [];
+function emitOnMainThread(emit, event) {
+  globalThis.lynxTestingEnv.switchToMainThread();
+  try {
+    return emit(event);
+  } finally {
+    globalThis.lynxTestingEnv.switchToBackgroundThread();
+  }
+}
+
+test('context.emit routes one-way events per mount to onEvent and ignores stale instances', async () => {
+  const emits = [];
   const updates = rstest.fn();
   for (const name of ['quote', 'other']) {
     inlineModules.main.registerInlineIsland(name, () => ({
       create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
+        render(context) {
+          emits.push(context.emit);
         },
         update: updates,
         dispose: rstest.fn(),
@@ -102,95 +119,96 @@ test('background events route directly by mount without main-thread round-trips 
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  expect(instanceIds).toHaveLength(2);
-  const [leftId, rightId] = instanceIds;
-  expect(leftId).not.toBe(rightId);
-
-  const mainDispatch = rstest.spyOn(main.lynx.getJSContext(), 'dispatchEvent');
-  const bgDispatch = rstest.spyOn(background.getCoreContext(), 'dispatchEvent');
+  expect(emits).toHaveLength(2);
+  const [emitLeft, emitRight] = emits;
   const tick = { type: 'tick', price: 42 };
 
-  // Producer background calls emitIslandEvent synchronously on BTS: zero cross-thread hops.
-  expect(emitIslandEvent(leftId, tick)).toBeUndefined();
+  const firstPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
+  await expect(firstPromise).resolves.toBeUndefined();
   expect(first).toHaveBeenCalledExactlyOnceWith(tick);
   expect(first.mock.contexts).toEqual([undefined]);
   expect(sibling).not.toHaveBeenCalled();
-  expect(mainDispatch).not.toHaveBeenCalled();
-  expect(bgDispatch).not.toHaveBeenCalled();
 
   // Updating onEvent uses the latest handler without triggering renderer.update(props).
   rerender(ui('quote', latest));
   await waitSchedule();
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(rightId, tick);
+  void emitOnMainThread(emitLeft, tick);
+  void emitOnMainThread(emitRight, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledExactlyOnceWith(tick);
   expect(sibling).toHaveBeenCalledExactlyOnceWith(tick);
   expect(updates).not.toHaveBeenCalled();
 
-  // Errors thrown by onEvent are caught and reported to onError.
+  // Sync throws and rejected Promises from onEvent route to onError and resolve emit to undefined.
   const failing = rstest.fn(() => {
     throw Error('listener failed');
   });
   rerender(ui('quote', failing));
   await waitSchedule();
-  expect(() => emitIslandEvent(leftId, tick)).not.toThrow();
+  const failedPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
+  await expect(failedPromise).resolves.toBeUndefined();
   expect(report).toHaveBeenCalledExactlyOnceWith('Error: listener failed');
 
   const rejecting = rstest.fn(() => Promise.reject(Error('async failure')));
   rerender(ui('quote', rejecting));
   await waitSchedule();
-  expect(emitIslandEvent(leftId, tick)).toBeUndefined();
+  const rejectedPromise = emitOnMainThread(emitLeft, tick);
+  await waitSchedule();
   await expect(rejecting.mock.results[0].value).rejects.toThrow(
     'async failure',
   );
-  expect(report).toHaveBeenCalledTimes(1);
+  await waitSchedule();
+  await expect(rejectedPromise).resolves.toBeUndefined();
+  expect(report).toHaveBeenCalledTimes(2);
+  expect(report).toHaveBeenLastCalledWith('Error: async failure');
 
-  // Removing onEvent turns background emissions into a no-op.
+  // Removing onEvent resolves context.emit immediately to undefined.
   rerender(ui('quote', undefined));
   await waitSchedule();
-  emitIslandEvent(leftId, tick);
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(1);
 
-  // Switching entries (quote -> other -> quote) allocates fresh IDs and invalidates old IDs.
+  // Switching entries (quote -> other -> quote) invalidates old emit functions.
   rerender(ui('other', latest));
   await waitSchedule();
-  expect(instanceIds).toHaveLength(3);
-  const otherId = instanceIds[2];
-  expect(otherId).not.toBe(leftId);
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(otherId, tick);
+  expect(emits).toHaveLength(3);
+  const emitOther = emits[2];
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  void emitOnMainThread(emitOther, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(2);
 
   rerender(ui('quote', latest));
   await waitSchedule();
-  expect(instanceIds).toHaveLength(4);
-  const returnedId = instanceIds[3];
-  expect(returnedId).not.toBe(leftId);
-  emitIslandEvent(leftId, tick);
-  emitIslandEvent(otherId, tick);
-  emitIslandEvent(returnedId, tick);
+  expect(emits).toHaveLength(4);
+  const emitReturned = emits[3];
+  await expect(emitOnMainThread(emitLeft, tick)).resolves.toBeUndefined();
+  await expect(emitOnMainThread(emitOther, tick)).resolves.toBeUndefined();
+  void emitOnMainThread(emitReturned, tick);
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(3);
 
-  // Unmounting cleans up all registered listeners.
+  // Unmounting silences all emit functions.
   rerender(<view />);
   await waitSchedule();
-  emitIslandEvent(returnedId, tick);
-  emitIslandEvent(rightId, tick);
+  await expect(emitOnMainThread(emitReturned, tick)).resolves.toBeUndefined();
+  await expect(emitOnMainThread(emitRight, tick)).resolves.toBeUndefined();
+  await waitSchedule();
   expect(latest).toHaveBeenCalledTimes(3);
   expect(sibling).toHaveBeenCalledTimes(1);
   expect(first).toHaveBeenCalledTimes(1);
 });
 
-test('background event callbacks reply once synchronously or asynchronously and ignore stale mounts', async () => {
-  const main = globalThis.lynxTestingEnv.mainThread;
-  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
-  const instanceIds = [];
+test('context.emit resolves sync and async onEvent return values and cancels stale mounts', async () => {
+  const emits = [];
   for (const name of ['dialog', 'other']) {
     inlineModules.main.registerInlineIsland(name, () => ({
       create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
+        render(context) {
+          emits.push(context.emit);
         },
         update: rstest.fn(),
         dispose: rstest.fn(),
@@ -209,209 +227,277 @@ test('background event callbacks reply once synchronously or asynchronously and 
     />
   );
 
-  // Sync reply with value, once semantics, undefined receiver, and zero cross-thread hops.
-  const syncHandler = rstest.fn((event, callback) => {
-    if (event.type === 'confirm') {
-      callback?.({ accepted: true });
-      callback?.({ accepted: false });
-    }
-  });
-  const { rerender } = render(ui('dialog', syncHandler), {
-    enableMainThread: true,
-    enableBackgroundThread: true,
-  });
+  // Sync return value (including falsy JSON values) and undefined.
+  const { rerender } = render(
+    ui('dialog', event => {
+      if (event.type === 'confirm') return { accepted: true };
+      if (event.type === 'falsy') return event.value;
+      return undefined;
+    }),
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
   await waitSchedule();
-  const [mountId] = instanceIds;
+  const [emitDialog] = emits;
 
-  const mainDispatch = rstest.spyOn(main.lynx.getJSContext(), 'dispatchEvent');
-  const bgDispatch = rstest.spyOn(background.getCoreContext(), 'dispatchEvent');
-  const syncReply = rstest.fn();
-  emitIslandEvent(mountId, { type: 'confirm', id: 1 }, syncReply);
-  expect(syncReply).toHaveBeenCalledExactlyOnceWith({ accepted: true });
-  expect(syncReply.mock.contexts).toEqual([undefined]);
-  expect(mainDispatch).not.toHaveBeenCalled();
-  expect(bgDispatch).not.toHaveBeenCalled();
+  const syncPromise = emitOnMainThread(emitDialog, { type: 'confirm' });
+  await waitSchedule();
+  await expect(syncPromise).resolves.toEqual({ accepted: true });
 
-  // Zero-argument ack reply and replacing onEvent keeps in-flight replies for the same mount valid.
-  let pendingReply;
+  for (const value of [false, 0, '', null]) {
+    const falsyPromise = emitOnMainThread(emitDialog, { type: 'falsy', value });
+    await waitSchedule();
+    await expect(falsyPromise).resolves.toBe(value);
+  }
+
+  const undefinedPromise = emitOnMainThread(emitDialog, { type: 'noop' });
+  await waitSchedule();
+  await expect(undefinedPromise).resolves.toBeUndefined();
+
+  // Async Promise return value stays valid when onEvent is replaced on the same mount.
+  let resolveAsync;
   rerender(
-    ui('dialog', (_event, callback) => {
-      pendingReply = callback;
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveAsync = resolve;
+        }),
+    ),
+  );
+  await waitSchedule();
+  const asyncPromise = emitOnMainThread(emitDialog, { type: 'async' });
+  await waitSchedule();
+  rerender(ui('dialog', () => ({ replaced: true })));
+  await waitSchedule();
+  resolveAsync({ label: 'confirmed' });
+  await waitSchedule();
+  await expect(asyncPromise).resolves.toEqual({ label: 'confirmed' });
+
+  // Async undefined and async null stay distinct across cross-thread serialization.
+  rerender(
+    ui('dialog', async event => {
+      await Promise.resolve();
+      return event.type === 'null' ? null : undefined;
     }),
   );
   await waitSchedule();
-  const asyncAck = rstest.fn();
-  emitIslandEvent(mountId, { type: 'ack' }, asyncAck);
-  rerender(ui('dialog', rstest.fn()));
+  const asyncNull = emitOnMainThread(emitDialog, { type: 'null' });
+  const asyncUndefined = emitOnMainThread(emitDialog, { type: 'undef' });
   await waitSchedule();
-  pendingReply?.();
-  pendingReply?.('ignored');
-  expect(asyncAck).toHaveBeenCalledExactlyOnceWith();
+  await expect(asyncNull).resolves.toBeNull();
+  await expect(asyncUndefined).resolves.toBeUndefined();
 
-  // Synchronous errors thrown by the producer callback route to onError without double-firing.
-  const throwingReply = rstest.fn(() => {
-    throw Error('reply failed');
-  });
+  // Removing onEvent resolves pending async emit to undefined.
+  let resolveRemoved;
   rerender(
-    ui('dialog', (_event, callback) => {
-      callback?.({ accepted: true });
-      callback?.({ accepted: false });
-    }),
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveRemoved = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  expect(() =>
-    emitIslandEvent(mountId, { type: 'confirm', id: 2 }, throwingReply)
-  ).not.toThrow();
-  expect(throwingReply).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenCalledExactlyOnceWith('Error: reply failed');
-
-  // Removing onEvent ignores pending replies.
-  let removedReply;
-  rerender(
-    ui('dialog', (_event, callback) => {
-      removedReply = callback;
-    }),
-  );
+  const removedPromise = emitOnMainThread(emitDialog, { type: 'pending' });
   await waitSchedule();
-  const afterRemove = rstest.fn();
-  emitIslandEvent(mountId, { type: 'pending' }, afterRemove);
   rerender(ui('dialog', undefined));
   await waitSchedule();
-  removedReply?.({ accepted: true });
-  expect(afterRemove).not.toHaveBeenCalled();
+  resolveRemoved({ stale: true });
+  await waitSchedule();
+  await expect(removedPromise).resolves.toBeUndefined();
 
-  // Switching entries ignores pending replies from the superseded mount.
-  let switchedReply;
+  // Switching entries resolves pending async emit from the superseded mount to undefined.
+  let resolveSwitched;
   rerender(
-    ui('dialog', (_event, callback) => {
-      switchedReply = callback;
-    }),
+    ui(
+      'dialog',
+      () =>
+        new Promise(resolve => {
+          resolveSwitched = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  const afterSwitch = rstest.fn();
-  emitIslandEvent(mountId, { type: 'pending' }, afterSwitch);
-  rerender(
-    ui('other', (_event, callback) => {
-      callback?.({ accepted: true });
-    }),
-  );
+  const switchedPromise = emitOnMainThread(emitDialog, { type: 'pending' });
   await waitSchedule();
-  switchedReply?.({ accepted: true });
-  expect(afterSwitch).not.toHaveBeenCalled();
+  rerender(ui('other', () => ({ ok: true })));
+  await waitSchedule();
+  resolveSwitched({ stale: true });
+  await waitSchedule();
+  await expect(switchedPromise).resolves.toBeUndefined();
 
-  // Unmounting ignores pending replies from the unmounted instance.
-  let unmountedReply;
+  // Unmounting resolves pending async emit to undefined.
+  const emitOther = emits[1];
+  let resolveUnmounted;
   rerender(
-    ui('other', (_event, callback) => {
-      unmountedReply = callback;
-    }),
+    ui(
+      'other',
+      () =>
+        new Promise(resolve => {
+          resolveUnmounted = resolve;
+        }),
+    ),
   );
   await waitSchedule();
-  const [, otherId] = instanceIds;
-  const afterUnmount = rstest.fn();
-  emitIslandEvent(otherId, { type: 'pending' }, afterUnmount);
+  const unmountedPromise = emitOnMainThread(emitOther, { type: 'pending' });
+  await waitSchedule();
   rerender(<view />);
   await waitSchedule();
-  unmountedReply?.({ accepted: true });
-  expect(afterUnmount).not.toHaveBeenCalled();
+  resolveUnmounted({ stale: true });
+  await waitSchedule();
+  await expect(unmountedPromise).resolves.toBeUndefined();
+  expect(report).not.toHaveBeenCalled();
 });
 
-test('same-commit sibling effects running before Island cleanup cannot deliver stale events or replies', async () => {
-  const instanceIds = [];
-  for (const name of ['dialog', 'other']) {
-    inlineModules.main.registerInlineIsland(name, () => ({
-      create: () => ({
-        render: rstest.fn(),
-        onBackgroundReady(_props, { instanceId }) {
-          instanceIds.push(instanceId);
-        },
-        update: rstest.fn(),
-        dispose: rstest.fn(),
-      }),
-    }));
-    inlineModules.background.registerInlineIsland(name, () => ({}));
-  }
-
-  let onCleanup;
-  let cleanupRuns = 0;
-  function Trigger({ step }) {
-    useEffect(() => () => {
-      cleanupRuns++;
-      onCleanup?.();
-    }, [step]);
-    return <view />;
-  }
-
-  const received = [];
-  let savedReply;
-  const ui = (step, name, onEvent) => (
-    <view>
-      <Trigger step={step} />
-      <Island entry={{ name }} props={{ step }} onEvent={onEvent} />
-    </view>
+test('context.emit still resolves to undefined when onError throws on sync or async onEvent failures', async () => {
+  let capturedEmit;
+  inlineModules.main.registerInlineIsland('throwing-error-handler', () => ({
+    create: () => ({
+      render(context) {
+        capturedEmit = context.emit;
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland(
+    'throwing-error-handler',
+    () => ({}),
   );
 
-  const handler = (event, callback) => {
-    received.push(event);
-    savedReply = callback;
-  };
-  const { rerender } = render(ui(1, 'dialog', handler), {
+  const reportError = rstest.spyOn(
+    globalThis.lynxTestingEnv.backgroundThread.lynx,
+    'reportError',
+  );
+  const brokenOnError = rstest.fn(() => {
+    throw Error('onError crashed');
+  });
+  const ui = onEvent => (
+    <Island
+      entry={{ name: 'throwing-error-handler' }}
+      props={{}}
+      onEvent={onEvent}
+      onError={brokenOnError}
+    />
+  );
+
+  const { rerender } = render(
+    ui(() => {
+      throw Error('sync event failed');
+    }),
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  await waitSchedule();
+
+  const syncPromise = emitOnMainThread(capturedEmit, { type: 'sync-fail' });
+  await waitSchedule();
+  await expect(syncPromise).resolves.toBeUndefined();
+  expect(brokenOnError).toHaveBeenCalledExactlyOnceWith(
+    'Error: sync event failed',
+  );
+  expect(reportError).toHaveBeenCalledWith('Error: onError crashed');
+
+  const rejecting = rstest.fn(() =>
+    Promise.reject(Error('async event failed'))
+  );
+  rerender(ui(rejecting));
+  await waitSchedule();
+  const asyncPromise = emitOnMainThread(capturedEmit, { type: 'async-fail' });
+  await waitSchedule();
+  await expect(rejecting.mock.results[0].value).rejects.toThrow(
+    'async event failed',
+  );
+  await waitSchedule();
+  await expect(asyncPromise).resolves.toBeUndefined();
+  expect(brokenOnError).toHaveBeenCalledTimes(2);
+  expect(brokenOnError).toHaveBeenLastCalledWith('Error: async event failed');
+  expect(reportError).toHaveBeenCalledTimes(2);
+});
+
+test('failed mount settles pending context.emit replies to undefined even without a fallback', async () => {
+  const pendingReplies = [];
+  const receivedReplies = [];
+  const dispose = rstest.fn();
+  let failMount = false;
+  inlineModules.main.registerInlineIsland('emit-then-throw', () => ({
+    create: () => ({
+      render(context) {
+        if (!failMount) return;
+        const reply = context.emit({ type: 'during-render' });
+        pendingReplies.push(reply);
+        void reply.then(value => {
+          receivedReplies.push(value);
+        });
+        throw Error('render crashed');
+      },
+      update: rstest.fn(),
+      dispose,
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('emit-then-throw', () => ({}));
+  inlineModules.main.registerInlineIsland('placeholder', () => ({
+    create: () => ({
+      render: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('placeholder', () => ({}));
+
+  const resolvers = [];
+  const onEvent = rstest.fn(
+    () =>
+      new Promise(resolve => {
+        resolvers.push(resolve);
+      }),
+  );
+  const onError = rstest.fn();
+  const ui = name => (
+    <Island
+      entry={{ name }}
+      props={{}}
+      onEvent={onEvent}
+      onError={onError}
+    />
+  );
+
+  const { rerender } = render(ui('placeholder'), {
     enableMainThread: true,
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  const [mountId] = instanceIds;
 
-  // Case 1: Removing onEvent invalidates saved replies and events before Island cleanup runs.
-  const replyOnRemove = rstest.fn();
-  emitIslandEvent(mountId, { type: 'before-remove' }, replyOnRemove);
-  expect(received).toEqual([{ type: 'before-remove' }]);
-  onCleanup = () => {
-    savedReply?.({ accepted: true });
-    emitIslandEvent(mountId, { type: 'during-remove-commit' });
-  };
-  rerender(ui(2, 'dialog', undefined));
+  failMount = true;
+  rerender(ui('emit-then-throw'));
   await waitSchedule();
-  expect(cleanupRuns).toBe(1);
-  expect(replyOnRemove).not.toHaveBeenCalled();
-  expect(received).toEqual([{ type: 'before-remove' }]);
+  expect(dispose).toHaveBeenCalled();
+  expect(onError).toHaveBeenCalledWith('Error: render crashed');
+  expect(pendingReplies.length).toBeGreaterThan(0);
+  expect(resolvers.length).toBeGreaterThan(0);
+  await expect(Promise.all(pendingReplies)).resolves.toEqual(
+    pendingReplies.map(() => undefined),
+  );
+  expect(receivedReplies).toEqual(pendingReplies.map(() => undefined));
 
-  // Case 2: Switching entries invalidates saved replies and events before Island cleanup runs.
-  onCleanup = undefined;
-  rerender(ui(3, 'dialog', handler));
+  for (const resolve of resolvers) resolve({ late: true });
   await waitSchedule();
-  const replyOnSwitch = rstest.fn();
-  emitIslandEvent(mountId, { type: 'before-switch' }, replyOnSwitch);
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-  ]);
-  onCleanup = () => {
-    savedReply?.({ accepted: true });
-    emitIslandEvent(mountId, { type: 'during-switch-commit' });
-  };
-  rerender(ui(4, 'other', handler));
-  await waitSchedule();
-  expect(cleanupRuns).toBe(3);
-  expect(replyOnSwitch).not.toHaveBeenCalled();
-  expect(received).toEqual([
-    { type: 'before-remove' },
-    { type: 'before-switch' },
-  ]);
+  expect(receivedReplies).toEqual(pendingReplies.map(() => undefined));
 });
 
-test('mounts without onEvent skip GlobalEventEmitter registration until a handler is provided', async () => {
+test('adding or removing onEvent updates the existing mount without remounting or touching GlobalEventEmitter', async () => {
   const emitter = globalThis.lynxTestingEnv.backgroundThread.lynx.getJSModule(
     'GlobalEventEmitter',
   );
   const addListener = rstest.spyOn(emitter, 'addListener');
-  const removeListener = rstest.spyOn(emitter, 'removeListener');
-  const eventName = '@lynx-js/islands:event';
   const ready = rstest.fn();
   const update = rstest.fn();
+  let capturedEmit;
   inlineModules.main.registerInlineIsland('quiet', () => ({
     create: () => ({
-      render: rstest.fn(),
+      render(context) {
+        capturedEmit = context.emit;
+      },
       onBackgroundReady: ready,
       update,
       dispose: rstest.fn(),
@@ -427,43 +513,40 @@ test('mounts without onEvent skip GlobalEventEmitter registration until a handle
     enableBackgroundThread: true,
   });
   await waitSchedule();
-  expect(ready).toHaveBeenCalledExactlyOnceWith(
-    { value: 1 },
-    { instanceId: expect.any(String) },
-  );
-  const { instanceId } = ready.mock.calls[0][1];
-  expect(addListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(0);
+  expect(ready).toHaveBeenCalledExactlyOnceWith({ value: 1 });
+  expect(typeof capturedEmit).toBe('function');
+  expect(addListener).not.toHaveBeenCalled();
 
   const onEvent = rstest.fn();
-  emitIslandEvent(instanceId, { type: 'before-subscription' });
+  emitOnMainThread(capturedEmit, { type: 'before-subscription' });
+  await waitSchedule();
   rerender(ui(2, onEvent));
   await waitSchedule();
   expect(ready).toHaveBeenCalledTimes(1);
   expect(update).toHaveBeenCalledExactlyOnceWith({ value: 2 });
   expect(onEvent).not.toHaveBeenCalled();
-  expect(addListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(1);
-  emitIslandEvent(instanceId, { type: 'ping' });
+  expect(addListener).not.toHaveBeenCalled();
+
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledExactlyOnceWith({ type: 'ping' });
 
   rerender(ui(3));
   await waitSchedule();
-  expect(removeListener.mock.calls.filter(([name]) => name === eventName))
-    .toHaveLength(1);
-  emitIslandEvent(instanceId, { type: 'ping' });
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledTimes(1);
 });
 
-test('first-frame external island receives its background instanceId after hydration for direct BTS events', async () => {
-  const url = 'external-bts-event';
+test('first-frame external island context.emit delivers events after hydration', async () => {
+  const url = 'external-mts-event';
   const { renderer, finish } = setupFirstScreen(
     url,
     resolve => resolve({ code: 0, url }),
   );
-  let readyInstanceId;
-  renderer.onBackgroundReady.mockImplementation((_props, context) => {
-    readyInstanceId = context.instanceId;
+  let capturedEmit;
+  renderer.render.mockImplementation(context => {
+    capturedEmit = context.emit;
   });
   const onEvent = rstest.fn();
   const ui = () => (
@@ -477,16 +560,15 @@ test('first-frame external island receives its background instanceId after hydra
     enableMainThread: true,
     enableBackgroundThread: false,
   });
-  expect(readyInstanceId).toBeUndefined();
+  expect(typeof capturedEmit).toBe('function');
 
   render(ui(), { isRerender: true });
   finish({ code: 0, url });
   await waitSchedule();
-  expect(readyInstanceId).toEqual(expect.any(String));
-  expect(readyInstanceId.length).toBeGreaterThan(0);
 
   const event = { type: 'ready-result', value: 100 };
-  emitIslandEvent(readyInstanceId, event);
+  emitOnMainThread(capturedEmit, event);
+  await waitSchedule();
   expect(onEvent).toHaveBeenCalledExactlyOnceWith(event);
 });
 
@@ -630,7 +712,7 @@ test('switching between inline entries and a pending external entry ignores late
 });
 
 test('returning to an entry subscribes the new mount before its first ready reply', async () => {
-  const { mainThread, backgroundThread } = globalThis.lynxTestingEnv;
+  const { backgroundThread } = globalThis.lynxTestingEnv;
   let finish;
   backgroundThread.lynx.fetchBundle = () => ({
     then(resolve) {
@@ -638,32 +720,25 @@ test('returning to an entry subscribes the new mount before its first ready repl
     },
   });
   backgroundThread.lynx.loadScript = rstest.fn();
-  const readyIds = [];
+  const emits = [];
   const updates = rstest.fn();
   const entry = inlineModules.main.registerInlineIsland('returning', () => ({
-    create: () => ({
-      render: rstest.fn(),
-      update: updates,
-      dispose: rstest.fn(),
-      onBackgroundReady({ value }, { instanceId }) {
-        readyIds.push(instanceId);
-        mainThread.lynx.getJSContext().dispatchEvent({
-          type: 'returning:request',
-          data: { instanceId, value },
-        });
-      },
-    }),
+    create: () => {
+      let emit;
+      return {
+        render(context) {
+          emit = context.emit;
+          emits.push(emit);
+        },
+        update: updates,
+        dispose: rstest.fn(),
+        onBackgroundReady({ value }) {
+          emit({ type: 'reply', value });
+        },
+      };
+    },
   }));
-  inlineModules.background.registerInlineIsland('returning', () => {
-    backgroundThread.lynx.getCoreContext().addEventListener(
-      'returning:request',
-      ({ data }) =>
-        emitIslandEvent(data.instanceId, {
-          type: 'reply',
-          value: data.value,
-        }),
-    );
-  });
+  inlineModules.background.registerInlineIsland('returning', () => ({}));
   const onEvent = rstest.fn();
   const ui = (resource, value) => (
     <Island entry={resource} props={{ value }} onEvent={onEvent} />
@@ -674,18 +749,18 @@ test('returning to an entry subscribes the new mount before its first ready repl
   await waitSchedule();
   rerender(ui(entry, 3));
   await waitSchedule();
-  expect(readyIds).toHaveLength(2);
-  expect(readyIds[0]).not.toBe(readyIds[1]);
+  expect(emits).toHaveLength(2);
+  expect(emits[0]).not.toBe(emits[1]);
   expect(onEvent.mock.calls).toEqual([
     [{ type: 'reply', value: 1 }],
     [{ type: 'reply', value: 3 }],
   ]);
   finish({ code: 0, url: 'pending-return' });
-  emitIslandEvent(readyIds[0], { type: 'stale' });
+  emitOnMainThread(emits[0], { type: 'stale' });
   rerender(ui(entry, 4));
   await waitSchedule();
   expect(updates).toHaveBeenCalledExactlyOnceWith({ value: 4 });
-  expect(readyIds).toHaveLength(2);
+  expect(emits).toHaveLength(2);
   expect(onEvent).toHaveBeenCalledTimes(2);
   expect(backgroundThread.lynx.loadScript).not.toHaveBeenCalled();
 });
@@ -1063,12 +1138,9 @@ test('a remaining island initializes the shared pending entry once', async () =>
   expect(background.loadScript).toHaveBeenCalledExactlyOnceWith('card', {
     bundleName: url,
   });
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Second',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Second',
+  });
 });
 
 test.each(['cached', 'sync'])(
@@ -1120,12 +1192,9 @@ test.each(['cached', 'sync'])(
     expect(background.loadScript).toHaveBeenCalledWith('card', {
       bundleName: resolved,
     });
-    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-      {
-        title: 'Latest',
-      },
-      { instanceId: expect.any(String) },
-    );
+    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+      title: 'Latest',
+    });
     expect(create).toHaveBeenCalledTimes(1);
     expect(renderer.render).toHaveBeenCalledTimes(1);
     expect(main.lynx.fetchBundle).toHaveBeenCalledTimes(1);
@@ -1159,12 +1228,9 @@ test('switching a pending entry to sync waits on its request and preserves the c
   expect(wait).toHaveBeenCalledExactlyOnceWith(5);
   expect(background.fetchBundle).toHaveBeenCalledTimes(1);
   expect(background.loadScript).toHaveBeenCalledTimes(1);
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Latest',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Latest',
+  });
   expect(main.lynx.loadScript).toHaveBeenCalledTimes(1);
 
   rerender(island('After switch', 'async'));
@@ -1195,12 +1261,9 @@ test('a sync first-frame timeout mounts asynchronously with current props', asyn
   await waitSchedule();
   expect(container.querySelector('text')?.textContent).toBe('Latest');
   expect(renderer.render).toHaveBeenCalledTimes(1);
-  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-    {
-      title: 'Latest',
-    },
-    { instanceId: expect.any(String) },
-  );
+  expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+    title: 'Latest',
+  });
   expect(wait).toHaveBeenCalledTimes(1);
 });
 
@@ -1228,12 +1291,9 @@ test.each([
     await waitSchedule();
     expect(container.querySelector('text')?.textContent).toBe('Latest');
     expect(renderer.render).toHaveBeenCalledTimes(1);
-    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith(
-      {
-        title: 'Latest',
-      },
-      { instanceId: expect.any(String) },
-    );
+    expect(renderer.onBackgroundReady).toHaveBeenCalledExactlyOnceWith({
+      title: 'Latest',
+    });
   },
 );
 
@@ -1482,4 +1542,940 @@ test('ref and disposal errors are reported without interrupting entry replacemen
       'Error: ref cleanup',
     ]),
   );
+});
+
+test('fallback renders loading on first screen and swaps to the island once loaded', async () => {
+  const url = 'fallback-loading';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  const states = [];
+  const { container } = render(
+    <Island
+      id='host-box'
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Loaded' }}
+      fallback={state => {
+        states.push(state);
+        return (
+          <text>
+            {state.status === 'error' ? `err:${state.error}` : 'loading'}
+          </text>
+        );
+      }}
+    />,
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  expect(container.firstChild.id).toBe('host-box');
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.firstChild.id).toBe('host-box');
+  expect(container.querySelector('text')?.textContent).toBe('Loaded');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(states.every(state => state.status === 'loading')).toBe(true);
+});
+
+test('fallback transitions from loading to error on failed download and persists across rerenders and remounts', async () => {
+  const url = 'fallback-fetch-error';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const onError = rstest.fn();
+  const renderFallback = rstest.fn(state => (
+    <text>
+      {state.status === 'error' ? `err:${state.error}` : 'loading'}
+    </text>
+  ));
+  const ui = title => (
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title }}
+      onError={onError}
+      fallback={renderFallback}
+    />
+  );
+
+  const { container, rerender } = render(ui('First'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('err:');
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('offline'),
+  );
+
+  // Stays in error state on rerender without reporting again.
+  rerender(ui('Second'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(1);
+
+  // Remounting the same failed URL transitions to error and reports once.
+  rerender(<view />);
+  await waitSchedule();
+  rerender(ui('Third'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(2);
+});
+
+test('fallback shows error when main-thread mount throws and recovers when switching entries', async () => {
+  inlineModules.main.registerInlineIsland('broken', () => ({
+    create: () => ({
+      render() {
+        throw Error('render boom');
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('broken', () => ({}));
+  inlineModules.main.registerInlineIsland('healthy', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('healthy', () => ({}));
+
+  const onError = rstest.fn();
+  const ui = name => (
+    <Island
+      entry={{ name }}
+      props={{ title: 'Healthy' }}
+      onError={onError}
+      fallback={state => (
+        <text>
+          {state.status === 'error' ? `err:${state.error}` : 'loading'}
+        </text>
+      )}
+    />
+  );
+
+  const { container, rerender } = render(ui('broken'), {
+    enableMainThread: true,
+    enableBackgroundThread: true,
+  });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'err:Error: render boom',
+  );
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: render boom');
+
+  rerender(ui('healthy'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
+});
+
+test('fallback is skipped for ready inline bundles and stays hidden when only background evaluation throws', async () => {
+  const url = 'fallback-bg-error';
+  const { background, finish } = setupFirstScreen(url, () => undefined);
+  background.loadScript = () => {
+    throw Error('bg boom');
+  };
+  const onError = rstest.fn();
+  const renderFallback = rstest.fn(state => (
+    <text>{state.status === 'error' ? state.error : 'loading'}</text>
+  ));
+
+  const { container } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Main Visible' }}
+      onError={onError}
+      fallback={renderFallback}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Main Visible');
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: bg boom');
+  expect(renderFallback.mock.calls.every(([s]) => s.status === 'loading')).toBe(
+    true,
+  );
+});
+
+test('static fallback node renders while loading and switching from a mounted island to a pending entry shows loading', async () => {
+  inlineModules.main.registerInlineIsland('ready', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('ready', () => ({}));
+
+  const url = 'fallback-switch-pending';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  const { container, rerender } = render(
+    <Island
+      entry={{ name: 'ready' }}
+      props={{ title: 'Inline Ready' }}
+      fallback={<text>Static Loading</text>}
+    />,
+    { enableMainThread: true, enableBackgroundThread: true },
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Inline Ready');
+
+  rerender(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'External Ready' }}
+      fallback={<text>Static Loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Static Loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('External Ready');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+});
+
+test('fallback retry clears a cached download failure, refetches once, and ignores stale calls', async () => {
+  const url = 'fallback-retry-download';
+  const { background, renderer } = setupFirstScreen(url, () => undefined);
+  const resolvers = [];
+  background.fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      resolvers.push(resolve);
+    },
+  }));
+  const onError = rstest.fn();
+  let lastRetry;
+  const { container } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Recovered' }}
+      onError={onError}
+      fallback={state => {
+        if (state.status === 'error') {
+          lastRetry = state.retry;
+          return <text bindtap={state.retry}>{`err:${state.error}`}</text>;
+        }
+        return <text>loading</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+
+  resolvers[0]({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('offline');
+  expect(onError).toHaveBeenCalledTimes(1);
+
+  // Rapid duplicate calls to the same retry callback only trigger one refetch.
+  const firstRetry = lastRetry;
+  firstRetry();
+  firstRetry();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
+
+  // A second failure reports again and provides a working retry callback.
+  resolvers[1]({ code: 1, error_msg: 'timeout' });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toContain('timeout');
+  expect(onError).toHaveBeenCalledTimes(2);
+
+  const secondRetry = lastRetry;
+  secondRetry();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  expect(background.fetchBundle).toHaveBeenCalledTimes(3);
+
+  resolvers[2]({ code: 0, url });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Recovered');
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+
+  // Calling an old retry callback after recovery is a no-op.
+  firstRetry();
+  secondRetry();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(3);
+  expect(container.querySelector('text')?.textContent).toBe('Recovered');
+});
+
+test('fallback retry called after unmount is a no-op', async () => {
+  const url = 'fallback-retry-unmounted';
+  const { background, finish } = setupFirstScreen(url, () => undefined);
+  let capturedRetry;
+  const { rerender } = render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Unmounted' }}
+      onError={() => undefined}
+      fallback={state => {
+        if (state.status === 'error') capturedRetry = state.retry;
+        return <text>{state.status}</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(typeof capturedRetry).toBe('function');
+
+  rerender(<view />);
+  await waitSchedule();
+  capturedRetry();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(1);
+});
+
+test('a failed sibling island keeps its error fallback after another sibling recovers the shared bundle until retried', async () => {
+  const url = 'shared-recovery';
+  const { main, background } = setupFirstScreen(url, () => undefined);
+  const resolvers = [];
+  background.fetchBundle = rstest.fn(() => ({
+    then(resolve) {
+      resolvers.push(resolve);
+    },
+  }));
+  const renderers = {
+    alpha: {
+      render: rstest.fn(),
+      update: rstest.fn(),
+      onBackgroundReady: rstest.fn(),
+      dispose: rstest.fn(),
+    },
+    beta: {
+      render: rstest.fn(),
+      update: rstest.fn(),
+      onBackgroundReady: rstest.fn(),
+      dispose: rstest.fn(),
+    },
+  };
+  main.lynx.loadScript = section => ({
+    create: () =>
+      section === 'alpha__main-thread' ? renderers.alpha : renderers.beta,
+  });
+
+  let retryAlpha;
+  let retryBeta;
+  const ui = tick => (
+    <view>
+      <Island
+        entry={{ url, name: 'alpha' }}
+        props={{ tick }}
+        onError={() => undefined}
+        fallback={state => {
+          if (state.status === 'error') retryAlpha = state.retry;
+          return <text>{`alpha:${state.status}`}</text>;
+        }}
+      />
+      <Island
+        entry={{ url, name: 'beta' }}
+        props={{ tick }}
+        onError={() => undefined}
+        fallback={state => {
+          if (state.status === 'error') retryBeta = state.retry;
+          return <text>{`beta:${state.status}`}</text>;
+        }}
+      />
+    </view>
+  );
+
+  const { container, rerender } = render(ui(0));
+  await waitSchedule();
+  resolvers[0]({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(typeof retryAlpha).toBe('function');
+  expect(typeof retryBeta).toBe('function');
+
+  retryAlpha();
+  await waitSchedule();
+  resolvers[1]({ code: 0, url });
+  await waitSchedule();
+
+  // Rerendering sibling beta keeps its error fallback instead of half-mounting without backgroundReady.
+  rerender(ui(1));
+  await waitSchedule();
+  expect(renderers.alpha.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(renderers.beta.render).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('beta:error');
+
+  // Retrying sibling beta reuses the warm cache and initializes its background entry without refetching.
+  retryBeta();
+  await waitSchedule();
+  expect(background.fetchBundle).toHaveBeenCalledTimes(2);
+  expect(renderers.beta.render).toHaveBeenCalledTimes(1);
+  expect(renderers.beta.onBackgroundReady).toHaveBeenCalledTimes(1);
+  expect(background.loadScript).toHaveBeenCalledWith('alpha', {
+    bundleName: url,
+  });
+  expect(background.loadScript).toHaveBeenCalledWith('beta', {
+    bundleName: url,
+  });
+});
+
+test('switching from a mounted island to a pending fallback preserves main-thread ref and forwards fallback ref errors', async () => {
+  inlineModules.main.registerInlineIsland('ref-ready', () => ({
+    create: () => ({
+      render: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('ref-ready', () => ({}));
+
+  const url = 'ref-pending';
+  setupFirstScreen(url, () => undefined);
+  const errors = [];
+  let markRefAlive;
+  function Host({ entry, useThrowingRef }) {
+    const ref = useMainThreadRef(null);
+    markRefAlive = runOnMainThread(tag => {
+      'main thread';
+      ref.current?.setAttribute('ref-alive', tag);
+    });
+    return (
+      <Island
+        main-thread:ref={useThrowingRef ? throwingRef : ref}
+        entry={entry}
+        props={{}}
+        fallback={<text>loading</text>}
+        onError={msg => errors.push(msg)}
+      />
+    );
+  }
+
+  const { container, rerender } = render(
+    <Host entry={{ name: 'ref-ready' }} useThrowingRef={false} />,
+  );
+  await waitSchedule();
+  await markRefAlive('initial');
+  expect(container.firstChild.getAttribute('ref-alive')).toBe('initial');
+
+  // Switch to pending external entry: old island cleanup must not clear fallback ref.
+  rerender(
+    <Host entry={{ url, name: 'card' }} useThrowingRef={false} />,
+  );
+  globalThis.lynxTestingEnv.switchToMainThread();
+  await Promise.resolve();
+  globalThis.lynxTestingEnv.switchToBackgroundThread();
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('loading');
+  await markRefAlive('fallback');
+  expect(container.firstChild.getAttribute('ref-alive')).toBe('fallback');
+
+  // Throwing main-thread:ref while fallback is displayed reports through onError.
+  rerender(
+    <Host entry={{ url, name: 'card' }} useThrowingRef />,
+  );
+  await waitSchedule();
+  expect(errors).toContain('Error: ref attach');
+});
+
+test('removing fallback to allow a successful remount clears the previous mount error', async () => {
+  let attempts = 0;
+  inlineModules.main.registerInlineIsland('recover-toggle', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('first render failed');
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('recover-toggle', () => ({}));
+
+  const fallback = state => (
+    <text>{state.status === 'error' ? `err:${state.error}` : 'loading'}</text>
+  );
+  const { container, rerender } = render(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      fallback={fallback}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'err:Error: first render failed',
+  );
+
+  // Disable fallback so the island container mounts and succeeds on attempt 2.
+  rerender(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
+
+  // Restoring fallback keeps showing the healthy mounted island.
+  rerender(
+    <Island
+      entry={{ name: 'recover-toggle' }}
+      props={{ title: 'Healthy' }}
+      fallback={fallback}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Healthy');
+});
+
+test('onMetrics emits once with loadDuration and native PipelineEntry and cleans up observer on unmount', async () => {
+  const url = 'metrics-full';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  let observerCallback;
+  const observe = rstest.fn();
+  const disconnect = rstest.fn();
+  const originalPerformance = background.performance;
+  background.performance = {
+    createObserver: rstest.fn(cb => {
+      observerCallback = cb;
+      return { observe, disconnect };
+    }),
+  };
+
+  try {
+    const received = [];
+    const { container, unmount } = render(
+      <Island
+        entry={{ url, name: 'card' }}
+        props={{ title: 'Timed' }}
+        onMetrics={m => received.push(m)}
+      />,
+    );
+    await waitSchedule();
+    expect(observe).toHaveBeenCalledWith(['pipeline']);
+    // No auto timing flag while bundle is still pending.
+    expect(container.firstChild.getAttribute('__lynx_timing_flag')).toBeNull();
+
+    finish({ code: 0, url });
+    await waitSchedule();
+    // Waits for the native pipeline entry when createObserver is supported.
+    expect(received).toEqual([]);
+
+    const timingFlag = container.firstChild.getAttribute('__lynx_timing_flag');
+    expect(typeof timingFlag).toBe('string');
+    expect(timingFlag.length).toBeGreaterThan(0);
+
+    const pipelineEntry = {
+      entryType: 'pipeline',
+      name: 'pipeline',
+      typeResolved: true,
+      identifier: timingFlag,
+      pipelineStart: 100,
+      mtsRenderStart: 102,
+      mtsRenderEnd: 108,
+      layoutStart: 110,
+      layoutEnd: 115,
+      paintEnd: 125,
+      pipelineEnd: 125,
+    };
+    // Unrelated entry is ignored; matching entry emits once.
+    observerCallback({
+      entryType: 'pipeline',
+      identifier: 'other-flag',
+      paintEnd: 99,
+    });
+    observerCallback(pipelineEntry);
+    observerCallback(pipelineEntry);
+
+    expect(received).toHaveLength(1);
+    expect(received[0].cacheHit).toBe(false);
+    expect(received[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(received[0].pipeline).toBe(pipelineEntry);
+
+    unmount();
+    await waitSchedule();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    background.performance = originalPerformance;
+  }
+});
+
+test('onMetrics preserves custom __lynx_timing_flag, flushes on unmount before paint, falls back without PerformanceObserver, and reports load/mount errors once', async () => {
+  inlineModules.main.registerInlineIsland('inline-metrics', () => ({
+    create: () => ({
+      render(context, { title }) {
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      onBackgroundReady: rstest.fn(),
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('inline-metrics', () => ({}));
+
+  const background = globalThis.lynxTestingEnv.backgroundThread.lynx;
+  let observerCallback;
+  const originalPerformance = background.performance;
+  background.performance = {
+    createObserver: rstest.fn(cb => {
+      observerCallback = cb;
+      return { observe: rstest.fn(), disconnect: rstest.fn() };
+    }),
+  };
+
+  try {
+    const received = [];
+    const first = render(
+      <Island
+        __lynx_timing_flag='custom_fmp_flag'
+        entry={{ name: 'inline-metrics' }}
+        props={{ title: 'Fast' }}
+        onMetrics={m => received.push(m)}
+      />,
+      { enableMainThread: true, enableBackgroundThread: true },
+    );
+    await waitSchedule();
+    expect(first.container.firstChild.getAttribute('__lynx_timing_flag')).toBe(
+      'custom_fmp_flag',
+    );
+    expect(received).toEqual([]);
+
+    observerCallback({
+      entryType: 'pipeline',
+      identifier: 'custom_fmp_flag',
+      paintEnd: 200,
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0].cacheHit).toBe(true);
+    expect(received[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(received[0].pipeline?.paintEnd).toBe(200);
+    first.unmount();
+    await waitSchedule();
+
+    // Unmounting after load completes but before paint arrives flushes loadDuration once.
+    const earlyUnmount = [];
+    const { unmount } = render(
+      <Island
+        entry={{ name: 'inline-metrics' }}
+        props={{ title: 'EarlyExit' }}
+        onMetrics={m => earlyUnmount.push(m)}
+      />,
+    );
+    await waitSchedule();
+    expect(earlyUnmount).toEqual([]);
+    unmount();
+    await waitSchedule();
+    expect(earlyUnmount).toHaveLength(1);
+    expect(earlyUnmount[0].cacheHit).toBe(true);
+    expect(earlyUnmount[0].loadDuration).toBeGreaterThanOrEqual(0);
+    expect(earlyUnmount[0].pipeline).toBeUndefined();
+    expect(earlyUnmount[0].error).toBeUndefined();
+  } finally {
+    background.performance = originalPerformance;
+  }
+
+  // Without PerformanceObserver, onMetrics still fires once after load completes.
+  const fallbackMetrics = [];
+  render(
+    <Island
+      entry={{ name: 'inline-metrics' }}
+      props={{ title: 'NoObserver' }}
+      onMetrics={m => fallbackMetrics.push(m)}
+    />,
+  );
+  await waitSchedule();
+  expect(fallbackMetrics).toHaveLength(1);
+  expect(fallbackMetrics[0].cacheHit).toBe(true);
+  expect(fallbackMetrics[0].loadDuration).toBeGreaterThanOrEqual(0);
+  expect(fallbackMetrics[0].pipeline).toBeUndefined();
+
+  // Fetch failures emit once with error + loadDuration, and synchronous exceptions route to onError.
+  const url = 'metrics-error';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const errors = [];
+  const failedMetrics = [];
+  render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{}}
+      onError={msg => errors.push(msg)}
+      onMetrics={m => {
+        failedMetrics.push(m);
+        throw Error('metrics boom');
+      }}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 1, error_msg: 'offline' });
+  await waitSchedule();
+  expect(failedMetrics).toHaveLength(1);
+  expect(failedMetrics[0].error).toContain('offline');
+  expect(failedMetrics[0].loadDuration).toBeGreaterThanOrEqual(0);
+  expect(errors).toEqual(
+    expect.arrayContaining([
+      'Error: metrics boom',
+      expect.stringContaining('offline'),
+    ]),
+  );
+});
+
+test('fallback retry remounts after a transient main-thread mount error', async () => {
+  let attempts = 0;
+  inlineModules.main.registerInlineIsland('flaky', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('transient mount error');
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('flaky', () => ({}));
+
+  const onError = rstest.fn();
+  const { container } = render(
+    <Island
+      entry={{ name: 'flaky' }}
+      props={{ title: 'Mounted on retry' }}
+      onError={onError}
+      fallback={state =>
+        state.status === 'error'
+          ? (
+            <text id='retry-btn' bindtap={state.retry}>
+              {state.error}
+            </text>
+          )
+          : <text>loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe(
+    'Error: transient mount error',
+  );
+  expect(onError).toHaveBeenCalledExactlyOnceWith(
+    'Error: transient mount error',
+  );
+
+  fireEvent.tap(container.querySelector('#retry-btn'));
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('Mounted on retry');
+});
+
+test('mount failure without fallback reports onError once and does not retry mountIsland', async () => {
+  const url = 'broken-no-fallback';
+  const { renderer, finish } = setupFirstScreen(url, () => undefined);
+  renderer.render.mockImplementation(() => {
+    throw Error('no-fallback boom');
+  });
+
+  const onError = rstest.fn();
+  render(
+    <Island
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Broken' }}
+      onError={onError}
+    />,
+  );
+  await waitSchedule();
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: no-fallback boom');
+});
+
+test('stale retry callback after mount recovery keeps context.emit connected to onEvent', async () => {
+  let attempts = 0;
+  let capturedEmit;
+  inlineModules.main.registerInlineIsland('recover-event', () => ({
+    create: () => ({
+      render(context, { title }) {
+        if (++attempts === 1) throw Error('first mount boom');
+        capturedEmit = context.emit;
+        const tree = globalThis.lynxTestingEnv.mainThread.elementTree;
+        const text = tree.__CreateElement('text', 0);
+        tree.__SetAttribute(text, 'text', title);
+        tree.__AppendElement(context.container, text);
+      },
+      update: rstest.fn(),
+      dispose: rstest.fn(),
+    }),
+  }));
+  inlineModules.background.registerInlineIsland('recover-event', () => ({}));
+
+  const events = [];
+  let staleRetry;
+  const { rerender } = render(
+    <Island
+      entry={{ name: 'recover-event' }}
+      props={{ title: 'Healthy' }}
+      onEvent={event => events.push(event)}
+      onError={() => undefined}
+      fallback={state => {
+        if (state.status === 'error') staleRetry = state.retry;
+        return <text>{state.status}</text>;
+      }}
+    />,
+  );
+  await waitSchedule();
+  expect(typeof staleRetry).toBe('function');
+
+  // Removing fallback lets the mount recover cleanly.
+  rerender(
+    <Island
+      entry={{ name: 'recover-event' }}
+      props={{ title: 'Healthy' }}
+      onEvent={event => events.push(event)}
+      onError={() => undefined}
+    />,
+  );
+  await waitSchedule();
+  expect(typeof capturedEmit).toBe('function');
+
+  // Calling the old retry callback must be a no-op and keep onEvent connected.
+  staleRetry();
+  await waitSchedule();
+  emitOnMainThread(capturedEmit, { type: 'ping' });
+  await waitSchedule();
+  expect(events).toEqual([{ type: 'ping' }]);
+});
+
+test('first-screen sync island with fallback survives hydration without disposing', async () => {
+  const entry = 'https://example.com/first-frame-fallback-sync';
+  const resolved = entry + '.bundle';
+  const wait = rstest.fn(() => ({ code: 0, url: resolved }));
+  const { background, create, renderer } = setupFirstScreen(
+    entry,
+    () => undefined,
+    wait,
+  );
+  background.fetchBundle = rstest.fn(() => ({
+    then: () => undefined,
+    wait,
+  }));
+  const ui = title => (
+    <Island
+      entry={{ url: entry, name: 'card', mode: 'sync' }}
+      props={{ title }}
+      fallback={state => <text>{`fallback:${state.status}`}</text>}
+    />
+  );
+  const { container } = render(ui('First'), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  const text = container.querySelector('text');
+  expect(text?.textContent).toBe('First');
+
+  render(ui('First'), { isRerender: true });
+  await waitSchedule();
+  expect(container.querySelector('text')).toBe(text);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.dispose).not.toHaveBeenCalled();
+  expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
+
+test('first-screen cached async island with fallback warms cache without tearing down on async hydration', async () => {
+  const entry = 'https://example.com/first-frame-fallback-cached-async';
+  const resolved = entry + '.bundle';
+  const { main, create, renderer, finish } = setupFirstScreen(
+    entry,
+    resolve => resolve({ code: 0, url: resolved }),
+  );
+  const ui = title => (
+    <Island
+      entry={{ url: entry, name: 'card' }}
+      props={{ title }}
+      fallback={state => <text>{`fallback:${state.status}`}</text>}
+    />
+  );
+  // First screen warms the native cache and renders fallback instead of mounting eagerly.
+  const { container } = render(ui('First'), {
+    enableMainThread: true,
+    enableBackgroundThread: false,
+  });
+  expect(main.lynx.fetchBundle).toHaveBeenCalledWith(entry, {});
+  expect(container.querySelector('text')?.textContent).toBe('fallback:loading');
+  expect(renderer.render).not.toHaveBeenCalled();
+
+  // Hydration stays on fallback while BTS fetchBundle resolves asynchronously, then mounts once.
+  render(ui('First'), { isRerender: true });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('fallback:loading');
+  expect(renderer.dispose).not.toHaveBeenCalled();
+
+  finish({ code: 0, url: resolved });
+  await waitSchedule();
+  expect(container.querySelector('text')?.textContent).toBe('First');
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(renderer.render).toHaveBeenCalledTimes(1);
+  expect(renderer.dispose).not.toHaveBeenCalled();
+  expect(renderer.onBackgroundReady).toHaveBeenCalledTimes(1);
+});
+
+test('fallback omits custom __lynx_timing_flag until loaded and cold sync loads report cacheHit false', async () => {
+  const url = 'metrics-fallback-flag';
+  const { finish } = setupFirstScreen(url, () => undefined);
+  const first = render(
+    <Island
+      __lynx_timing_flag='custom_flag'
+      entry={{ url, name: 'card' }}
+      props={{ title: 'Loaded' }}
+      fallback={<text>loading</text>}
+    />,
+  );
+  await waitSchedule();
+  expect(first.container.firstChild.getAttribute('__lynx_timing_flag'))
+    .toBeNull();
+
+  finish({ code: 0, url });
+  await waitSchedule();
+  expect(first.container.firstChild.getAttribute('__lynx_timing_flag')).toBe(
+    'custom_flag',
+  );
+  first.unmount();
+  await waitSchedule();
+
+  // A cold sync bundle resolved via wait() is not a cache hit.
+  const syncUrl = 'metrics-cold-sync';
+  const wait = rstest.fn(() => ({ code: 0, url: syncUrl }));
+  const { background } = setupFirstScreen(syncUrl, () => undefined, wait);
+  background.fetchBundle = rstest.fn(() => ({ then: () => undefined, wait }));
+  const syncMetrics = [];
+  render(
+    <Island
+      entry={{ url: syncUrl, name: 'card', mode: 'sync' }}
+      props={{ title: 'Sync' }}
+      onMetrics={m => syncMetrics.push(m)}
+    />,
+  );
+  await waitSchedule();
+  expect(syncMetrics).toHaveLength(1);
+  expect(syncMetrics[0].cacheHit).toBe(false);
 });

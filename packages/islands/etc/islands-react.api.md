@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { PipelineEntry } from '@lynx-js/types';
 import type { ReactNode } from '@lynx-js/react';
 import type { ViewProps } from '@lynx-js/types';
 
@@ -23,19 +24,41 @@ export interface IslandEvent {
 }
 
 // @public
-export type IslandEventCallback<Result = unknown> = (this: void, result?: Result) => void;
-
-// @public
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
     readonly [key: string]: IslandEventValue;
 };
 
 // @public
+export type IslandFallback = ReactNode | ((this: void, state: IslandFallbackState) => ReactNode);
+
+// @public
+export type IslandFallbackState = {
+    readonly status: 'loading';
+    readonly error?: undefined;
+    readonly retry?: undefined;
+} | {
+    readonly status: 'error';
+    readonly error: string;
+    readonly retry: (this: void) => void;
+};
+
+// @public
+export interface IslandMetrics {
+    readonly cacheHit: boolean;
+    readonly entry: IslandEntry;
+    readonly error?: string | undefined;
+    readonly loadDuration?: number | undefined;
+    readonly pipeline?: PipelineEntry | undefined;
+}
+
+// @public
 export type IslandProps<Props, Event extends IslandEvent = IslandEvent> = Omit<ViewProps, 'children'> & {
     entry: IslandEntry;
     props: Props;
-    onEvent?: ((this: void, event: Event, callback?: IslandEventCallback) => void) | undefined;
+    fallback?: IslandFallback | undefined;
+    onEvent?: ((this: void, event: Event) => unknown) | undefined;
     onError?: ((message: string) => void) | undefined;
+    onMetrics?: ((this: void, metrics: IslandMetrics) => void) | undefined;
 };
 
 ```

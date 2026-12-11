@@ -89,13 +89,18 @@ export class TemplateManager {
       return Promise.resolve(cached).then(async bundle => {
         const config = (bundle?.config || {}) as PageConfig;
         const lynxViewInstance = await lynxViewInstancePromise;
-        if (lynxViewInstance.templateUrl === url) {
+        const isCard = lynxViewInstance.templateUrl === url
+          && config.isLazy !== 'true' && config.isExternalBundle !== 'true';
+        if (isCard) {
           lynxViewInstance.template = bundle;
+          lynxViewInstance.backgroundThread.markTiming('decode_start');
         }
-        lynxViewInstance.backgroundThread.markTiming('decode_start');
         lynxViewInstance.onPageConfigReady(config);
         if (bundle.styleSheet) {
           lynxViewInstance.onStyleInfoReady(url, bundle);
+        }
+        if (isCard) {
+          lynxViewInstance.backgroundThread.markTiming('decode_end');
         }
         if (bundle.lepusCode) {
           await lynxViewInstance.onMTSScriptsLoaded(
@@ -309,7 +314,14 @@ export class TemplateManager {
   async #completeBundle(load: BundleLoad) {
     const instance = await load.instance;
     if (!this.#loads.has(load.decodeKey)) return;
-    instance.backgroundThread.markTiming('decode_end');
+    if (
+      instance.templateUrl === load.url
+      && load.bundle.config?.isLazy !== 'true'
+      && load.bundle.config?.isExternalBundle !== 'true'
+    ) {
+      instance.backgroundThread.markTiming('decode_end');
+      instance.backgroundThread.flushTimingInfo();
+    }
     await this.#startScripts(load, true);
     if (!this.#loads.delete(load.decodeKey)) return;
     this.#bundles.set(load.key, load.bundle);
@@ -332,9 +344,14 @@ export class TemplateManager {
       const { bundle } = load;
       switch (label) {
         case TemplateSectionLabel.Configurations:
-          instance.backgroundThread.markTiming('decode_start');
           bundle.config = data;
-          if (instance.templateUrl === url) instance.template = bundle;
+          if (
+            instance.templateUrl === url
+            && data.isLazy !== 'true' && data.isExternalBundle !== 'true'
+          ) {
+            instance.template = bundle;
+            instance.backgroundThread.markTiming('decode_start');
+          }
           instance.onPageConfigReady(data);
           break;
         case TemplateSectionLabel.StyleInfo:

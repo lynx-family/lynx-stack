@@ -2,7 +2,7 @@
 
 Read this reference only when the Island source needs to open directly in a native host for debugging. Start with the [LynXML authoring guide](./lynxml.md) for the renderer and background interactions; [building and host integration](./build.md) have their own reference. The examples below extend `label.lynxml` and reuse the same `createLabel` renderer.
 
-Keep the Island's renderer and styles and add a document-local `mountAsPage(createRenderer, defaultProps)` adapter. Use the main-thread capabilities from `@lynx-js/lynx-runtime` to connect page rendering, data updates, reloads, destruction and flushing to the Island renderer.
+Keep the Island's renderer and styles and add a document-local `mountAsPage(createRenderer, defaultProps, onEvent?)` adapter. Use the main-thread capabilities from `@lynx-js/lynx-runtime` to connect page rendering, data updates, reloads, destruction and flushing to the Island renderer. The adapter also supplies `context.emit`, so the renderer runs unchanged in both environments.
 
 ## Add the preview entry
 
@@ -30,12 +30,23 @@ cat "$(node -p "require.resolve('@lynx-js/lynx-runtime/iife/mts')")"
 Add the following function to the same main script. Before opening the document, replace the placeholder between the `BEGIN` and `END` comments with the exact IIFE contents and record the installed version in the `BEGIN` comment. The IIFE declares the function-local `LynxRuntime` used by the adapter.
 
 ```js
-function mountAsPage(createRenderer, defaultProps) {
+function mountAsPage(createRenderer, defaultProps, onEvent) {
   // BEGIN @lynx-js/lynx-runtime iife/mts (replace with installed version)
   /* Insert the exact contents of @lynx-js/lynx-runtime/iife/mts here. */
   // END @lynx-js/lynx-runtime iife/mts
 
   let renderer, props;
+
+  // Stand in for the host's onEvent: resolve with its return value, or undefined.
+  function emit(event) {
+    if (!renderer) return Promise.resolve(undefined);
+    return Promise.resolve()
+      .then(() => (onEvent ? onEvent(event) : undefined))
+      .catch(error => {
+        lynx.reportError(error instanceof Error ? error : String(error));
+        return undefined;
+      });
+  }
 
   LynxRuntime.onRenderPage(data => {
     if (renderer) return;
@@ -46,6 +57,7 @@ function mountAsPage(createRenderer, defaultProps) {
       page,
       container: page,
       pageId: __GetElementUniqueID(page),
+      emit,
     }, props);
   });
 
@@ -71,13 +83,27 @@ function mountAsPage(createRenderer, defaultProps) {
 
 `onRenderPage` supplies the initial data, and the engine submits the first frame when its callback returns. The adapter merges incremental data into props and resets to defaults plus incoming data on a page-data reset or template reload. It passes the original update or reload options to `flushElementTree(options)` and disposes the renderer through `onDestroy`. Lynx Runtime owns the native lifecycle bindings.
 
+## Preview host events
+
+The adapter gives the renderer the same `context.emit(event)` contract as a host, so producer code never branches on the environment. Without a third argument, `emit` resolves to `undefined` like a host with no `onEvent`. To exercise reply handling, pass a preview handler that logs the event and returns a stub reply:
+
+```js
+mountAsPage(createLabel, { title: 'Hello from Island preview' }, event => {
+  console.info('[island preview] event', event);
+  if (event.type === 'submit') return { status: 'saved' };
+  return undefined;
+});
+```
+
+The preview handler runs on the main thread, while a real host's `onEvent` runs on the background thread, so keep it to logging and stub replies. Like the host, a thrown or rejected handler reports the error and resolves the emit to `undefined`, and calls after `onDestroy` resolve to `undefined`.
+
 Keep the inlined runtime and all preview setup inside `mountAsPage`. Run preview-only listeners, global assignments and other setup exclusively from the fallback branch on **each thread**. The production optimizer can then remove the preview adapter and its runtime from the Island build. The document's `<style>` serves both the host-mounted Island and its native preview; use styles that work inside the Island container.
 
 ## Start background interaction in preview
 
 The adapter above previews a renderer that draws from props alone. To preview the [background interaction example](./lynxml.md#add-background-interaction), wait for both the renderer and the background request listener before calling `onBackgroundReady` with the latest props. `onRenderPage` alone does not establish background readiness.
 
-Reuse the renderer's `onBackgroundReady` for initialization in both environments. The Island host calls it after loading the background entry; the preview adapter calls it with just `props` after receiving readiness and mounting the renderer. There is no host event listener in this preview. Read `context?.instanceId` rather than destructuring the second argument, and skip only host event emission when it is absent.
+Reuse the renderer's `onBackgroundReady` for initialization in both environments. The Island host calls it after loading the background entry; the preview adapter calls it with `props` after receiving readiness and mounting the renderer. Host events go through the adapter's `emit` described in [Preview host events](#preview-host-events).
 
 Inside `mountAsPage`, after declaring `renderer` and `props`, add:
 

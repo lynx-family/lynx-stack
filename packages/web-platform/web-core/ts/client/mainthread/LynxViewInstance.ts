@@ -26,6 +26,7 @@ import { getExecutionSourceURL } from '../executionSourceURL.js';
 import { getCSSScopeEntry } from '../decodeWorker/getCSSScopeEntry.js';
 import { createStyleSheetResourceFromBundle } from './hotUpdateStyleSheet.js';
 import { BackgroundThread } from './Background.js';
+import { LynxLocalContext } from '../LynxLocalContext.js';
 import { BoundingClientRectService } from './BoundingClientRectService.js';
 import { I18nManager } from './I18n.js';
 import { IntersectionObserverService } from './IntersectionObserverService.js';
@@ -86,6 +87,7 @@ export class LynxViewInstance implements AsyncDisposable {
   readonly webElementsLoadingPromises: Promise<void>[] = [];
   readonly engineContext: LynxEngineContextImpl = new LynxEngineContextImpl();
   readonly nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
+  readonly coreContext = new LynxLocalContext('CoreContext');
 
   #lazyBundleLoadCache = new Map<string, Promise<unknown>>();
   #externalBundleLoadCache = new Map<
@@ -96,6 +98,9 @@ export class LynxViewInstance implements AsyncDisposable {
   #decodedBundles = new Map<string, DecodedTemplate>();
   template?: DecodedTemplate;
   #pageConfig?: PageConfig;
+  private disposed = false;
+  #mtsScriptsExecuted = false;
+  #initDataProcessorName?: string;
   #nativeModulesMap: NativeModulesMap;
   #napiModulesMap: NapiModulesMap;
 
@@ -115,7 +120,7 @@ export class LynxViewInstance implements AsyncDisposable {
 
   constructor(
     public readonly parentDom: LynxViewElement,
-    public readonly initData: Cloneable,
+    public initData: Cloneable,
     public readonly globalprops: Cloneable,
     public readonly templateUrl: string,
     public readonly rootDom: ShadowRoot,
@@ -166,7 +171,7 @@ export class LynxViewInstance implements AsyncDisposable {
   }
 
   onPageConfigReady(config: PageConfig) {
-    if (this.#pageConfig) {
+    if (this.disposed || this.#pageConfig) {
       return;
     }
     // create element APIs
@@ -280,6 +285,7 @@ export class LynxViewInstance implements AsyncDisposable {
     isLazy: boolean,
     bundle: DecodedTemplate,
   ) {
+    if (this.disposed) return;
     this.backgroundThread.markTiming('lepus_execute_start');
     this.#decodedBundles.set(currentUrl, bundle);
     const urlMap = bundle.lepusCode as Record<string, string>;
@@ -299,6 +305,7 @@ export class LynxViewInstance implements AsyncDisposable {
         urlMap['root'],
         getExecutionSourceURL(this.getBundleSourceURL(currentUrl), 'root'),
       );
+      if (this.disposed) return;
       this.onMTSScriptsExecuted();
     }
   }
@@ -322,12 +329,16 @@ export class LynxViewInstance implements AsyncDisposable {
   }
 
   onMTSScriptsExecuted() {
+    this.#mtsScriptsExecuted = true;
     this.backgroundThread.markTiming('lepus_execute_end');
     this.webElementsLoadingPromises.length = 0;
     this.backgroundThread.markTiming('data_processor_start');
     const processedData = this.#pageConfig?.['enableJSDataProcessor'] !== 'true'
         && this.mainThreadGlobalThis.processData
-      ? this.mainThreadGlobalThis.processData?.(this.initData)
+      ? this.mainThreadGlobalThis.processData?.(
+        this.initData,
+        this.#initDataProcessorName,
+      )
       : this.initData;
     this.backgroundThread.markTiming('data_processor_end');
     this.backgroundThread.startWebWorker(
@@ -357,6 +368,7 @@ export class LynxViewInstance implements AsyncDisposable {
     isExternalBundle: boolean,
     bundle: DecodedTemplate,
   ) {
+    if (this.disposed) return;
     const btsUrls = bundle.backgroundCode as Record<
       string,
       string
@@ -367,6 +379,7 @@ export class LynxViewInstance implements AsyncDisposable {
       isExternalBundle,
       bundle.sourceURL ?? new URL(url, location.href).href,
     );
+    if (this.disposed) return;
     // External and lazy bundles can finish before the entry manifest arrives.
     // Only the entry bundle may start its app-service module.
     if (
@@ -411,6 +424,7 @@ export class LynxViewInstance implements AsyncDisposable {
       },
     )
       .then(async bundle => {
+        if (this.disposed) return undefined;
         const urlMap = bundle.lepusCode;
         const rootUrl = urlMap?.['root'];
         if (!rootUrl) {
@@ -423,6 +437,7 @@ export class LynxViewInstance implements AsyncDisposable {
             'root',
           ),
         );
+        if (this.disposed) return undefined;
         lepusRootChunkExport = this.mainThreadGlobalThis.processEvalResult?.(
           lepusRootChunkExport,
           url,
@@ -524,7 +539,13 @@ export class LynxViewInstance implements AsyncDisposable {
     data: Cloneable,
     processorName?: string,
   ): Promise<void> {
-    const processedData = this.#pageConfig!['enableJSDataProcessor'] !== 'true'
+    if (this.disposed) return;
+    if (!this.#mtsScriptsExecuted) {
+      this.initData = data;
+      this.#initDataProcessorName = processorName;
+      return;
+    }
+    const processedData = this.#pageConfig?.['enableJSDataProcessor'] !== 'true'
         && this.mainThreadGlobalThis.processData
       ? this.mainThreadGlobalThis.processData(data, processorName)
       : data;
@@ -575,6 +596,7 @@ export class LynxViewInstance implements AsyncDisposable {
   }
 
   async [Symbol.asyncDispose]() {
+    this.disposed = true;
     // Give the card a chance to clean up (remove element listeners, notify the
     // background thread) while the element tree and wasmContext are still
     // alive. Mirrors the `__DestroyLifetime` dispatch in
@@ -582,6 +604,7 @@ export class LynxViewInstance implements AsyncDisposable {
     // engine is torn down. `dispatchEvent` runs listeners synchronously, so
     // the card's cleanup has completed by the time this returns.
     disposeHostContexts(this.engineContext, this.nativeContext);
+    this.coreContext.dispose();
     this.boundingClientRectService.dispose();
     this.intersectionObserverService.dispose();
     await this.backgroundThread[Symbol.asyncDispose]();

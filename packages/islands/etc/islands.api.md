@@ -7,21 +7,10 @@
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 // @public
-export function allocateIslandInstanceId(): string;
-
-// @public
-export function emitIslandEvent<Event extends IslandEvent = IslandEvent, Result = unknown>(instanceId: string, event: Event, callback?: IslandEventCallback<Result>): void;
-
-// @public
 export function initializeIslandBackground(url: string | undefined, name: string): Promise<string>;
 
 // @public
 export function initializeIslandBackground(url: string | undefined, name: string, isActive: () => boolean): Promise<string | undefined>;
-
-// @public
-export interface IslandBackgroundContext {
-    readonly instanceId: string;
-}
 
 // @public
 export interface IslandEntry {
@@ -36,9 +25,6 @@ export interface IslandEvent {
 }
 
 // @public
-export type IslandEventCallback<Result = unknown> = (this: void, result?: Result) => void;
-
-// @public
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
     readonly [key: string]: IslandEventValue;
 };
@@ -51,6 +37,10 @@ export interface IslandModule<Props> {
 // @public
 export interface IslandRenderContext {
     readonly container: ElementRef;
+    readonly emit: {
+        <Result = unknown>(this: void, event: IslandEvent & Readonly<Record<string, unknown>>): Promise<Result | undefined>;
+        <Result = unknown>(this: void, event: IslandEvent): Promise<Result | undefined>;
+    };
     readonly page: ElementRef;
     readonly pageId: number;
 }
@@ -58,19 +48,16 @@ export interface IslandRenderContext {
 // @public
 export interface IslandRenderer<Props> {
     dispose(): void;
-    onBackgroundReady?(props: Props, context?: IslandBackgroundContext): void;
+    onBackgroundReady?(props: Props): void;
     render(context: IslandRenderContext, props: Props): void;
     update(props: Props): void;
 }
 
 // @public
-export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props): IslandRenderer<Props>;
+export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props, emit?: (this: void, event: IslandEvent) => unknown): IslandRenderer<Props>;
 
 // @public
 export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;
-
-// @public
-export function registerIslandEventListener<Event extends IslandEvent = IslandEvent>(instanceId: string, listener: (event: Event, callback?: IslandEventCallback) => void): () => void;
 
 // @public
 export function requestIslandBundle(url?: string, mode?: IslandEntry['mode']): string | undefined;

@@ -45,6 +45,17 @@ export function requestIslandBundle(
   return fetchIslandBundle(url, undefined, mode);
 }
 
+export function hasResolvedIslandBundle(url = 'default'): boolean {
+  return url === 'default' || typeof bundles.get(url) === 'string';
+}
+
+export function clearFailedIslandBundle(url = 'default'): void {
+  const cached = bundles.get(url);
+  if (cached && typeof cached === 'object' && 'error' in cached) {
+    bundles.delete(url);
+  }
+}
+
 function resolveBundle(
   url: string,
   pending: PendingBundle,

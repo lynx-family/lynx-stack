@@ -71,6 +71,7 @@ const mockLynxViewInstance = {
   onBTSScriptsLoaded: rstest.fn(),
   backgroundThread: rstest.mockObject({
     markTiming: rstest.fn(),
+    flushTimingInfo: rstest.fn(),
   }),
 } as unknown as LynxViewInstance;
 
@@ -86,6 +87,80 @@ describe('Template Manager', () => {
     globalThis.fetch = rstest.fn();
   });
   afterEach(() => rstest.unstubAllGlobals());
+
+  test('pairs decode timings for cold and cached cards before cached scripts start', async () => {
+    const url = 'http://example.com/cached-card-timing.bundle';
+    rstest.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(encode({
+        ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
+      })),
+    );
+    for (const cached of [false, true]) {
+      const markTiming = rstest.fn();
+      const instance = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo: rstest.fn() },
+        onMTSScriptsLoaded: rstest.fn(() => {
+          if (cached) {
+            expect(markTiming).toHaveBeenCalledWith('decode_start');
+            expect(markTiming).toHaveBeenCalledWith('decode_end');
+          }
+        }),
+      } as unknown as LynxViewInstance;
+      await templateManager.fetchBundle(
+        url,
+        Promise.resolve(instance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      );
+      expect(
+        markTiming.mock.calls.filter(([name]) => name.startsWith('decode_')),
+      )
+        .toEqual([['decode_start'], ['decode_end']]);
+    }
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['lazy', 'external'] as const)(
+    'does not report host decode timings for a %s bundle using the host URL',
+    async mode => {
+      const url = 'http://example.com/host-timing-' + mode + '.bundle';
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(encode(sampleTasm)),
+      );
+      const markTiming = rstest.fn();
+      const instance = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo: rstest.fn() },
+      } as unknown as LynxViewInstance;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+          {
+            isLazy: String(mode === 'lazy'),
+            isExternalBundle: String(mode === 'external'),
+          },
+        );
+      }
+      expect(
+        markTiming.mock.calls.filter(([name]) => name.startsWith('decode_')),
+      )
+        .toEqual([]);
+    },
+  );
 
   test.each([false, true])(
     'preserves fetch-time source URLs through navigation and cache replay (external: %s)',
@@ -958,6 +1033,7 @@ describe('Template Manager', () => {
     rstest.spyOn(instance.backgroundThread, 'updateBTSChunk')
       .mockResolvedValue();
     const started = Promise.withResolvers<void>();
+    const markTiming = rstest.spyOn(instance.backgroundThread, 'markTiming');
     const startBTS = rstest.spyOn(instance.backgroundThread, 'startBTS')
       .mockImplementation(() => started.resolve());
     let settled = false;
@@ -978,12 +1054,16 @@ describe('Template Manager', () => {
       await started.promise;
       expect(root.querySelector('#streamed-page')).not.toBeNull();
       expect(settled).toBe(false);
+      expect(markTiming).toHaveBeenCalledWith('decode_start');
+      expect(markTiming).not.toHaveBeenCalledWith('decode_end');
       controller.enqueue(encoded.subarray(trailingOffset));
     } finally {
       controller.close();
       await load;
     }
     expect(startBTS).toHaveBeenCalledTimes(1);
+    expect(markTiming.mock.calls.filter(([name]) => name === 'decode_end'))
+      .toHaveLength(1);
     expect(root.querySelectorAll('#streamed-page')).toHaveLength(1);
   });
 

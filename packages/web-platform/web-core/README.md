@@ -33,6 +33,18 @@ document.body.innerHTML = `
 </lynx-view>`;
 ```
 
+### Thread context events
+
+In a background script, use `lynx.getJSContext()` to dispatch events
+synchronously to listeners on the same card's background thread. Use
+`lynx.getCoreContext()` to send events to, or receive events from, the main
+thread. The two contexts do not share listeners.
+
+In a main-thread script, use `lynx.getCoreContext()` for synchronous events
+within the current view and `lynx.getJSContext()` to communicate with the
+background thread. During SSR, both getters return `{}`; register listeners
+and dispatch events only on the client.
+
 ### Lynx XML lifecycle events
 
 Listen for render and data updates on `lynx.getEngine()` during main-thread script execution. On either thread, listen for card destruction on `lynx.getNative()`:

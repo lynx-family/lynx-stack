@@ -19,6 +19,7 @@ import type {
   NativeApp,
 } from '../../../types/index.js';
 import { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
+import { LynxLocalContext } from '../../LynxLocalContext.js';
 import {
   disposeHostContexts,
   LynxEngineContextImpl,
@@ -34,6 +35,7 @@ export function createBackgroundLynx(
 ) {
   const engineContext = new LynxEngineContextImpl();
   const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
+  const jsContext = new LynxLocalContext('JSContext');
   const coreContext = new LynxCrossThreadContext({
     rpc: mainThreadRpc,
     receiveEventEndpoint: dispatchCoreContextOnBackgroundEndpoint,
@@ -114,6 +116,9 @@ export function createBackgroundLynx(
     getCoreContext() {
       return coreContext;
     },
+    getJSContext() {
+      return jsContext;
+    },
     getEngine() {
       return engineContext.source;
     },
@@ -163,6 +168,9 @@ export function createBackgroundLynx(
   };
   return {
     nativeLynx,
-    dispose: () => disposeHostContexts(engineContext, nativeContext),
+    dispose: () => {
+      disposeHostContexts(engineContext, nativeContext);
+      jsContext.dispose();
+    },
   };
 }

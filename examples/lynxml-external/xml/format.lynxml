@@ -22,7 +22,7 @@
   </style>
   <script thread="main">
     module.exports.create = function () {
-      let container, title, result, hostCallback, background, reply, instanceId;
+      let container, title, result, hostBadge, background, reply, emit, lastTitle;
       let revision = 0;
       let ready = false;
       let disposed = false;
@@ -38,63 +38,58 @@
 
       function showResult({ data }) {
         if (disposed || data.revision !== revision) return;
-        if (data.title !== undefined) {
-          __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
-        }
-        if (data.hostReply !== undefined) {
-          __SetAttribute(
-            hostCallback.raw,
-            'text',
-            'Host callback reply: ' + data.hostReply,
-          );
-        }
+        __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
         __FlushElementTree();
+        emit?.({ type: 'formatted', title: data.title });
       }
 
       function requestFormat(props) {
+        lastTitle = props.title;
         background.dispatchEvent({
           type: 'format-title',
-          data: { title: props.title, reply, revision: ++revision, instanceId },
+          data: { title: props.title, reply, revision: ++revision },
         });
       }
 
       return {
         render(context, props) {
           container = context.container;
+          emit = context.emit;
           title = row(context.pageId, props.title.trim(), 'format-title');
           result = row(context.pageId, 'Background thread: waiting', 'format-result');
-          hostCallback = row(
+          hostBadge = row(
             context.pageId,
-            'Host callback reply: waiting',
+            'Host status: ' + (props.badge || 'waiting'),
             'format-result',
           );
           reply = 'format-result:' + __GetElementUniqueID(title.text);
         },
-        onBackgroundReady(props, context) {
+        onBackgroundReady(props) {
           if (ready || disposed) return;
           background = lynx.getJSContext();
           background.addEventListener(reply, showResult);
-          instanceId = context?.instanceId;
           ready = true;
           requestFormat(props);
         },
         update(props) {
           __SetAttribute(title.raw, 'text', props.title.trim());
-          __SetAttribute(result.raw, 'text', 'Background thread: waiting');
           __SetAttribute(
-            hostCallback.raw,
+            hostBadge.raw,
             'text',
-            'Host callback reply: waiting',
+            'Host status: ' + (props.badge || 'waiting'),
           );
-          if (ready) requestFormat(props);
+          if (props.title !== lastTitle) {
+            __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+            if (ready) requestFormat(props);
+          }
         },
         dispose() {
           disposed = true;
           if (ready) background.removeEventListener(reply, showResult);
           if (title) __RemoveElement(container, title.text);
           if (result) __RemoveElement(container, result.text);
-          if (hostCallback) __RemoveElement(container, hostCallback.text);
-          container = title = result = hostCallback = background = undefined;
+          if (hostBadge) __RemoveElement(container, hostBadge.text);
+          container = title = result = hostBadge = background = emit = undefined;
         },
       };
     };
@@ -102,25 +97,10 @@
   <script thread="background">
     const main = lynx.getCoreContext();
     main.addEventListener('format-title', ({ data }) => {
-      const formatted = data.title.trim().toUpperCase();
       main.dispatchEvent({
         type: data.reply,
-        data: { title: formatted, revision: data.revision },
+        data: { title: data.title.trim().toUpperCase(), revision: data.revision },
       });
-      if (data.instanceId) {
-        emitIslandEvent(
-          data.instanceId,
-          { type: 'formatted', title: formatted },
-          reply => {
-            if (reply && typeof reply.badge === 'string') {
-              main.dispatchEvent({
-                type: data.reply,
-                data: { hostReply: reply.badge, revision: data.revision },
-              });
-            }
-          },
-        );
-      }
     });
   </script>
 </lynx>
