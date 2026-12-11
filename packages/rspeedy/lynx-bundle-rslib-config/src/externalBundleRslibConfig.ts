@@ -14,8 +14,6 @@ import {
   ExternalBundleSectionMapPlugin,
   sectionNaming,
 } from './webpack/ExternalBundleSectionMapPlugin.js'
-import { LynxmlEngineVersionPlugin } from './webpack/LynxmlEngineVersionPlugin.js'
-import type { GetLynxmlDocument } from './webpack/LynxmlEngineVersionPlugin.js'
 import { MainThreadRuntimeWrapperWebpackPlugin } from './webpack/MainThreadRuntimeWrapperWebpackPlugin.js'
 import { MarkMainThreadWebpackPlugin } from './webpack/MarkMainThreadWebpackPlugin.js'
 
@@ -662,6 +660,27 @@ export const LAYERS: ExposedLayers = {
   MAIN_THREAD: 'lynx:main-thread',
 }
 
+// Read only direct entries of this template. Inline resources can declare
+// their own versions but always inherit the host target.
+function getLynxmlEntryFiles(
+  compilation: Rspack.Compilation,
+  groups: Rspack.ChunkGroup[],
+): Set<string> {
+  const files = new Set<string>()
+  for (const group of groups) {
+    if (!group.isInitial() || group.name == null) continue
+    const entry = compilation.entries.get(group.name)
+    for (const dep of entry?.dependencies ?? []) {
+      const module = compilation.moduleGraph.getResolvedModule(dep)
+      if (module instanceof compilation.compiler.webpack.NormalModule) {
+        const file = module.resourceResolveData?.path
+        if (file?.endsWith('.lynxml')) files.add(file)
+      }
+    }
+  }
+  return files
+}
+
 /**
  * Rewrite user entries into explicit background/main-thread entries.
  *
@@ -711,6 +730,51 @@ const externalBundleRsbuildPlugin = ({
       throw new Error(
         'lynx-bundle-rslib-config requires an exposed Lynx config. Apply `pluginLynx` from `@lynx-js/rsbuild-plugin`, or a DSL plugin such as `pluginReactLynx` that applies it for you.',
       )
+    }
+
+    const isWeb = target === 'web'
+    const filename = `${bundleName}.${isWeb ? 'web' : 'lynx'}.bundle`
+    if (engineVersion === undefined) {
+      api.processAssets({ stage: 'additional' }, ({ compilation }) => {
+        const getDocument = api.useExposed<
+          (
+            compilation: Rspack.Compilation,
+            file: string,
+          ) => Promise<{ engineVersion: string }>
+        >(
+          Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+        )
+        if (!getDocument) return
+        LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation).beforeEncode
+          // Supply the inferred default before other template consumers run.
+          .tapPromise(
+            { name: 'lynx:external-bundle', stage: -1 },
+            async args => {
+              if (args.filenameTemplate !== filename) return args
+              const versions = new Set<string>()
+              for (
+                const file of getLynxmlEntryFiles(compilation, args.chunkGroups)
+              ) {
+                const document = await getDocument(compilation, file)
+                versions.add(document.engineVersion)
+              }
+              const options = args.encodeData.compilerOptions
+              const [version] = versions
+              if (versions.size > 1) {
+                compilation.warnings.push(
+                  new compilation.compiler.webpack.WebpackError(
+                    `${filename}: LynXML entries declare different engine versions (${
+                      [...versions].sort().join(', ')
+                    }). Using "${options.targetSdkVersion}". Set engineVersion to choose a target for this bundle.`,
+                  ),
+                )
+              } else if (version !== undefined) {
+                options.targetSdkVersion = version
+              }
+              return args
+            },
+          )
+      })
     }
 
     // The raw per-thread chunks are only ingredients for the encoded bundle,
@@ -832,21 +896,7 @@ const externalBundleRsbuildPlugin = ({
           }])
           .end()
 
-        const isWeb = target === 'web'
         const enableSectionHashing = Boolean(hashSectionNames) && !isWeb
-        const filename = `${bundleName}.${isWeb ? 'web' : 'lynx'}.bundle`
-
-        const getDocument = api.useExposed<GetLynxmlDocument>(
-          Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
-        )
-        if (engineVersion === undefined && getDocument) {
-          chain.plugin(LynxmlEngineVersionPlugin.name)
-            .use(LynxmlEngineVersionPlugin, [
-              LynxTemplatePlugin,
-              filename,
-              getDocument,
-            ])
-        }
 
         // The native lynx_core module wrapper is added at build time only for
         // the `tasm` target. For web, the runtime (createChunkLoading) wraps
