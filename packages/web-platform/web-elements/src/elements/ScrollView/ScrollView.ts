@@ -110,6 +110,30 @@ export class ScrollView extends HTMLElement {
       );
     }
   }
+  getScrollInfo() {
+    const scrollOrientation = this.getAttribute('scroll-orientation');
+    const scrollXAttr = this.getAttribute('scroll-x');
+    const isHorizontal = scrollOrientation === 'horizontal'
+      || (scrollOrientation === null
+        && scrollXAttr !== null
+        && scrollXAttr !== 'false');
+    const maxScrollOffset = Math.max(
+      isHorizontal
+        ? this.scrollWidth - this.clientWidth
+        : this.scrollHeight - this.clientHeight,
+      0,
+    );
+    return {
+      scrollX: this.scrollLeft,
+      scrollY: this.scrollTop,
+      scrollRange: maxScrollOffset,
+      maxScrollOffset,
+      scrollLeft: this.scrollLeft,
+      scrollTop: this.scrollTop,
+      scrollWidth: this.scrollWidth,
+      scrollHeight: this.scrollHeight,
+    };
+  }
   get [scrollContainerDom]() {
     return this;
   }

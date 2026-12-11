@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- Copyright 2026 The Lynx Authors. All rights reserved.
+Licensed under the Apache License Version 2.0 that can be found in the
+LICENSE file in the root directory of this source tree. -->
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta
+      content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"
+      name="viewport"
+    >
+    <link href="/main.css" rel="stylesheet">
+    <style>
+    body {
+      margin: 0;
+    }
+
+    scroll-view {
+      height: 150px;
+      width: 200px;
+    }
+
+    .tall {
+      flex: none;
+      height: 450px;
+      width: 100%;
+    }
+
+    .wide {
+      flex: none;
+      height: 100%;
+      width: 500px;
+    }
+
+    .both {
+      flex: none;
+      height: 400px;
+      width: 600px;
+    }
+
+    .small {
+      flex: none;
+      height: 80px;
+      width: 80px;
+    }
+    </style>
+  </head>
+  <body>
+    <script src="/main.js" defer></script>
+
+    <scroll-view id="vertical" scroll-y>
+      <div class="tall"></div>
+    </scroll-view>
+
+    <scroll-view id="horizontal-attr" scroll-x>
+      <div class="wide"></div>
+    </scroll-view>
+
+    <scroll-view id="horizontal-orientation" scroll-orientation="horizontal">
+      <div class="wide"></div>
+    </scroll-view>
+
+    <scroll-view id="both" scroll-orientation="both">
+      <div class="both"></div>
+    </scroll-view>
+
+    <scroll-view id="non-overflowing" scroll-y>
+      <div class="small"></div>
+    </scroll-view>
+
+    <scroll-view id="scroll-x-false" scroll-x="false">
+      <div class="tall"></div>
+    </scroll-view>
+  </body>
+</html>
