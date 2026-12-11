@@ -14,6 +14,7 @@ import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 import { decode_napi, decode_wasm } from '@lynx-js/tasm';
 
+const legacyHost = process.argv[2] === 'legacy';
 const root = await mkdtemp(path.join(tmpdir(), 'island-inline-'));
 const cwd = fileURLToPath(
   new URL('../../../../examples/lynxml-external', import.meta.url),
@@ -46,7 +47,7 @@ await writeFile(
 // Also exercise registerIsland, direct-preview dead-code removal and empty BTS.
 await writeFile(
   label,
-  `<lynx engine-version="3.9">
+  `<lynx engine-version="4.2">
 <script thread="main">
 if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
 else throw Error('PREVIEW_ONLY_SENTINEL');
@@ -92,6 +93,7 @@ lynx.getCoreContext().addEventListener('explicit-ping', ({ data }) => {
 
 try {
   let compilation;
+  const builtLabelScripts = [];
   const build = await createRsbuild({
     cwd,
     rsbuildConfig: {
@@ -104,6 +106,7 @@ try {
         },
       },
       environments: { lynx: {} },
+      performance: { buildCache: { cacheDirectory: path.join(root, 'cache') } },
       output: {
         distPath: { root: path.join(root, 'dist') },
         cleanDistPath: true,
@@ -116,6 +119,34 @@ try {
         {
           name: 'inspect-inline-compilation',
           setup(api) {
+            api.modifyRspackConfig((_config, { appendPlugins }) => {
+              if (legacyHost) {
+                // Earlier rsbuild-plugin versions expose the XML loader alone.
+                api.expose(
+                  Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+                  undefined,
+                );
+              }
+              appendPlugins([{
+                apply(compiler) {
+                  compiler.hooks.thisCompilation.tap(
+                    'test:built-scripts',
+                    current => {
+                      current.hooks.buildModule.tap(
+                        'test:built-scripts',
+                        module => {
+                          if (
+                            module.matchResource?.startsWith(
+                              `${label}.__island_`,
+                            )
+                          ) builtLabelScripts.push(module.matchResource);
+                        },
+                      );
+                    },
+                  );
+                },
+              }]);
+            });
             api.onAfterBuild(({ stats }) => {
               compilation =
                 ('stats' in stats ? stats.stats[0] : stats).compilation;
@@ -125,8 +156,31 @@ try {
       ],
     },
   });
-  const result = await build.build();
-  await result.close();
+  const buildOnce = async () => {
+    builtLabelScripts.length = 0;
+    const result = await build.build();
+    await result.close();
+  };
+  await buildOnce();
+  assert.equal(builtLabelScripts.length, 2);
+  const getVersionWarnings = () =>
+    compilation.warnings.map(warning => warning.message)
+      .filter(message =>
+        message.includes('[pluginIslands] Ignoring engine-version')
+      );
+  const versionWarnings = getVersionWarnings();
+  if (legacyHost) {
+    assert.deepEqual(versionWarnings, []);
+  } else {
+    assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
+    assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
+    assert(versionWarnings[0].includes('label.lynxml'));
+    assert(
+      versionWarnings[0].includes(
+        'main.lynx.bundle uses the host engineVersion "3.9"',
+      ),
+    );
+  }
   const modules = [...compilation.modules];
   for (const file of [xml, label, events, explicitImport]) {
     assert(compilation.fileDependencies.has(file));
@@ -175,6 +229,7 @@ try {
     : [decode_napi, decode_wasm];
   for (const decode of decoders) {
     const decoded = await decode(template);
+    assert.equal(decoded['engine-version'], '3.9');
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
@@ -190,6 +245,23 @@ try {
       .map(asset => asset.name),
     ['main.lynx.bundle'],
   );
+  await buildOnce();
+  assert.equal(
+    builtLabelScripts.length,
+    0,
+    'unchanged inline modules must come from cache',
+  );
+  assert.deepEqual(getVersionWarnings(), versionWarnings);
+  const previousLabel = await readFile(label, 'utf8');
+  await writeFile(
+    label,
+    previousLabel.replace(
+      'engine-version="4.2"',
+      'engine-version="3.9"',
+    ),
+  );
+  await buildOnce();
+  assert.deepEqual(getVersionWarnings(), []);
   console.info('inline-build-verified');
 } finally {
   await rm(root, { recursive: true, force: true });

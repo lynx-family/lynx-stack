@@ -10,12 +10,25 @@ import { fileURLToPath } from 'node:url'
 
 import { createRsbuild, loadConfig } from '@rsbuild/core'
 import type { RsbuildConfig, RsbuildPlugin, Rspack } from '@rsbuild/core'
-import { afterAll, describe, expect, test } from '@rstest/core'
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  rstest,
+  test,
+} from '@rstest/core'
 
+import { parseLynxXML } from '@lynx-js/lynx-xml/parser'
 import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 import type { TemplateHooks } from '@lynx-js/template-webpack-plugin'
 
 import { pluginLynx } from '../src/index.js'
+import lynxmlLoader, {
+  getLynxmlDocument,
+} from '../src/loaders/lynxml-loader.js'
+
+rstest.mock('@lynx-js/lynx-xml/parser', { spy: true })
 
 const vanillaExample = new URL('../../../../examples/vanilla/', import.meta.url)
 const source = (name: string) =>
@@ -26,6 +39,128 @@ afterAll(async () => {
   await Promise.all(
     outputDirs.map(dir => rm(dir, { recursive: true, force: true })),
   )
+})
+
+const xml = (version: string) =>
+  `<lynx engine-version="${version}"><style>.card {}</style><script thread="main">render()</script><script thread="background">listen()</script></lynx>`
+
+function compilationWith(
+  readFile?: (
+    file: string,
+    callback: (err: Error | null, data?: Buffer) => void,
+  ) => void,
+) {
+  return {
+    fileDependencies: new Set<string>(),
+    inputFileSystem: readFile ? { readFile } : null,
+  } as unknown as Rspack.Compilation
+}
+
+function sectionContext(
+  compilation: Rspack.Compilation,
+  file: string,
+  section: 'main' | 'background' | 'style',
+): ThisParameterType<typeof lynxmlLoader> {
+  return {
+    _compilation: compilation,
+    resourcePath: file,
+    getOptions: () => ({ section }),
+  } as ThisParameterType<typeof lynxmlLoader>
+}
+
+describe('LynXML document cache', () => {
+  const file = 'card.lynxml'
+
+  beforeEach(() => {
+    rstest.mocked(parseLynxXML).mockClear()
+  })
+
+  test('parses once for both thread scripts, style and metadata without reading the file', async () => {
+    const compilation = compilationWith()
+    const source = xml('4.2')
+    const sections = ['style', 'main', 'background'] as const
+    const outputs = sections.map(section =>
+      lynxmlLoader.call(sectionContext(compilation, file, section), source)
+    )
+    const document = getLynxmlDocument(compilation, file)
+    await expect(Promise.all(outputs)).resolves.toEqual([
+      '.card {}',
+      'render()',
+      'listen()',
+    ])
+    await expect(document).resolves.toMatchObject({ engineVersion: '4.2' })
+    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+  })
+
+  test('shares an in-flight filesystem parse with loaders but not with a new compilation', async () => {
+    let reads = 0
+    const readFile = (
+      _file: string,
+      callback: (err: Error | null, data?: Buffer) => void,
+    ) => {
+      reads++
+      const source = xml(reads === 1 ? '3.9' : '4.2')
+      queueMicrotask(() => callback(null, Buffer.from(source)))
+    }
+    const compilation = compilationWith(readFile)
+    const first = getLynxmlDocument(compilation, file)
+    const main = lynxmlLoader.call(
+      sectionContext(compilation, file, 'main'),
+      xml('3.9'),
+    )
+    expect(getLynxmlDocument(compilation, file)).toBe(first)
+    await expect(main).resolves.toBe('render()')
+    await expect(first).resolves.toMatchObject({ engineVersion: '3.9' })
+    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(compilation.fileDependencies.has(file)).toBe(true)
+    await expect(getLynxmlDocument(compilationWith(readFile), file)).resolves
+      .toMatchObject({ engineVersion: '4.2' })
+    expect(reads).toBe(2)
+    expect(parseLynxXML).toHaveBeenCalledTimes(2)
+  })
+
+  test('shares parse failures without affecting another file in the same compilation', async () => {
+    const compilation = compilationWith()
+    const invalid = lynxmlLoader.call(
+      sectionContext(compilation, file, 'main'),
+      '',
+    )
+    await expect(invalid).rejects.toThrow(
+      'card.lynxml: invalid TemplateBundle XML',
+    )
+    await expect(getLynxmlDocument(compilation, file)).rejects.toThrow(
+      'card.lynxml: invalid TemplateBundle XML',
+    )
+    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    await expect(
+      lynxmlLoader.call(
+        sectionContext(compilation, 'other.lynxml', 'main'),
+        xml('4.2'),
+      ),
+    ).resolves.toBe('render()')
+    expect(parseLynxXML).toHaveBeenCalledTimes(2)
+  })
+
+  test('reports missing, unreadable and malformed metadata inputs', async () => {
+    await expect(getLynxmlDocument(compilationWith(), file)).rejects.toThrow(
+      'missing input filesystem',
+    )
+    await expect(
+      getLynxmlDocument(
+        compilationWith((_file, done) => done(new Error('read failed'))),
+        file,
+      ),
+    ).rejects.toThrow('read failed')
+    await expect(
+      getLynxmlDocument(compilationWith((_file, done) => done(null)), file),
+    ).rejects.toThrow('no content')
+    await expect(
+      getLynxmlDocument(
+        compilationWith((_file, done) => done(null, Buffer.from('<broken/>'))),
+        file,
+      ),
+    ).rejects.toThrow('card.lynxml: invalid TemplateBundle XML')
+  })
 })
 
 describe('Vanilla source entries', () => {

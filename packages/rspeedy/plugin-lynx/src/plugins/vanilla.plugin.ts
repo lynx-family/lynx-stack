@@ -17,6 +17,7 @@ import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 import { configureTemplate } from './template.plugin.js'
 import { getLynxConfig } from '../config.js'
 import type { LynxConfig } from '../config.js'
+import { getLynxmlDocument } from '../loaders/lynxml-loader.js'
 import { isLynx } from '../utils/is-lynx.js'
 
 const PLUGIN_NAME = 'lynx:rsbuild:vanilla'
@@ -56,6 +57,10 @@ export function pluginVanilla(): RsbuildPlugin {
         'loaders/lynxml-loader.js',
       )
       api.expose(Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'), loader)
+      api.expose(
+        Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+        getLynxmlDocument,
+      )
       if (api.context.callerName === 'rslib') {
         // External bundles supply their own thread entries and template.
         api.modifyBundlerChain((chain, { CHAIN_ID }) => {
