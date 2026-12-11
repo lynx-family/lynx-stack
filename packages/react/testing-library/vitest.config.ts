@@ -10,5 +10,10 @@ export default defineConfig({
   test: {
     name: 'react/testing-library',
     include: ['src/**/*.test.{js,jsx,ts,tsx}', '!src/__tests__/3.1/**/*.{js,jsx,ts,tsx}'],
+    server: {
+      deps: {
+        inline: [/zustand/],
+      },
+    },
   },
 });

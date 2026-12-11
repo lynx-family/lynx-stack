@@ -1,6 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { useSyncExternalStore as usePreactSyncExternalStore } from 'preact/compat';
 import {
   useCallback,
   useContext,
@@ -161,6 +162,24 @@ const useLayoutEffect: (effect: EffectCallback, deps?: DependencyList) => void =
   ? useLayoutEffectProfiled
   : usePreactEffect;
 
+/**
+ * Reads an external store snapshot. On the main thread, first-screen rendering
+ * sets `options[SKIP_EFFECTS] = true` to skip effects, which Preact 11's
+ * `useSyncExternalStore` otherwise treats as SSR and routes to
+ * `getServerSnapshot`. Always read `getSnapshot()` on the main thread so
+ * synchronous updates made before or during first-screen rendering are visible.
+ */
+function useSyncExternalStore<Snapshot>(
+  subscribe: (onStoreChange: () => void) => () => void,
+  getSnapshot: () => Snapshot,
+  getServerSnapshot?: () => Snapshot,
+): Snapshot {
+  if (__MAIN_THREAD__) {
+    return getSnapshot();
+  }
+  return usePreactSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
 export {
   // preact
   useState,
@@ -175,4 +194,5 @@ export {
   useDebugValue,
   useErrorBoundary,
   useId,
+  useSyncExternalStore,
 };
