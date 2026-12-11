@@ -60,7 +60,7 @@ Runs the application logic (BTS).
 - **`startBackgroundThread.ts`**: Bootstraps the background worker, establishing RPC with the main thread.
 - **`createNativeApp.ts`**: Creates the `NativeApp` interface, which mimics the native Lynx environment for the application code. It proxies commands (like `createElement`) to the main thread via RPC.
 - **`crossThreadHandlers/createGetFields.ts`**: Bridges `NodesRef.fields()` to `registerGetFieldsHandler.ts` on the main thread for `id`, `dataset`, and `tag`, returning `{ data, status }` to lynx-core.
-- **`createAnimationFrame.ts`**: Implements `requestAnimationFrame`. Shared workers have no animation frames, so there it uses those of the card's page via RPC.
+- **`createAnimationFrame.ts`**: Uses the worker's native `requestAnimationFrame` when available and falls back to a 16 ms timer in workers without it.
 - **`createBackgroundLynx.ts`**: Sets up the global `lynx` object in the worker.
 
 ### 3. Server Runtime (`ts/server`)

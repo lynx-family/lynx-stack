@@ -28,7 +28,6 @@ import {
   dispatchLynxViewEventEndpoint,
   updateBTSChunkEndpoint,
   queryComponentEndpoint,
-  requestAnimationFrameEndpoint,
   fetchExternalBundleEndpoint,
   intersectionObserverCommandEndpoint,
 } from '../endpoints.js';
@@ -297,16 +296,6 @@ export class BackgroundThread implements AsyncDisposable {
           command,
         );
       },
-    );
-
-    this.#rpc.registerHandler(
-      requestAnimationFrameEndpoint,
-      () =>
-        new Promise<number>((resolve) => {
-          requestAnimationFrame((time) => {
-            resolve(performance.timeOrigin + time);
-          });
-        }),
     );
 
     this.#rpc.registerHandler(

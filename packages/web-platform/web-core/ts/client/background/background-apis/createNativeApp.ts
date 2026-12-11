@@ -108,7 +108,7 @@ export async function createNativeApp(
     readScript,
     loadScriptAsync,
     loadScript,
-    ...createAnimationFrame(mainThreadRpc),
+    ...createAnimationFrame(),
     callLepusMethod,
     setNativeProps,
     getPathInfo: createGetPathInfo(mainThreadRpc),

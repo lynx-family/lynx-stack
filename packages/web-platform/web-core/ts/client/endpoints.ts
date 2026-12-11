@@ -75,15 +75,6 @@ export const BackgroundThreadStartEndpoint = createRpcEndpoint<[], void>(
 );
 
 /**
- * Resolves in the next animation frame, with its time since the Unix epoch.
- */
-export const requestAnimationFrameEndpoint = createRpcEndpoint<[], number>(
-  'requestAnimationFrame',
-  false,
-  true,
-);
-
-/**
  * Error message, info
  */
 export const reportErrorEndpoint = createRpcEndpoint<
