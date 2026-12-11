@@ -27,7 +27,7 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
-import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../../core/performance.js';
+import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -117,8 +117,7 @@ function replaceCommitHook(): void {
       isRendering.value = false;
 
       // Mark the end of virtual DOM diffing phase for performance tracking
-      markTimingLegacy('updateDiffVdomEnd');
-      markTiming('diffVdomEnd');
+      pageSnapshotRoot.timing?.markDiffVdomEnd();
 
       const backgroundSnapshotInstancesToRemove = pageSnapshotRoot.takeRemovals();
 

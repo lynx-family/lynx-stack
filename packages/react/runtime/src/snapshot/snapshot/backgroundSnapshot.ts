@@ -32,7 +32,7 @@ import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import { globalPipelineOptions } from '../../core/performance.js';
+import { globalPipelineOptions, markTiming, markTimingLegacy } from '../../core/performance.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -126,12 +126,13 @@ function prepareWorkletForCommit(worklet: Worklet): Worklet | null {
 function prepareSpreadForCommit(
   spread: Record<string, unknown>,
   oldSpread: Record<string, unknown> | undefined,
+  ownerDocument: BackgroundSnapshotRoot,
 ): Record<string, unknown> {
   let committed: Record<string, unknown> | undefined;
   for (const key in spread) {
     const v = spread[key];
-    if (key === '__lynx_timing_flag' && oldSpread?.[key] != v && globalPipelineOptions) {
-      globalPipelineOptions.needTimestamps = true;
+    if (key === '__lynx_timing_flag' && oldSpread?.[key] != v) {
+      ownerDocument.timing?.enableTimestamps();
     }
     if (!v || typeof v !== 'object') {
       continue;
@@ -475,7 +476,9 @@ export class BackgroundSnapshotInstance {
         );
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareSpreadForCommit(newSpread, oldSpread) : newSpread,
+          valueToCommit: needUpdate
+            ? prepareSpreadForCommit(newSpread, oldSpread, this.ownerDocument)
+            : newSpread,
         };
       }
       if ('__ref' in newValueObj) {
@@ -504,8 +507,10 @@ export class BackgroundSnapshotInstance {
       }
       if ('__ltf' in newValueObj) {
         // __lynx_timing_flag
-        if (globalPipelineOptions && (oldValue as { __ltf?: unknown } | undefined)?.__ltf != newValueObj['__ltf']) {
-          globalPipelineOptions.needTimestamps = true;
+        if (
+          (oldValue as { __ltf?: unknown } | undefined)?.__ltf != newValueObj['__ltf']
+          && this.ownerDocument.timing?.enableTimestamps()
+        ) {
           return { needUpdate: true, valueToCommit: newValue };
         }
         return { needUpdate: false, valueToCommit: newValue };
@@ -524,14 +529,32 @@ export class BackgroundSnapshotInstance {
   }
 }
 
+/**
+ * Per-root timing hooks invoked during diff and commit.
+ * A root without `timing` opts out of page-level timing.
+ */
+export interface RootTiming {
+  markDiffVdomEnd(): void;
+  enableTimestamps(): boolean;
+}
+
+export interface BackgroundSnapshotRootOptions {
+  timing?: RootTiming;
+}
+
 // Kept standalone rather than extending `SnapshotDocument` so bundlers can
 // prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
+  readonly timing: RootTiming | undefined;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
   readonly portalInserts: unknown[] = [];
   readonly commitTasks: Map<number, () => void> = new Map();
+
+  constructor(options?: BackgroundSnapshotRootOptions) {
+    this.timing = options?.timing;
+  }
 
   createElement(type: string): BackgroundSnapshotInstance {
     return new BackgroundSnapshotInstance(type, this);
@@ -567,7 +590,23 @@ export class BackgroundSnapshotRoot {
   }
 }
 
-export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot();
+const pageRootTiming: RootTiming = {
+  markDiffVdomEnd() {
+    markTimingLegacy('updateDiffVdomEnd');
+    markTiming('diffVdomEnd');
+  },
+  enableTimestamps() {
+    if (!globalPipelineOptions) {
+      return false;
+    }
+    globalPipelineOptions.needTimestamps = true;
+    return true;
+  },
+};
+
+export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
+  timing: pageRootTiming,
+});
 
 if (__DEV__ && __JS__) {
   const devOnlySentSnapshots = new Set<string>();
@@ -643,7 +682,7 @@ export function hydrate(
               // Cache a clean spread for future diffs. For the patch payload, create a committed copy
               // with runtime fields (e.g. `_execId`) injected.
               (after.__values![index]! as Record<string, unknown>)['__spread'] = __spread;
-              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined);
+              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined, root);
             } else if ('__ref' in value) {
               // skip patch
               value = old;

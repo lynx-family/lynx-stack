@@ -4,6 +4,7 @@
 import { __injectElementApi } from './inject.ts';
 import { getInitData } from '@lynx-js/lynx-runtime/mts';
 import { SnapshotInstance } from '../../../src/snapshot/index.ts';
+import { installProfileHooksForTestThreads } from './profileHooks.js';
 
 import { afterEach, expect } from 'vitest';
 
@@ -21,6 +22,8 @@ globalThis.__JS__ = false;
 getInitData();
 Object.assign(globalThis, bootstrapFlags);
 await import('../../../src/lynx.ts');
+globalThis.__PROFILE__ = true;
+installProfileHooksForTestThreads();
 
 // A SnapshotInstance carries `$$typeof` so that `isValidElement` accepts it,
 // which would otherwise make pretty-format print it as a React element and hide
