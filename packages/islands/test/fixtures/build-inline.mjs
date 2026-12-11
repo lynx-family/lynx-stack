@@ -46,7 +46,7 @@ await writeFile(
 // Also exercise registerIsland, direct-preview dead-code removal and empty BTS.
 await writeFile(
   label,
-  `<lynx engine-version="3.9">
+  `<lynx engine-version="4.2">
 <script thread="main">
 if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
 else throw Error('PREVIEW_ONLY_SENTINEL');
@@ -127,6 +127,18 @@ try {
   });
   const result = await build.build();
   await result.close();
+  const versionWarnings = compilation.warnings.map(warning => warning.message)
+    .filter(message =>
+      message.includes('[pluginIslands] Ignoring engine-version')
+    );
+  assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
+  assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
+  assert(versionWarnings[0].includes('label.lynxml'));
+  assert(
+    versionWarnings[0].includes(
+      'main.lynx.bundle uses the host engineVersion "3.9"',
+    ),
+  );
   const modules = [...compilation.modules];
   for (const file of [xml, label, events, explicitImport]) {
     assert(compilation.fileDependencies.has(file));
@@ -175,6 +187,7 @@ try {
     : [decode_napi, decode_wasm];
   for (const decode of decoders) {
     const decoded = await decode(template);
+    assert.equal(decoded['engine-version'], '3.9');
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));

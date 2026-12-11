@@ -64,6 +64,9 @@ across instances. Renderer state remains independent for each native container.
 Background evaluation and `onBackgroundReady` still happen separately from the
 initial main-thread render.
 
+Inline LynXML uses the host bundle's engine version. If the document declares a
+different `engine-version`, the build warns and ignores the document's version.
+
 Inline styles use the current build's CSS pipeline; they are not
 isolated from other page styles. Configured resources add to the current package
 size even if a particular render does not mount them. Changes are published with

@@ -18,6 +18,7 @@ export default function lynxmlLoader(
 
   const { section, includeStyle } = this.getOptions()
   if (section === 'style') return parsed.style ?? ''
+  this._module.buildInfo['lynx:engineVersion'] = parsed.engineVersion
   const script = section === 'main'
     ? parsed.mainThreadScript
     : parsed.backgroundThreadScript ?? ''

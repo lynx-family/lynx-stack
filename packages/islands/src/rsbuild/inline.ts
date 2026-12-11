@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { RsbuildPluginAPI, Rspack } from '@rsbuild/core';
 
+import type { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin';
+
 export function configureInlineIslands(
   api: RsbuildPluginAPI,
   inline: Record<string, string> | undefined,
@@ -35,7 +37,12 @@ export function configureInlineIslands(
       const xmlLoader = api.useExposed<string>(
         Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'),
       );
-      if (!layers || !xmlLoader) {
+      const template = api.useExposed<
+        { LynxTemplatePlugin: typeof LynxTemplatePlugin }
+      >(
+        Symbol.for('LynxTemplatePlugin'),
+      );
+      if (!layers || !xmlLoader || !template) {
         throw new Error(
           'pluginIslands inline resources require pluginLynx and Lynx thread layers',
         );
@@ -80,10 +87,72 @@ export function configureInlineIslands(
           new compiler.webpack.experiments.VirtualModulesPlugin(
             createInlineEntries(resources, entries, xmlLoader),
           ).apply(compiler);
+          compiler.hooks.thisCompilation.tap(
+            'InlineIslandEngineVersion',
+            compilation => {
+              const hooks = template.LynxTemplatePlugin
+                .getLynxTemplatePluginHooks(compilation);
+              hooks.beforeEmit.tap('InlineIslandEngineVersion', args => {
+                const hostVersion =
+                  args.finalEncodeOptions.compilerOptions['targetSdkVersion'];
+                if (typeof hostVersion === 'string') {
+                  warnOnVersionMismatch(
+                    compilation,
+                    args.chunkGroups,
+                    entries,
+                    hostVersion,
+                    args.outputName,
+                  );
+                }
+                return args;
+              });
+            },
+          );
         },
       });
     },
   });
+}
+
+function warnOnVersionMismatch(
+  compilation: Rspack.Compilation,
+  chunkGroups: Rspack.ChunkGroup[],
+  entries: { main: string; background: string },
+  hostVersion: string,
+  outputName: string,
+): void {
+  const { moduleGraph } = compilation;
+  const { NormalModule, WebpackError } = compilation.compiler.webpack;
+  const warned = new Set<string>();
+  for (const { name } of chunkGroups) {
+    if (name == null) continue;
+    for (const dep of compilation.entries.get(name)?.dependencies ?? []) {
+      if (dep.request !== entries.main && dep.request !== entries.background) {
+        continue;
+      }
+      const registration = moduleGraph.getResolvedModule(dep);
+      if (!registration) continue;
+      for (
+        const { resolvedModule } of moduleGraph.getOutgoingConnections(
+          registration,
+        )
+      ) {
+        if (!(resolvedModule instanceof NormalModule)) continue;
+        const declared: unknown =
+          resolvedModule.buildInfo['lynx:engineVersion'];
+        if (
+          typeof declared !== 'string' || declared === hostVersion
+          || warned.has(resolvedModule.resource)
+        ) continue;
+        warned.add(resolvedModule.resource);
+        compilation.warnings.push(
+          new WebpackError(
+            `[pluginIslands] Ignoring engine-version "${declared}" from inline LynXML ${resolvedModule.resource}; ${outputName} uses the host engineVersion "${hostVersion}".`,
+          ),
+        );
+      }
+    }
+  }
 }
 
 // Generated registration runs before each entry, preserving its exports. The shared

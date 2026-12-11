@@ -1905,6 +1905,9 @@ importers:
       '@lynx-js/tasm':
         specifier: 0.0.49
         version: 0.0.49
+      '@lynx-js/template-webpack-plugin':
+        specifier: workspace:*
+        version: link:../webpack/template-webpack-plugin
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0

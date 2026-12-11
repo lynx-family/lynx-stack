@@ -63,6 +63,8 @@ pluginIslands({ inline: { label: './xml/label.lynxml' } });
 ```
 
 Use this plugin alongside the host's DSL plugin, such as `pluginReactLynx()`.
+The host's engine version applies to inline resources. A different `engine-version`
+in an inline document produces a build warning, not an override.
 The path resolves relative to the build root. The build reads and watches the
 XML file, extracts both scripts and its stylesheet, and includes the generated
 code and CSS in every entry of the current bundle. Application code does not import XML as a

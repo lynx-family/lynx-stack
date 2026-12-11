@@ -1773,10 +1773,12 @@ describe('without a DSL plugin', () => {
     const owners = ['first', 'second']
     for (const owner of owners) {
       const badge = path.join(root, `${owner}-badge.lynxml`)
+      const badgeVersion = owner === 'first' ? '3.5' : '3.9'
       // Identical resource IDs in different bundles must use their own code and CSS.
       await fs.promises.writeFile(
         badge,
         label.replaceAll('label-title', `${owner}-badge`)
+          .replace('engine-version="3.9"', `engine-version="${badgeVersion}"`)
           .replaceAll('\'uppercase\'', `'${owner}:uppercase'`)
           .replace(
             'row(context.pageId, props.title,',
@@ -1833,11 +1835,21 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
         plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
       })))
     }
-    await build({ lib: configs })
+    const { stats } = await build({ lib: configs })
+    const warnings = stats?.toJson({ all: false, warnings: true }).warnings
+      ?.filter(warning =>
+        warning.message.includes('[pluginIslands] Ignoring engine-version')
+      )
+    expect(warnings?.map(warning => warning.message)).toEqual([
+      expect.stringMatching(
+        /"3\.5" from inline LynXML .*first-badge\.lynxml; first\.lynx\.bundle uses the host engineVersion "3\.9"/,
+      ),
+    ])
     const bundles = await Promise.all(owners.map(async owner => {
       const decoded = await decodeTemplate(
         path.join(root, owner, `${owner}.lynx.bundle`),
       )
+      expect(decoded['engine-version']).toBe('3.9')
       const sections = decoded['custom-sections']
       expect(Object.keys(sections).sort()).toEqual([
         'card',
