@@ -31,12 +31,14 @@ import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
+import { takeGlobalFlushOptions } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy } from '../../core/performance.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
+import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
@@ -538,7 +540,20 @@ export interface RootTiming {
   enableTimestamps(): boolean;
 }
 
+/**
+ * Normalized patch payload dispatched by a {@link BackgroundSnapshotRoot}.
+ */
+export interface RootPatchPayload {
+  readonly id: number;
+  readonly snapshotPatch: SnapshotPatch;
+  readonly isHydration: boolean;
+  readonly patchList: PatchList;
+  readonly patchOptions: PatchOptions;
+}
+
 export interface BackgroundSnapshotRootOptions {
+  dispatchPatch?: (payload: RootPatchPayload, onApplied: () => void) => void;
+  onPreHydrationCommit?: () => void;
   timing?: RootTiming;
 }
 
@@ -546,6 +561,8 @@ export interface BackgroundSnapshotRootOptions {
 // prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
+  readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
+  readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
   readonly timing: RootTiming | undefined;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -553,6 +570,8 @@ export class BackgroundSnapshotRoot {
   readonly commitTasks: Map<number, () => void> = new Map();
 
   constructor(options?: BackgroundSnapshotRootOptions) {
+    this.dispatchPatch = options?.dispatchPatch;
+    this.onPreHydrationCommit = options?.onPreHydrationCommit;
     this.timing = options?.timing;
   }
 
@@ -606,6 +625,7 @@ const pageRootTiming: RootTiming = {
 
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
   timing: pageRootTiming,
+  onPreHydrationCommit: takeGlobalFlushOptions,
 });
 
 if (__DEV__ && __JS__) {

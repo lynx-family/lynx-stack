@@ -93,19 +93,29 @@ describe('replaceCommitHook', () => {
   it('deletes the commit option when none existed before install', () => {
     const hadCommit = '__c' in options;
     const original = options.__c;
+    const hadRenderComponent = 'renderComponent' in options;
+    const originalRenderComponent = options.renderComponent;
     try {
       delete options.__c;
+      delete options.renderComponent;
 
       replaceCommitHook();
       expect(typeof options.__c).toBe('function');
+      expect(typeof options.renderComponent).toBe('function');
       removeCommitHookForTesting();
       expect('__c' in options).toBe(false);
+      expect('renderComponent' in options).toBe(false);
     } finally {
       removeCommitHookForTesting();
       if (hadCommit) {
         options.__c = original;
       } else {
         delete options.__c;
+      }
+      if (hadRenderComponent) {
+        options.renderComponent = originalRenderComponent;
+      } else {
+        delete options.renderComponent;
       }
     }
   });
