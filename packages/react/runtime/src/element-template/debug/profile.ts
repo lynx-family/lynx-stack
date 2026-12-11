@@ -6,6 +6,7 @@ import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
+import { globalCommitContext } from '../../core/commit-context.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import {
   BITS,
@@ -19,7 +20,6 @@ import {
   RENDER,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
-import { globalCommitContext } from '../background/commit-context.js';
 import { pageElementTemplateRoot } from '../background/instance.js';
 
 let installed = false;

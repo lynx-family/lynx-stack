@@ -7,7 +7,7 @@ import { createElement, render } from 'preact';
 import { Component } from 'preact/compat';
 
 import { setupSharedLynxEnv } from '../../../../src/core/lynx/env.js';
-import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import {
   installElementTemplateCommitHook,
   uninstallElementTemplateCommitHookForTesting,
@@ -46,7 +46,7 @@ describe('ElementTemplate entry reload', () => {
     }
     __root.__jsx = createElement(Probe);
     render(__root.__jsx, __root as never);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
     dispatch.mockClear();
     const oldRoot = __root;

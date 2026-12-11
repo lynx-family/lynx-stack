@@ -23,7 +23,7 @@ import type { FirstScreenData } from '../lifecycle/constant.js';
 import { destroyBackground } from '../lifecycle/destroy.js';
 import { delayedEvents, delayedPublishEvent } from '../lifecycle/event/delayEvents.js';
 import { delayLifecycleEvent, delayedLifecycleEvents } from '../lifecycle/event/delayLifecycleEvents.js';
-import { commitPatchUpdate, genCommitTaskId, globalCommitTaskMap } from '../lifecycle/patch/commit.js';
+import { commitPatchUpdate, genCommitTaskId } from '../lifecycle/patch/commit.js';
 import type { PatchList } from '../lifecycle/patch/commit.js';
 import { removeCtxNotFoundEventListener } from '../lifecycle/patch/error.js';
 import { runDelayedUiOps } from '../lifecycle/ref/delay.js';
@@ -32,6 +32,7 @@ import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
   hydrate,
+  pageSnapshotRoot,
 } from '../snapshot/backgroundSnapshot.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
 import { destroyWorklet } from '../worklet/destroy.js';
@@ -171,12 +172,12 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       const obj = commitPatchUpdate(patchList, { isHydration: true });
       sendMTRefInitValueToMainThread();
       lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, () => {
-        globalCommitTaskMap.forEach((commitTask, id) => {
+        pageSnapshotRoot.commitTasks.forEach((commitTask, id) => {
           if (id > commitTaskId) {
             return;
           }
           commitTask();
-          globalCommitTaskMap.delete(id);
+          pageSnapshotRoot.commitTasks.delete(id);
         });
       });
       runDelayedUiOps();

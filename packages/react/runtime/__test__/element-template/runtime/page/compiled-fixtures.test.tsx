@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
@@ -100,7 +100,7 @@ describe('Compiled authored ET page fixtures', () => {
       : modules.mainModule;
     renderOnBackground(backgroundModule, backgroundProps);
     renderCompiledFixtureOnMainThread(mainModule, envManager, mainThreadProps);
-    expect(isElementTemplateHydrated()).toBe(true);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
     envManager.switchToMainThread();
     envManager.switchToBackground();
     await waitForPassiveEffects();
@@ -478,7 +478,7 @@ describe('Compiled authored ET page fixtures', () => {
     envManager.switchToBackground();
     (rootModule.__root as unknown as { __jsx: unknown }).__jsx = backgroundModule.App(pageProps);
     reloadBackground({});
-    expect(isElementTemplateHydrated()).toBe(false);
+    expect(pageElementTemplateRoot.hydrated).toBe(false);
 
     envManager.switchToMainThread();
     updateEvents = [];
@@ -499,7 +499,7 @@ describe('Compiled authored ET page fixtures', () => {
     expect(reloadEnvelope.childSlots?.[0]).toHaveLength(1);
     expect(reloadEnvelope.childSlots?.[0]?.map(root => root.uid)).not.toContain(patchedRootUid);
     envManager.switchToBackground();
-    expect(isElementTemplateHydrated()).toBe(true);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
 
     envManager.switchToMainThread();
     const reloadedPage = __SerializeElementTemplate(pageModule.__page) as {
@@ -536,7 +536,7 @@ describe('Compiled authored ET page fixtures', () => {
     expect(dispatch).not.toHaveBeenCalled();
     expect(onCleanup).toHaveBeenCalledExactlyOnceWith();
     expect(lynx.reportError).not.toHaveBeenCalled();
-    expect(isElementTemplateHydrated()).toBe(false);
+    expect(pageElementTemplateRoot.hydrated).toBe(false);
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0:bindtap')).toBeNull();
     expect(pageRef).toHaveBeenCalledWith(null);
   });
@@ -552,7 +552,7 @@ describe('Compiled authored ET page fixtures', () => {
     envManager.switchToMainThread();
     reloadMainThread({}, { reloadTemplate: true });
     envManager.switchToBackground();
-    expect(isElementTemplateHydrated()).toBe(true);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
     envManager.switchToMainThread();
     envManager.switchToBackground();
 

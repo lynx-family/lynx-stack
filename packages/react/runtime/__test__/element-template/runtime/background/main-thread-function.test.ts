@@ -10,7 +10,7 @@ import { createElement } from 'preact/compat';
 import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { root, runOnMainThread } from '@lynx-js/react/element-template';
-import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../../src/element-template/background/destroy.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
@@ -56,7 +56,7 @@ describe('ElementTemplate runOnMainThread', () => {
   });
 
   it('dispatches hydrated calls to the main thread and resolves returned values', async () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const coreContext = lynx.getCoreContext();
     const dispatchSpy = vi.spyOn(coreContext, 'dispatchEvent');
     const worklet = { _wkltId: 'direct-main-thread-function' };
@@ -118,7 +118,7 @@ describe('ElementTemplate runOnMainThread', () => {
   });
 
   it('keeps component render calls on the delayed path', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const dispatchSpy = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
     const worklet = { _wkltId: 'component-render-main-thread-function' };
 
@@ -169,7 +169,7 @@ describe('ElementTemplate runOnMainThread', () => {
         return createElement('view');
       }
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       root.render(createElement(App, null));
       dispatchSpy.mockClear();
 
@@ -199,7 +199,7 @@ describe('ElementTemplate runOnMainThread', () => {
   });
 
   it('dispatches commit effect calls directly after render scope ends', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const dispatchSpy = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
     const worklet = { _wkltId: 'commit-effect-main-thread-function' };
 
@@ -225,7 +225,7 @@ describe('ElementTemplate runOnMainThread', () => {
   });
 
   it('registers background function handles inside main-thread function ctx', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const worklet = {
       _wkltId: 'with-background-function',
       _jsFn: {
@@ -242,7 +242,7 @@ describe('ElementTemplate runOnMainThread', () => {
   });
 
   it('clears the return listener when background function runtime resets', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     const coreContext = lynx.getCoreContext();
     const removeEventListener = vi.spyOn(coreContext, 'removeEventListener');
 

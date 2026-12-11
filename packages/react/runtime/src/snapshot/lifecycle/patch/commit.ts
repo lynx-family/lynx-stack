@@ -25,10 +25,6 @@ import type { MTSFlushOptions, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
-import {
-  globalBackgroundSnapshotInstancesToRemove,
-  setGlobalBackgroundSnapshotInstancesToRemove,
-} from './globalState.js';
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../../core/performance.js';
@@ -46,7 +42,6 @@ import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
 
-const globalCommitTaskMap: Map<number, () => void> = /*@__PURE__*/ new Map<number, () => void>();
 let nextCommitTaskId = 1;
 
 /**
@@ -125,13 +120,12 @@ function replaceCommitHook(): void {
       markTimingLegacy('updateDiffVdomEnd');
       markTiming('diffVdomEnd');
 
-      const backgroundSnapshotInstancesToRemove = globalBackgroundSnapshotInstancesToRemove;
-      setGlobalBackgroundSnapshotInstancesToRemove([]);
+      const backgroundSnapshotInstancesToRemove = pageSnapshotRoot.takeRemovals();
 
       const commitTaskId = genCommitTaskId();
 
       // Register the commit task
-      globalCommitTaskMap.set(commitTaskId, () => {
+      pageSnapshotRoot.commitTasks.set(commitTaskId, () => {
         if (backgroundSnapshotInstancesToRemove.length) {
           setTimeout(() => {
             backgroundSnapshotInstancesToRemove.forEach(id => {
@@ -180,10 +174,10 @@ function replaceCommitHook(): void {
 
       // Send the update to the native layer
       lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, () => {
-        const commitTask = globalCommitTaskMap.get(commitTaskId);
+        const commitTask = pageSnapshotRoot.commitTasks.get(commitTaskId);
         if (commitTask) {
           commitTask();
-          globalCommitTaskMap.delete(commitTaskId);
+          pageSnapshotRoot.commitTasks.delete(commitTaskId);
         }
       });
 
@@ -273,8 +267,6 @@ export {
   clearCommitTaskId,
   commitPatchUpdate,
   genCommitTaskId,
-  globalBackgroundSnapshotInstancesToRemove,
-  globalCommitTaskMap,
   removeCommitHookForTesting,
   replaceCommitHook,
   type PatchList,

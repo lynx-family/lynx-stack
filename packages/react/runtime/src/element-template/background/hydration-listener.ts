@@ -4,17 +4,12 @@
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { Unsubscribe } from '@lynx-js/lynx-runtime/bts';
 
-import {
-  globalCommitContext,
-  markElementTemplateHydrated,
-  resetGlobalCommitContext,
-  takeRemovedSubtreesForPostDispatchTeardown,
-} from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
 import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeCleanup } from './commit-hook.js';
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
+import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 import {
   PerformanceTimingFlags,
@@ -65,6 +60,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     markTiming('diffVdomStart');
 
     root.ownerDocument.takePatch();
+    root.ownerDocument.removals.clear();
     resetGlobalCommitContext();
     if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
       console.alog?.(
@@ -91,7 +87,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     markTiming('diffVdomEnd');
 
     if (didHydrateMatchedInstances) {
-      markElementTemplateHydrated();
+      root.ownerDocument.hydrated = true;
     } else {
       // Hydrate is not transactional; a later failure can happen after earlier
       // nodes were rebound. Treat the pass as failed for externally observable
@@ -102,6 +98,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       resetElementTemplateMainThreadFunctionRuntime();
       takeMainThreadRefInitValuePatch();
       root.ownerDocument.takePatch();
+      root.ownerDocument.removals.clear();
       resetGlobalCommitContext();
     }
 
@@ -115,7 +112,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
       }
       const removedSubtreesAwaitingTeardown = root.ownerDocument.patch.length > 0
-        ? takeRemovedSubtreesForPostDispatchTeardown()
+        ? root.ownerDocument.takeRemovals()
         : [];
       let hydrateUpdateEvent: ElementTemplateUpdateEvent | undefined;
       if (__PROFILE__) {
@@ -147,6 +144,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         profileEnd();
       }
       root.ownerDocument.takePatch();
+      root.ownerDocument.removals.clear();
       resetGlobalCommitContext();
       scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 

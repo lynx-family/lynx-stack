@@ -40,15 +40,12 @@ describe('Destroy', () => {
     const { Component, h, render } = await import('preact');
     const { MainThreadRef, useEffect } = await import('../../../src/index');
     const { __root } = await import('../../../src/root');
-    const { globalCommitTaskMap, replaceCommitHook } = await import(
+    const { replaceCommitHook } = await import(
       '../../../src/snapshot/lifecycle/patch/commit'
     );
     const { takeMainThreadRefInitValuePatch } = await import('../../../src/core/main-thread-ref-init-value');
     const initialRef = new MainThreadRef('initial');
     expect(takeMainThreadRefInitValuePatch()).toEqual([[initialRef.toJSON()._wvid, 'initial']]);
-    const patchState = await import(
-      '../../../src/snapshot/lifecycle/patch/globalState'
-    );
     const { backgroundSnapshotInstanceManager, pageSnapshotRoot } = await import(
       '../../../src/snapshot/snapshot/backgroundSnapshot'
     );
@@ -97,7 +94,7 @@ describe('Destroy', () => {
     pageSnapshotRoot.patch = [];
     const removedId = __root.childNodes[0].__id;
     const completed = vi.fn();
-    globalCommitTaskMap.set(-1, completed);
+    pageSnapshotRoot.commitTasks.set(-1, completed);
     nativeApp.callLepusMethod.mockClear();
     events.delayedPublishEvent('pending', {});
     lifecycleEvents.delayLifecycleEvent('pending', {});
@@ -108,8 +105,8 @@ describe('Destroy', () => {
     expect(ref).toHaveBeenLastCalledWith(null);
     expect(takeMainThreadRefInitValuePatch()).toEqual([]);
     expect(completed).toHaveBeenCalledTimes(1);
-    expect(globalCommitTaskMap.size).toBe(0);
-    expect(patchState.globalBackgroundSnapshotInstancesToRemove).toEqual([]);
+    expect(pageSnapshotRoot.commitTasks.size).toBe(0);
+    expect(pageSnapshotRoot.removals).toEqual([]);
     expect(events.delayedEvents).toEqual([]);
     expect(lifecycleEvents.delayedLifecycleEvents).toEqual([]);
     expect(pageSnapshotRoot.patch).toBeUndefined();
@@ -157,5 +154,53 @@ describe('Destroy', () => {
     expect(() => act(() => lynx.getApp().callDestroyLifetimeFun())).toThrow('???');
     expect(callback).toHaveBeenCalledTimes(1);
     expect(removeEventListener).toHaveBeenCalledTimes(addEventListener.mock.calls.length);
+  });
+
+  test('schedules teardown for un-committed removals when unmount throws during destroy', async function() {
+    const previousApp = lynx.getApp();
+    const app = {
+      GlobalEventEmitter: previousApp.GlobalEventEmitter,
+      _params: {},
+    };
+    vi.spyOn(lynx, 'getApp').mockReturnValue(app);
+    vi.resetModules();
+    const wasJS = globalThis.__JS__;
+    globalThis.__JS__ = false;
+    await import('@lynx-js/lynx-runtime/mts');
+    globalThis.__JS__ = wasJS;
+    const { globalEnvManager } = await import('../utils/envManager');
+    globalEnvManager.switchToBackground();
+    await import('../../../src/lynx');
+
+    const { Component, Fragment, h, render } = await import('preact');
+    const { __root } = await import('../../../src/root');
+    const { replaceCommitHook } = await import('../../../src/snapshot/lifecycle/patch/commit');
+    const { backgroundSnapshotInstanceManager, pageSnapshotRoot } = await import(
+      '../../../src/snapshot/snapshot/backgroundSnapshot'
+    );
+    replaceCommitHook();
+
+    class ThrowingUnmount extends Component {
+      componentWillUnmount() {
+        throw new Error('unmount boom');
+      }
+
+      render() {
+        return h('view');
+      }
+    }
+
+    pageSnapshotRoot.patch = [];
+    render(h(Fragment, null, h('view'), h(ThrowingUnmount)), __root);
+    const removedId = __root.childNodes[0].__id;
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
+
+    vi.useFakeTimers();
+    expect(() => app.callDestroyLifetimeFun()).toThrow('unmount boom');
+    expect(pageSnapshotRoot.removals).toEqual([]);
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
+
+    vi.runAllTimers();
+    expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(false);
   });
 });
