@@ -6,10 +6,12 @@
 import { render, options, Component, createElement, process } from 'preact';
 import { beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
-import { SnapshotInstance, setupPage, snapshotInstanceManager } from '../../../src/snapshot';
+import { setupPage, snapshotInstanceManager } from '../../../src/snapshot';
+import { BackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { initProfileHook } from '../../../src/snapshot/debug/profileHooks';
 import { globalPatchOptions } from '../../../src/snapshot/lifecycle/patch/commit';
 import { useState } from '../../../src/index';
+import { globalEnvManager } from '../utils/envManager';
 import {
   COMMIT,
   COMPONENT,
@@ -18,6 +20,7 @@ import {
   DIFFED,
   HOOKS,
   LIST,
+  PARENT_DOM,
   RENDER,
   VNODE,
 } from '../../../src/shared/render-constants';
@@ -29,8 +32,9 @@ describe('profile', () => {
   });
 
   beforeEach(() => {
+    globalEnvManager.switchToBackground();
     snapshotInstanceManager.clear();
-    scratch = new SnapshotInstance('root');
+    scratch = pageSnapshotRoot.createElement('root');
     lynx.performance.profileMark.mockClear();
   });
 
@@ -89,13 +93,15 @@ describe('profile', () => {
     const vnode = createElement(Example, {});
     const oldVNode = createElement(Example, {});
     const instance = vnode[COMPONENT] = new Example({});
+    instance[PARENT_DOM] = { ownerDocument: pageSnapshotRoot };
     const originalRender = instance.render;
 
     const nextState = { count: 1 };
     const setStateCallback = () => {};
     const commitQueue = [instance];
     instance.setState(nextState, setStateCallback);
-    options[DIFF]?.(vnode);
+    const beforeDiff = options[DIFF];
+    beforeDiff?.(vnode);
     options[DIFF2]?.(vnode, oldVNode);
     options[RENDER]?.(vnode);
     expect(() => instance.render()).toThrow(failure);
