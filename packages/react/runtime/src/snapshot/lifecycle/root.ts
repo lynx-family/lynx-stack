@@ -84,6 +84,9 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
       }, 10000);
     }
     root.reset();
+    if (root !== pageSnapshotRoot) {
+      backgroundSnapshotInstanceManager.values.delete(container.__id);
+    }
   }
 }
 

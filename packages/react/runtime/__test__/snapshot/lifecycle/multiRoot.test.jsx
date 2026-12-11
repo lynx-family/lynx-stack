@@ -268,21 +268,27 @@ it('destroys one background root without affecting sibling roots or the page roo
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();
   replaceCommitHook();
+  vi.useFakeTimers();
   const rootA = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
   const rootB = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
 
   render(<view id='a' />, rootA);
   render(<view id='b' />, rootB);
+  const childAId = rootA.childNodes[0].__id;
   rootA.ownerDocument.patch = [];
   rootB.ownerDocument.patch = [];
   pageSnapshotRoot.patch = [];
 
   destroyBackgroundSnapshotRoot(rootA);
+  vi.advanceTimersByTime(10000);
 
   expect(rootA.childNodes).toHaveLength(0);
   expect(rootA.ownerDocument.patch).toBeUndefined();
   expect(rootA.ownerDocument.commitTasks.size).toBe(0);
+  expect(backgroundSnapshotInstanceManager.values.has(rootA.__id)).toBe(false);
+  expect(backgroundSnapshotInstanceManager.values.has(childAId)).toBe(false);
   expect(rootB.childNodes).toHaveLength(1);
+  expect(backgroundSnapshotInstanceManager.values.has(rootB.__id)).toBe(true);
   expect(rootB.ownerDocument.patch).toEqual([]);
   expect(pageSnapshotRoot.patch).toEqual([]);
 });

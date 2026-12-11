@@ -1,7 +1,9 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { render } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createPortal } from '../../../src/index';
 import { createBackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { clearPendingPortalInsertBefore } from '../../../src/snapshot/lynx/portalsPending';
 import { hydrate } from '../../../src/snapshot/snapshot/backgroundSnapshot';
@@ -36,6 +38,25 @@ it('page hydration preserves pending portals of unhydrated roots, and B replays 
   expect(b.ownerDocument.portalInserts).toEqual([]);
   expect(a.ownerDocument.patch).toBeUndefined();
   expect(hydrate({ id: -300, type: 'root' }, a)).toContain('#A');
+});
+
+it('routes createPortal queues to the owning non-page root during pre-hydrate rendering', () => {
+  const page = pageSnapshotRoot.createElement('root');
+  const independentRoot = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
+  const container = { _nodeSelectToken: { type: 0, identifier: '#portal-target' } };
+
+  render(createPortal(<text>in-portal</text>, container), independentRoot);
+
+  expect(pageSnapshotRoot.portalInserts).toEqual([]);
+  expect(independentRoot.ownerDocument.portalInserts).toHaveLength(3);
+
+  const pagePatch = hydrate({ id: -100, type: 'root' }, page);
+  expect(pagePatch).not.toContain('#portal-target');
+  expect(independentRoot.ownerDocument.portalInserts).toHaveLength(3);
+
+  const rootPatch = hydrate({ id: -200, type: 'root' }, independentRoot);
+  expect(rootPatch).toContain('#portal-target');
+  expect(independentRoot.ownerDocument.portalInserts).toEqual([]);
 });
 
 it('consumes each successful portal replay before a later invalid target fails', () => {
