@@ -9,10 +9,9 @@ import type { ReactNode } from 'react';
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { CHILDREN, MASK, PARENT, VNODE } from '../../shared/render-constants.js';
+import { CHILDREN, MASK, PARENT, PARENT_DOM, VNODE } from '../../shared/render-constants.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
-import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
-import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotInstance, BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export { clearPendingPortalInsertBefore } from './portalsPending.js';
 
@@ -67,7 +66,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     // Create a fake DOM parent node that manages a subset of `container`'s children:
     interface FakeRoot {
       nodeType: number;
-      ownerDocument: typeof pageSnapshotRoot;
+      ownerDocument: BackgroundSnapshotRoot;
       parentNode: NodesRef;
       childNodes: BackgroundSnapshotInstance[];
       [CHILDREN]: { [MASK]: VNode[typeof MASK] };
@@ -76,7 +75,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     }
     const fakeRoot: FakeRoot = {
       nodeType: 1,
-      ownerDocument: pageSnapshotRoot,
+      ownerDocument: (_this[PARENT_DOM]! as unknown as BackgroundSnapshotInstance).ownerDocument,
       parentNode: container,
       childNodes: [],
       [CHILDREN]: { [MASK]: root![MASK] },
