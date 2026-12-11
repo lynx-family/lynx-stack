@@ -51,7 +51,7 @@ export function configureInlineIslands(
       >(
         Symbol.for('LynxTemplatePlugin'),
       );
-      if (!layers || !xmlLoader || !getLynxmlDocument || !template) {
+      if (!layers || !xmlLoader) {
         throw new Error(
           'pluginIslands inline resources require pluginLynx and Lynx thread layers',
         );
@@ -96,6 +96,7 @@ export function configureInlineIslands(
           new compiler.webpack.experiments.VirtualModulesPlugin(
             createInlineEntries(resources, entries, xmlLoader),
           ).apply(compiler);
+          if (!getLynxmlDocument || !template) return;
           compiler.hooks.thisCompilation.tap(
             'InlineIslandEngineVersion',
             compilation => {

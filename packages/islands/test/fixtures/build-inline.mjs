@@ -14,6 +14,7 @@ import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 import { decode_napi, decode_wasm } from '@lynx-js/tasm';
 
+const legacyHost = process.argv[2] === 'legacy';
 const root = await mkdtemp(path.join(tmpdir(), 'island-inline-'));
 const cwd = fileURLToPath(
   new URL('../../../../examples/lynxml-external', import.meta.url),
@@ -119,6 +120,13 @@ try {
           name: 'inspect-inline-compilation',
           setup(api) {
             api.modifyRspackConfig((_config, { appendPlugins }) => {
+              if (legacyHost) {
+                // Earlier rsbuild-plugin versions expose the XML loader alone.
+                api.expose(
+                  Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+                  undefined,
+                );
+              }
               appendPlugins([{
                 apply(compiler) {
                   compiler.hooks.thisCompilation.tap(
@@ -161,14 +169,18 @@ try {
         message.includes('[pluginIslands] Ignoring engine-version')
       );
   const versionWarnings = getVersionWarnings();
-  assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
-  assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
-  assert(versionWarnings[0].includes('label.lynxml'));
-  assert(
-    versionWarnings[0].includes(
-      'main.lynx.bundle uses the host engineVersion "3.9"',
-    ),
-  );
+  if (legacyHost) {
+    assert.deepEqual(versionWarnings, []);
+  } else {
+    assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
+    assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
+    assert(versionWarnings[0].includes('label.lynxml'));
+    assert(
+      versionWarnings[0].includes(
+        'main.lynx.bundle uses the host engineVersion "3.9"',
+      ),
+    );
+  }
   const modules = [...compilation.modules];
   for (const file of [xml, label, events, explicitImport]) {
     assert(compilation.fileDependencies.has(file));
