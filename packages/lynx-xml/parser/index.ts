@@ -54,6 +54,8 @@ export interface LynxXMLParseError {
 export interface LynxXMLParseSuccess {
   /** Indicates that parsing succeeded. */
   success: true;
+  /** The engine version declared by the root `<lynx>` element. */
+  engineVersion: string;
   /**
    * The content of the `<style>` section. `undefined` when the document has no
    * `<style>` section, which is legal.
@@ -136,46 +138,27 @@ function isOpeningTag(
     && (source[boundary] === '>' || isASCIIWhitespace(source[boundary]!));
 }
 
-/**
- * Matches exactly one quoted attribute, optionally with a specific value.
- */
-function isQuotedAttribute(
+function readQuotedAttribute(
   attributes: string,
   attributeName: string,
-  expectedValue?: string,
-): boolean {
-  if (attributes.length === 0) {
-    return false;
-  }
+): string | undefined {
   if (!attributes.startsWith(attributeName)) {
-    return false;
+    return undefined;
   }
   let rest = trimASCIIWhitespace(attributes.slice(attributeName.length));
   if (rest.length === 0 || !rest.startsWith('=')) {
-    return false;
+    return undefined;
   }
   rest = trimASCIIWhitespace(rest.slice(1));
   const quote = rest[0];
   if (rest.length < 3 || (quote !== '"' && quote !== '\'')) {
-    return false;
+    return undefined;
   }
   const closingQuote = rest.indexOf(quote, 1);
   if (closingQuote !== rest.length - 1 || closingQuote <= 1) {
-    return false;
+    return undefined;
   }
-  return expectedValue === undefined
-    || rest.slice(1, closingQuote) === expectedValue;
-}
-
-function isEngineVersionAttribute(attributes: string): boolean {
-  return isQuotedAttribute(attributes, 'engine-version');
-}
-
-function isThreadAttribute(
-  attributes: string,
-  thread: 'main' | 'background',
-): boolean {
-  return isQuotedAttribute(attributes, 'thread', thread);
+  return rest.slice(1, closingQuote);
 }
 
 interface SectionSlot {
@@ -186,6 +169,7 @@ interface SectionSlot {
 class LynxXMLParser {
   #source: string;
   #position = 0;
+  #engineVersion = '';
   #style: string | undefined;
   #mainThreadScript: string | undefined;
   #backgroundThreadScript: string | undefined;
@@ -260,6 +244,7 @@ class LynxXMLParser {
     }
     return {
       success: true,
+      engineVersion: this.#engineVersion,
       style: this.#style,
       mainThreadScript: this.#mainThreadScript,
       backgroundThreadScript: this.#backgroundThreadScript,
@@ -315,12 +300,14 @@ class LynxXMLParser {
     const attributes = tagNameEnd === -1
       ? ''
       : trimASCIIWhitespace(openingTag.slice(tagNameEnd));
-    if (!isEngineVersionAttribute(attributes)) {
+    const engineVersion = readQuotedAttribute(attributes, 'engine-version');
+    if (engineVersion === undefined) {
       return this.#fail(
         this.#position,
         '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute',
       );
     }
+    this.#engineVersion = engineVersion;
     this.#position = openingTagEnd + 1;
     return true;
   }
@@ -379,14 +366,15 @@ class LynxXMLParser {
       };
     } else if (tagName === 'script') {
       closingTag = '</script>';
-      if (isThreadAttribute(attributes, 'main')) {
+      const thread = readQuotedAttribute(attributes, 'thread');
+      if (thread === 'main') {
         slot = {
           assign: (content) => {
             this.#mainThreadScript = content;
           },
           isSeen: () => this.#mainThreadScript !== undefined,
         };
-      } else if (isThreadAttribute(attributes, 'background')) {
+      } else if (thread === 'background') {
         slot = {
           assign: (content) => {
             this.#backgroundThreadScript = content;
