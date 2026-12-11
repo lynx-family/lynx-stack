@@ -111,10 +111,9 @@ export class ScrollView extends HTMLElement {
     }
   }
   getScrollInfo() {
-    const scrollOrientation = this.getAttribute('scroll-orientation');
-    const scrollXAttr = this.getAttribute('scroll-x');
-    const isHorizontal = scrollOrientation === 'horizontal'
-      || (scrollXAttr !== null && scrollXAttr !== 'false');
+    const isHorizontal =
+      this.getAttribute('scroll-orientation') === 'horizontal'
+      || this.hasAttribute('scroll-x');
     const maxScrollOffset = Math.max(
       isHorizontal
         ? this.scrollWidth - this.clientWidth
