@@ -1734,6 +1734,7 @@
   "The document contains all the configurations of the `@lynx-js/rspeedy` package.": "本文档包含 `@lynx-js/rspeedy` 包的所有配置。",
   "The effect callback.": "effect 回调。",
   "The engine is a global one. `isPluginExists` without an environment only\nreports the global plugins, so it misses an engine a caller — `rslib`, for\none — registered on an environment instead.": "该引擎是全局的。不传 environment 调用 `isPluginExists` 时只会报告全局插件，因此无法检测到调用方（例如 `rslib`）注册在某个 environment 上的引擎。",
+  "The engine version declared by the root `<lynx>` element.": "根元素 `<lynx>` 声明的引擎版本。",
   "The engine version of the external bundle.": "external bundle 的引擎版本。",
   "The engine version.": "引擎版本。",
   "The entry point of a rspack plugin.": "rspack 插件的入口点。",

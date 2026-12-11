@@ -124,6 +124,7 @@ and deliberate whitespace; accept text content or the `text` attribute, and
 reject nested elements or ambiguous simultaneous text sources.
 Keep `eslint-scope` external in the intermediate library build; bundle it once
 in the consuming server to avoid duplicated CommonJS module tables.
+While using `eslint-scope` 8, keep `@types/eslint-scope` on 3.x for declaration builds. Remove the type dependency and its Renovate version restriction together when migrating to a runtime version that ships declarations.
 
 Keep shared product and mobile design intent in `packages/genui/server/design/design-guidance.ts`
 and concrete Lynx APIs in `src/prompt.ts`. Require applied classes with explicit `display: flex` and
