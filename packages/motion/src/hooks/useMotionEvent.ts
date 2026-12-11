@@ -3,8 +3,20 @@
 // LICENSE file in the root directory of this source tree.
 import type { MotionValueEventCallbacks } from 'motion-dom';
 
-import { runOnMainThread, useEffect, useMainThreadRef } from '@lynx-js/react';
+import {
+  runOnMainThread,
+  useEffect,
+  useMainThreadRef,
+  useRef,
+} from '@lynx-js/react';
 import type { MainThreadRef } from '@lynx-js/react';
+
+import { getMotionValueReady } from './useMotionValueRefCore.js';
+
+interface Subscription {
+  id: number;
+  unsubscribe: (() => void) | undefined;
+}
 
 interface Listenable<V> {
   on(
@@ -20,21 +32,58 @@ export function useMotionValueRefEvent<
   V,
   EventName extends keyof MotionValueEventCallbacks<V>,
 >(
-  valueRef: MainThreadRef<Listenable<V>>,
+  valueRef: MainThreadRef<Listenable<V> | null | undefined>,
   event: 'change',
   callback: MotionValueEventCallbacks<V>[EventName],
 ): void {
-  const unListenRef = useMainThreadRef<() => void>();
+  const subscriptionRef = useMainThreadRef<Subscription>();
+  const nextSubscriptionId = useRef(0);
 
   useEffect(() => {
-    void runOnMainThread(() => {
+    const id = ++nextSubscriptionId.current;
+    let disposed = false;
+    const subscribe = runOnMainThread(() => {
       'main thread';
-      unListenRef.current = valueRef.current.on(event, callback);
-    })();
+      const value = valueRef?.current;
+      if (subscriptionRef == null || value == null) {
+        return false;
+      }
+      const previous = subscriptionRef.current;
+      if (previous && previous.id >= id) {
+        return true;
+      }
+      previous?.unsubscribe?.();
+      subscriptionRef.current = { id, unsubscribe: value.on(event, callback) };
+      return true;
+    });
+
+    const ready = getMotionValueReady(valueRef);
+    const subscribed = subscribe();
+    if (ready) {
+      // Subscribe immediately when possible so other effects can publish the first change.
+      // Older runtimes can resolve a failed worklet call with undefined.
+      void Promise.all([subscribed, ready]).then(
+        ([didSubscribe, initialized]) => {
+          if (!disposed && didSubscribe !== true && initialized === true) {
+            void subscribe();
+          }
+        },
+      );
+    }
+
     return () => {
+      disposed = true;
       void runOnMainThread(() => {
         'main thread';
-        unListenRef.current?.();
+        if (subscriptionRef == null) {
+          return;
+        }
+        const previous = subscriptionRef.current;
+        if (previous && previous.id > id) {
+          return;
+        }
+        previous?.unsubscribe?.();
+        subscriptionRef.current = { id, unsubscribe: undefined };
       })();
     };
   }, [valueRef, event, callback]);
