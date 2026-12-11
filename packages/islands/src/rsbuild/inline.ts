@@ -38,20 +38,20 @@ export function configureInlineIslands(
       const xmlLoader = api.useExposed<string>(
         Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'),
       );
-      const getMetadata = api.useExposed<
+      const getLynxmlDocument = api.useExposed<
         (
           compilation: Rspack.Compilation,
           file: string,
         ) => Promise<{ engineVersion: string }>
       >(
-        Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-metadata'),
+        Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
       );
       const template = api.useExposed<
         { LynxTemplatePlugin: typeof LynxTemplatePlugin }
       >(
         Symbol.for('LynxTemplatePlugin'),
       );
-      if (!layers || !xmlLoader || !getMetadata || !template) {
+      if (!layers || !xmlLoader || !getLynxmlDocument || !template) {
         throw new Error(
           'pluginIslands inline resources require pluginLynx and Lynx thread layers',
         );
@@ -114,7 +114,7 @@ export function configureInlineIslands(
                     )
                   ) return args;
                   for (const file of files) {
-                    const { engineVersion } = await getMetadata(
+                    const { engineVersion } = await getLynxmlDocument(
                       compilation,
                       file,
                     );

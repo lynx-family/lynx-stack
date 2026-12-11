@@ -7,78 +7,75 @@ import { promisify } from 'node:util'
 import type { Rspack } from '@rsbuild/core'
 
 import { parseLynxXML } from '@lynx-js/lynx-xml/parser'
+import type { LynxXMLParseSuccess } from '@lynx-js/lynx-xml/parser'
 
-const metadataKey: unique symbol = Symbol.for(
-  '@lynx-js/rsbuild-plugin:lynxml-metadata-by-file',
+const documentsKey: unique symbol = Symbol.for(
+  '@lynx-js/rsbuild-plugin:lynxml-documents-by-file',
 )
-interface Metadata {
-  engineVersion: string
-}
-type Compilation =
-  & Pick<Rspack.Compilation, 'fileDependencies' | 'inputFileSystem'>
-  & {
-    [metadataKey]?: Map<string, Promise<Metadata>>
-  }
-
-function metadataByFile(
-  compilation: Compilation,
-): Map<string, Promise<Metadata>> {
-  return compilation[metadataKey] ??= new Map()
+type Document = Readonly<LynxXMLParseSuccess>
+type Compilation = Rspack.Compilation & {
+  [documentsKey]?: Map<string, Promise<Document>>
 }
 
-export function getLynxmlMetadata(
+export function getLynxmlDocument(
   compilation: Compilation,
   file: string,
-): Promise<Metadata> {
-  const index = metadataByFile(compilation)
-  let metadata = index.get(file)
-  if (!metadata) {
-    metadata = readMetadata(compilation, file)
-    index.set(file, metadata)
+  source?: string,
+): Promise<Document> {
+  const documents = compilation[documentsKey] ??= new Map<
+    string,
+    Promise<Document>
+  >()
+  let document = documents.get(file)
+  if (!document) {
+    document = parseDocument(compilation, file, source)
+    documents.set(file, document)
   }
-  return metadata
+  return document
 }
 
-async function readMetadata(
+async function parseDocument(
   compilation: Compilation,
   file: string,
-): Promise<Metadata> {
+  source?: string,
+): Promise<Document> {
+  const parsed = parseLynxXML(source ?? await readSource(compilation, file))
+  if (!parsed.success) {
+    throw new Error(`${file}: ${parsed.error.formattedMessage}`)
+  }
+  return parsed
+}
+
+async function readSource(
+  compilation: Compilation,
+  file: string,
+): Promise<string> {
   const fs = compilation.inputFileSystem
   if (!fs) {
-    throw new Error(
-      `Cannot read LynXML metadata for ${file}: missing input filesystem`,
-    )
+    throw new Error(`Cannot read LynXML ${file}: missing input filesystem`)
   }
   compilation.fileDependencies.add(file)
   const source = await promisify(fs.readFile.bind(fs))(file)
   if (source === undefined) {
-    throw new Error(`Cannot read LynXML metadata for ${file}: no content`)
+    throw new Error(`Cannot read LynXML ${file}: no content`)
   }
-  const parsed = parseLynxXML(source.toString('utf8'))
-  if (!parsed.success) {
-    throw new Error(`${file}: ${parsed.error.formattedMessage}`)
-  }
-  return { engineVersion: parsed.engineVersion }
+  return source.toString('utf8')
 }
 
-export default function lynxmlLoader(
+export default async function lynxmlLoader(
   this: Rspack.LoaderContext<{
     section: 'main' | 'background' | 'style'
     includeStyle?: boolean
   }>,
   source: string,
-): string {
-  const parsed = parseLynxXML(source)
-  if (!parsed.success) throw new Error(parsed.error.formattedMessage)
-
+): Promise<string> {
+  const parsed = await getLynxmlDocument(
+    this._compilation,
+    this.resourcePath,
+    source,
+  )
   const { section, includeStyle } = this.getOptions()
   if (section === 'style') return parsed.style ?? ''
-  metadataByFile(this._compilation).set(
-    this.resourcePath,
-    Promise.resolve({
-      engineVersion: parsed.engineVersion,
-    }),
-  )
   const script = section === 'main'
     ? parsed.mainThreadScript
     : parsed.backgroundThreadScript ?? ''

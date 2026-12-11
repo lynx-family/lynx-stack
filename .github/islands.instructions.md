@@ -42,7 +42,7 @@ Keep inline injection and external entry registration composable in `pluginIslan
 
 Keep inline resource configuration, virtual entry generation and script/style injection in `src/rsbuild/inline.ts`. Let `src/rsbuild/index.ts` own the public plugin options, shared build flag and external entry registration, then compose the inline setup afterward so it does not replace the external entry exports.
 
-Compare inline LynXML's declared engine version with the host's final encoding target. Look up the registered files by path in the shared plugin's compilation-scoped metadata index; do not walk the module graph. A fresh compilation can reuse cached modules without running the loader, so the index must be able to read missing metadata through the compilation's input filesystem. Warn once per mismatched document in each host bundle without changing that target or rejecting the build.
+Compare inline LynXML's declared engine version with the host's final encoding target. Share one parsed document per XML path and compilation across both thread loaders, style extraction and metadata consumers; do not walk the module graph. Parse the loader's source when available. If persistent module caching skips the loaders, read through the compilation's input filesystem on demand and share that pending parse. Warn once per mismatched document in each host bundle without changing that target or rejecting the build.
 
 When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
 
