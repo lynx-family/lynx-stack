@@ -5,6 +5,7 @@
 ```ts
 
 import type { RsbuildPlugin } from '@rsbuild/core';
+import type { RsbuildPlugins } from '@rsbuild/core';
 
 // @public
 export function pluginIslands(options?: PluginIslandsOptions): RsbuildPlugin;
@@ -13,6 +14,16 @@ export function pluginIslands(options?: PluginIslandsOptions): RsbuildPlugin;
 export interface PluginIslandsOptions {
     inline?: Record<string, string>;
 }
+
+// @public
+export function withLynxmlEngineVersion<Lib extends {
+    id?: string;
+}, Encode extends {
+    engineVersion?: string;
+    target?: 'lynx' | 'web';
+}, Config extends {
+    plugins?: RsbuildPlugins;
+}>(defineConfig: (lib: Lib, options?: Encode) => Config): (lib: Lib, options?: Encode) => Config;
 
 // (No @packageDocumentation comment for this package)
 

@@ -89,11 +89,5 @@ Use a `.lynxml` file as a logical entry with `pluginLynx()`. For an entry named
 `<style>` block is compiled into the `math:CSS` section. Scripts can export
 values and functions for callers of `lynx.loadScript`.
 
-An explicit `engineVersion` sets the target for the whole bundle. When omitted,
-the encoder uses the `engine-version` shared by its LynXML entries. If they
-disagree, the build warns and uses the default `3.5`. Bundles with no LynXML
-entries and hosts without LynXML document lookup also use that default.
-Inline resources inherit the selected target.
-
 See the [LynXML external bundle example](../../../examples/lynxml-external/README.md)
 for a native build and an Android check that calls both modules.

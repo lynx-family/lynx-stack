@@ -1,5 +1,5 @@
 ---
-"@lynx-js/lynx-bundle-rslib-config": patch
+"@lynx-js/islands": minor
 ---
 
-Use the declared engine version of LynXML entries when encoding an external bundle with no explicit `engineVersion` option.
+Add `withLynxmlEngineVersion` to `@lynx-js/islands/rsbuild` to infer the target of an external bundle from its LynXML entries.

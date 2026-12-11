@@ -7,7 +7,8 @@
     "build": "pnpm run build:resources && rsbuild build",
     "build:resources": "rslib build",
     "dev": "pnpm run build:resources && rsbuild dev",
-    "dev:resources": "cross-env NODE_ENV=development rslib build --watch"
+    "dev:resources": "cross-env NODE_ENV=development rslib build --watch",
+    "test": "rstest run"
   },
   "dependencies": {
     "@lynx-js/islands": "workspace:*",
@@ -17,8 +18,10 @@
     "@lynx-js/lynx-bundle-rslib-config": "workspace:*",
     "@lynx-js/react-rsbuild-plugin": "workspace:*",
     "@lynx-js/rsbuild-plugin": "workspace:*",
+    "@lynx-js/tasm": "0.0.49",
     "@rsbuild/core": "catalog:rsbuild",
     "@rslib/core": "catalog:rslib",
+    "@rstest/core": "catalog:rstest",
     "cross-env": "^10.1.0"
   }
 }

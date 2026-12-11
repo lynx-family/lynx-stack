@@ -39,11 +39,15 @@ For example, use this `rslib.config.js` to enable the shorthand for a `label.lyn
 <!-- eslint-disable import/no-unresolved -- These packages are resolved in the consuming Rslib project. -->
 
 ```js
-import { pluginIslands } from '@lynx-js/islands/rsbuild';
+import {
+  pluginIslands,
+  withLynxmlEngineVersion,
+} from '@lynx-js/islands/rsbuild';
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
-export default defineExternalBundleRslibConfig({
+const defineBundle = withLynxmlEngineVersion(defineExternalBundleRslibConfig);
+export default defineBundle({
   id: 'label',
   source: { entry: { label: './label.lynxml' } },
   plugins: [pluginLynx(), pluginIslands()],
@@ -98,11 +102,15 @@ An external bundle can also carry inline resources. In its Rslib configuration:
 <!-- eslint-disable import/no-unresolved -- These packages are resolved in the consuming Rslib project. -->
 
 ```js
-import { pluginIslands } from '@lynx-js/islands/rsbuild';
+import {
+  pluginIslands,
+  withLynxmlEngineVersion,
+} from '@lynx-js/islands/rsbuild';
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
-export default defineExternalBundleRslibConfig({
+const defineBundle = withLynxmlEngineVersion(defineExternalBundleRslibConfig);
+export default defineBundle({
   id: 'card',
   source: { entry: { card: './xml/card.lynxml' } },
   plugins: [

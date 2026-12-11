@@ -667,6 +667,7 @@
   "Enable CSS module for `*.module.css` and `shared/*.css`:": "为 `*.module.css` 和 `shared/*.css` 启用 CSS Modules：",
   "Enable CSS modules for all CSS files:": "为所有 CSS 文件启用 CSS Modules：",
   "Enable Element Template compile and runtime entries.": "启用 Element Template 的编译与运行时入口。",
+  "Enable LynXML entry version inference for an external bundle config factory.": "为 external bundle 配置工厂启用 LynXML 入口版本推断。",
   "Enable Query(), Mutation(), @Run, tool workflow. Default: true if tools provided.": "启用 Query()、Mutation()、@Run 和工具工作流。默认：提供了工具时为 true。",
   "Enable edit-mode instructions in the prompt.": "在提示词中加入编辑模式的说明。",
   "Enable experimental Rspack built-in CSS.": "启用实验性的 Rspack 内置 CSS。",

@@ -67,6 +67,7 @@ export default defineConfig({
     'packages/rspeedy/*/rstest.config.ts',
     'packages/web-platform/*/rstest.config.ts',
     'packages/webpack/*/rstest.config.ts',
+    'examples/lynxml-external/rstest.config.js',
     'examples/react-debug-metadata/error-remapping/rstest.config.ts',
   ],
 });
