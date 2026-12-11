@@ -75,6 +75,13 @@ export function createSystemInfo(
   });
 }
 
+interface BundleInstallation {
+  configKey: string;
+  decoded: Promise<DecodedTemplate>;
+  externalResponse?: Promise<ExternalBundleResponse>;
+  componentExports?: Promise<unknown>;
+}
+
 export class LynxViewInstance implements AsyncDisposable {
   readonly mainThreadGlobalThis: MainThreadGlobalThis;
   readonly mtsWasmBinding: WASMJSBinding;
@@ -90,11 +97,7 @@ export class LynxViewInstance implements AsyncDisposable {
   readonly coreContext = new LynxLocalContext('CoreContext');
 
   #lazyBundleLoadCache = new Map<string, Promise<unknown>>();
-  #externalBundleLoadCache = new Map<
-    string,
-    Promise<ExternalBundleResponse>
-  >();
-  #bundleDecodeQueue = new Map<string, Promise<DecodedTemplate>>();
+  #bundleInstallations = new Map<string, BundleInstallation>();
   #decodedBundles = new Map<string, DecodedTemplate>();
   template?: DecodedTemplate;
   #pageConfig?: PageConfig;
@@ -217,6 +220,7 @@ export class LynxViewInstance implements AsyncDisposable {
     currentUrl: string,
     bundle: DecodedTemplate,
   ) {
+    if (this.disposed) return;
     if (this.mtsWasmBinding.wasmContext) {
       const resource = bundle.styleSheet;
       if (resource) {
@@ -413,17 +417,19 @@ export class LynxViewInstance implements AsyncDisposable {
   }
 
   queryComponent(url: string): Promise<unknown> {
-    const cached = this.#lazyBundleLoadCache.get(url);
-    if (cached) {
-      return cached;
-    }
-    const promise = this.#decodeBundle(
+    const installation = this.#installBundle(
       url,
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
       },
-    )
-      .then(async bundle => {
+    );
+    if (installation.componentExports) {
+      return installation.componentExports;
+    }
+    const promise = installation.decoded.then(bundle => {
+      const cached = this.#lazyBundleLoadCache.get(url);
+      if (cached) return cached;
+      const evaluation = (async () => {
         if (this.disposed) return undefined;
         const urlMap = bundle.lepusCode;
         const rootUrl = urlMap?.['root'];
@@ -443,14 +449,23 @@ export class LynxViewInstance implements AsyncDisposable {
           url,
         ) ?? lepusRootChunkExport;
         return lepusRootChunkExport;
+      })();
+      const retryableEvaluation = evaluation.catch(error => {
+        if (this.#lazyBundleLoadCache.get(url) === retryableEvaluation) {
+          this.#lazyBundleLoadCache.delete(url);
+        }
+        throw error;
       });
+      this.#lazyBundleLoadCache.set(url, retryableEvaluation);
+      return retryableEvaluation;
+    });
     const retryable = promise.catch(error => {
-      if (this.#lazyBundleLoadCache.get(url) === retryable) {
-        this.#lazyBundleLoadCache.delete(url);
+      if (installation.componentExports === retryable) {
+        installation.componentExports = undefined;
       }
       throw error;
     });
-    this.#lazyBundleLoadCache.set(url, retryable);
+    installation.componentExports = retryable;
     return retryable;
   }
 
@@ -467,12 +482,7 @@ export class LynxViewInstance implements AsyncDisposable {
     options?: FetchBundleOptions,
   ): Promise<ExternalBundleResponse> {
     const isLazyBundle = options?.isLazyBundle === true;
-    const cacheKey = `${isLazyBundle ? 'lazy' : 'external'}:${url}`;
-    const cached = this.#externalBundleLoadCache.get(cacheKey);
-    if (cached) {
-      return cached;
-    }
-    const promise = this.#decodeBundle(
+    const installation = this.#installBundle(
       url,
       {
         enableCSSSelector: this.#pageConfig!['enableCSSSelector'],
@@ -483,56 +493,60 @@ export class LynxViewInstance implements AsyncDisposable {
         // (`lepusCode`) chunks with a CommonJS `module`/`exports` env.
         isExternalBundle: isLazyBundle ? 'false' : 'true',
       },
-    ).then(
-      () => ({ url, code: 0, errorMsg: '' }),
-      (error) => {
-        this.#externalBundleLoadCache.delete(cacheKey);
-        return {
-          url,
-          code: -1,
-          errorMsg: (error as Error)?.message ?? String(error),
-        };
-      },
     );
-    this.#externalBundleLoadCache.set(cacheKey, promise);
-    return promise;
+    installation.externalResponse ??= installation.decoded.then(
+      () => ({ url, code: 0, errorMsg: '' }),
+      (error) => ({
+        url,
+        code: -1,
+        errorMsg: (error as Error)?.message ?? String(error),
+      }),
+    );
+    return installation.externalResponse;
   }
 
-  #decodeBundle(
+  #installBundle(
     url: string,
     overrideConfig: Record<string, string>,
-  ): Promise<DecodedTemplate> {
-    const previous = this.#bundleDecodeQueue.get(url);
-    const promise = (previous?.catch(() => undefined) ?? Promise.resolve())
-      .then(() =>
-        templateManager.fetchBundle(
-          url,
-          Promise.resolve(this),
-          this.parentDom,
-          this.transformVW,
-          this.transformVH,
-          this.transformREM,
-          this.transformSP,
-          overrideConfig,
-        )
-      ).then(bundle => {
-        this.#decodedBundles.set(url, bundle);
-        // A different decode mode can replace the same URL's styles.
-        this.#replacedStyleSheets.delete(url);
-        return bundle;
-      });
-    this.#bundleDecodeQueue.set(url, promise);
-    void promise.then(
-      () => this.#removeBundleDecode(url, promise),
-      () => this.#removeBundleDecode(url, promise),
-    );
-    return promise;
-  }
-
-  #removeBundleDecode(url: string, promise: Promise<DecodedTemplate>): void {
-    if (this.#bundleDecodeQueue.get(url) === promise) {
-      this.#bundleDecodeQueue.delete(url);
-    }
+  ): BundleInstallation {
+    const configKey = JSON.stringify(overrideConfig);
+    const previous = this.#bundleInstallations.get(url);
+    if (previous?.configKey === configKey) return previous;
+    // Decoded resources are cached by TemplateManager. This view has only one
+    // active registration per URL, so switching modes must replay that resource
+    // even when the requested mode was installed successfully in the past.
+    // A pending component evaluation can load nested chunks by this URL too.
+    // Keep its registration until evaluation finishes before replacing it.
+    const previousCompletion = previous?.componentExports ?? previous?.decoded;
+    const promise =
+      (previousCompletion?.catch(() => undefined) ?? Promise.resolve())
+        .then(() =>
+          templateManager.fetchBundle(
+            url,
+            Promise.resolve(this),
+            this.parentDom,
+            this.transformVW,
+            this.transformVH,
+            this.transformREM,
+            this.transformSP,
+            overrideConfig,
+          )
+        ).then(bundle => {
+          if (!this.disposed) {
+            this.#decodedBundles.set(url, bundle);
+            // A different decode mode can replace the same URL's styles.
+            this.#replacedStyleSheets.delete(url);
+          }
+          return bundle;
+        });
+    const installation = { configKey, decoded: promise };
+    this.#bundleInstallations.set(url, installation);
+    void promise.catch(() => {
+      if (this.#bundleInstallations.get(url) === installation) {
+        this.#bundleInstallations.delete(url);
+      }
+    });
+    return installation;
   }
 
   async updateData(

@@ -49,12 +49,12 @@ export function createBackgroundLynx(
   const fetchExternalBundle = mainThreadRpc.createCall(
     fetchExternalBundleEndpoint,
   );
-  const lazyBundleLoads = new Map<string, Promise<unknown>>();
-  const loadLazyBundle = (
-    source: string,
-    _mode?: 'sync' | 'async',
-    host?: string,
-  ): Promise<unknown> => {
+  interface LazyBundle {
+    exports: unknown;
+    preparations: Map<string | undefined, Promise<unknown>>;
+  }
+  const lazyBundleLoads = new Map<string, Promise<LazyBundle>>();
+  const evaluateLazyBundle = (source: string): Promise<LazyBundle> => {
     const cached = lazyBundleLoads.get(source);
     if (cached) {
       return cached;
@@ -87,25 +87,63 @@ export function createBackgroundLynx(
         } finally {
           runtimeGlobal.globDynamicComponentEntry = previousEntry;
         }
-        return new Promise(resolve => {
-          const payload = host === undefined
-            ? { url: source }
-            : { url: source, host };
-          nativeApp.callLepusMethod(
-            PREPARE_LAZY_BUNDLE_MTS,
-            payload,
-            () => resolve(exports),
-          );
-        });
+        return {
+          exports,
+          preparations: new Map<string | undefined, Promise<unknown>>(),
+        };
       },
     );
     const retryable = pending.catch(error => {
-      lazyBundleLoads.delete(source);
+      if (lazyBundleLoads.get(source) === retryable) {
+        lazyBundleLoads.delete(source);
+      }
       throw error;
     });
     lazyBundleLoads.set(source, retryable);
     return retryable;
   };
+  const loadLazyBundle = (
+    source: string,
+    _mode?: 'sync' | 'async',
+    host?: string,
+  ): Promise<unknown> =>
+    evaluateLazyBundle(source).then(bundle => {
+      const cached = bundle.preparations.get(host);
+      if (cached) return cached;
+      const pending = new Promise((resolve, reject) => {
+        const payload = host === undefined
+          ? { url: source }
+          : { url: source, host };
+        nativeApp.callLepusMethod(
+          PREPARE_LAZY_BUNDLE_MTS,
+          payload,
+          result => {
+            const response = result as
+              | { code?: number; errorMsg?: string }
+              | null
+              | undefined;
+            if (response?.code === -1) {
+              reject(
+                new Error(
+                  response.errorMsg ?? 'Lazy bundle preparation failed',
+                ),
+              );
+            } else {
+              // Older runtimes acknowledge successful preparation with void.
+              resolve(bundle.exports);
+            }
+          },
+        );
+      });
+      const retryable = pending.catch(error => {
+        if (bundle.preparations.get(host) === retryable) {
+          bundle.preparations.delete(host);
+        }
+        throw error;
+      });
+      bundle.preparations.set(host, retryable);
+      return retryable;
+    });
   const nativeLynx = {
     __globalProps: globalProps,
     getJSModule(_moduleName: string): any {

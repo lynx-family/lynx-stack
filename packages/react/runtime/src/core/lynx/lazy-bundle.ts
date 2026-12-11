@@ -14,12 +14,15 @@ const SECTION_CSS = 'CSS';
 const LYNX_LAZY_SYNC_TIMEOUT_SECONDS = 5;
 const PREPARE_LAZY_BUNDLE_MTS = 'rLynxPrepareLazyBundleMTS';
 
-// Background-thread dedup cache: a `source` whose FetchBundle load fully
-// succeeded maps to its exports, so a repeat load returns the same result
-// without re-fetching or re-triggering the main-thread prepare. Only populated
-// on success — a failed load stays out of the cache and can be retried, exactly
-// like `prepareLazyBundleMTS`'s main-thread cache.
-const fetchBundleBgCache = new Map<string, unknown>();
+interface BackgroundBundle {
+  exports: unknown;
+  preparedHosts: Set<string | undefined>;
+  preparingHosts: Map<string | undefined, Promise<unknown>>;
+}
+
+// Evaluation belongs to the source; installing its main-thread factories
+// belongs to each loading host. A host failure must not repeat evaluation.
+const fetchBundleBgCache = new Map<string, BackgroundBundle>();
 
 /**
  * To make code below works
@@ -92,6 +95,92 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
   } finally {
     g.globDynamicComponentEntry = previous;
   }
+}
+
+function getBackgroundBundle(bundleName: string, source: string): BackgroundBundle {
+  const cached = fetchBundleBgCache.get(source);
+  if (cached) return cached;
+  const bundle: BackgroundBundle = {
+    exports: loadBackgroundBundle(bundleName, source),
+    preparedHosts: new Set(),
+    preparingHosts: new Map(),
+  };
+  fetchBundleBgCache.set(source, bundle);
+  return bundle;
+}
+
+function synchronousResult<T>(value: T): Promise<T> {
+  // Own the Promise even for undefined/primitive exports: native Promise
+  // implementations may pool Promise.resolve(value).
+  const promise = new Promise<T>(resolve => resolve(value));
+  promise.then = makeSyncThen(value);
+  return promise;
+}
+
+function preparationError(result: unknown): Error | undefined {
+  const response = result as { code?: number; errorMsg?: string } | null | undefined;
+  return response?.code === -1
+    ? new Error(response.errorMsg ?? 'Lazy bundle preparation failed')
+    : undefined;
+}
+
+function prepareBackgroundBundle<T>(
+  bundle: BackgroundBundle,
+  source: string,
+  mode: LazyBundleMode | undefined,
+  host: string | undefined,
+): Promise<T> {
+  if (bundle.preparedHosts.has(host)) {
+    return synchronousResult(bundle.exports as T);
+  }
+  const existing = bundle.preparingHosts.get(host);
+  if (existing) {
+    return mode === 'sync' ? synchronousResult(bundle.exports as T) : existing as Promise<T>;
+  }
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<unknown>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  bundle.preparingHosts.set(host, promise);
+  let immediateError: Error | undefined;
+  const complete = (result: unknown) => {
+    if (bundle.preparingHosts.get(host) !== promise) return;
+    bundle.preparingHosts.delete(host);
+    const error = preparationError(result);
+    if (error) {
+      immediateError = error;
+      reject(error);
+    } else {
+      bundle.preparedHosts.add(host);
+      resolve(bundle.exports);
+    }
+  };
+  const payload = host === undefined ? { url: source } : { url: source, host };
+  try {
+    lynx.getNativeApp().callLepusMethod(
+      PREPARE_LAZY_BUNDLE_MTS,
+      payload,
+      complete,
+    );
+  } catch (error) {
+    if (bundle.preparingHosts.get(host) === promise) {
+      bundle.preparingHosts.delete(host);
+    }
+    immediateError = error instanceof Error ? error : new Error(String(error));
+    reject(immediateError);
+  }
+  if (mode === 'sync') {
+    // Native queues CallLepusMethod. Preserve synchronous export delivery, but
+    // only its callback can finish installation. Observe a late failure even
+    // without async followers; the original Promise still rejects for them.
+    void promise.catch(() => {});
+    return immediateError
+      ? Promise.reject(immediateError)
+      : synchronousResult(bundle.exports as T);
+  }
+  return promise as Promise<T>;
 }
 
 /**
@@ -241,10 +330,8 @@ export const loadLazyBundle: <
       return r;
     } else if (typeof __JS__ === 'undefined' || __JS__) {
       const cached = fetchBundleBgCache.get(source);
-      if (cached !== undefined) {
-        const r: Promise<T> = Promise.resolve(cached as T);
-        r.then = makeSyncThen(cached as T);
-        return r;
+      if (cached) {
+        return prepareBackgroundBundle<T>(cached, source, mode, host);
       }
       if (mode === 'sync') {
         let response;
@@ -261,31 +348,13 @@ export const loadLazyBundle: <
           e.cause = JSON.stringify(response);
           return Promise.reject(e);
         }
-        let result: T;
+        let bundle: BackgroundBundle;
         try {
-          result = loadBackgroundBundle<T>(response.url, source);
+          bundle = getBackgroundBundle(response.url, source);
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
-        // A sync bundle that wasn't part of the first-screen main-thread render
-        // still needs its main-thread section prepared on the MT (the
-        // createSnapshot side effect), or a later patch referencing it hits
-        // "snapshot not found". Runs synchronously — the bundle is already in
-        // the native cache — just like the async path below.
-        try {
-          lynx.getNativeApp().callLepusMethod(
-            PREPARE_LAZY_BUNDLE_MTS,
-            { url: source, host },
-            () => {},
-          );
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-        }
-        // Fully loaded and prepared — cache so repeat loads skip the work above.
-        fetchBundleBgCache.set(source, result);
-        const r: Promise<T> = Promise.resolve(result);
-        r.then = makeSyncThen(result);
-        return r;
+        return prepareBackgroundBundle<T>(bundle, source, mode, host);
       }
 
       // async (default)
@@ -305,30 +374,14 @@ export const loadLazyBundle: <
             reject(e);
             return;
           }
-          let btsResult: T;
+          let bundle: BackgroundBundle;
           try {
-            btsResult = loadBackgroundBundle<T>(response.url, source);
+            bundle = getBackgroundBundle(response.url, source);
           } catch (e) {
             reject(e instanceof Error ? e : new Error(String(e)));
             return;
           }
-          // Bundle is now in native cache, so MT's `.then` fires sync and
-          // the whole prepare runs synchronously inside `Call`, meaning the
-          // cb fires only after MT snapshots are registered.
-          try {
-            lynx.getNativeApp().callLepusMethod(
-              PREPARE_LAZY_BUNDLE_MTS,
-              { url: source, host },
-              () => {
-                // Fully loaded and MT-prepared — cache so repeat loads skip
-                // the fetch / background eval / MT prepare above.
-                fetchBundleBgCache.set(source, btsResult);
-                resolve(btsResult);
-              },
-            );
-          } catch (e) {
-            reject(e instanceof Error ? e : new Error(String(e)));
-          }
+          prepareBackgroundBundle<T>(bundle, source, mode, host).then(resolve, reject);
         });
       });
     }

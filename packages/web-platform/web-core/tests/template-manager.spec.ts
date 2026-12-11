@@ -23,6 +23,7 @@ import type { LynxViewElement } from '../ts/client/mainthread/LynxView.js';
 import type {
   HeartbreakMessage,
   MainMessage,
+  SectionMessage,
 } from '../ts/client/decodeWorker/types.js';
 import type { LynxFetchEvent } from '../ts/client/mainthread/LynxFetchEvent.js';
 
@@ -119,10 +120,20 @@ describe('Template Manager', () => {
         false,
         false,
       );
-      expect(
-        markTiming.mock.calls.filter(([name]) => name.startsWith('decode_')),
-      )
-        .toEqual([['decode_start'], ['decode_end']]);
+      const decodeMarks = markTiming.mock.calls.filter(([name]) =>
+        name.startsWith('decode_')
+      );
+      expect(decodeMarks).toEqual(
+        cached
+          ? [['decode_start'], ['decode_end']]
+          : [
+            ['decode_start', undefined, expect.any(Number)],
+            ['decode_end', undefined, expect.any(Number)],
+          ],
+      );
+      if (!cached) {
+        expect(decodeMarks[1]![2]).toBeGreaterThanOrEqual(decodeMarks[0]![2]);
+      }
     }
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
@@ -650,6 +661,12 @@ describe('Template Manager', () => {
           : [];
       });
       expect(failedBlobURLs).toHaveLength(2);
+      const oldSection = messages.mock.calls.map(([message]) =>
+        message as MainMessage
+      ).find((message): message is SectionMessage =>
+        message.type === 'section' && message.url === url
+      )!;
+      expect(oldSection).toMatchObject({ decodeKey: expect.any(String) });
       const retry = templateManager.fetchBundle(
         url,
         Promise.resolve(mockLynxViewInstance),
@@ -659,6 +676,21 @@ describe('Template Manager', () => {
         false,
         false,
       );
+      const staleBlob = URL.createObjectURL(
+        new Blob(['throw new Error("stale")']),
+      );
+      globalThis.postMessage({
+        type: 'section',
+        url,
+        decodeKey: oldSection.decodeKey,
+        label: TemplateSectionLabel.LepusCode,
+        data: { root: staleBlob },
+      });
+      globalThis.postMessage({
+        type: 'done',
+        url,
+        decodeKey: oldSection.decodeKey,
+      });
       resolveOldInstance(oldInstance);
       // Drain the failed attempt's section queue while the retry is fetching.
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -674,6 +706,8 @@ describe('Template Manager', () => {
         await retry;
       }
       expect(templateManager.getBundle(url)?.config?.foo).toBe('bar');
+      expect(resolveObjectURL(staleBlob)).toBeUndefined();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     } finally {
       resolveOldInstance(oldInstance);
       messages.mockRestore();
@@ -682,37 +716,51 @@ describe('Template Manager', () => {
   });
 
   test.each(['configuration', 'style'] as const)(
-    'disposes queued script Blob URLs after %s registration fails',
+    'isolates %s registration errors from shared resources and other views',
     async failure => {
       const url = `http://example.com/failed-${failure}-registration.json`;
       const json = JSON.stringify({
         ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
         manifest: { '/app-service.js': 'module.exports = "background";' },
       });
       rstest.mocked(globalThis.fetch).mockImplementation(async () =>
         new Response(json)
       );
       const error = new Error('Section registration failed');
-      const fail = () => {
+      const fail = rstest.fn().mockImplementationOnce(() => {
         throw error;
-      };
+      });
       const instance = {
         ...mockLynxViewInstance,
         onPageConfigReady: failure === 'configuration' ? fail : rstest.fn(),
         onStyleInfoReady: failure === 'style' ? fail : rstest.fn(),
       } as unknown as LynxViewInstance;
-      const messages = rstest.spyOn(globalThis, 'postMessage');
-      try {
-        await expect(templateManager.fetchBundle(
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (view: LynxViewInstance) =>
+        templateManager.fetchBundle(
           url,
-          Promise.resolve(instance),
+          Promise.resolve(view),
           mockLynxView,
           false,
           false,
           false,
           false,
-        )).rejects.toBe(error);
-        const failedBlobURLs = messages.mock.calls.flatMap(([message]) => {
+        );
+      const messages = rstest.spyOn(globalThis, 'postMessage');
+      try {
+        const first = load(instance);
+        const second = load(healthy);
+        await expect(first).rejects.toBe(error);
+        const bundle = await second;
+        const sharedBlobURLs = messages.mock.calls.flatMap(([message]) => {
           const msg = message as MainMessage;
           return msg.type === 'section' && msg.url === url
               && (msg.label === TemplateSectionLabel.LepusCode
@@ -720,26 +768,192 @@ describe('Template Manager', () => {
             ? Object.values(msg.data as Record<string, string>)
             : [];
         });
-        expect(failedBlobURLs).toHaveLength(2);
-        for (const blobURL of failedBlobURLs) {
-          await expect.poll(() => resolveObjectURL(blobURL)).toBeUndefined();
+        expect(sharedBlobURLs).toHaveLength(2);
+        for (const blobURL of sharedBlobURLs) {
+          expect(resolveObjectURL(blobURL)).toBeDefined();
         }
-        expect(templateManager.getBundle(url)).toBeUndefined();
-
-        const retried = await templateManager.fetchBundle(
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledWith(
           url,
-          Promise.resolve(mockLynxViewInstance),
+          false,
+          bundle,
+        );
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        expect(await load(instance)).toBe(bundle);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+        expect(bundle.lepusCode?.['root']).toBeDefined();
+        expect(bundle.backgroundCode?.['/app-service.js']).toBeDefined();
+      } finally {
+        messages.mockRestore();
+      }
+    },
+  );
+
+  test.each(['first', 'concurrent'] as const)(
+    'isolates a rejected %s view initialization before EOF',
+    async failedView => {
+      const url =
+        `http://example.com/failed-${failedView}-initialization.bundle`;
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+          controller = value;
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
+      const initialization = Promise.withResolvers<LynxViewInstance>();
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (instance: Promise<LynxViewInstance>) =>
+        templateManager.fetchBundle(
+          url,
+          instance,
           mockLynxView,
           false,
           false,
           false,
           false,
         );
-        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
-        expect(retried.lepusCode?.['root']).toBeDefined();
-        expect(retried.backgroundCode?.['/app-service.js']).toBeDefined();
+      const first = load(
+        failedView === 'first'
+          ? initialization.promise
+          : Promise.resolve(healthy),
+      );
+      const second = load(
+        failedView === 'concurrent'
+          ? initialization.promise
+          : Promise.resolve(healthy),
+      );
+      const failed = failedView === 'first' ? first : second;
+      const recovered = failedView === 'first' ? second : first;
+      const error = new Error('view disposed during initialization');
+      const rejected = expect(failed).rejects.toBe(error);
+      let closed = false;
+      try {
+        controller.enqueue(encode(sampleTasm));
+        initialization.reject(error);
+        await rejected;
+        expect(templateManager.getBundle(url)).toBeDefined();
+        controller.close();
+        closed = true;
+        const bundle = await recovered;
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onPageConfigReady).toHaveBeenCalledTimes(1);
+        expect(healthy.onStyleInfoReady).toHaveBeenCalledTimes(1);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
       } finally {
-        messages.mockRestore();
+        if (!closed) controller.close();
+        await recovered;
+      }
+    },
+  );
+
+  test.each(['initialization', 'background registration'] as const)(
+    'completes shared decoding and EOF timings while the first view awaits %s',
+    async waitingFor => {
+      const url = `http://example.com/delayed-${
+        waitingFor.replace(' ', '-')
+      }.bundle`;
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(encode({
+          ...sampleTasm,
+          appType: 'card',
+          cardType: 'react',
+        })),
+      );
+      const ready = Promise.withResolvers<void>();
+      const backgroundStarted = Promise.withResolvers<void>();
+      const markTiming = rstest.fn();
+      const flushTimingInfo = rstest.fn();
+      const firstView = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo },
+        onBTSScriptsLoaded: rstest.fn(() => {
+          backgroundStarted.resolve();
+          if (waitingFor === 'background registration') return ready.promise;
+        }),
+      } as unknown as LynxViewInstance;
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (instance: Promise<LynxViewInstance>) =>
+        templateManager.fetchBundle(
+          url,
+          instance,
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+      let settled = false;
+      const first = load(
+        waitingFor === 'initialization'
+          ? ready.promise.then(() => firstView)
+          : Promise.resolve(firstView),
+      ).then(bundle => {
+        settled = true;
+        return bundle;
+      });
+      const second = load(Promise.resolve(healthy));
+      try {
+        const bundle = await second;
+        const eofObservedAt = performance.now() + performance.timeOrigin;
+        expect(settled).toBe(false);
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        if (waitingFor === 'background registration') {
+          await backgroundStarted.promise;
+          expect(markTiming).toHaveBeenCalledWith(
+            'decode_end',
+            undefined,
+            expect.any(Number),
+          );
+          expect(flushTimingInfo).toHaveBeenCalledTimes(1);
+        } else {
+          expect(markTiming).not.toHaveBeenCalled();
+        }
+        ready.resolve();
+        expect(await first).toBe(bundle);
+        const decodeMarks = markTiming.mock.calls.filter(([name]) =>
+          name.startsWith('decode_')
+        );
+        expect(decodeMarks).toEqual([
+          ['decode_start', undefined, expect.any(Number)],
+          ['decode_end', undefined, expect.any(Number)],
+        ]);
+        expect(decodeMarks[1]![2]).toBeGreaterThanOrEqual(decodeMarks[0]![2]);
+        expect(decodeMarks[1]![2]).toBeLessThanOrEqual(eofObservedAt);
+        expect(flushTimingInfo).toHaveBeenCalledTimes(1);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        ready.resolve();
+        await Promise.all([first, second]);
       }
     },
   );
@@ -861,7 +1075,17 @@ describe('Template Manager', () => {
       );
       if (reject) {
         await expect(pending).rejects.toThrow('main-thread execution failed');
-        expect(templateManager.getBundle(templateUrl)).toBeUndefined();
+        const recovered = await templateManager.fetchBundle(
+          templateUrl,
+          Promise.resolve(mockLynxViewInstance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        expect(templateManager.getBundle(templateUrl)).toBe(recovered);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
       } else {
         await pending;
       }
@@ -1054,8 +1278,13 @@ describe('Template Manager', () => {
       await started.promise;
       expect(root.querySelector('#streamed-page')).not.toBeNull();
       expect(settled).toBe(false);
-      expect(markTiming).toHaveBeenCalledWith('decode_start');
-      expect(markTiming).not.toHaveBeenCalledWith('decode_end');
+      expect(markTiming).toHaveBeenCalledWith(
+        'decode_start',
+        undefined,
+        expect.any(Number),
+      );
+      expect(markTiming.mock.calls.filter(([name]) => name === 'decode_end'))
+        .toHaveLength(0);
       controller.enqueue(encoded.subarray(trailingOffset));
     } finally {
       controller.close();
@@ -1068,7 +1297,7 @@ describe('Template Manager', () => {
   });
 
   test.each(['main', 'background'] as const)(
-    'rejects %s startup before EOF and isolates a same-key retry',
+    'rejects %s startup before EOF while retaining shared bytes for retry',
     async thread => {
       const url = 'http://example.com/stream-retry-' + thread + '.bundle';
       const encoded = encode({
@@ -1082,9 +1311,7 @@ describe('Template Manager', () => {
           controller = value;
         },
       });
-      rstest.mocked(globalThis.fetch)
-        .mockResolvedValueOnce(new Response(stream))
-        .mockResolvedValueOnce(new Response(encoded));
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
       const error = new Error('startup failed');
       const instance = {
         ...mockLynxViewInstance,
@@ -1095,7 +1322,7 @@ describe('Template Manager', () => {
           if (thread === 'background') throw error;
         }),
       } as unknown as LynxViewInstance;
-      const messages = rstest.spyOn(globalThis, 'postMessage');
+      let closed = false;
       try {
         const first = templateManager.fetchBundle(
           url,
@@ -1109,45 +1336,39 @@ describe('Template Manager', () => {
         const rejected = expect(first).rejects.toBe(error);
         controller.enqueue(encoded);
         await rejected;
-        expect(templateManager.getBundle(url)).toBeUndefined();
+        const decoded = templateManager.getBundle(url)!;
+        expect(decoded.config?.isLazy).toBe('false');
         if (thread === 'main') {
           expect(instance.onBTSScriptsLoaded).not.toHaveBeenCalled();
         }
-        const oldSection = messages.mock.calls.map(([message]) =>
-          message as MainMessage
-        )
-          .find(message => message.type === 'section' && message.url === url)!;
+        const healthy = {
+          ...mockLynxViewInstance,
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        } as unknown as LynxViewInstance;
         const retry = templateManager.fetchBundle(
           url,
-          Promise.resolve(mockLynxViewInstance),
+          Promise.resolve(healthy),
           mockLynxView,
           false,
           false,
           false,
           false,
         );
-        const staleBlob = URL.createObjectURL(
-          new Blob(['throw new Error("stale")']),
-        );
-        globalThis.postMessage({
-          type: 'section',
-          url,
-          decodeKey: oldSection.decodeKey,
-          label: TemplateSectionLabel.LepusCode,
-          data: { root: staleBlob },
-        });
-        globalThis.postMessage({
-          type: 'done',
-          url,
-          decodeKey: oldSection.decodeKey,
-        });
-        controller.error(new Error('old stream failed after retry'));
+        controller.close();
+        closed = true;
         const bundle = await retry;
+        expect(bundle).toBe(decoded);
         expect(bundle.config?.isLazy).toBe('false');
         expect(templateManager.getBundle(url)).toBe(bundle);
-        expect(resolveObjectURL(staleBlob)).toBeUndefined();
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        for (const blobUrl of Object.values(bundle.lepusCode!)) {
+          expect(resolveObjectURL(blobUrl)).toBeDefined();
+        }
       } finally {
-        messages.mockRestore();
+        if (!closed) controller.close();
       }
     },
   );

@@ -181,6 +181,17 @@ The external mts chunk is a webpack/rspack **library** that writes to bare `expo
 
 ### CSS hot updates
 
+Each view keeps one active bundle installation per URL. A previously successful
+lazy or external decode is not proof that its sections are still installed after
+another mode replaces them. `LynxViewInstance` serializes mode switches and
+replays the decoded resource through `TemplateManager`; it caches component
+evaluation separately so replay preserves exports identity. Test an A/B/A mode
+sequence, including the sections subsequently selected by `lynx.loadScript`.
+Keep the current registration until any pending component evaluation finishes:
+its factory may still load nested chunks by URL. An evaluation failure must
+release the next queued mode and remain retryable. All installation hooks,
+including styles, must ignore a disposed view even before deferred WASM cleanup.
+
 `@lynx-js/css-extract-webpack-plugin` emits `<name>.<hash>.css.hot-update.json`, whose `content` is a base64 web bundle (from `WebEncodePlugin`) holding **all** the CSS of the template. Its background-thread runtime dispatches `lynx.hmr.css`, and the main-thread runtime calls `lynx.getDevtool().replaceStyleSheetByIdWithBase64(cssId, content, entry)` for the changed css id and each dependency.
 
 - `createMainThreadGlobalAPIs` → `LynxViewInstance.replaceStyleSheetWithBase64`, which skips a bundle identical to the last one for that entry (the runtime repeats the call per css id).

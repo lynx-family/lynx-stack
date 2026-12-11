@@ -4,14 +4,20 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { MessageChannel } from 'node:worker_threads';
+
 import './jsdom.js';
 import { describe, expect, rstest, test } from '@rstest/core';
-import type { Rpc } from '@lynx-js/web-worker-rpc';
+import { Rpc } from '@lynx-js/web-worker-rpc';
 
 import { createBackgroundLynx } from '../ts/client/background/background-apis/createBackgroundLynx.js';
 import { createChunkLoading } from '../ts/client/background/background-apis/createChunkLoading.js';
 import { createQueryComponent } from '../ts/client/background/background-apis/createQueryComponent.js';
 import { getExecutionSourceURL } from '../ts/client/executionSourceURL.js';
+import {
+  callLepusMethodEndpoint,
+  fetchExternalBundleEndpoint,
+} from '../ts/client/endpoints.js';
 import type { BundleInitReturnObj, NativeTTObject } from '../ts/types/index.js';
 import type { NativeApp } from '../ts/types/NativeApp.js';
 
@@ -169,6 +175,208 @@ test('background lynx retries a lazy bundle after section execution throws', asy
   expect(fetchBundle).toHaveBeenCalledTimes(2);
   expect(loadScript).toHaveBeenCalledTimes(2);
 });
+
+test.each([{ ids: ['shared'], modules: {} }, undefined])(
+  'background lynx installs shared exports %j separately into each host',
+  async exports => {
+    const fetchBundle = rstest.fn(async () => ({
+      code: 0,
+      errorMsg: '',
+      url: 'opaque-bundle-key',
+    }));
+    const loadScript = rstest.fn(() => exports);
+    const callLepusMethod = rstest.fn(
+      (_name: string, _payload: unknown, callback: (result: unknown) => void) =>
+        callback(undefined),
+    );
+    const nativeApp = {
+      callLepusMethod,
+      i18nResource: { data: undefined },
+      tt: { lynx: { loadScript } },
+    } as unknown as NativeApp;
+    const rpc = { createCall: () => fetchBundle } as unknown as Rpc;
+    const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
+
+    const results = await Promise.all(
+      ['A', 'B', undefined, 'A', 'B'].map(host =>
+        lynx.loadLazyBundle('shared.bundle', undefined, host)
+      ),
+    );
+    for (const result of results) expect(result).toBe(exports);
+    expect(await lynx.loadLazyBundle('shared.bundle', undefined, 'B')).toBe(
+      exports,
+    );
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    expect(loadScript).toHaveBeenCalledExactlyOnceWith('background', {
+      bundleName: 'opaque-bundle-key',
+    });
+    expect(callLepusMethod.mock.calls.map(([, payload]) => payload)).toEqual([
+      { url: 'shared.bundle', host: 'A' },
+      { url: 'shared.bundle', host: 'B' },
+      { url: 'shared.bundle' },
+    ]);
+  },
+);
+
+test('background lynx keeps concurrent host preparation independent', async () => {
+  const exports = { ids: ['shared'], modules: {} };
+  const fetchBundle = rstest.fn(async () => ({
+    code: 0,
+    errorMsg: '',
+    url: 'u',
+  }));
+  const loadScript = rstest.fn(() => exports);
+  const callbacks = new Map<string | undefined, (result: unknown) => void>();
+  let prepared!: () => void;
+  const preparationsStarted = new Promise<void>(resolve => {
+    prepared = resolve;
+  });
+  const callLepusMethod = rstest.fn(
+    (
+      _name: string,
+      payload: { host?: string },
+      callback: (result: unknown) => void,
+    ) => {
+      callbacks.set(payload.host, callback);
+      if (callbacks.size === 2) prepared();
+    },
+  );
+  const nativeApp = {
+    callLepusMethod,
+    i18nResource: { data: undefined },
+    tt: { lynx: { loadScript } },
+  } as unknown as NativeApp;
+  const rpc = { createCall: () => fetchBundle } as unknown as Rpc;
+  const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
+  const first = lynx.loadLazyBundle('shared.bundle', undefined, 'A');
+  const duplicate = lynx.loadLazyBundle('shared.bundle', undefined, 'A');
+  const second = lynx.loadLazyBundle('shared.bundle', undefined, 'B');
+  const completed = rstest.fn();
+  first.then(completed);
+
+  await preparationsStarted;
+  callbacks.get('B')!(undefined);
+  expect(await second).toBe(exports);
+  expect(completed).not.toHaveBeenCalled();
+  callbacks.get('A')!(undefined);
+  expect(await first).toBe(exports);
+  expect(await duplicate).toBe(exports);
+  expect(fetchBundle).toHaveBeenCalledTimes(1);
+  expect(loadScript).toHaveBeenCalledTimes(1);
+  expect(callLepusMethod).toHaveBeenCalledTimes(2);
+});
+
+test('background lynx retries only a failed host preparation', async () => {
+  const exports = { ids: ['shared'], modules: {} };
+  const fetchBundle = rstest.fn(async () => ({
+    code: 0,
+    errorMsg: '',
+    url: 'u',
+  }));
+  const loadScript = rstest.fn(() => exports);
+  const callLepusMethod = rstest.fn(
+    (_name: string, _payload: unknown, callback: (result: unknown) => void) =>
+      callback(undefined),
+  );
+  const nativeApp = {
+    callLepusMethod,
+    i18nResource: { data: undefined },
+    tt: { lynx: { loadScript } },
+  } as unknown as NativeApp;
+  const rpc = { createCall: () => fetchBundle } as unknown as Rpc;
+  const { nativeLynx: lynx } = createBackgroundLynx({}, {}, nativeApp, rpc);
+
+  expect(await lynx.loadLazyBundle('shared.bundle', undefined, 'A')).toBe(
+    exports,
+  );
+  callLepusMethod.mockImplementationOnce(() => {
+    throw new Error('host B failed');
+  });
+  await expect(lynx.loadLazyBundle('shared.bundle', undefined, 'B')).rejects
+    .toThrow('host B failed');
+  expect(await lynx.loadLazyBundle('shared.bundle', undefined, 'B')).toBe(
+    exports,
+  );
+  expect(await lynx.loadLazyBundle('shared.bundle', undefined, 'A')).toBe(
+    exports,
+  );
+
+  expect(fetchBundle).toHaveBeenCalledTimes(1);
+  expect(loadScript).toHaveBeenCalledTimes(1);
+  expect(callLepusMethod.mock.calls.map(([, payload]) => payload)).toEqual([
+    { url: 'shared.bundle', host: 'A' },
+    { url: 'shared.bundle', host: 'B' },
+    { url: 'shared.bundle', host: 'B' },
+  ]);
+});
+
+test.each(['MTS failed', undefined])(
+  'background lynx waits for a real RPC preparation acknowledgement and rejects %s',
+  async errorMsg => {
+    const channel = new MessageChannel();
+    const mainThreadRpc = new Rpc(channel.port1, 'main');
+    const backgroundRpc = new Rpc(channel.port2, 'background');
+    const exports = { ids: ['shared'], modules: {} };
+    const fetchBundle = rstest.fn(async () => ({
+      code: 0,
+      errorMsg: '',
+      url: 'u',
+    }));
+    const loadScript = rstest.fn(() => exports);
+    const started = Promise.withResolvers<void>();
+    const acknowledgement = Promise.withResolvers<
+      { code: number; errorMsg?: string }
+    >();
+    const prepare = rstest.fn(() => {
+      started.resolve();
+      return acknowledgement.promise;
+    });
+    mainThreadRpc.registerHandler(fetchExternalBundleEndpoint, fetchBundle);
+    mainThreadRpc.registerHandler(callLepusMethodEndpoint, prepare);
+    const nativeApp = {
+      callLepusMethod: backgroundRpc.createCallbackify(
+        callLepusMethodEndpoint,
+        2,
+      ),
+      i18nResource: { data: undefined },
+      tt: { lynx: { loadScript } },
+    } as unknown as NativeApp;
+    const { nativeLynx: lynx, dispose } = createBackgroundLynx(
+      {},
+      {},
+      nativeApp,
+      backgroundRpc,
+    );
+
+    try {
+      const pending = lynx.loadLazyBundle('shared.bundle', undefined, 'A');
+      const completed = rstest.fn();
+      void pending.then(completed, completed);
+      await started.promise;
+      expect(completed).not.toHaveBeenCalled();
+      acknowledgement.resolve({ code: -1, errorMsg });
+      await expect(pending).rejects.toThrow(
+        errorMsg || 'Lazy bundle preparation failed',
+      );
+
+      prepare.mockResolvedValue({ code: 0 });
+      expect(await lynx.loadLazyBundle('shared.bundle', undefined, 'A')).toBe(
+        exports,
+      );
+      expect(fetchBundle).toHaveBeenCalledTimes(1);
+      expect(loadScript).toHaveBeenCalledTimes(1);
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(prepare).toHaveBeenCalledWith('rLynxPrepareLazyBundleMTS', {
+        url: 'shared.bundle',
+        host: 'A',
+      });
+    } finally {
+      dispose();
+      channel.port1.close();
+      channel.port2.close();
+    }
+  },
+);
 
 test('bundle execution selects its source URL by bundle kind', () => {
   const originalXMLHttpRequest = globalThis.XMLHttpRequest;
