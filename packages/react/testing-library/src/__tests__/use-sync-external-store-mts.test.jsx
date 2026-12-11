@@ -22,7 +22,7 @@ function createExternalStore(initialValue) {
 }
 
 describe('useSyncExternalStore on main thread first-screen render', () => {
-  test('MTS first screen should use getSnapshot instead of getServerSnapshot (repro)', () => {
+  test('MTS first screen uses getSnapshot instead of getServerSnapshot', () => {
     const store = createExternalStore('initial');
 
     // Simulate updating external store synchronously (e.g. from initData) before first-screen render
@@ -43,9 +43,9 @@ describe('useSyncExternalStore on main thread first-screen render', () => {
       enableBackgroundThread: false,
     });
 
-    // Bug: renderToOpcodes sets `options[SKIP_EFFECTS] = true` (`options.__s = true`),
-    // causing Preact 11's `useSyncExternalStore` to treat MTS first-screen render as SSR
-    // and call `getServerSnapshot` (`store.getInitialState`) instead of `store.getState`.
+    // renderToOpcodes sets `options[SKIP_EFFECTS] = true` (`options.__s = true`),
+    // so ReactLynx's `useSyncExternalStore` reads `getSnapshot` (`store.getState`)
+    // directly on MTS instead of falling back to `getServerSnapshot`.
     expect(container).toMatchInlineSnapshot(`
       <page>
         <text>
@@ -88,7 +88,7 @@ describe('useSyncExternalStore on main thread first-screen render', () => {
 });
 
 describe('zustand on main thread first-screen render', () => {
-  test('MTS first screen should render updated zustand state instead of initial state (repro)', () => {
+  test('MTS first screen renders updated zustand state instead of initial state', () => {
     const useStore = create(() => ({ value: 'initial' }));
 
     // Simulate updating zustand store synchronously (e.g. from initData) before first-screen render
@@ -104,8 +104,8 @@ describe('zustand on main thread first-screen render', () => {
       enableBackgroundThread: false,
     });
 
-    // Bug: zustand passes `api.getInitialState` as the 3rd arg (`getServerSnapshot`)
-    // to `useSyncExternalStore`, so MTS first-screen render falls back to `'initial'`.
+    // zustand passes `api.getInitialState` as the 3rd arg (`getServerSnapshot`)
+    // to `useSyncExternalStore`; MTS first-screen render should still read `getState`.
     expect(container).toMatchInlineSnapshot(`
       <page>
         <text>
