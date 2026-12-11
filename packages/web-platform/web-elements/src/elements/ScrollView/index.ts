@@ -33,5 +33,6 @@
  * Methods:
  * - `scrollTo(options)`: Scrolls to a specific position or child.
  * - `autoScroll(options)`: Starts or stops auto-scrolling.
+ * - `getScrollInfo()`: Returns current scroll offsets, scrollable range, and content dimensions.
  */
 export { ScrollView } from './ScrollView.js';
