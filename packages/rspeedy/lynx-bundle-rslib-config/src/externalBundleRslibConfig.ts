@@ -14,6 +14,8 @@ import {
   ExternalBundleSectionMapPlugin,
   sectionNaming,
 } from './webpack/ExternalBundleSectionMapPlugin.js'
+import { LynxmlEngineVersionPlugin } from './webpack/LynxmlEngineVersionPlugin.js'
+import type { GetLynxmlDocument } from './webpack/LynxmlEngineVersionPlugin.js'
 import { MainThreadRuntimeWrapperWebpackPlugin } from './webpack/MainThreadRuntimeWrapperWebpackPlugin.js'
 import { MarkMainThreadWebpackPlugin } from './webpack/MarkMainThreadWebpackPlugin.js'
 
@@ -26,7 +28,7 @@ export interface EncodeOptions {
   /**
    * The engine version of the external bundle.
    *
-   * @defaultValue '3.5'
+   * @defaultValue The shared `engine-version` of the LynXML entries when available, otherwise `'3.5'`.
    */
   engineVersion?: string
 
@@ -833,6 +835,18 @@ const externalBundleRsbuildPlugin = ({
         const isWeb = target === 'web'
         const enableSectionHashing = Boolean(hashSectionNames) && !isWeb
         const filename = `${bundleName}.${isWeb ? 'web' : 'lynx'}.bundle`
+
+        const getDocument = api.useExposed<GetLynxmlDocument>(
+          Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+        )
+        if (engineVersion === undefined && getDocument) {
+          chain.plugin(LynxmlEngineVersionPlugin.name)
+            .use(LynxmlEngineVersionPlugin, [
+              LynxTemplatePlugin,
+              filename,
+              getDocument,
+            ])
+        }
 
         // The native lynx_core module wrapper is added at build time only for
         // the `tasm` target. For web, the runtime (createChunkLoading) wraps

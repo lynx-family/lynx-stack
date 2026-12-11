@@ -1537,6 +1537,8 @@ describe('without a DSL plugin', () => {
       path.join(distRoot, 'plain-engine.lynx.bundle'),
     )
 
+    expect(decodedResult['engine-version']).toBe('3.5')
+
     // The entry picks one layer, so the bundle carries one section.
     expect(Object.keys(decodedResult['custom-sections'])).toStrictEqual([
       './utils.js',
@@ -1574,11 +1576,12 @@ describe('without a DSL plugin', () => {
       id: 'resources',
       plugins: [pluginLynx(), pluginIslands()],
       output: { minify: true, distPath: { root: path.join(root, 'dist') } },
-    }, { engineVersion: '3.9', enableJsBytecode: false }))
+    }, { enableJsBytecode: false }))
 
     const decoded = await decodeTemplate(
       path.join(root, 'dist/resources.lynx.bundle'),
     )
+    expect(decoded['engine-version']).toBe('3.9')
     const sections = decoded['custom-sections']
     expect(Object.keys(sections).sort()).toEqual([
       'label',
@@ -1685,6 +1688,115 @@ describe('without a DSL plugin', () => {
       .toMatchObject({
         marker: 'minimal',
       })
+  })
+
+  it.each([
+    { mode: 'conflicting entries', expected: '3.5' },
+    { mode: 'explicit target', expected: '3.7' },
+    { mode: 'older host', expected: '3.5' },
+  ])(
+    'encodes the fallback or configured target for $mode',
+    async ({ mode, expected }) => {
+      const root = await mkdtemp(path.join(tmpdir(), 'lynxml-target-'))
+      onTestFinished(() => rm(root, { recursive: true, force: true }))
+      const entry: Record<string, string> = {}
+      for (
+        const version of (mode === 'older host' ? ['3.9'] : ['3.7', '3.9'])
+      ) {
+        const file = path.join(root, `entry-${version}.lynxml`)
+        await fs.promises.writeFile(
+          file,
+          `<lynx engine-version="${version}"><script thread="main">module.exports = {};</script></lynx>`,
+        )
+        entry[`entry-${version}`] = file
+      }
+      const plugins = pluginLynx()
+      if (mode === 'older host') {
+        plugins.push({
+          name: 'test:legacy-lynxml-loader',
+          setup(api) {
+            api.modifyBundlerChain({
+              order: 'pre',
+              handler() {
+                api.expose(
+                  Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+                  undefined,
+                )
+              },
+            })
+          },
+        })
+      }
+      const { stats } = await build(defineExternalBundleRslibConfig({
+        id: 'target',
+        source: { entry },
+        plugins,
+        output: { distPath: { root } },
+      }, mode === 'explicit target' ? { engineVersion: expected } : {}))
+      const decoded = await decodeTemplate(
+        path.join(root, 'target.lynx.bundle'),
+      )
+      expect(decoded['engine-version']).toBe(expected)
+      const warnings = stats?.toJson({ all: false, warnings: true }).warnings
+        ?.filter(({ message }) =>
+          message.includes('LynXML entries declare different engine versions')
+        )
+      expect(warnings).toHaveLength(mode === 'conflicting entries' ? 1 : 0)
+    },
+  )
+
+  it('encodes the LynXML target on cold, cached and updated web builds', async () => {
+    rstest.stubEnv('EXPERIMENTAL_USE_WEB_BINARY_TEMPLATE', 'false')
+    onTestFinished(() => {
+      rstest.unstubAllEnvs()
+    })
+    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-target-web-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const file = path.join(root, 'card.lynxml')
+    const writeXml = (version: string) =>
+      fs.promises.writeFile(
+        file,
+        `<lynx engine-version="${version}"><script thread="main">module.exports = {};</script></lynx>`,
+      )
+    await writeXml('3.9')
+    const rslib = await createRslib({
+      cwd: __dirname,
+      config: defineExternalBundleRslibConfig({
+        id: 'card',
+        source: {
+          entry: { card: { import: file, layer: DEFAULT_LAYERS.MAIN_THREAD } },
+        },
+        performance: {
+          buildCache: { cacheDirectory: path.join(root, 'cache') },
+        },
+        plugins: [pluginLynx()],
+        output: { distPath: { root: path.join(root, 'dist') } },
+      }, { target: 'web' }),
+    })
+    const buildAndRead = async () => {
+      const result = await rslib.build()
+      await result.close()
+      const bundle: unknown = JSON.parse(
+        await fs.promises.readFile(
+          path.join(root, 'dist/card.web.bundle'),
+          'utf8',
+        ),
+      )
+      return bundle
+    }
+    expect(await buildAndRead()).toHaveProperty(
+      'pageConfig.targetSdkVersion',
+      '3.9',
+    )
+    expect(await buildAndRead()).toHaveProperty(
+      'pageConfig.targetSdkVersion',
+      '3.9',
+    )
+    await writeXml('3.7')
+    expect(await buildAndRead()).toHaveProperty(
+      'pageConfig.targetSdkVersion',
+      '3.7',
+    )
   })
 
   it('defines __ISLAND__ on both threads only in the opted-in Rslib environment', async () => {
@@ -1828,7 +1940,7 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
         },
         output: { minify: true, distPath: { root: path.join(root, owner) } },
         plugins: [pluginLynx(), pluginIslands({ inline: { badge } })],
-      }, { engineVersion: '3.9', enableJsBytecode: false })
+      }, { enableJsBytecode: false })
       configs.push(...config.lib!.map(lib => ({
         ...lib,
         id: owner,

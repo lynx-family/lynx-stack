@@ -9,7 +9,7 @@ export default {
       source: { entry: { [name]: `./xml/${name}.lynxml` } },
       output: { distPath: { root: `dist-external-bundle/${name}` } },
       plugins: [pluginLynx(), pluginIslands()],
-    }, { engineVersion: '3.9' });
+    });
     return {
       ...lib,
       id: `lynx-${name}`,

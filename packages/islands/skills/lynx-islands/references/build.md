@@ -47,10 +47,10 @@ export default defineExternalBundleRslibConfig({
   id: 'label',
   source: { entry: { label: './label.lynxml' } },
   plugins: [pluginLynx(), pluginIslands()],
-}, { engineVersion: '3.9' });
+});
 ```
 
-The named entry `label` identifies the Island within the bundle. Match the build's `engineVersion` to the document. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
+The named entry `label` identifies the Island within the bundle. The external bundle uses the document’s declared engine version by default. Set `engineVersion` to override it or to target the same version with older build plugins. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
 
 `pluginIslands()` also defines `__ISLAND__` as `true` in both thread scripts. If the LynXML source also needs to open directly in a native host for debugging, load the [Direct native preview](./lynxml-direct-preview.md) reference for the guarded entry.
 
@@ -109,7 +109,7 @@ export default defineExternalBundleRslibConfig({
     pluginLynx(),
     pluginIslands({ inline: { badge: './xml/badge.lynxml' } }),
   ],
-}, { engineVersion: '3.9' });
+});
 ```
 
 The card's renderer can call `mountIsland('default', 'badge', container, props)`

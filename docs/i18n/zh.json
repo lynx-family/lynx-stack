@@ -1938,6 +1938,7 @@
   "The same as [mini-css-extract-plugin]().\nControl whether emit the CSS to filesystem.": "与 [mini-css-extract-plugin]() 相同。\n用于控制是否将 CSS 输出到文件系统。",
   "The serialized payload sent to the agent during channel handshake.": "通道握手时发送给 agent 的序列化数据。",
   "The shape produced by the extractor as `dist/catalog/<Name>/catalog.json`.\nThe single top-level key is the component's protocol name; the value is\nits schema. Importing the JSON gives you both, in one declaration.": "提取器生成的 `dist/catalog/<Name>/catalog.json` 的结构。唯一的顶层 key 是组件的协议名称，值是它的 schema。引入这个 JSON，一次就能同时拿到两者。",
+  "The shared `engine-version` of the LynXML entries when available, otherwise `'3.5'`.": "LynXML 入口声明的共同 `engine-version`，无法推断时为 `'3.5'`。",
   "The snapshot is only present if [getSnapshotBeforeUpdate]() is present and returns non-null.": "只有当 [getSnapshotBeforeUpdate]() 存在且返回非 null 值时，该 snapshot 才会存在。",
   "The specific gesture event type": "具体的手势事件类型",
   "The specified data to be transmitted.": "要传输的指定数据。",
