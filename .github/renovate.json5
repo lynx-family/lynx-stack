@@ -92,6 +92,12 @@
       "allowedVersions": "<4",
     },
     {
+      "description": "eslint-scope 8 needs the declarations from @types/eslint-scope 3; version 9 is a stub.",
+      "matchFileNames": ["packages/genui/lynx-xml/package.json"],
+      "matchPackageNames": ["@types/eslint-scope"],
+      "allowedVersions": "3.x",
+    },
+    {
       // Batch low-risk updates: all devDependencies minor/patch bumps share one
       // rolling PR instead of one PR each. Kept near the top on purpose -- the
       // specific groups below (Rspack, types, linting, ...) match later and win,
