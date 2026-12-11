@@ -82,7 +82,10 @@ export function pluginSourcemap(): RsbuildPlugin {
           applyDropSourceMapAssets(chain)
         }
 
-        function getDevtoolFromSourceMap(): Rspack.DevTool {
+        function getDevtoolFromSourceMap(): Extract<
+          Rspack.DevTool,
+          string | false
+        > {
           const DEFAULT_DEV_DEVTOOL = 'cheap-module-source-map'
 
           switch (typeof output?.sourceMap) {
