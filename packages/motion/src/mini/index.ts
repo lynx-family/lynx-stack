@@ -47,7 +47,7 @@ export function useMotionValueRefEvent<
   V,
   EventName extends keyof MotionValueEventCallbacks<V>,
 >(
-  valueRef: MainThreadRef<MotionValue<V>>,
+  valueRef: MainThreadRef<MotionValue<V> | null | undefined>,
   event: 'change',
   callback: MotionValueEventCallbacks<V>[EventName],
 ): void {
