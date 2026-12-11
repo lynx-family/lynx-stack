@@ -1,9 +1,10 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { exec } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 
 import { describe, expect, test } from '@rstest/core'
 
@@ -12,22 +13,14 @@ describe('register - hooks', () => {
     path.resolve(__dirname, './fixtures/register.js'),
   ).toString()
 
-  async function runWithRegister(script: string) {
-    return await new Promise<[string, string]>((resolve, reject) => {
-      exec(`node --import ${registerPath} ${script}`, {
-        env: process.env,
-      }, (err, stdout, stderr) => {
-        if (err) {
-          return reject(err)
-        }
-        return resolve([stdout, stderr])
-      })
-    })
+  const execFileAsync = promisify(execFile)
+  function runWithRegister(script: string) {
+    return execFileAsync(process.execPath, ['--import', registerPath, script])
   }
 
   describe('load', () => {
     test('load with query', async () => {
-      const [stdout] = await runWithRegister(
+      const { stdout } = await runWithRegister(
         path.resolve(__dirname, './fixtures/register/with-query.ts'),
       )
 

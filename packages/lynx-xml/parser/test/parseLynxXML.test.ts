@@ -51,6 +51,7 @@ describe('parseLynxXML', () => {
           + '</lynx>',
       ));
 
+      expect(result.engineVersion).toBe('4.2');
       expect(result.style).toBe(style);
       expect(result.mainThreadScript).toBe(mainThreadScript);
       expect(result.backgroundThreadScript).toBe(backgroundThreadScript);
@@ -106,8 +107,9 @@ describe('parseLynxXML', () => {
 
     it('accepts a single quoted engine-version attribute', () => {
       const result = expectSuccess(parseLynxXML(
-        '<lynx engine-version=\'5.4.2\'><script thread="main">main</script></lynx>',
+        '<lynx engine-version = \'5.4.2\'><script thread="main">main</script></lynx>',
       ));
+      expect(result.engineVersion).toBe('5.4.2');
       expect(result.mainThreadScript).toBe('main');
     });
 
