@@ -6,17 +6,11 @@ import { options } from 'preact';
 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import {
-  globalCommitContext,
-  isElementTemplateHydrated,
-  resetElementTemplateHydrated,
-  resetGlobalCommitContext,
-  takeRemovedSubtreesForPostDispatchTeardown,
-} from './commit-context.js';
 import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
 import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
+import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
@@ -33,8 +27,7 @@ let previousCommit: typeof options[typeof COMMIT];
 const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
 
 export function resetElementTemplateCommitState(): void {
-  resetElementTemplateHydrated();
-  pageElementTemplateRoot.takePatch();
+  pageElementTemplateRoot.reset();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
 }
@@ -68,6 +61,7 @@ function cleanupFailedElementTemplateCommit(
   dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
   clearPendingRefs();
   pageElementTemplateRoot.takePatch();
+  pageElementTemplateRoot.removals.clear();
   resetGlobalCommitContext();
   setPipeline(undefined);
   scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
@@ -79,7 +73,7 @@ function flushElementTemplateCommitChanges(): void {
   const hasUpdatePayload = hasNativeOps
     || !isEmptyObject(globalCommitContext.flushOptions)
     || hasDelayedRunOnMainThread;
-  const removedSubtreesAwaitingTeardown = hasNativeOps ? takeRemovedSubtreesForPostDispatchTeardown() : [];
+  const removedSubtreesAwaitingTeardown = hasNativeOps ? pageElementTemplateRoot.takeRemovals() : [];
   if (hasUpdatePayload) {
     markTimingLegacy('updateDiffVdomEnd');
     markTiming('diffVdomEnd');
@@ -124,6 +118,7 @@ function flushElementTemplateCommitChanges(): void {
   // committed native state. Ref-only commits still flush through this path.
   flushPendingRefs();
   pageElementTemplateRoot.takePatch();
+  pageElementTemplateRoot.removals.clear();
   resetGlobalCommitContext();
   // Match Snapshot's cleanup boundary: start the delayed teardown only
   // after the bridge dispatch, so background JS objects are not torn down
@@ -146,19 +141,19 @@ export function installElementTemplateCommitHook(): void {
         sendMTRefInitValueToMainThread();
       } catch (error) {
         cleanupFailedElementTemplateCommit(
-          takeRemovedSubtreesForPostDispatchTeardown(),
+          pageElementTemplateRoot.takeRemovals(),
           takeDelayedRunOnMainThreadData(),
         );
         throw error;
       }
     }
 
-    if (__BACKGROUND__ && !isElementTemplateHydrated() && hasPendingRefs()) {
+    if (__BACKGROUND__ && !pageElementTemplateRoot.hydrated && hasPendingRefs()) {
       // User effects can run before ET hydrate arrives, so ordinary refs must be
       // attached on the background commit even though native UI ops are delayed.
       flushPendingRefs();
     } else if (
-      __BACKGROUND__ && isElementTemplateHydrated()
+      __BACKGROUND__ && pageElementTemplateRoot.hydrated
       && (
         pageElementTemplateRoot.patch.length > 0
         || !isEmptyObject(globalCommitContext.flushOptions)

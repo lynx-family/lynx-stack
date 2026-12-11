@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'preact';
 
-import { markElementTemplateHydrated } from '../../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
@@ -9,6 +8,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../../src/element-template/background/manager.js';
 import { formatElementTemplateUpdateCommands } from '../../../../../src/element-template/debug/alog.js';
@@ -100,7 +100,7 @@ describe('Background Preact render', () => {
 
   it('keeps keyed children order stable when moving the previous head', () => {
     root.render(<App items={['1', '2', '3', '4']} />);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     root.render(<App items={['2', '1', '3', '4']} />);
 
@@ -111,7 +111,7 @@ describe('Background Preact render', () => {
     const initial = Array.from({ length: 20 }, (_, i) => String(i));
 
     root.render(<App items={initial} />);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     for (let i = 0; i < 100; i += 1) {
       const next = shuffle(initial);
@@ -153,7 +153,7 @@ describe('Background Preact render', () => {
     const aId = list.firstChild!.instanceId;
     const bId = list.firstChild!.nextSibling!.instanceId;
     const cId = list.lastChild!.instanceId;
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     updateEvents.length = 0;
 
     try {
@@ -244,7 +244,7 @@ describe('Background Preact render', () => {
     it(`unmounts the old child when a same-key host child moves from $${from} to $${to}`, () => {
       const moved = createElement('_et_child', { key: 'moved' });
       root.render(createElement('_et_host', { [`$${from}`]: moved }));
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
 
       const initialHost = (__root as BackgroundElementTemplateInstance).firstChild!;
       const initialChild = initialHost.childSlots[from]?.[0];

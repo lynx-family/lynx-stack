@@ -20,8 +20,8 @@ async function setupGlobalPropsRuntime(mode: 'reactive' | 'event') {
   const { ElementTemplateLifecycleConstant } = await import(
     '../../../../src/element-template/protocol/lifecycle-constant.js'
   );
-  const { markElementTemplateHydrated } = await import(
-    '../../../../src/element-template/background/commit-context.js'
+  const { pageElementTemplateRoot } = await import(
+    '../../../../src/element-template/background/instance.js'
   );
   const { resetElementTemplateCommitState } = await import(
     '../../../../src/element-template/background/commit-hook.js'
@@ -66,7 +66,7 @@ async function setupGlobalPropsRuntime(mode: 'reactive' | 'event') {
   envManager.switchToMainThread();
   lynx.getJSContext().addEventListener(ElementTemplateLifecycleConstant.update, onUpdate);
   envManager.switchToBackground();
-  markElementTemplateHydrated();
+  pageElementTemplateRoot.hydrated = true;
 
   return {
     ...et,

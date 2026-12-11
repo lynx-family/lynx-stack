@@ -5,10 +5,7 @@ import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import {
-  globalCommitContext,
-  markElementTemplateHydrated,
-} from '../../../../src/element-template/background/commit-context.js';
+import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { beginPipeline, markTimingLegacy, PipelineOrigins, setPipeline } from '../../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
@@ -85,7 +82,7 @@ describe('ElementTemplate update timing (background commit)', () => {
   });
 
   it('marks diff/pack timings and forwards pipeline options', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
     markTimingLegacy('updateSetStateTrigger', 'flag');
 
@@ -130,7 +127,7 @@ describe('ElementTemplate update timing (background commit)', () => {
   });
 
   it('does not consume a previous environment timing flag during commit', () => {
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
     envManager.resetEnv('background');

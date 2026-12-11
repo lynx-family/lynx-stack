@@ -93,7 +93,7 @@ export class EnvManager {
     hydrationMap.clear();
     shouldDelayUiOps.value = true;
     clearListGlobal();
-    pageSnapshotRoot.patch = undefined;
+    pageSnapshotRoot.reset();
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
     // `renderPage` / `ssrHydrate` no longer resets the first-screen state (it is

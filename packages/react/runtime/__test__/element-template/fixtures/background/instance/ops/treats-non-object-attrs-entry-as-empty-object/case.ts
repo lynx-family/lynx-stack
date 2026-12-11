@@ -1,7 +1,6 @@
 import {
   BackgroundElementTemplateInstance,
   pageElementTemplateRoot,
-  markElementTemplateHydrated,
   resetGlobalCommitContext,
   runCase,
 } from '../../_shared.js';
@@ -10,7 +9,7 @@ export function run() {
   return runCase(() => {
     const instance = new BackgroundElementTemplateInstance('view');
     instance.setAttribute('attributeSlots', [{ a: 1 }]);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     instance.markMaterializedByHydration();
     resetGlobalCommitContext();
 

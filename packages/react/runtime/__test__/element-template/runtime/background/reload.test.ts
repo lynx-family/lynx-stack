@@ -5,7 +5,6 @@ import { MainThreadRef, clearMainThreadRefLastIdForTesting } from '../../../../s
 import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { getReloadVersion } from '../../../../src/core/reload-version.js';
-import { markElementTemplateHydrated } from '../../../../src/element-template/background/commit-context.js';
 import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
@@ -18,6 +17,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { root } from '../../../../src/element-template/index.js';
@@ -120,7 +120,7 @@ describe('ElementTemplate background reload', () => {
     setEtAttrPlan(oldView.type, [0, adaptRefAttrSlot]);
     oldView.setAttribute('attributeSlots', [callbackRef]);
     oldView.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     dispatch.mockClear();
 
     vi.useFakeTimers();

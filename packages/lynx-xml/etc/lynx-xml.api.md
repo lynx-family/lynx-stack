@@ -23,6 +23,7 @@ export type LynxXMLParseResult = LynxXMLParseSuccess | LynxXMLParseFailure;
 // @public
 export interface LynxXMLParseSuccess {
     backgroundThreadScript: string | undefined;
+    engineVersion: string;
     mainThreadScript: string;
     style: string | undefined;
     success: true;

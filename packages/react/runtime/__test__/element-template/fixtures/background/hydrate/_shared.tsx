@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import { resetGlobalCommitContext } from '../../../../../src/element-template/background/commit-context.js';
+import { resetGlobalCommitContext } from '../../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,

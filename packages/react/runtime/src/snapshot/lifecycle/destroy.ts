@@ -7,13 +7,12 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
 import { delayedEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
-import { globalCommitTaskMap } from './patch/commit.js';
 import { delayedUiOps } from './ref/delay.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import { __root } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
-import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
+import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import { resetSnapshotMainThreadFunctionRuntime } from '../worklet/call/runOnMainThread.js';
 import { resetSnapshotBackgroundFunctionRuntime } from '../worklet/ctx.js';
 
@@ -30,13 +29,21 @@ function destroyBackground(): void {
       render(null, __root as any);
     });
 
-    globalCommitTaskMap.forEach(task => {
+    pageSnapshotRoot.commitTasks.forEach(task => {
       task();
     });
   } finally {
     // Reload keeps refs alive; only host destruction discards their pending sync.
     if (bindPage().isDestroyed()) takeMainThreadRefInitValuePatch();
-    globalCommitTaskMap.clear();
+    if (pageSnapshotRoot.removals.length) {
+      const pendingRemovals = pageSnapshotRoot.takeRemovals();
+      setTimeout(() => {
+        pendingRemovals.forEach(id => {
+          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
+        });
+      }, 10000);
+    }
+    pageSnapshotRoot.reset();
     // Clear delayed events which should not be executed after destroyed.
     // This is important when the page is performing a reload.
     delayedLifecycleEvents.length = 0;

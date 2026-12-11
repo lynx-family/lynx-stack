@@ -3,7 +3,6 @@ import { cloneElement, Component, render } from 'preact';
 import { Suspense, lazy } from 'preact/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalBackgroundSnapshotInstancesToRemove } from '../../src/snapshot/lifecycle/patch/commit';
 import { SnapshotOperation } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { runWithForce } from '../../src/snapshot/lynx/tt';
 import {
@@ -418,7 +417,7 @@ describe('document - background', () => {
           6,
         ]
       `);
-    expect(globalBackgroundSnapshotInstancesToRemove).toMatchInlineSnapshot(`
+    expect(pageSnapshotRoot.removals).toMatchInlineSnapshot(`
       [
         2,
       ]

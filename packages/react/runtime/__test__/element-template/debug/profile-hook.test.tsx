@@ -3,7 +3,7 @@ import { options } from 'preact';
 
 import { root } from '../../../src/element-template/index.js';
 import { initProfileHook } from '../../../src/element-template/debug/profile.js';
-import { globalCommitContext } from '../../../src/element-template/background/commit-context.js';
+import { globalCommitContext } from '../../../src/core/commit-context.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 import { COMMIT } from '../../../src/shared/render-constants.js';
 

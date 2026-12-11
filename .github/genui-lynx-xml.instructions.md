@@ -128,6 +128,8 @@ While using `eslint-scope` 8, retain the `@types/eslint-scope` 3.7 declarations.
 The 9.1 types package is an empty stub for newer runtimes with bundled types;
 it leaves version 8 untyped and breaks declaration generation. Validate runtime
 and declaration-package upgrades together with the Turbo package build.
+Remove the type dependency and its Renovate version restriction together when
+migrating to a runtime version that ships declarations.
 
 Keep shared product and mobile design intent in `packages/genui/server/design/design-guidance.ts`
 and concrete Lynx APIs in `src/prompt.ts`. Require applied classes with explicit `display: flex` and
