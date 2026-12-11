@@ -1691,18 +1691,17 @@ describe('without a DSL plugin', () => {
   })
 
   it.each([
-    { mode: 'conflicting entries', expected: '3.5' },
-    { mode: 'explicit target', expected: '3.7' },
-    { mode: 'older host', expected: '3.5' },
+    { mode: 'conflicting entries', versions: ['3.7', '3.9'], expected: '3.5' },
+    { mode: 'explicit target', versions: ['3.7', '3.9'], expected: '3.7' },
+    { mode: 'explicit target', versions: ['3.9'], expected: '3.5' },
+    { mode: 'older host', versions: ['3.9'], expected: '3.5' },
   ])(
-    'encodes the fallback or configured target for $mode',
-    async ({ mode, expected }) => {
+    'encodes the fallback or configured target $expected for $mode with $versions',
+    async ({ mode, versions, expected }) => {
       const root = await mkdtemp(path.join(tmpdir(), 'lynxml-target-'))
       onTestFinished(() => rm(root, { recursive: true, force: true }))
       const entry: Record<string, string> = {}
-      for (
-        const version of (mode === 'older host' ? ['3.9'] : ['3.7', '3.9'])
-      ) {
+      for (const version of versions) {
         const file = path.join(root, `entry-${version}.lynxml`)
         await fs.promises.writeFile(
           file,

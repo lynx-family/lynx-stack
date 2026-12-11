@@ -6,4 +6,4 @@ Keep `@lynx-js/lynx-bundle-rslib-config` preset resolution extensible. `output.e
 
 Wrap main-thread external scripts after JavaScript minification and before source-map generation. A minifier can inline the wrapper and expose declarations to other scripts in the same Lynx host. Exercise that boundary by evaluating production sections in a shared context.
 
-Infer an external bundle’s engine version from its resolved LynXML entry modules using the host’s compilation-scoped document lookup. Apply it before encoding so both encoders and inline Island diagnostics see the selected target. Cover the target in the emitted bundle.
+Enable LynXML target inference at the public config entry point only when the caller omits `engineVersion`. Explicit targets, including `3.5`, take precedence. Infer an external bundle’s engine version from its resolved LynXML entry modules using the host’s compilation-scoped document lookup. Apply it before encoding so both encoders and inline Island diagnostics see the selected target. Cover the target in the emitted bundle.
