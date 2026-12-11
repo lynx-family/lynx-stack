@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { expect, test } from '@lynx-js/playwright-fixtures';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 interface ScrollInfo {
   scrollX: number;
@@ -16,6 +16,16 @@ interface ScrollInfo {
   scrollHeight: number;
 }
 
+const goto = async (page: Page, fixtureName: string) => {
+  await page.goto(`/tests/fixtures/${fixtureName}.html`, {
+    waitUntil: 'load',
+  });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await customElements.whenDefined('scroll-view');
+  });
+};
+
 const readScrollInfo = (target: Locator) =>
   target.evaluate((element) =>
     (element as HTMLElement & { getScrollInfo(): ScrollInfo }).getScrollInfo()
@@ -23,10 +33,7 @@ const readScrollInfo = (target: Locator) =>
 
 test.describe('scroll-view getScrollInfo', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/tests/fixtures/scroll-view/get-scroll-info.html', {
-      waitUntil: 'load',
-    });
-    await page.evaluate(() => customElements.whenDefined('scroll-view'));
+    await goto(page, 'scroll-view/get-scroll-info');
   });
 
   test('reports vertical scroll offsets, dimensions, and scrollRange', async ({ page }) => {
@@ -121,6 +128,86 @@ test.describe('scroll-view getScrollInfo', () => {
       scrollTop: 0,
       scrollWidth: 200,
       scrollHeight: 450,
+    });
+  });
+
+  test('matches CSS precedence when scroll-orientation=vertical is combined with scroll-x', async ({ page }) => {
+    const mixed = page.locator('#mixed-vertical-scroll-x');
+
+    await mixed.evaluate((el) => {
+      el.scrollLeft = 80;
+    });
+
+    expect(await readScrollInfo(mixed)).toEqual({
+      scrollX: 80,
+      scrollY: 0,
+      scrollRange: 300,
+      maxScrollOffset: 300,
+      scrollLeft: 80,
+      scrollTop: 0,
+      scrollWidth: 500,
+      scrollHeight: 150,
+    });
+  });
+
+  test('reflects dynamic orientation, content size changes, and scroll event reads', async ({ page }) => {
+    const target = page.locator('#vertical');
+
+    expect(await readScrollInfo(target)).toEqual({
+      scrollX: 0,
+      scrollY: 0,
+      scrollRange: 300,
+      maxScrollOffset: 300,
+      scrollLeft: 0,
+      scrollTop: 0,
+      scrollWidth: 200,
+      scrollHeight: 450,
+    });
+
+    const scrollEventInfo = await target.evaluate(
+      (element) =>
+        new Promise<ScrollInfo>((resolve) => {
+          const scrollView = element as HTMLElement & {
+            getScrollInfo(): ScrollInfo;
+          };
+          scrollView.addEventListener(
+            'scroll',
+            () => resolve(scrollView.getScrollInfo()),
+            { once: true },
+          );
+          scrollView.scrollTop = 100;
+        }),
+    );
+
+    expect(scrollEventInfo).toEqual({
+      scrollX: 0,
+      scrollY: 100,
+      scrollRange: 300,
+      maxScrollOffset: 300,
+      scrollLeft: 0,
+      scrollTop: 100,
+      scrollWidth: 200,
+      scrollHeight: 450,
+    });
+
+    await target.evaluate((element) => {
+      element.removeAttribute('scroll-y');
+      element.setAttribute('scroll-orientation', 'horizontal');
+      const child = element.firstElementChild as HTMLElement;
+      child.style.width = '560px';
+      child.style.height = '100%';
+      element.scrollLeft = 110;
+    });
+
+    expect(await readScrollInfo(target)).toEqual({
+      scrollX: 110,
+      scrollY: 0,
+      scrollRange: 360,
+      maxScrollOffset: 360,
+      scrollLeft: 110,
+      scrollTop: 0,
+      scrollWidth: 560,
+      scrollHeight: 150,
     });
   });
 });
