@@ -50,7 +50,7 @@
     "@microsoft/api-extractor": "catalog:",
     "@rsbuild/core": "catalog:rsbuild",
     "@rstest/core": "catalog:rstest",
-    "@types/node": "^26.6.11"
+    "@types/node": "^24.13.3"
   },
   "peerDependencies": {
     "@lynx-js/react": ">=0.128.0 <1",

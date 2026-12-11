@@ -20,6 +20,6 @@
     "@rspack/core": "catalog:rspack"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@types/node": "^24.13.3"
   }
 }
