@@ -92,6 +92,7 @@ lynx.getCoreContext().addEventListener('explicit-ping', ({ data }) => {
 
 try {
   let compilation;
+  const builtLabelScripts = [];
   const build = await createRsbuild({
     cwd,
     rsbuildConfig: {
@@ -104,6 +105,7 @@ try {
         },
       },
       environments: { lynx: {} },
+      performance: { buildCache: { cacheDirectory: path.join(root, 'cache') } },
       output: {
         distPath: { root: path.join(root, 'dist') },
         cleanDistPath: true,
@@ -116,6 +118,27 @@ try {
         {
           name: 'inspect-inline-compilation',
           setup(api) {
+            api.modifyRspackConfig((_config, { appendPlugins }) => {
+              appendPlugins([{
+                apply(compiler) {
+                  compiler.hooks.thisCompilation.tap(
+                    'test:built-scripts',
+                    current => {
+                      current.hooks.buildModule.tap(
+                        'test:built-scripts',
+                        module => {
+                          if (
+                            module.matchResource?.startsWith(
+                              `${label}.__island_`,
+                            )
+                          ) builtLabelScripts.push(module.matchResource);
+                        },
+                      );
+                    },
+                  );
+                },
+              }]);
+            });
             api.onAfterBuild(({ stats }) => {
               compilation =
                 ('stats' in stats ? stats.stats[0] : stats).compilation;
@@ -125,12 +148,19 @@ try {
       ],
     },
   });
-  const result = await build.build();
-  await result.close();
-  const versionWarnings = compilation.warnings.map(warning => warning.message)
-    .filter(message =>
-      message.includes('[pluginIslands] Ignoring engine-version')
-    );
+  const buildOnce = async () => {
+    builtLabelScripts.length = 0;
+    const result = await build.build();
+    await result.close();
+  };
+  await buildOnce();
+  assert.equal(builtLabelScripts.length, 2);
+  const getVersionWarnings = () =>
+    compilation.warnings.map(warning => warning.message)
+      .filter(message =>
+        message.includes('[pluginIslands] Ignoring engine-version')
+      );
+  const versionWarnings = getVersionWarnings();
   assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
   assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
   assert(versionWarnings[0].includes('label.lynxml'));
@@ -203,6 +233,23 @@ try {
       .map(asset => asset.name),
     ['main.lynx.bundle'],
   );
+  await buildOnce();
+  assert.equal(
+    builtLabelScripts.length,
+    0,
+    'unchanged inline modules must come from cache',
+  );
+  assert.deepEqual(getVersionWarnings(), versionWarnings);
+  const previousLabel = await readFile(label, 'utf8');
+  await writeFile(
+    label,
+    previousLabel.replace(
+      'engine-version="4.2"',
+      'engine-version="3.9"',
+    ),
+  );
+  await buildOnce();
+  assert.deepEqual(getVersionWarnings(), []);
   console.info('inline-build-verified');
 } finally {
   await rm(root, { recursive: true, force: true });

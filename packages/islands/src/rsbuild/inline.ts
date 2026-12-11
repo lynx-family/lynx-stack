@@ -18,6 +18,7 @@ export function configureInlineIslands(
     return { id, file: path.resolve(api.context.rootPath, file) };
   });
   if (resources.length === 0) return;
+  const files = [...new Set(resources.map(({ file }) => file))];
   const entries = {
     main: path.join(api.context.rootPath, '.lynx-islands.__island_main'),
     background: path.join(
@@ -37,12 +38,20 @@ export function configureInlineIslands(
       const xmlLoader = api.useExposed<string>(
         Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'),
       );
+      const getMetadata = api.useExposed<
+        (
+          compilation: Rspack.Compilation,
+          file: string,
+        ) => Promise<{ engineVersion: string }>
+      >(
+        Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-metadata'),
+      );
       const template = api.useExposed<
         { LynxTemplatePlugin: typeof LynxTemplatePlugin }
       >(
         Symbol.for('LynxTemplatePlugin'),
       );
-      if (!layers || !xmlLoader || !template) {
+      if (!layers || !xmlLoader || !getMetadata || !template) {
         throw new Error(
           'pluginIslands inline resources require pluginLynx and Lynx thread layers',
         );
@@ -52,8 +61,8 @@ export function configureInlineIslands(
           'pluginIslands inline resources require statically configured entries',
         );
       }
-      let registered = false;
-      for (const entry of Object.values(config.entry)) {
+      const registeredEntries = new Set<string>();
+      for (const [name, entry] of Object.entries(config.entry)) {
         if (
           typeof entry !== 'object' || !('import' in entry) || !entry.import
         ) continue;
@@ -67,9 +76,9 @@ export function configureInlineIslands(
           registration,
           ...typeof entry.import === 'string' ? [entry.import] : entry.import,
         ];
-        registered = true;
+        registeredEntries.add(name);
       }
-      if (!registered) {
+      if (registeredEntries.size === 0) {
         throw new Error(
           'pluginIslands inline resources require entries assigned to Lynx thread layers',
         );
@@ -92,67 +101,40 @@ export function configureInlineIslands(
             compilation => {
               const hooks = template.LynxTemplatePlugin
                 .getLynxTemplatePluginHooks(compilation);
-              hooks.beforeEmit.tap('InlineIslandEngineVersion', args => {
-                const hostVersion =
-                  args.finalEncodeOptions.compilerOptions['targetSdkVersion'];
-                if (typeof hostVersion === 'string') {
-                  warnOnVersionMismatch(
-                    compilation,
-                    args.chunkGroups,
-                    entries,
-                    hostVersion,
-                    args.outputName,
-                  );
-                }
-                return args;
-              });
+              hooks.beforeEmit.tapPromise(
+                'InlineIslandEngineVersion',
+                async args => {
+                  const hostVersion =
+                    args.finalEncodeOptions.compilerOptions['targetSdkVersion'];
+                  if (
+                    typeof hostVersion !== 'string'
+                    || !args.chunkGroups.some(group =>
+                      group.isInitial() && group.name != null
+                      && registeredEntries.has(group.name)
+                    )
+                  ) return args;
+                  for (const file of files) {
+                    const { engineVersion } = await getMetadata(
+                      compilation,
+                      file,
+                    );
+                    if (engineVersion !== hostVersion) {
+                      compilation.warnings.push(
+                        new compiler.webpack.WebpackError(
+                          `[pluginIslands] Ignoring engine-version "${engineVersion}" from inline LynXML ${file}; ${args.outputName} uses the host engineVersion "${hostVersion}".`,
+                        ),
+                      );
+                    }
+                  }
+                  return args;
+                },
+              );
             },
           );
         },
       });
     },
   });
-}
-
-function warnOnVersionMismatch(
-  compilation: Rspack.Compilation,
-  chunkGroups: Rspack.ChunkGroup[],
-  entries: { main: string; background: string },
-  hostVersion: string,
-  outputName: string,
-): void {
-  const { moduleGraph } = compilation;
-  const { NormalModule, WebpackError } = compilation.compiler.webpack;
-  const warned = new Set<string>();
-  for (const { name } of chunkGroups) {
-    if (name == null) continue;
-    for (const dep of compilation.entries.get(name)?.dependencies ?? []) {
-      if (dep.request !== entries.main && dep.request !== entries.background) {
-        continue;
-      }
-      const registration = moduleGraph.getResolvedModule(dep);
-      if (!registration) continue;
-      for (
-        const { resolvedModule } of moduleGraph.getOutgoingConnections(
-          registration,
-        )
-      ) {
-        if (!(resolvedModule instanceof NormalModule)) continue;
-        const declared: unknown =
-          resolvedModule.buildInfo['lynx:engineVersion'];
-        if (
-          typeof declared !== 'string' || declared === hostVersion
-          || warned.has(resolvedModule.resource)
-        ) continue;
-        warned.add(resolvedModule.resource);
-        compilation.warnings.push(
-          new WebpackError(
-            `[pluginIslands] Ignoring engine-version "${declared}" from inline LynXML ${resolvedModule.resource}; ${outputName} uses the host engineVersion "${hostVersion}".`,
-          ),
-        );
-      }
-    }
-  }
 }
 
 // Generated registration runs before each entry, preserving its exports. The shared

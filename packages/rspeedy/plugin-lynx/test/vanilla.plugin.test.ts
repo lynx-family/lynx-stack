@@ -16,6 +16,9 @@ import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 import type { TemplateHooks } from '@lynx-js/template-webpack-plugin'
 
 import { pluginLynx } from '../src/index.js'
+import lynxmlLoader, {
+  getLynxmlMetadata,
+} from '../src/loaders/lynxml-loader.js'
 
 const vanillaExample = new URL('../../../../examples/vanilla/', import.meta.url)
 const source = (name: string) =>
@@ -26,6 +29,78 @@ afterAll(async () => {
   await Promise.all(
     outputDirs.map(dir => rm(dir, { recursive: true, force: true })),
   )
+})
+
+const xml = (version: string) =>
+  `<lynx engine-version="${version}"><script thread="main">render()</script></lynx>`
+
+function compilationWith(
+  readFile?: (
+    file: string,
+    callback: (err: Error | null, data?: Buffer) => void,
+  ) => void,
+) {
+  return {
+    fileDependencies: new Set<string>(),
+    inputFileSystem: readFile ? { readFile } : null,
+  } as unknown as Rspack.Compilation
+}
+
+describe('LynXML metadata', () => {
+  const file = 'card.lynxml'
+
+  test('shares loader metadata with consumers without reading the file', async () => {
+    const compilation = compilationWith()
+    const context = {
+      _compilation: compilation,
+      resourcePath: file,
+      getOptions: () => ({ section: 'main' }),
+    } as ThisParameterType<typeof lynxmlLoader>
+    expect(lynxmlLoader.call(context, xml('4.2'))).toBe('render()')
+    await expect(getLynxmlMetadata(compilation, file)).resolves.toEqual({
+      engineVersion: '4.2',
+    })
+  })
+
+  test('shares cache-miss reads within a compilation, not across compilations', async () => {
+    let reads = 0
+    const readFile = (
+      _file: string,
+      callback: (err: Error | null, data?: Buffer) => void,
+    ) => {
+      reads++
+      callback(null, Buffer.from(xml(reads === 1 ? '3.9' : '4.2')))
+    }
+    const compilation = compilationWith(readFile)
+    const first = getLynxmlMetadata(compilation, file)
+    expect(getLynxmlMetadata(compilation, file)).toBe(first)
+    await expect(first).resolves.toEqual({ engineVersion: '3.9' })
+    expect(compilation.fileDependencies.has(file)).toBe(true)
+    await expect(getLynxmlMetadata(compilationWith(readFile), file)).resolves
+      .toEqual({ engineVersion: '4.2' })
+    expect(reads).toBe(2)
+  })
+
+  test('reports missing, unreadable and malformed metadata inputs', async () => {
+    await expect(getLynxmlMetadata(compilationWith(), file)).rejects.toThrow(
+      'missing input filesystem',
+    )
+    await expect(
+      getLynxmlMetadata(
+        compilationWith((_file, done) => done(new Error('read failed'))),
+        file,
+      ),
+    ).rejects.toThrow('read failed')
+    await expect(
+      getLynxmlMetadata(compilationWith((_file, done) => done(null)), file),
+    ).rejects.toThrow('no content')
+    await expect(
+      getLynxmlMetadata(
+        compilationWith((_file, done) => done(null, Buffer.from('<broken/>'))),
+        file,
+      ),
+    ).rejects.toThrow('card.lynxml: invalid TemplateBundle XML')
+  })
 })
 
 describe('Vanilla source entries', () => {
