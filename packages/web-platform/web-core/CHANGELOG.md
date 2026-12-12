@@ -1,5 +1,17 @@
 # @lynx-js/web-core
 
+## 0.30.0
+
+### Minor Changes
+
+- Expose the JSON object in the LynXML root `config` attribute as `result.config` on a successful parse. For example, `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true}'>` overrides the Web page's default layout setting. ([#4551](https://github.com/lynx-family/lynx-stack/pull/4551))
+
+### Patch Changes
+
+- Updated dependencies [[`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30)]:
+  - @lynx-js/lynx-xml@0.3.0
+  - @lynx-js/web-worker-rpc@0.30.0
+
 ## 0.29.0
 
 ### Minor Changes

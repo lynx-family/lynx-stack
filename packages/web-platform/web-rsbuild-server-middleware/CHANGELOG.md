@@ -1,5 +1,9 @@
 # @lynx-js/web-rsbuild-server-middleware
 
+## 0.30.0
+
+No changes in this release.
+
 ## 0.29.0
 
 No changes in this release.
