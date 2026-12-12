@@ -219,13 +219,14 @@ export function routeSections(
   const lepusCode: TasmJSONInfo['lepusCode'] = {};
   const manifest: TasmJSONInfo['manifest'] = {};
   const cssSections: TasmJSONInfo['customSections'] = {};
-  let cssId = 0;
 
   for (const [name, section] of Object.entries(customSections)) {
     if (section.encoding === 'CSS') {
       const { ruleList } = section.content as { ruleList?: LynxStyleNode[] };
-      // `encodeCSS` requires numeric css-id keys.
-      styleInfo[String(cssId++)] = ruleList ?? [];
+      const globalRules = styleInfo['0'] ??= [];
+      for (const rule of ruleList ?? []) {
+        globalRules.push(rule);
+      }
       // The section is also kept under its name: the web encoder writes it to
       // the `CustomSectionsStyleInfo` section. The styles are carried twice.
       cssSections[name] = {

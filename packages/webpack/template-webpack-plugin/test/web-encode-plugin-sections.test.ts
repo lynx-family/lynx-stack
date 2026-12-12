@@ -3,6 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 import { describe, expect, test } from '@rstest/core';
 
+import { parse } from '@lynx-js/css-serializer';
+
 import { routeSections } from '../src/WebEncodePlugin.js';
 
 describe('WebEncodePlugin: routes the sections of a bundle without a root', () => {
@@ -19,17 +21,21 @@ describe('WebEncodePlugin: routes the sections of a bundle without a root', () =
     expect(customSections).toStrictEqual({});
   });
 
-  test('the styles ride the StyleInfo section under numeric ids', () => {
-    const { styleInfo, lepusCode, manifest, customSections } = routeSections({
-      'utils:CSS': { encoding: 'CSS', content: { ruleList: [] } },
-    });
+  test('named CSS sections share the global scope in source order', () => {
+    const shared = parse('.button { color: red; }').root;
+    const button = parse('.button { color: blue; }').root;
+    const sections = {
+      'shared:CSS': { encoding: 'CSS', content: { ruleList: shared } },
+      'button:CSS': { encoding: 'CSS', content: { ruleList: button } },
+    } as const;
+    const { styleInfo, lepusCode, manifest, customSections } = routeSections(
+      sections,
+    );
 
-    expect(styleInfo).toStrictEqual({ 0: [] });
+    expect(styleInfo).toStrictEqual({ 0: [...shared, ...button] });
     expect(lepusCode).toStrictEqual({});
     expect(manifest).toStrictEqual({});
     // Kept under its name too, for the `CustomSectionsStyleInfo` section.
-    expect(customSections).toStrictEqual({
-      'utils:CSS': { encoding: 'CSS', content: { ruleList: [] } },
-    });
+    expect(customSections).toStrictEqual(sections);
   });
 });
