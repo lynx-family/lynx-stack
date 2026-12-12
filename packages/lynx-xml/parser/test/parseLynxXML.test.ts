@@ -62,9 +62,32 @@ describe('parseLynxXML', () => {
         '<lynx engine-version="5.4.2"><script thread="main">main</script></lynx>',
       ));
 
+      expect(result.config).toBeUndefined();
       expect(result.style).toBeUndefined();
       expect(result.mainThreadScript).toBe('main');
       expect(result.backgroundThreadScript).toBeUndefined();
+    });
+
+    it('reads the quoted config JSON object in either attribute order', () => {
+      const config = {
+        enableAsyncRequestImage: true,
+        asyncRedirect: false,
+        label: 'a > b',
+      };
+      const attribute = `config = '${JSON.stringify(config, null, 2)}'`;
+      for (
+        const [attributes, expected] of [
+          [`engine-version="4.2" ${attribute}`, config],
+          [`${attribute}\nengine-version="4.2"`, config],
+          ['engine-version="4.2" config="{}"', {}],
+        ] as const
+      ) {
+        const result = expectSuccess(parseLynxXML(
+          `<lynx ${attributes}><script thread="main">main</script></lynx>`,
+        ));
+        expect(result.engineVersion).toBe('4.2');
+        expect(result.config).toEqual(expected);
+      }
     });
 
     it('keeps section content verbatim, whitespace included', () => {
@@ -208,6 +231,29 @@ describe('parseLynxXML', () => {
   });
 
   describe('error branches', () => {
+    it.each(['', '{', 'null', '[]', 'true', '42', '"text"'])(
+      'rejects invalid config %j',
+      (value) => {
+        expect(expectFailure(
+          `<lynx engine-version="4.2" config='${value}'><script thread="main"></script></lynx>`,
+        )).toContain('config');
+      },
+    );
+
+    it.each([
+      'config=\'{}\' config=\'{}\'',
+      'config=\'{}\' engine-version="4.2"',
+      'config=\'{}\' extra="x"',
+      'config-extra=\'{}\'',
+      'page-config=\'{}\'',
+      'config={}',
+      'config=\'{}\'engine-version="4.2"',
+    ])('rejects malformed or duplicate root attributes: %s', (attributes) => {
+      expectFailure(
+        `<lynx engine-version="4.2" ${attributes}><script thread="main"></script></lynx>`,
+      );
+    });
+
     it('rejects a missing root element', () => {
       expect(expectFailure('<script thread="main">main</script>')).toContain(
         'root element',

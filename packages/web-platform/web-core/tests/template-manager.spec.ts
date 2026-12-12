@@ -876,7 +876,7 @@ describe('Template Manager', () => {
   describe('markup cards', () => {
     const markupSource = [
       '<!doctype lynx>',
-      '<lynx engine-version="4.2">',
+      `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true,"asyncRedirect":false}'>`,
       // The viewport, root-relative and font-scale units are load bearing, not
       // decoration: they are what makes `transformVW` / `transformVH` /
       // `transformREM` / `transformSP` observable in the decoded bytes. Without
@@ -934,12 +934,12 @@ describe('Template Manager', () => {
 
       const bundle = templateManager.getBundle(url);
       expect(bundle).toBeDefined();
-      // The engine hard-codes a markup bundle's config, so these are the values
-      // a native XML bundle would carry too.
       expect(bundle!.config).toMatchObject({
         cardType: 'react',
         isLazy: 'false',
         enableCSSSelector: 'true',
+        defaultDisplayLinear: 'true',
+        asyncRedirect: 'false',
       });
       expect(bundle!.styleSheet).toBeDefined();
       expect(Object.keys(bundle!.lepusCode ?? {})).toStrictEqual(['root']);

@@ -1571,6 +1571,7 @@
   "The Entry option is used to set the entry module.": "Entry 选项用于设置入口模块。",
   "The Filename determines the name of the Lynx bundle files emitted under [Output.distPath]().": "Filename 决定输出到 [Output.distPath]() 下的 Lynx bundle 文件的名称。",
   "The JSON Schema document produced by `library.toJSONSchema()`.\nAll component schemas live in `$defs`, keyed by component name.": "`library.toJSONSchema()` 生成的 JSON Schema 文档。所有组件的 schema 都放在 `$defs` 中，以组件名为 key。",
+  "The JSON object declared by the optional `config` attribute on `<lynx>`.": "`<lynx>` 根元素的可选 `config` 属性声明的 JSON 对象。",
   "The Lynx Stack API reference as MDX pages: the build configuration, the Rsbuild plugins, ReactLynx and every @lynx-js package.": "以 MDX 页面形式呈现的 Lynx Stack API 参考：构建配置、Rsbuild 插件、ReactLynx 以及每个 @lynx-js 包。",
   "The Lynx XML prompt for one-pass fragment generation.": "一次性生成片段所用的 Lynx XML 提示词。",
   "The Lynx `GlobalEventEmitter` module, accessible via `lynx.getJSModule('GlobalEventEmitter')`.": "Lynx 的 `GlobalEventEmitter` 模块，可通过 `lynx.getJSModule('GlobalEventEmitter')` 访问。",
