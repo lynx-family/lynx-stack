@@ -250,49 +250,146 @@ export function createLynxCacheEventsSetupListRuntimeModule(
         }
       }
     }`,
-          `{
-      name: 'globalThis',
-      setup: () => {
-        const g = globalThis;
-        const methodsToMock = [
-          'loadDynamicComponent',
-        ];
-        const methodsToOldFn = {};
-        const methodsToMockFn = {};
-
-        methodsToMock.forEach(methodName => {
-          methodsToOldFn[methodName] = g[methodName] && g[methodName].bind(g);
-          g[methodName] = methodsToMockFn[methodName] = (...args) => {
-            if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
-              return methodsToOldFn[methodName]
-                && methodsToOldFn[methodName](...args);
-            }
-
-            ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
-              type: 'globalThisMethod',
-              data: {
-                type: methodName,
-                args,
-              },
-            });
-          };
-        });
-
-        return () => {
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'globalThisMethod') {
-              g[action.data.type](...action.data.args);
-            }
-          });
-          // uninstall mocks so the closures over globalThis can be released
-          methodsToMock.forEach(methodName => {
-            if (g[methodName] === methodsToMockFn[methodName]) {
-              g[methodName] = methodsToOldFn[methodName];
-            }
-          });
+          `(() => {
+      // Keep the callback wrapper outside setup() so a long-lived pending
+      // QueryComponent request does not retain setup()'s mock closures.
+      const wrapQueryCallback = (cache, callback) => (...args) => {
+        if (cache.loaded) {
+          return callback(...args);
         }
-      },
-    }`,
+        cache.cachedActions.push({
+          type: 'queryComponentCallback',
+          data: {
+            callback,
+            args,
+          },
+        });
+      };
+      return {
+        name: 'globalThis',
+        setup: () => {
+          const g = globalThis;
+          const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
+          const methodsToMock = [
+            'loadDynamicComponent',
+          ];
+          const methodsToOldFn = {};
+          const methodsToMockFn = {};
+
+          methodsToMock.forEach(methodName => {
+            methodsToOldFn[methodName] = g[methodName] && g[methodName].bind(g);
+            g[methodName] = methodsToMockFn[methodName] = (...args) => {
+              if (cache.loaded) {
+                return methodsToOldFn[methodName]
+                  && methodsToOldFn[methodName](...args);
+              }
+
+              cache.cachedActions.push({
+                type: 'globalThisMethod',
+                data: {
+                  type: methodName,
+                  args,
+                },
+              });
+            };
+          });
+
+          // Pair with loadDynamicComponent caching: if a lazy bundle query is
+          // issued before startup settles and resolves before onLoaded() runs,
+          // defer its callback until after replayed loadDynamicComponent calls
+          // have populated the dynamic component exports.
+          let queryTarget;
+          let origQueryComponent;
+          let mockQueryComponent;
+          if (typeof lynx !== 'undefined' && lynx) {
+            if (typeof lynx.QueryComponent === 'function') {
+              queryTarget = lynx;
+            } else if (typeof lynx.getNativeLynx === 'function') {
+              const nativeLynx = lynx.getNativeLynx();
+              if (
+                nativeLynx && typeof nativeLynx.QueryComponent === 'function'
+              ) {
+                queryTarget = nativeLynx;
+              }
+            }
+          }
+          if (queryTarget) {
+            const target = queryTarget;
+            const original = target.QueryComponent;
+            const wrapped = function(source, callback) {
+              if (cache.loaded || typeof callback !== 'function') {
+                return original.apply(this || target, arguments);
+              }
+              const nextArgs = Array.prototype.slice.call(arguments);
+              nextArgs[1] = wrapQueryCallback(cache, callback);
+              return original.apply(this || target, nextArgs);
+            };
+            try {
+              target.QueryComponent = wrapped;
+              origQueryComponent = original;
+              mockQueryComponent = wrapped;
+            } catch {
+              queryTarget = undefined;
+            }
+          }
+
+          return () => {
+            // Uninstall mocks before replaying so replayed calls observe the
+            // real globals and closures can be released even if a replay throws.
+            methodsToMock.forEach(methodName => {
+              if (g[methodName] === methodsToMockFn[methodName]) {
+                g[methodName] = methodsToOldFn[methodName];
+              }
+            });
+            if (
+              queryTarget && queryTarget.QueryComponent === mockQueryComponent
+            ) {
+              queryTarget.QueryComponent = origQueryComponent;
+            }
+
+            const pendingQueryCallbacks = [];
+            let firstError;
+            let hasError = false;
+            try {
+              cache.cachedActions.forEach(action => {
+                if (action.type === 'globalThisMethod') {
+                  try {
+                    const fn = g[action.data.type];
+                    if (typeof fn === 'function') {
+                      fn(...action.data.args);
+                    }
+                  } catch (err) {
+                    if (!hasError) {
+                      hasError = true;
+                      firstError = err;
+                    }
+                  }
+                } else if (action.type === 'queryComponentCallback') {
+                  pendingQueryCallbacks.push(action.data);
+                }
+              });
+              pendingQueryCallbacks.forEach(({ callback, args }) => {
+                try {
+                  callback(...args);
+                } catch (err) {
+                  if (!hasError) {
+                    hasError = true;
+                    firstError = err;
+                  }
+                }
+              });
+            } finally {
+              queryTarget = undefined;
+              origQueryComponent = undefined;
+              mockQueryComponent = undefined;
+            }
+            if (hasError) {
+              throw firstError;
+            }
+          };
+        },
+      };
+    })()`,
         ];
 
       return `// lynx cache events setup list

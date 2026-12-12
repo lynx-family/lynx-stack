@@ -42,11 +42,22 @@ interface TtMethods {
   };
 }
 
+interface QueryComponentHost {
+  QueryComponent?: (
+    source: string,
+    callback: (result: unknown) => void,
+  ) => void;
+}
+
 interface RuntimeSandbox {
   __webpack_require__: {
     lynx_ce?: RuntimeCache;
   };
-  lynx: { getApp: () => TtMethods; getEngine?: () => EventTarget };
+  lynx: QueryComponentHost & {
+    getApp: () => TtMethods;
+    getEngine?: () => EventTarget;
+    getNativeLynx?: () => QueryComponentHost;
+  };
   __FlushElementTree?: () => void;
   loadDynamicComponent?: (...args: unknown[]) => unknown;
   renderPage?: (...args: unknown[]) => unknown;
@@ -56,6 +67,14 @@ interface RuntimeSandbox {
 function createRuntimeSandbox(options: {
   tt?: TtMethods;
   loadDynamicComponent?: (...args: unknown[]) => unknown;
+  queryComponent?: (
+    source: string,
+    callback: (result: unknown) => void,
+  ) => void;
+  nativeQueryComponent?: (
+    source: string,
+    callback: (result: unknown) => void,
+  ) => void;
   isMainThread?: boolean;
 } = {}): {
   runtimeCache: RuntimeCache;
@@ -77,9 +96,19 @@ function createRuntimeSandbox(options: {
   }
 
   const app = options.tt ?? {};
+  const nativeLynx: QueryComponentHost | undefined =
+    options.nativeQueryComponent
+      ? { QueryComponent: options.nativeQueryComponent }
+      : undefined;
   const sandbox: RuntimeSandbox = {
     __webpack_require__: {},
-    lynx: { getApp: () => app },
+    lynx: {
+      getApp: () => app,
+      ...(options.queryComponent
+        ? { QueryComponent: options.queryComponent }
+        : {}),
+      ...(nativeLynx ? { getNativeLynx: () => nativeLynx } : {}),
+    },
   };
   if (options.loadDynamicComponent) {
     sandbox.loadDynamicComponent = options.loadDynamicComponent;
@@ -338,6 +367,241 @@ describe('LynxCacheEventsSetupListRuntimeModule', () => {
 
     expect(originalLoadDynamicComponent).toHaveBeenCalledTimes(2);
     expect(originalLoadDynamicComponent).toHaveBeenLastCalledWith('card-b');
+  });
+
+  it('forwards QueryComponent immediately and replays its callback after loadDynamicComponent', () => {
+    const exportsMap = new Map<string, { default: string }>();
+    const order: string[] = [];
+    const pendingNativeCallbacks: Array<(result: unknown) => void> = [];
+
+    const originalLoadDynamicComponent = rstest.fn(
+      (_app: unknown, url: unknown) => {
+        const key = String(url);
+        order.push(`loadDynamicComponent:${key}`);
+        exportsMap.set(key, { default: 'LazyComp' });
+      },
+    );
+    const originalQueryComponent = rstest.fn(
+      (source: string, cb: (result: unknown) => void) => {
+        order.push(`QueryComponent:${source}`);
+        pendingNativeCallbacks.push(cb);
+      },
+    );
+
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      loadDynamicComponent: originalLoadDynamicComponent,
+      queryComponent: originalQueryComponent,
+    });
+
+    runtimeCache.loaded = false;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'globalThis').setup();
+
+    let resolvedExports: { default: string } | undefined;
+    const userCallback = rstest.fn((result: unknown) => {
+      const { code, detail } = result as {
+        code: number;
+        detail: { schema: string };
+      };
+      order.push(`callback:${detail.schema}`);
+      if (code === 0) {
+        resolvedExports = exportsMap.get(detail.schema);
+      }
+    });
+
+    // QueryComponent itself runs immediately so native can start loading/decoding
+    sandbox.lynx.QueryComponent?.('lazy.template.js', userCallback);
+    expect(originalQueryComponent).toHaveBeenCalledTimes(1);
+
+    // Native finishes before startup settles: __OnDynamicJSSourcePrepared fires
+    // loadDynamicComponent, followed immediately by QueryComponent's callback
+    sandbox.loadDynamicComponent?.(sandbox.lynx.getApp(), 'lazy.template.js');
+    pendingNativeCallbacks[0]?.({
+      code: 0,
+      detail: { schema: 'lazy.template.js' },
+    });
+
+    expect(originalLoadDynamicComponent).not.toHaveBeenCalled();
+    expect(userCallback).not.toHaveBeenCalled();
+
+    // Startup settles: mocks are restored, loadDynamicComponent replays first,
+    // then the deferred QueryComponent callback observes populated exports
+    runtimeCache.loaded = true;
+    cleanup();
+
+    expect(sandbox.lynx.QueryComponent).toBe(originalQueryComponent);
+    expect(order).toEqual([
+      'QueryComponent:lazy.template.js',
+      'loadDynamicComponent:lazy.template.js',
+      'callback:lazy.template.js',
+    ]);
+    expect(resolvedExports).toEqual({ default: 'LazyComp' });
+  });
+
+  it('defers synchronous __hasReady QueryComponent callbacks until after loadDynamicComponent replays', () => {
+    const exportsMap = new Map<string, string>();
+    const order: string[] = [];
+
+    const originalLoadDynamicComponent = rstest.fn(
+      (_app: unknown, url: unknown) => {
+        const key = String(url);
+        order.push(`loadDynamicComponent:${key}`);
+        exportsMap.set(key, 'ReadyComp');
+      },
+    );
+
+    // Mirrors lynx-core's QueryComponent fast-path when result.__hasReady === true:
+    // synchronously calls globalThis.loadDynamicComponent then invokes callback.
+    const sandboxRef: { current?: RuntimeSandbox } = {};
+    const originalQueryComponent = rstest.fn(
+      (source: string, cb: (result: unknown) => void) => {
+        sandboxRef.current?.loadDynamicComponent?.(
+          sandboxRef.current.lynx.getApp(),
+          source,
+        );
+        cb({ code: 0, detail: { schema: source } });
+      },
+    );
+
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      loadDynamicComponent: originalLoadDynamicComponent,
+      queryComponent: originalQueryComponent,
+    });
+    sandboxRef.current = sandbox;
+
+    runtimeCache.loaded = false;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'globalThis').setup();
+
+    let resolved: string | undefined;
+    sandbox.lynx.QueryComponent?.('ready.template.js', (res) => {
+      const { detail } = res as { detail: { schema: string } };
+      order.push(`callback:${detail.schema}`);
+      resolved = exportsMap.get(detail.schema);
+    });
+
+    expect(resolved).toBeUndefined();
+    expect(order).toEqual([]);
+
+    runtimeCache.loaded = true;
+    cleanup();
+
+    expect(order).toEqual([
+      'loadDynamicComponent:ready.template.js',
+      'callback:ready.template.js',
+    ]);
+    expect(resolved).toBe('ReadyComp');
+  });
+
+  it('passes through QueryComponent callbacks that arrive after startup settles', () => {
+    let pendingCb: ((result: unknown) => void) | undefined;
+    const originalQueryComponent = rstest.fn(
+      (_source: string, cb: (result: unknown) => void) => {
+        pendingCb = cb;
+      },
+    );
+
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      loadDynamicComponent: rstest.fn(),
+      queryComponent: originalQueryComponent,
+    });
+
+    runtimeCache.loaded = false;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'globalThis').setup();
+
+    const userCallback = rstest.fn();
+    sandbox.lynx.QueryComponent?.('slow.template.js', userCallback);
+
+    runtimeCache.loaded = true;
+    cleanup();
+    runtimeCache.cachedActions = [];
+
+    // Response arrives after onLoaded() — passes straight through without buffering
+    pendingCb?.({ code: 0, detail: { schema: 'slow.template.js' } });
+
+    expect(userCallback).toHaveBeenCalledTimes(1);
+    expect(userCallback).toHaveBeenCalledWith({
+      code: 0,
+      detail: { schema: 'slow.template.js' },
+    });
+    expect(runtimeCache.cachedActions).toEqual([]);
+  });
+
+  it('falls back to lynx.getNativeLynx().QueryComponent when lynx.QueryComponent is absent', () => {
+    let pendingCb: ((result: unknown) => void) | undefined;
+    const nativeQueryComponent = rstest.fn(
+      (_source: string, cb: (result: unknown) => void) => {
+        pendingCb = cb;
+      },
+    );
+    const order: string[] = [];
+    const originalLoadDynamicComponent = rstest.fn(() => {
+      order.push('loadDynamicComponent');
+    });
+
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      loadDynamicComponent: originalLoadDynamicComponent,
+      nativeQueryComponent,
+    });
+
+    runtimeCache.loaded = false;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'globalThis').setup();
+    const nativeLynx = sandbox.lynx.getNativeLynx?.();
+    const userCallback = rstest.fn(() => {
+      order.push('callback');
+    });
+
+    nativeLynx?.QueryComponent?.('native.template.js', userCallback);
+    sandbox.loadDynamicComponent?.(sandbox.lynx.getApp(), 'native.template.js');
+    pendingCb?.({ code: 0, detail: { schema: 'native.template.js' } });
+
+    expect(userCallback).not.toHaveBeenCalled();
+
+    runtimeCache.loaded = true;
+    cleanup();
+
+    expect(nativeLynx?.QueryComponent).toBe(nativeQueryComponent);
+    expect(order).toEqual(['loadDynamicComponent', 'callback']);
+  });
+
+  it('still replays deferred QueryComponent callbacks and restores mocks if loadDynamicComponent throws', () => {
+    let pendingCb: ((result: unknown) => void) | undefined;
+    const originalQueryComponent = rstest.fn(
+      (_source: string, cb: (result: unknown) => void) => {
+        pendingCb = cb;
+      },
+    );
+    const loadError = new Error('load failed');
+    const originalLoadDynamicComponent = rstest.fn(() => {
+      throw loadError;
+    });
+
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      loadDynamicComponent: originalLoadDynamicComponent,
+      queryComponent: originalQueryComponent,
+    });
+
+    runtimeCache.loaded = false;
+    runtimeCache.cachedActions = [];
+
+    const cleanup = getSetupItem(runtimeCache, 'globalThis').setup();
+    const userCallback = rstest.fn();
+
+    sandbox.lynx.QueryComponent?.('broken.template.js', userCallback);
+    sandbox.loadDynamicComponent?.(sandbox.lynx.getApp(), 'broken.template.js');
+    pendingCb?.({ code: 0, detail: { schema: 'broken.template.js' } });
+
+    runtimeCache.loaded = true;
+    expect(() => cleanup()).toThrow(loadError);
+
+    expect(sandbox.lynx.QueryComponent).toBe(originalQueryComponent);
+    expect(userCallback).toHaveBeenCalledTimes(1);
   });
 
   it('caches renderPage and replays it against the real one on the main thread', () => {
