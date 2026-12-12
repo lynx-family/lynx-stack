@@ -1,5 +1,11 @@
 # @lynx-js/react-signals
 
+## 0.0.8
+
+### Patch Changes
+
+- Allow ReactLynx 0.130 in peer dependency ranges while retaining support for previously accepted releases. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+
 ## 0.0.7
 
 ### Patch Changes

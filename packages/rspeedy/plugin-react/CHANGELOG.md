@@ -1,5 +1,19 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.7
+
+### Patch Changes
+
+- Allow ReactLynx 0.130 in peer dependency ranges while retaining support for previously accepted releases. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+- Updated dependencies [[`dfde278`](https://github.com/lynx-family/lynx-stack/commit/dfde278d567c2f7752b46cf3fcc227c9c007bd08), [`9628b4e`](https://github.com/lynx-family/lynx-stack/commit/9628b4e0930f129ed813fcfbf1462d70fe9b9e90)]:
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.7
+  - @lynx-js/react-webpack-plugin@0.15.5
+  - @lynx-js/rsbuild-plugin@0.3.1
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.12
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
 ## 0.22.6
 
 ### Patch Changes

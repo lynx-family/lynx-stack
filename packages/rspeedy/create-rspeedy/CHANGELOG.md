@@ -1,5 +1,12 @@
 # create-rspeedy
 
+## 0.19.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/create-lynx@0.2.2
+
 ## 0.19.2
 
 ### Patch Changes

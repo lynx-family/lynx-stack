@@ -1,5 +1,11 @@
 # @lynx-js/lynx-xml
 
+## 0.2.0
+
+### Minor Changes
+
+- Return the root `engine-version` attribute as `engineVersion` on successful `parseLynxXML` results. ([#4539](https://github.com/lynx-family/lynx-stack/pull/4539))
+
 ## 0.1.0
 
 ### Minor Changes
