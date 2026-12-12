@@ -61,7 +61,7 @@
     "@rslib/core": "catalog:rslib",
     "motion": "13.4.3",
     "motion-dom": "13.4.2",
-    "motion-utils": "13.5.0",
+    "motion-utils": "15.0.0",
     "rsbuild-plugin-arethetypeswrong": "0.4.0",
     "rsbuild-plugin-publint": "1.0.0"
   },
