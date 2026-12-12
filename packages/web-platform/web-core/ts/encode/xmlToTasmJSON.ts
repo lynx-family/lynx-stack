@@ -60,14 +60,8 @@ const backgroundChunkPath = '/app-service.js';
 const cardCSSId = '0';
 
 /**
- * The page config a markup card is built with.
- *
- * The values mirror `LynxTemplateBundle::Build()` in the engine, which
- * hard-codes the config for XML bundles rather than reading it from the document
- * - the markup format has no config section: `app_type = CARD`,
- * `front_end_dsl = REACT`, `enable_css_selector = true`,
- * `enable_css_parser = false`, `enable_css_variable = true`,
- * `enable_fiber_arch = true`.
+ * Default page configuration for a markup card. The root `config`
+ * attribute overrides individual defaults before encoding.
  *
  * The web-only keys have no engine counterpart and follow `buildLynxTemplate()`
  * in `packages/repl`, the established precedent for rendering a hand-written
@@ -85,13 +79,13 @@ const cardCSSId = '0';
  *   default and hand-written CSS opts in explicitly.
  * - `enableJSDataProcessor: false` - the markup format has no data processor.
  */
-const markupPageConfig: Record<string, string> = {
+const defaultMarkupPageConfig = {
   enableCSSSelector: 'true',
   enableRemoveCSSScope: 'true',
   defaultDisplayLinear: 'false',
   defaultOverflowVisible: 'false',
   enableJSDataProcessor: 'false',
-};
+} as const;
 
 /**
  * A construct the bundle format cannot carry, reported rather than hidden.
@@ -281,7 +275,7 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
       },
       cardType: 'react',
       appType: 'card',
-      pageConfig: { ...markupPageConfig },
+      pageConfig: { ...defaultMarkupPageConfig, ...parsed.config },
       // The main-thread script rides the card's `root` lepus chunk, which the
       // runtime auto-executes once the section arrives.
       lepusCode: { root: parsed.mainThreadScript },

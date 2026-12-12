@@ -678,22 +678,27 @@ describe('XML markup document to web bundle', () => {
       }
     });
 
-    test('hands out a fresh pageConfig for every document', () => {
-      // `markupPageConfig` is module state. Handing out the object itself would
-      // let one card's caller mutate the config every later card is built with,
-      // which is a corruption no test of a single build would notice.
-      const first = xmlToTasmJSON(xml());
+    test('merges config over fresh markup defaults for each document', () => {
+      const first = xmlToTasmJSON(
+        `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true,"asyncRedirect":false}'>
+          <script thread="main"></script>
+        </lynx>`,
+      );
       if (!first.success) {
         throw new Error('unreachable');
       }
-      expect(first.tasmJSON.pageConfig['defaultDisplayLinear']).toBe('false');
-      first.tasmJSON.pageConfig['defaultDisplayLinear'] = 'true';
+      expect(first.tasmJSON.pageConfig).toMatchObject({
+        enableCSSSelector: 'true',
+        defaultDisplayLinear: true,
+        asyncRedirect: false,
+      });
 
       const second = xmlToTasmJSON(xml());
       if (!second.success) {
         throw new Error('unreachable');
       }
       expect(second.tasmJSON.pageConfig['defaultDisplayLinear']).toBe('false');
+      expect(second.tasmJSON.pageConfig).not.toHaveProperty('asyncRedirect');
     });
 
     test('passes the parser\'s own message through unchanged', () => {
