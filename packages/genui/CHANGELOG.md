@@ -1,5 +1,16 @@
 # @lynx-js/genui
 
+## 0.9.2
+
+### Patch Changes
+
+- Update Lynx XML generation to Vanilla Lynx skill 0.2.7 and handle page teardown on the Native event source in ScriptReuse and Playground examples. ([#4527](https://github.com/lynx-family/lynx-stack/pull/4527))
+- Updated dependencies [[`dfde278`](https://github.com/lynx-family/lynx-stack/commit/dfde278d567c2f7752b46cf3fcc227c9c007bd08), [`9628b4e`](https://github.com/lynx-family/lynx-stack/commit/9628b4e0930f129ed813fcfbf1462d70fe9b9e90)]:
+  - @lynx-js/react-signals@0.0.8
+  - @lynx-js/react-rsbuild-plugin@0.22.7
+  - @lynx-js/rsbuild-plugin@0.3.1
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+
 ## 0.9.1
 
 ### Patch Changes

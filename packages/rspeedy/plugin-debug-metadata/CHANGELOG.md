@@ -1,5 +1,11 @@
 # @lynx-js/debug-metadata-rsbuild-plugin
 
+## 0.2.5
+
+### Patch Changes
+
+- Fix dev middleware returning `404 not_found` for `?field=bytecode-debug-info` in multi-environment builds (such as `web` + `lynx`) where child compilers share `outputPath` and `outputFileSystem`. ([#4533](https://github.com/lynx-family/lynx-stack/pull/4533))
+
 ## 0.2.4
 
 ### Patch Changes

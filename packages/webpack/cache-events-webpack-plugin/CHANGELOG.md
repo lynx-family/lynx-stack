@@ -1,5 +1,11 @@
 # @lynx-js/cache-events-webpack-plugin
 
+## 0.2.5
+
+### Patch Changes
+
+- Replay first-screen Engine events and background App callbacks once the asynchronous entry has finished starting. ([#4483](https://github.com/lynx-family/lynx-stack/pull/4483))
+
 ## 0.2.4
 
 ### Patch Changes
