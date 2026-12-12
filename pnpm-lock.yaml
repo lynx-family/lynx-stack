@@ -1893,8 +1893,8 @@ importers:
   packages/islands:
     dependencies:
       '@lynx-js/type-element-api':
-        specifier: 0.0.12
-        version: 0.0.12
+        specifier: 0.0.13
+        version: 0.0.13
     devDependencies:
       '@lynx-js/react':
         specifier: workspace:*
@@ -5568,6 +5568,9 @@ packages:
 
   '@lynx-js/type-element-api@0.0.12':
     resolution: {integrity: sha512-y5SZrlI9+Gqhpx1Ik3ys6drGx5OJtQfZ6ypNHtw+kZi/v7Mue6Hlogb89CFCkZl5eELd14F/TYlC01dvbN/gdw==}
+
+  '@lynx-js/type-element-api@0.0.13':
+    resolution: {integrity: sha512-Dtc7aGCU3X4Haq6En5ojjYZwz2oIzN7bMWN5q0Xqz4StsWiY2USb31fSRqAAx0Gy3yWGRF+Y3XWSsvfgA0wGMQ==}
 
   '@lynx-js/types@4.1.0':
     resolution: {integrity: sha512-WLWnMpGZMrjffSR62PYesSfjD0RWumPyT21iMTi7GySGkOSOGdv4q4wWkarg8zNI7SxcCFM6kpXFhyIERADBPQ==}
@@ -15771,6 +15774,8 @@ snapshots:
   '@lynx-js/type-config@4.5.0': {}
 
   '@lynx-js/type-element-api@0.0.12': {}
+
+  '@lynx-js/type-element-api@0.0.13': {}
 
   '@lynx-js/types@4.1.0':
     dependencies:
