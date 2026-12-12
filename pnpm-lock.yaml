@@ -1801,7 +1801,7 @@ importers:
         version: 3.0.6(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.4
-        version: 2.1.4(hono@4.13.13)
+        version: 2.1.4(hono@5.0.0)
       '@lynx-js/genui-html':
         specifier: workspace:*
         version: link:../html
@@ -1833,8 +1833,8 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       hono:
-        specifier: 4.13.13
-        version: 4.13.13
+        specifier: 5.0.0
+        version: 5.0.0
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -9676,6 +9676,10 @@ packages:
     resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.0:
+    resolution: {integrity: sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw==}
+    engines: {node: '>=22.12.0'}
+
   hookable@6.0.1:
     resolution: {integrity: sha512-uKGyY8BuzN/a5gvzvA+3FVWo0+wUjgtfSdnmjtrOVwQCZPHpHDH2WRO3VZSOeluYrHoDCiXFffZXs8Dj1ULWtw==}
 
@@ -14680,9 +14684,9 @@ snapshots:
       hono: 4.13.13
     optional: true
 
-  '@hono/node-server@2.1.4(hono@4.13.13)':
+  '@hono/node-server@2.1.4(hono@5.0.0)':
     dependencies:
-      hono: 4.13.13
+      hono: 5.0.0
 
   '@hono/standard-validator@0.4.0(@standard-schema/spec@1.1.0)(hono@4.13.13)':
     dependencies:
@@ -20144,6 +20148,8 @@ snapshots:
       - zod-to-json-schema
 
   hono@4.13.13: {}
+
+  hono@5.0.0: {}
 
   hookable@6.0.1: {}
 
