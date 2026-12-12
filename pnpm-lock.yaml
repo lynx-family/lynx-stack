@@ -616,18 +616,12 @@ importers:
       '@lynx-js/rsbuild-plugin':
         specifier: workspace:*
         version: link:../../packages/rspeedy/plugin-lynx
-      '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
-      '@rstest/core':
-        specifier: catalog:rstest
-        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
