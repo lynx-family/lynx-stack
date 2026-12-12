@@ -1,6 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import type { ReactNode as React19Node } from 'react';
 import { assertType, describe, expectTypeOf, test } from 'vitest';
 
 import {
@@ -16,6 +17,10 @@ import type { FC, JSX, ReactNode } from '@lynx-js/react';
 import type { MainThread, NodesRef, Target, TouchEvent } from '@lynx-js/types';
 
 describe('JSX Runtime Types', () => {
+  test('should expose the consumer React 19 node type', () => {
+    expectTypeOf<ReactNode>().toEqualTypeOf<React19Node>();
+  });
+
   test('should support basic JSX element', () => {
     const viewEle = (
       <view>
