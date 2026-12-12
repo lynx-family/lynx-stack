@@ -32,7 +32,8 @@ executes, `onBackgroundReady` requests an uppercase title. Host resources do not
 use the external `mode` policy.
 
 The [resource build](./rslib.config.js) uses
-`defineExternalBundleRslibConfig` for the two external resources:
+`defineExternalBundleRslibConfig` for the two external resources. Each bundle
+takes its engine version from its XML entry.
 
 | Bundle              | Main-thread section                            | Background section         | Stylesheet  |
 | ------------------- | ---------------------------------------------- | -------------------------- | ----------- |

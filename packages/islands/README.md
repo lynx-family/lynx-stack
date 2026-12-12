@@ -98,6 +98,8 @@ descriptor travels through host props.
 
 For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
 
+An external bundle uses the `engine-version` declared by its direct LynXML entries. When those entries declare different versions, the build warns and uses the configured `engineVersion`. JavaScript-only entries also use the configured version. The default is `3.5`. Inline resources inherit their containing bundle’s target.
+
 Inline resources use the same producer contract. `registerIsland(factory)` only
 exposes the producer module's `create` export; `registerInlineIsland(name, load)`
 registers a lazy module loader in the consuming bundle's runtime. The build

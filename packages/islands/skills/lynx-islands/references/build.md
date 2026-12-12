@@ -50,7 +50,7 @@ export default defineExternalBundleRslibConfig({
 }, { engineVersion: '3.9' });
 ```
 
-The named entry `label` identifies the Island within the bundle. Match the build's `engineVersion` to the document. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
+The named entry `label` identifies the Island within the bundle. The bundle uses the document’s declared engine version. For JavaScript entries or conflicting LynXML declarations, the build uses its configured `engineVersion`, which defaults to `3.5`. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
 
 `pluginIslands()` also defines `__ISLAND__` as `true` in both thread scripts. If the LynXML source also needs to open directly in a native host for debugging, load the [Direct native preview](./lynxml-direct-preview.md) reference for the guarded entry.
 

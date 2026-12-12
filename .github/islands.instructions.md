@@ -67,3 +67,5 @@ Keep the event constraint structural: a string `type` is sufficient for a named 
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.
+
+Use the standard external bundle config for Island producers. Vanilla reads the engine version from the bundle’s direct LynXML entries. Inline resources inherit their containing bundle’s target. Verify version precedence by decoding the emitted bundle.
