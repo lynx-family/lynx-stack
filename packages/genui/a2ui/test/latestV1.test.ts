@@ -492,3 +492,301 @@ test('a failed remote check preserves the agent error message without a fallback
     failures: [{ message: 'Provider unavailable', severity: 'error' }],
   });
 });
+
+describe('A2UI 1.0 RPC caller boundary & malformed envelopes (#4336)', () => {
+  test('preflights nested rendererOnly and requiresUserActivation calls before sibling args run', async () => {
+    let siblingCalls = 0;
+    const { processor, events } = setup([
+      {
+        kind: 'function',
+        name: 'echo',
+        impl: args => args,
+        definition: {
+          name: 'echo',
+          allowedCallers: 'rendererOrAgent',
+          returnType: 'any',
+          parameters: { type: 'object' },
+        },
+      },
+      {
+        kind: 'function',
+        name: 'sideEffect',
+        impl: () => ++siblingCalls,
+        definition: {
+          name: 'sideEffect',
+          allowedCallers: 'rendererOrAgent',
+          returnType: 'number',
+          parameters: { type: 'object' },
+        },
+      },
+      {
+        kind: 'function',
+        name: 'secretRendererOnly',
+        impl: () => 'SECRET',
+        definition: {
+          name: 'secretRendererOnly',
+          allowedCallers: 'rendererOnly',
+          returnType: 'string',
+          parameters: { type: 'object' },
+        },
+      },
+      {
+        kind: 'function',
+        name: 'agentSecret',
+        impl: () => 'AGENT_OK',
+        definition: {
+          name: 'agentSecret',
+          allowedCallers: 'agentOnly',
+          returnType: 'string',
+          parameters: { type: 'object' },
+        },
+      },
+      {
+        kind: 'function',
+        name: 'gatedAgentFn',
+        impl: () => 'OPENED',
+        definition: {
+          name: 'gatedAgentFn',
+          allowedCallers: 'rendererOrAgent',
+          requiresUserActivation: true,
+          returnType: 'string',
+          parameters: { type: 'object' },
+        },
+      },
+    ]);
+
+    processor.processMessages([
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'nested-renderer-only',
+          callFunction: {
+            '@call': 'echo',
+            catalogId: 'test',
+            args: {
+              first: { '@call': 'sideEffect', catalogId: 'test' },
+              leaked: { '@call': 'secretRendererOnly', catalogId: 'test' },
+            },
+          },
+        },
+      },
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'nested-activation-denied',
+          callFunction: {
+            '@call': 'echo',
+            catalogId: 'test',
+            args: {
+              first: { '@call': 'sideEffect', catalogId: 'test' },
+              opened: { '@call': 'gatedAgentFn', catalogId: 'test' },
+            },
+          },
+        },
+      },
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'nested-agent-only',
+          callFunction: {
+            '@call': 'echo',
+            catalogId: 'test',
+            args: {
+              token: { '@call': 'agentSecret' },
+            },
+          },
+        },
+      },
+    ]);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(siblingCalls).toBe(0);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        version: '1.0',
+        rendererFunctionResponse: expect.objectContaining({
+          functionCallId: 'nested-renderer-only',
+          error: expect.objectContaining({
+            code: 'INVALID_FUNCTION_CALL',
+          }) as unknown,
+        }) as unknown,
+      }) as unknown,
+      expect.objectContaining({
+        version: '1.0',
+        rendererFunctionResponse: expect.objectContaining({
+          functionCallId: 'nested-activation-denied',
+          error: expect.objectContaining({
+            code: 'INVALID_FUNCTION_CALL',
+          }) as unknown,
+        }) as unknown,
+      }) as unknown,
+      {
+        version: '1.0',
+        rendererFunctionResponse: {
+          functionCallId: 'nested-agent-only',
+          value: { token: 'AGENT_OK' },
+        },
+      },
+    ]));
+  });
+
+  test('enforces agent boundary in ${...} template calls and prioritizes boundary errors', async () => {
+    const { processor, events } = setup([
+      {
+        kind: 'function',
+        name: 'secretRendererOnly',
+        impl: () => 'SECRET',
+        definition: {
+          name: 'secretRendererOnly',
+          allowedCallers: 'rendererOnly',
+          returnType: 'string',
+          parameters: { type: 'object' },
+        },
+      },
+    ]);
+    // Register formatString as rendererOrAgent to exercise template boundary checks.
+    const testCatalog = processor.getCatalog('test')!;
+    const fmt = testCatalog.functions.find(f => f.name === 'formatString')!;
+    processor.registerCatalog('tpl', {
+      components: [],
+      functions: [
+        {
+          ...fmt,
+          definition: {
+            ...fmt.definition!,
+            allowedCallers: 'rendererOrAgent',
+          },
+        },
+        ...testCatalog.functions.filter(f => f.name !== 'formatString'),
+      ],
+    });
+
+    processor.processMessages([
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'tpl-mixed',
+          callFunction: {
+            '@call': 'formatString',
+            catalogId: 'tpl',
+            args: { value: '${noSuchFn()}${secretRendererOnly()}' },
+          },
+        },
+      },
+    ]);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toContainEqual(expect.objectContaining({
+      version: '1.0',
+      rendererFunctionResponse: expect.objectContaining({
+        functionCallId: 'tpl-mixed',
+        error: expect.objectContaining({
+          code: 'INVALID_FUNCTION_CALL',
+          message: expect.stringContaining('secretRendererOnly') as unknown,
+        }) as unknown,
+      }) as unknown,
+    }));
+  });
+
+  test('fails closed with EXECUTION_ERROR when callRendererFunction args exceed max nesting depth', async () => {
+    const { processor, events } = setup([
+      {
+        kind: 'function',
+        name: 'echo',
+        impl: args => args,
+        definition: {
+          name: 'echo',
+          allowedCallers: 'rendererOrAgent',
+          returnType: 'any',
+          parameters: { type: 'object' },
+        },
+      },
+    ]);
+    let deep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 1005; i++) deep = { nested: deep };
+
+    processor.processMessages([{
+      version: '1.0',
+      callRendererFunction: {
+        functionCallId: 'too-deep',
+        callFunction: {
+          '@call': 'echo',
+          catalogId: 'test',
+          args: { payload: deep },
+        },
+      },
+    }]);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toContainEqual(expect.objectContaining({
+      version: '1.0',
+      rendererFunctionResponse: expect.objectContaining({
+        functionCallId: 'too-deep',
+        error: expect.objectContaining({
+          code: 'EXECUTION_ERROR',
+        }) as unknown,
+      }) as unknown,
+    }));
+  });
+
+  test('reports INVALID_FUNCTION_CALL without throwing on malformed callRendererFunction envelopes', async () => {
+    const { processor, events } = setup();
+    processor.processMessages([
+      {
+        version: '1.0',
+        callRendererFunction: { functionCallId: 'missing-fn' },
+      },
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'bad-args',
+          callFunction: { '@call': 'echo', catalogId: 'test', args: 'bad' },
+        },
+      },
+      {
+        version: '1.0',
+        callRendererFunction: {
+          functionCallId: 'missing-cat',
+          callFunction: { '@call': 'echo', args: {} },
+        },
+      },
+      {
+        version: '1.0',
+        callRendererFunction: null,
+      },
+    ] as unknown as ServerToClientMessage[]);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        version: '1.0',
+        error: expect.objectContaining({
+          code: 'INVALID_FUNCTION_CALL',
+          functionCallId: 'missing-fn',
+        }) as unknown,
+      }) as unknown,
+      expect.objectContaining({
+        version: '1.0',
+        error: expect.objectContaining({
+          code: 'INVALID_FUNCTION_CALL',
+          functionCallId: 'bad-args',
+        }) as unknown,
+      }) as unknown,
+      expect.objectContaining({
+        version: '1.0',
+        error: expect.objectContaining({
+          code: 'INVALID_FUNCTION_CALL',
+          functionCallId: 'missing-cat',
+        }) as unknown,
+      }) as unknown,
+    ]);
+  });
+});

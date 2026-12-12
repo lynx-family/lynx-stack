@@ -2,6 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import type { FunctionCallContext } from '../store/FunctionRegistry.js';
+import {
+  isBoundaryViolationError,
+  isInvalidFunctionCallError,
+} from '../store/resolveFunctionCall.js';
 
 /** Parse interpolation into v1.0 bindings and calls, including system functions. */
 export function formatString(
@@ -9,11 +13,41 @@ export function formatString(
   context?: FunctionCallContext,
 ): string | Promise<string> {
   const parser = new InterpolationParser(template);
-  const values = parser.parse().map(part =>
-    part !== null && typeof part === 'object'
-      ? context?.resolveDynamicValue(part)
-      : part
-  );
+  const parts = parser.parse();
+  const values: unknown[] = [];
+  let firstError: unknown;
+  let hasError = false;
+  let invalidCallError: unknown;
+  let boundaryError: unknown;
+
+  for (const part of parts) {
+    if (part === null || typeof part !== 'object') {
+      values.push(part);
+      continue;
+    }
+    try {
+      values.push(context?.resolveDynamicValue(part));
+    } catch (error) {
+      if (!hasError) {
+        hasError = true;
+        firstError = error;
+      }
+      if (!boundaryError && isBoundaryViolationError(error)) {
+        boundaryError = error;
+      } else if (!invalidCallError && isInvalidFunctionCallError(error)) {
+        invalidCallError = error;
+      }
+    }
+  }
+
+  if (hasError) {
+    // Avoid unhandled rejections for promises created before a later error.
+    for (const value of values) {
+      if (value instanceof Promise) void value.catch(() => undefined);
+    }
+    throw boundaryError ?? invalidCallError ?? firstError;
+  }
+
   return values.some(value => value instanceof Promise)
     ? Promise.all(values).then(stringify)
     : stringify(values);

@@ -145,6 +145,23 @@ describe('A2UI v1.0 server', () => {
             },
           },
         },
+        {
+          version: '1.0',
+          callRendererFunction: {
+            functionCallId: 'nested-bad',
+            callFunction: {
+              '@call': 'formatString',
+              catalogId: catalog.id,
+              args: {
+                value: {
+                  '@call': 'openUrl',
+                  catalogId: catalog.id,
+                  args: { url: 'https://example.com' },
+                },
+              },
+            },
+          },
+        },
       ]
     ) {
       expect(

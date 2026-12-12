@@ -13,7 +13,11 @@ import {
 import { expandMessage, replaceDataModel } from './protocol.js';
 import { reconcileDataModel } from './reconcile.js';
 import { resolveBindingPath } from './resolveDynamic.js';
-import { executeFunctionCall } from './resolveFunctionCall.js';
+import {
+  executeFunctionCall,
+  isInvalidFunctionCallError,
+  preflightAgentFunctionCall,
+} from './resolveFunctionCall.js';
 import { createResource } from './Resource.js';
 import { SignalStore } from './SignalStore.js';
 import {
@@ -355,11 +359,112 @@ export class MessageProcessor {
     return result.value;
   }
 
+  private validateCallRendererFunctionEnvelope(
+    request: unknown,
+  ): { functionCallId?: string; message: string } | undefined {
+    if (!isObject(request) || Array.isArray(request)) {
+      return { message: 'Malformed callRendererFunction payload' };
+    }
+    const functionCallId = typeof request['functionCallId'] === 'string'
+        && request['functionCallId'] !== ''
+      ? request['functionCallId']
+      : undefined;
+    if (!functionCallId) {
+      return {
+        message:
+          'callRendererFunction requires a non-empty string functionCallId',
+      };
+    }
+    if (
+      Object.keys(request).some(key =>
+        !['surfaceId', 'functionCallId', 'callFunction'].includes(key)
+      )
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction has unsupported fields',
+      };
+    }
+    if (
+      request['surfaceId'] !== undefined
+      && typeof request['surfaceId'] !== 'string'
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.surfaceId must be a string',
+      };
+    }
+    const callFunction = request['callFunction'];
+    if (!isObject(callFunction) || Array.isArray(callFunction)) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction requires a callFunction object',
+      };
+    }
+    if (
+      Object.keys(callFunction).some(key =>
+        !['@call', 'catalogId', 'args'].includes(key)
+      )
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.callFunction has unsupported fields',
+      };
+    }
+    if (
+      typeof callFunction['@call'] !== 'string'
+      || callFunction['@call'] === ''
+    ) {
+      return {
+        functionCallId,
+        message:
+          'callRendererFunction.callFunction requires a non-empty @call name',
+      };
+    }
+    if (
+      typeof callFunction['catalogId'] !== 'string'
+      || callFunction['catalogId'] === ''
+    ) {
+      return {
+        functionCallId,
+        message:
+          'callRendererFunction.callFunction requires a non-empty catalogId',
+      };
+    }
+    if (
+      callFunction['args'] !== undefined
+      && (!isObject(callFunction['args'])
+        || Array.isArray(callFunction['args']))
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.callFunction.args must be an object',
+      };
+    }
+    return undefined;
+  }
+
   private async callRendererFunction(request: {
     surfaceId?: string;
     functionCallId: string;
     callFunction: ProtocolFunctionCall & { catalogId: string };
   }): Promise<void> {
+    const malformed = this.validateCallRendererFunctionEnvelope(request);
+    if (malformed) {
+      if (!malformed.functionCallId) {
+        console.warn(
+          '[a2ui] Ignoring malformed callRendererFunction:',
+          malformed.message,
+        );
+        return;
+      }
+      this.reportProtocolError({
+        code: 'INVALID_FUNCTION_CALL',
+        functionCallId: malformed.functionCallId,
+        message: malformed.message,
+      });
+      return;
+    }
     const { functionCallId, callFunction, surfaceId } = request;
     let response: FunctionResponse;
     const entry = this.getCatalog(callFunction.catalogId)?.functions.find(fn =>
@@ -383,11 +488,23 @@ export class MessageProcessor {
       const evaluator = surfaceId === undefined ? new MessageProcessor() : this;
       if (surfaceId === undefined) {
         for (const [id, catalog] of this.catalogs) {
-          evaluator.registerCatalog(id, catalog);
+          evaluator.registerCatalog(id, catalog, {
+            default: id === callFunction.catalogId,
+          });
         }
       }
       const contextId = surfaceId ?? '';
+      const fallbackCatalogId = surfaceId === undefined
+        ? callFunction.catalogId
+        : this.surfaces.get(surfaceId)?.catalogId ?? callFunction.catalogId;
       try {
+        // Preflight nested static @call permissions before executing any sibling arg.
+        preflightAgentFunctionCall(
+          evaluator,
+          callFunction.args,
+          fallbackCatalogId,
+          { userActivated: false },
+        );
         const value = await executeFunctionCall(
           evaluator,
           callFunction,
@@ -405,7 +522,7 @@ export class MessageProcessor {
         response = {
           functionCallId,
           error: {
-            code: message.startsWith('Invalid function')
+            code: isInvalidFunctionCallError(error)
               ? 'INVALID_FUNCTION_CALL'
               : 'EXECUTION_ERROR',
             message,
@@ -762,7 +879,13 @@ export class MessageProcessor {
   }
 
   private reportProtocolError(
-    error: { code: string; message: string; surfaceId?: string; path?: string },
+    error: {
+      code: string;
+      message: string;
+      surfaceId?: string;
+      functionCallId?: string;
+      path?: string;
+    },
   ): void {
     void this.sendMessage({ version: '1.0', error }).catch(failure => {
       console.warn('[a2ui] Error reporting failed:', failure);
