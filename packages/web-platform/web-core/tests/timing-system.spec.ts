@@ -301,6 +301,143 @@ describe('createElementAPI + createTimingSystem first paint', () => {
 });
 
 describe('createTimingSystem', () => {
+  test('reports streamed setup once after decode ends without losing intervening updates', () => {
+    const {
+      markTiming,
+      postTimingFlags,
+      dispatchLynxViewEvent,
+      emit,
+    } = createTimingTestHarness();
+    const publicEvents: Array<[string, Record<string, number>]> = [];
+    dispatchLynxViewEvent.mockImplementation((name, timing) => {
+      // The real RPC clones the payload, so later mutations cannot repair it.
+      publicEvents.push([name, structuredClone(timing)]);
+    });
+
+    markTiming([
+      { timingKey: 'decode_start', timeStamp: 100 },
+      { timingKey: 'layout_start', timeStamp: 120 },
+      { timingKey: 'layout_end', timeStamp: 150 },
+    ]);
+    postTimingFlags(['first-paint']);
+    expect(emit).not.toHaveBeenCalled();
+    expect(publicEvents).toEqual([]);
+
+    markTiming([
+      { timingKey: 'layout_start', pipelineId: 'update', timeStamp: 160 },
+      { timingKey: 'layout_end', pipelineId: 'update', timeStamp: 180 },
+    ]);
+    postTimingFlags(['updated'], 'update');
+    expect(emit).not.toHaveBeenCalled();
+
+    markTiming([{ timingKey: 'decode_end', timeStamp: 200 }]);
+    expect(emit.mock.calls.map(([name]) => name)).toEqual([
+      'lynx.performance.timing.onSetup',
+      'lynx.performance.timing.onUpdate',
+    ]);
+    expect(publicEvents).toEqual([
+      ['timing', {
+        decode_start: 100,
+        decode_end: 200,
+        layout_start: 120,
+        layout_end: 150,
+      }],
+      ['timing', { layout_start: 160, layout_end: 180 }],
+    ]);
+    expect(emit).toHaveBeenNthCalledWith(
+      2,
+      'lynx.performance.timing.onUpdate',
+      [expect.objectContaining({
+        update_timings: {
+          updated: { layout_start: 160, layout_end: 180 },
+          'first-paint': { layout_start: 160, layout_end: 180 },
+        },
+      })],
+    );
+
+    markTiming([{ timingKey: 'decode_end', timeStamp: 210 }]);
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(publicEvents[0]![1]['decode_end']).toBe(200);
+  });
+
+  test('reports setup immediately when decoding finishes before first paint', () => {
+    const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =
+      createTimingTestHarness();
+    markTiming([
+      { timingKey: 'decode_start', timeStamp: 100 },
+      { timingKey: 'decode_end', timeStamp: 120 },
+    ]);
+    expect(emit).not.toHaveBeenCalled();
+    markTiming([{ timingKey: 'layout_end', timeStamp: 150 }]);
+    postTimingFlags([]);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(dispatchLynxViewEvent).toHaveBeenCalledWith('timing', {
+      decode_start: 100,
+      decode_end: 120,
+      layout_end: 150,
+    });
+  });
+
+  test.each(
+    [
+      ['an Error', new Error('setup listener failed')],
+      ['undefined', undefined],
+    ] as const,
+  )(
+    'preserves queued updates when a setup listener throws %s',
+    (_name, failure) => {
+      const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =
+        createTimingTestHarness();
+      emit.mockImplementation(name => {
+        if (name === 'lynx.performance.timing.onSetup') throw failure;
+      });
+      markTiming([{ timingKey: 'decode_start', timeStamp: 100 }]);
+      postTimingFlags([]);
+      for (
+        const [pipelineId, timeStamp] of [['one', 120], ['two', 140]] as const
+      ) {
+        markTiming([{ timingKey: 'layout_end', pipelineId, timeStamp }]);
+        postTimingFlags([pipelineId], pipelineId);
+      }
+      let didThrow = false;
+      let thrown: unknown;
+      try {
+        markTiming([{ timingKey: 'decode_end', timeStamp: 200 }]);
+      } catch (error) {
+        didThrow = true;
+        thrown = error;
+      }
+      expect(didThrow).toBe(true);
+      expect(thrown).toBe(failure);
+      expect(emit.mock.calls.map(([name]) => name)).toEqual([
+        'lynx.performance.timing.onSetup',
+        'lynx.performance.timing.onUpdate',
+        'lynx.performance.timing.onUpdate',
+      ]);
+      expect(dispatchLynxViewEvent.mock.calls).toEqual([
+        ['timing', { layout_end: 120 }],
+        ['timing', { layout_end: 140 }],
+      ]);
+
+      markTiming([{ timingKey: 'decode_end', timeStamp: 210 }]);
+      expect(emit).toHaveBeenCalledTimes(3);
+      postTimingFlags(['later'], 'later');
+      expect(emit).toHaveBeenCalledTimes(4);
+      expect(dispatchLynxViewEvent).toHaveBeenLastCalledWith('timing', {});
+    },
+  );
+
+  test('does not fabricate a completed setup report for an unfinished decode', () => {
+    const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =
+      createTimingTestHarness();
+    markTiming([{ timingKey: 'decode_start', timeStamp: 100 }]);
+    postTimingFlags([]);
+    markTiming([{ timingKey: 'unrelated-mark', timeStamp: 200 }]);
+    postTimingFlags(['update'], 'later-pipeline');
+    expect(emit).not.toHaveBeenCalled();
+    expect(dispatchLynxViewEvent).not.toHaveBeenCalled();
+  });
+
   test('emits onSetup and timing immediately for synchronous first paint', () => {
     const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =
       createTimingTestHarness();
@@ -347,6 +484,7 @@ describe('createTimingSystem', () => {
     markTiming([
       { timingKey: 'create_lynx_start', timeStamp: 100 },
       { timingKey: 'decode_start', timeStamp: 115 },
+      { timingKey: 'decode_end', timeStamp: 125 },
       { timingKey: 'lepus_execute_start', timeStamp: 130 },
       {
         timingKey: 'dispatch_start',
@@ -376,6 +514,7 @@ describe('createTimingSystem', () => {
     const expectedSetupTiming = {
       create_lynx_start: 100,
       decode_start: 115,
+      decode_end: 125,
       lepus_execute_start: 130,
       dispatch_start: 200,
       layout_start: 210,

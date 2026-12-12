@@ -34,6 +34,7 @@ import { createGetPathInfo } from './crossThreadHandlers/createGetPathInfo.js';
 import { createGetFields } from './crossThreadHandlers/createGetFields.js';
 import { createAnimationFrame } from './createAnimationFrame.js';
 import { createChunkLoading } from './createChunkLoading.js';
+import { createQueryComponent } from './createQueryComponent.js';
 import { createFetchWithEvent } from './createFetchWithEvent.js';
 import type { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
 
@@ -77,18 +78,21 @@ export async function createNativeApp(
     queryComponentEndpoint,
   );
   const reportError = mainThreadRpc.createCall(reportErrorEndpoint);
-  const { templateCache, loadScript, loadScriptAsync, readScript } =
-    createChunkLoading(
-      entryTemplateUrl,
-      cardType,
-      createFetchWithEvent(mainThreadRpc),
-    );
+  const {
+    loadScript,
+    loadScriptAsync,
+    registerBundle,
+    readScript,
+  } = createChunkLoading(
+    entryTemplateUrl,
+    cardType,
+    createFetchWithEvent(mainThreadRpc),
+  );
+  const loadQueryComponent = createQueryComponent(queryComponent);
 
   mainThreadRpc.registerHandler(
     updateBTSChunkEndpoint,
-    (url, btsChunkUrls) => {
-      templateCache.set(url, btsChunkUrls);
-    },
+    registerBundle,
   );
   const i18nResource = new I18nResource();
   let release = '';
@@ -162,11 +166,7 @@ export async function createNativeApp(
     reportException: (err: Error, _: unknown) => reportError(err, _, release),
     __SetSourceMapRelease: (err: Error) => release = err.message,
     __GetSourceMapRelease: (_url: string) => release,
-    queryComponent: (source, callback) => {
-      queryComponent(source).then(res => {
-        callback?.(res);
-      });
-    },
+    queryComponent: loadQueryComponent,
   };
   mainThreadRpc.registerHandler(
     dispatchIntersectionObserverEventEndpoint,

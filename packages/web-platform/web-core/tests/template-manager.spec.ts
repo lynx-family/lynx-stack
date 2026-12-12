@@ -1,13 +1,30 @@
 import './jsdom.js';
-import { describe, test, expect, rstest, beforeEach } from '@rstest/core';
+import { resolveObjectURL } from 'node:buffer';
+import {
+  describe,
+  test,
+  expect,
+  rstest,
+  beforeEach,
+  afterEach,
+} from '@rstest/core';
 import {
   encode,
   encodeLynxXML,
   type TasmJSONInfo,
 } from '../ts/encode/index.js';
-import { MagicHeader0, MagicHeader1 } from '../ts/constants.js';
-import type { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
-import type { HeartbreakMessage } from '../ts/client/decodeWorker/types.js';
+import {
+  MagicHeader0,
+  MagicHeader1,
+  TemplateSectionLabel,
+} from '../ts/constants.js';
+import { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
+import type { LynxViewElement } from '../ts/client/mainthread/LynxView.js';
+import type {
+  HeartbreakMessage,
+  MainMessage,
+  SectionMessage,
+} from '../ts/client/decodeWorker/types.js';
 import type { LynxFetchEvent } from '../ts/client/mainthread/LynxFetchEvent.js';
 
 // Import the worker script to execute it and register the handler
@@ -55,6 +72,7 @@ const mockLynxViewInstance = {
   onBTSScriptsLoaded: rstest.fn(),
   backgroundThread: rstest.mockObject({
     markTiming: rstest.fn(),
+    flushTimingInfo: rstest.fn(),
   }),
 } as unknown as LynxViewInstance;
 
@@ -69,6 +87,876 @@ describe('Template Manager', () => {
     rstest.clearAllMocks();
     globalThis.fetch = rstest.fn();
   });
+  afterEach(() => rstest.unstubAllGlobals());
+
+  test('pairs decode timings for cold and cached cards before cached scripts start', async () => {
+    const url = 'http://example.com/cached-card-timing.bundle';
+    rstest.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(encode({
+        ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
+      })),
+    );
+    for (const cached of [false, true]) {
+      const markTiming = rstest.fn();
+      const instance = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo: rstest.fn() },
+        onMTSScriptsLoaded: rstest.fn(() => {
+          if (cached) {
+            expect(markTiming).toHaveBeenCalledWith('decode_start');
+            expect(markTiming).toHaveBeenCalledWith('decode_end');
+          }
+        }),
+      } as unknown as LynxViewInstance;
+      await templateManager.fetchBundle(
+        url,
+        Promise.resolve(instance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      );
+      const decodeMarks = markTiming.mock.calls.filter(([name]) =>
+        name.startsWith('decode_')
+      );
+      expect(decodeMarks).toEqual(
+        cached
+          ? [['decode_start'], ['decode_end']]
+          : [
+            ['decode_start', undefined, expect.any(Number)],
+            ['decode_end', undefined, expect.any(Number)],
+          ],
+      );
+      if (!cached) {
+        expect(decodeMarks[1]![2]).toBeGreaterThanOrEqual(decodeMarks[0]![2]);
+      }
+    }
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['lazy', 'external'] as const)(
+    'does not report host decode timings for a %s bundle using the host URL',
+    async mode => {
+      const url = 'http://example.com/host-timing-' + mode + '.bundle';
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(encode(sampleTasm)),
+      );
+      const markTiming = rstest.fn();
+      const instance = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo: rstest.fn() },
+      } as unknown as LynxViewInstance;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+          {
+            isLazy: String(mode === 'lazy'),
+            isExternalBundle: String(mode === 'external'),
+          },
+        );
+      }
+      expect(
+        markTiming.mock.calls.filter(([name]) => name.startsWith('decode_')),
+      )
+        .toEqual([]);
+    },
+  );
+
+  test.each([false, true])(
+    'preserves fetch-time source URLs through navigation and cache replay (external: %s)',
+    async isExternalBundle => {
+      const url = `./navigation-${isExternalBundle}.web.bundle`;
+      const pageLocation = new URL('https://example.com/app/index.html');
+      const sourceURL = new URL(url, pageLocation).href;
+      rstest.stubGlobal('location', pageLocation);
+      const fetchStarted = Promise.withResolvers<void>();
+      const response = Promise.withResolvers<Response>();
+      rstest.mocked(globalThis.fetch).mockImplementation(() => {
+        fetchStarted.resolve();
+        return response.promise;
+      });
+      const createInstance = () =>
+        ({
+          ...mockLynxViewInstance,
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        }) as unknown as LynxViewInstance;
+      const load = (instance: LynxViewInstance) =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+          {
+            isLazy: isExternalBundle ? 'false' : 'true',
+            isExternalBundle: isExternalBundle ? 'true' : 'false',
+          },
+        );
+      const first = createInstance();
+      const pending = load(first);
+      // Navigation can happen before the ready Worker receives the fetch.
+      pageLocation.pathname = '/before-worker/index.html';
+      await fetchStarted.promise;
+      pageLocation.pathname = '/during-fetch/index.html';
+      response.resolve(
+        new Response(encode({
+          ...sampleTasm,
+          manifest: { '/background': 'module.exports = {};' },
+        })),
+      );
+      const bundle = await pending;
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        sourceURL,
+        expect.any(Object),
+      );
+      expect(bundle.sourceURL).toBe(sourceURL);
+
+      pageLocation.pathname = '/cached-replay/index.html';
+      const replay = createInstance();
+      expect(await load(replay)).toBe(bundle);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      for (const instance of [first, replay]) {
+        expect(instance.onMTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          !isExternalBundle,
+          bundle,
+        );
+        expect(instance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          isExternalBundle,
+          bundle,
+        );
+      }
+    },
+  );
+
+  test.each(
+    [
+      ['external', false, false],
+      ['lazy', false, false],
+      ['external', true, false],
+      ['lazy', true, false],
+      ['external', true, true],
+    ] as const,
+  )(
+    'keeps real decoded modes distinct (%s first, concurrent=%s, separate instances=%s)',
+    async (first, concurrent, separateInstances) => {
+      const url =
+        `http://example.com/mixed-${first}-${concurrent}-${separateInstances}.bundle`;
+      const encoded = encode({
+        ...sampleTasm,
+        lepusCode: { root: '(function () { return "lazy"; })' },
+        styleInfo: {
+          '0': [{
+            type: 'StyleRule',
+            selectorText: { value: '.mode-probe' },
+            style: [{ name: 'background-color', value: 'red' }],
+            variables: {},
+          }],
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+        new Response(encoded)
+      );
+      const modes = first === 'external'
+        ? ['external', 'lazy']
+        : ['lazy', 'external'];
+      const load = (mode: string) =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(
+            separateInstances
+              ? { ...mockLynxViewInstance }
+              : mockLynxViewInstance,
+          ),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+          {
+            isLazy: mode === 'lazy' ? 'true' : 'false',
+            isExternalBundle: mode === 'external' ? 'true' : 'false',
+          },
+        );
+      const bundles = concurrent
+        ? await Promise.all(modes.map(load))
+        : [await load(modes[0]!), await load(modes[1]!)];
+      expect(
+        rstest.mocked(mockLynxViewInstance.onPageConfigReady).mock.calls.map((
+          [config],
+        ) => config.isLazy),
+      ).toEqual(
+        modes.map(mode => mode === 'lazy' ? 'true' : 'false'),
+      );
+      const { wasmInstance } = await import('../ts/client/wasm.js');
+      for (const [index, bundle] of bundles.entries()) {
+        const lazy = modes[index] === 'lazy';
+        expect(bundle.config?.isLazy).toBe(lazy ? 'true' : 'false');
+        const root = document.createElement('div').attachShadow({
+          mode: 'open',
+        });
+        const context = new wasmInstance.MainThreadWasmContext(
+          root,
+          {} as any,
+          true,
+        );
+        context.push_style_sheet(bundle.styleSheet!);
+        const css = root.querySelector('style')!.textContent!;
+        expect(css.includes(`l-e-name="${url}"`)).toBe(lazy);
+        const code = await resolveObjectURL(bundle.lepusCode!.root!)!.text();
+        expect(code).toContain(`${url}/root`);
+        const module = { exports: undefined as unknown };
+        new Function('module', code)(module);
+        if (lazy) expect((module.exports as () => string)()).toBe('lazy');
+        else expect(module.exports).toEqual({});
+        expect(await load(modes[index]!)).toBe(bundle);
+        context.free();
+      }
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test.each([false, true])(
+    'keeps font-scale transforms distinct in the bundle cache (first=%s)',
+    async firstTransformSP => {
+      const url = `http://example.com/font-scale-${firstTransformSP}.bundle`;
+      const encoded = encode({
+        ...sampleTasm,
+        styleInfo: {
+          '0': [{
+            type: 'StyleRule',
+            selectorText: { value: '.font-scale-probe' },
+            style: [{ name: 'font-size', value: '16sp' }],
+            variables: {},
+          }],
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+        new Response(encoded)
+      );
+      const load = (transformSP: boolean) =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(mockLynxViewInstance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          transformSP,
+        );
+      const transforms = [firstTransformSP, !firstTransformSP];
+      const bundles = await Promise.all(transforms.map(load));
+      expect(bundles[0]).not.toBe(bundles[1]);
+      const { wasmInstance } = await import('../ts/client/wasm.js');
+      for (const [index, bundle] of bundles.entries()) {
+        const root = document.createElement('div').attachShadow({
+          mode: 'open',
+        });
+        const context = new wasmInstance.MainThreadWasmContext(
+          root,
+          {} as any,
+          true,
+        );
+        try {
+          context.push_style_sheet(bundle.styleSheet!);
+          const css = root.querySelector('style')!.textContent!;
+          expect(css).toContain(
+            transforms[index]
+              ? 'font-size:calc(16 * var(--sp-unit))'
+              : 'font-size:16sp',
+          );
+          expect(await load(transforms[index]!)).toBe(bundle);
+        } finally {
+          context.free();
+        }
+      }
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test.each([undefined, 'QueryComponent', 'FetchBundle'] as const)(
+    'uses authored %s CSS mode without changing the lazy wrapper',
+    async lazyBundleFetcher => {
+      const url = `http://example.com/css-mode-${lazyBundleFetcher}.bundle`;
+      const encoded = encode({
+        ...sampleTasm,
+        pageConfig: {
+          enableCSSSelector: true,
+          enableRemoveCSSScope: true,
+          ...(lazyBundleFetcher ? { lazyBundleFetcher } : {}),
+        },
+        lepusCode: { root: '(function () { return "lazy"; })' },
+        styleInfo: {
+          '0': [{
+            type: 'StyleRule',
+            selectorText: { value: '.mode-probe' },
+            style: [{ name: 'background-color', value: 'red' }],
+            variables: {},
+          }],
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(encoded));
+      const bundle = await templateManager.fetchBundle(
+        url,
+        Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      );
+      const { wasmInstance } = await import('../ts/client/wasm.js');
+      const root = document.createElement('div').attachShadow({ mode: 'open' });
+      const context = new wasmInstance.MainThreadWasmContext(
+        root,
+        {} as any,
+        true,
+      );
+      context.push_style_sheet(bundle.styleSheet!);
+      expect(
+        root.querySelector('style')!.textContent!.includes(`l-e-name="${url}"`),
+      ).toBe(lazyBundleFetcher !== 'FetchBundle');
+      const code = await resolveObjectURL(bundle.lepusCode!.root!)!.text();
+      const module = { exports: undefined as unknown };
+      new Function('module', code)(module);
+      expect((module.exports as () => string)()).toBe('lazy');
+      context.free();
+    },
+  );
+
+  test.each([true, false])(
+    'queryComponent retains its decoded root alongside an external load (external first=%s)',
+    async externalFirst => {
+      const url = `http://example.com/instance-mixed-${externalFirst}.bundle`;
+      const encoded = encode({
+        ...sampleTasm,
+        lepusCode: { root: '(function () { return "lazy"; })' },
+        styleInfo: {
+          '0': [{
+            type: 'StyleRule',
+            selectorText: { value: '.instance-probe' },
+            style: [{ name: 'background-color', value: 'red' }],
+            variables: {},
+          }],
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+        new Response(encoded)
+      );
+      const parent = document.createElement('div') as LynxViewElement;
+      rstest.stubGlobal('cancelAnimationFrame', rstest.fn());
+      const root = parent.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets ??= [];
+      const instance = new LynxViewInstance(
+        parent,
+        {},
+        {},
+        'http://example.com/host.bundle',
+        root,
+        {
+          globalWindow: {} as typeof globalThis,
+          loadScript: async blobUrl => {
+            const module = { exports: undefined as unknown };
+            new Function('module', await resolveObjectURL(blobUrl)!.text())(
+              module,
+            );
+            return module.exports;
+          },
+          loadScriptSync: rstest.fn(),
+        },
+        false,
+        undefined,
+      );
+      instance.onPageConfigReady({ enableCSSSelector: 'true' });
+      // The host is already running; keep the test at the bundle loading boundary.
+      rstest.spyOn(instance, 'onMTSScriptsExecuted').mockImplementation(
+        () => {},
+      );
+      rstest.spyOn(instance.backgroundThread, 'updateBTSChunk')
+        .mockResolvedValue();
+      rstest.spyOn(instance.backgroundThread, 'startBTS').mockImplementation(
+        () => {},
+      );
+      const external = () => instance.loadExternalBundle(url);
+      const lazy = () => instance.queryComponent(url);
+      const results = await Promise.all(
+        externalFirst ? [external(), lazy()] : [lazy(), external()],
+      );
+      const lazyResult = results[externalFirst ? 1 : 0] as () => string;
+      expect(lazyResult()).toBe('lazy');
+      expect(results[externalFirst ? 0 : 1]).toEqual({
+        url,
+        code: 0,
+        errorMsg: '',
+      });
+      const styles = Array.from(
+        root.querySelectorAll('style'),
+        style => style.textContent!,
+      );
+      expect(styles.some(css => css.includes(`l-e-name="${url}"`))).toBe(true);
+      expect(
+        styles.some(css =>
+          css.includes('instance-probe') && !css.includes(`l-e-name="${url}"`)
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test('retains root custom sections without a main-thread section', async () => {
+    const url = 'http://example.com/background-only.json';
+    const customSections = { metadata: { content: 'background-only' } };
+    rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+      new Response(JSON.stringify({
+        pageConfig: { cardType: 'react', isLazy: false },
+        manifest: { '/app-service.js': 'module.exports = {};' },
+        customSections,
+      }))
+    );
+    const instance = {
+      ...mockLynxViewInstance,
+      templateUrl: url,
+    } as LynxViewInstance;
+    const bundle = await templateManager.fetchBundle(
+      url,
+      Promise.resolve(instance),
+      mockLynxView,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(bundle.lepusCode).toBeUndefined();
+    expect(instance.template).toBe(bundle);
+    expect(instance.template?.customSections).toEqual(customSections);
+    const cachedInstance = {
+      ...mockLynxViewInstance,
+      templateUrl: url,
+    } as LynxViewInstance;
+    expect(
+      await templateManager.fetchBundle(
+        url,
+        Promise.resolve(cachedInstance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      ),
+    ).toBe(bundle);
+    expect(cachedInstance.template).toBe(bundle);
+  });
+
+  test.each(['main', 'background'] as const)(
+    'replays only present sections for a cached %s-thread-only bundle',
+    async thread => {
+      const url = `http://example.com/cached-${thread}-only.json`;
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            pageConfig: { cardType: 'react' },
+            ...(thread === 'main'
+              ? { lepusCode: { root: 'module.exports = {};' } }
+              : { manifest: { '/app-service.js': 'module.exports = {};' } }),
+          }),
+        ),
+      );
+      const createInstance = () =>
+        ({
+          ...mockLynxViewInstance,
+          onStyleInfoReady: rstest.fn(),
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        }) as unknown as LynxViewInstance;
+      const first = createInstance();
+      const concurrent = createInstance();
+      const load = (instance: LynxViewInstance) =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+      const [bundle, shared] = await Promise.all([
+        load(first),
+        load(concurrent),
+      ]);
+      const cached = createInstance();
+      expect(await load(cached)).toBe(bundle);
+      expect(shared).toBe(bundle);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      for (const instance of [first, concurrent, cached]) {
+        expect(instance.onStyleInfoReady).not.toHaveBeenCalled();
+        expect(instance.onMTSScriptsLoaded).toHaveBeenCalledTimes(
+          thread === 'main' ? 1 : 0,
+        );
+        expect(instance.onBTSScriptsLoaded).toHaveBeenCalledTimes(
+          thread === 'background' ? 1 : 0,
+        );
+      }
+    },
+  );
+
+  test('discards queued sections from a failed decode before retrying', async () => {
+    const url = 'http://example.com/failed-queued-sections.bundle';
+    const encoded = encode({
+      ...sampleTasm,
+      manifest: { '/app-service.js': 'module.exports = "failed";' },
+    });
+    const malformed = new Uint8Array(encoded.length + 1);
+    malformed.set(encoded);
+    const oldInstance = {
+      ...mockLynxViewInstance,
+      onPageConfigReady: rstest.fn(),
+      onStyleInfoReady: rstest.fn(),
+    } as unknown as LynxViewInstance;
+    let resolveOldInstance!: (instance: LynxViewInstance) => void;
+    const oldInstancePromise = new Promise<LynxViewInstance>(resolve => {
+      resolveOldInstance = resolve;
+    });
+    let resolveRetryFetch!: (response: Response) => void;
+    const retryFetch = new Promise<Response>(resolve => {
+      resolveRetryFetch = resolve;
+    });
+    rstest.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(new Response(malformed))
+      .mockReturnValueOnce(retryFetch);
+    const messages = rstest.spyOn(globalThis, 'postMessage');
+    const consoleError = rstest.spyOn(console, 'error').mockImplementation(
+      () => {},
+    );
+    try {
+      await expect(templateManager.fetchBundle(
+        url,
+        oldInstancePromise,
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      )).rejects.toThrow('Unexpected end of stream');
+      const failedBlobURLs = messages.mock.calls.flatMap(([message]) => {
+        const msg = message as MainMessage;
+        return msg.type === 'section' && msg.url === url
+            && (msg.label === TemplateSectionLabel.LepusCode
+              || msg.label === TemplateSectionLabel.Manifest)
+          ? Object.values(msg.data as Record<string, string>)
+          : [];
+      });
+      expect(failedBlobURLs).toHaveLength(2);
+      const oldSection = messages.mock.calls.map(([message]) =>
+        message as MainMessage
+      ).find((message): message is SectionMessage =>
+        message.type === 'section' && message.url === url
+      )!;
+      expect(oldSection).toMatchObject({ decodeKey: expect.any(String) });
+      const retry = templateManager.fetchBundle(
+        url,
+        Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      );
+      const staleBlob = URL.createObjectURL(
+        new Blob(['throw new Error("stale")']),
+      );
+      globalThis.postMessage({
+        type: 'section',
+        url,
+        decodeKey: oldSection.decodeKey,
+        label: TemplateSectionLabel.LepusCode,
+        data: { root: staleBlob },
+      });
+      globalThis.postMessage({
+        type: 'done',
+        url,
+        decodeKey: oldSection.decodeKey,
+      });
+      resolveOldInstance(oldInstance);
+      // Drain the failed attempt's section queue while the retry is fetching.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      try {
+        expect(oldInstance.onPageConfigReady).not.toHaveBeenCalled();
+        expect(oldInstance.onStyleInfoReady).not.toHaveBeenCalled();
+        expect(templateManager.getBundle(url)).toEqual({ sourceURL: url });
+        for (const blobURL of failedBlobURLs) {
+          expect(resolveObjectURL(blobURL)).toBeUndefined();
+        }
+      } finally {
+        resolveRetryFetch(new Response(encode(sampleTasm)));
+        await retry;
+      }
+      expect(templateManager.getBundle(url)?.config?.foo).toBe('bar');
+      expect(resolveObjectURL(staleBlob)).toBeUndefined();
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveOldInstance(oldInstance);
+      messages.mockRestore();
+      consoleError.mockRestore();
+    }
+  });
+
+  test.each(['configuration', 'style'] as const)(
+    'isolates %s registration errors from shared resources and other views',
+    async failure => {
+      const url = `http://example.com/failed-${failure}-registration.json`;
+      const json = JSON.stringify({
+        ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
+        manifest: { '/app-service.js': 'module.exports = "background";' },
+      });
+      rstest.mocked(globalThis.fetch).mockImplementation(async () =>
+        new Response(json)
+      );
+      const error = new Error('Section registration failed');
+      const fail = rstest.fn().mockImplementationOnce(() => {
+        throw error;
+      });
+      const instance = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: failure === 'configuration' ? fail : rstest.fn(),
+        onStyleInfoReady: failure === 'style' ? fail : rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (view: LynxViewInstance) =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(view),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+      const messages = rstest.spyOn(globalThis, 'postMessage');
+      try {
+        const first = load(instance);
+        const second = load(healthy);
+        await expect(first).rejects.toBe(error);
+        const bundle = await second;
+        const sharedBlobURLs = messages.mock.calls.flatMap(([message]) => {
+          const msg = message as MainMessage;
+          return msg.type === 'section' && msg.url === url
+              && (msg.label === TemplateSectionLabel.LepusCode
+                || msg.label === TemplateSectionLabel.Manifest)
+            ? Object.values(msg.data as Record<string, string>)
+            : [];
+        });
+        expect(sharedBlobURLs).toHaveLength(2);
+        for (const blobURL of sharedBlobURLs) {
+          expect(resolveObjectURL(blobURL)).toBeDefined();
+        }
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        expect(await load(instance)).toBe(bundle);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+        expect(bundle.lepusCode?.['root']).toBeDefined();
+        expect(bundle.backgroundCode?.['/app-service.js']).toBeDefined();
+      } finally {
+        messages.mockRestore();
+      }
+    },
+  );
+
+  test.each(['first', 'concurrent'] as const)(
+    'isolates a rejected %s view initialization before EOF',
+    async failedView => {
+      const url =
+        `http://example.com/failed-${failedView}-initialization.bundle`;
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+          controller = value;
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
+      const initialization = Promise.withResolvers<LynxViewInstance>();
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (instance: Promise<LynxViewInstance>) =>
+        templateManager.fetchBundle(
+          url,
+          instance,
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+      const first = load(
+        failedView === 'first'
+          ? initialization.promise
+          : Promise.resolve(healthy),
+      );
+      const second = load(
+        failedView === 'concurrent'
+          ? initialization.promise
+          : Promise.resolve(healthy),
+      );
+      const failed = failedView === 'first' ? first : second;
+      const recovered = failedView === 'first' ? second : first;
+      const error = new Error('view disposed during initialization');
+      const rejected = expect(failed).rejects.toBe(error);
+      let closed = false;
+      try {
+        controller.enqueue(encode(sampleTasm));
+        initialization.reject(error);
+        await rejected;
+        expect(templateManager.getBundle(url)).toBeDefined();
+        controller.close();
+        closed = true;
+        const bundle = await recovered;
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onPageConfigReady).toHaveBeenCalledTimes(1);
+        expect(healthy.onStyleInfoReady).toHaveBeenCalledTimes(1);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        if (!closed) controller.close();
+        await recovered;
+      }
+    },
+  );
+
+  test.each(['initialization', 'background registration'] as const)(
+    'completes shared decoding and EOF timings while the first view awaits %s',
+    async waitingFor => {
+      const url = `http://example.com/delayed-${
+        waitingFor.replace(' ', '-')
+      }.bundle`;
+      rstest.mocked(globalThis.fetch).mockResolvedValue(
+        new Response(encode({
+          ...sampleTasm,
+          appType: 'card',
+          cardType: 'react',
+        })),
+      );
+      const ready = Promise.withResolvers<void>();
+      const backgroundStarted = Promise.withResolvers<void>();
+      const markTiming = rstest.fn();
+      const flushTimingInfo = rstest.fn();
+      const firstView = {
+        ...mockLynxViewInstance,
+        templateUrl: url,
+        backgroundThread: { markTiming, flushTimingInfo },
+        onBTSScriptsLoaded: rstest.fn(() => {
+          backgroundStarted.resolve();
+          if (waitingFor === 'background registration') return ready.promise;
+        }),
+      } as unknown as LynxViewInstance;
+      const healthy = {
+        ...mockLynxViewInstance,
+        onPageConfigReady: rstest.fn(),
+        onStyleInfoReady: rstest.fn(),
+        onMTSScriptsLoaded: rstest.fn(),
+        onBTSScriptsLoaded: rstest.fn(),
+      } as unknown as LynxViewInstance;
+      const load = (instance: Promise<LynxViewInstance>) =>
+        templateManager.fetchBundle(
+          url,
+          instance,
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+      let settled = false;
+      const first = load(
+        waitingFor === 'initialization'
+          ? ready.promise.then(() => firstView)
+          : Promise.resolve(firstView),
+      ).then(bundle => {
+        settled = true;
+        return bundle;
+      });
+      const second = load(Promise.resolve(healthy));
+      try {
+        const bundle = await second;
+        const eofObservedAt = performance.now() + performance.timeOrigin;
+        expect(settled).toBe(false);
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledWith(
+          url,
+          false,
+          bundle,
+        );
+        if (waitingFor === 'background registration') {
+          await backgroundStarted.promise;
+          expect(markTiming).toHaveBeenCalledWith(
+            'decode_end',
+            undefined,
+            expect.any(Number),
+          );
+          expect(flushTimingInfo).toHaveBeenCalledTimes(1);
+        } else {
+          expect(markTiming).not.toHaveBeenCalled();
+        }
+        ready.resolve();
+        expect(await first).toBe(bundle);
+        const decodeMarks = markTiming.mock.calls.filter(([name]) =>
+          name.startsWith('decode_')
+        );
+        expect(decodeMarks).toEqual([
+          ['decode_start', undefined, expect.any(Number)],
+          ['decode_end', undefined, expect.any(Number)],
+        ]);
+        expect(decodeMarks[1]![2]).toBeGreaterThanOrEqual(decodeMarks[0]![2]);
+        expect(decodeMarks[1]![2]).toBeLessThanOrEqual(eofObservedAt);
+        expect(flushTimingInfo).toHaveBeenCalledTimes(1);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        ready.resolve();
+        await Promise.all([first, second]);
+      }
+    },
+  );
 
   test('should exchange worker-level heartbreak ack messages', async () => {
     const postMessageSpy = rstest.spyOn(globalThis, 'postMessage');
@@ -142,6 +1030,119 @@ describe('Template Manager', () => {
     expect(decodedCustomSections).toEqual(sampleTasm.customSections);
   });
 
+  test.each([false, true])(
+    'registers styles before main-thread execution (reject=%s)',
+    async reject => {
+      const templateUrl =
+        `http://example.com/styles_before_execution_${reject}`;
+      const encoded = encode(sampleTasm);
+      const view = new DataView(
+        encoded.buffer,
+        encoded.byteOffset,
+        encoded.byteLength,
+      );
+      const labels: number[] = [];
+      for (let offset = 12; offset < encoded.length;) {
+        labels.push(view.getUint32(offset, true));
+        offset += 8 + view.getUint32(offset + 4, true);
+      }
+      expect(labels.indexOf(TemplateSectionLabel.LepusCode)).toBeLessThan(
+        labels.indexOf(TemplateSectionLabel.StyleInfo),
+      );
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(encoded));
+      const instance = {
+        ...mockLynxViewInstance,
+        onMTSScriptsLoaded: rstest.fn(async () => {
+          expect(mockLynxViewInstance.onStyleInfoReady).toHaveBeenCalledWith(
+            templateUrl,
+            expect.any(Object),
+          );
+          expect(templateManager.getStyleSheet(templateUrl)).toBeDefined();
+          expect(instance.backgroundThread.markTiming).toHaveBeenCalledWith(
+            'load_template_start',
+          );
+          if (reject) throw new Error('main-thread execution failed');
+        }),
+      } as unknown as LynxViewInstance;
+      const pending = templateManager.fetchBundle(
+        templateUrl,
+        Promise.resolve(instance),
+        mockLynxView,
+        false,
+        false,
+        false,
+        false,
+      );
+      if (reject) {
+        await expect(pending).rejects.toThrow('main-thread execution failed');
+        const recovered = await templateManager.fetchBundle(
+          templateUrl,
+          Promise.resolve(mockLynxViewInstance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        expect(templateManager.getBundle(templateUrl)).toBe(recovered);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      } else {
+        await pending;
+      }
+      expect(instance.onMTSScriptsLoaded).toHaveBeenCalled();
+    },
+  );
+
+  test('should wait for background chunks before resolving', async () => {
+    const templateUrl = 'http://example.com/template_background_ready';
+    const encoded = encode(sampleTasm);
+    let resolveBackgroundChunks!: () => void;
+    const backgroundChunksReady = new Promise<void>(resolve => {
+      resolveBackgroundChunks = resolve;
+    });
+    const lynxViewInstance = {
+      ...mockLynxViewInstance,
+      onBTSScriptsLoaded: rstest.fn(() => backgroundChunksReady),
+    } as unknown as LynxViewInstance;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoded);
+        controller.close();
+      },
+    });
+    (globalThis.fetch as any).mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      body: stream,
+    });
+
+    let settled = false;
+    const fetchPromise = templateManager.fetchBundle(
+      templateUrl,
+      Promise.resolve(lynxViewInstance),
+      mockLynxView,
+      false,
+      false,
+      false,
+      false,
+    ).then(() => {
+      settled = true;
+    });
+    const startedAt = performance.now();
+    while (
+      !lynxViewInstance.onBTSScriptsLoaded.mock.calls.length
+      && performance.now() - startedAt < 5000
+    ) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    expect(lynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalled();
+    expect(settled).toBe(false);
+    resolveBackgroundChunks();
+    await fetchPromise;
+  });
+
   test('should throw error for unsupported version', async () => {
     const templateUrl = 'http://example.com/template_unsupported_version';
     const encoded = encode(sampleTasm);
@@ -189,6 +1190,188 @@ describe('Template Manager', () => {
     }).toThrow();
   });
   */
+
+  test('renders a streamed card before trailing sections and EOF', async () => {
+    const url = 'http://example.com/streamed-card.bundle';
+    const encoded = encode({
+      ...sampleTasm,
+      appType: 'card',
+      cardType: 'react',
+      lepusCode: {
+        root:
+          'globalThis.renderPage = () => { const page = globalThis.__CreatePage("0", 0); globalThis.__SetID(page, "streamed-page"); };',
+      },
+      manifest: { '/app-service.js': 'module.exports = {};' },
+      customSections: {
+        ...sampleTasm.customSections,
+        'extra.css': { encoding: 'CSS', content: { ruleList: [] } },
+      },
+    });
+    const view = new DataView(
+      encoded.buffer,
+      encoded.byteOffset,
+      encoded.byteLength,
+    );
+    let trailingOffset = 12;
+    while (
+      view.getUint32(trailingOffset, true)
+        !== TemplateSectionLabel.CustomSectionsStyleInfo
+    ) {
+      trailingOffset += 8 + view.getUint32(trailingOffset + 4, true);
+    }
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value;
+      },
+    });
+    rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
+    rstest.stubGlobal('cancelAnimationFrame', rstest.fn());
+    const parent = document.createElement('div') as LynxViewElement;
+    const root = parent.attachShadow({ mode: 'open' });
+    root.adoptedStyleSheets ??= [];
+    const realm = {} as typeof globalThis;
+    const instance = new LynxViewInstance(
+      parent,
+      {},
+      {},
+      url,
+      root,
+      {
+        globalWindow: realm,
+        loadScript: async blobUrl => {
+          expect(instance.template?.config?.isLazy).toBe('false');
+          expect(instance.template?.styleSheet).toBeDefined();
+          expect(instance.template?.customSections).toBeDefined();
+          new Function('globalThis', await resolveObjectURL(blobUrl)!.text())(
+            realm,
+          );
+        },
+        loadScriptSync: rstest.fn(),
+      },
+      false,
+      undefined,
+    );
+    rstest.spyOn(instance.backgroundThread, 'startWebWorker')
+      .mockImplementation(() => {});
+    rstest.spyOn(instance.backgroundThread, 'updateBTSChunk')
+      .mockResolvedValue();
+    const started = Promise.withResolvers<void>();
+    const markTiming = rstest.spyOn(instance.backgroundThread, 'markTiming');
+    const startBTS = rstest.spyOn(instance.backgroundThread, 'startBTS')
+      .mockImplementation(() => started.resolve());
+    let settled = false;
+    const load = templateManager.fetchBundle(
+      url,
+      Promise.resolve(instance),
+      parent,
+      false,
+      false,
+      false,
+      false,
+    );
+    void load.then(() => {
+      settled = true;
+    });
+    try {
+      controller.enqueue(encoded.subarray(0, trailingOffset));
+      await started.promise;
+      expect(root.querySelector('#streamed-page')).not.toBeNull();
+      expect(settled).toBe(false);
+      expect(markTiming).toHaveBeenCalledWith(
+        'decode_start',
+        undefined,
+        expect.any(Number),
+      );
+      expect(markTiming.mock.calls.filter(([name]) => name === 'decode_end'))
+        .toHaveLength(0);
+      controller.enqueue(encoded.subarray(trailingOffset));
+    } finally {
+      controller.close();
+      await load;
+    }
+    expect(startBTS).toHaveBeenCalledTimes(1);
+    expect(markTiming.mock.calls.filter(([name]) => name === 'decode_end'))
+      .toHaveLength(1);
+    expect(root.querySelectorAll('#streamed-page')).toHaveLength(1);
+  });
+
+  test.each(['main', 'background'] as const)(
+    'rejects %s startup before EOF while retaining shared bytes for retry',
+    async thread => {
+      const url = 'http://example.com/stream-retry-' + thread + '.bundle';
+      const encoded = encode({
+        ...sampleTasm,
+        appType: 'card',
+        cardType: 'react',
+      });
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+          controller = value;
+        },
+      });
+      rstest.mocked(globalThis.fetch).mockResolvedValue(new Response(stream));
+      const error = new Error('startup failed');
+      const instance = {
+        ...mockLynxViewInstance,
+        onMTSScriptsLoaded: rstest.fn(async () => {
+          if (thread === 'main') throw error;
+        }),
+        onBTSScriptsLoaded: rstest.fn(async () => {
+          if (thread === 'background') throw error;
+        }),
+      } as unknown as LynxViewInstance;
+      let closed = false;
+      try {
+        const first = templateManager.fetchBundle(
+          url,
+          Promise.resolve(instance),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        const rejected = expect(first).rejects.toBe(error);
+        controller.enqueue(encoded);
+        await rejected;
+        const decoded = templateManager.getBundle(url)!;
+        expect(decoded.config?.isLazy).toBe('false');
+        if (thread === 'main') {
+          expect(instance.onBTSScriptsLoaded).not.toHaveBeenCalled();
+        }
+        const healthy = {
+          ...mockLynxViewInstance,
+          onMTSScriptsLoaded: rstest.fn(),
+          onBTSScriptsLoaded: rstest.fn(),
+        } as unknown as LynxViewInstance;
+        const retry = templateManager.fetchBundle(
+          url,
+          Promise.resolve(healthy),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        controller.close();
+        closed = true;
+        const bundle = await retry;
+        expect(bundle).toBe(decoded);
+        expect(bundle.config?.isLazy).toBe('false');
+        expect(templateManager.getBundle(url)).toBe(bundle);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+        expect(healthy.onMTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        expect(healthy.onBTSScriptsLoaded).toHaveBeenCalledTimes(1);
+        for (const blobUrl of Object.values(bundle.lepusCode!)) {
+          expect(resolveObjectURL(blobUrl)).toBeDefined();
+        }
+      } finally {
+        if (!closed) controller.close();
+      }
+    },
+  );
 
   test('should handle streaming', async () => {
     const encoded = encode(sampleTasm);
@@ -303,6 +1486,7 @@ describe('Template Manager', () => {
 
     const overrideConfig = {
       cardType: 'override-card',
+      isExternalBundle: 'true',
     };
 
     await templateManager.fetchBundle(
@@ -322,6 +1506,64 @@ describe('Template Manager', () => {
         cardType: 'override-card',
         foo: 'bar',
       }),
+    );
+    expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+      templateUrl,
+      true,
+      expect.any(Object),
+    );
+  });
+
+  test('should keep encoded external bundle mode over runtime fallback', async () => {
+    const templateUrl = 'http://example.com/template_encoded_mode_test';
+    const encoded = encode({
+      ...sampleTasm,
+      pageConfig: {
+        ...sampleTasm.pageConfig,
+        isExternalBundle: 'true',
+        isLazy: 'false',
+      },
+    });
+
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoded);
+        controller.close();
+      },
+    });
+    (globalThis.fetch as any).mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      body: stream,
+    });
+
+    await templateManager.fetchBundle(
+      templateUrl,
+      Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
+      false,
+      false,
+      false,
+      { isExternalBundle: 'false', isLazy: 'true' },
+    );
+
+    expect(mockLynxViewInstance.onPageConfigReady).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isExternalBundle: 'true',
+        isLazy: 'false',
+      }),
+    );
+    expect(mockLynxViewInstance.onMTSScriptsLoaded).toHaveBeenCalledWith(
+      templateUrl,
+      false,
+      expect.any(Object),
+    );
+    expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+      templateUrl,
+      true,
+      expect.any(Object),
     );
   });
 
@@ -572,6 +1814,7 @@ describe('Template Manager', () => {
       false,
       false,
       false,
+      { isExternalBundle: 'true' },
     );
 
     // Verify config
@@ -590,6 +1833,11 @@ describe('Template Manager', () => {
 
     // Verify script decoding (LepusCode)
     expect(mockLynxViewInstance.onMTSScriptsLoaded).toHaveBeenCalled();
+    expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+      templateUrl,
+      true,
+      expect.any(Object),
+    );
   });
 
   test('should detect lazy appType from lepusCode.root prefix for json template', async () => {
@@ -771,6 +2019,32 @@ describe('Template Manager', () => {
       );
     });
 
+    test('retries an external decode after its fetch event rejects', async () => {
+      const url = 'http://example.com/retry-external-event.bundle';
+      const view = document.createElement('div');
+      const loadExternal = () =>
+        templateManager.fetchBundle(
+          url,
+          Promise.resolve(mockLynxViewInstance),
+          view,
+          false,
+          false,
+          false,
+          false,
+          { isExternalBundle: 'true' },
+        );
+      view.addEventListener('fetch', event => {
+        (event as LynxFetchEvent).respondWith(Response.error());
+      }, { once: true });
+      await expect(loadExternal()).rejects.toBeInstanceOf(TypeError);
+
+      view.addEventListener('fetch', event => {
+        (event as LynxFetchEvent).respondWith(new Response(encode(sampleTasm)));
+      }, { once: true });
+      expect((await loadExternal()).config?.isExternalBundle).toBe('true');
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
     test('rejects and forgets the bundle on a network error', async () => {
       const templateUrl = 'http://example.com/template_fetch_event_error';
       const view = document.createElement('div');
@@ -877,11 +2151,10 @@ describe('Template Manager', () => {
     const markupSource = [
       '<!doctype lynx>',
       '<lynx engine-version="4.2">',
-      // The viewport, root-relative and font-scale units are load bearing, not
-      // decoration: they are what makes `transformVW` / `transformVH` /
-      // `transformREM` / `transformSP` observable in the decoded bytes. Without
-      // them those flags are no-ops and any test comparing two loads would agree
-      // however they were propagated.
+      // The viewport, root-relative and font-scale units exercise the transforms:
+      // `transformVW` / `transformVH` / `transformREM` / `transformSP` become
+      // observable in the decoded bytes. Without them those flags are no-ops and
+      // any test comparing two loads would agree however they were propagated.
       '<style>.a{color:red;display:linear;width:10vw;height:20vh;font-size:2rem;margin:3sp}</style>',
       '<script thread="main">globalThis.__mts = 1;</script>',
       '<script thread="background">globalThis.__bts = 1;</script>',
@@ -949,12 +2222,20 @@ describe('Template Manager', () => {
 
       // Same callbacks, same order, as a bundle card.
       expect(mockLynxViewInstance.onPageConfigReady).toHaveBeenCalled();
-      expect(mockLynxViewInstance.onStyleInfoReady).toHaveBeenCalledWith(url);
+      expect(mockLynxViewInstance.onStyleInfoReady).toHaveBeenCalledWith(
+        url,
+        expect.any(Object),
+      );
       expect(mockLynxViewInstance.onMTSScriptsLoaded).toHaveBeenCalledWith(
         url,
         false,
+        expect.any(Object),
       );
-      expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(url);
+      expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+        url,
+        false,
+        expect.any(Object),
+      );
     });
 
     test('registers an empty app-service entry for a main-only card', async () => {
@@ -967,7 +2248,11 @@ describe('Template Manager', () => {
       expect(Object.keys(bundle?.backgroundCode ?? {})).toStrictEqual([
         '/app-service.js',
       ]);
-      expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(url);
+      expect(mockLynxViewInstance.onBTSScriptsLoaded).toHaveBeenCalledWith(
+        url,
+        false,
+        expect.any(Object),
+      );
     });
 
     /**
@@ -1024,9 +2309,9 @@ describe('Template Manager', () => {
         return recorder.seen;
       }
 
-      // Run under both flag settings. The card carries `vw`, `vh`, `rem` and
-      // `sp`, so the transforms genuinely move the decoded style bytes - which is
-      // what makes this sensitive to the flags being carried into the recursive
+      // Run under both flag settings. The card carries `vw`, `vh`, `rem` and `sp`, so
+      // the transforms genuinely move the decoded style bytes - which is what
+      // makes this sensitive to the flags being carried into the recursive
       // `handleStream` call rather than defaulted or dropped along the way.
       for (const transforms of [false, true]) {
         const suffix = transforms ? 'transformed' : 'plain';

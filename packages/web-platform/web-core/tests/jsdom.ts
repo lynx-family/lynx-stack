@@ -104,6 +104,8 @@ Object.assign(globalThis, {
   KeyboardEvent: window.KeyboardEvent,
   HTMLElement: window.HTMLElement,
   customElements: window.customElements,
+  CSSStyleSheet: window.CSSStyleSheet,
+  getComputedStyle: window.getComputedStyle.bind(window),
   requestAnimationFrame: (cb: any) => setTimeout(cb, 0),
   Worker: MockWorker,
   location: window.location,
@@ -116,6 +118,7 @@ Object.assign(globalThis, {
   // jsdom's `dispatchEvent` accepts them.
   DOMRect: window.DOMRect,
   Event: window.Event,
+  MessageEvent: window.MessageEvent,
   MouseEvent: window.MouseEvent,
   // `Event` above comes from jsdom, so `EventTarget` must too: Node's own
   // `EventTarget.prototype.dispatchEvent` brand-checks its argument against

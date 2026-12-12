@@ -7,6 +7,7 @@ import type {
   BTSChunkEntry,
   BundleInitReturnObj,
 } from '../../../types/index.js';
+import { getExecutionSourceURL } from '../../executionSourceURL.js';
 
 /**
  * @param fetchResource fetches a script for `loadScriptAsync`; the background
@@ -20,18 +21,42 @@ export function createChunkLoading(
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
   loadScriptAsync: NativeApp['loadScriptAsync'];
-  templateCache: Map<string, Record<string, string>>;
+  registerBundle: (
+    url: string,
+    scripts: Record<string, string>,
+    isExternalBundle?: boolean,
+    sourceURL?: string,
+  ) => void;
 } {
-  const templateCache = new Map<string, Record<string, string>>();
+  const templateCache = new Map<string, {
+    scripts: Record<string, string>;
+    isExternalBundle: boolean;
+    sourceURL: string;
+  }>();
+  const resolveTemplateURL = (templateURL?: string) =>
+    !templateURL || templateURL === '__Card__'
+      ? entryTemplateUrl
+      : templateURL;
+  const resolveExecutionSourceURL = (
+    sourceURL: string,
+    templateURL?: string,
+  ) => {
+    const resolvedTemplateURL = resolveTemplateURL(templateURL);
+    const bundle = templateCache.get(resolvedTemplateURL);
+    if (bundle?.isExternalBundle) {
+      return bundle.sourceURL;
+    }
+    return bundle?.scripts[`/${sourceURL}`]
+      ? getExecutionSourceURL(bundle.sourceURL, sourceURL)
+      : sourceURL;
+  };
   const readScript: NativeApp['readScript'] = (
     sourceURL,
     templateUrl,
   ) => {
-    if (!templateUrl || templateUrl === '__Card__') {
-      templateUrl = entryTemplateUrl;
-    }
-    const finalSourceURL = templateCache.get(templateUrl!)
-      ?.[`/${sourceURL}`] ?? sourceURL;
+    const resolvedTemplateURL = resolveTemplateURL(templateUrl);
+    const finalSourceURL = templateCache.get(resolvedTemplateURL)
+      ?.scripts[`/${sourceURL}`] ?? sourceURL;
     const xhr = new XMLHttpRequest();
     xhr.open('GET', finalSourceURL, false);
     xhr.send(null);
@@ -45,27 +70,20 @@ export function createChunkLoading(
     sourceURL: string,
     templateUrl: string,
   ) => Promise<string> = async (sourceURL, templateUrl) => {
-    if (!templateUrl || templateUrl === '__Card__') {
-      templateUrl = entryTemplateUrl;
+    const resolvedTemplateURL = resolveTemplateURL(templateUrl);
+    const finalSourceURL = templateCache.get(resolvedTemplateURL)
+      ?.scripts[`/${sourceURL}`] ?? sourceURL;
+    const response = await fetchResource(finalSourceURL);
+    if (!response.ok) {
+      throw new Error(
+        `Failed to load ${sourceURL}, status: ${response.status}`,
+      );
     }
-    const finalSourceURL = templateCache.get(templateUrl!)
-      ?.[`/${sourceURL}`] ?? sourceURL;
-    return new Promise((resolve, reject) => {
-      fetchResource(finalSourceURL).then((response) => {
-        if (response.ok) {
-          response.text().then((text) => resolve(text), reject);
-        } else {
-          reject(
-            new Error(
-              `Failed to load ${sourceURL}, status: ${response.status}`,
-            ),
-          );
-        }
-      }, reject);
-    });
+    return response.text();
   };
   const createBundleInitReturnObj = (
     jsContent: string,
+    executionSourceURL: string,
   ): BundleInitReturnObj => {
     const paramNames: string[] = [
       'postMessage',
@@ -107,6 +125,7 @@ export function createChunkLoading(
       // Lynx API
       'requestAnimationFrame',
       'cancelAnimationFrame',
+      '__lynxExecutionURL',
     ];
     const foo = new Function(
       ...paramNames,
@@ -157,6 +176,7 @@ export function createChunkLoading(
           tt.global,
           tt.requestAnimationFrame,
           tt.cancelAnimationFrame,
+          executionSourceURL,
         ];
         (foo as Function).apply(undefined, args);
         return module.exports;
@@ -169,19 +189,36 @@ export function createChunkLoading(
       const jsContent = readScript(sourceURL, templateUrl);
       return createBundleInitReturnObj(
         jsContent,
+        resolveExecutionSourceURL(sourceURL, templateUrl),
       );
     },
-    loadScriptAsync: async (sourceURL, callback, templateUrl: string) => {
-      // A failed load is reported to the callback too, so a chunk loader that
-      // waits for it can reject instead of waiting forever.
-      readScriptAsync(sourceURL, templateUrl)
-        .then(createBundleInitReturnObj)
+    loadScriptAsync: (sourceURL, callback, templateUrl: string) => {
+      const executionSourceURL = resolveExecutionSourceURL(
+        sourceURL,
+        templateUrl,
+      );
+      void readScriptAsync(sourceURL, templateUrl)
+        .then((jsContent) =>
+          createBundleInitReturnObj(
+            jsContent,
+            executionSourceURL,
+          )
+        )
         .then(
-          (exports) => callback(null, exports),
-          (error: unknown) =>
+          bundle => callback(null, bundle),
+          error =>
             callback(error instanceof Error ? error.message : String(error)),
         );
     },
-    templateCache,
+    registerBundle: (
+      url,
+      scripts,
+      isExternalBundle = false,
+      sourceURL = url,
+    ) => {
+      // Keep the logical bundle key and CSS scope, but execute beside the
+      // page-resolved fetch URL rather than the Worker's own location.
+      templateCache.set(url, { scripts, isExternalBundle, sourceURL });
+    },
   };
 }

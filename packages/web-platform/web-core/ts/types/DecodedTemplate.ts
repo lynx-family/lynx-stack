@@ -8,6 +8,8 @@ import type { PageConfig } from './PageConfig.js';
 import type { StyleSheetResource } from '../../binary/client/client.js';
 
 export interface DecodedTemplate {
+  /** The absolute URL resolved when the bundle fetch started. */
+  sourceURL?: string;
   config?: PageConfig;
   lepusCode?: Record<string, string>;
   customSections?: Record<string, any>;

@@ -145,7 +145,7 @@ External bundles let a card load extra `.web.bundle`s at runtime (used by `@lynx
 
 **Key idea: mts and bts chunks have different formats, so don't lump them into one custom/external section — route each to the bundle slot whose format it matches, exactly like the card does.** An external bundle's mts chunk rides `LepusCode`, its bts chunk rides `Manifest`, its CSS rides `StyleInfo`. The decode worker + runtime then reuse the card's own lepus/manifest paths.
 
-- `lynx.fetchBundle(url)` → `Promise<{ url, code, errorMsg }>` (`code` `0` = ok, `-1` = fail, `-2` = timeout-not-supported). `LynxViewInstance.loadExternalBundle` decodes it through the same `TemplateManager` + decode worker as a lazy component (`queryComponent`), with override config `{ isLazy: 'false', isExternalBundle: 'true' }`. Its section handlers do the registration automatically: `Manifest` → `onBTSScriptsLoaded` → `updateBTSChunk(url, backgroundCode)` (bts worker `templateCache`); `LepusCode` → `onMTSScriptsLoaded` → `lepusCodeUrls.set(url, …)` (mts). The `urlMap['root']` guard skips the page render (an external bundle has no `root` chunk), and `startBTS()` is idempotent.
+- `lynx.fetchBundle(url)` → `Promise<{ url, code, errorMsg }>` (`code` `0` = ok, `-1` = fail, `-2` = timeout-not-supported). `LynxViewInstance.loadExternalBundle` uses `TemplateManager` and the decode worker. Producer metadata selects the decode mode; older bundles use the caller's lazy/external fallback. `Manifest` registers background scripts through `onBTSScriptsLoaded` and `updateBTSChunk`; `LepusCode` registers main-thread scripts through `onMTSScriptsLoaded`. Only the entry card starts the host lifecycle after registration. Lazy and external variants may share its URL, and external sections named `root` remain available for explicit `lynx.loadScript`.
 - `lynx.loadScript(sectionPath, { bundleName })` returns a section's exports:
   - **bts**: `nativeApp.loadScript(sectionPath, bundleName)` → `readScript` from `templateCache` (`/<sectionPath>`) → the bts chunk wrapper. **The plugin consumes the return value as the module's exports**, and lynx-core (>= 0.1.4) runs the `init`.
   - **mts**: `lepusCodeUrls.get(bundleName)[sectionPath]` → the decode-worker-built blob url → `mtsRealm.loadScriptSync` returns its `module.exports`.
@@ -180,6 +180,17 @@ Built with `defineExternalBundleRslibConfig(userLibConfig, { target: 'web' })` f
 The external mts chunk is a webpack/rspack **library** that writes to bare `exports`. The bts chunk wrapper (`createBundleInitReturnObj`) passes `exports` as a parameter, so the bts chunk fits `Manifest` directly. But the `LepusCode` decode wrapper is `(function(){ const navigator=…; [module.exports=]CODE })()` — it provides the iframe `module` but **not** `exports`, and its lazy variant expects CODE to be an _expression_ (the shape lazy-component roots use). So the decode worker's `LepusCode` case has an **external variant** (gated on `config.isExternalBundle`) that prepends `var exports=(module.exports={});` to give the library chunk a CommonJS env. Don't try to make one wrapper serve both shapes — the lazy _expression_ form and the library _exports_ form are incompatible.
 
 ### CSS hot updates
+
+Each view keeps one active bundle installation per URL. A previously successful
+lazy or external decode is not proof that its sections are still installed after
+another mode replaces them. `LynxViewInstance` serializes mode switches and
+replays the decoded resource through `TemplateManager`; it caches component
+evaluation separately so replay preserves exports identity. Test an A/B/A mode
+sequence, including the sections subsequently selected by `lynx.loadScript`.
+Keep the current registration until any pending component evaluation finishes:
+its factory may still load nested chunks by URL. An evaluation failure must
+release the next queued mode and remain retryable. All installation hooks,
+including styles, must ignore a disposed view even before deferred WASM cleanup.
 
 `@lynx-js/css-extract-webpack-plugin` emits `<name>.<hash>.css.hot-update.json`, whose `content` is a base64 web bundle (from `WebEncodePlugin`) holding **all** the CSS of the template. Its background-thread runtime dispatches `lynx.hmr.css`, and the main-thread runtime calls `lynx.getDevtool().replaceStyleSheetByIdWithBase64(cssId, content, entry)` for the changed css id and each dependency.
 

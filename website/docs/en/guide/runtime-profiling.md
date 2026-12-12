@@ -63,4 +63,4 @@ export default defineConfig({
 
 Use the [JS Profile](https://lynxjs.org/guide/devtool/trace/js-profile.html) tool to collect call stack data at runtime without modifying the build configuration.
 
-[`performance.profile`]: ../api/rspeedy.performance_2.profile.md
+[`performance.profile`]: ../api/rspeedy.performance.profile.md
