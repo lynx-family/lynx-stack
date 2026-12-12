@@ -1,5 +1,12 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.16.13
+
+### Patch Changes
+
+- Updated dependencies [[`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30)]:
+  - @lynx-js/web-core@0.30.0
+
 ## 0.16.12
 
 ### Patch Changes

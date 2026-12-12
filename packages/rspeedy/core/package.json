@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/rspeedy",
-  "version": "0.19.3",
+  "version": "0.19.4",
   "description": "An Rspack-based frontend toolchain for Lynx",
   "keywords": [
     "rspack",
