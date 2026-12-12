@@ -32,8 +32,8 @@ executes, `onBackgroundReady` requests an uppercase title. Host resources do not
 use the external `mode` policy.
 
 The [resource build](./rslib.config.js) uses
-`withLynxmlEngineVersion(defineExternalBundleRslibConfig)` from the Island and
-Rslib build helpers. Each bundle takes its target engine version from its XML entry:
+`defineExternalBundleRslibConfig` for the two external resources. Each bundle
+takes its engine version from its XML entry.
 
 | Bundle              | Main-thread section                            | Background section         | Stylesheet  |
 | ------------------- | ---------------------------------------------- | -------------------------- | ----------- |

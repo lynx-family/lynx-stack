@@ -10,15 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { createRslib } from '@rslib/core';
 import { expect, it, onTestFinished, rstest } from '@rstest/core';
 
-import {
-  pluginIslands,
-  withLynxmlEngineVersion,
-} from '@lynx-js/islands/rsbuild';
+import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 import { decode_napi, decode_wasm } from '@lynx-js/tasm';
-
-const defineBundle = withLynxmlEngineVersion(defineExternalBundleRslibConfig);
 
 async function tempDir() {
   const root = await mkdtemp(path.join(tmpdir(), 'lynxml-version-'));
@@ -58,7 +53,7 @@ it('checks each inline resource against its own external bundle', async () => {
   for (const [id, version] of [['first', '3.5'], ['second', '3.9']]) {
     const badge = path.join(root, `${id}-badge.lynxml`);
     await writeXml(badge, version);
-    const { lib: [lib], plugins } = defineBundle({
+    const { lib: [lib], plugins } = defineExternalBundleRslibConfig({
       id,
       source: { entry: { card: entry } },
       output: { distPath: { root: path.join(root, id) } },
@@ -85,58 +80,46 @@ it('checks each inline resource against its own external bundle', async () => {
 });
 
 it.each([
-  { mode: 'conflicting entries', versions: ['3.7', '3.9'], expected: '3.5' },
-  { mode: 'explicit target', versions: ['3.7', '3.9'], expected: '3.7' },
-  { mode: 'explicit target', versions: ['3.9'], expected: '3.5' },
-  { mode: 'older host', versions: ['3.9'], expected: '3.5' },
-  { mode: 'JavaScript entry', versions: [], expected: '3.5' },
+  { versions: ['3.9'], configured: '3.5', expected: '3.9' },
+  { versions: ['3.7', '3.7'], configured: '3.9', expected: '3.7' },
+  { versions: ['3.7', '3.9'], configured: '3.8', expected: '3.8' },
+  { versions: ['3.7', '3.9'], configured: undefined, expected: '3.5' },
+  { versions: [], configured: '3.8', expected: '3.8' },
+  { versions: [], configured: undefined, expected: '3.5' },
 ])(
-  'encodes $expected for $mode with $versions',
-  async ({ mode, versions, expected }) => {
+  'encodes $expected for XML entries $versions and configured target $configured',
+  async ({ versions, configured, expected }) => {
     const root = await tempDir();
     const entry = {};
-    for (const version of versions) {
-      const file = path.join(root, `entry-${version}.lynxml`);
+    for (const [index, version] of versions.entries()) {
+      const file = path.join(root, `entry-${index}.lynxml`);
       await writeXml(file, version);
-      entry[`entry-${version}`] = file;
+      entry[`entry-${index}`] = file;
     }
-    if (mode === 'JavaScript entry') {
+    if (versions.length === 0) {
       entry.main = path.join(root, 'main.js');
       await writeFile(entry.main, 'module.exports = {};');
     }
-    const plugins = pluginLynx();
-    if (mode === 'older host') {
-      plugins.push({
-        name: 'test:legacy-lynxml-loader',
-        setup(api) {
-          api.modifyBundlerChain({
-            order: 'pre',
-            handler() {
-              api.expose(
-                Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
-                undefined,
-              );
-            },
-          });
-        },
-      });
-    }
-    const warnings = await build(defineBundle({
+    const warnings = await build(defineExternalBundleRslibConfig({
       id: 'target',
       source: { entry },
-      plugins,
+      plugins: [pluginLynx()],
       performance: { buildCache: false },
       output: { distPath: { root } },
-    }, mode === 'explicit target' ? { engineVersion: expected } : {}));
+    }, { engineVersion: configured }));
     expect(await readVersion(path.join(root, 'target.lynx.bundle'))).toBe(
       expected,
     );
-    expect(
-      warnings.filter(message =>
-        message.includes('LynXML entries declare different engine versions')
-      ),
-    )
-      .toHaveLength(mode === 'conflicting entries' ? 1 : 0);
+    const conflicts = warnings.filter(message =>
+      message.includes('LynXML entries declare different engine versions')
+    );
+    if (new Set(versions).size > 1) {
+      expect(conflicts).toEqual([
+        expect.stringContaining(`(3.7, 3.9). Using "${expected}".`),
+      ]);
+    } else {
+      expect(conflicts).toEqual([]);
+    }
   },
 );
 
@@ -149,13 +132,13 @@ it('reads the current XML target on cold, cached and updated web builds', async 
   await writeXml(file, '3.9');
   const rslib = await createRslib({
     cwd: fileURLToPath(new URL('..', import.meta.url)),
-    config: defineBundle({
+    config: defineExternalBundleRslibConfig({
       id: 'card',
       source: { entry: { card: file } },
       performance: { buildCache: { cacheDirectory: path.join(root, 'cache') } },
       plugins: [pluginLynx()],
       output: { distPath: { root: out } },
-    }, { target: 'web' }),
+    }, { target: 'web', engineVersion: '3.5' }),
   });
   const readTarget = async () => {
     const result = await rslib.build();

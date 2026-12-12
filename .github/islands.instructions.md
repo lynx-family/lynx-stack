@@ -68,4 +68,4 @@ Pass an explicit empty object for payload-free preview handshake messages, inclu
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.
 
-Keep optional external LynXML target inference in the Islands build adapter. Wrap the public Rslib config factory so the adapter can distinguish an omitted target from an explicit `3.5`. Keep inline resources on their host bundle's target. Exercise the public config in the LynXML example by decoding its emitted bundles.
+Use the standard external bundle config for Island producers. Vanilla reads the engine version from the bundle’s direct LynXML entries. Inline resources inherit their containing bundle’s target. Verify version precedence by decoding the emitted bundle.

@@ -1,5 +1,5 @@
 ---
-"@lynx-js/islands": minor
+"@lynx-js/rsbuild-plugin": patch
 ---
 
-Add `withLynxmlEngineVersion` to `@lynx-js/islands/rsbuild` to infer the target of an external bundle from its LynXML entries.
+Use the engine version declared by direct LynXML entries when encoding an external bundle. When entries disagree, warn and use the configured target or its default.

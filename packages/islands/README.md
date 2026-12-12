@@ -94,19 +94,11 @@ in each bundle's runtime, `mountIsland('default', id, container, props)` on the 
 and its exports local to their thread; only the `{ name }`
 descriptor travels through host props.
 
-### External LynXML engine version
-
-Use `withLynxmlEngineVersion` from `@lynx-js/islands/rsbuild` around
-`defineExternalBundleRslibConfig` when an external bundle should inherit the
-version declared by its LynXML entries. An explicit `engineVersion` takes
-precedence, including `3.5`. Conflicting entry versions produce a warning and
-use the preset's default. JavaScript-only bundles and older hosts without
-document lookup also use the preset's default. Inline resources inherit the
-target of the bundle containing them.
-
 ## Island producers
 
 For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
+
+An external bundle uses the `engine-version` declared by its direct LynXML entries. When those entries declare different versions, the build warns and uses the configured `engineVersion`. JavaScript-only entries also use the configured version. The default is `3.5`. Inline resources inherit their containing bundle’s target.
 
 Inline resources use the same producer contract. `registerIsland(factory)` only
 exposes the producer module's `create` export; `registerInlineIsland(name, load)`

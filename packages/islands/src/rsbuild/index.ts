@@ -10,8 +10,6 @@ import type { RsbuildPlugin } from '@rsbuild/core';
 
 import { configureInlineIslands } from './inline.js';
 
-export { withLynxmlEngineVersion } from './lynxmlEngineVersion.js';
-
 /** Options for building Island resources. @public */
 export interface PluginIslandsOptions {
   /**

@@ -63,6 +63,9 @@ export function pluginVanilla(): RsbuildPlugin {
       )
       if (api.context.callerName === 'rslib') {
         // External bundles supply their own thread entries and template.
+        api.processAssets({ stage: 'additional' }, ({ compilation }) => {
+          applyExternalLynxmlEngineVersion(compilation)
+        })
         api.modifyBundlerChain((chain, { CHAIN_ID }) => {
           const layers =
             api.useExposed<{ MAIN_THREAD: string, BACKGROUND: string }>(
@@ -149,6 +152,51 @@ export function pluginVanilla(): RsbuildPlugin {
       })
     },
   }
+}
+
+function applyExternalLynxmlEngineVersion(
+  compilation: Rspack.Compilation,
+): void {
+  const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation)
+  hooks.beforeEncode.tapPromise(
+    { name: PLUGIN_NAME, stage: -1 },
+    async args => {
+      const { compilerOptions, sourceContent } = args.encodeData
+      if (sourceContent.appType !== 'DynamicComponent') return args
+
+      // Only direct entries set the target. Inline and imported resources inherit it.
+      const versions = new Set<string>()
+      for (const group of args.chunkGroups) {
+        if (!group.isInitial() || group.name == null) continue
+        const entry = compilation.entries.get(group.name)
+        for (const dependency of entry?.dependencies ?? []) {
+          const module = compilation.moduleGraph.getResolvedModule(dependency)
+          if (
+            !(module instanceof compilation.compiler.webpack.NormalModule)
+          ) continue
+          const file = module.resourceResolveData?.path
+          if (file?.endsWith('.lynxml')) {
+            const document = await getLynxmlDocument(compilation, file)
+            versions.add(document.engineVersion)
+          }
+        }
+      }
+
+      const [version] = versions
+      if (versions.size > 1) {
+        compilation.warnings.push(
+          new compilation.compiler.webpack.WebpackError(
+            `${args.filenameTemplate}: LynXML entries declare different engine versions (${
+              [...versions].sort().join(', ')
+            }). Using "${compilerOptions.targetSdkVersion}".`,
+          ),
+        )
+      } else if (version !== undefined) {
+        compilerOptions.targetSdkVersion = version
+      }
+      return args
+    },
+  )
 }
 
 function checkVanillaEntries(

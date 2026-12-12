@@ -39,22 +39,18 @@ For example, use this `rslib.config.js` to enable the shorthand for a `label.lyn
 <!-- eslint-disable import/no-unresolved -- These packages are resolved in the consuming Rslib project. -->
 
 ```js
-import {
-  pluginIslands,
-  withLynxmlEngineVersion,
-} from '@lynx-js/islands/rsbuild';
+import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
-const defineBundle = withLynxmlEngineVersion(defineExternalBundleRslibConfig);
-export default defineBundle({
+export default defineExternalBundleRslibConfig({
   id: 'label',
   source: { entry: { label: './label.lynxml' } },
   plugins: [pluginLynx(), pluginIslands()],
-});
+}, { engineVersion: '3.9' });
 ```
 
-The named entry `label` identifies the Island within the bundle. The external bundle uses the document’s declared engine version by default. Set `engineVersion` to override it or to target the same version with older build plugins. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
+The named entry `label` identifies the Island within the bundle. The bundle uses the document’s declared engine version. For JavaScript entries or conflicting LynXML declarations, the build uses its configured `engineVersion`, which defaults to `3.5`. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
 
 `pluginIslands()` also defines `__ISLAND__` as `true` in both thread scripts. If the LynXML source also needs to open directly in a native host for debugging, load the [Direct native preview](./lynxml-direct-preview.md) reference for the guarded entry.
 
@@ -102,22 +98,18 @@ An external bundle can also carry inline resources. In its Rslib configuration:
 <!-- eslint-disable import/no-unresolved -- These packages are resolved in the consuming Rslib project. -->
 
 ```js
-import {
-  pluginIslands,
-  withLynxmlEngineVersion,
-} from '@lynx-js/islands/rsbuild';
+import { pluginIslands } from '@lynx-js/islands/rsbuild';
 import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config';
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
-const defineBundle = withLynxmlEngineVersion(defineExternalBundleRslibConfig);
-export default defineBundle({
+export default defineExternalBundleRslibConfig({
   id: 'card',
   source: { entry: { card: './xml/card.lynxml' } },
   plugins: [
     pluginLynx(),
     pluginIslands({ inline: { badge: './xml/badge.lynxml' } }),
   ],
-});
+}, { engineVersion: '3.9' });
 ```
 
 The card's renderer can call `mountIsland('default', 'badge', container, props)`
