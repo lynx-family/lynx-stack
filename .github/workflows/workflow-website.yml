@@ -61,7 +61,9 @@ jobs:
           mkdir -p website/doc_build/zh
           cp -r packages/genui/playground/dist website/doc_build/genui
           cp -r packages/genui/playground/dist website/doc_build/zh/genui
-      - name: Upload artifact
+      # Only Deploy consumes the Pages artifact. PRs and merge groups still build the full site.
+      - name: Upload Pages artifact
+        if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: website/doc_build
