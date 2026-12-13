@@ -289,7 +289,10 @@ describe('MessageProcessor.replaceMessages', () => {
     ]);
     expect(accepted).toBe(false);
     expect(events.mock.calls[0]?.[0]).toMatchObject({
-      error: { message: 'Surface already exists' },
+      error: {
+        code: 'INTEGRITY_ERROR',
+        message: 'Surface already exists',
+      },
     });
     expect(processor.getSurfaces().get('s')).toBe(before);
     expect(before?.components.get('title')?.['text']).toBe('Hello');
