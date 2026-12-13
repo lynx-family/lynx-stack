@@ -29,6 +29,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          build-args: UBUNTU_MIRROR=http://mirrors.volces.com/ubuntu
           platforms: linux/amd64
           push: false
           cache-from: type=gha,scope=workspace-runtime-linux-amd64
