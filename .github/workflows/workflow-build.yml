@@ -148,7 +148,7 @@ jobs:
         if: runner.debug == '1'
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: turbo-summary-${{ runner.os }}-${{ github.sha }}
+          name: turbo-summary-${{ runner.os }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: .turbo/runs/*.json
           include-hidden-files: true
       # Publish PR previews to pkg.pr.new. Only runs on the Ubuntu build, and

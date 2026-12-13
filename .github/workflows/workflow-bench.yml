@@ -125,7 +125,7 @@ jobs:
         if: always() && env.HAS_TOS == 'true'
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: codspeed-valgrind-tmp-${{ github.sha }}
+          name: codspeed-valgrind-tmp-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/codspeed-valgrind-tmp
           include-hidden-files: true
       - name: Upload Valgrind profile to GitHub without TOS credentials
@@ -150,7 +150,7 @@ jobs:
         if: env.HAS_TOS == 'true'
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: benchmark-react-ptrace-${{ github.sha }}
+          name: benchmark-react-ptrace-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ./benchmark/react/dist/**/*.ptrace
       - name: React benchmark - Upload perfetto output to GitHub without TOS credentials
         continue-on-error: ${{ github.event_name == 'pull_request' }}

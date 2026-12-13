@@ -112,7 +112,7 @@ jobs:
         if: ${{ always() && !cancelled() && inputs.artifact-name != '' && inputs.artifact-path != '' }}
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: ${{ inputs.artifact-name }}
+          name: ${{ inputs.artifact-name }}-attempt-${{ github.run_attempt }}
           path: ${{ inputs.artifact-path }}
           if-no-files-found: ${{ inputs.artifact-if-no-files-found }}
           include-hidden-files: true
@@ -120,7 +120,7 @@ jobs:
         if: ${{ inputs.is-web && failure() }}
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: ${{ inputs.web-report-name }}
+          name: ${{ inputs.web-report-name }}-attempt-${{ github.run_attempt }}
           path: ${{ inputs.web-report-path }}
           if-no-files-found: error
           include-hidden-files: true

@@ -78,7 +78,7 @@ jobs:
         if: github.event_name == 'pull_request' && steps.github-stats.outcome == 'failure'
         uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
         with:
-          name: ${{ matrix.project.name }}-relative-ci-artifacts
+          name: ${{ matrix.project.name }}-relative-ci-artifacts-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/relative-ci-artifacts/webpack-stats.json
           if-no-files-found: error
       - name: Warn about missing RelativeCI report
