@@ -29,7 +29,8 @@ jobs:
     runs-on: physical-exclusive
     env:
       # physical-exclusive has no runner-provided TOS credentials. Fork PRs
-      # lack repository secrets, so they still upload profiles to GitHub.
+      # lack repository secrets, so profile uploads to GitHub are best effort
+      # on PRs. Benchmark execution failures still fail the job.
       HAS_TOS: ${{ secrets.ACCESS_KEY != '' && secrets.SECRET_KEY != '' && secrets.ENDPOINT != '' && secrets.BUCKET_NAME != '' && secrets.REGION != '' }}
       ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
       SECRET_KEY: ${{ secrets.SECRET_KEY }}
@@ -128,6 +129,7 @@ jobs:
           path: ${{ runner.temp }}/codspeed-valgrind-tmp
           include-hidden-files: true
       - name: Upload Valgrind profile to GitHub without TOS credentials
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         if: always() && env.HAS_TOS != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -151,6 +153,7 @@ jobs:
           name: benchmark-react-ptrace-${{ github.sha }}
           path: ./benchmark/react/dist/**/*.ptrace
       - name: React benchmark - Upload perfetto output to GitHub without TOS credentials
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         if: env.HAS_TOS != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

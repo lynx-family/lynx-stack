@@ -600,7 +600,8 @@ jobs:
       - web-core-e2e
       - website
     if: always()
-    runs-on: ubuntu-26.04
+    runs-on: lynx-ubuntu-26.04-medium
+    permissions: {}
     name: Done
     steps:
       - run: exit 1
