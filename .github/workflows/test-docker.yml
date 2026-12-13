@@ -20,8 +20,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Keep the builder's bridge within the MTU of the disposable VM's uplink.
+      - name: Set up BuildKit network
+        run: |
+          device=$(ip -j -4 route show default | jq -er '.[0].dev')
+          mtu=$(cat "/sys/class/net/$device/mtu")
+          echo "Using $device MTU $mtu for the BuildKit bridge"
+          docker network create --driver bridge --opt "com.docker.network.driver.mtu=$mtu" buildkit
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=buildkit
       - name: Build workspace image
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
