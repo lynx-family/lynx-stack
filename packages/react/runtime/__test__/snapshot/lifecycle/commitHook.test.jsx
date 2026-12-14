@@ -101,7 +101,7 @@ describe('replaceCommitHook', () => {
 
       replaceCommitHook();
       expect(typeof options.__c).toBe('function');
-      expect(typeof options.renderComponent).toBe('function');
+      expect('renderComponent' in options).toBe(false);
       removeCommitHookForTesting();
       expect('__c' in options).toBe(false);
       expect('renderComponent' in options).toBe(false);

@@ -1045,13 +1045,16 @@ describe('independent root timing isolation', () => {
 
   it('isolates legacy flags set before Preact assigns the parent DOM', () => {
     globalEnvManager.switchToBackground();
+    const checkpoints = [];
     class EarlyUpdate extends Component {
       constructor(props) {
         super(props);
         this.setState({ __lynx_timing_flag: 'constructor' });
+        checkpoints.push(timing.mock.calls.slice());
       }
       componentWillMount() {
         this.setState({ __lynx_timing_flag: 'willMount' });
+        checkpoints.push(timing.mock.calls.slice());
       }
       render() {
         return null;
@@ -1059,12 +1062,41 @@ describe('independent root timing isolation', () => {
     }
     const timing = lynx.getNativeApp().markTiming;
     timing.mockClear();
-    render(<EarlyUpdate />, createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }));
+    const shared = <EarlyUpdate />;
+    Object.freeze(shared.props);
+    render(shared, createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }));
     expect(timing).not.toHaveBeenCalled();
-    render(<EarlyUpdate />, __root);
-    expect(timing).toHaveBeenCalledWith('constructor', 'updateSetStateTrigger');
-    expect(timing).toHaveBeenCalledWith('willMount', 'updateSetStateTrigger');
+    render(shared, __root);
+    const first = ['constructor', 'updateSetStateTrigger'];
+    const second = ['willMount', 'updateSetStateTrigger'];
+    expect(checkpoints).toEqual([[], [], [first], [first, second]]);
     pageTiming.resetTimingState();
+  });
+
+  it('keeps the outer constructor isolated after catching a nested render failure', () => {
+    globalEnvManager.switchToBackground();
+    const timing = lynx.getNativeApp().markTiming;
+    function Broken() {
+      throw new Error('inner');
+    }
+    class Outer extends Component {
+      constructor(props) {
+        super(props);
+        expect(() => render(<Broken />, __root)).toThrow('inner');
+        this.setState({ __lynx_timing_flag: 'outer' });
+      }
+      render() {
+        return null;
+      }
+    }
+    timing.mockClear();
+    render(
+      <view>
+        <Outer />
+      </view>,
+      createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }),
+    );
+    expect(timing).not.toHaveBeenCalledWith('outer', 'updateSetStateTrigger');
   });
 
   it('does not start or leak page timing state when a root without timing renders or updates', async function() {
