@@ -62,6 +62,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
   let release: ((report?: (error: unknown) => void) => void) | undefined;
   let lease: object | undefined;
   let instance: MountedIsland<Props> | undefined;
+  let failedFirstMount: Pick<ContainerInput<Props>, 'url' | 'name'> | undefined;
   let refRevision: number | undefined;
   let unbind: (() => void) | undefined;
   let currentEmit: MainThreadEventBridge | undefined;
@@ -97,6 +98,7 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
       containerId = undefined;
       release = undefined;
       instance = undefined;
+      failedFirstMount = undefined;
       unbind = undefined;
       refRevision = undefined;
       lease = undefined;
@@ -168,6 +170,14 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
         report(error);
       }
     }
+    // The first-screen error is replayed to BTS when its worklet hydrates.
+    // Reattaching that same ref must not mount the failed entry a second time.
+    const failed = failedFirstMount;
+    failedFirstMount = undefined;
+    if (
+      failed && !input.firstScreen && failed.url === input.url
+      && failed.name === input.name
+    ) return;
     try {
       if (!input.showingFallback && !instance && input.bundleName) {
         const mounted: MountedIsland<Props> = {
@@ -214,6 +224,9 @@ function createIslandContainer<Props>(): IslandContainer<Props> {
             emit,
           );
         } catch (error) {
+          if (input.firstScreen) {
+            failedFirstMount = { url: input.url, name: input.name };
+          }
           mounted.active = false;
           clearPendingReplies();
           throw error;

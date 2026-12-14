@@ -1622,9 +1622,11 @@ test('fallback transitions from loading to error on failed download and persists
 });
 
 test('fallback shows error when main-thread mount throws and recovers when switching entries', async () => {
+  let attempts = 0;
   inlineModules.main.registerInlineIsland('broken', () => ({
     create: () => ({
       render() {
+        attempts++;
         throw Error('render boom');
       },
       update: rstest.fn(),
@@ -1668,6 +1670,7 @@ test('fallback shows error when main-thread mount throws and recovers when switc
   expect(container.querySelector('text')?.textContent).toBe(
     'err:Error: render boom',
   );
+  expect(attempts).toBe(1);
   expect(onError).toHaveBeenCalledExactlyOnceWith('Error: render boom');
 
   rerender(ui('healthy'));
