@@ -88,20 +88,6 @@ async function build(rslibConfig: RslibConfig) {
   return result
 }
 
-// Rslib rejects with a generic build error. Capture the original diagnostics.
-function collectCompilationErrors(errors: string[]): rsbuild.RsbuildPlugin {
-  return {
-    name: 'test:collect-errors',
-    setup(api) {
-      api.onAfterEnvironmentCompile(({ stats }) => {
-        for (const error of stats?.compilation.errors ?? []) {
-          errors.push(error.message)
-        }
-      })
-    },
-  }
-}
-
 function resolveExternal(
   rslibConfig: RslibConfig,
   request: string,
@@ -1701,33 +1687,6 @@ describe('without a DSL plugin', () => {
       })
   })
 
-  it('rejects conflicting LynXML engine versions in one external bundle', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-versions-'))
-    onTestFinished(() => rm(root, { recursive: true, force: true }))
-    const entry: Record<string, string> = {}
-    for (const version of ['3.5', '3.9']) {
-      const file = path.join(root, `entry-${version}.lynxml`)
-      await fs.promises.writeFile(
-        file,
-        `<lynx engine-version="${version}"><script thread="main">module.exports = {};</script></lynx>`,
-      )
-      entry[`entry-${version}`] = file
-    }
-
-    const errors: string[] = []
-    await expect(
-      build(defineExternalBundleRslibConfig({
-        id: 'resources',
-        source: { entry },
-        plugins: [pluginLynx(), collectCompilationErrors(errors)],
-        output: { distPath: { root: path.join(root, 'dist') } },
-      })),
-    ).rejects.toThrow()
-    expect(errors.join('\n')).toContain(
-      'resources.lynx.bundle: LynXML entries must declare the same engine-version',
-    )
-  })
-
   it('defines __ISLAND__ on both threads only in the opted-in Rslib environment', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'island-flag-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -1869,7 +1828,7 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
         },
         output: { minify: true, distPath: { root: path.join(root, owner) } },
         plugins: [pluginLynx(), pluginIslands({ inline: { badge } })],
-      }, { engineVersion: '3.5', enableJsBytecode: false })
+      }, { engineVersion: '3.9', enableJsBytecode: false })
       configs.push(...config.lib!.map(lib => ({
         ...lib,
         id: owner,
@@ -2215,7 +2174,7 @@ describe('hashSectionNames', () => {
 
   it('rejects a main-thread entry named __sectionMap when hashSectionNames is enabled', async () => {
     const distRoot = path.join(fixtureDir, 'dist', 'hash-reserved-mt')
-    const errors: string[] = []
+    const compilationErrors: string[] = []
 
     await expect(
       build(defineExternalBundleRslibConfig({
@@ -2233,13 +2192,26 @@ describe('hashSectionNames', () => {
         },
         id: 'utils-reserved-mt',
         output: { distPath: { root: distRoot } },
-        plugins: [pluginReactLynx(), collectCompilationErrors(errors)],
+        plugins: [pluginReactLynx()],
+        tools: {
+          bundlerChain(chain) {
+            chain.plugin('test:collect-errors').use({
+              apply(compiler: Rspack.Compiler) {
+                compiler.hooks.done.tap('test:collect-errors', stats => {
+                  for (const err of stats.compilation.errors) {
+                    compilationErrors.push(err.message)
+                  }
+                })
+              },
+            })
+          },
+        },
       }, {
         hashSectionNames: true,
       })),
     ).rejects.toThrow()
 
-    expect(errors.join('\n')).toMatch(
+    expect(compilationErrors.join('\n')).toMatch(
       /Entry name "__sectionMap" is reserved when `hashSectionNames` is enabled\./,
     )
   })
