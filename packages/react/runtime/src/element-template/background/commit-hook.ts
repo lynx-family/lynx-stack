@@ -11,7 +11,7 @@ import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
-import { captureCommitRoot, getCommitRoot } from '../../core/commit-root.js';
+import { getCommitRoot } from '../../core/commit-root.js';
 import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
@@ -27,7 +27,6 @@ import { createElementTemplateUpdateEvent } from '../protocol/update-event.js';
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
-let restoreRenderComponent: () => void;
 
 export function resetElementTemplateCommitState(): void {
   pageElementTemplateRoot.reset();
@@ -152,7 +151,6 @@ export function installElementTemplateCommitHook(): void {
   installed = true;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
-  restoreRenderComponent = captureCommitRoot();
 
   hook(options, COMMIT, (originalCommit, vnode, commitQueue) => {
     if (__BACKGROUND__) {
@@ -176,7 +174,6 @@ export function uninstallElementTemplateCommitHookForTesting(): void {
     return;
   }
   installed = false;
-  restoreRenderComponent();
   if (previousCommit) {
     options[COMMIT] = previousCommit;
     previousCommit = undefined;

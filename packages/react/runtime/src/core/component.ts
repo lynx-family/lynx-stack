@@ -7,6 +7,7 @@
 import { Component } from 'preact';
 
 import { globalCommitContext } from './commit-context.js';
+import { skipPageTiming } from './mount-timing.js';
 import { PerfSpecificKey, markTimingLegacy, shouldTrackLegacyTiming } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
@@ -142,7 +143,7 @@ function installComponentCompat(): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      if (shouldTrackLegacyTiming(this[PARENT_DOM]?.ownerDocument)) {
+      if (!this.props?.[skipPageTiming] && shouldTrackLegacyTiming(this[PARENT_DOM]?.ownerDocument)) {
         globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
         markTimingLegacy('updateSetStateTrigger', timingFlag);
       }

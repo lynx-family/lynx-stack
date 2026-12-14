@@ -8,7 +8,8 @@ import type { BTSPageRuntime, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { markTiming as markMtsTiming } from '@lynx-js/lynx-runtime/mts';
 
-import { CATCH_ERROR, COMMIT, PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
+import { installMountTiming } from './mount-timing.js';
+import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
 
 const PerformanceTimingKeys = [
   'updateSetStateTrigger',
@@ -54,9 +55,6 @@ let globalPipelineOptions: PipelineOptions | undefined;
 let globalPipelinePage: BTSPageRuntime | undefined;
 let activeTimingAPIOptions: TimingAPIOptions | undefined;
 let didInstallTimingAPIHooks = false;
-// Constructors and componentWillMount can call setState before Preact sets
-// _parentDom. Retain only the timing decision across nested render() calls.
-const renderTiming: boolean[] = [];
 
 interface TimingAPIOptions {
   shouldStartUpdatePipeline: (ownerDocument?: unknown) => boolean;
@@ -129,14 +127,10 @@ function setPipeline(pipeline: PipelineOptions | undefined): void {
 }
 
 function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
-  if (ownerDocument === undefined && renderTiming.length) {
-    return renderTiming[renderTiming.length - 1]!;
-  }
   return activeTimingAPIOptions?.shouldTrackLegacyTiming(ownerDocument) ?? true;
 }
 
 function resetTimingState(): void {
-  renderTiming.length = 0;
   timingFlag = undefined;
   shouldMarkDiffVdomStart = false;
   shouldMarkDiffVdomEnd = false;
@@ -172,7 +166,6 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     /* v8 ignore stop */
 
     const startPipeline = timingAPIOptions.beginPipeline ?? beginPipeline;
-    renderTiming.push(timingAPIOptions.shouldTrackLegacyTiming(ownerDocument));
     if (__JS__ && timingAPIOptions.shouldStartUpdatePipeline(ownerDocument)) {
       if (!globalPipelineOptions) {
         startPipeline(false, PipelineOrigins.updateTriggeredByBts);
@@ -181,25 +174,6 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
       if (shouldMarkDiffVdomStart) {
         markTimingLegacy('updateDiffVdomStart');
       }
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const oldCommit = options[COMMIT];
-  options[COMMIT] = (vnode, queue) => {
-    renderTiming.pop();
-    oldCommit?.(vnode, queue);
-  };
-
-  // An uncaught render error skips COMMIT. A handled boundary still commits.
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const oldCatchError = options[CATCH_ERROR];
-  options[CATCH_ERROR] = (error, vnode, oldVNode, info) => {
-    try {
-      oldCatchError(error, vnode, oldVNode, info);
-    } catch (unhandled) {
-      renderTiming.length = 0;
-      throw unhandled;
     }
   };
 
@@ -214,10 +188,17 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     /* v8 ignore stop */
   };
 
+  // Page-only applications never need the class mount hook.
+  let mountHookInstalled = false;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
   options[ROOT] = (vnode, parentDom) => {
-    helper((parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument);
+    const document = (parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument;
+    if (!mountHookInstalled && !shouldTrackLegacyTiming(document)) {
+      installMountTiming(shouldTrackLegacyTiming);
+      mountHookInstalled = true;
+    }
+    helper(document);
     /* v8 ignore start */
     oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */
