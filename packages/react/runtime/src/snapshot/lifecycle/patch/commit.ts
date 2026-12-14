@@ -26,7 +26,8 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
-import { captureCommitRoot, finishRender, getCommitRoot } from '../../../core/commit-root.js';
+import { getCommitRoot } from '../../../core/commit-root.js';
+import { installDataOwner } from '../../../core/data-owner.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -202,7 +203,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
 
 let commitHookInstalled = false;
 let previousCommit: typeof options[typeof COMMIT];
-let restoreRenderComponent: () => void;
+let restoreDataOwner: () => void;
 
 /**
  * Replaces Preact's default commit hook with our custom implementation.
@@ -215,7 +216,7 @@ function replaceCommitHook(): void {
   commitHookInstalled = true;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
-  restoreRenderComponent = captureCommitRoot();
+  restoreDataOwner = installDataOwner();
 
   options[COMMIT] = (vnode, commitQueue) => {
     // Skip commit phase for MT runtime
@@ -225,7 +226,6 @@ function replaceCommitHook(): void {
       return;
     }
 
-    finishRender();
     isRendering.value = false;
 
     flushSnapshotRoot(getCommitRoot<BackgroundSnapshotRoot>(vnode));
@@ -251,7 +251,7 @@ function removeCommitHookForTesting(): void {
   } else {
     delete options[COMMIT];
   }
-  restoreRenderComponent();
+  restoreDataOwner();
 }
 
 /**
