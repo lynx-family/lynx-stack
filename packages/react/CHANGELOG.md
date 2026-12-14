@@ -1,5 +1,38 @@
 # @lynx-js/react
 
+## 0.130.0
+
+### Minor Changes
+
+- Support React 18 and React 19 type definitions in ReactLynx. This release also updates the directives documentation and improves Snapshot diagnostics for namespaced attributes. ([#4511](https://github.com/lynx-family/lynx-stack/pull/4511))
+
+  - Remove 14 legacy `@types/react` type re-exports dropped in React 19 (`CFactory`, `ChildContextProvider`, `ClassicFactory`, `ComponentFactory`, `ComponentSpec`, `Factory`, `FunctionComponentFactory`, `Mixin`, `ReducerAction`, `ReducerStateWithoutAction`, `SFCFactory`, `SVGFactory`, `VFC`, `VoidFunctionComponent`) from `types/react.d.ts`. Consumers on `@types/react@18` who imported these deprecated aliases from `@lynx-js/react` should import them directly from `react` or migrate to the non-deprecated replacements.
+  - Narrow the `@lynx-js/react/compat` default export type to match the actual runtime object (removing non-default named exports such as `root` from the default type) and align the `useDeferredValue` JSDoc with Preact's current synchronous identity behavior.
+  - Remove the outdated TTI restriction on main-thread functions from `packages/react/docs/directives.md`.
+  - Emit a compile-time span diagnostic instead of panicking on unsupported namespaced attributes on built-in elements in `swc_plugin_snapshot`.
+- Adopt `@lynx-js/lynx-runtime` in `@lynx-js/react` for host lifecycle, cross-thread messaging, page data/globalProps access, timing, and event listeners across Snapshot, Element Template, and worklet runtimes. ([#4459](https://github.com/lynx-family/lynx-stack/pull/4459))
+
+- **BREAKING CHANGE:** Remove the `@lynx-js/react/internal/document` entry point. Custom host integrations must create Snapshot and ElementTemplate nodes through the parent container's `ownerDocument` instead of the global document adapter. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+
+  Upgrade the bundled Preact fork from `@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422` to `@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3` with ownerDocument-based host node creation ([changes](https://github.com/lynx-family/internal-preact/compare/40db422...0223bd3)).
+
+  Initialize the main-thread Snapshot document lazily so unused main-thread rendering code can be removed from background bundles.
+
+### Patch Changes
+
+- Call `onFirstScreenTreeReady()` at the end of `ssrHydrate()` and stop resetting `firstScreenSync.isMarkedReady` during SSR hydration, fixing a deadlock where `rLynxFirstScreenSyncReady` never dispatched `LifecycleConstant.firstScreen` after SSR hydration. ([#4518](https://github.com/lynx-family/lynx-stack/pull/4518))
+
+- Fix `useSyncExternalStore` reading `getServerSnapshot` instead of `getSnapshot` during main-thread first-screen rendering. ([#4540](https://github.com/lynx-family/lynx-stack/pull/4540))
+
+  Main-thread first-screen rendering sets Preact's `options[SKIP_EFFECTS] = true` (`options.__s = true`) to skip effects, which Preact 11's `useSyncExternalStore` interprets as SSR and routes to `getServerSnapshot`. Libraries such as Zustand pass `getInitialState` as `getServerSnapshot`, causing synchronous store updates made before or during first-screen rendering to be ignored on the main thread. `@lynx-js/react` now reads `getSnapshot()` directly on the main thread while delegating to `preact/compat` on the background thread.
+- Store background operations on the default page's owner document in the Snapshot and Element Template runtimes. ([#4521](https://github.com/lynx-family/lynx-stack/pull/4521))
+
+- Remove `@lynx-js/react/experimental/transfer`, the `TransferRegistry` re-export from `@lynx-js/react/internal`, and the associated runtime and examples. The transfer protocol is no longer part of the core ReactLynx runtime. ([#4488](https://github.com/lynx-family/lynx-stack/pull/4488))
+
+- Bind background `ownerDocument` per instance and consolidate remaining page-scoped background state (`removals`, `portalInserts`, `commitTasks`, and Element Template `hydrated`) onto `BackgroundSnapshotRoot` and `BackgroundElementTemplateRoot`. ([#4528](https://github.com/lynx-family/lynx-stack/pull/4528))
+- Updated dependencies [[`2d1b42b`](https://github.com/lynx-family/lynx-stack/commit/2d1b42b459118d341a82592ecf4540a2e59f350f), [`335abd1`](https://github.com/lynx-family/lynx-stack/commit/335abd156f19bfd983ac35ca9a2aa4b15b019634)]:
+  - @lynx-js/lynx-runtime@0.0.3
+
 ## 0.129.6
 
 ### Patch Changes
