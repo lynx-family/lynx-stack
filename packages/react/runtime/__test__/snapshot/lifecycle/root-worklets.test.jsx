@@ -5,7 +5,14 @@
 import { createBackgroundSnapshotRoot, hydrateBackgroundSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { Component, options, render } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createRef, useEffect, useImperativeHandle, useMainThreadRef, useState } from '../../../src/index';
+import {
+  root as pageRoot,
+  createRef,
+  useEffect,
+  useImperativeHandle,
+  useMainThreadRef,
+  useState,
+} from '../../../src/index';
 import {
   disposeWorkletRoot,
   onHydrationFinished,
@@ -221,6 +228,39 @@ it('captures render ownership for later calls and hydrates only B queued work', 
   apply(b.commits.shift());
   await waitSchedule();
   expect(bDone).toHaveBeenLastCalledWith('B again');
+});
+
+it('keeps a pending page worklet for page hydration while an independent root commits', async () => {
+  globalEnvManager.switchToMainThread();
+  registerWorklet('main-thread', 'queued-call', name => name);
+  pageRoot.render(null);
+  renderPage({});
+  const frame = __OnLifecycleEvent.mock.lastCall;
+  globalEnvManager.switchToBackground();
+  pageRoot.render(null);
+  const pageResult = runOnMainThread({ _wkltId: 'queued-call' })('page');
+
+  let siblingResult;
+  function Sibling() {
+    siblingResult = runOnMainThread({ _wkltId: 'queued-call' })('sibling');
+    return null;
+  }
+  const sibling = mount(<Sibling />);
+  hydrateBackgroundSnapshotRoot(sibling.root, { id: -200, type: 'root' });
+  const commit = sibling.commits.shift();
+  expect(commit.patch.delayedRunOnMainThreadData.map(call => call.params)).toEqual([['sibling']]);
+  apply(commit);
+  await expect(siblingResult).resolves.toBe('sibling');
+  destroyBackgroundSnapshotRoot(sibling.root);
+
+  lynx.getApp().OnLifecycleEvent(...frame);
+  const [method, payload, complete] = lynx.getNativeApp().callLepusMethod.mock.lastCall;
+  expect(JSON.parse(payload.data).delayedRunOnMainThreadData.map(call => call.params)).toEqual([['page']]);
+  globalEnvManager.switchToMainThread();
+  globalThis[method](payload);
+  globalEnvManager.switchToBackground();
+  complete();
+  await expect(pageResult).resolves.toBe('page');
 });
 
 it('binds effect and cleanup calls and ignores a late return for a destroyed root', async () => {
