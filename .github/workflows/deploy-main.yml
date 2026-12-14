@@ -148,6 +148,8 @@ jobs:
     with:
       runs-on: lynx-custom-container
       is-web: true
+      web-report-name: "playwright-web-elements"
+      web-report-path: "packages/web-platform/web-elements/playwright-report"
       run: |
         echo "open files limit before: soft=$(ulimit -Sn), hard=$(ulimit -Hn)"
         ulimit -Sn "$(ulimit -Hn)"
@@ -165,6 +167,7 @@ jobs:
     with:
       runs-on: lynx-custom-container
       is-web: true
+      web-report-name: "playwright-web-core"
       run: |
         echo "open files limit before: soft=$(ulimit -Sn), hard=$(ulimit -Hn)"
         ulimit -Sn "$(ulimit -Hn)"

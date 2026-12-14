@@ -1,5 +1,11 @@
 # @lynx-js/react-umd
 
+## 0.130.0
+
+### Patch Changes
+
+- Export `@lynx-js/lynx-runtime/bts` (`LynxRuntimeBTS`) and `@lynx-js/lynx-runtime/mts` (`LynxRuntimeMTS`) from `@lynx-js/react-umd` and add them to the built-in `reactlynx` externals preset so external bundles share the same runtime module instance with ReactLynx. ([#4459](https://github.com/lynx-family/lynx-stack/pull/4459))
+
 ## 0.129.6
 
 No changes in this release.

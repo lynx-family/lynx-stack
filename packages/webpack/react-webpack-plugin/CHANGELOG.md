@@ -1,5 +1,11 @@
 # @lynx-js/react-webpack-plugin
 
+## 0.15.5
+
+### Patch Changes
+
+- Allow ReactLynx 0.130 in peer dependency ranges while retaining support for previously accepted releases. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+
 ## 0.15.4
 
 ### Patch Changes

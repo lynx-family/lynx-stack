@@ -170,6 +170,82 @@ export function expandA2UIMessage(message: A2UIMessage): A2UIMessage[] {
   ];
 }
 
+const MAX_AGENT_ARG_DEPTH = 1000;
+
+function validateAgentRendererCall(
+  callObj: {
+    '@call': string;
+    catalogId?: string;
+    args?: Record<string, unknown>;
+  },
+  catalog: A2UICatalog,
+  errors: string[],
+  // Depth of this call's parameter values. The call object itself was
+  // already depth-checked by walkAgentRendererArgs (or is the outer call).
+  argsDepth: number,
+): void {
+  const callName = callObj['@call'];
+  const callCatalogId = callObj.catalogId ?? catalog.id;
+  const definition = catalog.functions?.find(fn => fn.name === callName);
+  if (
+    callCatalogId !== catalog.id || !definition
+    || !['agentOnly', 'rendererOrAgent'].includes(
+      definition.allowedCallers ?? 'rendererOnly',
+    )
+    || definition.requiresUserActivation
+  ) {
+    errors.push(
+      `Invalid agent invocation of renderer function "${callName}".`,
+    );
+  }
+  if (callObj.args) {
+    // Walk parameter values; the args map itself is never a function call.
+    for (const arg of Object.values(callObj.args)) {
+      walkAgentRendererArgs(arg, catalog, errors, argsDepth);
+    }
+  }
+}
+
+function walkAgentRendererArgs(
+  value: unknown,
+  catalog: A2UICatalog,
+  errors: string[],
+  depth: number,
+): void {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return;
+  }
+  if (depth >= MAX_AGENT_ARG_DEPTH) {
+    errors.push(
+      `callRendererFunction argument nesting exceeds maximum depth (${MAX_AGENT_ARG_DEPTH}).`,
+    );
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      walkAgentRendererArgs(item, catalog, errors, depth + 1);
+    }
+    return;
+  }
+  if (!isRecord(value)) return;
+  if (typeof value['@call'] === 'string') {
+    validateAgentRendererCall(
+      value as {
+        '@call': string;
+        catalogId?: string;
+        args?: Record<string, unknown>;
+      },
+      catalog,
+      errors,
+      depth + 1,
+    );
+    return;
+  }
+  for (const item of Object.values(value)) {
+    walkAgentRendererArgs(item, catalog, errors, depth + 1);
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -570,20 +646,12 @@ export function validateA2UIOutput(
         providedPaths.push({ surfaceId: sId, path: p });
       }
     } else if ('callRendererFunction' in msg) {
-      const call = msg.callRendererFunction.callFunction;
-      const definition = catalog.functions?.find(fn =>
-        fn.name === call['@call']
+      validateAgentRendererCall(
+        msg.callRendererFunction.callFunction,
+        catalog,
+        errors,
+        0,
       );
-      if (
-        call.catalogId !== catalog.id || !definition
-        || !['agentOnly', 'rendererOrAgent'].includes(
-          definition.allowedCallers ?? 'rendererOnly',
-        )
-      ) {
-        errors.push(
-          `Invalid agent invocation of renderer function "${call['@call']}".`,
-        );
-      }
     } else if ('deleteSurface' in msg && msg.deleteSurface) {
       const surfaceId = msg.deleteSurface.surfaceId;
       surfaces.delete(surfaceId);
