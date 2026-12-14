@@ -27,7 +27,6 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { getCommitRoot } from '../../../core/commit-root.js';
-import { installDataOwner } from '../../../core/data-owner.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -203,7 +202,6 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
 
 let commitHookInstalled = false;
 let previousCommit: typeof options[typeof COMMIT];
-let restoreDataOwner: () => void;
 
 /**
  * Replaces Preact's default commit hook with our custom implementation.
@@ -216,7 +214,6 @@ function replaceCommitHook(): void {
   commitHookInstalled = true;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
-  restoreDataOwner = installDataOwner();
 
   options[COMMIT] = (vnode, commitQueue) => {
     // Skip commit phase for MT runtime
@@ -251,7 +248,6 @@ function removeCommitHookForTesting(): void {
   } else {
     delete options[COMMIT];
   }
-  restoreDataOwner();
 }
 
 /**
