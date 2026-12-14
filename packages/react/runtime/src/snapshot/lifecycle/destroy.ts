@@ -4,7 +4,7 @@
 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import { delayedEvents } from './event/delayEvents.js';
+import { resetSnapshotEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { destroyBackgroundSnapshotRoot } from './root.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
@@ -27,9 +27,9 @@ function destroyBackground(): void {
     // Clear delayed events which should not be executed after destroyed.
     // This is important when the page is performing a reload.
     delayedLifecycleEvents.length = 0;
-    if (delayedEvents) {
-      delayedEvents.length = 0;
-    }
+    // IDs remain monotonic on in-place reload; keep tombstones for late events.
+    // Terminal entry destruction clears them through the registered destroy task.
+    resetSnapshotEvents(false);
     resetSnapshotBackgroundFunctionRuntime();
     resetSnapshotMainThreadFunctionRuntime();
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {

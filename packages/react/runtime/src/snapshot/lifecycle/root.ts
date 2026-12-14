@@ -5,7 +5,8 @@
 import { render } from 'preact';
 import type { ComponentChild, ContainerNode } from 'preact';
 
-import { flushSnapshotRootEvents } from './event/rootEvents.js';
+import { takeFrameEvents } from './event/delayEvents.js';
+import { dispatchSnapshotRootEvent, flushSnapshotRootEvents } from './event/rootEvents.js';
 import { dispatchRootPatch, enqueueRemovalTask } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
 import { installSnapshotRootScope } from './rootScope.js';
@@ -71,6 +72,11 @@ function hydrateBackgroundSnapshotRoot(
   const commitTaskId = enqueueRemovalTask(root, removals);
   dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
   flushSnapshotRootEvents(container);
+  if (root.dispatchPatch) {
+    for (const [handlerName, data] of takeFrameEvents(frame)) {
+      dispatchSnapshotRootEvent(container, { handlerName, data, reloadVersion: root.reloadVersion });
+    }
+  }
   return snapshotPatch;
 }
 
@@ -101,6 +107,8 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
     if (root !== pageSnapshotRoot) {
       root.events.length = 0;
       root.mainThreadCalls.length = 0;
+      root.afterApplyTasks.length = 0;
+      root.requestCommit = undefined;
       dropFunctionCallReturnIds([...root.functionReturnIds], false);
       root.functionReturnIds.clear();
       releaseBackgroundFunctionContexts(root.backgroundContextIds);
@@ -118,7 +126,7 @@ export function reloadBackgroundSnapshotRoot(
 ): BackgroundSnapshotInstance {
   const root = container.ownerDocument;
   destroyBackgroundSnapshotRoot(container);
-  const replacement = createBackgroundSnapshotRoot({ dispatchPatch: root.dispatchPatch! });
+  const replacement = createBackgroundSnapshotRoot({ dispatchPatch: root.dispatchPatch!, commitMode: root.commitMode });
   replacement.ownerDocument.reloadVersion = root.reloadVersion + 1;
   render(jsx, replacement as unknown as ContainerNode);
   return replacement;

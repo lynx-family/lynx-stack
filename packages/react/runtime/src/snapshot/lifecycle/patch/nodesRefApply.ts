@@ -13,6 +13,7 @@
  */
 
 import { snapshotDestroyList } from '../../snapshot/list.js';
+import { detachedHosts, releaseSnapshotResource } from '../../snapshot/mainThreadResources.js';
 import { unref } from '../../snapshot/ref.js';
 import { snapshotInstanceManager } from '../../snapshot/snapshot.js';
 import type { SnapshotInstance } from '../../snapshot/snapshot.js';
@@ -54,6 +55,7 @@ export function applyNodesRefInsertBefore(
   // `ensureElements` always sets `__element_root` for any registered
   // snapshot type, so the `!` is just there for the type checker.
   const childRoot = child.__element_root!;
+  detachedHosts.set(child, host);
   // `beforeId` is `null` for append-style inserts: preact passes `before =
   // null`, our `before?.__id` evaluates to `undefined`, and the patch's JSON
   // round-trip turns that `undefined` slot into `null`. A numeric `beforeId`
@@ -115,5 +117,6 @@ export function applyNodesRefRemoveChild(
     delete v.__elements;
     delete v.__element_root;
     snapshotInstanceManager.values.delete(v.__id);
+    releaseSnapshotResource(v);
   });
 }

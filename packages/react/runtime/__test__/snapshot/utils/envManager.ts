@@ -8,6 +8,7 @@ import {
   pageSnapshotRoot,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
+import { resetSnapshotEvents } from '../../../src/snapshot/lifecycle/event/delayEvents.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
 import { __root, setRoot } from '../../../src/root.js';
@@ -95,6 +96,7 @@ export class EnvManager {
       isMarkedReady: false,
       isTreeReady: false,
     });
+    resetSnapshotEvents();
     const workletImpl = this.target.lynxWorkletImpl;
     if (workletImpl?._jsFunctionLifecycleManager?.recreate) {
       workletImpl._jsFunctionLifecycleManager = workletImpl._jsFunctionLifecycleManager.recreate();

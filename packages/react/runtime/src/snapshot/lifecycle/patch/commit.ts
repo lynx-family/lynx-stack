@@ -23,7 +23,7 @@ import { options } from 'preact';
 
 import type { MTSFlushOptions, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
-import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
+import type { JsFnHandle, RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { captureCommitRoot, finishRender, getCommitRoot } from '../../../core/commit-root.js';
@@ -61,6 +61,7 @@ interface Patch {
 interface PatchList {
   patchList: Patch[];
   delayedRunOnMainThreadData?: RunWorkletCtxData[];
+  afterApplyTasks?: JsFnHandle[];
   flushOptions?: MTSFlushOptions;
 }
 
@@ -146,31 +147,35 @@ function dispatchRootPatch(
 
   if (root.dispatchPatch) {
     if (isHydration) sendMTRefInitValueToMainThread();
+    if (root.commitMode === 'ordered') {
+      root.requestCommit ??= () => submitRootPatch(root, root.takePatch()!);
+      if (root.afterApplyTasks.length) patchList.afterApplyTasks = root.afterApplyTasks.splice(0);
+    }
     if (root.mainThreadCalls.length) patchList.delayedRunOnMainThreadData = root.mainThreadCalls.splice(0);
   }
   const dispatch = root.dispatchPatch ?? dispatchPagePatch;
-  dispatch(
-    { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
-    () => {
-      if (root.disposed) return;
-      if (isHydration) {
-        root.commitTasks.forEach((task, id) => {
-          if (id > commitTaskId) {
-            return;
-          }
-          task();
-          root.commitTasks.delete(id);
-        });
-      } else {
-        const task = root.commitTasks.get(commitTaskId);
-        if (task) {
-          task();
-          root.commitTasks.delete(commitTaskId);
+  const finish = () => {
+    if (root.disposed) return;
+    if (isHydration) {
+      root.commitTasks.forEach((task, id) => {
+        if (id > commitTaskId) {
+          return;
         }
+        task();
+        root.commitTasks.delete(id);
+      });
+    } else {
+      const task = root.commitTasks.get(commitTaskId);
+      if (task) {
+        task();
+        root.commitTasks.delete(commitTaskId);
       }
-      if (root.dispatchPatch && !root.commitTasks.size) runDelayedUiOps(root);
-    },
-  );
+    }
+    if (root.dispatchPatch && root.commitMode === 'native' && !root.commitTasks.size) runDelayedUiOps(root);
+  };
+  dispatch({ id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions }, finish);
+  // Ordered hosts send ref operations with the patch. Local cleanup does not need an acknowledgement.
+  if (root.commitMode === 'ordered') finish();
 }
 
 export function submitRootPatch(root: BackgroundSnapshotRoot, patch: SnapshotPatch): void {

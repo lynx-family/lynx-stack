@@ -18,8 +18,9 @@ import { getSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
 import type { FirstScreenData } from '../lifecycle/constant.js';
 import { destroyBackground } from '../lifecycle/destroy.js';
-import { delayedEvents, delayedPublishEvent } from '../lifecycle/event/delayEvents.js';
+import { delayedPublishEvent, isAcceptedFrameId, takeFrameEvents } from '../lifecycle/event/delayEvents.js';
 import { delayLifecycleEvent, delayedLifecycleEvents } from '../lifecycle/event/delayLifecycleEvents.js';
+import { routeSnapshotRootEvent } from '../lifecycle/event/rootEvents.js';
 import { removeCtxNotFoundEventListener } from '../lifecycle/patch/error.js';
 import { runDelayedUiOps } from '../lifecycle/ref/delay.js';
 import { reloadBackground } from '../lifecycle/reload-background.js';
@@ -30,12 +31,12 @@ import { destroyWorklet } from '../worklet/destroy.js';
 
 export { runWithForce };
 
-let currentPublishEvent = delayedPublishEvent;
+let currentPublishEvent = queuePublishEvent;
 
 function injectTt(): void {
   'background only';
   const page = bindPage();
-  currentPublishEvent = delayedPublishEvent;
+  currentPublishEvent = queuePublishEvent;
   const tt = lynx.getApp();
   tt.OnLifecycleEvent = onLifecycleEvent;
   tt.processCardConfig = () => {
@@ -57,7 +58,7 @@ function onLifecycleEvent([type, data]: [LifecycleConstant, unknown]) {
   const hasRootRendered = CHILDREN in __root;
   // never called `render(<App/>, __root)`
   // happens if user call `root.render()` async
-  if (!hasRootRendered) {
+  if (!hasRootRendered && type !== LifecycleConstant.publishEvent) {
     delayLifecycleEvent(type, data);
     return;
   }
@@ -135,19 +136,15 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
           beforeDispatch() {
             // TODO: It seems `delayedEvents` and `delayedLifecycleEvents` should be merged into one array to ensure the proper order of events.
             flushDelayedLifecycleEvents();
-            if (delayedEvents) {
-              delayedEvents.forEach((args) => {
-                const [handlerName, data] = args;
-                // eslint-disable-next-line prefer-const
-                let [idStr, ...rest] = handlerName.split(':');
-                while (firstScreenEventIdSwap[idStr!]) idStr = firstScreenEventIdSwap[idStr!]?.toString();
-                try {
-                  publishEvent([idStr, ...rest].join(':'), data);
-                } catch (e) {
-                  lynx.reportError(e as Error);
-                }
-              });
-              delayedEvents.length = 0;
+            for (const [handlerName, data] of takeFrameEvents(before, firstScreenEventIdSwap)) {
+              // eslint-disable-next-line prefer-const
+              let [idStr, ...rest] = handlerName.split(':');
+              while (firstScreenEventIdSwap[idStr!]) idStr = firstScreenEventIdSwap[idStr!]?.toString();
+              try {
+                publishEvent([idStr, ...rest].join(':'), data);
+              } catch (e) {
+                lynx.reportError(e as Error);
+              }
             }
 
             currentPublishEvent = publishEvent;
@@ -193,6 +190,12 @@ function dispatchEvent(handlerName: string, data: EventDataType): void {
 }
 
 function publishEvent(handlerName: string, data: EventDataType): void {
+  if (routeSnapshotRootEvent(handlerName, data)) return;
+  const id = Number(handlerName.split(':', 1)[0]);
+  if (id < 0 && !backgroundSnapshotInstanceManager.values.has(id) && !isAcceptedFrameId(id)) {
+    delayedPublishEvent(handlerName, data);
+    return;
+  }
   lynx.getApp().callBeforePublishEvent?.(data);
   let snapshotId: number | undefined;
   const getSnapshotId = () => snapshotId ??= Number(handlerName.split(':')[0]);
@@ -242,6 +245,13 @@ function publishEvent(handlerName: string, data: EventDataType): void {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();
   }
+}
+
+function queuePublishEvent(handlerName: string, data: EventDataType): void {
+  if (routeSnapshotRootEvent(handlerName, data)) return;
+  const id = Number(handlerName.split(':', 1)[0]);
+  if (isAcceptedFrameId(id) && !backgroundSnapshotInstanceManager.values.has(id)) return;
+  delayedPublishEvent(handlerName, data);
 }
 
 function updateGlobalProps(newData: Record<string, any>): void {

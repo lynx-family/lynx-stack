@@ -37,6 +37,7 @@ import type { PageTiming } from '../../core/performance.js';
 import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
+import type { JsFnHandle } from '../../worklet-runtime/bindings/types.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
@@ -239,6 +240,10 @@ export class BackgroundSnapshotInstance {
   ): void {
     if (node.__removed_from_tree) {
       node.__removed_from_tree = false;
+      traverseSnapshotInstance(node, child => {
+        backgroundSnapshotInstanceManager.values.set(child.__id, child);
+        child.ownerDocument.nodes.add(child);
+      });
       // This is only called by `lazy`/`Suspense` through `appendChild` so beforeNode is always undefined.
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
@@ -339,10 +344,9 @@ export class BackgroundSnapshotInstance {
   }
 
   tearDown(): void {
+    // Suspense may still retain this detached tree after its lookup entries expire.
+    // Keep its logical links so a later appendChild can reconstruct every descendant.
     traverseSnapshotInstance(this, v => {
-      v.__parent = null;
-      v.__previousSibling = null;
-      v.__nextSibling = null;
       backgroundSnapshotInstanceManager.values.delete(v.__id);
       v.ownerDocument.nodes.delete(v);
     });
@@ -553,6 +557,7 @@ export interface RootPatchPayload {
 export interface BackgroundSnapshotRootOptions {
   dispatchPatch?: (payload: RootPatchPayload, onApplied: () => void) => void;
   timing?: PageTiming;
+  commitMode?: 'native' | 'ordered';
 }
 
 // Kept standalone rather than extending `SnapshotDocument` so bundlers can
@@ -564,6 +569,9 @@ export class BackgroundSnapshotRoot {
   disposed = false;
   reloadVersion = 0;
   readonly events: SnapshotRootEvent[] = [];
+  readonly afterApplyTasks: JsFnHandle[] = [];
+  readonly commitMode: 'native' | 'ordered';
+  requestCommit: (() => void) | undefined;
   readonly mainThreadCalls: RunWorkletCtxData[] = [];
   readonly functionReturnIds: Set<number> = new Set();
   readonly backgroundContextIds: Set<number> = new Set();
@@ -582,6 +590,7 @@ export class BackgroundSnapshotRoot {
   constructor(options?: BackgroundSnapshotRootOptions) {
     this.dispatchPatch = options?.dispatchPatch;
     this.timing = options?.timing;
+    this.commitMode = options?.commitMode ?? 'native';
   }
 
   createElement(type: string): BackgroundSnapshotInstance {

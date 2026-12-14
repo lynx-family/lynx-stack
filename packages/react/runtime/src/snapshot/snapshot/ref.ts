@@ -21,18 +21,24 @@ type Ref = OrdinaryRef<RefProxy> & {
 };
 
 function unref(snapshot: SnapshotInstance, recursive: boolean): void {
-  snapshot.__worklet_ref_set?.forEach(v => {
-    if (v) {
-      workletUnRef(v as Worklet | WorkletRefImpl<Element>);
-    }
-  });
-  snapshot.__worklet_ref_set?.clear();
-
-  if (recursive) {
-    snapshot.childNodes.forEach(it => {
-      unref(it, recursive);
+  let failure: { value: unknown } | undefined;
+  function visit(node: SnapshotInstance): void {
+    node.__worklet_ref_set?.forEach(v => {
+      if (v) {
+        try {
+          workletUnRef(v as Worklet | WorkletRefImpl<Element>);
+        } catch (error) {
+          failure ??= { value: error };
+        }
+      }
     });
+    node.__worklet_ref_set?.clear();
+    if (recursive) {
+      node.childNodes.forEach(child => visit(child));
+    }
   }
+  visit(snapshot);
+  if (failure) throw failure.value;
 }
 
 function updateRef(

@@ -5,7 +5,7 @@
 import { cloneElement, render as preactRender } from 'preact';
 import { act } from 'preact/test-utils';
 import { within } from '@testing-library/dom';
-import { disposeWorkletRoot, withWorkletRoot, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import { withWorkletRoot, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { updateSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import {
@@ -13,11 +13,12 @@ import {
   hydrateBackgroundSnapshotRoot,
   createBackgroundSnapshotRoot,
 } from '../../../../runtime/lib/snapshot/lifecycle/root.js';
+import { destroyMainThreadSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/mainThreadRoot.js';
 import { render as renderMainThread } from '../../../../runtime/lib/snapshot/renderToOpcodes/index.js';
 import { SnapshotInstance } from '../../../../runtime/lib/snapshot/snapshot/snapshot.js';
 
 /** Test-only native host adapter. Creating a root does not deliver its first screen. */
-export function renderSnapshotRoot(ui, container) {
+export function renderSnapshotRoot(ui, container, { ordered = false, deferCommits = false } = {}) {
   const scope = new WorkletRootScope();
   lynxTestingEnv.switchToMainThread();
   const mainRoot = new SnapshotInstance('root');
@@ -27,16 +28,23 @@ export function renderSnapshotRoot(ui, container) {
   const frame = JSON.parse(JSON.stringify(mainRoot));
 
   lynxTestingEnv.switchToBackgroundThread();
+  const commits = [];
+  function apply({ patchList, patchOptions, onApplied }) {
+    lynxTestingEnv.switchToMainThread();
+    updateSnapshotRoot(
+      { data: JSON.stringify(patchList), patchOptions },
+      0,
+      scope,
+    );
+    lynxTestingEnv.switchToBackgroundThread();
+    if (!ordered) onApplied();
+  }
   const backgroundRoot = createBackgroundSnapshotRoot({
+    commitMode: ordered ? 'ordered' : 'native',
     dispatchPatch({ patchList, patchOptions }, onApplied) {
-      lynxTestingEnv.switchToMainThread();
-      updateSnapshotRoot(
-        { data: JSON.stringify(patchList), patchOptions },
-        0,
-        scope,
-      );
-      lynxTestingEnv.switchToBackgroundThread();
-      onApplied();
+      const commit = { patchList, patchOptions, onApplied };
+      if (deferCommits) commits.push(commit);
+      else apply(commit);
     },
   });
   act(() => preactRender(cloneElement(ui), backgroundRoot));
@@ -45,13 +53,13 @@ export function renderSnapshotRoot(ui, container) {
     ...within(container),
     container,
     hydrate: () => act(() => hydrateBackgroundSnapshotRoot(backgroundRoot, frame)),
+    flush: () =>
+      act(() => {
+        while (commits.length) apply(commits.shift());
+      }),
     unmount: () => {
-      lynxTestingEnv.switchToBackgroundThread();
-      // Commit Portal removals before retiring the document's patch buffer.
-      act(() => preactRender(null, backgroundRoot));
       lynxTestingEnv.switchToMainThread();
-      mainRoot.removeChildren();
-      disposeWorkletRoot(scope);
+      destroyMainThreadSnapshotRoot(mainRoot, scope);
       lynxTestingEnv.switchToBackgroundThread();
       act(() => destroyBackgroundSnapshotRoot(backgroundRoot));
     },
