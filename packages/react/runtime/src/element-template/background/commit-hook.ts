@@ -10,7 +10,8 @@ import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEve
 import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
-import { captureCommitRoot, finishRender, getCommitRoot } from '../../core/commit-root.js';
+import { getCommitRoot } from '../../core/commit-root.js';
+import { installDataOwner } from '../../core/data-owner.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -26,7 +27,7 @@ import { createElementTemplateUpdateEvent } from '../protocol/update-event.js';
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
-let restoreRenderComponent: () => void;
+let restoreDataOwner: () => void;
 
 export function resetElementTemplateCommitState(): void {
   pageElementTemplateRoot.reset();
@@ -155,11 +156,10 @@ export function installElementTemplateCommitHook(): void {
   installed = true;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
-  restoreRenderComponent = captureCommitRoot();
+  restoreDataOwner = installDataOwner();
 
   hook(options, COMMIT, (originalCommit, vnode, commitQueue) => {
     if (__BACKGROUND__) {
-      finishRender();
       clearElementTemplateRenderScope();
       flushElementTemplateRoot(getCommitRoot<BackgroundElementTemplateRoot>(vnode), false);
     }
@@ -180,7 +180,7 @@ export function uninstallElementTemplateCommitHookForTesting(): void {
     return;
   }
   installed = false;
-  restoreRenderComponent();
+  restoreDataOwner();
   if (previousCommit) {
     options[COMMIT] = previousCommit;
     previousCommit = undefined;

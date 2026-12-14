@@ -21,7 +21,9 @@ describe('initProfileHook installation', () => {
   it.each(['main', 'background'] as const)('preserves profiling callback contracts on %s', async target => {
     envManager.resetEnv(target);
     const { Component, createElement, options } = await import('preact');
-    const { COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, RENDER } = await import('../../../src/shared/render-constants.js');
+    const { COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, PARENT_DOM, RENDER } = await import(
+      '../../../src/shared/render-constants.js'
+    );
     const previousHooks = {
       [COMMIT]: options[COMMIT],
       [DIFF]: options[DIFF],
@@ -88,6 +90,8 @@ describe('initProfileHook installation', () => {
     options[DIFFED]?.(vnode);
 
     if (target === 'background') {
+      const { pageElementTemplateRoot } = await import('../../../src/element-template/background/instance.js');
+      instance[PARENT_DOM] = pageElementTemplateRoot.createElement('view') as unknown as import('preact').ContainerNode;
       options[COMMIT]?.(vnode, commitQueue);
       expect(oldCommit.mock.calls).toEqual([[vnode, commitQueue]]);
       expect(oldCommit.mock.contexts).toEqual([undefined]);
