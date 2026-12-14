@@ -9,7 +9,7 @@ function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
 }
 
 function shouldStartUpdatePipeline(ownerDocument?: unknown): boolean {
-  return shouldTrackLegacyTiming(ownerDocument) && pageElementTemplateRoot.patch.length > 0;
+  return ownerDocument === pageElementTemplateRoot && pageElementTemplateRoot.patch.length > 0;
 }
 
 function initTimingAPI(): void {

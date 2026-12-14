@@ -101,7 +101,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    options[RENDER_COMPONENT]?.({} as unknown as object, null);
+    options[RENDER_COMPONENT]?.({} as unknown as object, { __P: pageElementTemplateRoot.createElement('view') } as any);
 
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
       'pipelineID',
@@ -113,6 +113,8 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
     const other = new BackgroundElementTemplateRoot();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    options.__?.({}, {} as any);
+    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     expect(shouldTrackLegacyTiming(other)).toBe(false);
@@ -127,7 +129,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     markTimingLegacy('updateSetStateTrigger', 'flag');
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
-    options.__?.({} as unknown as object, {} as unknown as object);
+    options.__?.({}, pageElementTemplateRoot.createElement('view'));
 
     expect(nativeMarkTiming.mock.calls).toEqual([
       ['flag', 'updateSetStateTrigger'],
@@ -142,7 +144,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
     nativeMarkTiming.mockClear();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    options[RENDER_COMPONENT]?.({} as unknown as object, null);
+    options[RENDER_COMPONENT]?.({} as unknown as object, { __P: pageElementTemplateRoot.createElement('view') } as any);
 
     expect(nativeMarkTiming).not.toHaveBeenCalled();
     expect(globalThis.lynx.performance._markTiming.mock.calls).toEqual([

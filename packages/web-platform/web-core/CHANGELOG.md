@@ -1,5 +1,47 @@
 # @lynx-js/web-core
 
+## 0.29.0
+
+### Minor Changes
+
+- Add a `fetch` event to `<lynx-view>`, modeled on the service worker `FetchEvent`. It fires before the view fetches a template bundle (the card, lazy components and external bundles) or a background script loaded asynchronously over http(s). Call `event.respondWith(response)` synchronously to provide the response; otherwise the view fetches the request as before. The event bubbles, so one listener on an ancestor can answer for several views. ([#4526](https://github.com/lynx-family/lynx-stack/pull/4526))
+
+  ```ts
+  view.addEventListener('fetch', (event) => {
+    const fetchEvent = event as LynxFetchEvent;
+    const { request } = fetchEvent;
+    if (request.url.endsWith('.web.bundle')) {
+      fetchEvent.respondWith(
+        caches.match(request).then((cached) => cached ?? fetch(request)),
+      );
+    }
+  });
+  ```
+
+  The response body is transferred to the thread that needs it, so template bundles are still read and decoded in the decode worker, and scripts in the background thread.
+
+### Patch Changes
+
+- Move `__DestroyLifetime` listeners from `lynx.getEngine()` to `lynx.getNative()` on both threads. Render and data updates remain on `lynx.getEngine()`; both sources are listener-only and scoped to the card. ([#4513](https://github.com/lynx-family/lynx-stack/pull/4513))
+
+- Combine imported stylesheet scopes into a single `:where()` guard, omit redundant scopes for global imports, and preserve scope guards on generated child rules. ([#4512](https://github.com/lynx-family/lynx-stack/pull/4512))
+
+- Use the host page’s font family for unstyled text by default. Set `enableCSSInheritance` to inherit the font family from parent Lynx views and text elements. For server-rendered pages without JavaScript, set `--lynx-host-font-family` on the host to supply the default inside styled ancestors. ([#4504](https://github.com/lynx-family/lynx-stack/pull/4504))
+
+- Report a failed asynchronous background script load to the `loadScriptAsync` callback, so a lazily loaded chunk whose script cannot be fetched or parsed rejects instead of never settling. ([#4526](https://github.com/lynx-family/lynx-stack/pull/4526))
+
+- Support `lynx.getJSContext()` on the background thread and `lynx.getCoreContext()` on the main thread for synchronous events within the same card. During SSR, `getCoreContext()` returns an empty object like `getJSContext()`. Cross-thread routing is unchanged. ([#4532](https://github.com/lynx-family/lynx-stack/pull/4532))
+
+- Guard disposed and unready main-thread lifecycle paths (`LynxViewInstance`, `createIFrameRealm`) and read `customElements.get` in `ScrollViewMouseDrag` for legacy browsers where `whenDefined` resolves to `undefined`. ([#4534](https://github.com/lynx-family/lynx-stack/pull/4534))
+
+- Attach main-thread first-layout `timing` snapshot to the existing `<lynx-view>` `load` event detail without altering `timing` event semantics. ([#4537](https://github.com/lynx-family/lynx-stack/pull/4537))
+
+- Apply Lynx flex and linear container layout to the page root, including during server rendering. ([#4523](https://github.com/lynx-family/lynx-stack/pull/4523))
+- Updated dependencies [[`42cfe4d`](https://github.com/lynx-family/lynx-stack/commit/42cfe4d41adc9ffc72089f1be6f3f217fc8a0124), [`869b7a6`](https://github.com/lynx-family/lynx-stack/commit/869b7a61c2ec2f44d013d767de05a54c24f0c248), [`199981b`](https://github.com/lynx-family/lynx-stack/commit/199981b31419d6c2eef574f87829e9edc813d9cf), [`79c9cf3`](https://github.com/lynx-family/lynx-stack/commit/79c9cf36b65e4d4b9462d7b392d10245b8e14827), [`8f1e112`](https://github.com/lynx-family/lynx-stack/commit/8f1e112d22a2211c95337d5e3f1fd22d34dc16ca)]:
+  - @lynx-js/lynx-xml@0.2.0
+  - @lynx-js/web-elements@0.12.22
+  - @lynx-js/web-worker-rpc@0.29.0
+
 ## 0.28.0
 
 ### Minor Changes
