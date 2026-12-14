@@ -64,6 +64,12 @@ across instances. Renderer state remains independent for each native container.
 Background evaluation and `onBackgroundReady` still happen separately from the
 initial main-thread render.
 
+Inline LynXML uses the host bundle's engine version and page settings.
+The build warns if an inline document declares a different `engine-version`
+or sets a root `config` attribute. The host ignores that attribute. Set shared
+page options with `pluginLynxConfig()` in the host build. Older hosts without
+LynXML document lookup skip these checks.
+
 Inline styles use the current build's CSS pipeline; they are not
 isolated from other page styles. Configured resources add to the current package
 size even if a particular render does not mount them. Changes are published with
@@ -93,6 +99,8 @@ descriptor travels through host props.
 ## Island producers
 
 For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
+
+An external bundle uses the `engine-version` declared by its direct LynXML entries. All LynXML entries in the same bundle must declare the same version or the build fails. JavaScript-only bundles use the configured `engineVersion`, which defaults to `3.5`. Inline resources inherit their containing bundle’s target.
 
 Inline resources use the same producer contract. `registerIsland(factory)` only
 exposes the producer module's `create` export; `registerInlineIsland(name, load)`

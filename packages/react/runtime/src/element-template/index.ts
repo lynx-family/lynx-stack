@@ -17,7 +17,6 @@ import {
   isValidElement,
   lazy,
   memo,
-  useSyncExternalStore,
 } from 'preact/compat';
 import type { Consumer, FC, ReactNode } from 'react';
 
@@ -32,6 +31,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from '@lynx-js/react/hooks';
 
 import { pageElementTemplateRoot } from './background/instance.js';
@@ -80,19 +80,7 @@ export default {
   createElement,
 };
 
-export {
-  Children,
-  createRef,
-  Fragment,
-  isValidElement,
-  memo,
-  forwardRef,
-  Suspense,
-  lazy,
-  createElement,
-  cloneElement,
-  useSyncExternalStore,
-};
+export { Children, createRef, Fragment, isValidElement, memo, forwardRef, Suspense, lazy, createElement, cloneElement };
 
 const _InitData = /* @__PURE__ */ factory<InitData>(
   {

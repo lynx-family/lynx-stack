@@ -105,6 +105,8 @@ describe('ElementTemplate performance timing (current api)', () => {
     initTimingAPI();
     const other = new BackgroundElementTemplateRoot();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    options.__?.({}, {} as any);
+    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     expect(other.timing).toBeUndefined();

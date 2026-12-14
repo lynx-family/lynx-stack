@@ -1,5 +1,12 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.16.12
+
+### Patch Changes
+
+- Updated dependencies [[`46462ac`](https://github.com/lynx-family/lynx-stack/commit/46462ac37d95b8c1ee135a5dca56822b06560982), [`b1c8e2b`](https://github.com/lynx-family/lynx-stack/commit/b1c8e2bc1445657a0883576f486748979e28af40), [`1f66d91`](https://github.com/lynx-family/lynx-stack/commit/1f66d914620db1f5bec820b365ab5c4f6211617d), [`53b78a1`](https://github.com/lynx-family/lynx-stack/commit/53b78a1a2120907277b878ba1e0c6de473f58328), [`1f66d91`](https://github.com/lynx-family/lynx-stack/commit/1f66d914620db1f5bec820b365ab5c4f6211617d), [`a7cbe79`](https://github.com/lynx-family/lynx-stack/commit/a7cbe79bd29c50adb7aabc56a9a03309ff9b20e5), [`79c9cf3`](https://github.com/lynx-family/lynx-stack/commit/79c9cf36b65e4d4b9462d7b392d10245b8e14827), [`fa6e243`](https://github.com/lynx-family/lynx-stack/commit/fa6e24387bbba4fdc976c204e5410dfa89167d31), [`8f1e112`](https://github.com/lynx-family/lynx-stack/commit/8f1e112d22a2211c95337d5e3f1fd22d34dc16ca)]:
+  - @lynx-js/web-core@0.29.0
+
 ## 0.16.11
 
 ### Patch Changes

@@ -8,12 +8,13 @@ import { promisify } from 'node:util';
 
 import { expect, test } from '@rstest/core';
 
-test(
-  'configured XML uses the shared loader and joins the host bundle',
-  async () => {
+test.each(['current', 'legacy'])(
+  'configured XML uses the shared loader and joins the %s host bundle',
+  async host => {
     // Build tools run in Node, outside the ReactLynx component test transform.
     const { stdout } = await promisify(execFile)(process.execPath, [
       fileURLToPath(new URL('./fixtures/build-inline.mjs', import.meta.url)),
+      host,
     ], { timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
     expect(stdout).toContain('inline-build-verified');
   },
