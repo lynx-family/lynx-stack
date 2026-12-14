@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkletEvents } from '@lynx-js/react/worklet-runtime/bindings';
-import { options } from 'preact';
+import { options, render } from 'preact';
+import type { ContainerNode } from 'preact';
+import {
+  createBackgroundElementTemplateRoot,
+  destroyBackgroundElementTemplateRoot,
+} from '../../../../src/element-template/background/root.js';
 import { commitPage } from '../../test-utils/debug/commit.js';
 import { Component, createElement } from 'preact/compat';
 
@@ -341,6 +346,28 @@ describe('ElementTemplate commit hook', () => {
     expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
     commitPage();
     expect(ref).not.toHaveBeenCalled();
+  });
+
+  it('attributes init data subscriptions to the independent document even after a page render', () => {
+    const dataChange = installDataChangeHarness();
+    const independent = createBackgroundElementTemplateRoot({ dispatchPatch: vi.fn() });
+    function Subscriber() {
+      useInitData();
+      return null;
+    }
+    try {
+      lynx.__initData = { msg: 'before' };
+      render(createElement(Subscriber, null), independent as unknown as ContainerNode);
+      root.render(createElement('view'));
+      lynx.__initData = { msg: 'after' };
+      dataChange.emitDataChanged();
+      expect(independent.ownerDocument.commit.flushOptions.triggerDataUpdated).toBe(true);
+      expect(pageElementTemplateRoot.commit.flushOptions.triggerDataUpdated).toBeUndefined();
+      dataChange.flushScheduledRenders();
+    } finally {
+      destroyBackgroundElementTemplateRoot(independent);
+      dataChange.restore();
+    }
   });
 
   it('dispatches triggerDataUpdated when useInitData observes a data change', () => {

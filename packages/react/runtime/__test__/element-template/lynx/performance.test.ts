@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { options } from 'preact';
+import { Component, createElement, options, render } from 'preact';
+import type { ContainerNode } from 'preact';
+import { installComponentCompat } from '../../../src/core/component.js';
 
 import {
   BackgroundElementTemplateRoot,
@@ -146,6 +148,28 @@ describe('ElementTemplate performance timing (current api)', () => {
 });
 
 describe('ElementTemplate performance timing (legacy api)', () => {
+  it('marks a page constructor synchronously and skips independent class mounts', () => {
+    installComponentCompat(pageElementTemplateRoot);
+    initTimingAPI();
+    const counts: number[] = [];
+    class Early extends Component<object, { __lynx_timing_flag: string }> {
+      constructor(props: object) {
+        super(props);
+        this.setState({ __lynx_timing_flag: 'constructor' });
+        counts.push(nativeMarkTiming.mock.calls.length);
+      }
+      override render() {
+        return null;
+      }
+    }
+    for (const doc of [new BackgroundElementTemplateRoot(), pageElementTemplateRoot]) {
+      render(createElement(Early, null), doc.createElement('view') as unknown as ContainerNode);
+    }
+    expect(counts).toEqual([0, 1]);
+    expect(nativeMarkTiming.mock.calls[0]).toEqual(['constructor', 'updateSetStateTrigger']);
+    pageElementTemplateRoot.commit.reset();
+  });
+
   it('markTimingLegacy follows update timing flag flow', () => {
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
     expect(nativeMarkTiming).toHaveBeenCalledWith('flag', 'updateSetStateTrigger');

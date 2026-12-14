@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { options } from 'preact';
-import { captureCommitRoot } from '../../src/core/commit-root.js';
-import { ROOT } from '../../src/shared/render-constants.js';
+import { installDataOwner } from '../../src/core/data-owner.js';
+import { RENDER } from '../../src/shared/render-constants.js';
 import { expect, it } from 'vitest';
 import { CommitContext } from '../../src/core/commit-context.js';
 
@@ -25,14 +25,14 @@ it('takes a stable commit without clearing reentrant work or a sibling', () => {
   expect(b.flushOptions).toEqual({});
 });
 
-it('restores a missing root hook after uninstall', () => {
+it('restores a missing render hook after uninstall', () => {
   const original = { ...options };
   try {
-    delete options[ROOT];
-    const uninstall = captureCommitRoot();
-    expect(options[ROOT]).toBeTypeOf('function');
+    delete options[RENDER];
+    const uninstall = installDataOwner();
+    expect(options[RENDER]).toBeTypeOf('function');
     uninstall();
-    expect(options).not.toHaveProperty(ROOT);
+    expect(options).not.toHaveProperty(RENDER);
   } finally {
     Object.assign(options, original);
   }

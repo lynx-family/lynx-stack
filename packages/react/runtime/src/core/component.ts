@@ -7,7 +7,7 @@
 import { Component } from 'preact';
 
 import type { CommitOwner } from './commit-context.js';
-import { renderingOwner } from './commit-root.js';
+import { skipPageTiming } from './mount-timing.js';
 import { PerfSpecificKey } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
@@ -143,10 +143,8 @@ function installComponentCompat(page: CommitOwner): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      // A detached legacy component keeps the page behavior. During mount,
-      // Preact has not set _parentDom yet, so use the enclosing render.
-      const owner: CommitOwner = this[PARENT_DOM] ? this[PARENT_DOM].ownerDocument : renderingOwner() ?? page;
-      if (owner.timing) {
+      const owner: CommitOwner = this[PARENT_DOM] ? this[PARENT_DOM].ownerDocument : page;
+      if (owner.timing && !this.props?.[skipPageTiming]) {
         owner.commit.flushOptions.__lynx_timing_flag = timingFlag;
         owner.timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
       }
