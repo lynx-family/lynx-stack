@@ -51,6 +51,7 @@ const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
 export class BackgroundElementTemplateRoot {
   hydrated = false;
+  profiledPatchLength = 0;
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
@@ -70,6 +71,7 @@ export class BackgroundElementTemplateRoot {
 
   takePatch(): ElementTemplateUpdateCommandStream {
     const patch = this.patch;
+    this.profiledPatchLength += patch.length;
     this.patch = [];
     return patch;
   }

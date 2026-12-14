@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { options } from 'preact';
+import { options, render } from 'preact';
+import type { ContainerNode } from 'preact';
+import { BackgroundElementTemplateRoot } from '../../../src/element-template/background/instance.js';
 
 import { root } from '../../../src/element-template/index.js';
 import { initProfileHook } from '../../../src/element-template/debug/profile.js';
@@ -63,5 +65,25 @@ describe('element-template initProfileHook', () => {
     });
     expect(lynx.performance.profileEnd).toHaveBeenCalled();
     expect(globalCommitContext.flowIds).toBeUndefined();
+  });
+
+  it('detects changes on the component root even when the page is idle', () => {
+    const doc = new BackgroundElementTemplateRoot();
+    const container = doc.createElement('view');
+    doc.hydrated = true;
+    container.markMaterializedByHydration();
+    function Counter({ count }: { count: number }) {
+      return <text>{count}</text>;
+    }
+    function renderCounter(count: number) {
+      vi.mocked(lynx.performance.profileMark).mockClear();
+      render(<Counter count={count} />, container as unknown as ContainerNode);
+      return vi.mocked(lynx.performance.profileMark).mock.calls.some(([name, opts]) =>
+        name === 'ReactLynx::diffFinishNoPatch' && opts?.args?.componentName === 'Counter'
+      );
+    }
+    expect(renderCounter(1)).toBe(false);
+    expect(renderCounter(1)).toBe(true);
+    expect(renderCounter(2)).toBe(false);
   });
 });

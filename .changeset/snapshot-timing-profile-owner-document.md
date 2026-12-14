@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Scope Snapshot timing pipelines and background profile diff tracking to each component's `ownerDocument` instead of the singleton page root.
+Scope Snapshot and Element Template timing pipelines and background profile diff tracking to each component's `ownerDocument` instead of the singleton page root.

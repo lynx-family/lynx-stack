@@ -92,7 +92,6 @@ describe('initProfileHook installation', () => {
       expect(oldCommit.mock.calls).toEqual([[vnode, commitQueue]]);
       expect(oldCommit.mock.contexts).toEqual([undefined]);
       expect(performance.profileEnd).toHaveBeenCalledTimes(3);
-      expect(oldDiff.mock.contexts).toEqual([undefined]);
     }
     expect(oldSetState.mock.calls).toEqual([[nextState, setStateCallback]]);
     expect(oldSetState.mock.contexts).toEqual([instance]);

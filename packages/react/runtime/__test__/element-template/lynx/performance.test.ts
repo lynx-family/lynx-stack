@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { options } from 'preact';
 
-import { pageElementTemplateRoot } from '../../../src/element-template/background/instance.js';
+import {
+  BackgroundElementTemplateRoot,
+  pageElementTemplateRoot,
+} from '../../../src/element-template/background/instance.js';
 import { initTimingAPI } from '../../../src/element-template/lynx/performance.js';
 import {
   beginPipeline,
@@ -10,6 +13,7 @@ import {
   PerformanceTimingFlags,
   PipelineOrigins,
   resetTimingState,
+  shouldTrackLegacyTiming,
   setPipeline,
 } from '../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../src/element-template/protocol/opcodes.js';
@@ -103,6 +107,18 @@ describe('ElementTemplate performance timing (current api)', () => {
       'pipelineID',
       'diffVdomStart',
     );
+  });
+
+  it('ignores an independent root while the page has pending changes', () => {
+    initTimingAPI();
+    const other = new BackgroundElementTemplateRoot();
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    options.__?.({}, other.createElement('view'));
+    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
+    expect(shouldTrackLegacyTiming(other)).toBe(false);
+    expect(shouldTrackLegacyTiming(pageElementTemplateRoot)).toBe(true);
+    options.__?.({}, pageElementTemplateRoot.createElement('view'));
+    expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
 
   it('initTimingAPI triggers legacy diff start on ROOT hook', () => {

@@ -6,11 +6,44 @@ import { Component, render } from 'preact';
 import { afterEach, expect, it } from 'vitest';
 
 import renderToString from '../../../src/snapshot/renderToOpcodes';
+import { createPortal } from '../../../src/snapshot/lynx/portals';
+import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { BackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { SnapshotInstance } from '../../../src/snapshot/snapshot/snapshot';
 import { globalEnvManager } from '../utils/envManager';
 
 afterEach(() => globalEnvManager.resetEnv());
+
+it('skips patch profiling when a Preact host has no owner document', () => {
+  globalEnvManager.switchToBackground();
+  function Hostless() {
+    return null;
+  }
+  lynx.performance.profileMark.mockClear();
+  render(<Hostless />, { nodeType: 1 });
+  expect(lynx.performance.profileMark.mock.calls.some(([name]) => name === 'ReactLynx::diffFinishNoPatch')).toBe(false);
+});
+
+it('profiles an empty nested Portal commit but counts changes flushed by the Portal', () => {
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+  const container = pageSnapshotRoot.createElement('root');
+  pageSnapshotRoot.patch = [];
+  const target = { _nodeSelectToken: { type: 0, identifier: '#target' } };
+  function Parent({ label }) {
+    return createPortal(<text>{label}</text>, target);
+  }
+  function noPatchComponents(label) {
+    lynx.performance.profileMark.mockClear();
+    render(<Parent label={label} />, container);
+    return lynx.performance.profileMark.mock.calls
+      .filter(([name]) => name === 'ReactLynx::diffFinishNoPatch')
+      .map(([, opts]) => opts.args.componentName);
+  }
+  noPatchComponents('first');
+  expect(noPatchComponents('first')).toEqual(expect.arrayContaining(['Parent', 'Portal']));
+  expect(noPatchComponents('second')).not.toContain('Parent');
+});
 
 it('keeps background patch and commit profiling out of main-thread component rendering', () => {
   globalEnvManager.switchToMainThread();

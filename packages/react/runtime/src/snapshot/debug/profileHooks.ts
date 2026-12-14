@@ -6,6 +6,7 @@ import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
+import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import {
   BITS,
   COMMIT,
@@ -16,14 +17,11 @@ import {
   HOOKS,
   LIST,
   NEXT_VALUE,
-  PARENT_DOM,
   RENDER,
   VNODE,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
-import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
-import type { BackgroundSnapshotInstance, BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -189,65 +187,6 @@ export function initProfileHook(): void {
   };
 
   if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
-    const sPatchLength = Symbol('PATCH_LENGTH');
-    const sPatchRoot = Symbol('PATCH_ROOT');
-    const sPatchRef = Symbol('PATCH_REF');
-
-    type PatchedVNode = VNode & {
-      [sPatchLength]?: number;
-      [sPatchRoot]?: BackgroundSnapshotRoot;
-      [sPatchRef]?: SnapshotPatch;
-    };
-    function capturePatchLength(vnode: PatchedVNode, component: Component): void {
-      const root = (component[PARENT_DOM] as unknown as BackgroundSnapshotInstance).ownerDocument;
-      const patch = root.patch;
-      if (patch) {
-        vnode[sPatchRoot] = root;
-        vnode[sPatchRef] = patch;
-        vnode[sPatchLength] = patch.length;
-      }
-    }
-
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldDiff2 = options[DIFF2];
-    options[DIFF2] = (vnode: PatchedVNode, oldVNode) => {
-      const component = oldVNode[COMPONENT];
-      if (typeof vnode.type === 'function' && component?.[PARENT_DOM]) {
-        capturePatchLength(vnode, component);
-      }
-      oldDiff2?.(vnode, oldVNode);
-    };
-    // A mounting component has no parent container during DIFF; Preact assigns
-    // it before RENDER. Updates are captured earlier so bailouts keep their marker.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldPatchRender = options[RENDER];
-    options[RENDER] = (vnode: PatchedVNode) => {
-      if (vnode[sPatchLength] === undefined) {
-        capturePatchLength(vnode, vnode[COMPONENT]!);
-      }
-      oldPatchRender?.(vnode);
-    };
-
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldPatchDiffed = options[DIFFED];
-    options[DIFFED] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function') {
-        const patchLength = vnode[sPatchLength];
-        const root = vnode[sPatchRoot];
-        const patch = vnode[sPatchRef];
-        delete vnode[sPatchLength];
-        delete vnode[sPatchRoot];
-        delete vnode[sPatchRef];
-        if (patchLength !== undefined && root!.patch === patch && patchLength === patch!.length) {
-          // "NoPatch" is a conventional name in Lynx
-          profileMark('ReactLynx::diffFinishNoPatch', {
-            args: {
-              componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
-            },
-          });
-        }
-      }
-      oldPatchDiffed?.(vnode);
-    };
+    installPatchProfileHooks(profileMark);
   }
 }
