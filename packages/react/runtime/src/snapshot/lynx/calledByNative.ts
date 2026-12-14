@@ -16,6 +16,7 @@ import { markMainThreadTiming } from '../../core/performance.js';
 import { registerDestroyTask } from '../../core/runtime-destroy.js';
 import { __root, setRoot } from '../../root.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
+import { mountContainerRoots } from '../lifecycle/containerRoots.js';
 import {
   firstScreenSync,
   onFirstScreenSyncReady,
@@ -114,12 +115,15 @@ function renderPage(data: Readonly<Record<string, unknown>> | undefined): void {
   setupPage(__CreatePage('0', 0));
   (__root as SnapshotInstance).ensureElements();
 
+  mountContainerRoots(true);
   renderMainThread();
 
   // always call this before `__FlushElementTree`
   // (There is an implicit `__FlushElementTree` in `renderPage`)
   __pendingListUpdates.flush();
   applyRefQueue();
+
+  mountContainerRoots();
 
   if (__FIRST_SCREEN_SYNC_TIMING__ === 'immediately') {
     syncFirstScreen();

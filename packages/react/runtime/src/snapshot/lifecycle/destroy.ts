@@ -4,6 +4,7 @@
 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
+import { retireContainerRoots } from './containerRoots.js';
 import { resetSnapshotEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
 import { destroyBackgroundSnapshotRoot } from './root.js';
@@ -15,6 +16,7 @@ import { resetSnapshotMainThreadFunctionRuntime } from '../worklet/call/runOnMai
 import { resetSnapshotBackgroundFunctionRuntime } from '../worklet/ctx.js';
 
 function destroyBackground(): void {
+  retireContainerRoots(false);
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::destroyBackground');
   }

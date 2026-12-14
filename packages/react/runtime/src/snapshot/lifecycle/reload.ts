@@ -9,6 +9,7 @@
 import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import type { MTSReloadOptions } from '@lynx-js/lynx-runtime/mts';
 
+import { mountContainerRoots, retireContainerRoots } from './containerRoots.js';
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
 import { pageHost } from './pageHost.js';
 import { renderMainThread } from './render.js';
@@ -33,6 +34,7 @@ import { applyRefQueue } from '../snapshot/workletRef.js';
 function reloadMainThread(data: unknown, options: Readonly<MTSReloadOptions>): void {
   const afterReload = pageHost?.beforeReload();
   try {
+    retireContainerRoots(true);
     reloadPage(data, options);
   } finally {
     afterReload?.();
@@ -82,6 +84,7 @@ if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
 }
 
 function finishMainThreadReload(oldRoot: SnapshotInstance, options: Readonly<MTSReloadOptions>): void {
+  mountContainerRoots(true);
   renderMainThread();
   hydrate(oldRoot, __root as SnapshotInstance, {
     skipUnRef: true,
@@ -90,6 +93,7 @@ function finishMainThreadReload(oldRoot: SnapshotInstance, options: Readonly<MTS
   // always call this before `__FlushElementTree`
   __pendingListUpdates.flush();
   applyRefQueue();
+  mountContainerRoots();
 
   if (typeof lepusng_gc === 'function') {
     lepusng_gc();
