@@ -6,6 +6,7 @@ import { options } from 'preact';
 import './core/hooks/react.js';
 
 import { setupComponentStack } from './core/component-stack.js';
+import { installDataOwner } from './core/data-owner.js';
 import { lynxQueueMicrotask } from './shared/microtask.js';
 import { isProfiling } from './shared/profile.js';
 import { initElementPAPICallAlog } from './snapshot/alog/elementPAPICall.js';
@@ -69,6 +70,7 @@ if (typeof __ALOG_ELEMENT_API__ !== 'undefined' && __ALOG_ELEMENT_API__) {
 }
 
 function initBackgroundRuntime(): void {
+  installDataOwner();
   options.requestAnimationFrame = lynxQueueMicrotask;
   injectTt();
   addCtxNotFoundEventListener();

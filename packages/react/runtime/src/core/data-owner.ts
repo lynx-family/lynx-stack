@@ -18,7 +18,7 @@ export function useDataOwner(): CommitOwner | undefined {
 
 // Preact renders into a private Fragment at every root. Provide a stable
 // document for its descendants without adding a component to the user's tree.
-export function installDataOwner(): () => void {
+export function installDataOwner(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const previous = options[RENDER];
   options[RENDER] = vnode => {
@@ -33,9 +33,5 @@ export function installDataOwner(): () => void {
       }
     }
     previous?.(vnode);
-  };
-  return () => {
-    if (previous) options[RENDER] = previous;
-    else delete options[RENDER];
   };
 }
