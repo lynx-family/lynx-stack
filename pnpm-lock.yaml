@@ -2439,6 +2439,9 @@ importers:
 
   packages/rspeedy/lynx-bundle-rslib-config:
     devDependencies:
+      '@lynx-js/config-rsbuild-plugin':
+        specifier: workspace:*
+        version: link:../plugin-config
       '@lynx-js/islands':
         specifier: workspace:*
         version: link:../../islands

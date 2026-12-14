@@ -42,7 +42,10 @@ export function configureInlineIslands(
         (
           compilation: Rspack.Compilation,
           file: string,
-        ) => Promise<{ engineVersion: string }>
+        ) => Promise<{
+          engineVersion: string;
+          config?: Record<string, unknown>;
+        }>
       >(
         Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
       );
@@ -98,31 +101,41 @@ export function configureInlineIslands(
           ).apply(compiler);
           if (!getLynxmlDocument || !template) return;
           compiler.hooks.thisCompilation.tap(
-            'InlineIslandEngineVersion',
+            'InlineIslandDiagnostics',
             compilation => {
               const hooks = template.LynxTemplatePlugin
                 .getLynxTemplatePluginHooks(compilation);
               hooks.beforeEmit.tapPromise(
-                'InlineIslandEngineVersion',
+                'InlineIslandDiagnostics',
                 async args => {
                   const hostVersion =
                     args.finalEncodeOptions.compilerOptions['targetSdkVersion'];
                   if (
-                    typeof hostVersion !== 'string'
-                    || !args.chunkGroups.some(group =>
+                    !args.chunkGroups.some(group =>
                       group.isInitial() && group.name != null
                       && registeredEntries.has(group.name)
                     )
                   ) return args;
                   for (const file of files) {
-                    const { engineVersion } = await getLynxmlDocument(
-                      compilation,
-                      file,
-                    );
-                    if (engineVersion !== hostVersion) {
+                    const { engineVersion, config: pageConfig } =
+                      await getLynxmlDocument(
+                        compilation,
+                        file,
+                      );
+                    if (
+                      typeof hostVersion === 'string'
+                      && engineVersion !== hostVersion
+                    ) {
                       compilation.warnings.push(
                         new compiler.webpack.WebpackError(
                           `[pluginIslands] Ignoring engine-version "${engineVersion}" from inline LynXML ${file}; ${args.outputName} uses the host engineVersion "${hostVersion}".`,
+                        ),
+                      );
+                    }
+                    if (pageConfig !== undefined) {
+                      compilation.warnings.push(
+                        new compiler.webpack.WebpackError(
+                          `[pluginIslands] Ignoring config from inline LynXML ${file}. ${args.outputName} uses the host pageConfig. Set page options with pluginLynxConfig() in the host build.`,
                         ),
                       );
                     }

@@ -63,9 +63,10 @@ pluginIslands({ inline: { label: './xml/label.lynxml' } });
 ```
 
 Use this plugin alongside the host's DSL plugin, such as `pluginReactLynx()`.
-The host's engine version applies to inline resources. Hosts with LynXML document
-lookup warn when an inline document declares a different `engine-version`.
-Older hosts compile the same resources without checking their versions.
+Inline resources inherit the host's engine version and page settings. Hosts with
+LynXML document lookup warn about a different `engine-version` or an ignored
+root `config` attribute. Set shared page options with `pluginLynxConfig()`
+in the host build. Older hosts skip these checks.
 The path resolves relative to the build root. The build reads and watches the
 XML file, extracts both scripts and its stylesheet, and includes the generated
 code and CSS in every entry of the current bundle. Application code does not import XML as a

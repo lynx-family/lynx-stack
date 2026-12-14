@@ -44,6 +44,8 @@ Keep inline resource configuration, virtual entry generation and script/style in
 
 When the host exposes the LynXML document lookup and template hooks, compare inline LynXML's declared engine version with the host's final encoding target. Older hosts must still register and compile inline resources without this check. Share one parsed document per XML path and compilation across both thread loaders, style extraction and metadata consumers; do not walk the module graph. Parse the loader's source when available. If persistent module caching skips the loaders, read through the compilation's input filesystem on demand and share that pending parse. Warn once per mismatched document in each host bundle without changing that target or rejecting the build.
 
+Warn once per inline LynXML file and host bundle when the document declares `config`, independently of any engine version warning. Name the file and bundle, point to `pluginLynxConfig()` in the host build, and preserve the host's page settings.
+
 When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
 
 Await TASM decoder results before inspecting them: `decode_wasm` returns a Promise, unlike `decode_napi`. Cover the WASM decoder in the inline build fixture on non-Windows platforms as well so missing awaits cannot hide behind native-only local tests.

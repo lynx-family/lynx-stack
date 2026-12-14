@@ -64,9 +64,11 @@ across instances. Renderer state remains independent for each native container.
 Background evaluation and `onBackgroundReady` still happen separately from the
 initial main-thread render.
 
-Inline LynXML uses the host bundle's engine version. Hosts with the LynXML
-document lookup in `@lynx-js/rsbuild-plugin` warn when an inline document
-declares a different `engine-version`. Older hosts skip the check.
+Inline LynXML uses the host bundle's engine version and page settings.
+The build warns if an inline document declares a different `engine-version`
+or sets a root `config` attribute. The host ignores that attribute. Set shared
+page options with `pluginLynxConfig()` in the host build. Older hosts without
+LynXML document lookup skip these checks.
 
 Inline styles use the current build's CSS pipeline; they are not
 isolated from other page styles. Configured resources add to the current package
