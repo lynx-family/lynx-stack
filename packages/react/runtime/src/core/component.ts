@@ -6,8 +6,9 @@
 
 import { Component } from 'preact';
 
-import { globalCommitContext } from './commit-context.js';
-import { PerfSpecificKey, markTimingLegacy, shouldTrackLegacyTiming } from './performance.js';
+import type { CommitOwner } from './commit-context.js';
+import { renderingOwner } from './commit-root.js';
+import { PerfSpecificKey } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
 interface ReactAppInstance {
@@ -63,7 +64,7 @@ function createLegacyComponentReceiver(
   };
 }
 
-function installComponentCompat(): void {
+function installComponentCompat(page: CommitOwner): void {
   if (!__JS__) {
     return;
   }
@@ -142,9 +143,12 @@ function installComponentCompat(): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      if (shouldTrackLegacyTiming(this[PARENT_DOM]?.ownerDocument)) {
-        globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
-        markTimingLegacy('updateSetStateTrigger', timingFlag);
+      // A detached legacy component keeps the page behavior. During mount,
+      // Preact has not set _parentDom yet, so use the enclosing render.
+      const owner: CommitOwner = this[PARENT_DOM] ? this[PARENT_DOM].ownerDocument : renderingOwner() ?? page;
+      if (owner.timing) {
+        owner.commit.flushOptions.__lynx_timing_flag = timingFlag;
+        owner.timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
       }
       this[NEXT_STATE][PerfSpecificKey] = '';
     }

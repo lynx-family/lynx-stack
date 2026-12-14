@@ -2,12 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
-import { markTimingLegacy, PerfSpecificKey, resetTimingState } from '../../../src/core/performance';
+import { PerfSpecificKey } from '../../../src/core/performance';
+import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
 import { NEXT_STATE } from '../../../src/shared/render-constants';
 
 describe('installComponentCompat', () => {
@@ -38,8 +39,8 @@ describe('installComponentCompat', () => {
     globalThis.__DISABLE_CREATE_SELECTOR_QUERY_INCOMPATIBLE_WARNING__ = false;
     lynx.reportError = vi.fn();
     lynx.getNativeApp().markTiming = vi.fn();
-    globalCommitContext.flushOptions = {};
-    resetTimingState();
+    pageSnapshotRoot.commit.flushOptions = {};
+    pageTiming.resetTimingState();
   });
 
   afterEach(() => {
@@ -56,8 +57,8 @@ describe('installComponentCompat', () => {
     } else {
       delete (Component.prototype as any).__reactLynxOriginalSetState;
     }
-    globalCommitContext.flushOptions = {};
-    resetTimingState();
+    pageSnapshotRoot.commit.flushOptions = {};
+    pageTiming.resetTimingState();
   });
 
   it('does not install on non-js threads', () => {
@@ -65,7 +66,7 @@ describe('installComponentCompat', () => {
 
     globalThis.__JS__ = false;
 
-    installComponentCompat();
+    installComponentCompat(pageSnapshotRoot);
 
     expect(Component.prototype.setState).toBe(setState);
   });
@@ -106,7 +107,7 @@ describe('installComponentCompat', () => {
     lynx.getElementById = vi.fn(() => element);
     lynx.createSelectorQuery = vi.fn(() => selectorQuery);
 
-    installComponentCompat();
+    installComponentCompat(pageSnapshotRoot);
 
     const component = new Component({}, {}) as any;
 
@@ -150,9 +151,9 @@ describe('installComponentCompat', () => {
   });
 
   it('wraps setState once and records legacy timing flags', () => {
-    installComponentCompat();
+    installComponentCompat(pageSnapshotRoot);
     const wrappedSetState = Component.prototype.setState;
-    installComponentCompat();
+    installComponentCompat(pageSnapshotRoot);
 
     expect((Component.prototype as any).__reactLynxOriginalSetState).toBe(originalSetState);
     expect(Component.prototype.setState).not.toBe(originalSetState);
@@ -162,7 +163,7 @@ describe('installComponentCompat', () => {
     componentWithoutTiming.state = {};
     componentWithoutTiming.setState({ count: 1 });
 
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
 
     const componentWithTiming = new Component({}, {}) as any;
     componentWithTiming.state = {};
@@ -172,7 +173,7 @@ describe('installComponentCompat', () => {
 
     componentWithTiming.setState({ count: 2 });
 
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('timing-flag');
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBe('timing-flag');
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith(
       'timing-flag',
       'updateSetStateTrigger',
@@ -181,7 +182,7 @@ describe('installComponentCompat', () => {
   });
 
   it('ignores legacy diff timing before a setState timing trigger', () => {
-    markTimingLegacy('updateDiffVdomStart');
+    pageTiming.markTimingLegacy('updateDiffVdomStart');
 
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
   });

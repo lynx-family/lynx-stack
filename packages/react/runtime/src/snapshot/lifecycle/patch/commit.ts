@@ -26,9 +26,7 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
-import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
-import { captureCommitRoot, getCommitRoot } from '../../../core/commit-root.js';
-import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/performance.js';
+import { captureCommitRoot, finishRender, getCommitRoot } from '../../../core/commit-root.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -38,6 +36,7 @@ import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT } from '../../../shared/render-constants.js';
 import { isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
+import { pageTiming } from '../../lynx/performance.js';
 import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
@@ -74,18 +73,6 @@ interface PatchOptions {
   flowIds?: number[];
 }
 
-/**
- * Allow to pass options to the patch operation
- */
-export type GlobalPatchOptions = Omit<PatchOptions, 'reloadVersion'>;
-export let globalPatchOptions: GlobalPatchOptions = {};
-
-function takeGlobalPatchOptions(): GlobalPatchOptions {
-  const res = globalPatchOptions;
-  globalPatchOptions = {};
-  return res;
-}
-
 function enqueueRemovalTask(root: BackgroundSnapshotRoot, removals: number[]): number {
   const commitTaskId = genCommitTaskId();
   if (removals.length) {
@@ -114,7 +101,7 @@ function dispatchPagePatch(
     return;
   }
 
-  const flushOptions = takeGlobalFlushOptions();
+  const flushOptions = patchList.flushOptions ?? {};
   if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
     flushOptions.emptyPatch = true;
   }
@@ -133,7 +120,6 @@ function dispatchRootPatch(
   snapshotPatch: SnapshotPatch,
   isHydration: boolean,
   commitTaskId: number,
-  extraPatchOptions?: GlobalPatchOptions,
 ): void {
   let patch: Patch;
   if (isHydration) {
@@ -144,7 +130,10 @@ function dispatchRootPatch(
     patch = { id: commitTaskId };
   }
   const patchList: PatchList = { patchList: [patch] };
-  const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
+  const { flushOptions, flowIds } = root.commit.take();
+  if (!isEmptyObject(flushOptions)) patchList.flushOptions = flushOptions;
+  const patchOptions = {} as PatchOptions;
+  if (flowIds) patchOptions.flowIds = flowIds;
   if (isHydration) {
     patchOptions.isHydration = true;
   }
@@ -185,14 +174,13 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   }
 
   const snapshotPatch = root.takePatch();
-  const patchOptions = takeGlobalPatchOptions();
   if (!snapshotPatch) {
-    root.onPreHydrationCommit?.();
+    root.commit.reset();
     applyQueuedRefs();
     return;
   }
 
-  dispatchRootPatch(root, snapshotPatch, false, commitTaskId, patchOptions);
+  dispatchRootPatch(root, snapshotPatch, false, commitTaskId);
   applyQueuedRefs();
 }
 
@@ -221,6 +209,7 @@ function replaceCommitHook(): void {
       return;
     }
 
+    finishRender();
     isRendering.value = false;
 
     flushSnapshotRoot(getCommitRoot<BackgroundSnapshotRoot>(vnode));
@@ -265,7 +254,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::commitChanges');
   }
-  markTiming('packChangesStart');
+  pageTiming.markTiming('packChangesStart');
   const obj: {
     data: string;
     patchOptions: PatchOptions;
@@ -273,10 +262,10 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
     data: JSON.stringify(patchList),
     patchOptions,
   };
-  markTiming('packChangesEnd');
-  if (globalPipelineOptions) {
-    obj.patchOptions.pipelineOptions = globalPipelineOptions;
-    setPipeline(undefined);
+  pageTiming.markTiming('packChangesEnd');
+  if (pageTiming.pipeline) {
+    obj.patchOptions.pipelineOptions = pageTiming.pipeline;
+    pageTiming.setPipeline(undefined);
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

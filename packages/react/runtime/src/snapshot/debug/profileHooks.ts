@@ -6,6 +6,8 @@ import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
+import type { CommitOwner } from '../../core/commit-context.js';
+import { getCommitRoot } from '../../core/commit-root.js';
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import {
   BITS,
@@ -17,11 +19,11 @@ import {
   HOOKS,
   LIST,
   NEXT_VALUE,
+  PARENT_DOM,
   RENDER,
   VNODE,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
-import { globalPatchOptions } from '../lifecycle/patch/commit.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -101,8 +103,9 @@ export function initProfileHook(): void {
             const flowId = c[sFlowID];
             delete c[sFlowID];
             if (flowId) {
-              globalPatchOptions.flowIds ??= [];
-              globalPatchOptions.flowIds.push(flowId);
+              const host = c[PARENT_DOM] as unknown as { ownerDocument?: CommitOwner };
+              const commit = host.ownerDocument?.commit;
+              if (commit) (commit.flowIds ??= []).push(flowId);
               profileOptions.flowId = flowId;
             }
           }
@@ -154,16 +157,14 @@ export function initProfileHook(): void {
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const oldCommit = options[COMMIT];
       options[COMMIT] = (vnode, commitQueue) => {
-        profileStart('ReactLynx::commit', {
-          ...globalPatchOptions.flowIds
-            ? {
-              flowId: globalPatchOptions.flowIds[0],
-              flowIds: globalPatchOptions.flowIds,
-            }
-            : {},
-        });
-        oldCommit?.(vnode, commitQueue);
-        profileEnd();
+        const commit = getCommitRoot<CommitOwner | undefined>(vnode)?.commit;
+        const flowIds = commit?.flowIds;
+        profileStart('ReactLynx::commit', flowIds ? { flowId: flowIds[0], flowIds } : {});
+        try {
+          oldCommit?.(vnode, commitQueue);
+        } finally {
+          profileEnd();
+        }
       };
     }
   }

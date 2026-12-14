@@ -59,8 +59,6 @@ globalThis.onInjectMainThreadGlobals = (target) => {
   snapshotInstanceManager.nextId = 0;
   target.__root = new SnapshotInstance('root');
 
-  target.globalPipelineOptions = undefined;
-
   const oldLynx = globalThis.lynx;
   globalThis.lynx = target.lynx;
   try {
@@ -85,8 +83,6 @@ globalThis.onInjectBackgroundThreadGlobals = (target) => {
   backgroundSnapshotInstanceManager.clear();
   backgroundSnapshotInstanceManager.nextId = 0;
   target.__root = new BackgroundSnapshotInstance('root');
-
-  target.globalPipelineOptions = undefined;
 
   // TODO: can we only inject to target(mainThread.globalThis) instead of globalThis?
   // packages/react/runtime/src/lynx.ts

@@ -1,3 +1,4 @@
+import { pageElementTemplateRoot } from '../../../src/element-template/background/instance.js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import type { ContainerNode } from 'preact';
@@ -5,7 +6,6 @@ import { BackgroundElementTemplateRoot } from '../../../src/element-template/bac
 
 import { root } from '../../../src/element-template/index.js';
 import { initProfileHook } from '../../../src/element-template/debug/profile.js';
-import { globalCommitContext } from '../../../src/core/commit-context.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 import { commitPage } from '../test-utils/debug/commit.js';
 
@@ -56,7 +56,7 @@ describe('element-template initProfileHook', () => {
 
   it('profiles commit with flowIds from commit context', () => {
     const flowIds = [101, 202];
-    globalCommitContext.flowIds = flowIds;
+    pageElementTemplateRoot.commit.flowIds = flowIds;
     commitPage();
 
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::commit', {
@@ -64,7 +64,7 @@ describe('element-template initProfileHook', () => {
       flowIds,
     });
     expect(lynx.performance.profileEnd).toHaveBeenCalled();
-    expect(globalCommitContext.flowIds).toBeUndefined();
+    expect(pageElementTemplateRoot.commit.flowIds).toBeUndefined();
   });
 
   it('detects changes on the component root even when the page is idle', () => {

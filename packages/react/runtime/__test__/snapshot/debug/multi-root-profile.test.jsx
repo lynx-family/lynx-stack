@@ -3,11 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { Component, options, render } from 'preact';
 import { expect, it, vi } from 'vitest';
-import {
-  globalPatchOptions,
-  removeCommitHookForTesting,
-  replaceCommitHook,
-} from '../../../src/snapshot/lifecycle/patch/commit';
+import { removeCommitHookForTesting, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import {
   createBackgroundSnapshotRoot,
   hydrateBackgroundSnapshotRoot,
@@ -56,12 +52,14 @@ it('measures the rendered root patch while the page is hydrated or still waiting
       pageSnapshotRoot.patch = pageReady ? [] : undefined;
       lynx.performance.profileMark.mockClear();
       dispatchPatch.mockClear();
+      pageSnapshotRoot.commit.flowIds = [700];
       counter.setState({ count: ++count });
       await waitSchedule();
       expect(markers()).toEqual([]);
       expect(dispatchPatch).toHaveBeenCalledTimes(1);
       expect(dispatchPatch.mock.calls[0][0].patchOptions.flowIds).toHaveLength(1);
-      expect(globalPatchOptions.flowIds).toBeUndefined();
+      expect(root.ownerDocument.commit.flowIds).toBeUndefined();
+      expect(pageSnapshotRoot.commit.flowIds).toEqual([700]);
       lynx.performance.profileMark.mockClear();
       counter.forceUpdate();
       await waitSchedule();

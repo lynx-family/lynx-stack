@@ -6,7 +6,8 @@ import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
-import { globalCommitContext } from '../../core/commit-context.js';
+import type { CommitOwner } from '../../core/commit-context.js';
+import { getCommitRoot } from '../../core/commit-root.js';
 import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import {
@@ -17,6 +18,7 @@ import {
   DIFF2,
   DIFFED,
   NEXT_STATE,
+  PARENT_DOM,
   RENDER,
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
@@ -110,9 +112,9 @@ export function initProfileHook(): void {
             const flowId = c[sFlowID];
             delete c[sFlowID];
             if (flowId) {
-              const flowIds = globalCommitContext.flowIds
-                ?? (globalCommitContext.flowIds = []);
-              flowIds.push(flowId);
+              const host = c[PARENT_DOM] as unknown as { ownerDocument?: CommitOwner };
+              const commit = host.ownerDocument?.commit;
+              if (commit) (commit.flowIds ??= []).push(flowId);
               profileOptions.flowId = flowId;
             }
           }
@@ -140,16 +142,14 @@ export function initProfileHook(): void {
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const oldCommit = options[COMMIT];
       options[COMMIT] = (vnode, commitQueue) => {
-        const globalFlowIds = globalCommitContext.flowIds;
-        const commitProfileOptions = globalFlowIds && globalFlowIds.length > 0
-          ? { flowId: globalFlowIds[0], flowIds: [...globalFlowIds] }
-          : {};
-
-        profileStart('ReactLynx::commit', commitProfileOptions);
-        /* v8 ignore next */
-        oldCommit?.(vnode, commitQueue);
-        profileEnd();
-        delete globalCommitContext.flowIds;
+        const commit = getCommitRoot<CommitOwner | undefined>(vnode)?.commit;
+        const flowIds = commit?.flowIds;
+        profileStart('ReactLynx::commit', flowIds ? { flowId: flowIds[0], flowIds } : {});
+        try {
+          oldCommit?.(vnode, commitQueue);
+        } finally {
+          profileEnd();
+        }
       };
     }
   }

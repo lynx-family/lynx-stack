@@ -26,11 +26,11 @@ import {
   pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
-import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-template/protocol/update-event.js';
 import { PipelineOrigins } from '../../../../src/core/performance.js';
+import { pageTiming } from '../../../../src/element-template/lynx/performance.js';
 import {
   enqueueDelayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -161,7 +161,7 @@ describe('ElementTemplate commit hook', () => {
   it('dispatches update after commit when hydrated', () => {
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
 
     commitPage();
 
@@ -179,7 +179,7 @@ describe('ElementTemplate commit hook', () => {
 
   it('dispatches flush-only update after commit when hydrated', () => {
     pageElementTemplateRoot.hydrated = true;
-    globalCommitContext.flushOptions = { triggerDataUpdated: true };
+    pageElementTemplateRoot.commit.flushOptions = { triggerDataUpdated: true };
 
     commitPage();
 
@@ -192,7 +192,7 @@ describe('ElementTemplate commit hook', () => {
       reloadVersion: getReloadVersion(),
     });
     envManager.switchToBackground();
-    expect(globalCommitContext.flushOptions).toEqual({});
+    expect(pageElementTemplateRoot.commit.flushOptions).toEqual({});
 
     commitPage();
     envManager.switchToMainThread();
@@ -520,7 +520,7 @@ describe('ElementTemplate commit hook', () => {
     installElementTemplateHydrationListener();
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'before');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 1 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 1 };
 
     envManager.switchToMainThread();
     lynx.getJSContext().dispatchEvent({
@@ -538,7 +538,7 @@ describe('ElementTemplate commit hook', () => {
     envManager.switchToBackground();
 
     pageElementTemplateRoot.patch.push(...createRawTextOps(1, 'after'));
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 2 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 2 };
 
     commitPage();
 
@@ -581,8 +581,8 @@ describe('ElementTemplate commit hook', () => {
 
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
-    globalCommitContext.flowIds = [101, 202];
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flowIds = [101, 202];
 
     commitPage();
 
@@ -601,7 +601,7 @@ describe('ElementTemplate commit hook', () => {
 
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
 
     commitPage();
 
@@ -762,7 +762,7 @@ describe('ElementTemplate commit hook', () => {
   it('dispatches data-updated payload while flushing ref-only effects', () => {
     const ref = vi.fn();
     pageElementTemplateRoot.hydrated = true;
-    globalCommitContext.flushOptions = { triggerDataUpdated: true };
+    pageElementTemplateRoot.commit.flushOptions = { triggerDataUpdated: true };
     queueRefAttrUpdate(null, ref, { ownerDocument: pageElementTemplateRoot, instanceId: -2 }, 0);
 
     commitPage();

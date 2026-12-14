@@ -10,7 +10,7 @@ import {
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
-import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
+import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
 import { __root, setRoot } from '../../../src/root.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshot.js';
 import { hydrationMap } from '../../../src/snapshot/snapshot/snapshotInstanceHydrationMap.js';
@@ -22,7 +22,6 @@ import { injectTt } from '../../../src/snapshot/lynx/tt.js';
 
 export class EnvManager {
   root: typeof __root | undefined;
-  pipelineOptions: any;
   snapshotValues: typeof snapshotManager.values | undefined;
   lifecycleEvents: any[] = [];
   constructor(public target?: any) {
@@ -42,9 +41,6 @@ export class EnvManager {
       const root = __root;
       setRoot(this.root!);
       this.root = root;
-      const pipelineOptions = globalPipelineOptions;
-      setPipeline(this.pipelineOptions);
-      this.pipelineOptions = pipelineOptions;
       this.switchSnapshotManagerValues();
     }
     if (!(__root instanceof SnapshotInstance)) {
@@ -61,9 +57,6 @@ export class EnvManager {
       const root = __root;
       setRoot(this.root!);
       this.root = root;
-      const pipelineOptions = globalPipelineOptions;
-      setPipeline(this.pipelineOptions);
-      this.pipelineOptions = pipelineOptions;
       this.switchSnapshotManagerValues();
     }
     if (!(__root instanceof BackgroundSnapshotInstance)) {
@@ -76,16 +69,16 @@ export class EnvManager {
   }
 
   resetEnv(): void {
+    pageTiming.resetTimingState();
     if (this.target.__BACKGROUND__) {
       this.switchToMainThread();
     }
     this.root = undefined;
-    this.pipelineOptions = undefined;
     this.snapshotValues = undefined;
     this.lifecycleEvents = [];
     // @ts-ignore
     setRoot(undefined);
-    setPipeline(undefined);
+    pageTiming.setPipeline(undefined);
     backgroundSnapshotInstanceManager.clear();
     backgroundSnapshotInstanceManager.nextId = 0;
     snapshotInstanceManager.clear();

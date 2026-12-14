@@ -2,29 +2,18 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { initTimingAPI as initCoreTimingAPI } from '../../core/performance.js';
-import type { BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
+import type { CommitOwner } from '../../core/commit-context.js';
+import { createPageTiming, initTimingAPI as initCoreTimingAPI } from '../../core/performance.js';
+import type { PageTiming } from '../../core/performance.js';
 
-function shouldStartUpdatePipeline(ownerDocument?: unknown): boolean {
-  const root = ownerDocument as BackgroundSnapshotRoot | undefined;
-  return Boolean(root?.patch && root.timing);
-}
+export const pageTiming: PageTiming = /* @__PURE__ */ createPageTiming();
 
-function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
-  if (!ownerDocument) {
-    return true;
-  }
-  return Boolean((ownerDocument as BackgroundSnapshotRoot).timing);
-}
-
-function initTimingAPI(): void {
+export function initTimingAPI(): void {
   initCoreTimingAPI({
-    shouldStartUpdatePipeline,
-    shouldTrackLegacyTiming,
+    timing: pageTiming,
+    shouldStartUpdatePipeline(ownerDocument) {
+      const root = ownerDocument as (CommitOwner & { patch?: unknown[] }) | undefined;
+      return Boolean(root?.patch && root.timing);
+    },
   });
 }
-
-/**
- * @internal
- */
-export { initTimingAPI };

@@ -7,7 +7,7 @@ import type { ComponentClass } from 'react';
 import type { Unsubscribe } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import { globalCommitContext } from './commit-context.js';
+import { renderingOwner } from './commit-root.js';
 import type { useLynxGlobalEventListener } from './hooks/useLynxGlobalEventListener.js';
 
 type Getter<T> = {
@@ -34,12 +34,11 @@ export function factory<Data>(
   const Context = createContext({} as Data);
 
   const Provider = ({ children }: { children?: ComponentChildren }) => {
+    const owner = __JS__ && prop === '__initData' ? renderingOwner() : undefined;
     const [__, set] = useState<Data>(lynx[prop] as Data);
 
     const handleChange = () => {
-      if (prop === '__initData') {
-        globalCommitContext.flushOptions.triggerDataUpdated = true;
-      }
+      if (owner) owner.commit.flushOptions.triggerDataUpdated = true;
       set(lynx[prop] as Data);
     };
 
@@ -57,11 +56,10 @@ export function factory<Data>(
   const Consumer: Consumer<Data> = Context.Consumer;
 
   const use = (): Data => {
+    const owner = __JS__ && prop === '__initData' ? renderingOwner() : undefined;
     const [__, set] = useState(lynx[prop]);
     useChanged(() => {
-      if (prop === '__initData') {
-        globalCommitContext.flushOptions.triggerDataUpdated = true;
-      }
+      if (owner) owner.commit.flushOptions.triggerDataUpdated = true;
       set(lynx[prop]);
     });
 
@@ -151,9 +149,10 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
       };
 
       if (!__LEPUS__) {
+        const owner = renderingOwner();
         this.h = bindPage().onGlobalEvent('onDataChanged', (...args: unknown[]) => {
           const [newData] = args as [S];
-          globalCommitContext.flushOptions.triggerDataUpdated = true;
+          if (owner) owner.commit.flushOptions.triggerDataUpdated = true;
           this.setState(newData);
         });
       }

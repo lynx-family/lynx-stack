@@ -1,4 +1,3 @@
-import { resetGlobalCommitContext } from '../../../../src/core/commit-context.js';
 import { hydrateRootChildrenIntoContext } from '../../../../src/element-template/background/hydrate.js';
 import type { BackgroundElementTemplateInstance } from '../../../../src/element-template/background/instance.js';
 import type {
@@ -18,11 +17,11 @@ export function hydrateBackground(
 
   root.ownerDocument.takePatch();
   root.ownerDocument.removals.clear();
-  resetGlobalCommitContext();
+  root.ownerDocument.commit.reset();
   if (!hydrateRootChildrenIntoContext([serialized], root)) {
     root.ownerDocument.takePatch();
     root.ownerDocument.removals.clear();
-    resetGlobalCommitContext();
+    root.ownerDocument.commit.reset();
   }
   return root.ownerDocument.patch;
 }

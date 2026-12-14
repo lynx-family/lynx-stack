@@ -8,7 +8,7 @@ import type { BTSPageRuntime, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { markTiming as markMtsTiming } from '@lynx-js/lynx-runtime/mts';
 
-import { CATCH_ERROR, COMMIT, PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
+import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
 
 const PerformanceTimingKeys = [
   'updateSetStateTrigger',
@@ -46,160 +46,150 @@ type PipelineOrigin = typeof PipelineOrigins[keyof typeof PipelineOrigins];
  */
 const PerfSpecificKey = '__lynx_timing_flag';
 
-let timingFlag: string | undefined;
-let shouldMarkDiffVdomStart = false;
-let shouldMarkDiffVdomEnd = false;
+// Only a page document creates this state. Main-thread consumers receive
+// the pipeline from the individual update instead of reading background state.
+export function createPageTiming(): PageTiming {
+  let timingFlag: string | undefined;
+  let shouldMarkDiffVdomStart = false;
+  let shouldMarkDiffVdomEnd = false;
 
-let globalPipelineOptions: PipelineOptions | undefined;
-let globalPipelinePage: BTSPageRuntime | undefined;
-let activeTimingAPIOptions: TimingAPIOptions | undefined;
-let didInstallTimingAPIHooks = false;
-// Constructors and componentWillMount can call setState before Preact sets
-// _parentDom. Retain only the timing decision across nested render() calls.
-const renderTiming: boolean[] = [];
+  let pipeline: PipelineOptions | undefined;
+  let pipelinePage: BTSPageRuntime | undefined;
+  /**
+   * @deprecated used by old timing api(setState timing flag)
+   */
+  function markTimingLegacy(key: PerformanceTimingKey, timingFlag_?: string): void {
+    switch (key) {
+      case 'updateSetStateTrigger': {
+        shouldMarkDiffVdomStart = true;
+        shouldMarkDiffVdomEnd = true;
+        timingFlag = timingFlag_;
+        break;
+      }
+      case 'updateDiffVdomStart': {
+        if (!shouldMarkDiffVdomStart) {
+          return;
+        }
+        shouldMarkDiffVdomStart = false;
+        break;
+      }
+      case 'updateDiffVdomEnd': {
+        if (!shouldMarkDiffVdomEnd) {
+          return;
+        }
+        shouldMarkDiffVdomEnd = false;
+        break;
+      }
+    }
+    lynx.getNativeApp().markTiming?.(timingFlag!, key);
+  }
+
+  function beginPipeline(
+    needTimestamps: boolean,
+    pipelineOrigin: PipelineOrigin,
+    timingFlag?: string,
+  ): void {
+    /* v8 ignore next */
+    if (__JS__) {
+      let stage: string | undefined;
+      switch (pipelineOrigin) {
+        case PipelineOrigins.reactLynxHydrate:
+          stage = 'hydrate';
+          break;
+        case PipelineOrigins.updateTriggeredByBts:
+          stage = 'update';
+          break;
+      }
+      const page = bindPage();
+      pipelinePage = page;
+      pipeline = page.createPipeline({
+        needTimestamps,
+        pipelineOrigin,
+        dsl: 'reactLynx',
+        stage,
+        timingFlag,
+      });
+    }
+  }
+
+  function setPipeline(value: PipelineOptions | undefined): void {
+    pipeline = value;
+    if (value === undefined) {
+      pipelinePage = undefined;
+    }
+  }
+
+  function resetTimingState(): void {
+    timingFlag = undefined;
+    shouldMarkDiffVdomStart = false;
+    shouldMarkDiffVdomEnd = false;
+    pipeline = undefined;
+    pipelinePage = undefined;
+  }
+
+  function markTiming(timestampKey: PerformanceTimingKey, force?: boolean): void {
+    if (pipeline?.pipelineID !== undefined && (force || pipeline.needTimestamps)) {
+      (/* v8 ignore next */ pipelinePage ?? bindPage()).markTiming(pipeline, timestampKey);
+    }
+  }
+
+  return {
+    get pipeline() {
+      return pipeline;
+    },
+    beginPipeline,
+    markTiming,
+    markTimingLegacy,
+    setPipeline,
+    resetTimingState,
+    markDiffVdomEnd() {
+      markTimingLegacy('updateDiffVdomEnd');
+      markTiming('diffVdomEnd');
+    },
+    enableTimestamps() {
+      if (!pipeline) return false;
+      pipeline.needTimestamps = true;
+      return true;
+    },
+  };
+}
+
+export interface PageTiming {
+  readonly pipeline: PipelineOptions | undefined;
+  beginPipeline(needTimestamps: boolean, origin: PipelineOrigin, timingFlag?: string): void;
+  markTiming(key: PerformanceTimingKey, force?: boolean): void;
+  markTimingLegacy(key: PerformanceTimingKey, flag?: string): void;
+  setPipeline(value: PipelineOptions | undefined): void;
+  resetTimingState(): void;
+  markDiffVdomEnd(): void;
+  enableTimestamps(): boolean;
+}
+
+export function markMainThreadTiming(pipeline: PipelineOptions | undefined, key: PerformanceTimingKey): void {
+  if (pipeline?.pipelineID !== undefined && pipeline.needTimestamps) markMtsTiming(pipeline, key);
+}
 
 interface TimingAPIOptions {
+  timing: PageTiming;
   shouldStartUpdatePipeline: (ownerDocument?: unknown) => boolean;
-  shouldTrackLegacyTiming: (ownerDocument?: unknown) => boolean;
-  beginPipeline?: typeof beginPipeline;
 }
 
-/**
- * @deprecated used by old timing api(setState timing flag)
- */
-function markTimingLegacy(key: PerformanceTimingKey, timingFlag_?: string): void {
-  switch (key) {
-    case 'updateSetStateTrigger': {
-      shouldMarkDiffVdomStart = true;
-      shouldMarkDiffVdomEnd = true;
-      timingFlag = timingFlag_;
-      break;
-    }
-    case 'updateDiffVdomStart': {
-      if (!shouldMarkDiffVdomStart) {
-        return;
-      }
-      shouldMarkDiffVdomStart = false;
-      break;
-    }
-    case 'updateDiffVdomEnd': {
-      if (!shouldMarkDiffVdomEnd) {
-        return;
-      }
-      shouldMarkDiffVdomEnd = false;
-      break;
-    }
-  }
-  lynx.getNativeApp().markTiming?.(timingFlag!, key);
-}
-
-function beginPipeline(
-  needTimestamps: boolean,
-  pipelineOrigin: PipelineOrigin,
-  timingFlag?: string,
-): void {
-  /* v8 ignore next */
-  if (__JS__) {
-    let stage: string | undefined;
-    switch (pipelineOrigin) {
-      case PipelineOrigins.reactLynxHydrate:
-        stage = 'hydrate';
-        break;
-      case PipelineOrigins.updateTriggeredByBts:
-        stage = 'update';
-        break;
-    }
-    const page = bindPage();
-    globalPipelinePage = page;
-    globalPipelineOptions = page.createPipeline({
-      needTimestamps,
-      pipelineOrigin,
-      dsl: 'reactLynx',
-      stage,
-      timingFlag,
-    });
-  }
-}
-
-function setPipeline(pipeline: PipelineOptions | undefined): void {
-  globalPipelineOptions = pipeline;
-  if (pipeline === undefined) {
-    globalPipelinePage = undefined;
-  }
-}
-
-function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
-  if (ownerDocument === undefined && renderTiming.length) {
-    return renderTiming[renderTiming.length - 1]!;
-  }
-  return activeTimingAPIOptions?.shouldTrackLegacyTiming(ownerDocument) ?? true;
-}
-
-function resetTimingState(): void {
-  renderTiming.length = 0;
-  timingFlag = undefined;
-  shouldMarkDiffVdomStart = false;
-  shouldMarkDiffVdomEnd = false;
-  globalPipelineOptions = undefined;
-  globalPipelinePage = undefined;
-}
-
-function markTiming(timestampKey: PerformanceTimingKey, force?: boolean): void {
-  if (globalPipelineOptions?.pipelineID !== undefined && (force || globalPipelineOptions.needTimestamps)) {
-    if (__LEPUS__) {
-      markMtsTiming(globalPipelineOptions, timestampKey);
-    } else {
-      (/* v8 ignore next */ globalPipelinePage ?? bindPage()).markTiming(globalPipelineOptions, timestampKey);
-    }
-  }
-}
+let activeTimingAPIOptions: TimingAPIOptions | undefined;
 
 function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
+  timingAPIOptions.timing.resetTimingState();
+  const installed = activeTimingAPIOptions !== undefined;
   activeTimingAPIOptions = timingAPIOptions;
-  resetTimingState();
-
-  if (didInstallTimingAPIHooks) {
-    return;
-  }
-  didInstallTimingAPIHooks = true;
+  if (installed) return;
 
   const helper = (ownerDocument?: unknown) => {
-    const timingAPIOptions = activeTimingAPIOptions;
-    /* v8 ignore start */
-    if (!timingAPIOptions) {
-      return;
-    }
-    /* v8 ignore stop */
-
-    const startPipeline = timingAPIOptions.beginPipeline ?? beginPipeline;
-    renderTiming.push(timingAPIOptions.shouldTrackLegacyTiming(ownerDocument));
-    if (__JS__ && timingAPIOptions.shouldStartUpdatePipeline(ownerDocument)) {
-      if (!globalPipelineOptions) {
-        startPipeline(false, PipelineOrigins.updateTriggeredByBts);
-        markTiming('diffVdomStart', true);
+    const { timing, shouldStartUpdatePipeline } = activeTimingAPIOptions!;
+    if (__JS__ && shouldStartUpdatePipeline(ownerDocument)) {
+      if (!timing.pipeline) {
+        timing.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
+        timing.markTiming('diffVdomStart', true);
       }
-      if (shouldMarkDiffVdomStart) {
-        markTimingLegacy('updateDiffVdomStart');
-      }
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const oldCommit = options[COMMIT];
-  options[COMMIT] = (vnode, queue) => {
-    renderTiming.pop();
-    oldCommit?.(vnode, queue);
-  };
-
-  // An uncaught render error skips COMMIT. A handled boundary still commits.
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  const oldCatchError = options[CATCH_ERROR];
-  options[CATCH_ERROR] = (error, vnode, oldVNode, info) => {
-    try {
-      oldCatchError(error, vnode, oldVNode, info);
-    } catch (unhandled) {
-      renderTiming.length = 0;
-      throw unhandled;
+      timing.markTimingLegacy('updateDiffVdomStart');
     }
   };
 
@@ -224,17 +214,5 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
   };
 }
 
-export {
-  PerformanceTimingFlags,
-  PipelineOrigins,
-  PerfSpecificKey,
-  markTimingLegacy,
-  initTimingAPI,
-  beginPipeline,
-  markTiming,
-  setPipeline,
-  shouldTrackLegacyTiming,
-  resetTimingState,
-  globalPipelineOptions,
-};
+export { PerformanceTimingFlags, PipelineOrigins, PerfSpecificKey, initTimingAPI };
 export type { PerformanceTimingKey, PipelineOrigin };

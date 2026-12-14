@@ -4,36 +4,31 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  globalCommitContext,
-  resetGlobalCommitContext,
-  takeGlobalFlushOptions,
-} from '../../src/core/commit-context.js';
-import {
   BackgroundSnapshotInstance,
   BackgroundSnapshotRoot,
   backgroundSnapshotInstanceManager,
   pageSnapshotRoot,
 } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 
-describe('globalCommitContext', () => {
+describe('page commit context', () => {
   beforeEach(() => {
     backgroundSnapshotInstanceManager.clear();
     pageSnapshotRoot.reset();
   });
 
   it('resets shared commit state used by snapshot flush options', () => {
-    globalCommitContext.flushOptions = { triggerDataUpdated: true };
-    globalCommitContext.flowIds = [1, 2];
+    pageSnapshotRoot.commit.flushOptions = { triggerDataUpdated: true };
+    pageSnapshotRoot.commit.flowIds = [1, 2];
 
-    expect(takeGlobalFlushOptions()).toEqual({ triggerDataUpdated: true });
-    expect(globalCommitContext.flushOptions).toEqual({});
+    expect(pageSnapshotRoot.commit.take().flushOptions).toEqual({ triggerDataUpdated: true });
+    expect(pageSnapshotRoot.commit.flushOptions).toEqual({});
 
-    globalCommitContext.flushOptions = { __lynx_timing_flag: 'timing' };
+    pageSnapshotRoot.commit.flushOptions = { __lynx_timing_flag: 'timing' };
 
-    resetGlobalCommitContext();
+    pageSnapshotRoot.commit.reset();
 
-    expect(globalCommitContext.flushOptions).toEqual({});
-    expect(globalCommitContext.flowIds).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions).toEqual({});
+    expect(pageSnapshotRoot.commit.flowIds).toBeUndefined();
   });
 
   it('constructs standalone BackgroundSnapshotRoot instances with isolated ownerDocument and state', () => {

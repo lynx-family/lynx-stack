@@ -5,9 +5,9 @@ import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
-import { beginPipeline, markTimingLegacy, PipelineOrigins, setPipeline } from '../../../../src/core/performance.js';
+import { PipelineOrigins } from '../../../../src/core/performance.js';
+import { pageTiming } from '../../../../src/element-template/lynx/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import {
@@ -77,17 +77,17 @@ describe('ElementTemplate update timing (background commit)', () => {
     envManager.switchToBackground();
 
     resetElementTemplateCommitState();
-    setPipeline(undefined);
+    pageTiming.setPipeline(undefined);
     globalThis.lynx = originalLynx as typeof lynx;
   });
 
   it('marks diff/pack timings and forwards pipeline options', () => {
     pageElementTemplateRoot.hydrated = true;
-    beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
-    markTimingLegacy('updateSetStateTrigger', 'flag');
+    pageTiming.beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
+    pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 9 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 9 };
 
     commitPage();
 
@@ -128,7 +128,7 @@ describe('ElementTemplate update timing (background commit)', () => {
 
   it('does not consume a previous environment timing flag during commit', () => {
     pageElementTemplateRoot.hydrated = true;
-    markTimingLegacy('updateSetStateTrigger', 'stale-flag');
+    pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
     envManager.resetEnv('background');
     nativeMarkTiming.mockClear();

@@ -1,6 +1,9 @@
 import { createElement } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+// These tests initialize one thread per module graph.
+vi.unmock('../../../../src/element-template/native/index.js');
+
 import { LynxTestEventEmitter } from '../../../test-utils/lynx-event-emitter.js';
 import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-template/protocol/update-event.js';
 

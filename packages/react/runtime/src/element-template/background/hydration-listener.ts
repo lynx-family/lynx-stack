@@ -9,16 +9,8 @@ import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeC
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
-import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
-import {
-  PerformanceTimingFlags,
-  PipelineOrigins,
-  beginPipeline,
-  globalPipelineOptions,
-  markTiming,
-  setPipeline,
-} from '../../core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -26,6 +18,7 @@ import {
 } from '../../core/thread-function-call/main-thread.js';
 import { printElementTemplateTreeToString } from '../debug/alog.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
+import { pageTiming } from '../lynx/performance.js';
 import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
 import { clearPendingEvents, flushPendingEvents } from '../prop-adapters/event.js';
 import { clearDelayedRefUiOps, clearPendingRefs, flushDelayedRefUiOps } from '../prop-adapters/ref.js';
@@ -53,15 +46,15 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
   if (__PROFILE__) {
     profileStart('ReactLynx::hydrate');
   }
-  beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
+  pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
   try {
-    markTiming('hydrateParseSnapshotStart');
-    markTiming('hydrateParseSnapshotEnd');
-    markTiming('diffVdomStart');
+    pageTiming.markTiming('hydrateParseSnapshotStart');
+    pageTiming.markTiming('hydrateParseSnapshotEnd');
+    pageTiming.markTiming('diffVdomStart');
 
     root.ownerDocument.takePatch();
     root.ownerDocument.removals.clear();
-    resetGlobalCommitContext();
+    root.ownerDocument.commit.reset();
     if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
       console.alog?.(
         '[ReactLynxDebug] ElementTemplate MTS -> BTS hydrate:\n'
@@ -84,7 +77,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     if (__PROFILE__) {
       profileEnd();
     }
-    markTiming('diffVdomEnd');
+    pageTiming.markTiming('diffVdomEnd');
 
     if (didHydrateMatchedInstances) {
       root.ownerDocument.hydrated = true;
@@ -99,7 +92,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       takeMainThreadRefInitValuePatch();
       root.ownerDocument.takePatch();
       root.ownerDocument.removals.clear();
-      resetGlobalCommitContext();
+      root.ownerDocument.commit.reset();
     }
 
     if (didHydrateMatchedInstances) {
@@ -107,9 +100,9 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
         ? takeDelayedRunOnMainThreadData()
         : undefined;
-      const pipelineOptions = globalPipelineOptions;
+      const pipelineOptions = pageTiming.pipeline;
       if (pipelineOptions) {
-        globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
+        root.ownerDocument.commit.flushOptions.pipelineOptions = pipelineOptions;
       }
       const removedSubtreesAwaitingTeardown = root.ownerDocument.patch.length > 0
         ? root.ownerDocument.takeRemovals()
@@ -118,10 +111,11 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       if (__PROFILE__) {
         profileStart('ReactLynx::commitChanges');
       }
-      markTiming('packChangesStart');
+      pageTiming.markTiming('packChangesStart');
       try {
         sendMTRefInitValueToMainThread();
         hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
+          root.ownerDocument.commit.take(),
           root.ownerDocument.patch,
           delayedRunOnMainThreadPayload,
           true,
@@ -136,16 +130,15 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         clearDelayedRefUiOps();
         lynx.reportError(error as Error);
       }
-      markTiming('packChangesEnd');
+      pageTiming.markTiming('packChangesEnd');
       if (pipelineOptions) {
-        setPipeline(undefined);
+        pageTiming.setPipeline(undefined);
       }
       if (__PROFILE__) {
         profileEnd();
       }
       root.ownerDocument.takePatch();
       root.ownerDocument.removals.clear();
-      resetGlobalCommitContext();
       scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 
       if (!hydrateUpdateEvent) {
@@ -159,7 +152,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       flushDelayedRefUiOps();
     }
   } finally {
-    setPipeline(undefined);
+    pageTiming.setPipeline(undefined);
   }
 }
 
