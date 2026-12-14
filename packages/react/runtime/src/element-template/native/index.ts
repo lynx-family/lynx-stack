@@ -13,6 +13,7 @@ import { installOnMtsDestruction } from './mts-destroy.js';
 import { installElementTemplatePatchListener } from './patch-listener.js';
 import { reloadBackground } from './reload-background.js';
 import { setupComponentStack } from '../../core/component-stack.js';
+import { installDataOwner } from '../../core/data-owner.js';
 import { runWithForceRootRender } from '../../core/forceRootRender.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { installMainThreadHooks } from '../../core/hooks/mainThreadImpl.js';
@@ -68,6 +69,7 @@ function init(): void {
   }
 
   if (__BACKGROUND__) {
+    installDataOwner();
     if (__DEV__) {
       setupComponentStack();
     }
