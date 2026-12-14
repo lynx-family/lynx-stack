@@ -165,7 +165,7 @@ function applyExternalLynxmlEngineVersion(
       if (sourceContent.appType !== 'DynamicComponent') return args
 
       // Only direct entries set the target. Inline and imported resources inherit it.
-      const versions = new Set<string>()
+      let entryVersion: string | undefined
       for (const group of args.chunkGroups) {
         if (!group.isInitial() || group.name == null) continue
         const entry = compilation.entries.get(group.name)
@@ -175,24 +175,19 @@ function applyExternalLynxmlEngineVersion(
             !(module instanceof compilation.compiler.webpack.NormalModule)
           ) continue
           const file = module.resourceResolveData?.path
-          if (file?.endsWith('.lynxml')) {
-            const document = await getLynxmlDocument(compilation, file)
-            versions.add(document.engineVersion)
+          if (!file?.endsWith('.lynxml')) continue
+          const { engineVersion } = await getLynxmlDocument(compilation, file)
+          entryVersion ??= engineVersion
+          if (entryVersion !== engineVersion) {
+            throw new Error(
+              `${args.filenameTemplate}: LynXML entries must declare the same engine-version. Expected "${entryVersion}", but ${file} declares "${engineVersion}".`,
+            )
           }
         }
       }
 
-      const [version] = versions
-      if (versions.size > 1) {
-        compilation.warnings.push(
-          new compilation.compiler.webpack.WebpackError(
-            `${args.filenameTemplate}: LynXML entries declare different engine versions (${
-              [...versions].sort().join(', ')
-            }). Using "${compilerOptions.targetSdkVersion}".`,
-          ),
-        )
-      } else if (version !== undefined) {
-        compilerOptions.targetSdkVersion = version
+      if (entryVersion !== undefined) {
+        compilerOptions.targetSdkVersion = entryVersion
       }
       return args
     },
