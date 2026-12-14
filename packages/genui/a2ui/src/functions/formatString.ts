@@ -9,11 +9,26 @@ export function formatString(
   context?: FunctionCallContext,
 ): string | Promise<string> {
   const parser = new InterpolationParser(template);
-  const values = parser.parse().map(part =>
-    part !== null && typeof part === 'object'
-      ? context?.resolveDynamicValue(part)
-      : part
-  );
+  const values: unknown[] = [];
+
+  for (const part of parser.parse()) {
+    if (part === null || typeof part !== 'object') {
+      values.push(part);
+      continue;
+    }
+    try {
+      values.push(context?.resolveDynamicValue(part));
+    } catch (error) {
+      // Stop on the first failed part for every caller so later ${...}
+      // expressions cannot run side effects, and suppress unhandled rejections
+      // for promises created before the failure.
+      for (const value of values) {
+        if (value instanceof Promise) void value.catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
   return values.some(value => value instanceof Promise)
     ? Promise.all(values).then(stringify)
     : stringify(values);

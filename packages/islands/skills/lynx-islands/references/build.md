@@ -50,7 +50,7 @@ export default defineExternalBundleRslibConfig({
 }, { engineVersion: '3.9' });
 ```
 
-The named entry `label` identifies the Island within the bundle. Match the build's `engineVersion` to the document. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
+The named entry `label` identifies the Island within the bundle. The bundle uses the document’s declared engine version. When building multiple LynXML entries into one bundle, give them the same `engine-version`. JavaScript-only bundles use the configured `engineVersion`, which defaults to `3.5`. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
 
 `pluginIslands()` also defines `__ISLAND__` as `true` in both thread scripts. If the LynXML source also needs to open directly in a native host for debugging, load the [Direct native preview](./lynxml-direct-preview.md) reference for the guarded entry.
 
@@ -63,6 +63,10 @@ pluginIslands({ inline: { label: './xml/label.lynxml' } });
 ```
 
 Use this plugin alongside the host's DSL plugin, such as `pluginReactLynx()`.
+Inline resources inherit the host's engine version and page settings. Hosts with
+LynXML document lookup warn about a different `engine-version` or an ignored
+root `config` attribute. Set shared page options with `pluginLynxConfig()`
+in the host build. Older hosts skip these checks.
 The path resolves relative to the build root. The build reads and watches the
 XML file, extracts both scripts and its stylesheet, and includes the generated
 code and CSS in every entry of the current bundle. Application code does not import XML as a

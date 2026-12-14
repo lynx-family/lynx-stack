@@ -159,15 +159,16 @@ Buffer 会保留所有 `push` 的消息，直到下一次 `replace` 或 `clear`�
 
 ## 替换失败与恢复
 
-Processor 会先在独立状态中检查替换消息，再修改实时状态。只要处理过程中报告协议错误，
-整次替换就会被拒绝。常见原因：
+Processor 会先在独立状态中检查替换消息，再修改实时状态。只要处理过程中报告致命协议错误，
+整次替换就会被拒绝（单次组件批次中出现重复组件 ID 只上报 `INTEGRITY_ERROR`，按保留最后
+一个应用，不会拒绝这次替换）。常见原因：
 
-| 原因                                     | 错误                                                                       |
-| ---------------------------------------- | -------------------------------------------------------------------------- |
-| 缺少 `version`，或版本不是 `"1.0"`。     | `UNSUPPORTED_VERSION`                                                      |
-| 更新或删除本次替换中尚未创建的 surface。 | `VALIDATION_FAILED`：`Surface must be created exactly once before updates` |
-| 在本次替换中重复创建已有 surface。       | `VALIDATION_FAILED`：`Surface already exists`                              |
-| 不满足 catalog 对父子组件组合的限制。    | `UNALLOWED_PARENT` 或 `UNALLOWED_CHILD`                                    |
+| 原因                                     | 错误                                                      |
+| ---------------------------------------- | --------------------------------------------------------- |
+| 缺少 `version`，或版本不是 `"1.0"`。     | `UNSUPPORTED_VERSION`                                     |
+| 更新或删除本次替换中尚未创建的 surface。 | `INTEGRITY_ERROR`：`Surface "<surfaceId>" does not exist` |
+| 在本次替换中重复创建已有 surface。       | `INTEGRITY_ERROR`：`Surface already exists`               |
+| 不满足 catalog 对父子组件组合的限制。    | `UNALLOWED_PARENT` 或 `UNALLOWED_CHILD`                   |
 
 拒绝后保留当前界面和消费位置。原始 buffer 已经变成失败的快照，因此 `getSnapshot()` 可能与当前
 画面对应的状态不同。追加在失败快照后的消息不会直接应用到旧状态。拒绝只上报一次：后续 `push`

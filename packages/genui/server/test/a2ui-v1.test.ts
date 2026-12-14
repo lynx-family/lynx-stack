@@ -156,6 +156,157 @@ describe('A2UI v1.0 server', () => {
     }
   });
 
+  test('validates callRendererFunction caller boundaries, nested args, and depth against a custom catalog', () => {
+    const customCatalog = {
+      id: 'https://example.com/custom-rpc-catalog.json',
+      label: 'Custom RPC',
+      components: [],
+      functions: [
+        {
+          name: 'echo',
+          allowedCallers: 'rendererOrAgent' as const,
+          returnType: 'any' as const,
+          parameters: { type: 'object' },
+        },
+        {
+          name: 'agentSecret',
+          allowedCallers: 'agentOnly' as const,
+          returnType: 'string' as const,
+          parameters: { type: 'object' },
+        },
+        {
+          name: 'secret',
+          allowedCallers: 'rendererOnly' as const,
+          returnType: 'string' as const,
+          parameters: { type: 'object' },
+        },
+        {
+          name: 'gated',
+          allowedCallers: 'rendererOrAgent' as const,
+          requiresUserActivation: true,
+          returnType: 'void' as const,
+          parameters: { type: 'object' },
+        },
+      ],
+    };
+    const opts = { requireCreateSurface: false, existingSurfaceIds: ['s'] };
+    const validate = (callFunction: Record<string, unknown>) =>
+      validateA2UIOutput(
+        JSON.stringify([{
+          version: '1.0',
+          callRendererFunction: { functionCallId: 'rpc-1', callFunction },
+        }]),
+        customCatalog,
+        opts,
+      ).ok;
+
+    // Allowed: outer rendererOrAgent, nested agentOnly, escaped @@call, and @call parameter key
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: { '@call': 'agentSecret', catalogId: customCatalog.id } },
+    })).toBe(true);
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: { '@@call': 'secret' } },
+    })).toBe(true);
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { '@call': 'secret' },
+    })).toBe(true);
+
+    // Rejected: nested rendererOnly / requiresUserActivation / @index, outer requiresUserActivation, depth > 1000
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: { '@call': 'secret', catalogId: customCatalog.id } },
+    })).toBe(false);
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: [{ nested: { '@call': 'secret' } }] },
+    })).toBe(false);
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: { '@call': 'gated', catalogId: customCatalog.id } },
+    })).toBe(false);
+    expect(validate({
+      '@call': 'gated',
+      catalogId: customCatalog.id,
+      args: {},
+    })).toBe(false);
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: { '@call': '@index' } },
+    })).toBe(false);
+
+    let deepOk: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 999; i++) deepOk = { nested: deepOk };
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: deepOk },
+    })).toBe(true);
+
+    let deepFail: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 1000; i++) deepFail = { nested: deepFail };
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: deepFail },
+    })).toBe(false);
+
+    let wrappedCallOk: Record<string, unknown> = {
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { leaf: 1 },
+    };
+    for (let i = 0; i < 999; i++) wrappedCallOk = { nested: wrappedCallOk };
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: wrappedCallOk },
+    })).toBe(true);
+
+    let wrappedCallFail: Record<string, unknown> = {
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { leaf: 1 },
+    };
+    for (let i = 0; i < 1000; i++) {
+      wrappedCallFail = { nested: wrappedCallFail };
+    }
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: wrappedCallFail },
+    })).toBe(false);
+
+    // 501 nested calls (would be rejected if each call counted as 2 levels)
+    // while keeping JSON nesting within Windows V8's default stack limit.
+    let chainOk: Record<string, unknown> = {
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { leaf: 1 },
+    };
+    for (let i = 1; i < 501; i++) {
+      chainOk = {
+        '@call': 'echo',
+        catalogId: customCatalog.id,
+        args: { v: chainOk },
+      };
+    }
+    expect(validate({
+      '@call': 'echo',
+      catalogId: customCatalog.id,
+      args: { v: chainOk },
+    })).toBe(true);
+  });
+
   test('streams inline content through source policies and preserves versions at every chunk boundary', async () => {
     const catalog = await loadBasicCatalog();
     const raw = JSON.stringify([{
