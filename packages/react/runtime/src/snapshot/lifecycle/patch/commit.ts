@@ -20,7 +20,6 @@
  */
 
 import { options } from 'preact';
-import type { Component, VNode } from 'preact';
 
 import type { MTSFlushOptions, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -28,6 +27,7 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
+import { captureCommitRoot, getCommitRoot } from '../../../core/commit-root.js';
 import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
@@ -35,15 +35,11 @@ import {
   takeDelayedRunOnMainThreadData,
 } from '../../../core/thread-function-call/main-thread.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
-import { COMMIT, COMPONENT, PARENT_DOM, RENDER_COMPONENT } from '../../../shared/render-constants.js';
+import { COMMIT } from '../../../shared/render-constants.js';
 import { isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
-import type {
-  BackgroundSnapshotInstance,
-  BackgroundSnapshotRoot,
-  RootPatchPayload,
-} from '../../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
@@ -202,9 +198,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
 
 let commitHookInstalled = false;
 let previousCommit: typeof options[typeof COMMIT];
-let previousRenderComponent: typeof options[typeof RENDER_COMPONENT];
-const sCommitRoot = /* @__PURE__ */ Symbol('COMMIT_ROOT');
-type CommitVNode = VNode & { [sCommitRoot]?: BackgroundSnapshotRoot };
+let restoreRenderComponent: () => void;
 
 /**
  * Replaces Preact's default commit hook with our custom implementation.
@@ -217,18 +211,7 @@ function replaceCommitHook(): void {
   commitHookInstalled = true;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
-  // eslint-disable-next-line @typescript-eslint/unbound-method
-  previousRenderComponent = options[RENDER_COMPONENT];
-
-  // Capture the owning root before diffing because Suspense._childDidSuspend
-  // clears component[PARENT_DOM] before Preact invokes options[COMMIT].
-  options[RENDER_COMPONENT] = (vnode, component: Component) => {
-    if (!(typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__)) {
-      const container = component[PARENT_DOM] as unknown as BackgroundSnapshotInstance;
-      (vnode as CommitVNode)[sCommitRoot] = container.ownerDocument;
-    }
-    previousRenderComponent?.(vnode, component);
-  };
+  restoreRenderComponent = captureCommitRoot();
 
   options[COMMIT] = (vnode, commitQueue) => {
     // Skip commit phase for MT runtime
@@ -240,8 +223,7 @@ function replaceCommitHook(): void {
 
     isRendering.value = false;
 
-    const container = vnode[COMPONENT]![PARENT_DOM] as unknown as BackgroundSnapshotInstance | null | undefined;
-    flushSnapshotRoot(container ? container.ownerDocument : (vnode as CommitVNode)[sCommitRoot]!);
+    flushSnapshotRoot(getCommitRoot<BackgroundSnapshotRoot>(vnode));
     previousCommit?.(vnode, commitQueue);
   };
 }
@@ -264,12 +246,7 @@ function removeCommitHookForTesting(): void {
   } else {
     delete options[COMMIT];
   }
-  if (previousRenderComponent) {
-    options[RENDER_COMPONENT] = previousRenderComponent;
-    previousRenderComponent = undefined;
-  } else {
-    delete options[RENDER_COMPONENT];
-  }
+  restoreRenderComponent();
 }
 
 /**

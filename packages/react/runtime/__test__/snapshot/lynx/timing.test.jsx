@@ -1042,7 +1042,7 @@ describe('independent root timing isolation', () => {
     function Broken() {
       throw new Error('aborted');
     }
-    expect(() => render(<Broken />, new BackgroundSnapshotRoot().createElement('root'))).toThrow('aborted');
+    expect(() => render(<Broken />, createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }))).toThrow('aborted');
     new Component().setState({ __lynx_timing_flag: 'after_failure' });
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('after_failure', 'updateSetStateTrigger');
     resetTimingState();
@@ -1065,7 +1065,7 @@ describe('independent root timing isolation', () => {
     }
     const timing = lynx.getNativeApp().markTiming;
     timing.mockClear();
-    render(<EarlyUpdate />, new BackgroundSnapshotRoot().createElement('root'));
+    render(<EarlyUpdate />, createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }));
     expect(timing).not.toHaveBeenCalled();
     render(<EarlyUpdate />, __root);
     expect(timing).toHaveBeenCalledWith('constructor', 'updateSetStateTrigger');

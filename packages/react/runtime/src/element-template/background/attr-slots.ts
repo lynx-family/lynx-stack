@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { RefOwner } from '../prop-adapters/ref.js';
 import { getSpreadRefFromValue, queueRefAttrUpdate } from '../prop-adapters/ref.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import type { ElementTemplateUpdateOp } from '../protocol/opcodes.js';
@@ -35,7 +36,7 @@ function normalizeAttributeSlots(rawSlots: readonly unknown[]): SerializableValu
 }
 
 function queuePlannedRefAttributeSlotUpdates(
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   attrPlan: readonly (number | EtAttrAdapter)[],
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
@@ -105,7 +106,7 @@ export function prepareAttributeSlots(
 
 export function queueRefAttributeSlotUpdates(
   templateKey: string,
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
   attributePlan?: EtAttrPlan,

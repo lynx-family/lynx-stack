@@ -9,6 +9,7 @@ import {
 } from './attr-slots.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
+import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
 import { parseElementTemplateType } from '../protocol/template-type.js';
@@ -20,6 +21,7 @@ import type {
   TypedElementAttributesCommand,
   UpdateTypedListItemCommand,
 } from '../protocol/types.js';
+import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { filterListItemPlatformInfoFromSpread } from '../runtime/list/platform-info.js';
 import type { AuthoredPageAttributes } from '../runtime/page/authored-page.js';
 import { hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
@@ -50,7 +52,14 @@ const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
 export class BackgroundElementTemplateRoot {
+  constructor(
+    readonly dispatchPatch?: (event: ElementTemplateUpdateEvent) => void,
+    readonly refs: ElementTemplateRefState = new ElementTemplateRefState(),
+  ) {}
+
+  readonly cleanupTimers: Set<ReturnType<typeof setTimeout>> = new Set();
   hydrated = false;
+  disposed = false;
   profiledPatchLength = 0;
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
@@ -93,8 +102,10 @@ export class BackgroundElementTemplateRoot {
   }
 }
 
-export const pageElementTemplateRoot: BackgroundElementTemplateRoot =
-  /* @__PURE__ */ new BackgroundElementTemplateRoot();
+export const pageElementTemplateRoot: BackgroundElementTemplateRoot = /* @__PURE__ */ new BackgroundElementTemplateRoot(
+  undefined,
+  pageRefState,
+);
 
 const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
 

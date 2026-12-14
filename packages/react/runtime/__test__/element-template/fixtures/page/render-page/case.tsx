@@ -3,6 +3,7 @@ import { __page } from '../../../../../src/element-template/runtime/page/page.js
 import { resetTemplateId } from '../../../../../src/element-template/runtime/template/handle.js';
 import { elementTemplateRegistry } from '../../../../../src/element-template/runtime/template/registry.js';
 import { installMockNativePapi } from '../../../test-utils/mock/mockNativePapi.js';
+import { ElementTemplateEnvManager } from '../../../test-utils/debug/envManager.js';
 import { serializeToJSX } from '../../../test-utils/debug/serializer.js';
 
 declare const renderPage: () => void;
@@ -22,6 +23,7 @@ export function run() {
       );
     }
 
+    new ElementTemplateEnvManager().resetEnv('main');
     root.render(<App />);
 
     renderPage();

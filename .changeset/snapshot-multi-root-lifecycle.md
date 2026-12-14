@@ -2,4 +2,4 @@
 "@lynx-js/react": patch
 ---
 
-Route Snapshot commit, hydration, portal, and destroy flows through per-root `BackgroundSnapshotRoot` dispatch and add internal multi-root lifecycle helpers (`createBackgroundSnapshotRoot`, `hydrateBackgroundSnapshotRoot`, `destroyBackgroundSnapshotRoot`).
+Route background hydration, commits, and teardown through each Snapshot or Element Template root. Keep Snapshot portal updates and Element Template ref operations with their owning root.

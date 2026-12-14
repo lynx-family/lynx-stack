@@ -14,7 +14,6 @@ import type { BackgroundElementTemplateInstance } from './instance.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { isMainThreadFunction } from '../../core/main-thread-function.js';
-import { hydrationMap } from '../hydration-map.js';
 import { isGestureSlotValue } from '../prop-adapters/gesture.js';
 import { isMainThreadEventPropKey, isSpreadRecord } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -44,7 +43,7 @@ export function hydrateRootChildrenIntoContext(
   try {
     return hydrateChildListIntoContext(
       root.ownerDocument.patch,
-      ELEMENT_TEMPLATE_PAGE_HANDLE_ID,
+      root.instanceId,
       ELEMENT_TEMPLATE_PAGE_ROOT_SLOT_INDEX,
       serializedChildren,
       root.childNodes,
@@ -708,7 +707,7 @@ function bindHydrationHandleId(
       backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
       // Ref proxies created before hydrate keep the old background id; resolve it
       // lazily so user-held proxies continue selecting the hydrated native node.
-      hydrationMap.set(oldHandleId, handleId);
+      instance.ownerDocument.refs.handles.set(oldHandleId, handleId);
       instance.markMaterializedByHydration();
       return true;
     } catch (error) {
@@ -721,7 +720,7 @@ function bindHydrationHandleId(
   }
 
   backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
-  hydrationMap.set(oldHandleId, handleId);
+  instance.ownerDocument.refs.handles.set(oldHandleId, handleId);
   instance.markMaterializedByHydration();
   return true;
 }
