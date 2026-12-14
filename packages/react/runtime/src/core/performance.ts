@@ -8,6 +8,7 @@ import type { BTSPageRuntime, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { markTiming as markMtsTiming } from '@lynx-js/lynx-runtime/mts';
 
+import { installMountTiming } from './mount-timing.js';
 import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../shared/render-constants.js';
 
 const PerformanceTimingKeys = [
@@ -204,10 +205,17 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
     /* v8 ignore stop */
   };
 
+  // Page-only applications never need the class mount hook.
+  let mountHookInstalled = false;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
   options[ROOT] = (vnode, parentDom) => {
-    helper((parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument);
+    const document = (parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument;
+    if (!mountHookInstalled && document && !(document as { timing?: PageTiming }).timing) {
+      installMountTiming(owner => Boolean((owner as { timing?: PageTiming }).timing));
+      mountHookInstalled = true;
+    }
+    helper(document);
     /* v8 ignore start */
     oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */
