@@ -154,7 +154,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
           },
         },
       );
-      runDelayedUiOps();
+      runDelayedUiOps((__root as BackgroundSnapshotInstance).ownerDocument);
 
       if (processErr) {
         throw processErr;
