@@ -1,5 +1,17 @@
 # @lynx-js/web-elements
 
+## 0.12.22
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.5.1`. ([#4423](https://github.com/lynx-family/lynx-stack/pull/4423))
+
+- Implement `getScrollInfo()` on `<scroll-view>` so `SelectorQuery.invoke({ method: 'getScrollInfo' })` works on Web. ([#4543](https://github.com/lynx-family/lynx-stack/pull/4543))
+
+- Guard disposed and unready main-thread lifecycle paths (`LynxViewInstance`, `createIFrameRealm`) and read `customElements.get` in `ScrollViewMouseDrag` for legacy browsers where `whenDefined` resolves to `undefined`. ([#4534](https://github.com/lynx-family/lynx-stack/pull/4534))
+
+- Apply Lynx flex and linear container layout to the page root, including during server rendering. ([#4523](https://github.com/lynx-family/lynx-stack/pull/4523))
+
 ## 0.12.21
 
 ### Patch Changes

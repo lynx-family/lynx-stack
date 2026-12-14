@@ -13,7 +13,11 @@ import {
 import { expandMessage, replaceDataModel } from './protocol.js';
 import { reconcileDataModel } from './reconcile.js';
 import { resolveBindingPath } from './resolveDynamic.js';
-import { executeFunctionCall } from './resolveFunctionCall.js';
+import {
+  executeFunctionCall,
+  isInvalidFunctionCallError,
+  preflightAgentFunctionCall,
+} from './resolveFunctionCall.js';
 import { createResource } from './Resource.js';
 import { SignalStore } from './SignalStore.js';
 import {
@@ -117,6 +121,8 @@ export class MessageProcessor {
   private warnedCatalogs = new Set<string>();
   /** Set on the scratch processor a replacement is validated in. */
   private quiet = false;
+  /** Non-fatal protocol errors deferred until a replacement is accepted. */
+  private diagnostics: RendererToAgentMessage[] | undefined;
   private functionValues = new Map<string, Signal<unknown>>();
   private functionFailures = new Map<string, Error>();
   private reportedExpressionErrors = new WeakSet<object>();
@@ -355,11 +361,105 @@ export class MessageProcessor {
     return result.value;
   }
 
+  private validateCallRendererFunctionEnvelope(
+    request: unknown,
+  ): { functionCallId?: string; message: string } | undefined {
+    if (!isObject(request) || Array.isArray(request)) {
+      return { message: 'Malformed callRendererFunction payload' };
+    }
+    const functionCallId = typeof request['functionCallId'] === 'string'
+        && request['functionCallId'] !== ''
+      ? request['functionCallId']
+      : undefined;
+    if (!functionCallId) {
+      return {
+        message:
+          'callRendererFunction requires a non-empty string functionCallId',
+      };
+    }
+    if (
+      Object.keys(request).some(key =>
+        !['surfaceId', 'functionCallId', 'callFunction'].includes(key)
+      )
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction has unsupported fields',
+      };
+    }
+    if (
+      request['surfaceId'] !== undefined
+      && typeof request['surfaceId'] !== 'string'
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.surfaceId must be a string',
+      };
+    }
+    const callFunction = request['callFunction'];
+    if (!isObject(callFunction) || Array.isArray(callFunction)) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction requires a callFunction object',
+      };
+    }
+    if (
+      Object.keys(callFunction).some(key =>
+        !['@call', 'catalogId', 'args'].includes(key)
+      )
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.callFunction has unsupported fields',
+      };
+    }
+    if (
+      typeof callFunction['@call'] !== 'string'
+      || callFunction['@call'] === ''
+    ) {
+      return {
+        functionCallId,
+        message:
+          'callRendererFunction.callFunction requires a non-empty @call name',
+      };
+    }
+    if (
+      typeof callFunction['catalogId'] !== 'string'
+      || callFunction['catalogId'] === ''
+    ) {
+      return {
+        functionCallId,
+        message:
+          'callRendererFunction.callFunction requires a non-empty catalogId',
+      };
+    }
+    if (
+      callFunction['args'] !== undefined
+      && (!isObject(callFunction['args'])
+        || Array.isArray(callFunction['args']))
+    ) {
+      return {
+        functionCallId,
+        message: 'callRendererFunction.callFunction.args must be an object',
+      };
+    }
+    return undefined;
+  }
+
   private async callRendererFunction(request: {
     surfaceId?: string;
     functionCallId: string;
     callFunction: ProtocolFunctionCall & { catalogId: string };
   }): Promise<void> {
+    const malformed = this.validateCallRendererFunctionEnvelope(request);
+    if (malformed) {
+      this.reportProtocolError({
+        code: 'INVALID_FUNCTION_CALL',
+        functionCallId: malformed.functionCallId ?? 'unknown',
+        message: malformed.message,
+      });
+      return;
+    }
     const { functionCallId, callFunction, surfaceId } = request;
     let response: FunctionResponse;
     const entry = this.getCatalog(callFunction.catalogId)?.functions.find(fn =>
@@ -383,11 +483,27 @@ export class MessageProcessor {
       const evaluator = surfaceId === undefined ? new MessageProcessor() : this;
       if (surfaceId === undefined) {
         for (const [id, catalog] of this.catalogs) {
-          evaluator.registerCatalog(id, catalog);
+          evaluator.registerCatalog(id, catalog, {
+            default: id === callFunction.catalogId,
+          });
         }
       }
       const contextId = surfaceId ?? '';
+      // Match runtime catalog lookup: surface catalog, else evaluator default
+      // (which is callFunction.catalogId for the isolated evaluator).
+      const fallbackCatalogId = evaluator.resolveCatalogId(
+        surfaceId === undefined
+          ? undefined
+          : this.surfaces.get(surfaceId)?.catalogId,
+      );
       try {
+        // Preflight nested static @call permissions before executing any sibling arg.
+        preflightAgentFunctionCall(
+          evaluator,
+          callFunction.args,
+          fallbackCatalogId,
+          { userActivated: false },
+        );
         const value = await executeFunctionCall(
           evaluator,
           callFunction,
@@ -405,7 +521,7 @@ export class MessageProcessor {
         response = {
           functionCallId,
           error: {
-            code: message.startsWith('Invalid function')
+            code: isInvalidFunctionCallError(error)
               ? 'INVALID_FUNCTION_CALL'
               : 'EXECUTION_ERROR',
             message,
@@ -533,6 +649,8 @@ export class MessageProcessor {
     target.catalogs = this.catalogs;
     target.defaultCatalogId = this.defaultCatalogId;
     target.quiet = true;
+    const diagnostics: RendererToAgentMessage[] = [];
+    target.diagnostics = diagnostics;
     const errors: RendererToAgentMessage[] = [];
     target.onEvent(({ message, resolve }) => {
       errors.push(message as RendererToAgentMessage);
@@ -677,6 +795,9 @@ export class MessageProcessor {
       surfaceId: desiredActive,
       surfaceIds: target.renderedSurfaceIds,
     });
+    for (const diagnostic of diagnostics) {
+      void this.sendMessage(diagnostic).catch(() => undefined);
+    }
     return true;
   }
 
@@ -741,7 +862,7 @@ export class MessageProcessor {
     const catalogId = surface.catalogId;
     // A bare processor has no notion of the catalogs a host supports.
     if (
-      this.quiet || this.defaultCatalogId === undefined
+      this.quiet || this.catalogs.size === 0
       || catalogId === undefined || this.catalogs.has(catalogId)
     ) {
       return;
@@ -754,17 +875,28 @@ export class MessageProcessor {
       );
     }
     this.reportProtocolError({
-      code: 'VALIDATION_FAILED',
+      code: 'CATALOG_NOT_FOUND',
       surfaceId: surface.surfaceId,
-      path: '/createSurface/catalogId',
       message: `Unknown catalog "${catalogId}"`,
     });
   }
 
   private reportProtocolError(
-    error: { code: string; message: string; surfaceId?: string; path?: string },
+    error: {
+      code: string;
+      message: string;
+      surfaceId?: string;
+      functionCallId?: string;
+      path?: string;
+    },
+    { fatal = true }: { fatal?: boolean } = {},
   ): void {
-    void this.sendMessage({ version: '1.0', error }).catch(failure => {
+    const message: RendererToAgentMessage = { version: '1.0', error };
+    if (!fatal && this.diagnostics) {
+      this.diagnostics.push(message);
+      return;
+    }
+    void this.sendMessage(message).catch(failure => {
       console.warn('[a2ui] Error reporting failed:', failure);
     });
   }
@@ -826,9 +958,8 @@ export class MessageProcessor {
       && this.surfaces.has(message.createSurface.surfaceId)
     ) {
       this.reportProtocolError({
-        code: 'VALIDATION_FAILED',
+        code: 'INTEGRITY_ERROR',
         surfaceId: message.createSurface.surfaceId,
-        path: '/createSurface/surfaceId',
         message: 'Surface already exists',
       });
       return;
@@ -859,10 +990,9 @@ export class MessageProcessor {
       && !this.surfaces.has(payload.surfaceId)
     ) {
       this.reportProtocolError({
-        code: 'VALIDATION_FAILED',
+        code: 'INTEGRITY_ERROR',
         surfaceId: payload.surfaceId,
-        path: '/',
-        message: 'Surface must be created exactly once before updates',
+        message: `Surface "${payload.surfaceId}" does not exist`,
       });
       return;
     }
@@ -912,6 +1042,29 @@ export class MessageProcessor {
     components: readonly ComponentInstance[],
     messageId: string | undefined,
   ): void {
+    // Collapse duplicate component IDs within a single batch (last-write-wins)
+    // before resend filtering so live state matches snapshot compaction, while
+    // still reporting INTEGRITY_ERROR without discarding the rest of the batch.
+    const byId = new Map<string, ComponentInstance>();
+    const duplicateIds = new Set<string>();
+    for (const item of components) {
+      if (!isObject(item) || typeof item.id !== 'string' || item.id === '') {
+        continue;
+      }
+      if (byId.has(item.id)) duplicateIds.add(item.id);
+      byId.set(item.id, item);
+    }
+    if (duplicateIds.size > 0) {
+      const ids = [...duplicateIds].map(id => `"${id}"`).join(', ');
+      this.reportProtocolError({
+        code: 'INTEGRITY_ERROR',
+        surfaceId,
+        message: duplicateIds.size === 1
+          ? `Duplicate component ID ${ids} in updateComponents batch`
+          : `Duplicate component IDs ${ids} in updateComponents batch`,
+      }, { fatal: false });
+    }
+
     const surface = this.getOrCreateSurface(surfaceId);
     const state = surfaceState(surface);
     state.reportedErrors.clear();
@@ -923,10 +1076,7 @@ export class MessageProcessor {
       return source !== undefined && !state.generated.has(item.id)
         && (source === item || equalJsonValues(source, item));
     };
-    const pending = components.filter(item =>
-      isObject(item) && typeof item.id === 'string' && item.id !== ''
-      && !isResend(item)
-    );
+    const pending = [...byId.values()].filter(item => !isResend(item));
     if (pending.length === 0) return;
 
     const proposed = new Map(surface.components);
