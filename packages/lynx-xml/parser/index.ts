@@ -56,6 +56,8 @@ export interface LynxXMLParseSuccess {
   success: true;
   /** The engine version declared by the root `<lynx>` element. */
   engineVersion: string;
+  /** The JSON object declared by the optional `config` attribute on `<lynx>`. */
+  config?: Record<string, unknown>;
   /**
    * The content of the `<style>` section. `undefined` when the document has no
    * `<style>` section, which is legal.
@@ -170,6 +172,7 @@ class LynxXMLParser {
   #source: string;
   #position = 0;
   #engineVersion = '';
+  #config?: Record<string, unknown>;
   #style: string | undefined;
   #mainThreadScript: string | undefined;
   #backgroundThreadScript: string | undefined;
@@ -245,6 +248,7 @@ class LynxXMLParser {
     return {
       success: true,
       engineVersion: this.#engineVersion,
+      ...(this.#config && { config: this.#config }),
       style: this.#style,
       mainThreadScript: this.#mainThreadScript,
       backgroundThreadScript: this.#backgroundThreadScript,
@@ -289,26 +293,57 @@ class LynxXMLParser {
 
   #consumeRootStart(): boolean {
     const source = this.#source;
-    const openingTagEnd = source.indexOf('>', this.#position + 1);
-    if (openingTagEnd === -1) {
+    const engineVersionError =
+      '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute';
+    // Consume complete quoted values so a '>' inside JSON stays in the value.
+    const attribute =
+      /[\t\n\f\r ]+(engine-version|config)[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)')/uy;
+    let cursor = this.#position + '<lynx'.length;
+    attribute.lastIndex = cursor;
+    for (let match; (match = attribute.exec(source)) !== null;) {
+      const value = match[2] ?? match[3]!;
+      if (match[1] === 'engine-version') {
+        if (!value || this.#engineVersion) {
+          return this.#fail(cursor, engineVersionError);
+        }
+        this.#engineVersion = value;
+      } else if (!this.#readConfig(value, cursor)) {
+        return false;
+      }
+      cursor = attribute.lastIndex;
+    }
+    while (cursor < source.length && isASCIIWhitespace(source[cursor]!)) {
+      cursor++;
+    }
+    if (!source.includes('>', cursor)) {
       return this.#fail(this.#position, 'unterminated \'<lynx>\' opening tag');
     }
-    const openingTag = trimASCIIWhitespace(
-      source.slice(this.#position + 1, openingTagEnd),
-    );
-    const tagNameEnd = openingTag.search(/[\t\n\f\r ]/u);
-    const attributes = tagNameEnd === -1
-      ? ''
-      : trimASCIIWhitespace(openingTag.slice(tagNameEnd));
-    const engineVersion = readQuotedAttribute(attributes, 'engine-version');
-    if (engineVersion === undefined) {
-      return this.#fail(
-        this.#position,
-        '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute',
-      );
+    if (!this.#engineVersion) {
+      return this.#fail(this.#position, engineVersionError);
     }
-    this.#engineVersion = engineVersion;
-    this.#position = openingTagEnd + 1;
+    if (source[cursor] !== '>') {
+      return this.#fail(cursor, 'invalid \'<lynx>\' attribute');
+    }
+    this.#position = cursor + 1;
+    return true;
+  }
+
+  #readConfig(value: string, offset: number): boolean {
+    if (this.#config) {
+      return this.#fail(offset, 'duplicate \'config\' attribute');
+    }
+    let config: unknown;
+    try {
+      config = JSON.parse(value);
+    } catch {
+      return this.#fail(offset, 'invalid JSON in \'config\' attribute');
+    }
+    if (
+      config === null || typeof config !== 'object' || Array.isArray(config)
+    ) {
+      return this.#fail(offset, '\'config\' must be a JSON object');
+    }
+    this.#config = config as Record<string, unknown>;
     return true;
   }
 
