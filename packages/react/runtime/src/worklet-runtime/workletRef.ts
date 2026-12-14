@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { Element } from './api/element.js';
+import { getExecutingWorkletRoot } from './bindings/rootScope.js';
+import type { WorkletRootScope } from './bindings/rootScope.js';
 import type {
   MainThreadRefInitValuePatch,
   Worklet,
@@ -23,6 +25,7 @@ import { profile } from './utils/profile.js';
 interface RefImpl {
   _workletRefMap: Record<WorkletRefId, object>;
   _firstScreenWorkletRefMap: Record<WorkletRefId, object>;
+  _firstScreenOwners: Map<WorkletRefId, Set<WorkletRootScope | undefined>>;
   updateWorkletRef(
     refImpl: WorkletRefImpl<Element | null>,
     element: ElementNode | null,
@@ -34,7 +37,7 @@ interface RefImpl {
     type: string,
     create: MainThreadObjectFactory | Worklet,
   ): void;
-  clearFirstScreenWorkletRefMap(): void;
+  clearFirstScreenWorkletRefMap(root?: WorkletRootScope): void;
 }
 
 function initWorkletRef(): RefImpl {
@@ -48,6 +51,7 @@ function initWorkletRef(): RefImpl {
      * to free up memory.
      */
     _firstScreenWorkletRefMap: {},
+    _firstScreenOwners: new Map(),
     updateWorkletRef(
       handle: WorkletRefImpl<Element | null>,
       element: ElementNode | null,
@@ -92,8 +96,16 @@ function initWorkletRef(): RefImpl {
       });
     },
     registerMainThreadObjectType,
-    clearFirstScreenWorkletRefMap(): void {
-      instance._firstScreenWorkletRefMap = {};
+    clearFirstScreenWorkletRefMap(root?: WorkletRootScope): void {
+      for (const key of Object.keys(instance._firstScreenWorkletRefMap)) {
+        const id = Number(key);
+        const owners = instance._firstScreenOwners.get(id);
+        if (root && !owners?.has(root)) continue;
+        owners?.delete(root);
+        if (owners?.size) continue;
+        instance._firstScreenOwners.delete(id);
+        delete instance._firstScreenWorkletRefMap[id];
+      }
     },
   };
   return instance;
@@ -174,6 +186,10 @@ function getFromWorkletRefMapOn(
     // 1. In MTS events
     // 2. In `main-thread:ref`
     value = refImplState._firstScreenWorkletRefMap[id] ??= createWorkletValue(refImpl);
+    const root = getExecutingWorkletRoot();
+    let owners = refImplState._firstScreenOwners.get(id);
+    if (!owners) refImplState._firstScreenOwners.set(id, owners = new Set());
+    owners.add(root);
   } else {
     value = refImplState._workletRefMap[id];
   }

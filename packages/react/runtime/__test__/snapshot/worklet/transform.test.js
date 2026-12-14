@@ -8,11 +8,13 @@ import { transformToWorklet } from '../../../src/internal';
 import { resetBackgroundFunctionHandleIdForTesting } from '../../../src/core/background-function/handle';
 
 beforeEach(() => {
+  vi.stubGlobal('__JS__', true);
   resetBackgroundFunctionHandleIdForTesting();
 });
 
 afterEach(() => {
   destroyWorklet();
+  vi.unstubAllGlobals();
 });
 
 describe('WorkletJsFnTransform', () => {

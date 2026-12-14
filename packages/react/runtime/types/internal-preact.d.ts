@@ -33,6 +33,11 @@ declare module 'preact' {
 
   export type HookState = Record<string, unknown>;
 
+  interface EffectHookState extends HookState {
+    /** _value */
+    __: () => void | (() => void);
+  }
+
   // Hook tracking
   interface ComponentHooks {
     /** The list of hooks a component uses */
@@ -60,7 +65,7 @@ declare module 'preact' {
     /** _vnode */
     __v?: VNode<P> | null;
     /** _renderCallbacks */
-    __h: ((this: Component<P, S>) => void)[];
+    __h: (((this: Component<P, S>) => void) | EffectHookState)[];
     /** _bits (Preact 11: COMPONENT_FORCE = 1 << 2, COMPONENT_DIRTY = 1 << 3) */
     __g: number;
     /** __hooks */

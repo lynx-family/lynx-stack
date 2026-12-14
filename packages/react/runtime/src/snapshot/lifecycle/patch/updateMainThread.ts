@@ -3,8 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
-import type { ClosureValueType } from '@lynx-js/react/worklet-runtime/bindings';
-import { runRunOnMainThreadTask, setEomShouldFlushElementTree } from '@lynx-js/react/worklet-runtime/bindings';
+import type { ClosureValueType, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
+import {
+  runRunOnMainThreadTask,
+  setEomShouldFlushElementTree,
+  withWorkletRoot,
+} from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { PatchList, PatchOptions } from './commit.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
@@ -22,8 +26,9 @@ function updateMainThread(
     data: string;
     patchOptions: PatchOptions;
   },
+  partialHydration = false,
 ): void {
-  if ((patchOptions.reloadVersion) < getReloadVersion()) {
+  if (!partialHydration && (patchOptions.reloadVersion) < getReloadVersion()) {
     return;
   }
 
@@ -78,7 +83,7 @@ function updateMainThread(
     markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesEnd');
     markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderEnd');
     if (patchOptions.isHydration) {
-      setMainThreadHydrating(false);
+      setMainThreadHydrating(false, partialHydration);
     }
   }
   applyRefQueue();
@@ -104,6 +109,16 @@ function updateMainThread(
   }
 }
 
+/** Applies only the current lifetime's update for an independently hydrated root. */
+function updateSnapshotRoot(
+  payload: { data: string; patchOptions: PatchOptions },
+  reloadVersion: number,
+  scope?: WorkletRootScope,
+): void {
+  if (scope?.disposed || payload.patchOptions.reloadVersion !== reloadVersion) return;
+  withWorkletRoot(scope, () => updateMainThread(payload, true));
+}
+
 function injectUpdateMainThread(): void {
   Object.assign(globalThis, { [LifecycleConstant.patchUpdate]: updateMainThread });
 }
@@ -111,4 +126,4 @@ function injectUpdateMainThread(): void {
 /**
  * @internal
  */
-export { injectUpdateMainThread };
+export { injectUpdateMainThread, updateSnapshotRoot };

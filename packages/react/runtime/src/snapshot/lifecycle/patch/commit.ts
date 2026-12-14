@@ -144,6 +144,10 @@ function dispatchRootPatch(
   }
   patchOptions.reloadVersion = root.dispatchPatch ? root.reloadVersion : getReloadVersion();
 
+  if (root.dispatchPatch) {
+    if (isHydration) sendMTRefInitValueToMainThread();
+    if (root.mainThreadCalls.length) patchList.delayedRunOnMainThreadData = root.mainThreadCalls.splice(0);
+  }
   const dispatch = root.dispatchPatch ?? dispatchPagePatch;
   dispatch(
     { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
@@ -167,6 +171,11 @@ function dispatchRootPatch(
       if (root.dispatchPatch && !root.commitTasks.size) runDelayedUiOps(root);
     },
   );
+}
+
+export function submitRootPatch(root: BackgroundSnapshotRoot, patch: SnapshotPatch): void {
+  const id = enqueueRemovalTask(root, root.takeRemovals());
+  dispatchRootPatch(root, patch, false, id);
 }
 
 function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {

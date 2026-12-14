@@ -36,9 +36,11 @@ import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import type { PageTiming } from '../../core/performance.js';
 import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
+import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
+import type { SnapshotRootEvent } from '../lifecycle/event/rootEvents.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
@@ -123,10 +125,10 @@ export const backgroundSnapshotInstanceManager: {
   },
 };
 
-function prepareWorkletForCommit(worklet: Worklet): Worklet | null {
+function prepareWorkletForCommit(worklet: Worklet, document: BackgroundSnapshotRoot): Worklet | null {
   // Copy-on-commit: do not mutate the background-side worklet ctx.
   // `_execId` is injected into the payload object that will be sent to the main thread.
-  return onPostWorkletCtx({ ...(worklet as unknown as Record<string, unknown>) } as Worklet);
+  return onPostWorkletCtx({ ...(worklet as unknown as Record<string, unknown>) } as Worklet, document);
 }
 
 function prepareSpreadForCommit(
@@ -146,9 +148,9 @@ function prepareSpreadForCommit(
     const valueRecord = v as Record<string, unknown>;
     let committedValue: unknown;
     if ('_wkltId' in valueRecord) {
-      committedValue = prepareWorkletForCommit(v as Worklet);
+      committedValue = prepareWorkletForCommit(v as Worklet, ownerDocument);
     } else if ('__isGesture' in valueRecord) {
-      committedValue = prepareGestureForCommit(v as GestureKind);
+      committedValue = prepareGestureForCommit(v as GestureKind, ownerDocument);
     } else {
       continue;
     }
@@ -500,7 +502,7 @@ export class BackgroundSnapshotInstance {
         const needUpdate = oldValue !== newValue;
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareWorkletForCommit(newValueObj as Worklet) : newValue,
+          valueToCommit: needUpdate ? prepareWorkletForCommit(newValueObj as Worklet, this.ownerDocument) : newValue,
         };
       }
       if ('__isGesture' in newValueObj) {
@@ -509,7 +511,7 @@ export class BackgroundSnapshotInstance {
         return {
           needUpdate,
           valueToCommit: needUpdate
-            ? prepareGestureForCommit(newValueObj as unknown as GestureKind)
+            ? prepareGestureForCommit(newValueObj as unknown as GestureKind, this.ownerDocument)
             : newValue,
         };
       }
@@ -561,6 +563,10 @@ export class BackgroundSnapshotRoot {
   readonly timing: PageTiming | undefined;
   disposed = false;
   reloadVersion = 0;
+  readonly events: SnapshotRootEvent[] = [];
+  readonly mainThreadCalls: RunWorkletCtxData[] = [];
+  readonly functionReturnIds: Set<number> = new Set();
+  readonly backgroundContextIds: Set<number> = new Set();
   uiReady = false;
   readonly uiOps: (() => void)[] = [];
   readonly nodes: Set<BackgroundSnapshotInstance> = new Set();
@@ -703,9 +709,9 @@ export function hydrate(
               // skip patch
               value = old;
             } else if ('_wkltId' in value) {
-              value = prepareWorkletForCommit(value as Worklet);
+              value = prepareWorkletForCommit(value as Worklet, root);
             } else if ('__isGesture' in value) {
-              value = prepareGestureForCommit(value as GestureKind);
+              value = prepareGestureForCommit(value as GestureKind, root);
             }
           } else if (typeof value === 'function') {
             if ('__ref' in value) {
