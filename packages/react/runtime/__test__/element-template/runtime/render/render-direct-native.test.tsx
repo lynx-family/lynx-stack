@@ -459,24 +459,30 @@ describe('direct renderer native contracts', () => {
     expect(ref).not.toHaveBeenCalled();
   });
 
-  it('strips spread main-thread:ref from native create while adding layout-only and flatten guards', () => {
-    const rootRef = { kind: 'root-ref' };
-    const mtRef = { _wvid: 1 };
-    createElementTemplate.mockReturnValue(rootRef);
-    setEtAttrPlan('__Card__:_et_spread', [0, adaptSpreadAttrSlot]);
+  it.each([{}, { flatten: true }, { flatten: false }])(
+    'replaces spread main-thread:ref with has-react-ref and preserves %j on native create',
+    (props) => {
+      const rootRef = { kind: 'root-ref' };
+      const mtRef = { _wvid: 1 };
+      createElementTemplate.mockReturnValue(rootRef);
+      setEtAttrPlan('__Card__:_et_spread', [0, adaptSpreadAttrSlot]);
 
-    const rendered = renderToElementTemplate(
-      h('__Card__:_et_spread', { attributeSlots: [{ id: 'cta', 'main-thread:ref': mtRef }] }),
-    );
+      // Slot 0 of <view {...spread} /> contains an active ref.
+      // Forward flatten only when the spread supplies it, preserving either boolean value.
+      const spread = { id: 'cta', 'main-thread:ref': mtRef, ...props };
+      const rendered = renderToElementTemplate(
+        h('__Card__:_et_spread', { attributeSlots: [spread] }),
+      );
 
-    expect(createElementTemplate).toHaveBeenCalledWith(
-      '_et_spread',
-      null,
-      [{ id: 'cta', 'has-react-ref': true, flatten: false }],
-      null,
-      -1,
-      undefined,
-    );
-    expect(rendered.rootSubtreeHandles).toEqual([[{ uid: -1, ref: rootRef }]]);
-  });
+      expect(createElementTemplate).toHaveBeenCalledWith(
+        '_et_spread',
+        null,
+        [{ id: 'cta', 'has-react-ref': true, ...props }],
+        null,
+        -1,
+        undefined,
+      );
+      expect(rendered.rootSubtreeHandles).toEqual([[{ uid: -1, ref: rootRef }]]);
+    },
+  );
 });

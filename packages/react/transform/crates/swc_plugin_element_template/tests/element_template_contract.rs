@@ -710,6 +710,57 @@ fn should_keep_static_attribute_values_out_of_et_attribute_slots() {
 }
 
 #[test]
+fn should_not_inject_flatten_for_name() {
+  let template = first_user_template_json(r#"<view name="anchor" />"#);
+
+  // Declaring only name should not add a static flatten=false to the template.
+  assert_eq!(
+    template["attributesArray"],
+    serde_json::json!([{ "kind": "static", "key": "name", "value": "anchor" }]),
+  );
+}
+
+#[test]
+fn should_preserve_explicit_flatten_with_clip_radius() {
+  let template = first_user_template_json(r#"<view flatten={true} clip-radius={false} />"#);
+
+  // The compiler used to force flatten=false whenever clip-radius was present.
+  // Preserve both boolean values as written.
+  assert_eq!(
+    template["attributesArray"],
+    serde_json::json!([
+      { "kind": "static", "key": "flatten", "value": true },
+      { "kind": "static", "key": "clip-radius", "value": false }
+    ]),
+  );
+}
+
+#[test]
+fn should_keep_dynamic_flatten_between_spreads_in_declaration_order() {
+  let (code, template) = first_user_template_json_with_code(
+    r#"<view {...base} name="anchor" flatten={allowFlatten} {...extra} />"#,
+    element_template_config(),
+  );
+
+  // Static name takes no slot. Dynamic flatten occupies slot 1 between the spreads in slots 0 and 2.
+  assert_eq!(
+    template["attributesArray"],
+    serde_json::json!([
+      { "kind": "spread", "attrSlotIndex": 0.0 },
+      { "kind": "static", "key": "name", "value": "anchor" },
+      { "kind": "slot", "key": "flatten", "attrSlotIndex": 1.0 },
+      { "kind": "spread", "attrSlotIndex": 2.0 }
+    ]),
+  );
+  let code = without_whitespace(&code);
+  assert_attr_plan_assignment(&code, "s0,s2", "only the spread slots need adapters");
+  assert!(
+    code.contains(",[base,allowFlatten,extra])"),
+    "expected the raw flatten expression in slot 1, got: {code}"
+  );
+}
+
+#[test]
 fn should_pass_timing_flags_to_native_as_plain_attributes() {
   for input in [
     r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
@@ -883,7 +934,8 @@ fn should_keep_main_thread_attr_descriptor_keys_for_namespaced_attrs() {
   let attrs = template["attributesArray"]
     .as_array()
     .expect("attributesArray");
-  assert_eq!(attrs.len(), 3);
+  // Keep the direct main-thread:ref slot without appending a static flatten attribute.
+  assert_eq!(attrs.len(), 2);
 
   assert_eq!(attrs[0]["kind"], "slot");
   assert_eq!(attrs[0]["key"], "main-thread:bindtap");
@@ -892,10 +944,6 @@ fn should_keep_main_thread_attr_descriptor_keys_for_namespaced_attrs() {
   assert_eq!(attrs[1]["kind"], "slot");
   assert_eq!(attrs[1]["key"], "main-thread:ref");
   assert_eq!(attrs[1]["attrSlotIndex"].as_f64(), Some(1.0));
-
-  assert_eq!(attrs[2]["kind"], "static");
-  assert_eq!(attrs[2]["key"], "flatten");
-  assert_eq!(attrs[2]["value"], false);
 }
 
 #[test]
