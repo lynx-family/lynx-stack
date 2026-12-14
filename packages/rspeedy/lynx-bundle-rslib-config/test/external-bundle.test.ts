@@ -21,6 +21,7 @@ import {
   rstest,
 } from '@rstest/core'
 
+import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin'
 import { pluginIslands } from '@lynx-js/islands/rsbuild'
 import { LAYERS, pluginReactLynx } from '@lynx-js/react-rsbuild-plugin'
 import { pluginLynx } from '@lynx-js/rsbuild-plugin'
@@ -1778,7 +1779,10 @@ describe('without a DSL plugin', () => {
       await fs.promises.writeFile(
         badge,
         label.replaceAll('label-title', `${owner}-badge`)
-          .replace('engine-version="3.9"', `engine-version="${badgeVersion}"`)
+          .replace(
+            'engine-version="3.9"',
+            `engine-version="${badgeVersion}" config='{"enableA11y":false}'`,
+          )
           .replaceAll('\'uppercase\'', `'${owner}:uppercase'`)
           .replace(
             'row(context.pageId, props.title,',
@@ -1827,7 +1831,11 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
           },
         },
         output: { minify: true, distPath: { root: path.join(root, owner) } },
-        plugins: [pluginLynx(), pluginIslands({ inline: { badge } })],
+        plugins: [
+          pluginLynx(),
+          pluginLynxConfig({ enableNewGesture: owner === 'first' }),
+          pluginIslands({ inline: { badge } }),
+        ],
       }, { engineVersion: '3.9', enableJsBytecode: false })
       configs.push(...config.lib!.map(lib => ({
         ...lib,
@@ -1837,19 +1845,28 @@ module.exports.initializeAgain = () => initializeIslandBackground('default', 'ba
     }
     const { stats } = await build({ lib: configs })
     const warnings = stats?.toJson({ all: false, warnings: true }).warnings
-      ?.filter(warning =>
-        warning.message.includes('[pluginIslands] Ignoring engine-version')
+      ?.map(warning => warning.message)
+      .filter(message => message.includes('[pluginIslands] Ignoring'))
+    expect(warnings).toHaveLength(3)
+    const messages = warnings?.join('\n')
+    expect(messages).toMatch(
+      /"3\.5" from inline LynXML .*first-badge\.lynxml; first\.lynx\.bundle uses the host engineVersion "3\.9"/,
+    )
+    for (const owner of owners) {
+      expect(messages).toContain(
+        `${owner}-badge.lynxml. ${owner}.lynx.bundle uses the host pageConfig`,
       )
-    expect(warnings?.map(warning => warning.message)).toEqual([
-      expect.stringMatching(
-        /"3\.5" from inline LynXML .*first-badge\.lynxml; first\.lynx\.bundle uses the host engineVersion "3\.9"/,
-      ),
-    ])
+    }
     const bundles = await Promise.all(owners.map(async owner => {
       const decoded = await decodeTemplate(
         path.join(root, owner, `${owner}.lynx.bundle`),
       )
       expect(decoded['engine-version']).toBe('3.9')
+      // Both entries share their bundle's build config and ignore the inline badge's.
+      expect(JSON.parse(decoded['page-config'])).toMatchObject({
+        enableNewGesture: owner === 'first',
+        enableA11y: true,
+      })
       const sections = decoded['custom-sections']
       expect(Object.keys(sections).sort()).toEqual([
         'card',

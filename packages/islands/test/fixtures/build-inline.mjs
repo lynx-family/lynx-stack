@@ -47,7 +47,7 @@ await writeFile(
 // Also exercise registerIsland, direct-preview dead-code removal and empty BTS.
 await writeFile(
   label,
-  `<lynx engine-version="4.2">
+  `<lynx engine-version="4.2" config='{"longPressDuration":765}'>
 <script thread="main">
 if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
 else throw Error('PREVIEW_ONLY_SENTINEL');
@@ -163,14 +163,16 @@ try {
   };
   await buildOnce();
   assert.equal(builtLabelScripts.length, 2);
-  const getVersionWarnings = () =>
+  const getWarnings = attribute =>
     compilation.warnings.map(warning => warning.message)
       .filter(message =>
-        message.includes('[pluginIslands] Ignoring engine-version')
+        message.includes(`[pluginIslands] Ignoring ${attribute}`)
       );
-  const versionWarnings = getVersionWarnings();
+  const versionWarnings = getWarnings('engine-version');
+  const configWarnings = getWarnings('config');
   if (legacyHost) {
     assert.deepEqual(versionWarnings, []);
+    assert.deepEqual(configWarnings, []);
   } else {
     assert.equal(versionWarnings.length, 1, JSON.stringify(versionWarnings));
     assert(versionWarnings[0].includes('Ignoring engine-version "4.2"'));
@@ -180,6 +182,12 @@ try {
         'main.lynx.bundle uses the host engineVersion "3.9"',
       ),
     );
+    assert.equal(configWarnings.length, 1, JSON.stringify(configWarnings));
+    assert(configWarnings[0].includes('label.lynxml'));
+    assert(
+      configWarnings[0].includes('main.lynx.bundle uses the host pageConfig'),
+    );
+    assert(configWarnings[0].includes('pluginLynxConfig()'));
   }
   const modules = [...compilation.modules];
   for (const file of [xml, label, events, explicitImport]) {
@@ -230,6 +238,10 @@ try {
   for (const decode of decoders) {
     const decoded = await decode(template);
     assert.equal(decoded['engine-version'], '3.9');
+    assert.equal(
+      JSON.parse(decoded['page-config']).longPressDuration,
+      undefined,
+    );
     const content = JSON.stringify(decoded);
     assert(content.includes('format-title'));
     assert(content.includes('toUpperCase'));
@@ -251,17 +263,16 @@ try {
     0,
     'unchanged inline modules must come from cache',
   );
-  assert.deepEqual(getVersionWarnings(), versionWarnings);
+  assert.deepEqual(getWarnings('engine-version'), versionWarnings);
+  assert.deepEqual(getWarnings('config'), configWarnings);
   const previousLabel = await readFile(label, 'utf8');
   await writeFile(
     label,
-    previousLabel.replace(
-      'engine-version="4.2"',
-      'engine-version="3.9"',
-    ),
+    previousLabel.replace(/<lynx [^>]+>/, '<lynx engine-version="3.9">'),
   );
   await buildOnce();
-  assert.deepEqual(getVersionWarnings(), []);
+  assert.deepEqual(getWarnings('engine-version'), []);
+  assert.deepEqual(getWarnings('config'), []);
   console.info('inline-build-verified');
 } finally {
   await rm(root, { recursive: true, force: true });
