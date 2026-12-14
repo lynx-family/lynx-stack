@@ -238,6 +238,13 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
   if (!parsed.success) {
     return { success: false, message: parsed.error.formattedMessage };
   }
+  if (parsed.page !== undefined) {
+    return {
+      success: false,
+      message:
+        `invalid TemplateBundle XML at offset ${parsed.page.offset}: '<page>' is not supported in Web Core yet`,
+    };
+  }
 
   // A `<style></style>` section that is present but empty yields `''`, which is
   // meaningfully different from an absent section, so test against `undefined`
