@@ -121,6 +121,8 @@ export class MessageProcessor {
   private warnedCatalogs = new Set<string>();
   /** Set on the scratch processor a replacement is validated in. */
   private quiet = false;
+  /** Non-fatal protocol errors deferred until a replacement is accepted. */
+  private diagnostics: RendererToAgentMessage[] | undefined;
   private functionValues = new Map<string, Signal<unknown>>();
   private functionFailures = new Map<string, Error>();
   private reportedExpressionErrors = new WeakSet<object>();
@@ -647,6 +649,8 @@ export class MessageProcessor {
     target.catalogs = this.catalogs;
     target.defaultCatalogId = this.defaultCatalogId;
     target.quiet = true;
+    const diagnostics: RendererToAgentMessage[] = [];
+    target.diagnostics = diagnostics;
     const errors: RendererToAgentMessage[] = [];
     target.onEvent(({ message, resolve }) => {
       errors.push(message as RendererToAgentMessage);
@@ -791,6 +795,9 @@ export class MessageProcessor {
       surfaceId: desiredActive,
       surfaceIds: target.renderedSurfaceIds,
     });
+    for (const diagnostic of diagnostics) {
+      void this.sendMessage(diagnostic).catch(() => undefined);
+    }
     return true;
   }
 
@@ -855,7 +862,7 @@ export class MessageProcessor {
     const catalogId = surface.catalogId;
     // A bare processor has no notion of the catalogs a host supports.
     if (
-      this.quiet || this.defaultCatalogId === undefined
+      this.quiet || this.catalogs.size === 0
       || catalogId === undefined || this.catalogs.has(catalogId)
     ) {
       return;
@@ -868,9 +875,8 @@ export class MessageProcessor {
       );
     }
     this.reportProtocolError({
-      code: 'VALIDATION_FAILED',
+      code: 'CATALOG_NOT_FOUND',
       surfaceId: surface.surfaceId,
-      path: '/createSurface/catalogId',
       message: `Unknown catalog "${catalogId}"`,
     });
   }
@@ -883,8 +889,14 @@ export class MessageProcessor {
       functionCallId?: string;
       path?: string;
     },
+    { fatal = true }: { fatal?: boolean } = {},
   ): void {
-    void this.sendMessage({ version: '1.0', error }).catch(failure => {
+    const message: RendererToAgentMessage = { version: '1.0', error };
+    if (!fatal && this.diagnostics) {
+      this.diagnostics.push(message);
+      return;
+    }
+    void this.sendMessage(message).catch(failure => {
       console.warn('[a2ui] Error reporting failed:', failure);
     });
   }
@@ -946,9 +958,8 @@ export class MessageProcessor {
       && this.surfaces.has(message.createSurface.surfaceId)
     ) {
       this.reportProtocolError({
-        code: 'VALIDATION_FAILED',
+        code: 'INTEGRITY_ERROR',
         surfaceId: message.createSurface.surfaceId,
-        path: '/createSurface/surfaceId',
         message: 'Surface already exists',
       });
       return;
@@ -979,10 +990,9 @@ export class MessageProcessor {
       && !this.surfaces.has(payload.surfaceId)
     ) {
       this.reportProtocolError({
-        code: 'VALIDATION_FAILED',
+        code: 'INTEGRITY_ERROR',
         surfaceId: payload.surfaceId,
-        path: '/',
-        message: 'Surface must be created exactly once before updates',
+        message: `Surface "${payload.surfaceId}" does not exist`,
       });
       return;
     }
@@ -1032,6 +1042,29 @@ export class MessageProcessor {
     components: readonly ComponentInstance[],
     messageId: string | undefined,
   ): void {
+    // Collapse duplicate component IDs within a single batch (last-write-wins)
+    // before resend filtering so live state matches snapshot compaction, while
+    // still reporting INTEGRITY_ERROR without discarding the rest of the batch.
+    const byId = new Map<string, ComponentInstance>();
+    const duplicateIds = new Set<string>();
+    for (const item of components) {
+      if (!isObject(item) || typeof item.id !== 'string' || item.id === '') {
+        continue;
+      }
+      if (byId.has(item.id)) duplicateIds.add(item.id);
+      byId.set(item.id, item);
+    }
+    if (duplicateIds.size > 0) {
+      const ids = [...duplicateIds].map(id => `"${id}"`).join(', ');
+      this.reportProtocolError({
+        code: 'INTEGRITY_ERROR',
+        surfaceId,
+        message: duplicateIds.size === 1
+          ? `Duplicate component ID ${ids} in updateComponents batch`
+          : `Duplicate component IDs ${ids} in updateComponents batch`,
+      }, { fatal: false });
+    }
+
     const surface = this.getOrCreateSurface(surfaceId);
     const state = surfaceState(surface);
     state.reportedErrors.clear();
@@ -1043,10 +1076,7 @@ export class MessageProcessor {
       return source !== undefined && !state.generated.has(item.id)
         && (source === item || equalJsonValues(source, item));
     };
-    const pending = components.filter(item =>
-      isObject(item) && typeof item.id === 'string' && item.id !== ''
-      && !isResend(item)
-    );
+    const pending = [...byId.values()].filter(item => !isResend(item));
     if (pending.length === 0) return;
 
     const proposed = new Map(surface.components);
