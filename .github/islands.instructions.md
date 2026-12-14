@@ -65,3 +65,5 @@ Keep the event constraint structural: a string `type` is sufficient for a named 
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.
+
+When testing an inline island that fails during first-screen mount, exercise both runtime threads and assert the mount count as well as the error callback count. Hydrating the ref replays the original error. An explicit retry or a new entry should still mount.
