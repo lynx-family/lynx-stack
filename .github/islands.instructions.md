@@ -42,6 +42,10 @@ Keep inline injection and external entry registration composable in `pluginIslan
 
 Keep inline resource configuration, virtual entry generation and script/style injection in `src/rsbuild/inline.ts`. Let `src/rsbuild/index.ts` own the public plugin options, shared build flag and external entry registration, then compose the inline setup afterward so it does not replace the external entry exports.
 
+When the host exposes the LynXML document lookup and template hooks, compare inline LynXML's declared engine version with the host's final encoding target. Older hosts must still register and compile inline resources without this check. Share one parsed document per XML path and compilation across both thread loaders, style extraction and metadata consumers; do not walk the module graph. Parse the loader's source when available. If persistent module caching skips the loaders, read through the compilation's input filesystem on demand and share that pending parse. Warn once per mismatched document in each host bundle without changing that target or rejecting the build.
+
+Warn once per inline LynXML file and host bundle when the document declares `config`, independently of any engine version warning. Name the file and bundle, point to `pluginLynxConfig()` in the host build, and preserve the host's page settings.
+
 When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
 
 Await TASM decoder results before inspecting them: `decode_wasm` returns a Promise, unlike `decode_napi`. Cover the WASM decoder in the inline build fixture on non-Windows platforms as well so missing awaits cannot hide behind native-only local tests.
@@ -65,3 +69,5 @@ Keep the event constraint structural: a string `type` is sufficient for a named 
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.
+
+Use the standard external bundle config for Island producers. Vanilla requires all direct LynXML entries in each external bundle to declare the same engine version. Separate bundles may use different versions. Inline resources inherit their containing bundle’s target. Verify version precedence by decoding the emitted bundle.

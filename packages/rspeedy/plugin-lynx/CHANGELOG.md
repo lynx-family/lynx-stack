@@ -1,5 +1,17 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.3.1
+
+### Patch Changes
+
+- Warn when an inline LynXML resource declares a different engine version from its host. Hosts using an older `@lynx-js/rsbuild-plugin` without LynXML document lookup skip this check. All hosts compile inline resources with the host bundle’s configured engine version. ([#4544](https://github.com/lynx-family/lynx-stack/pull/4544))
+- Updated dependencies [[`bd35c07`](https://github.com/lynx-family/lynx-stack/commit/bd35c073c86a06d48b4f805449e524217e34a4a7), [`d228380`](https://github.com/lynx-family/lynx-stack/commit/d22838033a9be749f03958e099d81ceea7f5e437), [`42cfe4d`](https://github.com/lynx-family/lynx-stack/commit/42cfe4d41adc9ffc72089f1be6f3f217fc8a0124)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.5
+  - @lynx-js/debug-metadata-rsbuild-plugin@0.2.5
+  - @lynx-js/lynx-xml@0.2.0
+  - @lynx-js/web-rsbuild-server-middleware@0.29.0
+  - @lynx-js/template-webpack-plugin@0.16.12
+
 ## 0.3.0
 
 ### Minor Changes

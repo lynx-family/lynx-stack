@@ -118,10 +118,13 @@ export function validateArguments(
   }
   const validation = validator.validate(result);
   if (!validation.valid) {
-    throw new Error(
-      `Invalid function arguments: ${
-        validation.errors.map(error => error.error).join('; ')
-      }`,
+    throw Object.assign(
+      new Error(
+        `Invalid function arguments: ${
+          validation.errors.map(error => error.error).join('; ')
+        }`,
+      ),
+      { code: 'INVALID_FUNCTION_CALL' as const },
     );
   }
   return result;
