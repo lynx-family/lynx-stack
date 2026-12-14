@@ -72,8 +72,8 @@ export interface LynxCacheEventsPluginOptions {
  *   (`OnLifecycleEvent`, `publishEvent`, `publicComponentEvent`,
  *   `callDestroyLifetimeFun`, `updateGlobalProps`, `updateCardData`,
  *   `onAppReload`, `processCardConfig`), the `lynx.performance` events,
- *   `globalThis.loadDynamicComponent`, and `lynx.QueryComponent` callbacks
- *   that resolve before startup settles.
+ *   `globalThis.loadDynamicComponent`, and flushing matching buffered
+ *   `loadDynamicComponent` calls before `lynx.QueryComponent` callbacks run.
  *
  * - Main-thread chunks: cached only for entries whose startup is async, such
  *   as an entry that depends on an async external ReactLynx. `renderPage` is
