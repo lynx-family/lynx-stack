@@ -5,7 +5,7 @@
 */
 
 use super::flattened_style_info::FlattenedStyleInfo;
-use super::raw_style_info::RuleType;
+use super::raw_style_info::{ArchivedRawStyleInfo, RuleType};
 use crate::style_transformer::{Generator, StyleTransformer};
 use crate::template::template_sections::style_info::raw_style_info::{
   DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType,
@@ -33,6 +33,27 @@ pub struct StyleInfoDecoder {
   entry_name: Option<String>,
   css_og_current_processing_css_ids: Option<Vec<i32>>,
   css_og_current_processing_class_selector_names: Option<Vec<String>>,
+  /// The style content flushed out to JS so far, when it is generated in
+  /// chunks: see `DecodeOptions::chunk_style_content`.
+  style_content_chunks: Option<js_sys::Array>,
+}
+
+/// Once the style content reaches this size it is flushed out to JS.
+const STYLE_CONTENT_CHUNK_SIZE: usize = 64 * 1024;
+
+/// How `StyleInfoDecoder` decodes a style info.
+pub(crate) struct DecodeOptions {
+  pub(crate) entry_name: Option<String>,
+  pub(crate) config_enable_css_selector: bool,
+  pub(crate) transform_vw: bool,
+  pub(crate) transform_vh: bool,
+  pub(crate) transform_rem: bool,
+  pub(crate) transform_sp: bool,
+  /// Generates the style content in chunks of `STYLE_CONTENT_CHUNK_SIZE`,
+  /// moving each one out to a JS string, instead of in one `String` of the
+  /// size of the whole style content. Linear memory never shrinks, and one
+  /// large allocation is also hard to reuse for the next style info.
+  pub(crate) chunk_style_content: bool,
 }
 
 impl StyleInfoDecoder {
@@ -45,9 +66,58 @@ impl StyleInfoDecoder {
     transform_rem: bool,
     transform_sp: bool,
   ) -> Result<Self, wasm_bindgen::JsError> {
-    let flattened_style_info: FlattenedStyleInfo = raw_style_info.into();
+    Self::from_raw_style_info(
+      raw_style_info,
+      DecodeOptions {
+        entry_name,
+        config_enable_css_selector,
+        transform_vw,
+        transform_vh,
+        transform_rem,
+        transform_sp,
+        chunk_style_content: false,
+      },
+    )
+  }
+
+  pub(crate) fn from_raw_style_info(
+    raw_style_info: RawStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    Self::from_flattened(raw_style_info.into(), options)
+  }
+
+  /// Decodes an archived `RawStyleInfo` in place, deserializing one rule at a
+  /// time instead of the whole style info up front.
+  pub(crate) fn from_archived(
+    raw_style_info: &ArchivedRawStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    Self::from_flattened(raw_style_info.into(), options)
+  }
+
+  fn from_flattened(
+    flattened_style_info: FlattenedStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    let DecodeOptions {
+      entry_name,
+      config_enable_css_selector,
+      transform_vw,
+      transform_vh,
+      transform_rem,
+      transform_sp,
+      chunk_style_content,
+    } = options;
+    let style_content_capacity = if chunk_style_content {
+      flattened_style_info
+        .style_content_str_size_hint
+        .min(STYLE_CONTENT_CHUNK_SIZE)
+    } else {
+      flattened_style_info.style_content_str_size_hint
+    } + 64;
     let mut decoded_style_info = StyleInfoDecoder {
-      style_content: String::with_capacity(flattened_style_info.style_content_str_size_hint + 64),
+      style_content: String::with_capacity(style_content_capacity),
       font_face_content: String::with_capacity(256),
       temp_child_rules_buffer: String::new(),
       css_og_css_id_to_class_selector_name_to_declarations_map: if !config_enable_css_selector {
@@ -64,9 +134,33 @@ impl StyleInfoDecoder {
       is_processing_font_face: false,
       css_og_current_processing_css_ids: None,
       css_og_current_processing_class_selector_names: None,
+      style_content_chunks: chunk_style_content.then(js_sys::Array::new),
     };
     decoded_style_info.decode(flattened_style_info)?;
     Ok(decoded_style_info)
+  }
+
+  /// Moves the style content generated so far out to JS, when it is generated
+  /// in chunks and has reached `STYLE_CONTENT_CHUNK_SIZE` (or `force`).
+  fn flush_style_content(&mut self, force: bool) {
+    if let Some(chunks) = &self.style_content_chunks {
+      if !self.style_content.is_empty()
+        && (force || self.style_content.len() >= STYLE_CONTENT_CHUNK_SIZE)
+      {
+        chunks.push(&js_sys::JsString::from(self.style_content.as_str()));
+        self.style_content.clear();
+      }
+    }
+  }
+
+  /// Takes the whole style content as a JS string.
+  pub(crate) fn take_style_content(&mut self) -> js_sys::JsString {
+    self.flush_style_content(true);
+    let style_content = std::mem::take(&mut self.style_content);
+    match self.style_content_chunks.take() {
+      Some(chunks) => chunks.join(""),
+      None => js_sys::JsString::from(style_content.as_str()),
+    }
   }
 
   fn decode(
@@ -89,7 +183,9 @@ impl StyleInfoDecoder {
               .join(",")
           ))
         };
-      for mut style_rule in style_sheet.rules.into_iter() {
+      for style_rule in style_sheet.rules {
+        self.flush_style_content(false);
+        let mut style_rule = style_rule?;
         match style_rule.rule_type {
           RuleType::Declaration => {
             if !self.config_enable_css_selector {

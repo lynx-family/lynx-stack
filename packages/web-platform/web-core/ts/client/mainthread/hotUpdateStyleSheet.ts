@@ -112,16 +112,19 @@ export function createStyleSheetResourceFromBundle(
   if (!styleInfo) {
     return undefined;
   }
-  return new wasmInstance.StyleSheetResource(
-    wasmInstance.decode_style_info(
-      styleInfo,
-      entryName,
-      enableCSSSelector,
-      transformVW,
-      transformVH,
-      transformREM,
-      transformSP,
-    ),
+  const styleSheet = wasmInstance.decode_style_sheet(
+    styleInfo,
+    entryName,
+    enableCSSSelector,
+    transformVW,
+    transformVH,
+    transformREM,
+    transformSP,
+  );
+  return wasmInstance.StyleSheetResource.fromDecodedStyleSheet(
+    styleSheet.styleContent,
+    styleSheet.fontFaceContent,
+    styleSheet.cssOgMap,
     document,
   );
 }
