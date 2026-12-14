@@ -532,7 +532,8 @@ export class BackgroundSnapshotInstance {
 }
 
 /**
- * Per-root timing hooks invoked during diff and commit.
+ * Opts into the shared page timing pipeline. Supplying these hooks does not
+ * create a separate pipeline for an independent root.
  * A root without `timing` opts out of page-level timing.
  */
 export interface RootTiming {
@@ -564,6 +565,7 @@ export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
   readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
   readonly timing: RootTiming | undefined;
+  profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
   readonly portalInserts: unknown[] = [];
@@ -590,6 +592,7 @@ export class BackgroundSnapshotRoot {
   takePatch(): SnapshotPatch | undefined {
     const patch = this.patch;
     if (patch) {
+      this.profiledPatchLength += patch.length;
       this.patch = [];
     }
     return patch;

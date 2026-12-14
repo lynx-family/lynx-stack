@@ -4,13 +4,18 @@
 import { initTimingAPI as initCoreTimingAPI } from '../../core/performance.js';
 import { pageElementTemplateRoot } from '../background/instance.js';
 
-function shouldStartUpdatePipeline(): boolean {
-  return pageElementTemplateRoot.patch.length > 0;
+function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
+  return ownerDocument === undefined || ownerDocument === pageElementTemplateRoot;
+}
+
+function shouldStartUpdatePipeline(ownerDocument?: unknown): boolean {
+  return shouldTrackLegacyTiming(ownerDocument) && pageElementTemplateRoot.patch.length > 0;
 }
 
 function initTimingAPI(): void {
   initCoreTimingAPI({
     shouldStartUpdatePipeline,
+    shouldTrackLegacyTiming,
   });
 }
 
