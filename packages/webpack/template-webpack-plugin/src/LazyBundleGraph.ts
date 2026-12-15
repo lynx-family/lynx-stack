@@ -170,7 +170,9 @@ export class LazyBundleGraph {
         if (reachable.has(group) && group.chunks.includes(chunk)) return name;
       }
     }
-    return undefined;
+    // A named import can reach this exact chunk through an equivalent group
+    // outside the derived variants. Each owner already embeds its script.
+    return names.values().next().value;
   }
 
   getChunkLayout(chunkId: string | number): AsyncChunkLayout | undefined {
@@ -197,16 +199,17 @@ function groupByChunks(
     // Keep the explicitly named groups together if a derived name matches.
     if (group.name != null) return 'named';
     return JSON.stringify(
-      group.origins.map(({ module }) => {
+      group.origins.map(({ module, request }) => {
         // Rspack makes loader and resource paths relative without rewriting
         // queries. Remove only the layer prefix so the two threads pair.
-        if (!module) return undefined;
-        const request = module.libIdent({ context }) ?? module.identifier();
+        if (!module) return request;
+        const importer = module.libIdent({ context }) ?? module.identifier();
         const prefix = `(${module.layer})/`;
-        const unlayered = module.layer && request.startsWith(prefix)
-          ? request.slice(prefix.length)
-          : request;
-        return unlayered.replace(/^\.\//, '');
+        const unlayered = module.layer && importer.startsWith(prefix)
+          ? importer.slice(prefix.length)
+          : importer;
+        // A single importer can request both './page?one' and './page?two'.
+        return [unlayered.replace(/^\.\//, ''), request];
       }).sort(),
     );
   });
