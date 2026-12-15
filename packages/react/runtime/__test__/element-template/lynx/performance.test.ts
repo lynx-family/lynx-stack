@@ -1,4 +1,4 @@
-import { resetGlobalCommitContext } from '../../../src/core/commit-context.js';
+import { globalCommitContext } from '../../../src/core/commit-context.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, createElement, options, render } from 'preact';
 import type { ContainerNode } from 'preact';
@@ -161,15 +161,13 @@ describe('ElementTemplate performance timing (current api)', () => {
 });
 
 describe('ElementTemplate performance timing (legacy api)', () => {
-  it('marks a page constructor synchronously and skips independent class mounts', () => {
-    installComponentCompat(pageElementTemplateRoot);
+  it('ignores constructor timing flags on page and independent roots', () => {
+    installComponentCompat();
     initTimingAPI();
-    const counts: number[] = [];
     class Early extends Component<object, { __lynx_timing_flag: string }> {
       constructor(props: object) {
         super(props);
         this.setState({ __lynx_timing_flag: 'constructor' });
-        counts.push(nativeMarkTiming.mock.calls.length);
       }
       override render() {
         return null;
@@ -178,9 +176,8 @@ describe('ElementTemplate performance timing (legacy api)', () => {
     for (const doc of [new BackgroundElementTemplateRoot(), pageElementTemplateRoot]) {
       render(createElement(Early, null), doc.createElement('view') as unknown as ContainerNode);
     }
-    expect(counts).toEqual([0, 1]);
-    expect(nativeMarkTiming.mock.calls[0]).toEqual(['constructor', 'updateSetStateTrigger']);
-    resetGlobalCommitContext();
+    expect(nativeMarkTiming).not.toHaveBeenCalled();
+    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
   });
 
   it('markTimingLegacy follows update timing flag flow', () => {

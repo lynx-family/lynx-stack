@@ -22,7 +22,7 @@ import { elementTree, waitSchedule } from '../utils/nativeMethod';
 const pageTiming = pageSnapshotRoot.timing;
 
 beforeAll(() => {
-  installComponentCompat(pageSnapshotRoot);
+  installComponentCompat();
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();
@@ -1068,72 +1068,28 @@ describe('timing api compatibility', () => {
 });
 
 describe('independent root timing isolation', () => {
-  it('restores detached timing after an aborted independent render', () => {
+  it('ignores legacy timing flags until Preact assigns the parent DOM', () => {
     globalEnvManager.switchToBackground();
-    function Broken() {
-      throw new Error('aborted');
-    }
-    expect(() => render(<Broken />, new BackgroundSnapshotRoot().createElement('root'))).toThrow('aborted');
-    new Component().setState({ __lynx_timing_flag: 'after_failure' });
-    expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('after_failure', 'updateSetStateTrigger');
-    pageTiming.resetTimingState();
-    delete globalCommitContext.flushOptions.__lynx_timing_flag;
-  });
+    const timing = lynx.getNativeApp().markTiming;
+    timing.mockClear();
 
-  it('isolates legacy flags set before Preact assigns the parent DOM', () => {
-    globalEnvManager.switchToBackground();
-    const checkpoints = [];
     class EarlyUpdate extends Component {
       constructor(props) {
         super(props);
         this.setState({ __lynx_timing_flag: 'constructor' });
-        checkpoints.push(timing.mock.calls.slice());
       }
       componentWillMount() {
         this.setState({ __lynx_timing_flag: 'willMount' });
-        checkpoints.push(timing.mock.calls.slice());
       }
       render() {
         return null;
       }
     }
-    const timing = lynx.getNativeApp().markTiming;
-    timing.mockClear();
-    const shared = <EarlyUpdate />;
-    Object.freeze(shared.props);
-    render(shared, new BackgroundSnapshotRoot().createElement('root'));
-    expect(timing).not.toHaveBeenCalled();
-    render(shared, __root);
-    const first = ['constructor', 'updateSetStateTrigger'];
-    const second = ['willMount', 'updateSetStateTrigger'];
-    expect(checkpoints).toEqual([[], [], [first], [first, second]]);
-    pageTiming.resetTimingState();
-  });
 
-  it('keeps the outer constructor isolated after catching a nested render failure', () => {
-    globalEnvManager.switchToBackground();
-    const timing = lynx.getNativeApp().markTiming;
-    function Broken() {
-      throw new Error('inner');
-    }
-    class Outer extends Component {
-      constructor(props) {
-        super(props);
-        expect(() => render(<Broken />, __root)).toThrow('inner');
-        this.setState({ __lynx_timing_flag: 'outer' });
-      }
-      render() {
-        return null;
-      }
-    }
-    timing.mockClear();
-    render(
-      <view>
-        <Outer />
-      </view>,
-      new BackgroundSnapshotRoot().createElement('root'),
-    );
-    expect(timing).not.toHaveBeenCalledWith('outer', 'updateSetStateTrigger');
+    render(<EarlyUpdate />, new BackgroundSnapshotRoot().createElement('root'));
+    render(<EarlyUpdate />, __root);
+    expect(timing).not.toHaveBeenCalled();
+    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
   });
 
   it('does not start or leak page timing state when a root without timing renders or updates', async function() {
@@ -1229,15 +1185,6 @@ describe('independent root timing isolation', () => {
     expect(pageTiming.pipeline).toBeUndefined();
     __root.ownerDocument.createElement('view').setAttribute('values', [{ __ltf: 'no_pipeline_flag' }]);
     expect(pageTiming.pipeline).toBeUndefined();
-
-    // Legacy setState timing still tracks components without an attached ownerDocument.
-    const detachedComp = new Component();
-    detachedComp.setState({ __lynx_timing_flag: 'detached_legacy_flag' });
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('detached_legacy_flag');
-    expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('detached_legacy_flag', 'updateSetStateTrigger');
-    globalCommitContext.flushOptions.__lynx_timing_flag = undefined;
-    pageTiming.resetTimingState();
-    lynx.getNativeApp().markTiming.mockClear();
 
     // Subsequent default page updates still record their own pipeline cleanly.
     lynx.performance.__functionCallHistory = [];
