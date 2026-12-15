@@ -9,6 +9,8 @@ import {
 } from './attr-slots.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
+import { createPageTiming } from '../../core/performance.js';
+import type { PageTiming } from '../../core/performance.js';
 import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
@@ -55,6 +57,7 @@ export class BackgroundElementTemplateRoot {
   constructor(
     readonly dispatchPatch?: (event: ElementTemplateUpdateEvent) => void,
     readonly refs: ElementTemplateRefState = new ElementTemplateRefState(),
+    readonly timing: PageTiming | undefined = undefined,
   ) {}
 
   readonly cleanupTimers: Set<ReturnType<typeof setTimeout>> = new Set();
@@ -63,10 +66,6 @@ export class BackgroundElementTemplateRoot {
   profiledPatchLength = 0;
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
-
-  get tracksPageTiming(): boolean {
-    return this === pageElementTemplateRoot;
-  }
 
   shouldStartUpdatePipeline(): boolean {
     return this.patch.length > 0;
@@ -104,6 +103,7 @@ export class BackgroundElementTemplateRoot {
   }
 
   reset(): void {
+    this.timing?.resetTimingState();
     this.hydrated = false;
     this.patch = [];
     this.removals.clear();
@@ -113,6 +113,7 @@ export class BackgroundElementTemplateRoot {
 export const pageElementTemplateRoot: BackgroundElementTemplateRoot = /* @__PURE__ */ new BackgroundElementTemplateRoot(
   undefined,
   pageRefState,
+  /* @__PURE__ */ createPageTiming(),
 );
 
 const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');

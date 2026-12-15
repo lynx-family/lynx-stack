@@ -1,24 +1,20 @@
+import { resetGlobalCommitContext } from '../../../src/core/commit-context.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { options } from 'preact';
+import { Component, createElement, options, render } from 'preact';
+import type { ContainerNode } from 'preact';
+import { installComponentCompat } from '../../../src/core/component.js';
 
 import {
   BackgroundElementTemplateRoot,
   pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
 import { initTimingAPI } from '../../../src/element-template/lynx/performance.js';
-import {
-  beginPipeline,
-  markTiming,
-  markTimingLegacy,
-  PerformanceTimingFlags,
-  PipelineOrigins,
-  resetTimingState,
-  shouldTrackLegacyTiming,
-  setPipeline,
-} from '../../../src/core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../src/element-template/protocol/opcodes.js';
 import { RENDER_COMPONENT } from '../../../src/shared/render-constants.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
+
+const pageTiming = pageElementTemplateRoot.timing!;
 
 const envManager = new ElementTemplateEnvManager();
 
@@ -54,14 +50,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetTimingState();
+  pageTiming.resetTimingState();
   pageElementTemplateRoot.patch = [];
   globalThis.lynx = originalLynx as typeof lynx;
 });
 
 describe('ElementTemplate performance timing (current api)', () => {
   it('beginPipeline wires pipeline options and markTiming respects needTimestamps', () => {
-    beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
+    pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
 
     const onStartCalls = globalThis.lynx.performance._onPipelineStart.mock.calls;
     expect(onStartCalls).toHaveLength(1);
@@ -78,19 +74,19 @@ describe('ElementTemplate performance timing (current api)', () => {
     expect(bindCalls).toHaveLength(1);
     expect(bindCalls[0]).toEqual(['pipelineID', PerformanceTimingFlags.reactLynxHydrate]);
 
-    markTiming('diffVdomStart');
+    pageTiming.markTiming('diffVdomStart');
     expect(globalThis.lynx.performance._markTiming.mock.calls).toEqual([
       ['pipelineID', 'diffVdomStart'],
     ]);
   });
 
   it('markTiming only emits when needTimestamps is true or forced', () => {
-    beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
+    pageTiming.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
 
-    markTiming('diffVdomStart');
+    pageTiming.markTiming('diffVdomStart');
     expect(globalThis.lynx.performance._markTiming).not.toHaveBeenCalled();
 
-    markTiming('diffVdomStart', true);
+    pageTiming.markTiming('diffVdomStart', true);
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
       'pipelineID',
       'diffVdomStart',
@@ -128,8 +124,8 @@ describe('ElementTemplate performance timing (current api)', () => {
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
-    expect(shouldTrackLegacyTiming(other)).toBe(false);
-    expect(shouldTrackLegacyTiming(pageElementTemplateRoot)).toBe(true);
+    expect(other.timing).toBeUndefined();
+    expect(pageElementTemplateRoot.timing).toBeDefined();
     options.__?.({}, pageElementTemplateRoot.createElement('view'));
     expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
@@ -137,7 +133,7 @@ describe('ElementTemplate performance timing (current api)', () => {
   it('initTimingAPI triggers legacy diff start on ROOT hook', () => {
     initTimingAPI();
 
-    markTimingLegacy('updateSetStateTrigger', 'flag');
+    pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
     options.__?.({}, pageElementTemplateRoot.createElement('view'));
@@ -150,7 +146,7 @@ describe('ElementTemplate performance timing (current api)', () => {
 
   it('initTimingAPI reuses installed hooks and resets page timing', () => {
     initTimingAPI();
-    markTimingLegacy('updateSetStateTrigger', 'stale-flag');
+    pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
     initTimingAPI();
     nativeMarkTiming.mockClear();
@@ -165,12 +161,34 @@ describe('ElementTemplate performance timing (current api)', () => {
 });
 
 describe('ElementTemplate performance timing (legacy api)', () => {
+  it('marks a page constructor synchronously and skips independent class mounts', () => {
+    installComponentCompat(pageElementTemplateRoot);
+    initTimingAPI();
+    const counts: number[] = [];
+    class Early extends Component<object, { __lynx_timing_flag: string }> {
+      constructor(props: object) {
+        super(props);
+        this.setState({ __lynx_timing_flag: 'constructor' });
+        counts.push(nativeMarkTiming.mock.calls.length);
+      }
+      override render() {
+        return null;
+      }
+    }
+    for (const doc of [new BackgroundElementTemplateRoot(), pageElementTemplateRoot]) {
+      render(createElement(Early, null), doc.createElement('view') as unknown as ContainerNode);
+    }
+    expect(counts).toEqual([0, 1]);
+    expect(nativeMarkTiming.mock.calls[0]).toEqual(['constructor', 'updateSetStateTrigger']);
+    resetGlobalCommitContext();
+  });
+
   it('markTimingLegacy follows update timing flag flow', () => {
-    markTimingLegacy('updateSetStateTrigger', 'flag');
+    pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
     expect(nativeMarkTiming).toHaveBeenCalledWith('flag', 'updateSetStateTrigger');
 
-    markTimingLegacy('updateDiffVdomStart');
-    markTimingLegacy('updateDiffVdomEnd');
+    pageTiming.markTimingLegacy('updateDiffVdomStart');
+    pageTiming.markTimingLegacy('updateDiffVdomEnd');
 
     expect(nativeMarkTiming.mock.calls).toEqual([
       ['flag', 'updateSetStateTrigger'],
@@ -180,12 +198,12 @@ describe('ElementTemplate performance timing (legacy api)', () => {
   });
 
   it('markTimingLegacy ignores diff end without trigger', () => {
-    markTimingLegacy('updateDiffVdomEnd');
+    pageTiming.markTimingLegacy('updateDiffVdomEnd');
     expect(nativeMarkTiming).not.toHaveBeenCalled();
   });
 
   it('markTimingLegacy ignores diff start without trigger', () => {
-    markTimingLegacy('updateDiffVdomStart');
+    pageTiming.markTimingLegacy('updateDiffVdomStart');
     expect(nativeMarkTiming).not.toHaveBeenCalled();
   });
 });

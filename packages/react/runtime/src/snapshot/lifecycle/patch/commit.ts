@@ -28,7 +28,6 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { getCommitRoot } from '../../../core/commit-root.js';
-import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -38,7 +37,7 @@ import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT } from '../../../shared/render-constants.js';
 import { isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
-import { backgroundSnapshotInstanceManager } from '../../snapshot/backgroundSnapshot.js';
+import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
@@ -262,7 +261,8 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::commitChanges');
   }
-  markTiming('packChangesStart');
+  const pageTiming = pageSnapshotRoot.timing!;
+  pageTiming.markTiming('packChangesStart');
   const obj: {
     data: string;
     patchOptions: PatchOptions;
@@ -270,10 +270,10 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
     data: JSON.stringify(patchList),
     patchOptions,
   };
-  markTiming('packChangesEnd');
-  if (globalPipelineOptions) {
-    obj.patchOptions.pipelineOptions = globalPipelineOptions;
-    setPipeline(undefined);
+  pageTiming.markTiming('packChangesEnd');
+  if (pageTiming.pipeline) {
+    obj.patchOptions.pipelineOptions = pageTiming.pipeline;
+    pageTiming.setPipeline(undefined);
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

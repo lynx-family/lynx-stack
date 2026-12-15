@@ -33,7 +33,8 @@ import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { takeGlobalFlushOptions } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import { globalPipelineOptions, markTiming, markTimingLegacy } from '../../core/performance.js';
+import { createPageTiming } from '../../core/performance.js';
+import type { PageTiming } from '../../core/performance.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -532,16 +533,6 @@ export class BackgroundSnapshotInstance {
 }
 
 /**
- * Opts into the shared page timing pipeline. Supplying these hooks does not
- * create a separate pipeline for an independent root.
- * A root without `timing` opts out of page-level timing.
- */
-export interface RootTiming {
-  markDiffVdomEnd(): void;
-  enableTimestamps(): boolean;
-}
-
-/**
  * Normalized patch payload dispatched by a {@link BackgroundSnapshotRoot}.
  */
 export interface RootPatchPayload {
@@ -555,7 +546,7 @@ export interface RootPatchPayload {
 export interface BackgroundSnapshotRootOptions {
   dispatchPatch?: (payload: RootPatchPayload, onApplied: () => void) => void;
   onPreHydrationCommit?: () => void;
-  timing?: RootTiming;
+  timing?: PageTiming;
 }
 
 // Kept standalone rather than extending `SnapshotDocument` so bundlers can
@@ -564,7 +555,7 @@ export interface BackgroundSnapshotRootOptions {
 export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
   readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
-  readonly timing: RootTiming | undefined;
+  readonly timing: PageTiming | undefined;
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -575,10 +566,6 @@ export class BackgroundSnapshotRoot {
     this.dispatchPatch = options?.dispatchPatch;
     this.onPreHydrationCommit = options?.onPreHydrationCommit;
     this.timing = options?.timing;
-  }
-
-  get tracksPageTiming(): boolean {
-    return !!this.timing;
   }
 
   shouldStartUpdatePipeline(): boolean {
@@ -613,6 +600,7 @@ export class BackgroundSnapshotRoot {
   }
 
   reset(): void {
+    this.timing?.resetTimingState();
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;
@@ -620,22 +608,8 @@ export class BackgroundSnapshotRoot {
   }
 }
 
-const pageRootTiming: RootTiming = {
-  markDiffVdomEnd() {
-    markTimingLegacy('updateDiffVdomEnd');
-    markTiming('diffVdomEnd');
-  },
-  enableTimestamps() {
-    if (!globalPipelineOptions) {
-      return false;
-    }
-    globalPipelineOptions.needTimestamps = true;
-    return true;
-  },
-};
-
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
-  timing: pageRootTiming,
+  timing: /* @__PURE__ */ createPageTiming(),
   onPreHydrationCommit: takeGlobalFlushOptions,
 });
 

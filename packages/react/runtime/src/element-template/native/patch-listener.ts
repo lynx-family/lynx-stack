@@ -11,7 +11,7 @@ import {
   runRunOnMainThreadTask,
 } from '@lynx-js/react/worklet-runtime/bindings';
 
-import { markTiming, setPipeline } from '../../core/performance.js';
+import { markMainThreadTiming } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { formatElementTemplateUpdateCommands } from '../debug/alog.js';
 import { ElementTemplateLifecycleConstant } from '../protocol/lifecycle-constant.js';
@@ -40,81 +40,77 @@ export function installElementTemplatePatchListener(): void {
         flowIds,
       });
     }
-    setPipeline(pipelineOptions);
-    try {
-      markTiming('mtsRenderStart');
-      markTiming('parseChangesStart');
 
-      const payload = JSON.parse(data.payload) as ElementTemplateUpdateCommitContext;
-      markTiming('parseChangesEnd');
+    markMainThreadTiming(pipelineOptions, 'mtsRenderStart');
+    markMainThreadTiming(pipelineOptions, 'parseChangesStart');
 
-      if (
-        typeof patchOptions.reloadVersion === 'number'
-        && patchOptions.reloadVersion < getReloadVersion()
-      ) {
-        markTiming('mtsRenderEnd');
-        if (shouldProfilePatch) {
-          lynx.performance.profileEnd();
-        }
-        return;
-      }
+    const payload = JSON.parse(data.payload) as ElementTemplateUpdateCommitContext;
+    markMainThreadTiming(pipelineOptions, 'parseChangesEnd');
 
-      const hasOps = payload.ops.length > 0;
-      const flushOptions = payload.flushOptions;
-      const isHydration = payload.isHydration === true;
-      const delayedRunOnMainThreadData = payload.delayedRunOnMainThreadData;
-      try {
-        if (hasOps) {
-          if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
-            console.alog?.(
-              '[ReactLynxDebug] ElementTemplate main-thread patch:\n'
-                + JSON.stringify(
-                  {
-                    ops: formatElementTemplateUpdateCommands(payload.ops),
-                    flushOptions,
-                    flowIds,
-                  },
-                  null,
-                  2,
-                ),
-            );
-          }
-          markTiming('patchChangesStart');
-          try {
-            applyElementTemplateUpdateCommands(payload.ops, isHydration);
-          } finally {
-            markTiming('patchChangesEnd');
-            markTiming('mtsRenderEnd');
-          }
-        } else {
-          markTiming('mtsRenderEnd');
-        }
-        applyPendingMainThreadRefAttachments(isHydration);
-      } finally {
-        if (isHydration) {
-          flushDelayedRunOnBackgroundFunctions();
-          clearFirstScreenMainThreadRefs();
-        }
-      }
-      if (delayedRunOnMainThreadData?.length) {
-        runWithEomFlushSuppressed(() => {
-          for (const data of delayedRunOnMainThreadData) {
-            try {
-              runRunOnMainThreadTask(data.worklet, data.params as ClosureValueType[], data.resolveId);
-            } catch (error) {
-              lynx.reportError(error as Error);
-            }
-          }
-        });
-      }
-
-      flushElementTree(flushOptions);
-
+    if (
+      typeof patchOptions.reloadVersion === 'number'
+      && patchOptions.reloadVersion < getReloadVersion()
+    ) {
+      markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
       if (shouldProfilePatch) {
         lynx.performance.profileEnd();
       }
+      return;
+    }
+
+    const hasOps = payload.ops.length > 0;
+    const flushOptions = payload.flushOptions;
+    const isHydration = payload.isHydration === true;
+    const delayedRunOnMainThreadData = payload.delayedRunOnMainThreadData;
+    try {
+      if (hasOps) {
+        if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
+          console.alog?.(
+            '[ReactLynxDebug] ElementTemplate main-thread patch:\n'
+              + JSON.stringify(
+                {
+                  ops: formatElementTemplateUpdateCommands(payload.ops),
+                  flushOptions,
+                  flowIds,
+                },
+                null,
+                2,
+              ),
+          );
+        }
+        markMainThreadTiming(pipelineOptions, 'patchChangesStart');
+        try {
+          applyElementTemplateUpdateCommands(payload.ops, isHydration);
+        } finally {
+          markMainThreadTiming(pipelineOptions, 'patchChangesEnd');
+          markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
+        }
+      } else {
+        markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
+      }
+      applyPendingMainThreadRefAttachments(isHydration);
     } finally {
-      setPipeline(undefined);
+      if (isHydration) {
+        flushDelayedRunOnBackgroundFunctions();
+        clearFirstScreenMainThreadRefs();
+      }
+    }
+    if (delayedRunOnMainThreadData?.length) {
+      runWithEomFlushSuppressed(() => {
+        for (const data of delayedRunOnMainThreadData) {
+          try {
+            runRunOnMainThreadTask(data.worklet, data.params as ClosureValueType[], data.resolveId);
+          } catch (error) {
+            lynx.reportError(error as Error);
+          }
+        }
+      });
+    }
+
+    flushElementTree(flushOptions);
+
+    if (shouldProfilePatch) {
+      lynx.performance.profileEnd();
     }
   });
 }
