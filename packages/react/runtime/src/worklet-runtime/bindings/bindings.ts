@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { getWorkletRoot } from './rootScope.js';
 import type { ClosureValueType, JsFnHandle, MainThreadRefInitValuePatch, Worklet, WorkletRefImpl } from './types.js';
 import type { Element } from '../api/element.js';
 
@@ -67,6 +68,8 @@ function registerWorklet(type: string, id: string, worklet: (...args: unknown[])
 }
 
 function shouldDelayRunOnBackground(fnObj: JsFnHandle): boolean {
+  const root = getWorkletRoot(fnObj);
+  if (root) return root.disposed || fnObj._isFirstScreen === true;
   if (fnObj._isFirstScreen) {
     return true;
   }

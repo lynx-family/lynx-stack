@@ -8,6 +8,8 @@ export * from './bindings.js';
 
 export * from './observers.js';
 
+export * from './rootScope.js';
+
 export type * from './types.js';
 
 export { WorkletEvents, type RunWorkletCtxData, type RunWorkletCtxRetData } from './events.js';

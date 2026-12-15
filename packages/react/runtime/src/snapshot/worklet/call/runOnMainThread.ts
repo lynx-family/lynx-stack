@@ -8,6 +8,8 @@ import {
 } from '../../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
+import { submitRootPatch } from '../../lifecycle/patch/commit.js';
+import { createSnapshotFunctionScope, getExecutingSnapshotDocument } from '../../lifecycle/rootScope.js';
 import { pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 
 let runOnMainThreadImpl: ReturnType<typeof createRunOnMainThread> | undefined;
@@ -37,6 +39,26 @@ export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
 ): (...args: Parameters<Fn>) => Promise<R> {
   if (__LEPUS__) {
     throw new Error('runOnMainThread can only be used on the background thread.');
+  }
+  const document = getExecutingSnapshotDocument();
+  if (document?.dispatchPatch) {
+    return createRunOnMainThread({
+      isDisposed: () => document.disposed,
+      backgroundScope: createSnapshotFunctionScope(document),
+      onRegister(resolveId, execId) {
+        document.functionReturnIds.add(resolveId);
+        if (execId !== undefined) document.backgroundContextIds.add(execId);
+      },
+      onReturn: id => {
+        document.functionReturnIds.delete(id);
+      },
+      dispatch(data) {
+        document.mainThreadCalls.push(data);
+        if (document.patch !== undefined && !isRendering.value) {
+          submitRootPatch(document, document.takePatch()!);
+        }
+      },
+    })(fn);
   }
   return (runOnMainThreadImpl ??= createRunOnMainThread({
     shouldDispatchRunOnMainThreadDirectly() {

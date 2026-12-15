@@ -53,6 +53,7 @@ export interface Worklet {
  * @public
  */
 export interface JsFnHandle {
+  _rootScoped?: boolean;
   _jsFnId?: number;
   _fn?: (...args: unknown[]) => unknown;
   _execId?: number;

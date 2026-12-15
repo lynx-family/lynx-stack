@@ -5,9 +5,13 @@
 import { render } from 'preact';
 import type { ComponentChild, ContainerNode } from 'preact';
 
+import { flushSnapshotRootEvents } from './event/rootEvents.js';
 import { dispatchRootPatch, enqueueRemovalTask } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
+import { installSnapshotRootScope } from './rootScope.js';
+import { releaseBackgroundFunctionContexts } from '../../core/background-function/run-on-background.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
+import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import {
   BackgroundSnapshotRoot,
   backgroundSnapshotInstanceManager,
@@ -30,6 +34,7 @@ export interface CreateBackgroundSnapshotRootOptions extends BackgroundSnapshotR
 function createBackgroundSnapshotRoot(
   options: CreateBackgroundSnapshotRootOptions,
 ): BackgroundSnapshotInstance {
+  installSnapshotRootScope();
   return new BackgroundSnapshotRoot(options).createElement('root');
 }
 
@@ -65,6 +70,7 @@ function hydrateBackgroundSnapshotRoot(
 
   const commitTaskId = enqueueRemovalTask(root, removals);
   dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
+  flushSnapshotRootEvents(container);
   return snapshotPatch;
 }
 
@@ -93,6 +99,12 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
       }, 10000);
     }
     if (root !== pageSnapshotRoot) {
+      root.events.length = 0;
+      root.mainThreadCalls.length = 0;
+      dropFunctionCallReturnIds([...root.functionReturnIds], false);
+      root.functionReturnIds.clear();
+      releaseBackgroundFunctionContexts(root.backgroundContextIds);
+      root.backgroundContextIds.clear();
       for (const node of root.nodes) node.tearDown();
       for (const id of root.hydrationIds) hydrationMap.delete(id);
     }

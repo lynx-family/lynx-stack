@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDelayedRunOnBackgroundFunctions } from '../../src/worklet-runtime/bindings/observers';
+import { onRootHydrationFinished } from '../../src/worklet-runtime/bindings/observers';
 import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
 
 const originalLynx = globalThis.lynx;
@@ -23,6 +24,39 @@ afterEach(() => {
 });
 
 describe('runOnBackground', () => {
+  it('flushes bound handles without dropping another root waiting for hydration', () => {
+    const delay = lynxWorkletImpl._runOnBackgroundDelayImpl;
+    const a = { _wkltId: 'a', _jsFn: { cb: { _isFirstScreen: true } } };
+    const b = { _wkltId: 'b', _jsFn: { cb: { _isFirstScreen: true } } };
+    const taskA = vi.fn();
+    const taskB = vi.fn();
+    delay.delayRunOnBackground(a._jsFn.cb, taskA);
+    delay.delayRunOnBackground(b._jsFn.cb, taskB);
+    lynxWorkletImpl._hydrateCtx({ _wkltId: 'b', _execId: 2, _jsFn: { cb: { _jsFnId: 20 } } }, b);
+    onRootHydrationFinished();
+    expect(taskB).toHaveBeenCalledExactlyOnceWith(20, 2);
+    expect(taskA).not.toHaveBeenCalled();
+    expect(delay.hasHydrated).toBe(false);
+    lynxWorkletImpl._hydrateCtx({ _wkltId: 'a', _execId: 1, _jsFn: { cb: { _jsFnId: 10 } } }, a);
+    onRootHydrationFinished();
+    expect(taskA).toHaveBeenCalledExactlyOnceWith(10, 1);
+    expect(taskB).toHaveBeenCalledTimes(1);
+    expect(delay.delayedBackgroundFunctionArray).toEqual([]);
+  });
+
+  it('preserves root ownership on hydrated and captured background function handles', () => {
+    const firstScreen = { _wkltId: 'root', _jsFn: { cb: { _isFirstScreen: true } } };
+    const next = { _wkltId: 'root', _execId: 5, _rootScoped: true, _jsFn: { cb: { _jsFnId: 9 } } };
+    lynxWorkletImpl._hydrateCtx(next, firstScreen);
+    expect(firstScreen._jsFn.cb._rootScoped).toBe(true);
+    registerWorklet('main-thread', 'root', function() {
+      return this._jsFn.cb;
+    });
+    const handle = runWorklet(next, []);
+    expect(handle._rootScoped).toBe(true);
+    expect(handle._execId).toBe(5);
+  });
+
   it('should expose the bound copy without retaining the original nested context', () => {
     const childCtx = {
       _wkltId: 'child',

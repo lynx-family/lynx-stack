@@ -1,7 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { onWorkletCtxUpdate, retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
+import { onWorkletCtxUpdate, retainWorkletCtx, scopeWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { GestureTypeInner } from './types.js';
 import type { BaseGesture, ComposedGesture, GestureConfig, GestureKind } from './types.js';
@@ -155,7 +155,7 @@ function getGestureInfo(
   for (
     const key of Object.keys(baseGesture.callbacks)
   ) {
-    const callback = baseGesture.callbacks[key]!;
+    const callback = scopeWorkletCtx(baseGesture.callbacks[key]!);
     const oldCallback = oldGesture?.callbacks[key];
     onWorkletCtxUpdate(callback, oldCallback, isFirstScreen, dom);
     config.callbacks.push({

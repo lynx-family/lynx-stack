@@ -5,33 +5,38 @@
 import { cloneElement, render as preactRender } from 'preact';
 import { act } from 'preact/test-utils';
 import { within } from '@testing-library/dom';
+import { disposeWorkletRoot, withWorkletRoot, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
-import { LifecycleConstant } from '../../../../runtime/lib/snapshot/lifecycle/constant.js';
+import { updateSnapshotRoot } from '../../../../runtime/lib/snapshot/lifecycle/patch/updateMainThread.js';
 import {
-  createBackgroundSnapshotRoot,
   destroyBackgroundSnapshotRoot,
   hydrateBackgroundSnapshotRoot,
+  createBackgroundSnapshotRoot,
 } from '../../../../runtime/lib/snapshot/lifecycle/root.js';
 import { render as renderMainThread } from '../../../../runtime/lib/snapshot/renderToOpcodes/index.js';
 import { SnapshotInstance } from '../../../../runtime/lib/snapshot/snapshot/snapshot.js';
 
 /** Test-only native host adapter. Creating a root does not deliver its first screen. */
 export function renderSnapshotRoot(ui, container) {
+  const scope = new WorkletRootScope();
   lynxTestingEnv.switchToMainThread();
   const mainRoot = new SnapshotInstance('root');
   mainRoot.__elements = [container];
   mainRoot.__element_root = container;
-  act(() => renderMainThread(cloneElement(ui), undefined, mainRoot));
+  act(() => withWorkletRoot(scope, () => renderMainThread(cloneElement(ui), undefined, mainRoot)));
   const frame = JSON.parse(JSON.stringify(mainRoot));
 
   lynxTestingEnv.switchToBackgroundThread();
   const backgroundRoot = createBackgroundSnapshotRoot({
     dispatchPatch({ patchList, patchOptions }, onApplied) {
-      lynx.getNativeApp().callLepusMethod(
-        LifecycleConstant.patchUpdate,
+      lynxTestingEnv.switchToMainThread();
+      updateSnapshotRoot(
         { data: JSON.stringify(patchList), patchOptions },
-        onApplied,
+        0,
+        scope,
       );
+      lynxTestingEnv.switchToBackgroundThread();
+      onApplied();
     },
   });
   act(() => preactRender(cloneElement(ui), backgroundRoot));
@@ -46,6 +51,7 @@ export function renderSnapshotRoot(ui, container) {
       act(() => preactRender(null, backgroundRoot));
       lynxTestingEnv.switchToMainThread();
       mainRoot.removeChildren();
+      disposeWorkletRoot(scope);
       lynxTestingEnv.switchToBackgroundThread();
       act(() => destroyBackgroundSnapshotRoot(backgroundRoot));
     },

@@ -3,10 +3,18 @@
 // LICENSE file in the root directory of this source tree.
 
 import '@testing-library/jest-dom';
-import { createPortal, createRef, useState } from '@lynx-js/react';
+import {
+  createPortal,
+  createRef,
+  runOnBackground,
+  runOnMainThread,
+  useEffect,
+  useMainThreadRef,
+  useState,
+} from '@lynx-js/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { act, render } from '..';
+import { act, fireEvent, render } from '..';
 import { renderSnapshotRoot } from './helpers/snapshot-root.js';
 
 const roots = [];
@@ -108,4 +116,64 @@ test('B hydrates and inserts new content while A is still waiting for its first 
   a.hydrate();
   expect(a.getByText('A: 1')).toBeInTheDocument();
   expect(b.getByText('B: 1')).toBeInTheDocument();
+});
+
+test('B completes a main-thread call while A still waits, and destroyed A never runs it', async () => {
+  const completed = [];
+  function App({ name }) {
+    useEffect(() => {
+      const getName = runOnMainThread(() => {
+        'main thread';
+        return name;
+      });
+      void getName().then(value => completed.push(value));
+    }, []);
+    return <text>{name}</text>;
+  }
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const a = renderSnapshotRoot(<App name='A' />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<App name='B' />, page.getByTestId('B'));
+  roots.push(a, b);
+  expect(completed).toEqual([]);
+  await act(async () => b.hydrate());
+  expect(completed).toEqual(['B']);
+  a.unmount();
+  await act(async () => a.hydrate());
+  expect(completed).toEqual(['B']);
+});
+
+test('each root keeps its main-thread counter when B hydrates first and A is destroyed', async () => {
+  function Counter({ name }) {
+    const [count, setCount] = useState(0);
+    const taps = useMainThreadRef(0);
+    const onTap = () => {
+      'main thread';
+      taps.current++;
+      void runOnBackground(setCount)(taps.current);
+    };
+    return <text main-thread:bindtap={onTap}>{`${name}: ${count}`}</text>;
+  }
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const a = renderSnapshotRoot(<Counter name='A' />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<Counter name='B' />, page.getByTestId('B'));
+  roots.push(a, b);
+  fireEvent.tap(a.getByText('A: 0'));
+  fireEvent.tap(b.getByText('B: 0'));
+  await act(async () => b.hydrate());
+  expect(b.getByText('B: 1')).toBeInTheDocument();
+  expect(a.getByText('A: 0')).toBeInTheDocument();
+  a.unmount();
+  await act(async () => fireEvent.tap(b.getByText('B: 1')));
+  expect(b.getByText('B: 2')).toBeInTheDocument();
+  expect(a.container).toBeEmptyDOMElement();
 });
