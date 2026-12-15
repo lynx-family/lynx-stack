@@ -32,6 +32,10 @@ Use the engine version requested by the user or required by the target environme
 - Do not add an XML declaration or a `<config>` block.
 - Keep `.lynxml` source lean because the engine parses it on-device at load time: do not inline large Base64 fonts or images into `<style>` or `<script>`.
 
+## Optional Root Config
+
+Only when the target environment requires page configuration, add a single `config` attribute to the root, for example `<lynx engine-version="4.2" config='{"enableAsyncRequestImage":true}'>`. The checker requires a JSON object. Verify the keys and values against the target runtime.
+
 ## Assemble the Artifact
 
 1. Read [`main-thread.md`](main-thread.md) for Element PAPI rendering and lifecycle source, then place the result in `<script thread="main">`.
@@ -59,7 +63,7 @@ Add `--json` when structured `{ ok, files }` output is needed. Interpret the res
 
 - **Exit `0`** (`OK <target>` on `stdout`, or `"ok": true`): static validation passed; proceed to the manual checks below.
 - **Exit `1`**: prints `<target>:<line>:<column> error [<code>[/<thread>]] <message>` and optional `Hint:` lines to `stderr` (or `"ok": false` with `issues[]` in `--json` mode), where `<code>` is:
-  - `envelope-error`: invalid `<!doctype lynx>` / `<lynx engine-version="...">` envelope, block order or attributes, CDATA/XML declaration, literal closing tag inside a block, or unreadable input path.
+  - `envelope-error`: invalid `<!doctype lynx>` / `<lynx engine-version="...">` envelope including any [optional root config](#optional-root-config), block order or attributes, CDATA/XML declaration, literal closing tag inside a block, or unreadable input path.
   - `syntax-error`: invalid JavaScript syntax, unbalanced `}` in `<script thread="background">`, or top-level lexical redeclaration of an `app-service.js` wrapper parameter.
   - `unsupported-syntax`: ESM `import`/`export`, dynamic `import()`, or `with` inside raw `.lynxml` scripts.
   - `forbidden-api`: compiler-only or legacy Element PAPI global (`__AddEvent`, `__CreateFor`, `__CreateIf`, `__SetStyleObject`, etc.).

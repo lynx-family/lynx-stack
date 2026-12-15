@@ -6,12 +6,12 @@
       "id": 1,
       "name": "scaffold-rspeedy-vanilla-lynx-project",
       "prompt": "我要做一个不用 ReactLynx/JSX 的 Lynx 卡片，直接用 Element PAPI 构造 Vanilla Lynx 页面。请按当前 skill 给出可被 Rspeedy 构建成原生 .bundle 的最小项目结构，并说明关键配置和各部分职责。",
-      "expected_output": "A viable minimal Vanilla Lynx scaffold using Rspeedy and `@lynx-js/vanilla-rsbuild-plugin`, with enough information to understand the build setup, source roles, and plugin wiring. Equivalent valid layouts and configuration styles are acceptable.",
+      "expected_output": "A viable minimal Vanilla Lynx scaffold using Rspeedy and a direct Element PAPI entry, with enough information to understand the build setup, source roles, and plugin wiring. Equivalent valid layouts and configuration styles are acceptable.",
       "expectations": [
         "The project uses direct Element PAPI rather than ReactLynx, JSX, a virtual DOM, or browser DOM APIs.",
-        "The answer provides a workable Rspeedy setup with `@lynx-js/vanilla-rsbuild-plugin`; it may show complete files or summarize the essential dependencies and configuration.",
-        "The scaffold identifies a main-thread entry and accounts for optional background logic, styles, and type declarations. Equivalent filenames and directory organizations are acceptable.",
-        "The plugin wiring is coherent: conventional sibling discovery or valid explicit entry configuration are both acceptable.",
+        "The answer configures a page through `source.entry` using the default Rspeedy `pluginLynx()` integration or an explicit equivalent.",
+        "The page entry guards main-thread initialization with `__MAIN_THREAD__` and any background initialization with `__BACKGROUND__`. The scaffold accounts for the macro and runtime types.",
+        "The scaffold explicitly imports page styles from main-thread code and wires any background module without relying on sibling file discovery.",
         "Thread responsibilities are correct: the main thread owns Element PAPI UI work, while optional background work returns serializable data rather than mutating UI directly."
       ],
       "files": []
@@ -114,7 +114,7 @@
         "The main script creates Page, View, Text, and RawText nodes with Element PAPI; each RawText is a direct child of Text and later text updates retain the Text parent.",
         "The local counter interaction uses the runtime event name `tap`, supplies all four listener arguments, and removes the same listener tuple during cleanup.",
         "The initial render relies on the SDK flush path, while the later counter mutation calls `__FlushElementTree()` after its final UI change.",
-        "The answer does not introduce ReactLynx, JSX, an XML declaration, CDATA, a `config` block, `package.json`, `lynx.config.ts`, Rspeedy, or `@lynx-js/vanilla-rsbuild-plugin`.",
+        "The answer does not introduce ReactLynx, JSX, an XML declaration, CDATA, a `config` block, `package.json`, `lynx.config.ts`, Rspeedy, or a build plugin.",
         "The answer treats `<script thread=\"background\">` as optional and adds it only for heavier business logic, async work, timers, native calls, or data processing; it does not add an empty background lifecycle guard, and background code never mutates Element PAPI UI."
       ],
       "files": []

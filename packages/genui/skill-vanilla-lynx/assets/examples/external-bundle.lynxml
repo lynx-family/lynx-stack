@@ -91,6 +91,9 @@ function onBundleResult(event) {
   setStatus(message);
 }
 
+// Consume unused host updates so Native skips its global fallback.
+function ignoreUpdate() {}
+
 function renderPage() {
   if (rendered) return;
   rendered = true;
@@ -123,6 +126,8 @@ function cleanupMainThread() {
     __RemoveEventListener(button, "tap", loadBundle, tapOptions);
   }
   engine.removeEventListener(renderPageEventName, renderPage);
+  engine.removeEventListener("__UpdatePage", ignoreUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
   mainNative.removeEventListener(mainDestroyEventName, cleanupMainThread);
   statusText = undefined;
   statusRawText = undefined;
@@ -131,6 +136,8 @@ function cleanupMainThread() {
 
 backgroundThread.addEventListener(mainBundleResultEventName, onBundleResult);
 engine.addEventListener(renderPageEventName, renderPage);
+engine.addEventListener("__UpdatePage", ignoreUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
 mainNative.addEventListener(mainDestroyEventName, cleanupMainThread);
 </script>
 

@@ -72,6 +72,9 @@ function onPong(event) {
   __FlushElementTree();
 }
 
+// Consume unused host updates so Native skips its global fallback.
+function ignoreUpdate() {}
+
 function renderPage() {
   if (rendered) return;
   rendered = true;
@@ -99,6 +102,8 @@ function cleanupMainThread() {
     __RemoveEventListener(button, "tap", sendPing, tapOptions);
   }
   engine.removeEventListener(renderPageEventName, renderPage);
+  engine.removeEventListener("__UpdatePage", ignoreUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
   mainNative.removeEventListener(mainDestroyEventName, cleanupMainThread);
   statusText = undefined;
   statusRawText = undefined;
@@ -107,6 +112,8 @@ function cleanupMainThread() {
 
 backgroundThread.addEventListener(mainPongEventName, onPong);
 engine.addEventListener(renderPageEventName, renderPage);
+engine.addEventListener("__UpdatePage", ignoreUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
 mainNative.addEventListener(mainDestroyEventName, cleanupMainThread);
 </script>
 <script thread="background">

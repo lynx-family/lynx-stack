@@ -66,6 +66,8 @@ Cancel any outstanding timers and guard async completions in the same teardown p
 
 Reuse the same module-level `mainThread` returned by `lynx.getCoreContext()` to dispatch background changes to the main thread. The main thread listens for the corresponding `PatchFromBackground` event through `backgroundThread`, returned by `lynx.getJSContext()`.
 
+When tasks depend on initial page data, send `UpdateDataFromMainThread` before the first `DispatchEventToBackground` task. The first data message seeds state already visible on the main thread, so this example skips its return patch. A task that runs first could compute from empty state and then have its result overwritten by the seed.
+
 Keep background data private to the background runtime. When it changes, compare top-level entries by reference (`value !== lastSyncedData[key]`) and dispatch only changed keys in a `PatchFromBackground` event. Prefer flat, narrow patch keys over whole-page state blobs: replacing a large nested object or array on every minor update defeats reference equality and pushes unnecessary work to the main thread. Replace changed top-level values via `setData(...)` instead of mutating nested objects or arrays in place. The background thread must not call Element PAPI APIs or `__FlushElementTree()`; the main thread receives the patch, owns the actual UI mutation, and flushes the update.
 
 ```javascript

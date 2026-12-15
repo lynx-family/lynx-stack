@@ -76,6 +76,9 @@ function increment() {
   __FlushElementTree();
 }
 
+// Consume unused host updates so Native skips its global fallback.
+function ignoreUpdate() {}
+
 function renderPage() {
   if (rendered) return;
   rendered = true;
@@ -104,6 +107,8 @@ function cleanup() {
     __RemoveEventListener(button, "tap", increment, tapOptions);
   }
   engine.removeEventListener(renderPageEventName, renderPage);
+  engine.removeEventListener("__UpdatePage", ignoreUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
   native.removeEventListener(destroyLifetimeEventName, cleanup);
   countText = undefined;
   countRawText = undefined;
@@ -111,6 +116,8 @@ function cleanup() {
 }
 
 engine.addEventListener(renderPageEventName, renderPage);
+engine.addEventListener("__UpdatePage", ignoreUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
 native.addEventListener(destroyLifetimeEventName, cleanup);
 </script>
 </lynx>

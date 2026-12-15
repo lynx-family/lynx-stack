@@ -443,7 +443,7 @@ backgroundThread.addEventListener('PatchFromBackground', onBackgroundPatch);
 native.addEventListener(destroyLifetimeEventName, cleanupBackgroundBridge);
 ```
 
-Call `dispatchDataToBackground(processedData)` when background state needs Engine render/update or `GlobalProps` data. Keep `__DestroyLifetime` on `lynx.getNative()`; it is not an app-defined bridge message.
+If background tasks use page data, call `dispatchDataToBackground(processedData)` during render before dispatching any tasks. Forward later Engine or `GlobalProps` updates as needed. Keep `__DestroyLifetime` on `lynx.getNative()`; it is not an app-defined bridge message.
 
 ## Lifecycle Cleanup
 
