@@ -1546,8 +1546,8 @@ importers:
   packages/genui/lynx-xml:
     dependencies:
       '@lynx-js/skill-vanilla-lynx':
-        specifier: 0.2.7
-        version: 0.2.7
+        specifier: workspace:*
+        version: link:../skill-vanilla-lynx
       acorn:
         specifier: ^8.19.2
         version: 8.19.2
@@ -5577,10 +5577,6 @@ packages:
     resolution: {integrity: sha512-+cFNtHNraLojSWwZL0uHFLHqoh/bCQU1fT7L2gSOqkwnKYmyDbtZOj+CXtHyDPVHEaGTYqqRt93ZuYA2jztD2Q==}
     peerDependencies:
       '@lynx-js/react': workspace:*
-
-  '@lynx-js/skill-vanilla-lynx@0.2.7':
-    resolution: {integrity: sha512-SXlHLn1FWnKBC1hN4pKjwG/TVVvENwi4oYBCX7Q+2q9tWn2JF/YlSFrdVpkXls2PPipSR2RRAga/qO//4WeMjg==}
-    engines: {node: '>=18'}
 
   '@lynx-js/tasm@0.0.49':
     resolution: {integrity: sha512-sI+xmLXaMvXWFN5n47kYNHFEMIEpkrz/bVvU2GwvhB26lXfYPdSNedE3bh85vfW/vAmYsB/TbKwtiNhXgN3LDw==}
@@ -15794,8 +15790,6 @@ snapshots:
     transitivePeerDependencies:
       - react
       - react-dom
-
-  '@lynx-js/skill-vanilla-lynx@0.2.7': {}
 
   '@lynx-js/tasm@0.0.49': {}
 
