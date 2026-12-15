@@ -112,6 +112,15 @@ describe('re-evaluating the background entry on reload', () => {
     expect(__root.childNodes).toEqual([]);
   });
 
+  it('drops prior initData when reload requests resetPageData', () => {
+    lynx.__initData = { kept: 'yes', count: 1 };
+
+    lynx.getApp().onAppReload({ count: 2 }, { resetPageData: true });
+
+    expect(reloadCard).toHaveBeenCalledWith({ count: 2 }, { resetPageData: true });
+    expect(__root.childNodes).toEqual([]);
+  });
+
   it('does not render the old tree again from a globalProps update queued before the reload', async () => {
     lynx.getApp().updateGlobalProps({ theme: 'dark' });
     lynx.getApp().onAppReload({});
