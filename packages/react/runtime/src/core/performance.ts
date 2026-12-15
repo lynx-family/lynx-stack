@@ -53,13 +53,11 @@ let shouldMarkDiffVdomEnd = false;
 
 let globalPipelineOptions: PipelineOptions | undefined;
 let globalPipelinePage: BTSPageRuntime | undefined;
-let activeTimingAPIOptions: TimingAPIOptions | undefined;
 let didInstallTimingAPIHooks = false;
 
-interface TimingAPIOptions {
-  shouldStartUpdatePipeline: (ownerDocument?: unknown) => boolean;
-  shouldTrackLegacyTiming: (ownerDocument?: unknown) => boolean;
-  beginPipeline?: typeof beginPipeline;
+interface TimingDocument {
+  readonly tracksPageTiming: boolean;
+  shouldStartUpdatePipeline(): boolean;
 }
 
 /**
@@ -127,7 +125,7 @@ function setPipeline(pipeline: PipelineOptions | undefined): void {
 }
 
 function shouldTrackLegacyTiming(ownerDocument?: unknown): boolean {
-  return activeTimingAPIOptions?.shouldTrackLegacyTiming(ownerDocument) ?? true;
+  return ownerDocument === undefined || (ownerDocument as TimingDocument).tracksPageTiming;
 }
 
 function resetTimingState(): void {
@@ -148,40 +146,27 @@ function markTiming(timestampKey: PerformanceTimingKey, force?: boolean): void {
   }
 }
 
-function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
-  activeTimingAPIOptions = timingAPIOptions;
-  resetTimingState();
-
-  if (didInstallTimingAPIHooks) {
-    return;
+function startUpdateTiming(document?: TimingDocument): void {
+  if (__JS__ && document?.tracksPageTiming && document.shouldStartUpdatePipeline()) {
+    if (!globalPipelineOptions) {
+      beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
+      markTiming('diffVdomStart', true);
+    }
+    markTimingLegacy('updateDiffVdomStart');
   }
+}
+
+function initTimingAPI(): void {
+  resetTimingState();
+  if (didInstallTimingAPIHooks) return;
   didInstallTimingAPIHooks = true;
-
-  const helper = (ownerDocument?: unknown) => {
-    const timingAPIOptions = activeTimingAPIOptions;
-    /* v8 ignore start */
-    if (!timingAPIOptions) {
-      return;
-    }
-    /* v8 ignore stop */
-
-    const startPipeline = timingAPIOptions.beginPipeline ?? beginPipeline;
-    if (__JS__ && timingAPIOptions.shouldStartUpdatePipeline(ownerDocument)) {
-      if (!globalPipelineOptions) {
-        startPipeline(false, PipelineOrigins.updateTriggeredByBts);
-        markTiming('diffVdomStart', true);
-      }
-      if (shouldMarkDiffVdomStart) {
-        markTimingLegacy('updateDiffVdomStart');
-      }
-    }
-  };
 
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRenderComponent = options[RENDER_COMPONENT];
   options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
-    helper(
-      (component?.[PARENT_DOM] as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument,
+    startUpdateTiming(
+      (component?.[PARENT_DOM] as (ContainerNode & { ownerDocument?: TimingDocument }) | null | undefined)
+        ?.ownerDocument,
     );
     /* v8 ignore start */
     oldRenderComponent?.(vnode, component);
@@ -193,12 +178,13 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
   options[ROOT] = (vnode, parentDom) => {
-    const document = (parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument;
+    const document = (parentDom as (ContainerNode & { ownerDocument?: TimingDocument }) | null | undefined)
+      ?.ownerDocument;
     if (!mountHookInstalled && !shouldTrackLegacyTiming(document)) {
       installMountTiming(shouldTrackLegacyTiming);
       mountHookInstalled = true;
     }
-    helper(document);
+    startUpdateTiming(document);
     /* v8 ignore start */
     oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */

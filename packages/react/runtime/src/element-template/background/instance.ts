@@ -55,6 +55,14 @@ export class BackgroundElementTemplateRoot {
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
+  get tracksPageTiming(): boolean {
+    return this === pageElementTemplateRoot;
+  }
+
+  shouldStartUpdatePipeline(): boolean {
+    return this.patch.length > 0;
+  }
+
   createElement(type: string): BackgroundElementTemplateInstance {
     return type === 'list'
       ? new BackgroundListElementTemplateInstance(this)

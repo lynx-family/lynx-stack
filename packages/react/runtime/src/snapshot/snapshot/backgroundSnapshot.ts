@@ -558,6 +558,14 @@ export class BackgroundSnapshotRoot {
     this.timing = options?.timing;
   }
 
+  get tracksPageTiming(): boolean {
+    return !!this.timing;
+  }
+
+  shouldStartUpdatePipeline(): boolean {
+    return this.patch !== undefined;
+  }
+
   createElement(type: string): BackgroundSnapshotInstance {
     return new BackgroundSnapshotInstance(type, this);
   }
