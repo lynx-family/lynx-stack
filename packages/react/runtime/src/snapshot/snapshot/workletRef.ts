@@ -3,35 +3,53 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  getExecutingWorkletRoot,
   onWorkletCtxUpdate,
   retainWorkletCtx,
   runWorkletCtx,
   scopeWorkletCtx,
   updateWorkletRef as update,
+  withWorkletRoot,
 } from '@lynx-js/react/worklet-runtime/bindings';
-import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
+import type { Element, Worklet, WorkletRefImpl, WorkletRootScope } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { isMainThreadHydrating } from '../lifecycle/patch/isMainThreadHydrating.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 
-let mtRefQueue: (WorkletRefImpl<Element> | Worklet | Element)[] = [];
+// Keep each ref, element and scope together in the existing flat queue.
+let mtRefQueue: (WorkletRefImpl<Element> | Worklet | Element | WorkletRootScope | undefined)[] = [];
 
 export function applyRefQueue(): void {
   const queue = mtRefQueue;
   mtRefQueue = [];
-  for (let i = 0; i < queue.length; i += 2) {
+  for (let i = 0; i < queue.length; i += 3) {
     const worklet = queue[i] as Worklet | WorkletRefImpl<Element>;
     const element = queue[i + 1] as Element;
-    if ('_wvid' in worklet) {
-      update(worklet as WorkletRefImpl<Element>, element);
-    } else if ('_wkltId' in worklet) {
-      worklet._unmount = runWorkletCtx(worklet, [{ elementRefptr: element }]) as () => void;
-    }
+    const scope = queue[i + 2] as WorkletRootScope | undefined;
+    if (scope?.disposed) continue;
+    withWorkletRoot(scope, () => {
+      if ('_wvid' in worklet) {
+        update(worklet as WorkletRefImpl<Element>, element);
+      } else if ('_wkltId' in worklet) {
+        worklet._unmount = runWorkletCtx(worklet, [{ elementRefptr: element }]) as () => void;
+      }
+    });
   }
 }
 
+export function clearRootRefQueue(scope: WorkletRootScope): void {
+  let kept = 0;
+  for (let i = 0; i < mtRefQueue.length; i += 3) {
+    if (mtRefQueue[i + 2] === scope) continue;
+    mtRefQueue[kept++] = mtRefQueue[i];
+    mtRefQueue[kept++] = mtRefQueue[i + 1];
+    mtRefQueue[kept++] = mtRefQueue[i + 2];
+  }
+  mtRefQueue.length = kept;
+}
+
 function addToRefQueue(worklet: Worklet | WorkletRefImpl<Element>, element: Element): void {
-  mtRefQueue.push(worklet, element);
+  mtRefQueue.push(worklet, element, getExecutingWorkletRoot());
 }
 
 export function workletUnRef(value: Worklet | WorkletRefImpl<Element>): void {

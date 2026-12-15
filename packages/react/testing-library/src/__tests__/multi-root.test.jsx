@@ -177,3 +177,74 @@ test('each root keeps its main-thread counter when B hydrates first and A is des
   expect(b.getByText('B: 2')).toBeInTheDocument();
   expect(a.container).toBeEmptyDOMElement();
 });
+
+test('B inserts a node before its ref operation executes over a delayed event transport', async () => {
+  let show;
+  function B() {
+    const [visible, setVisible] = useState(false);
+    if (__BACKGROUND__) show = setVisible;
+    return visible
+      ? <text ref={ref => ref?.setNativeProps({ 'data-measured': 'B' }).exec()}>New B node</text>
+      : null;
+  }
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const transport = { ordered: true, deferCommits: true };
+  const a = renderSnapshotRoot(<text>A is waiting</text>, page.getByTestId('A'), transport);
+  const b = renderSnapshotRoot(<B />, page.getByTestId('B'), transport);
+  roots.push(a, b);
+  b.hydrate();
+  b.flush();
+  const query = vi.spyOn(lynx, 'createSelectorQuery');
+  act(() => show(true));
+  expect(b.container).toBeEmptyDOMElement();
+  expect(query).not.toHaveBeenCalled();
+  await act(async () => b.flush());
+  expect(b.getByText('New B node')).toHaveAttribute('data-measured', 'B');
+  expect(query).toHaveBeenCalledTimes(1);
+  expect(a.getByText('A is waiting')).toBeInTheDocument();
+});
+
+test('unmounting A removes its portal inside B without removing B content or state', () => {
+  const page = render(
+    <view>
+      <view data-testid='A' />
+      <view data-testid='B' />
+    </view>,
+  );
+  const target = lynx.createSelectorQuery().select('[data-testid="B"]');
+  const portalTap = vi.fn();
+  function A() {
+    return (
+      <view>
+        <text>A</text>
+        {createPortal(<text bindtap={portalTap}>A portal</text>, target)}
+      </view>
+    );
+  }
+  let update;
+  function B() {
+    const [count, setCount] = useState(0);
+    if (__BACKGROUND__) update = setCount;
+    return <text>{`B: ${count}`}</text>;
+  }
+  const a = renderSnapshotRoot(<A />, page.getByTestId('A'));
+  const b = renderSnapshotRoot(<B />, page.getByTestId('B'));
+  roots.push(a, b);
+  b.hydrate();
+  a.hydrate();
+  expect(b.getByText('A portal')).toBeInTheDocument();
+  const portalElement = b.getByText('A portal');
+  fireEvent.tap(portalElement);
+  expect(portalTap).toHaveBeenCalledTimes(1);
+  a.unmount();
+  fireEvent.tap(portalElement);
+  expect(portalTap).toHaveBeenCalledTimes(1);
+  expect(b.queryByText('A portal')).not.toBeInTheDocument();
+  act(() => update(1));
+  expect(b.getByText('B: 1')).toBeInTheDocument();
+});
