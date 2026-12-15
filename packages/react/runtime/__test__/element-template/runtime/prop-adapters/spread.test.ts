@@ -58,6 +58,41 @@ describe('ElementTemplate spread prop adapter', () => {
     });
   });
 
+  it('checks transformed __lynx_timing_flag names when enabling update timestamps', () => {
+    const originalBackground = globalThis.__BACKGROUND__;
+    globalThis.__BACKGROUND__ = true;
+    try {
+      lynx.__runtime_configs__ = {
+        transformBuiltinAttributeNames: {
+          rename: {
+            timingFlag: '__lynx_timing_flag',
+          },
+        },
+      };
+      const enableTimestamps = vi.fn();
+      const timing = { enableTimestamps } as never;
+
+      const firstPrepared = prepareSpreadAttrSlot(-2, 0, { timingFlag: 'f1' });
+      expect(firstPrepared).toEqual({ __lynx_timing_flag: 'f1' });
+
+      prepareSpreadAttrSlot(-2, 0, { timingFlag: 'f1' }, {
+        previousPreparedSlots: [firstPrepared],
+        previousRawSlots: [{ timingFlag: 'f1' }],
+        timing,
+      });
+      expect(enableTimestamps).not.toHaveBeenCalled();
+
+      prepareSpreadAttrSlot(-2, 0, { timingFlag: 'f2' }, {
+        previousPreparedSlots: [firstPrepared],
+        previousRawSlots: [{ timingFlag: 'f1' }],
+        timing,
+      });
+      expect(enableTimestamps).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.__BACKGROUND__ = originalBackground;
+    }
+  });
+
   it('normalizes host spread keys and emits ordinary event values', () => {
     const handleTap = vi.fn();
     const unsupportedWorkletEvent = vi.fn();

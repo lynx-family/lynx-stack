@@ -459,6 +459,7 @@ where
       dynamic_attrs,
       dynamic_attr_slots,
       dynamic_children,
+      has_static_timing_flag,
     } = {
       let has_css_id_value = self.css_id_value.is_some();
       let mut extractor = ElementTemplateExtractor::new(self, has_css_id_value);
@@ -475,8 +476,10 @@ where
       MTRef,
       Gesture,
       Spread,
+      TimingFlag,
     }
 
+    let emit_static_timing_flag = target != TransformTarget::LEPUS && has_static_timing_flag;
     let attr_plan_slots = dynamic_attrs
       .iter()
       .filter_map(|dynamic_attr| match dynamic_attr {
@@ -505,13 +508,18 @@ where
           slot_index,
           ..
         } => Some((*slot_index, AttrPlanAdapter::Gesture)),
+        DynamicAttributePart::Attr {
+          attr_name: AttrName::TimingFlag,
+          slot_index,
+          ..
+        } if target != TransformTarget::LEPUS => Some((*slot_index, AttrPlanAdapter::TimingFlag)),
         DynamicAttributePart::Spread { slot_index, .. } => {
           Some((*slot_index, AttrPlanAdapter::Spread))
         }
         _ => None,
       })
       .collect::<Vec<_>>();
-    let attr_plan_signature = attr_plan_slots
+    let mut attr_plan_signature_parts = attr_plan_slots
       .iter()
       .map(|(slot_index, adapter)| {
         let adapter = match adapter {
@@ -521,11 +529,15 @@ where
           AttrPlanAdapter::MTRef => "mt-ref",
           AttrPlanAdapter::Gesture => "gesture",
           AttrPlanAdapter::Spread => "spread",
+          AttrPlanAdapter::TimingFlag => "timing-flag",
         };
         format!("{slot_index}:{adapter}")
       })
-      .collect::<Vec<_>>()
-      .join("|");
+      .collect::<Vec<_>>();
+    if emit_static_timing_flag {
+      attr_plan_signature_parts.push("static-timing-flag".to_string());
+    }
+    let attr_plan_signature = attr_plan_signature_parts.join("|");
 
     let LoweredRuntimeJsx {
       attrs: rendered_attrs,
@@ -624,7 +636,7 @@ where
         ));
         self.current_template_defs.push(entry_template_uid_def);
       }
-      if !attr_plan_slots.is_empty() {
+      if !attr_plan_slots.is_empty() || emit_static_timing_flag {
         let mut encoded = String::new();
         for (index, (slot_index, adapter)) in attr_plan_slots.iter().enumerate() {
           if index > 0 {
@@ -637,9 +649,16 @@ where
             AttrPlanAdapter::MTRef => 'f',
             AttrPlanAdapter::Gesture => 'g',
             AttrPlanAdapter::Spread => 's',
+            AttrPlanAdapter::TimingFlag => 't',
           };
           encoded.push(code);
           encoded.push_str(&slot_index.to_string());
+        }
+        if emit_static_timing_flag {
+          if !encoded.is_empty() {
+            encoded.push(',');
+          }
+          encoded.push('T');
         }
         self.attr_plan_entries.push((template_uid.clone(), encoded));
       }

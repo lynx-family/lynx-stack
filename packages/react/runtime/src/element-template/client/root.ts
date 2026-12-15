@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 import type { DataProcessorDefinition } from '../../core/lynx-data-processors.js';
 import { flushDelayedElementTemplateGlobalEvents } from '../background/hydration-listener.js';
+import type { BackgroundPageRootInstance } from '../background/instance.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
 import { __root } from '../runtime/page/root-instance.js';
 
@@ -58,10 +59,16 @@ export const root: Root = {
       if (__PROFILE__) {
         profileStart('ReactLynx::renderBackground');
       }
-      render(jsx as ComponentChild, __root as unknown as ContainerNode);
-      flushDelayedElementTemplateGlobalEvents();
-      if (__PROFILE__) {
-        profileEnd();
+      try {
+        render(jsx as ComponentChild, __root as unknown as ContainerNode);
+        flushDelayedElementTemplateGlobalEvents();
+      } catch (error) {
+        (__root as BackgroundPageRootInstance).ownerDocument.timing?.clearPipeline();
+        throw error;
+      } finally {
+        if (__PROFILE__) {
+          profileEnd();
+        }
       }
     }
   },

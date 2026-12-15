@@ -110,6 +110,8 @@ function flushElementTemplateCommitChanges(): void {
     }
 
     bindPage().sendMessage(updateEvent.type, updateEvent.data);
+  } else {
+    pageElementTemplateRoot.timing!.clearPipeline();
   }
   // When native ops exist, patch first so a newly attached ref observes the
   // committed native state. Ref-only commits still flush through this path.
@@ -159,6 +161,8 @@ export function installElementTemplateCommitHook(): void {
       )
     ) {
       flushElementTemplateCommitChanges();
+    } else if (__BACKGROUND__ && pageElementTemplateRoot.hydrated) {
+      pageElementTemplateRoot.timing!.clearPipeline();
     }
 
     originalCommit?.(vnode, commitQueue);

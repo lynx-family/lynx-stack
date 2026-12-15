@@ -11,6 +11,7 @@ use swc_core::ecma::codegen::{text_writer::JsWriter, Emitter};
 use swc_core::ecma::parser::{lexer::Lexer, EsSyntax, Parser, StringInput, Syntax};
 use swc_core::ecma::visit::VisitMutWith;
 use swc_plugin_element_template::{ElementTemplateAsset, JSXTransformer, JSXTransformerConfig};
+use swc_plugins_shared::target::TransformTarget;
 use swc_plugins_shared::transform_mode::TransformMode;
 
 const BUILTIN_RAW_TEXT_TEMPLATE_ID: &str = "_et_builtin_raw_text";
@@ -741,6 +742,35 @@ fn should_pass_timing_flags_to_native_as_plain_attributes() {
   assert!(
     without_whitespace(&code).contains(",[flag])"),
     "Expected the raw timing flag in the attribute slot, got: {code}"
+  );
+  assert!(
+    !code.contains("__etAttrPlanBundle"),
+    "LEPUS timing flags must not emit attr plan entries, got: {code}"
+  );
+
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (js_static_code, _) = first_user_template_json_with_code(
+    r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
+    js_cfg.clone(),
+  );
+  assert!(
+    without_whitespace(&js_static_code).contains("=\"T\";"),
+    "JS target should mark static timing flag templates in attr plan, got: {js_static_code}"
+  );
+
+  let (js_null_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={null} />"#, js_cfg.clone());
+  assert!(
+    !js_null_code.contains("__etAttrPlanBundle"),
+    "JS target should not mark static null timing flags in attr plan, got: {js_null_code}"
+  );
+
+  let (js_dynamic_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={flag} />"#, js_cfg);
+  assert!(
+    without_whitespace(&js_dynamic_code).contains("=\"t0\";"),
+    "JS target should register dynamic timing flag slot adapter in attr plan, got: {js_dynamic_code}"
   );
 }
 

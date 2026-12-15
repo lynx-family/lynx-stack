@@ -5,6 +5,7 @@
 import { prepareMTEventCtxForNative } from './main-thread-event-ctx.js';
 import { prepareMTRefForNative } from './main-thread-ref-ctx.js';
 import { isMainThreadFunction } from '../../../core/main-thread-function.js';
+import type { PageTiming } from '../../../core/performance.js';
 import { getEventValue } from '../../prop-adapters/event-value.js';
 import { prepareGestureForNative } from '../../prop-adapters/gesture.js';
 import type { GestureSlotValue } from '../../prop-adapters/gesture.js';
@@ -16,6 +17,7 @@ import type { SerializableValue } from '../../protocol/types.js';
 export interface EtAttrAdapterContext {
   previousPreparedSlots: readonly unknown[];
   previousRawSlots: readonly unknown[];
+  timing?: PageTiming | undefined;
 }
 
 export type EtAttrAdapter = (
@@ -33,6 +35,12 @@ export type EtBundleAttrPlans = Record<
 >;
 
 const plansByBundle = Object.create(null) as Record<string, EtBundleAttrPlans | undefined>;
+let hasRegisteredAttrPlans = false;
+
+export type DecodedEtAttrPlan = EtAttrPlan & {
+  hasStaticTimingFlag?: boolean;
+  hasNoTimingFlagSlot?: boolean;
+};
 
 export type MainThreadDynamicAttrKind = 'mt-event' | 'mt-ref' | 'gesture' | 'spread';
 
@@ -176,8 +184,24 @@ export function adaptTypedSpreadAttrSlot(
   handleId: number,
   attrSlotIndex: number,
   value: unknown,
+  context?: EtAttrAdapterContext,
 ): SerializableValue | null {
-  return prepareTypedSpreadAttrSlot(handleId, attrSlotIndex, value);
+  return prepareTypedSpreadAttrSlot(handleId, attrSlotIndex, value, context);
+}
+
+export function adaptTimingFlagAttrSlot(
+  _handleId: number,
+  attrSlotIndex: number,
+  value: unknown,
+  context?: EtAttrAdapterContext,
+): SerializableValue | null {
+  if (__BACKGROUND__ && context?.timing?.pipeline) {
+    const previousValue = context.previousRawSlots[attrSlotIndex];
+    if (previousValue != value) {
+      context.timing.enableTimestamps();
+    }
+  }
+  return (value ?? null) as SerializableValue | null;
 }
 
 const ET_ATTR_ADAPTER_BY_CODE: Record<string, EtAttrAdapter | undefined> = Object.assign(
@@ -189,16 +213,26 @@ const ET_ATTR_ADAPTER_BY_CODE: Record<string, EtAttrAdapter | undefined> = Objec
     f: adaptMTRefAttrSlot,
     g: adaptGestureAttrSlot,
     s: adaptSpreadAttrSlot,
+    t: adaptTimingFlagAttrSlot,
   },
 );
 
-function decodeAttrPlan(encoded: string): EtAttrPlan {
-  const plan: EtAttrPlan = [];
+function decodeAttrPlan(encoded: string): DecodedEtAttrPlan {
+  const plan: DecodedEtAttrPlan = [];
   const end = encoded.length;
   let cursor = 0;
+  let hasTimingFlagSlot = false;
   while (cursor < end) {
-    const adapter = ET_ATTR_ADAPTER_BY_CODE[encoded.charAt(cursor)]!;
+    const codeChar = encoded.charAt(cursor);
     cursor += 1;
+    if (codeChar === 'T') {
+      Object.defineProperty(plan, 'hasStaticTimingFlag', { value: true });
+      break;
+    }
+    const adapter = ET_ATTR_ADAPTER_BY_CODE[codeChar]!;
+    if (codeChar === 't' || codeChar === 's') {
+      hasTimingFlagSlot = true;
+    }
     let slotIndex = 0;
     while (cursor < end) {
       const code = encoded.charCodeAt(cursor);
@@ -210,6 +244,9 @@ function decodeAttrPlan(encoded: string): EtAttrPlan {
       cursor += 1;
     }
     plan.push(slotIndex, adapter);
+  }
+  if (!hasTimingFlagSlot) {
+    Object.defineProperty(plan, 'hasNoTimingFlagSlot', { value: true });
   }
   return plan;
 }
@@ -224,11 +261,15 @@ export function __etAttrPlanBundle(bundleUrl: string): EtBundleAttrPlans {
   if (plans === undefined) {
     plans = Object.create(null) as EtBundleAttrPlans;
     plansByBundle[bundleUrl] = plans;
+    hasRegisteredAttrPlans = true;
   }
   return plans;
 }
 
-export function getEtAttrPlan(templateType: string): EtAttrPlan | undefined {
+export function resolveEtAttrPlan(templateType: string): DecodedEtAttrPlan | undefined {
+  if (!hasRegisteredAttrPlans) {
+    return undefined;
+  }
   const delimiter = templateType.lastIndexOf(':');
   const bundleUrl = delimiter < 0 ? MAIN_BUNDLE_URL_SENTINEL : templateType.slice(0, delimiter);
   const plans = plansByBundle[bundleUrl];
@@ -245,12 +286,18 @@ export function getEtAttrPlan(templateType: string): EtAttrPlan | undefined {
     plans[templateKey] = plan;
     return plan;
   }
-  return entry;
+  return entry as DecodedEtAttrPlan;
+}
+
+export function getEtAttrPlan(templateType: string): EtAttrPlan | undefined {
+  const plan = resolveEtAttrPlan(templateType);
+  return plan && plan.length > 0 ? plan : undefined;
 }
 
 export function clearEtAttrPlanMap(): void {
   for (const bundleUrl in plansByBundle) {
     delete plansByBundle[bundleUrl];
   }
+  hasRegisteredAttrPlans = false;
   mainThreadDynamicAttrSlotKinds.clear();
 }
