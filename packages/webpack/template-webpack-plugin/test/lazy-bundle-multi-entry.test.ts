@@ -278,6 +278,36 @@ describe('lazy bundle imported by several entries', () => {
     )).rejects.toThrow(/lazyBundleFilename.*fixed.bundle.*\[name\]/);
   });
 
+  test('pairs an importer whose type differs between layers', async () => {
+    const { lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates } =
+      await build(
+        'lazy-bundle-multi-entry-importer/query-main',
+        'production',
+        'background.js',
+        'both',
+        undefined,
+        {
+          rules: [{
+            test: /loader\.js$/,
+            issuerLayer: 'test:background',
+            type: 'javascript/auto',
+          }],
+        },
+      );
+    expect(lazyTemplates.size).toBe(2);
+    for (const entry of entries) {
+      const urls = lazyBundlesOf(entry);
+      expect(urls).toHaveLength(1);
+      expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(urls);
+      for (const templates of [lazyTemplates, lazyMainThreadTemplates]) {
+        expect(templates.get(urls[0]!)).toHaveLength(1);
+        expect(templates.get(urls[0]!)![0]!.includes('UTIL_MODULE_BODY')).toBe(
+          entry === 'second',
+        );
+      }
+    }
+  });
+
   test.each(['query-main', 'path-main', 'inline-main', 'one-main'] as const)(
     'pairs layers by importer request (%s)',
     async fixture => {
@@ -318,7 +348,7 @@ describe('lazy bundle imported by several entries', () => {
 
   test.each(
     [
-      ['collision-main', 'fixtures_lazy-bundle-multi-entry_shared.js-aa4427a5'],
+      ['collision-main', 'fixtures_lazy-bundle-multi-entry_shared.js-085de8f0'],
       ['named-main', 'fixtures_lazy-bundle-multi-entry_shared.js'],
     ] as const,
   )(

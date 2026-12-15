@@ -208,12 +208,33 @@ function groupByChunks(
         const unlayered = module.layer && importer.startsWith(prefix)
           ? importer.slice(prefix.length)
           : importer;
-        // Issuer rules can give the same request different module types.
-        // A single importer can also request both './page?one' and './page?two'.
-        return [module.type, unlayered.replace(/^\.\//, ''), request];
+        // A single importer can request both './page?one' and './page?two'.
+        return [unlayered.replace(/^\.\//, ''), request];
       }).sort(),
     );
   });
+  // A rule can change the importer's type between thread layers. Only use
+  // types to disambiguate requests that collide within the same layer.
+  for (const [key, members] of Object.entries(byImporter)) {
+    if (key === 'named' || members.length < 2) continue;
+    const byLayer = groupBy(
+      members.flatMap(group => group.origins),
+      origin => origin.module?.layer ?? '',
+    );
+    const ambiguous = Object.values(byLayer).some(origins =>
+      new Set(origins.map(origin => origin.module?.type)).size > 1
+    );
+    if (!ambiguous) continue;
+    const byType = groupBy(
+      members,
+      group =>
+        JSON.stringify(group.origins.map(origin => origin.module?.type).sort()),
+    );
+    delete byImporter[key];
+    for (const [type, typed] of Object.entries(byType)) {
+      byImporter[JSON.stringify([key, type])] = typed;
+    }
+  }
   const variants = Object.values(groupBy(Object.keys(byImporter), importer => {
     const chunks = byImporter[importer]!.flatMap(group => group.chunks);
     const ids = chunks.filter(chunk => owned.has(chunk)).map(chunk => chunk.id);
