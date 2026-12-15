@@ -607,9 +607,13 @@ export class BackgroundSnapshotRoot {
   }
 }
 
-export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
-  timing: /* @__PURE__ */ createPageTiming(),
-});
+// Keep timing creation inside the pure call so the main-thread bundle can
+// drop the whole page root without evaluating constructor arguments.
+function createPageSnapshotRoot(): BackgroundSnapshotRoot {
+  return new BackgroundSnapshotRoot({ timing: createPageTiming() });
+}
+
+export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ createPageSnapshotRoot();
 
 if (__DEV__ && __JS__) {
   const devOnlySentSnapshots = new Set<string>();
