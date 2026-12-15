@@ -15,7 +15,7 @@ import { MAIN_THREAD_HMR } from '../src/hmr/enabled.js';
 import { LAYERS } from '../src/layer.js';
 
 it.each(['empty.js', 'lazy-importer.js'])(
-  'finishes graph writes before processing another entry with %s',
+  'serializes writes and rebuilds shared async boundaries once with %s',
   async fixture => {
     const context = path.dirname(fileURLToPath(import.meta.url));
     const outputPath = await fs.mkdtemp(path.join(tmpdir(), 'defines-serial-'));
@@ -116,7 +116,7 @@ it.each(['empty.js', 'lazy-importer.js'])(
         });
       });
       expect(entryWrites).toBe(4);
-      expect(rebuilds).toBe(fixture === 'lazy-importer.js' ? 2 : 0);
+      expect(rebuilds).toBe(fixture === 'lazy-importer.js' ? 1 : 0);
       expect(pendingWrites).toBe(0);
       expect(overlappingReads).toEqual([]);
       expect(maxPendingWrites).toBe(1);
