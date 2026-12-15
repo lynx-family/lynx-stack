@@ -65,6 +65,9 @@ describe('lazy chunk filename', () => {
       compiler.hooks.thisCompilation.tap('early lookup', compilation => {
         compilation.hooks.optimizeTree.tap('early lookup', () => {
           queried = true;
+          compilation.getAssetPath(compiler.options.output.chunkFilename!, {
+            chunk: { id: 'planned' },
+          });
           expect(
             LynxTemplatePlugin.getAsyncChunkLayoutName(compilation, 'lazy'),
           ).toBeUndefined();

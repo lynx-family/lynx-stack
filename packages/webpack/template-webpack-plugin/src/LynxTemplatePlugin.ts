@@ -424,16 +424,7 @@ export class LynxTemplatePlugin {
     compilation: Compilation,
     chunkId: string | number,
   ): string | undefined {
-    // Other plugins can query the layout during optimization. Avoid caching
-    // a partial graph before Rspack has assigned all chunk ids.
-    if (!lazyBundleGraphs.has(compilation)) {
-      const chunks = compilation.chunks;
-      if (chunks.size === 0) return undefined;
-      for (const chunk of chunks) {
-        if (chunk.id == null) return undefined;
-      }
-    }
-    const layout = getLazyBundleGraph(compilation).getChunkLayout(chunkId);
+    const layout = getAsyncChunkLayout(compilation, chunkId);
     return layout && `${layout.name}/${shortLayerName(layout.layer)}`;
   }
 
@@ -701,6 +692,22 @@ const LAZY_BUNDLE_SECTION_NAMING: CustomSectionNaming = {
 
 const lazyBundleGraphs = new WeakMap<Compilation, LazyBundleGraph>();
 
+function getAsyncChunkLayout(
+  compilation: Compilation,
+  chunkId: string | number,
+) {
+  // Other plugins can query the layout during optimization. Avoid caching
+  // a partial graph before Rspack has assigned all chunk ids.
+  if (!lazyBundleGraphs.has(compilation)) {
+    const chunks = compilation.chunks;
+    if (chunks.size === 0) return undefined;
+    for (const chunk of chunks) {
+      if (chunk.id == null) return undefined;
+    }
+  }
+  return getLazyBundleGraph(compilation).getChunkLayout(chunkId);
+}
+
 // Build lazily once Rspack has assigned chunk ids, across all entry plugins.
 function getLazyBundleGraph(compilation: Compilation): LazyBundleGraph {
   let graph = lazyBundleGraphs.get(compilation);
@@ -756,7 +763,7 @@ class LynxTemplatePluginImpl {
       compiler.options.output.chunkFilename = (pathData, assetInfo) => {
         const id = pathData.chunk?.id;
         if (compilation !== undefined && id !== undefined && id !== null) {
-          const layout = getLazyBundleGraph(compilation).getChunkLayout(id);
+          const layout = getAsyncChunkLayout(compilation, id);
           if (layout !== undefined) {
             const { name, layer } = layout;
             // A lazy bundle's chunk in a layer mirrors the entry of that layer:
