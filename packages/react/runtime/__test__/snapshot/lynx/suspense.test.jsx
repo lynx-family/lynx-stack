@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { render, Component } from 'preact';
 import { createElement } from 'preact/compat';
 import { Suspense, lazy, useState } from '../../../src/index';
@@ -25,7 +26,7 @@ import { prettyFormatSnapshotPatch } from '../../../src/snapshot/debug/formatPat
 import { createSuspender } from '../createSuspender';
 
 beforeAll(() => {
-  installComponentCompat();
+  installComponentCompat(pageSnapshotRoot);
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();

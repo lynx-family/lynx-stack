@@ -10,14 +10,8 @@ import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit'
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
-import {
-  beginPipeline,
-  globalPipelineOptions,
-  markTiming,
-  PipelineOrigins,
-  resetTimingState,
-  setPipeline,
-} from '../../../src/core/performance';
+import { createPageTiming, PipelineOrigins } from '../../../src/core/performance';
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { initTimingAPI } from '../../../src/snapshot/lynx/performance';
 import { BackgroundSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { __root } from '../../../src/root';
@@ -25,8 +19,10 @@ import { setupPage } from '../../../src/snapshot';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
 
+const pageTiming = pageSnapshotRoot.timing;
+
 beforeAll(() => {
-  installComponentCompat();
+  installComponentCompat(pageSnapshotRoot);
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();
@@ -47,16 +43,16 @@ afterEach(() => {
 describe('setState timing api', () => {
   it('accepts host pipeline metadata without React timing fields', () => {
     const mark = vi.spyOn(lynx.performance, '_markTiming');
-    setPipeline({ needTimestamps: true });
-    markTiming('mtsRenderStart');
+    pageTiming.setPipeline({ needTimestamps: true });
+    pageTiming.markTiming('mtsRenderStart');
     expect(mark).not.toHaveBeenCalled();
 
     const pipeline = { pipelineID: 'host-pipeline', needTimestamps: true };
-    setPipeline(pipeline);
-    markTiming('mtsRenderStart');
+    pageTiming.setPipeline(pipeline);
+    pageTiming.markTiming('mtsRenderStart');
     expect(mark).toHaveBeenCalledWith('host-pipeline', 'mtsRenderStart');
     expect(pipeline).toEqual({ pipelineID: 'host-pipeline', needTimestamps: true });
-    setPipeline(undefined);
+    pageTiming.setPipeline(undefined);
   });
 
   it('does not stack timing hooks on repeated init', () => {
@@ -67,6 +63,27 @@ describe('setState timing api', () => {
 
     expect(options.renderComponent).toBe(renderHook);
     expect(options.__).toBe(rootHook);
+  });
+
+  it('uses the document that triggered each update even when another pipeline is open', () => {
+    globalEnvManager.switchToBackground();
+    const timing = createPageTiming();
+    const container = new BackgroundSnapshotRoot({ timing }).createElement('root');
+    container.ownerDocument.patch = [];
+    const pipeline = { pipelineID: 'page', needTimestamps: true };
+    pageTiming.setPipeline(pipeline);
+    try {
+      options.__({}, container);
+      expect(timing.pipeline).toBeDefined();
+      expect(timing.pipeline).not.toBe(pipeline);
+      expect(pageTiming.pipeline).toBe(pipeline);
+      timing.resetTimingState();
+      options.renderComponent({}, { __P: container });
+      expect(timing.pipeline).toBeDefined();
+      expect(pageTiming.pipeline).toBe(pipeline);
+    } finally {
+      pageTiming.resetTimingState();
+    }
   });
 
   it('starts page timing for an empty Snapshot patch only after hydration', () => {
@@ -80,7 +97,7 @@ describe('setState timing api', () => {
     page.patch = [];
     options.__({}, __root);
     expect(mark.mock.calls).toEqual([['pipelineID', 'diffVdomStart']]);
-    resetTimingState();
+    pageTiming.resetTimingState();
   });
 
   it('basic', async function() {
@@ -166,7 +183,7 @@ describe('setState timing api', () => {
 
     globalEnvManager.switchToMainThread();
     rLynxChange(mtCallbacks[0][1]);
-    expect(globalPipelineOptions).toBeUndefined();
+    expect(pageTiming.pipeline).toBeUndefined();
     expect(__root.__element_root).toMatchInlineSnapshot(`
       <page
         cssId="default-entry-from-native:0"
@@ -249,7 +266,7 @@ describe('attribute timing api', () => {
 
     globalEnvManager.switchToMainThread();
     rLynxChange(mtCallbacks[0][1]);
-    expect(globalPipelineOptions).toBeUndefined();
+    expect(pageTiming.pipeline).toBeUndefined();
     expect(__root.__element_root).toMatchInlineSnapshot(`
       <page
         cssId="default-entry-from-native:0"
@@ -1059,7 +1076,7 @@ describe('independent root timing isolation', () => {
     expect(() => render(<Broken />, new BackgroundSnapshotRoot().createElement('root'))).toThrow('aborted');
     new Component().setState({ __lynx_timing_flag: 'after_failure' });
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('after_failure', 'updateSetStateTrigger');
-    resetTimingState();
+    pageTiming.resetTimingState();
     delete globalCommitContext.flushOptions.__lynx_timing_flag;
   });
 
@@ -1090,7 +1107,7 @@ describe('independent root timing isolation', () => {
     const first = ['constructor', 'updateSetStateTrigger'];
     const second = ['willMount', 'updateSetStateTrigger'];
     expect(checkpoints).toEqual([[], [], [first], [first, second]]);
-    resetTimingState();
+    pageTiming.resetTimingState();
   });
 
   it('keeps the outer constructor isolated after catching a nested render failure', () => {
@@ -1184,16 +1201,16 @@ describe('independent root timing isolation', () => {
 
     expect(lynx.performance.__functionCallHistory).toEqual([]);
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
-    expect(globalPipelineOptions).toBeUndefined();
+    expect(pageTiming.pipeline).toBeUndefined();
     expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
 
     // Even if a page pipeline is currently active, a root without timing must
     // not flip needTimestamps on the page pipeline.
     const savedPagePatch = __root.ownerDocument.patch;
     __root.ownerDocument.patch = undefined;
-    beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
+    pageTiming.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
     try {
-      expect(globalPipelineOptions?.needTimestamps).toBe(false);
+      expect(pageTiming.pipeline?.needTimestamps).toBe(false);
       render(
         <view>
           <text __lynx_timing_flag={'root_direct_flag_2'}>{1}</text>
@@ -1201,17 +1218,17 @@ describe('independent root timing isolation', () => {
         </view>,
         hostRoot,
       );
-      expect(globalPipelineOptions?.needTimestamps).toBe(false);
+      expect(pageTiming.pipeline?.needTimestamps).toBe(false);
     } finally {
-      setPipeline(undefined);
+      pageTiming.setPipeline(undefined);
       __root.ownerDocument.patch = savedPagePatch;
     }
 
     // Updating a timing flag on the page root without an active pipeline is a safe no-op.
-    setPipeline(undefined);
-    expect(globalPipelineOptions).toBeUndefined();
+    pageTiming.setPipeline(undefined);
+    expect(pageTiming.pipeline).toBeUndefined();
     __root.ownerDocument.createElement('view').setAttribute('values', [{ __ltf: 'no_pipeline_flag' }]);
-    expect(globalPipelineOptions).toBeUndefined();
+    expect(pageTiming.pipeline).toBeUndefined();
 
     // Legacy setState timing still tracks components without an attached ownerDocument.
     const detachedComp = new Component();
@@ -1219,7 +1236,7 @@ describe('independent root timing isolation', () => {
     expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('detached_legacy_flag');
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('detached_legacy_flag', 'updateSetStateTrigger');
     globalCommitContext.flushOptions.__lynx_timing_flag = undefined;
-    resetTimingState();
+    pageTiming.resetTimingState();
     lynx.getNativeApp().markTiming.mockClear();
 
     // Subsequent default page updates still record their own pipeline cleanly.
@@ -1229,7 +1246,7 @@ describe('independent root timing isolation', () => {
     await waitSchedule();
 
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
-    expect(globalPipelineOptions).toBeUndefined();
+    expect(pageTiming.pipeline).toBeUndefined();
     expect(mtCallbacks).toHaveLength(1);
     expect(mtCallbacks[0][1].patchOptions.pipelineOptions).toMatchObject({
       dsl: 'reactLynx',

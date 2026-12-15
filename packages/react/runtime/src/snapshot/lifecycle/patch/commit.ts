@@ -27,7 +27,6 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
-import { globalPipelineOptions, markTiming, setPipeline } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -222,7 +221,8 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOption
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::commitChanges');
   }
-  markTiming('packChangesStart');
+  const pageTiming = pageSnapshotRoot.timing!;
+  pageTiming.markTiming('packChangesStart');
   const obj: {
     data: string;
     patchOptions: PatchOptions;
@@ -233,10 +233,10 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOption
       reloadVersion: getReloadVersion(),
     },
   };
-  markTiming('packChangesEnd');
-  if (globalPipelineOptions) {
-    obj.patchOptions.pipelineOptions = globalPipelineOptions;
-    setPipeline(undefined);
+  pageTiming.markTiming('packChangesEnd');
+  if (pageTiming.pipeline) {
+    obj.patchOptions.pipelineOptions = pageTiming.pipeline;
+    pageTiming.setPipeline(undefined);
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

@@ -12,7 +12,7 @@ import {
 import type { MTSFlushContext, MTSFlushOptions, MTSUpdateOptions } from '@lynx-js/lynx-runtime/mts';
 
 import { applyUpdatePageData } from '../../core/lynx-page-data.js';
-import { markTiming, setPipeline } from '../../core/performance.js';
+import { markMainThreadTiming } from '../../core/performance.js';
 import { registerDestroyTask } from '../../core/runtime-destroy.js';
 import { __root, setRoot } from '../../root.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
@@ -147,35 +147,31 @@ function updatePage(
     setRoot(new SnapshotInstance('root'));
     __root.__jsx = oldRoot.__jsx;
 
-    setPipeline(options?.pipelineOptions);
-    markTiming('updateDiffVdomStart');
-    try {
-      __pendingListUpdates.clearAttachedLists();
-      renderMainThread();
-      // As said by codename `firstScreenEventIdSwap`, this swap will only be used for event remap,
-      // because ref & unref cause by previous render will be ignored
-      hydrate(
-        oldRoot as SnapshotInstance,
-        __root as SnapshotInstance,
-        { skipUnRef: true, swap: firstScreenSync.eventIdSwap },
-      );
+    markMainThreadTiming(options?.pipelineOptions, 'updateDiffVdomStart');
 
-      // always call this before `__FlushElementTree`
-      __pendingListUpdates.flush();
-      applyRefQueue();
+    __pendingListUpdates.clearAttachedLists();
+    renderMainThread();
+    // As said by codename `firstScreenEventIdSwap`, this swap will only be used for event remap,
+    // because ref & unref cause by previous render will be ignored
+    hydrate(
+      oldRoot as SnapshotInstance,
+      __root as SnapshotInstance,
+      { skipUnRef: true, swap: firstScreenSync.eventIdSwap },
+    );
 
-      if (__FIRST_SCREEN_SYNC_TIMING__ === 'manual') {
-        onFirstScreenTreeReady();
-      }
+    // always call this before `__FlushElementTree`
+    __pendingListUpdates.flush();
+    applyRefQueue();
 
-      flushOptions = { ...options, triggerDataUpdated: true };
-      markTiming('updateDiffVdomEnd');
+    if (__FIRST_SCREEN_SYNC_TIMING__ === 'manual') {
+      onFirstScreenTreeReady();
+    }
 
-      if (typeof lepusng_gc === 'function') {
-        lepusng_gc();
-      }
-    } finally {
-      setPipeline(undefined);
+    flushOptions = { ...options, triggerDataUpdated: true };
+    markMainThreadTiming(options?.pipelineOptions, 'updateDiffVdomEnd');
+
+    if (typeof lepusng_gc === 'function') {
+      lepusng_gc();
     }
   }
 

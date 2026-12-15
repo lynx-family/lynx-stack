@@ -32,7 +32,8 @@ import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import { globalPipelineOptions, markTiming, markTimingLegacy } from '../../core/performance.js';
+import { createPageTiming } from '../../core/performance.js';
+import type { PageTiming } from '../../core/performance.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -529,25 +530,15 @@ export class BackgroundSnapshotInstance {
   }
 }
 
-/**
- * Opts into the shared page timing pipeline. Supplying these hooks does not
- * create a separate pipeline for an independent root.
- * A root without `timing` opts out of page-level timing.
- */
-export interface RootTiming {
-  markDiffVdomEnd(): void;
-  enableTimestamps(): boolean;
-}
-
 export interface BackgroundSnapshotRootOptions {
-  timing?: RootTiming;
+  timing?: PageTiming;
 }
 
 // Kept standalone rather than extending `SnapshotDocument` so bundlers can
 // prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
-  readonly timing: RootTiming | undefined;
+  readonly timing: PageTiming | undefined;
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -556,10 +547,6 @@ export class BackgroundSnapshotRoot {
 
   constructor(options?: BackgroundSnapshotRootOptions) {
     this.timing = options?.timing;
-  }
-
-  get tracksPageTiming(): boolean {
-    return !!this.timing;
   }
 
   shouldStartUpdatePipeline(): boolean {
@@ -594,6 +581,7 @@ export class BackgroundSnapshotRoot {
   }
 
   reset(): void {
+    this.timing?.resetTimingState();
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;
@@ -601,22 +589,8 @@ export class BackgroundSnapshotRoot {
   }
 }
 
-const pageRootTiming: RootTiming = {
-  markDiffVdomEnd() {
-    markTimingLegacy('updateDiffVdomEnd');
-    markTiming('diffVdomEnd');
-  },
-  enableTimestamps() {
-    if (!globalPipelineOptions) {
-      return false;
-    }
-    globalPipelineOptions.needTimestamps = true;
-    return true;
-  },
-};
-
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
-  timing: pageRootTiming,
+  timing: /* @__PURE__ */ createPageTiming(),
 });
 
 if (__DEV__ && __JS__) {
