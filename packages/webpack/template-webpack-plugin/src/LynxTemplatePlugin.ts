@@ -424,6 +424,15 @@ export class LynxTemplatePlugin {
     compilation: Compilation,
     chunkId: string | number,
   ): string | undefined {
+    // Other plugins can query the layout during optimization. Avoid caching
+    // a partial graph before Rspack has assigned all chunk ids.
+    if (!lazyBundleGraphs.has(compilation)) {
+      const chunks = compilation.chunks;
+      if (chunks.size === 0) return undefined;
+      for (const chunk of chunks) {
+        if (chunk.id == null) return undefined;
+      }
+    }
     const layout = getLazyBundleGraph(compilation).getChunkLayout(chunkId);
     return layout && `${layout.name}/${shortLayerName(layout.layer)}`;
   }
