@@ -997,7 +997,7 @@ class LynxTemplatePluginImpl {
     );
   }
 
-  static #encodedTemplate = new WeakMap<Compilation, Set<string>>();
+  static #encodedTemplate = new WeakMap<Compilation, Map<string, string>>();
 
   async #generateAsyncTemplate(compilation: Compilation) {
     const graph = getLazyBundleGraph(compilation);
@@ -1005,7 +1005,7 @@ class LynxTemplatePluginImpl {
 
     // We cache the encoded template so that it will not be encoded twice
     if (!LynxTemplatePluginImpl.#encodedTemplate.has(compilation)) {
-      LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Set());
+      LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Map());
     }
 
     const encodedTemplate = LynxTemplatePluginImpl.#encodedTemplate.get(
@@ -1022,12 +1022,18 @@ class LynxTemplatePluginImpl {
 
           const filenameTemplate = this.#getAsyncFilenameTemplate(filename);
 
-          // Ignore the encoded templates
-          if (encodedTemplate.has(filenameTemplate)) {
-            return Promise.resolve();
+          // Different entries can request the same bundle. Only deduplicate
+          // repeated encodes of that bundle, never two bundles at one URL.
+          const previous = encodedTemplate.get(filenameTemplate);
+          if (previous === filename) return Promise.resolve();
+          if (previous !== undefined) {
+            return Promise.reject(
+              new Error(
+                `lazyBundleFilename "${filenameTemplate}" maps both "${previous}" and "${filename}" to the same file. Include [name] in the pattern.`,
+              ),
+            );
           }
-
-          encodedTemplate.add(filenameTemplate);
+          encodedTemplate.set(filenameTemplate, filename);
 
           const asyncAssetsInfoByGroups = this.#getAssetsInformationByFilenames(
             compilation,

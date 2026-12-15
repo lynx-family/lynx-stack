@@ -24,6 +24,8 @@ async function build(
   fixture:
     | 'lazy-bundle-multi-entry/main'
     | 'lazy-bundle-multi-entry/collision-main'
+    | 'lazy-bundle-multi-entry/named-main'
+    | 'lazy-bundle-multi-entry-importer/path-main'
     | 'lazy-bundle-multi-entry-importer/query-main'
     | 'lazy-bundle-multi-entry/same-main'
     | 'lazy-bundle-multi-entry-importer/one-main'
@@ -31,6 +33,7 @@ async function build(
   mode: 'development' | 'production',
   backgroundFilename: string,
   layers: 'background' | 'both' | 'shared-main-thread' | 'none' = 'background',
+  lazyBundleFilename = LynxTemplatePlugin.defaultOptions.lazyBundleFilename,
 ) {
   const output = mkdtempSync(join(tmpdir(), 'tmpl-multi-entry-'));
   onTestFinished(() => rmSync(output, { recursive: true, force: true }));
@@ -76,6 +79,7 @@ async function build(
           ...LynxTemplatePlugin.defaultOptions,
           chunks: [entry, `${entry}__main-thread`],
           filename: `${entry}.bundle`,
+          lazyBundleFilename,
           intermediate: `.lynx/${entry}`,
         })
       ),
@@ -182,42 +186,62 @@ async function build(
 }
 
 describe('lazy bundle imported by several entries', () => {
-  test('pairs layers by importer including the resource query', async () => {
-    const { lazyBundlesOf, lazyTemplates } = await build(
-      'lazy-bundle-multi-entry-importer/query-main',
+  test('rejects a fixed filename when different bundles would overwrite it', async () => {
+    await expect(build(
+      'lazy-bundle-multi-entry/main',
       'production',
       'background.js',
-      'both',
-    );
-    const [main, second] = entries.map(entry => {
-      const urls = lazyBundlesOf(entry);
-      expect(urls).toHaveLength(1);
-      expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(urls);
-      return urls[0]!;
-    });
-    expect(main).not.toBe(second);
-    expect(lazyTemplates.get(main!)![0]).not.toContain('UTIL_MODULE_BODY');
-    expect(lazyTemplates.get(second!)![0]).toContain('UTIL_MODULE_BODY');
+      'background',
+      'lazy-bundle/fixed.bundle',
+    )).rejects.toThrow(/lazyBundleFilename.*fixed.bundle.*\[name\]/);
   });
 
-  test('reserves explicit names before assigning variant names', async () => {
-    const { stats, lazyBundlesOf, lazyTemplates } = await build(
-      'lazy-bundle-multi-entry/collision-main',
-      'production',
-      'background.js',
-    );
-    const named =
-      `lazy-bundle/fixtures_lazy-bundle-multi-entry_shared.js-92e3d386.${stats.hash}.bundle`;
-    const main = lazyBundlesOf('main');
-    expect(main).toContain(named);
-    expect(lazyBundlesOf('second')).toHaveLength(1);
-    expect(new Set(main).size).toBe(2);
-    expect(lazyTemplates.size).toBe(3);
-    expect(lazyTemplates.get(named)![0]).not.toContain('SHARED_MODULE_BODY');
-    expect(lazyTemplates.get(main.find(url => url !== named)!)![0]).toContain(
-      'SHARED_MODULE_BODY',
-    );
-  });
+  test.each(['query-main', 'path-main'] as const)(
+    'pairs layers by importer including the resource query (%s)',
+    async fixture => {
+      const { lazyBundlesOf, lazyTemplates } = await build(
+        `lazy-bundle-multi-entry-importer/${fixture}`,
+        'production',
+        'background.js',
+        'both',
+      );
+      const [main, second] = entries.map(entry => {
+        const urls = lazyBundlesOf(entry);
+        expect(urls).toHaveLength(1);
+        expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(urls);
+        return urls[0]!;
+      });
+      expect(main).not.toBe(second);
+      expect(lazyTemplates.get(main!)![0]).not.toContain('UTIL_MODULE_BODY');
+      expect(lazyTemplates.get(second!)![0]).toContain('UTIL_MODULE_BODY');
+    },
+  );
+
+  test.each(
+    [
+      ['collision-main', 'fixtures_lazy-bundle-multi-entry_shared.js-92e3d386'],
+      ['named-main', 'fixtures_lazy-bundle-multi-entry_shared.js'],
+    ] as const,
+  )(
+    'reserves explicit names before assigning variant names (%s)',
+    async (fixture, name) => {
+      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+        `lazy-bundle-multi-entry/${fixture}`,
+        'production',
+        'background.js',
+      );
+      const named = `lazy-bundle/${name}.${stats.hash}.bundle`;
+      const main = lazyBundlesOf('main');
+      expect(main).toContain(named);
+      expect(lazyBundlesOf('second')).toHaveLength(1);
+      expect(new Set(main).size).toBe(2);
+      expect(lazyTemplates.size).toBe(3);
+      expect(lazyTemplates.get(named)![0]).not.toContain('SHARED_MODULE_BODY');
+      expect(lazyTemplates.get(main.find(url => url !== named)!)![0]).toContain(
+        'SHARED_MODULE_BODY',
+      );
+    },
+  );
 
   test.each(['development', 'production'] as const)(
     'pairs a shared main-thread chunk with each background without common chunks (%s)',
@@ -316,6 +340,10 @@ describe('lazy bundle imported by several entries', () => {
       );
       expect(lazyTemplates.get(main![0]!)).toHaveLength(1);
       expect(lazyTemplates.get(second![0]!)).toHaveLength(1);
+      expect(lazyTemplates.get(main![0]!)![0]).not.toContain(
+        'UTIL_MODULE_BODY',
+      );
+      expect(lazyTemplates.get(second![0]!)![0]).toContain('UTIL_MODULE_BODY');
     },
   );
 

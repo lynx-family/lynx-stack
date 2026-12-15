@@ -125,7 +125,7 @@ export class LazyBundleGraph {
       // The encoder accepts one owned script per layer. Keep named imports
       // and bundles that already satisfy that constraint unchanged.
       const conflict = new Set(layers.values()).size < layers.size;
-      const variants = conflict && groups.every(group => group.name == null)
+      const variants = conflict && groups.some(group => group.name == null)
         ? groupByChunks(name, groups, layers, context, reserved)
         : undefined;
       for (const [filename, members] of variants ?? [[name, groups] as const]) {
@@ -193,19 +193,24 @@ function groupByChunks(
   context: string,
   reserved: Set<string>,
 ): Map<string, ChunkGroup[]> | undefined {
-  const byImporter = groupBy(groups, group =>
-    JSON.stringify(
+  const byImporter = groupBy(groups, group => {
+    // Keep the explicitly named groups together if a derived name matches.
+    if (group.name != null) return 'named';
+    return JSON.stringify(
       group.origins.map(({ module }) => {
         // Keep the query and fragment but ignore the thread layer.
         const file =
           module && 'resource' in module && typeof module.resource === 'string'
             ? module.resource
             : module?.nameForCondition();
-        return file
-          ? path.relative(context, file).split(path.sep).join('/')
-          : module?.identifier();
+        if (!file) return module?.identifier();
+        // Query and fragment contents are opaque, even when they contain /../.
+        const pathname = file.split(/[?#]/, 1)[0]!;
+        return path.relative(context, pathname).split(path.sep).join('/')
+          + file.slice(pathname.length);
       }).sort(),
-    ));
+    );
+  });
   const variants = Object.values(groupBy(Object.keys(byImporter), importer => {
     const chunks = byImporter[importer]!.flatMap(group => group.chunks);
     const ids = chunks.filter(chunk => owned.has(chunk)).map(chunk => chunk.id);
@@ -215,6 +220,11 @@ function groupByChunks(
 
   const result = new Map<string, ChunkGroup[]>();
   for (const importers of variants) {
+    const members = importers.flatMap(key => byImporter[key]!);
+    if (importers.includes('named')) {
+      result.set(name, members);
+      continue;
+    }
     const digest = createHash('sha256').update(
       JSON.stringify([name, ...importers.sort()]),
     ).digest('hex').slice(0, 8);
@@ -226,10 +236,7 @@ function groupByChunks(
       attempt++;
     } while (reserved.has(filename));
     reserved.add(filename);
-    result.set(
-      filename,
-      importers.flatMap(key => byImporter[key]!),
-    );
+    result.set(filename, members);
   }
   return result;
 }
