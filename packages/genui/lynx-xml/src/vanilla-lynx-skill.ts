@@ -22,12 +22,13 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   {
     file: 'SKILL.md',
     markdown: vanillaLynxSkill,
-    sections: ['Core Rules'],
+    sections: ['Core Rules', 'Authoring Guidelines'],
+    templateReuseSections: ['Core Rules'],
   },
   {
     file: 'references/lynxml.md',
     markdown: lynxXmlReference,
-    sections: ['Document Contract', 'Pre-delivery Check'],
+    sections: ['Document Contract', 'Manual Checks'],
   },
   {
     file: 'references/main-thread.md',
@@ -36,12 +37,14 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
       'Responsibilities',
       'Element PAPI Surface',
       'Build the Tree',
+      'Text Updates',
+      'Image Updates',
       'Bind Element Events',
       'Render',
       'Update',
       'Lifecycle Cleanup',
     ],
-    templateReuseSections: ['Element PAPI Surface', 'Build the Tree'],
+    templateReuseSections: ['Element PAPI Surface', 'Image Updates'],
     omitLineContaining: 'processData',
   },
   {
@@ -50,7 +53,7 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
     sections: [
       'Choose a Context',
       'Engine and Native Events',
-      'Element Event PAPI',
+      'Element Listener Contracts',
     ],
     templateReuseSections: ['Choose a Context'],
     omitLineContaining: '__SSRHydrate',
@@ -95,7 +98,7 @@ function buildSkillGuidance(
         'Render',
         'Update',
         'Lifecycle Cleanup',
-        'Element Event PAPI',
+        'Element Listener Contracts',
       ].includes(sectionName)
     ).map(sectionName => {
       let section = extractLevelTwoSection(
@@ -111,21 +114,6 @@ function buildSkillGuidance(
         );
       } else {
         section = keepMainThreadGuidance(section);
-      }
-      if (sectionName === 'Pre-delivery Check') {
-        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
-          '- The document closes',
-          '- Main-thread JavaScript',
-          '- Every lifecycle',
-          '- Later UI mutation',
-          '- No source block',
-        ]);
-      }
-      if (sectionName === 'Element Event PAPI') {
-        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
-          'Both listener APIs',
-          'A callback receives',
-        ]);
       }
       if (selection.omitLineContaining) {
         section = omitLinesContaining(section, selection.omitLineContaining);
@@ -161,9 +149,6 @@ function compactTemplateReuseSection(
   file: string,
   heading: string,
 ): string {
-  if (file === 'SKILL.md') {
-    return selectParagraphs(section, ['- Rely only', '- In Vanilla Lynx']);
-  }
   if (file === 'references/lynxml.md') {
     return section.split('\n').filter(line =>
       !line.startsWith('- Put source blocks')
@@ -172,14 +157,9 @@ function compactTemplateReuseSection(
       && !line.startsWith('- Later UI mutation')
     ).join('\n');
   }
-  if (file === 'references/main-thread.md') {
-    if (heading === 'Build the Tree') {
-      // These update constraints live beside the initial-tree instructions.
-      return selectParagraphs(section, [
-        'Raw-text nodes are immutable',
-        'When an existing image will switch sources',
-      ]);
-    }
+  if (
+    file === 'references/main-thread.md' && heading === 'Element PAPI Surface'
+  ) {
     return `## Element Handles
 
 Treat ElementRef values as opaque handles. Never read or write their properties,
@@ -209,21 +189,6 @@ ctx.listen(eventName, handler) to receive their payload from event.data.`;
     : section;
 }
 
-function selectParagraphs(markdown: string, prefixes: string[]): string {
-  const paragraphs = markdown.split(/\n{2,}|\n(?=- )/u);
-  return prefixes.map(prefix => {
-    const paragraph = paragraphs.find(value => value.startsWith(prefix));
-    if (!paragraph) {
-      throw new Error(
-        `[genui-lynx-xml] Missing skill paragraph starting with ${
-          JSON.stringify(prefix)
-        }.`,
-      );
-    }
-    return paragraph;
-  }).join('\n\n');
-}
-
 function extractLevelTwoSection(
   markdown: string,
   heading: string,
@@ -250,7 +215,8 @@ function extractLevelTwoSection(
 }
 
 function normalizeMarkdown(markdown: string): string {
-  return markdown.replace(/\r\n?/gu, '\n').trim();
+  // Aligned Markdown tables otherwise add padding to every generated prompt.
+  return markdown.replace(/\r\n?/gu, '\n').replace(/ {2,}\|/gu, ' |').trim();
 }
 
 function stripFencedExamples(markdown: string): string {
@@ -266,7 +232,7 @@ function stripFencedExamples(markdown: string): string {
 }
 
 function keepMainThreadGuidance(markdown: string): string {
-  // The pinned skill mixes both thread modes in paragraphs and table rows.
+  // The skill mixes both thread modes in paragraphs and table rows.
   // Preserve their main-thread clauses before dropping the remaining guidance.
   // Style guidance bypasses this filter: CSS background properties are valid.
   return markdown
@@ -292,10 +258,6 @@ function keepMainThreadGuidance(markdown: string): string {
       '.',
     )
     .replaceAll(', then optional `<script thread="background">`', '')
-    .replaceAll(
-      'Main and optional background JavaScript are',
-      'Main-thread JavaScript is',
-    )
     .split('\n')
     .filter(line => !/\bbackground\b|cross-thread/iu.test(line))
     .join('\n')

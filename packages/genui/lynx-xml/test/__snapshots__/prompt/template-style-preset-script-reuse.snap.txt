@@ -30,8 +30,9 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 
 ### SKILL.md
 
-- Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in), Element PAPI, and Lynx runtime globals documented by this skill (`lynx`, `console`, timers, and `requestAnimationFrame`/`cancelAnimationFrame`). Do not use ReactLynx, JSX, virtual DOM, or undeclared browser/Node globals such as `window`, `document`, `navigator`, `localStorage`, or `performance` (use either `Date.now()` or the `requestAnimationFrame` callback timestamp consistently without mixing the two; `lynx.performance` is for trace/timing observation and has no `.now()`).
+#### Core Rules
 
+- Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in), Element PAPI, and Lynx runtime globals documented by this skill (`lynx`, `console`, timers, and `requestAnimationFrame`/`cancelAnimationFrame`). Do not use ReactLynx, JSX, virtual DOM, or undeclared browser/Node globals such as `window`, `document`, `navigator`, `localStorage`, or `performance` (use either `Date.now()` or the `requestAnimationFrame` callback timestamp consistently without mixing the two; `lynx.performance` is for trace/timing observation and has no `.now()`).
 - In Vanilla Lynx Fiber source, read system metadata from `lynx.SystemInfo` on the main thread. Fields are read-only; check target types or API docs.
 
 ### references/lynxml.md
@@ -44,15 +45,12 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 - Keep JavaScript and CSS source text raw. Do not wrap it in CDATA or XML-escape it.
 - Write closing tags without internal whitespace (`</style>`, `</script>`, `</lynx>`) for Web preview compatibility, and do not place a literal `</script>` or `</style>` closing tag (including optional whitespace before `>`, such as `</script >`, which native LynxML treats as a closing tag) inside the matching source block, even inside a string or comment.
 - Do not add an XML declaration or a `<config>` block.
+- Keep `.lynxml` source lean because the engine parses it on-device at load time: do not inline large Base64 fonts or images into `<style>` or `<script>`.
 
-#### Pre-delivery Check
+#### Manual Checks
 
 - The document closes every source block and ends with `</lynx>`.
-
-- Main-thread JavaScript is syntactically complete and reference only globals supported on that thread.
-
-
-
+- Each script is syntactically complete and references only globals supported on its thread.
 - No source block contains the literal closing sequence for its own tag.
 
 ### references/main-thread.md
@@ -63,12 +61,17 @@ Treat ElementRef values as opaque handles. Never read or write their properties,
 enumerate, clone, spread, serialize, or attach application state to them. Use
 the ctx UI helpers to create or mutate nodes. Do not call raw Element PAPI.
 
-Raw-text nodes are immutable content leaves. Create them only as direct children of a Text node; retain the Text parent and replace its children for later text updates.
+#### Image Updates
 
-When an existing image will switch sources, set
+When an existing image for the same logical item will switch sources, retain the `<image>` handle and set
 `defer-src-invalidation` before its initial `src`. This keeps the current
-resource visible until the replacement loads. Skip a later `src` assignment
-when the value is unchanged; static images do not need this attribute.
+resource visible until the replacement loads. Do not enable `defer-src-invalidation`
+on list slots that are recycled across different items — otherwise the newly bound
+item briefly displays the previous item's image. Track the last assigned `src` and
+skip a later assignment when the value is unchanged; static images do not need
+this attribute. Never destroy and recreate an `<image>` node during an unrelated
+state update — recreating the node re-triggers image loading and causes visible
+flicker.
 
 ### references/event.md
 
@@ -95,6 +98,7 @@ ctx.listen(eventName, handler) to receive their payload from event.data.
 - Do not use `@media`, `@supports`, `@layer`, `@keyframes`, CSS variables, vendor-prefixed properties, or invented properties.
 - Do not use `z-index`.
 - Choose `display: linear` or `display: flex` explicitly. With flex, set `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Inline flow is unavailable.
+- Flex items default to `flex-shrink: 1`. Set `flex-shrink: 0` explicitly on fixed-size icons, badges, or buttons inside flex containers so they are not compressed.
 - Treat the default box model as `border-box`; set `box-sizing` explicitly when exact parity matters.
 - The default `position` is `relative`. Do not use `position: static`.
 - Set `white-space: normal` to allow wrapping or `white-space: nowrap` to keep text on one line.

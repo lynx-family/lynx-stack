@@ -76,7 +76,7 @@ const artifact = normalizeLynxXmlArtifact(text);
 
 ## Prompt 组合与约束
 
-Prompt 结合固定版本 `@lynx-js/skill-vanilla-lynx` 中选中的指导和 `src/prompt.ts`
+Prompt 结合工作区包 `@lynx-js/skill-vanilla-lynx` 中选中的指导和 `src/prompt.ts`
 中的本地规则。公共指导覆盖 Element PAPI、生命周期、主线程本地事件和样式，
 在构建时内联，运行时无需 skill 文件或文件系统读取。
 

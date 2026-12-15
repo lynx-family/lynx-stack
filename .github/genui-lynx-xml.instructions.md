@@ -1,5 +1,5 @@
 ---
-applyTo: "packages/genui/lynx-xml/**,packages/genui/server/{agent,app,service}/lynx-xml/**,packages/genui/package.json"
+applyTo: "packages/genui/skill-vanilla-lynx/**,packages/genui/lynx-xml/**,packages/genui/server/{agent,app,service}/lynx-xml/**,packages/genui/package.json"
 ---
 
 Keep provider-neutral prompts, artifact extraction, document validation, and deterministic fragment compilation in
@@ -71,14 +71,18 @@ validated document through `done`, and include aggregated usage and
 including truncated and empty token-limited responses,
 cache separation, and fragment handlers through render, tap, update, and cleanup.
 
-Use the pinned `@lynx-js/skill-vanilla-lynx` dependency for shared document,
+Use the workspace `@lynx-js/skill-vanilla-lynx` dependency for shared document,
 Element PAPI, lifecycle, main-thread event, and style guidance. Select and
 sanitize Markdown in `src/vanilla-lynx-skill.ts`, import with `?raw`, and inline
 it through Rslib and Rstest. Do not duplicate shared guidance or add runtime
 filesystem reads, Rspeedy, external bundles, or a required `globalThis.processData`
 contract. Keep local prompt overrides deterministic and tested.
 
-When updating the pinned skill, keep its main-thread global constraints and
+The skill is published independently. Add an explicit skill changeset for shipped
+Markdown, examples, or evals because automatic change detection only covers `src/**`.
+Check the Lynx XML prompt snapshots and add a GenUI changeset when its output changes.
+
+When updating the skill, keep its main-thread global constraints and
 manual artifact checks, not its filesystem templates or checker CLI workflow.
 Match the host's event sources in prompts, the ScriptReuse runtime, and examples:
 render, page data, and GlobalProps use Engine; each script cleans up its own

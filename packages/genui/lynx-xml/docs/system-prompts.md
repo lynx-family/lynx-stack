@@ -81,7 +81,7 @@ layout contract required by the transformer.
 
 ## Prompt composition and constraints
 
-The prompt combines selected guidance from the pinned
+The prompt combines selected guidance from the workspace
 `@lynx-js/skill-vanilla-lynx` dependency with local rules in
 `src/prompt.ts`. Shared guidance covers Element PAPI,
 lifecycle, main-thread local events, and styling. It is inlined at build
