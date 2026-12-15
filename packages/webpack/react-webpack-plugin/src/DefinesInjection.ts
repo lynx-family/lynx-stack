@@ -375,12 +375,11 @@ export function applyDefinesInjection(
       // A background boundary can lose its last definition or disappear
       // entirely while its main-thread module remains cached and reachable.
       // Rebuild every former owner that no longer needs a synthetic import.
-      for (const module of previousBoundaryModules) {
+      await Promise.all(previousBoundaryModules.flatMap(module => {
         const { resource, layer } = module as ModuleWithMeta;
-        if (!definesImports.has(boundaryKey(layer, resource!))) {
-          await rebuildModule(module);
-        }
-      }
+        const key = boundaryKey(layer, resource!);
+        return definesImports.has(key) ? [] : [rebuildModule(module)];
+      }));
     },
   );
 }
