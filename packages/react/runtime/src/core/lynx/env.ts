@@ -19,13 +19,6 @@ export function setupSharedLynxEnv(): void {
     };
     (globalThis as typeof globalThis & { SystemInfo?: unknown }).SystemInfo = getSystemInfo();
 
-    lynx.triggerGlobalEventFromLepus = function(
-      eventName: string,
-      params: unknown,
-    ) {
-      __OnLifecycleEvent(['globalEventFromLepus', [eventName, params]]);
-    };
-
     {
       // eslint-disable-next-line unicorn/consistent-function-scoping
       function __name(empty: string) {

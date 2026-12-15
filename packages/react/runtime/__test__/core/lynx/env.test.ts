@@ -131,11 +131,10 @@ describe('setupSharedLynxEnv', () => {
     }
   });
 
-  it('initializes main-thread SystemInfo, NativeModules placeholder, global events, and data processors', () => {
+  it('initializes main-thread SystemInfo, NativeModules placeholder, and data processors', () => {
     vi.stubGlobal('__EXTRACT_STR__', false);
     try {
       g.__LEPUS__ = true;
-      g.__OnLifecycleEvent = vi.fn();
       delete g.NativeModules;
       const systemInfo = { lynxSdkVersion: '3.8' };
       (globalThis.lynx as LynxWithSystemInfo).SystemInfo = systemInfo;
@@ -146,9 +145,6 @@ describe('setupSharedLynxEnv', () => {
       expect(g.SystemInfo).toBe(systemInfo);
       expect('NativeModules' in g).toBe(true);
       expect(g.NativeModules).toBeUndefined();
-
-      globalThis.lynx.triggerGlobalEventFromLepus?.('ready', { count: 1 });
-      expect(g.__OnLifecycleEvent).toHaveBeenCalledWith(['globalEventFromLepus', ['ready', { count: 1 }]]);
       expect(g.processData?.({ x: 1 })).toEqual({ x: 1 });
 
       globalThis.lynx.registerDataProcessors?.({

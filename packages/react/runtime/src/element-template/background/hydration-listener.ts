@@ -24,6 +24,7 @@ import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../core/thread-function-call/main-thread.js';
+import { CHILDREN } from '../../shared/render-constants.js';
 import { printElementTemplateTreeToString } from '../debug/alog.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
 import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
@@ -35,12 +36,51 @@ import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { __root } from '../runtime/page/root-instance.js';
 
 let unsubscribe: Unsubscribe | undefined;
+let unsubscribeGlobalEvent: Unsubscribe | undefined;
+let delayedGlobalEvents: [string, unknown][] | undefined;
+let globalEventResetGeneration = 0;
+
+function dispatchGlobalEventFromLepus([eventName, params]: [string, unknown]): void {
+  try {
+    lynx.getJSModule('GlobalEventEmitter').trigger(eventName, params as Record<string, any>);
+  } catch (error) {
+    lynx.reportError(error as Error);
+  }
+}
+
+function onGlobalEventFromLepus(payload: [string, unknown]): void {
+  if (!(CHILDREN in __root)) {
+    (delayedGlobalEvents ??= []).push(payload);
+    return;
+  }
+  dispatchGlobalEventFromLepus(payload);
+}
+
+export function flushDelayedElementTemplateGlobalEvents(): void {
+  if (!delayedGlobalEvents) {
+    return;
+  }
+  const events = delayedGlobalEvents;
+  delayedGlobalEvents = undefined;
+  const generation = globalEventResetGeneration;
+  for (let index = 0; index < events.length; index += 1) {
+    if (generation !== globalEventResetGeneration) {
+      return;
+    }
+    dispatchGlobalEventFromLepus(events[index]!);
+  }
+}
 
 export function installElementTemplateHydrationListener(): void {
   resetElementTemplateHydrationListener();
   resetElementTemplateCommitState();
 
-  unsubscribe = bindPage().onMessage(ElementTemplateLifecycleConstant.hydrate, onHydrate);
+  const page = bindPage();
+  unsubscribe = page.onMessage(ElementTemplateLifecycleConstant.hydrate, onHydrate);
+  unsubscribeGlobalEvent = page.onMessage<[string, unknown]>(
+    ElementTemplateLifecycleConstant.globalEventFromLepus,
+    onGlobalEventFromLepus,
+  );
 }
 
 function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext): void {
@@ -164,6 +204,10 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
 }
 
 export function resetElementTemplateHydrationListener(): void {
+  globalEventResetGeneration += 1;
   unsubscribe?.();
   unsubscribe = undefined;
+  unsubscribeGlobalEvent?.();
+  unsubscribeGlobalEvent = undefined;
+  delayedGlobalEvents = undefined;
 }
