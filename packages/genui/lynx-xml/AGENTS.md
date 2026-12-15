@@ -5,13 +5,14 @@ zero-build `.lynxml` artifacts, artifact extraction, and document validation;
 model providers, agent runtimes, streaming, and preview rendering belong in
 their consuming packages.
 
-Use the pinned direct dependency on `@lynx-js/skill-vanilla-lynx` as the source
+Use the direct workspace dependency on `@lynx-js/skill-vanilla-lynx` as the source
 of truth for shared Vanilla Lynx runtime guidance. Import selected Markdown
 sections with `?raw` in `src/vanilla-lynx-skill.ts` and inline them during the
 Rslib build. Do not read skill files from the filesystem at runtime, publish
 separate Markdown assets, or copy their shared prose into `src/prompt.ts`.
-When adding a selected reference, update the matching Rslib and Rstest raw-asset
-rules, keep the skill package in Rstest's `output.bundleDependencies`, and add a
+Keep shared sections addressable by stable Markdown headings. When adding
+a selected reference, update the matching Rslib and Rstest raw-asset rules,
+keep the skill package in Rstest's `output.bundleDependencies`, and add a
 composition test.
 
 Keep only Lynx XML and GenUI-specific overrides in the local prompt. Preserve

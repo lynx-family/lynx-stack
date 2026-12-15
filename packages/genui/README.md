@@ -212,7 +212,10 @@ genui openui generate prompt --out dist/openui-system-prompt.txt
 
 ## Published Package Layout
 
-Only `@lynx-js/genui` is intended to be published. The package contains compiled
+The [Vanilla Lynx](https://github.com/lynx-family/lynx-stack/tree/main/packages/genui/skill-vanilla-lynx) and [Lynx OpenUI](https://github.com/lynx-family/lynx-stack/tree/main/packages/genui/skill-lynx-openui) skills
+are published independently as `@lynx-js/skill-vanilla-lynx` and `@lynx-js/skill-lynx-openui`.
+
+`@lynx-js/genui` contains compiled
 JavaScript and declarations under `dist/` directories, plus CLI entry points,
 README files, styles, and extractor skills.
 

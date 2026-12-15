@@ -262,8 +262,8 @@ without original output fall back to their saved artifact.
 
 This removes repeated script generation and redundant lifecycle prompt sections.
 When Template and ScriptReuse are both enabled, the prompt also uses a compact
-selection from the pinned Vanilla Lynx skill: artifact rules, opaque element
-handling, text/image update constraints, and local event payloads. The
+selection from the Vanilla Lynx workspace skill covering artifact rules, opaque element
+handles, image updates, and local event payloads. Use `ctx.setText` for text updates. The
 `definePage`/`ctx` contract replaces raw Element PAPI signatures, initial-tree
 construction, engine lifecycle registration, and low-level listener
 instructions. Dynamic subtree

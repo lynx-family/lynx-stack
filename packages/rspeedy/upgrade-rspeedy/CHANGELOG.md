@@ -1,5 +1,11 @@
 # upgrade-rspeedy
 
+## 0.19.4
+
+### Patch Changes
+
+- Add `@lynx-js/skill-vanilla-lynx` to the packages supported by `upgrade-rspeedy`. ([#4573](https://github.com/lynx-family/lynx-stack/pull/4573))
+
 ## 0.19.3
 
 No changes in this release.

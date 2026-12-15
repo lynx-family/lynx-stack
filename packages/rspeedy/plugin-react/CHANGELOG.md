@@ -1,5 +1,16 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.8
+
+### Patch Changes
+
+- Updated dependencies [[`d3dc35d`](https://github.com/lynx-family/lynx-stack/commit/d3dc35d3d0f63a457206d8f3e8b1debce2562110), [`461c02a`](https://github.com/lynx-family/lynx-stack/commit/461c02ad31db029fa9387f865cba39e5a2ef5aeb), [`122a95a`](https://github.com/lynx-family/lynx-stack/commit/122a95aeb763df3eed48da4eff0f0f3334ed6374)]:
+  - @lynx-js/rsbuild-plugin@0.3.2
+  - @lynx-js/template-webpack-plugin@0.16.13
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/react-webpack-plugin@0.15.5
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.8
+
 ## 0.22.7
 
 ### Patch Changes
