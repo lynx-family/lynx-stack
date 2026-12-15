@@ -121,6 +121,21 @@ function expectCssDeclaration(
   );
 }
 
+function createEventSource() {
+  type Handler = (event?: { data: unknown }) => void;
+  const listeners = new Map<string, Handler>();
+  return {
+    listeners,
+    addEventListener(name: string, handler: Handler) {
+      listeners.set(name, handler);
+    },
+    removeEventListener(name: string, handler: Handler) {
+      expect(listeners.get(name)).toBe(handler);
+      listeners.delete(name);
+    },
+  };
+}
+
 describe('Lynx XML showcase', () => {
   test('offers representative zero-build application scenarios', () => {
     expect(LYNX_XML_SCENARIOS.map(({ id }) => id)).toEqual([
@@ -172,6 +187,59 @@ describe('Lynx XML showcase', () => {
         );
       }
     }
+  });
+
+  test.each(LYNX_XML_SCENARIOS.map(({ id, source }) => [id, source] as const))(
+    '%s registers host updates on Engine and cleans up on Native teardown',
+    (_id, source) => {
+      const engine = createEventSource();
+      const native = createEventSource();
+      const bridge = createEventSource();
+      const main = source.split('<script thread="main">')[1]!.split(
+        '</script>',
+      )[0]!;
+      runInNewContext(main, {
+        lynx: {
+          getEngine: () => engine,
+          getNative: () => native,
+          getJSContext: () => bridge,
+        },
+        __CreatePage: () => ({}),
+        __GetElementUniqueID: () => 0,
+      });
+      expect([...engine.listeners.keys()].sort()).toEqual([
+        '__RenderPage',
+        '__UpdateGlobalProps',
+        '__UpdatePage',
+      ]);
+      engine.listeners.get('__UpdatePage')!();
+      engine.listeners.get('__UpdateGlobalProps')!();
+      native.listeners.get('__DestroyLifetime')!();
+      expect(
+        engine.listeners.size + native.listeners.size + bridge.listeners.size,
+      ).toBe(0);
+    },
+  );
+
+  test('weather cancels its pending forecast on background Native teardown without a main-thread message', () => {
+    const { source } = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario('weather-card')!;
+    const background = source.split('<script thread="background">')[1]!.split(
+      '</script>',
+    )[0]!;
+    const native = createEventSource();
+    const mainThread = createEventSource();
+    const clearTimeout = rstest.fn();
+    runInNewContext(background, {
+      lynx: { getNative: () => native, getCoreContext: () => mainThread },
+      setTimeout: () => 42,
+      clearTimeout,
+    });
+    mainThread.listeners.get('WeatherForecastRequest')!({
+      data: { city: 'Tokyo', requestId: 1 },
+    });
+    native.listeners.get('__DestroyLifetime')!();
+    expect(clearTimeout).toHaveBeenCalledWith(42);
+    expect(mainThread.listeners.size + native.listeners.size).toBe(0);
   });
 
   test('uses the entry node itself as a vertical scroll view', () => {
@@ -408,15 +476,13 @@ describe('Lynx XML showcase', () => {
       const page = create('page');
       const byId = new Map<string, Element>();
       const taps = new Map<Element, () => void>();
-      const lifecycle = new Map<string, () => void>();
+      const engine = createEventSource();
+      const native = createEventSource();
       const flush = rstest.fn();
       const context = {
         lynx: {
-          getEngine: () => ({
-            addEventListener: (name: string, handler: () => void) =>
-              lifecycle.set(name, handler),
-            removeEventListener: (name: string) => lifecycle.delete(name),
-          }),
+          getEngine: () => engine,
+          getNative: () => native,
         },
         __CreatePage: () => page,
         __GetElementUniqueID: () => 0,
@@ -445,8 +511,8 @@ describe('Lynx XML showcase', () => {
         '</script>',
       )[0]!;
       runInNewContext(script, context);
-      lifecycle.get('__RenderPage')!();
-      lifecycle.get('__RenderPage')!();
+      engine.listeners.get('__RenderPage')!();
+      engine.listeners.get('__RenderPage')!();
       expect(page.children).toHaveLength(1);
       expect(page.children[0]).toMatchObject({ tag: 'scroll-view' });
       expect(JSON.stringify(page)).toContain('Daily counter');
@@ -469,9 +535,9 @@ describe('Lynx XML showcase', () => {
       expect(byId.get('count')?.children).toEqual(['0']);
       expect(byId.get('remaining')?.children).toEqual(['12']);
       expect(flush).toHaveBeenCalledTimes(8);
-      lifecycle.get('__DestroyLifetime')!();
+      native.listeners.get('__DestroyLifetime')!();
       expect(taps.size).toBe(0);
-      expect(lifecycle.size).toBe(0);
+      expect(engine.listeners.size + native.listeners.size).toBe(0);
     },
   );
 });

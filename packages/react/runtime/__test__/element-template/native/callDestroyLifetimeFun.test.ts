@@ -6,16 +6,10 @@ import { MainThreadRef, clearMainThreadRefLastIdForTesting } from '../../../src/
 import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-ref-init-value.js';
 import { clearMtsConfigCacheForTesting } from '../../../src/core/mts-capability.js';
 import {
-  globalCommitContext,
-  markRemovedSubtreeForPostDispatchTeardown,
-} from '../../../src/element-template/background/commit-context.js';
-import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../src/element-template/background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../../../src/element-template/background/document.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -23,6 +17,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../src/element-template/background/manager.js';
 import { root, useEffect } from '../../../src/element-template/index.js';
@@ -63,8 +58,8 @@ describe('callDestroyLifetimeFun', () => {
     const root = new BackgroundElementTemplateInstance('_et_test');
     const child = new BackgroundElementTemplateInstance('_et_child');
     root.appendChild(child);
-    markRemovedSubtreeForPostDispatchTeardown(root);
-    globalCommitContext.ops = [
+    pageElementTemplateRoot.removals.add(root);
+    pageElementTemplateRoot.patch = [
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_child',
@@ -76,8 +71,8 @@ describe('callDestroyLifetimeFun', () => {
 
     callDestroyLifetimeFun();
 
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(backgroundElementTemplateInstanceManager.values.size).toBe(0);
   });
 
@@ -126,7 +121,6 @@ describe('callDestroyLifetimeFun', () => {
 
   it('unmounts a hydrated tree without dispatching removeNode patches and discards MainThreadRef init created in ref detach', () => {
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateCommitHook();
     const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
 
@@ -143,7 +137,7 @@ describe('callDestroyLifetimeFun', () => {
     setEtAttrPlan(oldView.type, [0, adaptRefAttrSlot]);
     oldView.setAttribute('attributeSlots', [callbackRef]);
     oldView.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     dispatch.mockClear();
 
     vi.useFakeTimers();
@@ -162,7 +156,6 @@ describe('callDestroyLifetimeFun', () => {
 
   it('cleans up background runtime state in finally even when unmount effect cleanup throws', async () => {
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateCommitHook();
 
     const cleanupError = new Error('unmount effect cleanup failure');
@@ -178,7 +171,7 @@ describe('callDestroyLifetimeFun', () => {
 
     root.render(createElement(ThrowingOnCleanup, null));
     await Promise.resolve();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     try {
       expect(() => callDestroyLifetimeFun()).toThrow(cleanupError);

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { describe, expect, test } from '@rstest/core';
 
-import { resourcesToLazyBundleName } from '../src/LynxTemplatePlugin.js';
+import { resourcesToLazyBundleName } from '../src/LazyBundleGraph.js';
 
 const context = path.join(path.sep, 'project');
 const resolve = (...segments: string[]) => path.join(context, ...segments);

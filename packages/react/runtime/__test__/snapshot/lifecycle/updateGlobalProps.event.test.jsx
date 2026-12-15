@@ -25,13 +25,8 @@ afterEach(() => {
 });
 
 async function renderWithCurrentPreact(element, root) {
-  const [preact, { document, setupBackgroundDocument }] = await Promise.all([
-    import('preact'),
-    import('../../../src/document'),
-  ]);
-  setupBackgroundDocument();
-  preact.options.document = document;
-  preact.render(element, root);
+  const { render } = await import('preact');
+  render(element, root);
 }
 
 describe('updateGlobalProps event mode', () => {

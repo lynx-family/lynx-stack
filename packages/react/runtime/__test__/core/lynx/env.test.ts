@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setupSharedLynxEnv } from '../../../src/core/lynx/env.js';
@@ -70,36 +71,64 @@ describe('setupSharedLynxEnv', () => {
 
   it('initializes background __initData across valid, partial, missing, and throwing params', () => {
     g.__LEPUS__ = false;
-    globalThis.lynx.getApp()._params = {
-      initData: { a: 1, b: 2 },
-      updateData: { b: 3, c: 4 },
-    };
-    setupSharedLynxEnv();
-    expect(globalThis.lynx.__initData).toEqual({ a: 1, b: 3, c: 4 });
-    expect(() => globalThis.lynx.registerDataProcessors()).not.toThrow();
+    const originalGlobalProps = globalThis.lynx.__globalProps;
+    const hostGlobalProps = { theme: 'dark' };
+    globalThis.lynx.__globalProps = hostGlobalProps;
+    const getApp = vi.spyOn(globalThis.lynx, 'getApp');
+    try {
+      getApp.mockReturnValue({
+        _params: {
+          initData: { a: 1, b: 2 },
+          updateData: { b: 3, c: 4 },
+        },
+      });
+      setupSharedLynxEnv();
+      expect(globalThis.lynx.__initData).toEqual({ a: 1, b: 3, c: 4 });
+      expect(globalThis.lynx.__globalProps).toBe(hostGlobalProps);
+      expect(bindPage().getGlobalProps()).toBe(hostGlobalProps);
+      const snapshot = bindPage().getInitData();
+      expect(globalThis.lynx.__initData).not.toBe(snapshot);
+      expect(() => globalThis.lynx.registerDataProcessors()).not.toThrow();
 
-    Object.defineProperty(globalThis.lynx.getApp(), '_params', {
-      configurable: true,
-      value: { initData: undefined, updateData: undefined },
-    });
-    setupSharedLynxEnv();
-    expect(globalThis.lynx.__initData).toEqual({});
+      getApp.mockReturnValue({
+        _params: { initData: undefined, updateData: undefined },
+      });
+      setupSharedLynxEnv();
+      expect(globalThis.lynx.__initData).toEqual({});
 
-    Object.defineProperty(globalThis.lynx.getApp(), '_params', {
-      configurable: true,
-      value: undefined,
-    });
-    setupSharedLynxEnv();
-    expect(globalThis.lynx.__initData).toEqual({});
+      getApp.mockReturnValue({ _params: undefined });
+      setupSharedLynxEnv();
+      expect(globalThis.lynx.__initData).toEqual({});
 
-    Object.defineProperty(globalThis.lynx.getApp(), '_params', {
-      configurable: true,
-      get() {
-        throw new Error('params unavailable');
-      },
-    });
-    setupSharedLynxEnv();
-    expect(globalThis.lynx.__initData).toEqual({});
+      getApp.mockReturnValue({
+        get _params() {
+          throw new Error('params unavailable');
+        },
+      });
+      expect(setupSharedLynxEnv).toThrow('params unavailable');
+    } finally {
+      getApp.mockRestore();
+      globalThis.lynx.__globalProps = originalGlobalProps;
+    }
+  });
+
+  it('uses the bound card snapshot when another card is initialized', () => {
+    g.__LEPUS__ = false;
+    const getApp = vi.spyOn(globalThis.lynx, 'getApp');
+    try {
+      getApp.mockReturnValue({ _params: { initData: { card: 'a' }, updateData: {} } });
+      setupSharedLynxEnv();
+      const firstCard = bindPage();
+
+      getApp.mockReturnValue({ _params: { initData: { card: 'b' }, updateData: {} } });
+      setupSharedLynxEnv();
+
+      expect(globalThis.lynx.__initData).toEqual({ card: 'b' });
+      expect(firstCard.getInitData()).toEqual({ card: 'a' });
+      expect(bindPage().getInitData()).toEqual({ card: 'b' });
+    } finally {
+      getApp.mockRestore();
+    }
   });
 
   it('initializes main-thread SystemInfo, NativeModules placeholder, global events, and data processors', () => {
@@ -137,8 +166,12 @@ describe('setupSharedLynxEnv', () => {
 
       setupSharedLynxEnv();
 
-      expect(g.SystemInfo).toEqual({});
+      expect(g.SystemInfo).toBe(systemInfo);
       expect(g.NativeModules).toBe(existingNativeModules);
+
+      delete g.SystemInfo;
+      setupSharedLynxEnv();
+      expect(g.SystemInfo).toEqual({});
     } finally {
       vi.unstubAllGlobals();
     }

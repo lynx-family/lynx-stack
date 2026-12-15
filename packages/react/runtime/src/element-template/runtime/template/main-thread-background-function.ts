@@ -11,7 +11,7 @@ import {
   runOnBackground,
 } from '../../../core/background-function/run-on-background.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
-import { isRunOnBackgroundEnabled } from '../../../shared/version.js';
+import { isSdkVersionGt } from '../../../core/version.js';
 import { disposeWorkletRuntime, resetWorkletRuntimeForReload } from '../../../worklet-runtime/bindings/lifecycle.js';
 
 type BackgroundFunctionCtx = Parameters<typeof registerBackgroundFunctionCtx>[0];
@@ -29,7 +29,7 @@ export const transformToWorklet = createBackgroundFunctionHandle;
 export { runOnBackground };
 
 export function registerMainThreadBackgroundFunctionCtx(ctx: MainThreadBackgroundFunctionCtx): void {
-  if (__JS__ && isRunOnBackgroundEnabled()) {
+  if (__JS__ && isSdkVersionGt(2, 15)) {
     registerBackgroundFunctionCtx(ctx as BackgroundFunctionCtx);
   }
 }

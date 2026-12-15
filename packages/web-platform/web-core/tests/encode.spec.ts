@@ -486,6 +486,33 @@ describe('encodeCSS', () => {
     expect(decodedString.trim()).toMatchSnapshot();
   });
 
+  test.each(
+    [
+      [false, undefined],
+      [false, 'lazy-entry'],
+      [true, undefined],
+      [true, 'lazy-entry'],
+    ] as const,
+  )(
+    'imported scope and child rules, global=%s, entry=%s',
+    (global, entry) => {
+      const cssMap = {
+        [global ? '0' : '1']: CSS.parse('@import "20";').root,
+        '2': CSS.parse('@import "20";').root,
+        '20': CSS.parse(`
+          .foo, .parent > .bar:hover {
+            width: 100px;
+            linear-weight-sum: 2;
+          }
+        `).root,
+      };
+      const decodedString = get_style_content(
+        decode_style_info(encodeCSS(cssMap), entry, true),
+      );
+      expect(decodedString).toMatchSnapshot();
+    },
+  );
+
   test('scoped css, import non existing', () => {
     const cssMap = {
       '1': CSS.parse(`

@@ -2,7 +2,9 @@
 applyTo: "packages/react/runtime/**"
 ---
 
-For transfer first-frame event tests, use negative main-thread snapshot IDs distinct from the background IDs. Send the native event before the background receives the frame and check delivery before the hydration acknowledgment and again afterward to catch duplicate dispatch.
+Keep the transfer protocol outside the ReactLynx runtime. Do not re-export `TransferRegistry` from the eager or lazy internal entrypoints or add transfer-only hooks to page rendering, worklet dispatch, or ref handling.
+
+Initialize the main-thread SnapshotDocument lazily through SnapshotInstance.ownerDocument and cache that document. A module-level construction referencing SnapshotInstance can retain the main-thread implementation in background bundles even with a PURE annotation. Check production background output as well as shared document identity when changing these factories; do not change benchmark GC behavior to mask a bundle-retention regression.
 
 When updating runtime snapshot tests for preview preact builds that carry named children props like `$0` and slot-index semantics, keep `list` host snapshots isolated from surrounding `view`/`text` snapshots by creating a standalone `__SNAPSHOT__(<list>{HOLE}</list>)` and inserting it into the outer snapshot.
 To cover SSR hydration of coalesced list snapshots, use a `*.legacy-slot.test.jsx` fixture and assert that the list slot has a nonzero element index. List callbacks and recycling maps must use the element selected by `slot[0][1]`, while `__element_root` remains `__elements[0]` for parent insertion and removal. Clear all three native list callbacks before SSR hydration so callbacks from the server render cannot mask a missing or misplaced callback binding.

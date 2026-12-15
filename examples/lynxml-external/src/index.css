@@ -1,7 +1,8 @@
 .results {
   display: flex;
   flex-direction: column;
-  padding: 24px;
+  height: 100vh;
+  padding: 24px 24px 96px;
   background-color: #f3f5f9;
 }
 
@@ -30,4 +31,57 @@
 .result {
   margin-top: 12px;
   font-size: 16px;
+}
+
+.event-status {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #f3f5f9;
+  color: #243f7a;
+  font-size: 14px;
+}
+
+.fallback {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+}
+
+.fallback-loading {
+  background-color: #eef4ff;
+  border: 1px solid #c7dafc;
+}
+
+.fallback-error {
+  background-color: #fff2f0;
+  border: 1px solid #ffccc7;
+}
+
+.fallback-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #152536;
+}
+
+.fallback-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #cf1322;
+}
+
+.fallback-retry {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background-color: #cf1322;
+}
+
+.fallback-retry-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: white;
 }

@@ -24,8 +24,10 @@ import { ReactRefreshRspackPlugin } from '../src/ReactRefreshRspackPlugin.js';
 
 const require = createRequire(import.meta.url);
 const refreshPackageEntry = require.resolve('@lynx-js/react/refresh');
-const reactPackageDir = path.dirname(
-  require.resolve('@lynx-js/react/package.json'),
+const reactPackageJson = require.resolve('@lynx-js/react/package.json');
+const reactPackageDir = path.dirname(reactPackageJson);
+const lynxRuntimePackageDir = path.dirname(
+  createRequire(reactPackageJson).resolve('@lynx-js/lynx-runtime/package.json'),
 );
 const refreshPackageDir = path.dirname(refreshPackageEntry);
 const pluginRuntimeDir = path.resolve(
@@ -35,6 +37,7 @@ const pluginRuntimeDir = path.resolve(
 const loaderExclude = [
   /[\\/]node_modules[\\/]/,
   reactPackageDir,
+  lynxRuntimePackageDir,
   refreshPackageDir,
   pluginRuntimeDir,
   ReactRefreshRspackPlugin.loader,
@@ -47,6 +50,7 @@ const preactAliases = {
 };
 
 interface FakeNode {
+  ownerDocument: ReturnType<typeof createFakeDocument>;
   nodeType: number;
   nodeName?: string;
   data?: string;
@@ -74,10 +78,6 @@ interface SharedPreactModules {
   preact: {
     h: (...args: unknown[]) => unknown;
     render: (vnode: unknown, container: FakeElement) => void;
-    options: {
-      document?: unknown;
-      [key: string]: unknown;
-    };
     Component: unknown;
     Fragment: unknown;
   };
@@ -136,8 +136,12 @@ function detachFromParent(node: FakeNode) {
   }
 }
 
-function createContainer(nodeName = 'ROOT'): FakeElement {
+function createContainer(
+  ownerDocument: FakeNode['ownerDocument'],
+  nodeName = 'ROOT',
+): FakeElement {
   const el: FakeElement = {
+    ownerDocument,
     nodeType: 1,
     nodeName,
     style: {},
@@ -186,16 +190,17 @@ function createContainer(nodeName = 'ROOT'): FakeElement {
   return el;
 }
 
-function createFakeDomFactory() {
-  const fakeDocument = {
+function createFakeDocument() {
+  return {
     createElement(tag: string) {
-      return createContainer(tag.toUpperCase());
+      return createContainer(this, tag.toUpperCase());
     },
     createElementNS(_ns: string, tag: string) {
-      return createContainer(tag.toUpperCase());
+      return createContainer(this, tag.toUpperCase());
     },
     createTextNode(data: unknown): FakeNode {
       const node: FakeNode = {
+        ownerDocument: this,
         nodeType: 3,
         data: String(data),
         parentNode: null,
@@ -209,8 +214,6 @@ function createFakeDomFactory() {
       return node;
     },
   };
-
-  return { createContainer, fakeDocument };
 }
 
 interface SandboxRuntime {
@@ -226,7 +229,7 @@ interface SandboxRuntime {
 }
 
 function createSharedContext(): SandboxRuntime {
-  const { createContainer, fakeDocument } = createFakeDomFactory();
+  const fakeDocument = createFakeDocument();
   const sandbox: Record<string, unknown> = {
     console,
     setTimeout,
@@ -294,7 +297,6 @@ function createSharedContext(): SandboxRuntime {
     path.join(os.tmpdir(), 'shared-preact.cjs'),
     {},
   ) as unknown as SharedPreactModules;
-  sharedPreact.preact.options.document = fakeDocument;
 
   const baseExternals: Record<string, unknown> = {
     '__host_preact__': {
@@ -329,7 +331,7 @@ function createSharedContext(): SandboxRuntime {
     sandbox,
     p: sharedPreact,
     refresh: sharedRefresh,
-    createContainer,
+    createContainer: nodeName => createContainer(fakeDocument, nodeName),
     evalCjsFile,
   };
 }

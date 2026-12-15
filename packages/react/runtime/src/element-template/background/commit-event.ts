@@ -2,11 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { globalCommitContext } from './commit-context.js';
+import { globalCommitContext } from '../../core/commit-context.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import { formatElementTemplateUpdateCommands } from '../debug/alog.js';
+import type { ElementTemplateUpdateCommandStream } from '../protocol/types.js';
 import { createElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 
@@ -19,6 +20,7 @@ export function dropDelayedRunOnMainThreadReturnIds(
 }
 
 export function packElementTemplateCommitUpdateEvent(
+  ops: ElementTemplateUpdateCommandStream,
   delayedRunOnMainThreadData: RunWorkletCtxData[] | undefined,
   isHydration = false,
 ): ElementTemplateUpdateEvent {
@@ -29,7 +31,7 @@ export function packElementTemplateCommitUpdateEvent(
         : '[ReactLynxDebug] ElementTemplate BTS -> MTS update:\n')
         + JSON.stringify(
           {
-            ops: formatElementTemplateUpdateCommands(globalCommitContext.ops),
+            ops: formatElementTemplateUpdateCommands(ops),
             flushOptions: globalCommitContext.flushOptions,
             flowIds: globalCommitContext.flowIds,
             isHydration: isHydration || undefined,
@@ -42,7 +44,7 @@ export function packElementTemplateCommitUpdateEvent(
   }
 
   return createElementTemplateUpdateEvent({
-    ops: globalCommitContext.ops,
+    ops,
     flushOptions: globalCommitContext.flushOptions,
     isHydration: isHydration || undefined,
     reloadVersion: getReloadVersion(),

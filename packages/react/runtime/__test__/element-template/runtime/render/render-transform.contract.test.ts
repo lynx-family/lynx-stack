@@ -8,14 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransformNodiffOutput } from '@lynx-js/react-transform';
 import { transformReactLynx } from '@lynx-js/react-transform';
 
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
@@ -513,11 +510,11 @@ describe('render transform contract', () => {
     globalThis.__JS__ = true;
     globalThis.__MAIN_THREAD__ = false;
     globalThis.__BACKGROUND__ = true;
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(first);
-    const updateOps = [...globalCommitContext.ops];
+    const updateOps = [...pageElementTemplateRoot.patch];
 
     globalThis.__LEPUS__ = true;
     globalThis.__JS__ = false;

@@ -253,12 +253,14 @@ function transformLynxXmlArtifact(
             && node.callee.object.type === 'Identifier'
             && node.callee.object.name === 'lynx'
             && ((node.callee.property.type === 'Identifier'
-              && node.callee.property.name === 'getEngine')
+              && !node.callee.computed
+              && ['getEngine', 'getNative'].includes(node.callee.property.name))
               || (node.callee.property.type === 'Literal'
-                && node.callee.property.value === 'getEngine')))
+                && (node.callee.property.value === 'getEngine'
+                  || node.callee.property.value === 'getNative'))))
         ) {
           throw new Error(
-            'ScriptReuse owns page creation, createFragment, and engine lifecycle registration',
+            'ScriptReuse owns page creation, createFragment, and host lifecycle registration',
           );
         }
       }

@@ -3,6 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 import { process, render } from 'preact';
 
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
 import { runWithForce } from './runWithForce.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
@@ -21,15 +23,16 @@ import type { FirstScreenData } from '../lifecycle/constant.js';
 import { destroyBackground } from '../lifecycle/destroy.js';
 import { delayedEvents, delayedPublishEvent } from '../lifecycle/event/delayEvents.js';
 import { delayLifecycleEvent, delayedLifecycleEvents } from '../lifecycle/event/delayLifecycleEvents.js';
-import { commitPatchUpdate, genCommitTaskId, globalCommitTaskMap } from '../lifecycle/patch/commit.js';
+import { commitPatchUpdate, genCommitTaskId } from '../lifecycle/patch/commit.js';
 import type { PatchList } from '../lifecycle/patch/commit.js';
 import { removeCtxNotFoundEventListener } from '../lifecycle/patch/error.js';
 import { runDelayedUiOps } from '../lifecycle/ref/delay.js';
-import { reloadBackground } from '../lifecycle/reload.js';
+import { reloadBackground } from '../lifecycle/reload-background.js';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
   hydrate,
+  pageSnapshotRoot,
 } from '../snapshot/backgroundSnapshot.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
 import { destroyWorklet } from '../worklet/destroy.js';
@@ -37,22 +40,27 @@ import { sendMTRefInitValueToMainThread } from '../worklet/ref/updateInitValue.j
 
 export { runWithForce };
 
+let currentPublishEvent = delayedPublishEvent;
+
 function injectTt(): void {
+  'background only';
+  const page = bindPage();
+  currentPublishEvent = delayedPublishEvent;
   const tt = lynx.getApp();
   tt.OnLifecycleEvent = onLifecycleEvent;
-  tt.publishEvent = delayedPublishEvent;
-  tt.publicComponentEvent = delayedPublicComponentEvent;
-  tt.callDestroyLifetimeFun = () => {
-    removeCtxNotFoundEventListener();
-    destroyWorklet();
-    destroyBackground();
-  };
-  tt.updateGlobalProps = updateGlobalProps;
-  tt.updateCardData = updateCardData;
-  tt.onAppReload = reloadBackground;
   tt.processCardConfig = () => {
     // used to updateTheme, no longer rely on this function
   };
+  page.setEventHandler(dispatchEvent);
+  page.onDestroy(() => {
+    currentPublishEvent = () => {};
+    removeCtxNotFoundEventListener();
+    destroyWorklet();
+    destroyBackground();
+  });
+  page.onGlobalPropsChanged(updateGlobalProps);
+  page.onUpdateData(updateCardData);
+  page.onReload(reloadBackground);
 }
 
 function onLifecycleEvent([type, data]: [LifecycleConstant, unknown]) {
@@ -150,7 +158,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
         delayedEvents.length = 0;
       }
 
-      enablePublishEvent();
+      currentPublishEvent = publishEvent;
 
       // console.debug("********** After hydration:");
       // printSnapshotInstance(__root as BackgroundSnapshotInstance);
@@ -164,12 +172,12 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       const obj = commitPatchUpdate(patchList, { isHydration: true });
       sendMTRefInitValueToMainThread();
       lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, () => {
-        globalCommitTaskMap.forEach((commitTask, id) => {
+        pageSnapshotRoot.commitTasks.forEach((commitTask, id) => {
           if (id > commitTaskId) {
             return;
           }
           commitTask();
-          globalCommitTaskMap.delete(id);
+          pageSnapshotRoot.commitTasks.delete(id);
         });
       });
       runDelayedUiOps();
@@ -186,7 +194,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
     }
     case LifecycleConstant.publishEvent: {
       const { handlerName, data: d } = data as { handlerName: string; data: EventDataType };
-      lynx.getApp().publishEvent(handlerName, d);
+      dispatchEvent(handlerName, d);
       break;
     }
   }
@@ -206,7 +214,11 @@ function flushDelayedLifecycleEvents(): void {
   flushingDelayedLifecycleEvents = false;
 }
 
-export function publishEvent(handlerName: string, data: EventDataType): void {
+function dispatchEvent(handlerName: string, data: EventDataType): void {
+  currentPublishEvent(handlerName, data);
+}
+
+function publishEvent(handlerName: string, data: EventDataType): void {
   lynx.getApp().callBeforePublishEvent?.(data);
   let snapshotId: number | undefined;
   const getSnapshotId = () => snapshotId ??= Number(handlerName.split(':')[0]);
@@ -258,20 +270,6 @@ export function publishEvent(handlerName: string, data: EventDataType): void {
   }
 }
 
-function publicComponentEvent(_componentId: string, handlerName: string, data: EventDataType) {
-  publishEvent(handlerName, data);
-}
-
-/** Dispatches native events to their background handlers instead of delaying them. */
-function enablePublishEvent(): void {
-  lynx.getApp().publishEvent = publishEvent;
-  lynx.getApp().publicComponentEvent = publicComponentEvent;
-}
-
-function delayedPublicComponentEvent(_componentId: string, handlerName: string, data: EventDataType) {
-  delayedPublishEvent(handlerName, data);
-}
-
 function updateGlobalProps(newData: Record<string, any>): void {
   updateGlobalPropsCore(newData, {
     // Snapshot force render consumes any sync setState dirty flags produced by
@@ -283,4 +281,4 @@ function updateGlobalProps(newData: Record<string, any>): void {
   });
 }
 
-export { enablePublishEvent, injectTt, flushDelayedLifecycleEvents };
+export { injectTt, flushDelayedLifecycleEvents };

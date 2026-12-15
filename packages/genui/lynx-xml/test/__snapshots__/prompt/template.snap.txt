@@ -35,11 +35,11 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 
 #### Core Rules
 
-- Do not use ReactLynx, JSX, virtual DOM, or browser DOM APIs.
-- For a complete authoring request, deliver a complete artifact in the selected format. Never return only an example asset or reference path.
-- Keep Element PAPI tree creation, mutation, lifecycle rendering, and UI updates in the main-thread source: `<script thread="main">` for `.lynxml` or `main-thread.ts` for Rspeedy.
+- Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in), Element PAPI, and Lynx runtime globals documented by this skill (`lynx`, `console`, timers, and `requestAnimationFrame`/`cancelAnimationFrame`). Do not use ReactLynx, JSX, virtual DOM, or undeclared browser/Node globals such as `window`, `document`, `navigator`, `localStorage`, or `performance` (use either `Date.now()` or the `requestAnimationFrame` callback timestamp consistently without mixing the two; `lynx.performance` is for trace/timing observation and has no `.now()`).
+- In Vanilla Lynx Fiber source, read system metadata from `lynx.SystemInfo` on the main thread. Fields are read-only; check target types or API docs.
+- Keep Element PAPI tree creation, mutation, lifecycle rendering, and UI updates in the main-thread source: `<script thread="main">` for `.lynxml`.
 - Rely on the SDK flush for initial render; call `__FlushElementTree()` after later UI mutations.
-- Use `lynx.getEngine()` only for engine-defined lifecycle events such as `__RenderPage`, `__UpdatePage`, and `__DestroyLifetime`; never use it for app-defined local events. Lifecycle handlers may ignore their event payload when the implementation does not need it. Keep stable handler references for long-lived listeners; remove them with the same context and event name during destroy instead of registering inline callbacks.
+- Subscribe to rendering events (`__RenderPage`, `__UpdatePage`, `__UpdateGlobalProps`) on `lynx.getEngine()` and page destruction (`__DestroyLifetime`) on `lynx.getNative()`. These are listen-only sources; use the local context for app messages. Register initial lifecycle listeners synchronously, retain handler references, and remove listeners from their original context during Native teardown. Unused update handlers may be no-ops to prevent Native host fallback calls. See [event APIs](references/event.md) for context pairing, Event PAPI options, and propagation.
 
 ### references/lynxml.md
 
@@ -50,24 +50,20 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 - Put source blocks directly inside `<lynx>`. Use the canonical order: optional `<style>`, required `<script thread="main">`.
 - Include at most one block of each kind. `<style>` accepts no attributes; each `<script>` accepts only its quoted `thread` attribute.
 - Keep JavaScript and CSS source text raw. Do not wrap it in CDATA or XML-escape it.
-- Do not place a literal `</script>` or `</style>` sequence inside the matching source block, including inside a string or comment.
+- Write closing tags without internal whitespace (`</style>`, `</script>`, `</lynx>`) for Web preview compatibility, and do not place a literal `</script>` or `</style>` closing tag (including optional whitespace before `>`, such as `</script >`, which native LynxML treats as a closing tag) inside the matching source block, even inside a string or comment.
 - Do not put UI markup or other top-level elements inside the root. Element PAPI in the main-thread script creates the rendered tree.
 - Do not add an XML declaration or a `<config>` block.
 
-#### Assemble the Artifact
-
-1. Read [`main-thread.md`](main-thread.md) for Element PAPI rendering and lifecycle source, then place the result in `<script thread="main">`.
-2. Read [`style.md`](style.md) when styles are needed, then place the CSS in `<style>`.
-5. Deliver the complete `.lynxml` document. Do not introduce an app build step merely to assemble the source blocks.
-
 #### Pre-delivery Check
 
-Verify the complete document rather than only its fragments:
-
 - The document closes every source block and ends with `</lynx>`.
-- Main-thread JavaScript is syntactically complete.
-- Every lifecycle and node-event handler referenced by name is declared.
-- Later UI mutation paths flush after their final mutation.
+
+- Main-thread JavaScript is syntactically complete and reference only globals supported on that thread.
+
+- Every lifecycle and node-event handler referenced by name is declared on the expected thread.
+
+- Later UI mutation paths call `__FlushElementTree()` after their final mutation.
+
 - No source block contains the literal closing sequence for its own tag.
 
 ### references/main-thread.md
@@ -77,9 +73,9 @@ Verify the complete document rather than only its fragments:
 - Create the page root and child nodes with Element PAPI APIs.
 - Apply classes, attributes, inline styles, datasets, and child relationships.
 - Bind lightweight node events on the main thread and remove those listeners during cleanup.
-- Render initial data from `__RenderPage`.
-- Apply later engine data from `__UpdatePage` to the UI tree.
-- Register `__DestroyLifetime` to remove runtime and node listeners.
+- Render initial data from `__RenderPage` (and initial host `lynx.__globalProps ?? {}` when needed).
+- Apply later engine data from `__UpdatePage` and `__UpdateGlobalProps` to the UI tree.
+- Register `__DestroyLifetime` on `lynx.getNative()` to remove runtime and node listeners.
 - Rely on the SDK default flush for initial `renderPage`; call `__FlushElementTree()` after later UI mutations.
 
 #### Element PAPI Surface
@@ -88,95 +84,35 @@ All Element PAPI APIs available on the main thread can be found in [`@lynx-js/ty
 
 Treat `ElementRef` as an opaque main-thread handle. Never read or write its properties, enumerate it, clone or spread it, serialize it, or attach application state to it. Use Element PAPI APIs to inspect or mutate element state, and use `__ElementIsEqual` to compare node references.
 
-##### Create APIs
+##### Create and Tree APIs
 
-Create the page root with the fixed call `__CreatePage("0", 0)`. Then obtain `pageId` from `__GetElementUniqueID(page)` and pass it as the first argument to `__CreateView`, `__CreateScrollView`, `__CreateText`, and `__CreateImage`. Do not inline `__CreatePage` inside `__GetElementUniqueID`; retain the Page so it can own every top-level UI node. `__CreateRawText` takes visible text instead.
+Create the page root with the fixed call `__CreatePage("0", 0)`. Obtain `pageId` from `__GetElementUniqueID(page)` and pass it as the first argument to `__CreateView`, `__CreateScrollView`, `__CreateText`, and `__CreateImage`. Do not inline `__CreatePage` inside `__GetElementUniqueID`; retain `page` so it owns every top-level UI node. `__CreateRawText` takes visible text instead.
 
-| API                                                | Parameters                                                                     | Use                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| `__CreatePage("0", 0)`                            | Always pass the literal values `"0"` and `0`.                                 | Create the page root.                                     |
-| `__CreateScrollView(pageId: number)`               | `pageId` is the page root's unique id.                                         | Create a scrollable container node.                       |
-| `__CreateView(pageId: number)`                     | `pageId` is the page root's unique id.                                         | Create a container node.                                  |
-| `__CreateImage(pageId: number)`                    | `pageId` is the page root's unique id.                                         | Create an image node.                                     |
-| `__CreateText(pageId: number)`                     | `pageId` is the page root's unique id.                                         | Create a text element that can contain raw-text children. |
-| `__CreateRawText(text: string)`                    | `text` is the visible string.                                                  | Create text content to append under a text element.       |
+| API                                                                                                                                          | Contract & Use                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `__CreatePage("0", 0)`                                                                                                                       | Always pass literal `"0"` and `0` to create the page root.                                                     |
+| `__CreateScrollView(pageId)` / `__CreateView(pageId)` / `__CreateImage(pageId)` / `__CreateText(pageId)`                                     | Create scrollable, container, image, or text nodes owned by `pageId`.                                          |
+| `__CreateRawText(text: string)`                                                                                                              | Create an immutable text leaf to append directly under a Text node.                                            |
+| `__AppendElement(parent: ElementRef, child: ElementRef)`                                                                                     | Attach `child` under `parent` (use for initial children when `parent` is empty).                               |
+| `__ReplaceElements(parent: ElementRef, inserted: ElementRef \| ElementRef[] \| undefined, removed: ElementRef \| ElementRef[] \| undefined)` | Replace `removed` children under `parent` with `inserted` (each accepts a single node, array, or `undefined`). |
+| `__GetChildren(parent: ElementRef)`                                                                                                          | Read direct children before subtree replacement or listener cleanup.                                           |
 
-##### Tree APIs
+For portable subtree replacement, pass node arrays and read current children from the parent:
 
-| API                                                                                                                                          | Parameters                                                                                        | Use                                                |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `__AppendElement(parent: ElementRef, child: ElementRef)`                                                                                     | `parent` receives the node; `child` is the node to append.                                        | Attach a child node.                               |
-| `__ReplaceElements(parent: ElementRef, inserted: ElementRef \| ElementRef[] \| undefined, removed: ElementRef \| ElementRef[] \| undefined)` | `parent` owns the range; `inserted` and `removed` each accept one node, an array, or `undefined`. | Replace child nodes during updates.                |
-| `__GetChildren(parent: ElementRef)`                                                                                                          | `parent` is the node whose direct children are requested.                                         | Inspect child nodes before replacement or cleanup. |
+##### Node Property, Event, and Utility APIs
 
-For portable subtree replacement, pass node arrays and read the current children from the parent:
+| API                                                                                                                                         | Contract & Use                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `__SetID(node: ElementRef, id: string \| null)` / `__GetID(node: ElementRef)`                                                               | Set (`string` or `null`) or read a stable element id.                                                                              |
+| `__SetClasses(node: ElementRef, classes: string)` / `__AddClass(node: ElementRef, className: string)` / `__GetClasses(node)`                | Replace classes (use `""` to clear), append one class, or read class names (`string[]`).                                           |
+| `__SetInlineStyles(node: ElementRef, styles: unknown)` / `__GetInlineStyles(node: ElementRef)`                                              | Apply runtime-computed inline styles (typed as `unknown`) or read the inline style string.                                         |
+| `__SetAttribute(node: ElementRef, name: string, value: any)` / `__GetAttributeByName(node: ElementRef, name: string)`                       | Set or read a named element attribute.                                                                                             |
+| `__SetDataset(node: ElementRef, dataset: Record<string, unknown> \| undefined)` / `__AddDataset(node, key, value)` / `__GetDataset(node)`   | Merge by key, set one entry, or read the dataset. Neither `{}` nor `undefined` clears existing keys.                               |
+| `__AddEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)`    | Bind a main-thread UI event. All 4 arguments are required; pass `{}` when no listener options are needed.                          |
+| `__RemoveEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)` | Remove a node listener during replacement or teardown using the matching 4-argument tuple.                                         |
+| `__GetElementUniqueID(node: ElementRef)` / `__ElementIsEqual(left: ElementRef, right: ElementRef)`                                          | Obtain numeric `pageId` or compare opaque `ElementRef` handles.                                                                    |
 
-Use `__AppendElement` for the first child when the parent is still empty.
-
-##### Element ID APIs
-
-| API                                             | Parameters                                                         | Use                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------- |
-| `__SetID(node: ElementRef, id: string \| null)` | `node` is the target; `id` accepts an element-id string or `null`. | Set a stable element id.                 |
-| `__GetID(node: ElementRef)`                     | `node` is the target.                                              | Get the element's stable id as a string. |
-
-##### Class APIs
-
-| API                                                            | Parameters                                                                                                 | Use                                                     |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `__SetClasses(node: ElementRef, classes: string \| undefined)` | `node` is the target; `classes` is the complete class string, or `undefined` when there is no class value. | Replace the node's applied classes.                     |
-| `__GetClasses(node: ElementRef)`                               | `node` is the target.                                                                                      | Get the applied class names as a string array.          |
-| `__AddClass(node: ElementRef, className: string)`              | `node` is the target; `className` is the class name to add.                                                | Add a styling class without replacing existing classes. |
-
-##### Inline Style APIs
-
-| API                                                    | Parameters                                                                                                                 | Use                                       |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `__SetInlineStyles(node: ElementRef, styles: unknown)` | `node` is the target; `styles` is the runtime style payload. The type package intentionally leaves its shape as `unknown`. | Apply runtime-computed inline styles.     |
-| `__GetInlineStyles(node: ElementRef)`                  | `node` is the target.                                                                                                      | Get the node's inline styles as a string. |
-
-##### Attribute APIs
-
-| API                                                          | Parameters                                                                   | Use                            |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------ |
-| `__SetAttribute(node: ElementRef, name: string, value: any)` | `node` is the target; `name` identifies the attribute; `value` is its value. | Set a node attribute.          |
-| `__GetAttributeByName(node: ElementRef, name: string)`       | `node` is the target; `name` identifies the attribute.                       | Get the named attribute value. |
-
-##### Dataset APIs
-
-| API                                                                             | Parameters                                                                          | Use                                            |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `__SetDataset(node: ElementRef, dataset: Record<string, unknown> \| undefined)` | `node` is the target; `dataset` accepts a complete dataset record or `undefined`.   | Set dataset metadata used by events or lookup. |
-| `__GetDataset(node: ElementRef)`                                                | `node` is the target.                                                               | Get the complete dataset record.               |
-| `__AddDataset(node: ElementRef, key: string, value: unknown)`                   | `node` is the target; `key` names one dataset entry; `value` is that entry's value. | Add one dataset entry.                         |
-
-##### Event Listener APIs
-
-| API                                                                                                                                         | Parameters                                                                                                                                                                                                                                                                                                 | Use                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `__AddEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)`    | `node` is the event target; `eventName` identifies the event; `handler` is an `(event: ElementEvent) => void` function or string value; `options` is required even though its `capture`, `once`, `passive`, `signal`, `closure_type`, and `bind_type` fields are optional. Pass `{}` when none are needed. | Bind a UI event on the main thread.          |
-| `__RemoveEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)` | Pass the corresponding target, event name, handler, and options used when adding the listener. All four parameters are required.                                                                                                                                                                           | Remove a node event listener during cleanup. |
-
-##### Runtime Utility APIs
-
-| API                                                     | Parameters                                                         | Use                                               |
-| ------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------- |
-| `__GetElementUniqueID(node: ElementRef)`                | `node` is the Element PAPI node whose numeric unique id is needed. | Get the `pageId` passed to element-creation APIs. |
-| `__ElementIsEqual(left: ElementRef, right: ElementRef)` | `left` and `right` are the two node references to compare.         | Compare Element PAPI node references.             |
-
-Do not use these APIs in main-thread examples or apps:
-
-- `__CreateFor`
-- `__CreateIf`
-- `__UpdateIfNodeIndex`
-- `__UpdateForChildCount`
-- `__SetLepusInitData`
-- `__CreateStyleObject`
-- `__SetStyleObject`
-- `__UpdateStyleObject`
-- `__AddEvent`
-
-Do not use `__AddEvent` to bind UI events. Use `__AddEventListener` and pair it with matching `__RemoveEventListener` cleanup.
+Do not call compiler-only or legacy PAPIs (`__CreateFor`, `__CreateIf`, `__UpdateIfNodeIndex`, `__UpdateForChildCount`, `__SetLepusInitData`, `__CreateStyleObject`, `__SetStyleObject`, `__UpdateStyleObject`, or `__AddEvent`) in Vanilla Lynx main-thread code.
 
 #### Build the Tree
 
@@ -199,6 +135,7 @@ Element PAPI node events must always be bound and removed on the main thread.
 
 Pass runtime event names such as `"tap"` to `__AddEventListener`. Markup binding
 names such as `bindtap` and `catchtap` are not Element PAPI event names.
+See [`event.md#element-event-papi`](event.md#element-event-papi) for listener options, synthetic events, and propagation control through `event.ref`.
 
 ##### Main-Thread Node Events
 
@@ -208,11 +145,11 @@ Bind a lightweight main-thread handler for direct UI updates:
 
 #### Render
 
-Use the engine environment returned from `lynx.getEngine()` for the initial `__RenderPage` lifecycle event. `renderPage` can rely on the SDK default flush.
+Use the engine environment returned from `lynx.getEngine()` for the initial `__RenderPage` lifecycle event. Register the listener during synchronous script initialization. `renderPage` can rely on the SDK default flush.
 
 The render and update examples below share this module-scope setup:
 
-The engine dispatches `__RenderPage` with the initial payload. Process that payload and create the initial Element PAPI tree in `renderPage`. The handler may ignore its payload when the implementation does not need engine-provided data. Do not call `__FlushElementTree()` solely for this initial render; rely on the SDK default flush.
+Initial host `GlobalProps` are exposed on `lynx.__globalProps` before `__RenderPage` runs (normalize with `lynx.__globalProps ?? {}`; never read bare `__globalProps`, which is not a Fiber global). The engine dispatches `__RenderPage` with the initial page-data payload. Process that payload and create the initial Element PAPI tree in `renderPage`. The handler may ignore its payload when the implementation does not need engine-provided data. Do not call `__FlushElementTree()` solely for this initial render; rely on the SDK default flush.
 
 #### Update
 
@@ -220,38 +157,54 @@ Every update after the initial render mutates the existing tree on the main thre
 
 ##### Engine-Driven Update
 
-The engine dispatches `__UpdatePage` with later update payloads. Process the payload, apply the UI mutation, and call `__FlushElementTree()`. The handler may remain a placeholder when the page intentionally does not consume engine-driven updates.
+The engine dispatches `__UpdatePage` with later page-data payloads and `__UpdateGlobalProps` with later host `GlobalProps` payloads:
+
+- In `__UpdatePage`, merge only the provided fields for ordinary updates. When `event.data[1]?.resetPageData` is true, replace page state and restore initial defaults for omitted fields. Apply the changes to the existing nodes and flush once.
+- In `__UpdateGlobalProps`, read `const [globalProps] = event.data` rather than re-reading `lynx.__globalProps` alone (Web dispatches `event.data` without reassigning `lynx.__globalProps` in place), shallow-merge onto `currentGlobalProps` so partial host updates (for example on Web or Harmony) preserve omitted keys, apply the UI mutation, and call `__FlushElementTree()`.
+- Either handler may remain a no-op placeholder on `lynx.getEngine()` when the page intentionally does not consume that update channel, preventing Native hosts from falling back to missing `globalThis.updatePage` or `globalThis.updateGlobalProps` functions.
 
 #### Lifecycle Cleanup
 
-The engine dispatches `__DestroyLifetime` when the LynxView is torn down. Remove the render and update listeners, remove Element PAPI node listeners, and release retained node references.
+Native dispatches `__DestroyLifetime` when the LynxView is torn down. Remove render, update, and `GlobalProps` listeners from `engine`, node listeners through Element PAPI, and the destroy listener from `native`. Release retained node references.
 
 ### references/event.md
 
-#### App Event Payloads
+#### Choose a Context
 
-Dispatch app-defined events with the exact object shape `{ type, data }`, and read the payload from `event.data`. The `data` property is required even when there is no payload; use an empty object so the message remains JSON-compatible.
+Identify both the calling script and the context getter:
 
-#### Thread-Local Events
+| Runtime script | Context getter | Use |
+| --- | --- | --- |
+| main | `lynx.getCoreContext()` | Main-thread local event loop |
+| either | `lynx.getEngine()` | Listen to Engine rendering and lifecycle events |
+| either | `lynx.getNative()` | Listen for Native page destruction |
 
-Do not use `lynx.getEngine()` for the local event loop. On the main thread, reuse one
-`lynx.getCoreContext()` result for all three event operations:
+Store one context per channel and reuse it for listener registration, dispatch, and cleanup.
 
-Main-thread local event:
+Engine and Native are event sources: only use `addEventListener` and `removeEventListener` on their proxies. Calling `dispatchEvent` on either has no receiving Engine/Native handler. Do not use them for app-defined local messages.
 
-#### Lifecycle Event Names
+Dispatch app messages as `{ type: "EventName", data: payload }` and read `event.data`. Supply `data` even when empty (`{}`).
 
-The following names are engine-defined and must not be customized:
+#### Engine and Native Events
 
-| Event               | Meaning                | Main-thread responsibility                                          |
-| ------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `__RenderPage`      | Initial render payload | Process the payload and create the Element PAPI tree                |
-| `__UpdatePage`      | Later update payload   | Apply the update and call `__FlushElementTree()`                    |
-| `__DestroyLifetime` | LynxView teardown      | Remove listeners |
+Keep these SDK-defined lifecycle names and subscribe on the matching source:
 
-Lifecycle handlers may use the event payload when the page depends on engine-provided data, but
-they may ignore it when the implementation does not need that data. An empty `__UpdatePage`
-placeholder is acceptable when engine-driven updates are intentionally unused.
+| Source | Event | Responsibility |
+| --- | --- | --- |
+| `lynx.getEngine()` | `__RenderPage` | Read initial page data from `event.data[0]` and build the main-thread UI |
+| `lynx.getEngine()` | `__UpdatePage` | Apply the patch in `event.data[0]` and flush later UI mutations |
+| `lynx.getEngine()` | `__UpdateGlobalProps` | Read `event.data[0]`, merge host GlobalProps, update UI, and flush |
+| `lynx.getNative()` | `__DestroyLifetime` | Clean up listeners, timers, and retained state in the current script runtime |
+
+`__DestroyLifetime` comes from Native, not Engine. A script that owns cleanup work can subscribe directly to its own `lynx.getNative()` proxy.
+
+For initial host GlobalProps, read `lynx.__globalProps ?? {}` in main-thread source. Later updates use the event payload. Rendering handlers may ignore payloads they do not need. Keep no-op `__UpdatePage` / `__UpdateGlobalProps` handlers when those channels are intentionally unused, so Native hosts do not fall back to missing `globalThis.updatePage` / `globalThis.updateGlobalProps` functions. See [`main-thread.md`](main-thread.md) for rendering and partial-update handling.
+
+#### Element Event PAPI
+
+Both listener APIs require all four arguments, including `{}` when no options are needed. Use runtime event names such as `"tap"` rather than markup attributes such as `bindtap` or `catchtap`. Retain the node, name, callback, and options for removal, including the same capture setting and closure/binding mode. Do not rely on duplicate registration or automatic removal for lifecycle cleanup.
+
+A callback receives an `ElementEvent` payload; touch/custom event callbacks expose the native handle as `event.ref`. Pass that handle to propagation PAPIs, not the entire payload. Keep it on the main thread.
 
 ### references/style.md
 
@@ -260,20 +213,20 @@ placeholder is acceptable when engine-driven updates are intentionally unused.
 - Apply classes with `__SetClasses()` or `__AddClass()`. Reserve `__SetInlineStyles()` for runtime-computed values; browser DOM and CSSOM style APIs are unavailable.
 - Encode state, hierarchy, and item position in explicit class names so styles never depend on structural selectors.
 - For a build-free `.lynxml` targeting Lynx 3.5 or newer, use `pointer-events: none` for a passive overlay and `pointer-events: auto` to restore hit testing.
-- For the Rspeedy output format, set `__SetAttribute(node, "user-interaction-enabled", false)` in the main-thread source instead. `user-interaction-enabled` is an Element attribute with a boolean value, never a CSS property.
+- When targeting older Lynx versions without CSS `pointer-events` support, set `__SetAttribute(node, "user-interaction-enabled", false)` on the Element PAPI node instead. `user-interaction-enabled` is an Element attribute with a boolean value, never a CSS property.
 
 #### Strict Authoring Rules
 
 - Use only syntax supported by Lynx. If support is uncertain, omit it.
-- Put all visible text in `text` nodes. Never place raw text in container nodes.
+- Put all visible text in `text` nodes. Set `color` directly on the `text` node because a parent view may not pass it down.
 - Use simple class selectors only. Do not use pseudo-classes, pseudo-elements, descendant, child, or sibling selectors, or broad tag selectors. Any occurrence of selectors such as `:first-child`, `:last-child`, `:nth-child()`, `:nth-of-type()`, `::before`, or `::after` is invalid output even if the CSS parser accepts it. Use explicit classes for state or item position and real Element PAPI nodes for generated content.
 - Do not rely on browser assumptions: there is no DOM, CSSOM, HTML default semantics, Web block flow, body behavior, or margin collapsing.
 - Do not use `@media`, `@supports`, `@layer`, `@keyframes`, CSS variables, vendor-prefixed properties, or invented properties.
 - Do not use `z-index`.
-- Lynx uses column Linear layout by default, but declare layout explicitly with `display: linear` or `display: flex` whenever layout behavior matters. Inline flow is unavailable.
+- Choose `display: linear` or `display: flex` explicitly. With flex, set `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Inline flow is unavailable.
 - Treat the default box model as `border-box`; set `box-sizing` explicitly when exact parity matters.
 - The default `position` is `relative`. Do not use `position: static`.
-- Text does not wrap by default. Use only `white-space: normal` or `white-space: nowrap`.
+- Set `white-space: normal` to allow wrapping or `white-space: nowrap` to keep text on one line.
 - Do not use `text-transform`; output the final text casing directly.
 - For ellipsis, use exactly `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`.
 

@@ -6,6 +6,8 @@ import {
 } from './elementAPIs/createElementAPI.js';
 import type { Cloneable, InitI18nResources } from '../types/index.js';
 import { createServerLynx } from './createServerLynx.js';
+import { EngineMessageEventType } from '../constants.js';
+import { LynxEngineContextImpl } from '../client/mainthread/LynxEngineContext.js';
 
 export function executeTemplate(
   templateBuffer: Buffer,
@@ -44,6 +46,10 @@ export function executeTemplate(
     },
   );
 
+  let renderFailure: { cause: unknown } | undefined;
+  const engine = new LynxEngineContextImpl('ENGINECONTEXT', cause => {
+    renderFailure ??= { cause };
+  });
   const sandbox: Record<string, any> = {
     module: { exports: {} },
     exports: {},
@@ -54,6 +60,7 @@ export function executeTemplate(
     lynx: createServerLynx(
       globalProps,
       result.customSections as unknown as Record<string, Cloneable>,
+      engine,
     ),
     __OnLifecycleEvent: () => {},
     _ReportError: (err: Error) => {
@@ -86,21 +93,25 @@ export function executeTemplate(
         })()
       `;
 
-    // Execute root code
-    // This execution should trigger the assignment of globalThis.renderPage,
-    // which in turn triggers our setter, queues the microtask.
     vm.runInContext(wrappedCode, context, {
       filename: `root`,
     });
     const renderPageFunction = sandbox['renderPage'];
-    if (typeof renderPageFunction === 'function') {
+    const type = EngineMessageEventType.RenderPage;
+    const useEngine = engine.hasEventListener(type);
+    if (useEngine || typeof renderPageFunction === 'function') {
       const processData = sandbox['processData'];
       const processedData = (config['enableJSDataProcessor'] !== 'true'
           && config['enableJSDataProcessor'] !== true)
           && processData
         ? processData(initData)
         : initData;
-      renderPageFunction(processedData);
+      if (useEngine) {
+        engine.dispatchEvent({ type, data: [processedData] });
+        if (renderFailure) throw renderFailure.cause;
+      } else {
+        renderPageFunction(processedData);
+      }
       elementAPIs.__FlushElementTree();
       return binding.ssrResult;
     }

@@ -29,4 +29,9 @@
     "types/types.d.ts",
     "types/internal-preact.d.ts",
   ],
+  "references": [
+    {
+      "path": "../../lynx/lynx-runtime/tsconfig.build.json",
+    },
+  ],
 }

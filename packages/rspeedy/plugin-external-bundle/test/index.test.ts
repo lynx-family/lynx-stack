@@ -372,6 +372,20 @@ describe('pluginExternalBundle', () => {
       mainThread: { sectionPath: 'ReactLynx__main-thread' },
       async: false,
     })
+    expect(externals?.['@lynx-js/lynx-runtime/bts']).toMatchObject({
+      libraryName: ['ReactLynx', 'LynxRuntimeBTS'],
+      bundlePath: 'react.lynx.bundle',
+      background: { sectionPath: 'ReactLynx' },
+      mainThread: { sectionPath: 'ReactLynx__main-thread' },
+      async: false,
+    })
+    expect(externals?.['@lynx-js/lynx-runtime/mts']).toMatchObject({
+      libraryName: ['ReactLynx', 'LynxRuntimeMTS'],
+      bundlePath: 'react.lynx.bundle',
+      background: { sectionPath: 'ReactLynx' },
+      mainThread: { sectionPath: 'ReactLynx__main-thread' },
+      async: false,
+    })
     expect(rsbuild.getNormalizedConfig().server?.setup).toBeDefined()
   })
 

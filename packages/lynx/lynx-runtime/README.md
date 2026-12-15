@@ -134,8 +134,8 @@ idempotent no-op disposer and relies on whole-page context teardown (whereas BTS
 Other BTS capabilities (`onUpdateData`, `onGlobalEvent`, `onMessage`, and
 `setEventHandler`) attach lazily on first use.
 
-The bound handle remains readable throughout any pre-existing host destroy handler
-and all Runtime `onDestroy` callbacks, even after the host detaches the page.
+The bound handle remains readable throughout all Runtime `onDestroy` callbacks,
+even after the host detaches the page.
 Runtime disables raw event handlers and detaches `GlobalEventEmitter` /
 `CoreContext` listeners when destruction starts, and clears all lifecycle
 listeners in `finally`.
@@ -201,8 +201,7 @@ const stop = bindPage().setEventHandler((handlerName, data, componentId) => {
 to host/client global events delivered to this page's `GlobalEventEmitter` (such as
 client `sendGlobalEvent`, `exposure` / `disexposure`, and `keyboardstatuschanged`):
 
-- Resolves `GlobalEventEmitter` from the bound page (`app.getJSModule('GlobalEventEmitter')`
-  / `app.GlobalEventEmitter` before falling back to a page-bound `lynx.getJSModule('GlobalEventEmitter')`),
+- Resolves `GlobalEventEmitter` via the bound page's `lynx.getJSModule('GlobalEventEmitter')`,
   so asynchronous subscriptions in a shared `LynxGroup` context stay isolated from
   peer pages. Missing `GlobalEventEmitter` fails explicitly.
 - Lazily attaches one shared host listener per event `name` on that page and
@@ -283,8 +282,7 @@ implicitly by the host when the callback returns).
   resulting tree can be submitted. Host destruction prevents further flushes.
 - Calling `flushElementTree()` (or `flushElementTree(undefined)`) invokes
   `__FlushElementTree()` with 0 arguments; calling `flushElementTree(options)`
-  validates that `options` is a plain object and invokes
-  `__FlushElementTree(undefined, options)` at the page root.
+  invokes `__FlushElementTree(undefined, options)` at the page root.
 - If `options.timingFlag` is provided without `__lynx_timing_flag`, Runtime maps it
   to `__lynx_timing_flag` on a shallow copy without mutating the caller's object;
   otherwise `options` is passed through by reference.

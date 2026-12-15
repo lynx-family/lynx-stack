@@ -4,6 +4,9 @@
 import type { ComponentChildren, Consumer, Context, Provider } from 'preact';
 import type { ComponentClass } from 'react';
 
+import type { Unsubscribe } from '@lynx-js/lynx-runtime';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
 import { globalCommitContext } from './commit-context.js';
 import type { useLynxGlobalEventListener } from './hooks/useLynxGlobalEventListener.js';
 
@@ -135,7 +138,7 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
   }
 
   class C extends App {
-    h?: () => void;
+    h?: Unsubscribe | undefined;
 
     constructor(props: P) {
       super(props);
@@ -148,24 +151,19 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
       };
 
       if (!__LEPUS__) {
-        lynx.getJSModule('GlobalEventEmitter').addListener(
-          'onDataChanged',
-          this.h = (...args: unknown[]) => {
-            const [newData] = args as [S];
-            globalCommitContext.flushOptions.triggerDataUpdated = true;
-            this.setState(newData);
-          },
-        );
+        this.h = bindPage().onGlobalEvent('onDataChanged', (...args: unknown[]) => {
+          const [newData] = args as [S];
+          globalCommitContext.flushOptions.triggerDataUpdated = true;
+          this.setState(newData);
+        });
       }
     }
 
     override componentWillUnmount(): void {
       super.componentWillUnmount?.();
       if (!__LEPUS__) {
-        lynx.getJSModule('GlobalEventEmitter').removeListener(
-          'onDataChanged',
-          this.h!,
-        );
+        this.h?.();
+        this.h = undefined;
       }
     }
   }

@@ -54,7 +54,25 @@ export interface BTSPageScope {
   destroyListeners: Map<() => void, Unsubscribe>;
 }
 
-const btsScopeMap = new WeakMap<HostBTSApp, BTSPageScope>();
+const BTS_SCOPE_MAP_SYMBOL = Symbol.for(
+  '@lynx-js/lynx-runtime/bts:scopeMap',
+);
+
+type HostWithBTSScopeMap = HostGlobalScope & {
+  [BTS_SCOPE_MAP_SYMBOL]?: WeakMap<HostBTSApp, BTSPageScope>;
+};
+
+function getBTSScopeMap(
+  host: HostGlobalScope,
+): WeakMap<HostBTSApp, BTSPageScope> {
+  const store = host as HostWithBTSScopeMap;
+  let map = store[BTS_SCOPE_MAP_SYMBOL];
+  if (!map) {
+    map = new WeakMap<HostBTSApp, BTSPageScope>();
+    store[BTS_SCOPE_MAP_SYMBOL] = map;
+  }
+  return map;
+}
 
 /** @internal */
 export function assertScopeAlive(scope: BTSPageScope): void {
@@ -81,11 +99,16 @@ export function resolveHostLynx(
 
 /** @internal */
 export function getScopeLynx(scope: BTSPageScope): HostLynxObject | undefined {
-  return (
-    scope.app.lynx
-      ?? scope.lynx
-      ?? resolveHostLynx(scope.app, globalThis as unknown as HostGlobalScope)
-  );
+  if (scope.app.lynx) {
+    return scope.app.lynx;
+  }
+  if (
+    scope.lynx
+    && (!scope.lynx.getApp || scope.lynx.getApp() === scope.app)
+  ) {
+    return scope.lynx;
+  }
+  return resolveHostLynx(scope.app, globalThis as unknown as HostGlobalScope);
 }
 
 function mergeBTSInitData(
@@ -108,15 +131,11 @@ export function ensureBTSSlot(
   if (listeners) return listeners;
 
   const appRecord = scope.app as Record<string, AnySlotFn | undefined>;
-  const prev = appRecord[key];
   listeners = new Map();
   const currentListeners = listeners;
-  appRecord[key] = function(this: unknown, ...args: unknown[]): void {
-    if (!scope.destroyed) {
-      before?.(...args);
-    }
-    prev?.apply(this, args);
+  appRecord[key] = function(...args: unknown[]): void {
     if (scope.destroyed) return;
+    before?.(...args);
     for (const [identity, reg] of [...currentListeners]) {
       if (currentListeners.get(identity) === reg) {
         reg.invoke(...args);
@@ -162,6 +181,7 @@ function createBTSPageScope(
   host: HostGlobalScope,
   lexicalLynx: HostLynxObject | undefined,
 ): BTSPageScope {
+  const btsScopeMap = getBTSScopeMap(host);
   const existing = btsScopeMap.get(targetApp);
   if (existing) {
     return existing;
@@ -205,10 +225,8 @@ function createBTSPageScope(
       ?? {};
   });
 
-  const prevDestroy = targetApp.callDestroyLifetimeFun;
-  targetApp.callDestroyLifetimeFun = function(this: unknown): void {
+  targetApp.callDestroyLifetimeFun = function(): void {
     if (scope.destroyed) {
-      prevDestroy?.call(this);
       return;
     }
     scope.destroyed = true;
@@ -225,14 +243,13 @@ function createBTSPageScope(
       scope.eventEntry = undefined;
     }
     try {
-      invokeAll([
-        ...(prevDestroy ? [() => prevDestroy.call(this)] : []),
-        ...[...scope.destroyListeners].map(([listener, reg]) => () => {
+      invokeAll(
+        [...scope.destroyListeners].map(([listener, reg]) => () => {
           if (scope.destroyListeners.get(listener) === reg) {
             listener();
           }
         }),
-      ]);
+      );
     } finally {
       scope.destroyListeners.clear();
       for (const listeners of scope.slots.values()) {

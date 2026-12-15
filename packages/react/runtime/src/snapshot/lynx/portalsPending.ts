@@ -3,44 +3,44 @@
 // LICENSE file in the root directory of this source tree.
 
 /**
- * Portal-side queue + drain — extracted into its own module to avoid an
+ * Portal-side replay helper — extracted into its own module to avoid an
  * import cycle:
- *   - `portals.ts` (Portal component) writes into `pendingInsertBefore`
+ *   - `portals.ts` (Portal component) writes into `ownerDocument.portalInserts`
  *   - `backgroundSnapshot.ts` (hydrate) calls `clearPendingPortalInsertBefore`
  *
- * Splitting the queue out keeps `backgroundSnapshot.ts` from having to
+ * Splitting the helper out keeps `backgroundSnapshot.ts` from having to
  * import `portals.ts`.
  */
 
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { SnapshotOperation, __globalSnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
-import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
+import type { BackgroundSnapshotInstance, BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js';
 
 /**
- * Tuples of `(container, child, before)` queued by `Portal`'s pre-hydrate
- * `fakeRoot.insertBefore` — the global patch buffer is `undefined` before
- * hydrate, so the BSI constructor's `CreateElement` push and our
- * `nodesRefInsertBefore` push would both be silently dropped. We hold them
- * here and replay during `clearPendingPortalInsertBefore` (called from
- * `hydrate()` once the global buffer is initialized).
+ * Replays tuples of `(container, child, before)` queued by `Portal`'s
+ * pre-hydrate `fakeRoot.insertBefore` onto `root.portalInserts` — the root
+ * patch buffer is `undefined` before hydrate, so the BSI constructor's
+ * `CreateElement` push and our `nodesRefInsertBefore` push would both be
+ * silently dropped. We hold them on `root.portalInserts` and replay during
+ * `clearPendingPortalInsertBefore` (called from `hydrate()` once the root
+ * buffer is initialized).
  */
-export const pendingInsertBefore: unknown[] = [];
-
-export const clearPendingPortalInsertBefore = (): void => {
+export const clearPendingPortalInsertBefore = (root: BackgroundSnapshotRoot): void => {
+  const portalInserts = root.portalInserts;
   let i = 0;
-  while (i < pendingInsertBefore.length) {
-    const container = pendingInsertBefore[i++] as NodesRef;
-    const child = pendingInsertBefore[i++] as BackgroundSnapshotInstance;
-    const before = pendingInsertBefore[i++] as
+  while (i < portalInserts.length) {
+    const container = portalInserts[i++] as NodesRef;
+    const child = portalInserts[i++] as BackgroundSnapshotInstance;
+    const before = portalInserts[i++] as
       | BackgroundSnapshotInstance
       | undefined;
 
     // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
     // `InsertBefore` ops — they were dropped pre-hydrate because
-    // `__globalSnapshotPatch` was `undefined`. Pass `parentId=undefined` so
+    // `child.ownerDocument.patch` was `undefined`. Pass `parentId=undefined` so
     // the topmost node is left orphan; we link it to the host element via
     // the following `nodesRefInsertBefore` instead.
     reconstructInstanceTree([child]);
@@ -50,7 +50,7 @@ export const clearPendingPortalInsertBefore = (): void => {
     // third slot is undefined in normal flows. The `before?.__id` truthy
     // branch is exercised post-hydrate in the prepend-keyed-children test.
     /* v8 ignore start */
-    __globalSnapshotPatch!.push(
+    child.ownerDocument.patch!.push(
       SnapshotOperation.nodesRefInsertBefore,
       serializeNodesRef(container),
       child.__id,
@@ -58,5 +58,5 @@ export const clearPendingPortalInsertBefore = (): void => {
     );
     /* v8 ignore stop */
   }
-  pendingInsertBefore.length = 0;
+  portalInserts.length = 0;
 };

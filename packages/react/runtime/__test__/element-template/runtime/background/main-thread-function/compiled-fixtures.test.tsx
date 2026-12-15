@@ -180,7 +180,7 @@ describe('Compiled runOnMainThread background fixtures', () => {
     expect(backgroundArtifact.code).toContain('useMainThreadObject');
     expect(backgroundArtifact.code).toContain('from \'@lynx-js/react\'');
     expect(backgroundArtifact.code).not.toContain('snapshot/');
-    expect(backgroundArtifact.code).not.toContain('__globalSnapshotPatch');
+    expect(backgroundArtifact.code).not.toContain('pageSnapshotRoot');
     expect(backgroundArtifact.code).not.toContain('PatchList');
     expect(backgroundArtifact.code).not.toContain('isRendering');
     expect(mainArtifact.code).toContain(

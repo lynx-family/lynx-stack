@@ -92,6 +92,10 @@ Mixed runtime sections retain their main-thread requirements while removing
 background and cross-thread instructions. The styling reference is preserved
 without this filtering, including CSS background properties.
 
+Main-thread scripts read system metadata from `lynx.SystemInfo`. Render, page
+updates, and GlobalProps updates use `lynx.getEngine()`; teardown uses
+`lynx.getNative()`. ScriptReuse registers those listeners for the author.
+
 The local prompt adapts that guidance to single-file `.lynxml` artifacts and
 takes precedence over imported guidance. Its key constraints are:
 

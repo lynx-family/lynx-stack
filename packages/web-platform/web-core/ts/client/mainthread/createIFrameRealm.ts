@@ -35,6 +35,9 @@ export async function createIFrameRealm(parent: Node): Promise<JSRealm> {
   await iframeReadyPromise;
   const iframeWindow = iframe.contentWindow! as unknown as typeof globalThis;
   const loadScript: (url: string) => Promise<unknown> = async (url) => {
+    if (!iframe.isConnected) {
+      return undefined;
+    }
     const script = iframe.contentDocument!.createElement('script');
     script.fetchPriority = 'high';
     script.defer = true;
@@ -54,6 +57,9 @@ export async function createIFrameRealm(parent: Node): Promise<JSRealm> {
     });
   };
   const loadScriptSync: (url: string) => unknown = (url) => {
+    if (!iframe.isConnected) {
+      return undefined;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open('GET', url, false); // Synchronous request
     xhr.send(null);

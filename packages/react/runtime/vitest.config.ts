@@ -92,10 +92,6 @@ export default defineConfig({
         find: /^@lynx-js\/react\/element-template$/,
         replacement: path.resolve(__dirname, './src/element-template/index.ts'),
       },
-      {
-        find: /^@lynx-js\/react\/experimental\/transfer$/,
-        replacement: path.resolve(__dirname, './src/snapshot/experimental/transfer.ts'),
-      },
       { find: '@lynx-js/react/internal', replacement: path.resolve(__dirname, './src/internal.ts') },
       {
         find: /^@lynx-js\/react-signals\/lepus$/,
@@ -125,7 +121,7 @@ export default defineConfig({
     server: {
       deps: {
         inline: [
-          /@lynx-js\/internal-preact/,
+          /\/node_modules\/(?:@lynx-js\/internal-preact|preact)\//,
         ],
       },
     },
@@ -179,8 +175,8 @@ export default defineConfig({
     },
     setupFiles: [
       path.join(__dirname, './__test__/snapshot/utils/globals.js'),
-      path.join(__dirname, './__test__/snapshot/utils/setup.js'),
       path.join(__dirname, './__test__/snapshot/utils/runtimeProxy.ts'),
+      path.join(__dirname, './__test__/snapshot/utils/setup.js'),
     ],
   },
 });

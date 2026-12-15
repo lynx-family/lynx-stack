@@ -170,6 +170,8 @@ export type Externals = Record<string, string | string[] | ExternalObject>
  * @public
  */
 export const reactLynxExternalsPreset: Externals = {
+  '@lynx-js/lynx-runtime/bts': ['ReactLynx', 'LynxRuntimeBTS'],
+  '@lynx-js/lynx-runtime/mts': ['ReactLynx', 'LynxRuntimeMTS'],
   'react': ['ReactLynx', 'React'],
   '@lynx-js/react': ['ReactLynx', 'React'],
   '@lynx-js/react/internal': ['ReactLynx', 'ReactInternal'],

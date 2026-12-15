@@ -83,6 +83,7 @@
 </style>
 <script thread="main">
 const engine = lynx.getEngine();
+const native = lynx.getNative();
 const tapOptions = {};
 let count = 8;
 let nodes;
@@ -126,6 +127,8 @@ function renderPage() {
   updateCounter();
 }
 
+function ignoreHostUpdate() {}
+
 function cleanup() {
   if (nodes) {
     __RemoveEventListener(nodes.increment, "tap", increment, tapOptions);
@@ -134,10 +137,14 @@ function cleanup() {
   }
   nodes = undefined;
   engine.removeEventListener("__RenderPage", renderPage);
-  engine.removeEventListener("__DestroyLifetime", cleanup);
+  engine.removeEventListener("__UpdatePage", ignoreHostUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+  native.removeEventListener("__DestroyLifetime", cleanup);
 }
 
 engine.addEventListener("__RenderPage", renderPage);
-engine.addEventListener("__DestroyLifetime", cleanup);
+engine.addEventListener("__UpdatePage", ignoreHostUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+native.addEventListener("__DestroyLifetime", cleanup);
 </script>
 </lynx>

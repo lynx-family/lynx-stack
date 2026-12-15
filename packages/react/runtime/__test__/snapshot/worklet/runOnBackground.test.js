@@ -226,4 +226,28 @@ describe('runJSFunction', () => {
 
     expect(trigger).toThrow(`runOnBackground: JS function not found: {"_jsFnId":233,"_execId":${id}}`);
   });
+
+  it('skips sending FunctionCallRet when the background callback destroys the runtime', () => {
+    const fn = vi.fn(() => {
+      destroyWorklet();
+      return 'done';
+    });
+    const id = onPostWorkletCtx({
+      _jsFnId: 234,
+      _fn: fn,
+    })._execId;
+
+    const dispatchSpy = lynx.getCoreContext().dispatchEvent;
+    dispatchSpy.mockClear();
+
+    expect(() => {
+      runJSFunction({
+        obj: { _jsFnId: 234, _execId: id },
+        params: [],
+        resolveId: 9,
+      });
+    }).not.toThrow();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
 });

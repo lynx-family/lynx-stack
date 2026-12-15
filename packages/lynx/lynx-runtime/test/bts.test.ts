@@ -265,21 +265,17 @@ describe('BTS runtime functions', () => {
 
     expect(bindPage().getGlobalProps()).toEqual({ appVer: '1.0.0' });
 
-    // Even when app already has an own updateGlobalProps callback and no onGlobalPropsChanged subscriber is registered,
-    // bindPage().getGlobalProps() stays synced and the pre-existing own callback is invoked:
+    // Pre-existing callbacks on app are replaced when bindPage() takes ownership of host slots:
     app.updateGlobalProps?.({ appVer: '1.1.0' });
-    expect(existingUpdateGlobalProps).toHaveBeenCalledWith({ appVer: '1.1.0' });
+    expect(existingUpdateGlobalProps).not.toHaveBeenCalled();
     expect(bindPage().getGlobalProps()).toEqual({ appVer: '1.1.0' });
 
-    // Even before subscribing to onAppReload, pre-existing own onAppReload callback runs and syncs bindPage().getInitData():
+    // Even before subscribing to onAppReload, reload still syncs bindPage().getInitData() without invoking pre-existing app callbacks:
     app.onAppReload?.(
       { reloaded: 0, count: 5 },
       { processorName: 'preSubReloadProc' },
     );
-    expect(existingReload).toHaveBeenCalledWith(
-      { reloaded: 0, count: 5 },
-      { processorName: 'preSubReloadProc' },
-    );
+    expect(existingReload).not.toHaveBeenCalled();
     expect(bindPage().getInitData()).toEqual({
       raw: true,
       fromTemplate: 'yes',
@@ -319,7 +315,7 @@ describe('BTS runtime functions', () => {
       reloaded: 1,
     });
 
-    // After unsubscribing onAppReload, subsequent reload still syncs bindPage().getInitData() and runs pre-existing own callback:
+    // After unsubscribing onAppReload, subsequent reload still syncs bindPage().getInitData():
     unsubReload();
     app.onAppReload?.(
       { count: 20 },
@@ -350,11 +346,11 @@ describe('BTS runtime functions', () => {
       app.callDestroyLifetimeFun?.();
     }
 
-    // Both pre-existing tt.callDestroyLifetimeFun and bts.bindPage().onDestroy must run, and pre-existing own slots still pass through:
-    expect(existingDestroySpy).toHaveBeenCalledTimes(1);
+    // Only Runtime destroy listeners run; pre-existing app callbacks are never chained:
+    expect(existingDestroySpy).not.toHaveBeenCalled();
     expect(destroySpy).toHaveBeenCalledTimes(1);
     app.updateGlobalProps?.({ appVer: 'post-destroy' });
-    expect(existingUpdateGlobalProps).toHaveBeenCalledTimes(2);
+    expect(existingUpdateGlobalProps).not.toHaveBeenCalled();
     expect(bindPage().getGlobalProps()).toEqual({ appVer: '1.1.0' });
 
     // Listeners are cleaned up on destroy:
@@ -362,17 +358,10 @@ describe('BTS runtime functions', () => {
     expect(updateSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps captured handles bound to their cards across repeated bindPage() calls, and preserves globalProps sync with pre-existing own callback after unsubscribe', () => {
+  it('keeps captured handles bound to their cards across repeated bindPage() calls, and preserves globalProps sync after unsubscribe without chaining pre-existing callbacks', () => {
     hostGlobal.lynx = { __globalProps: { theme: 'host-shared' } };
 
-    const prevUpdateGlobalProps = vi.fn(
-      (next: Record<string, unknown> | undefined) => {
-        // While alive, the Runtime snapshot is updated before the pre-existing callback runs:
-        if (!card1.isDestroyed()) {
-          expect(card1.getGlobalProps()).toEqual(next);
-        }
-      },
-    );
+    const prevUpdateGlobalProps = vi.fn();
     const app1: HostBTSApp = {
       _params: { appGUID: 'card-1', cardType: 'react_nodiff' },
       lynx: { __globalProps: { theme: 'light' } },
@@ -404,7 +393,7 @@ describe('BTS runtime functions', () => {
     expect(card1).not.toBe(card2);
 
     app1.updateGlobalProps?.({ theme: 'dark' });
-    expect(prevUpdateGlobalProps).toHaveBeenCalledTimes(1);
+    expect(prevUpdateGlobalProps).not.toHaveBeenCalled();
     expect(spy1).toHaveBeenCalledWith({ theme: 'dark' });
     expect(spy2).toHaveBeenCalledWith({ theme: 'dark' });
     expect(card1.getGlobalProps()).toEqual({ theme: 'dark' });
@@ -418,7 +407,7 @@ describe('BTS runtime functions', () => {
     unsub1();
     unsub2();
     app1.updateGlobalProps?.({ theme: 'card1-after-unsub' });
-    expect(prevUpdateGlobalProps).toHaveBeenCalledTimes(2);
+    expect(prevUpdateGlobalProps).not.toHaveBeenCalled();
     expect(spy1).toHaveBeenCalledTimes(1);
     expect(spy2).toHaveBeenCalledTimes(1);
     expect(card1.getGlobalProps()).toEqual({ theme: 'card1-after-unsub' });
@@ -432,7 +421,7 @@ describe('BTS runtime functions', () => {
     // When card-1 is destroyed, its Runtime listeners stop while card-2 remains active:
     app1.callDestroyLifetimeFun?.();
     app1.updateGlobalProps?.({ theme: 'ignored-after-destroy' });
-    expect(prevUpdateGlobalProps).toHaveBeenCalledTimes(3);
+    expect(prevUpdateGlobalProps).not.toHaveBeenCalled();
     expect(card1.getGlobalProps()).toEqual({ theme: 'card1-after-unsub' });
     expect(bindPage()).toBe(card2);
   });
@@ -491,7 +480,7 @@ describe('BTS runtime functions', () => {
     app1.updateCardData?.({ b: 2 }, { type: 1, processorName: 'pReset' });
     app1.updateCardData?.({ d: 4 }, { type: 0, processorName: 'pLive' });
 
-    expect(prevUpdateCardData).toHaveBeenCalledTimes(2);
+    expect(prevUpdateCardData).not.toHaveBeenCalled();
     expect(received1).toEqual([
       {
         data: { b: 2 },
@@ -508,7 +497,7 @@ describe('BTS runtime functions', () => {
     expect(() => app1.callDestroyLifetimeFun?.()).toThrow('bts destroy error');
     expect(afterThrowDestroySpy).toHaveBeenCalledTimes(1);
     app1.updateCardData?.({ e: 5 });
-    expect(prevUpdateCardData).toHaveBeenCalledTimes(3);
+    expect(prevUpdateCardData).not.toHaveBeenCalled();
     expect(received1).toHaveLength(2);
     expect(card1.getGlobalProps()).toEqual({});
     expect(card1.getGlobalProps()).toBe(card1.getGlobalProps());
@@ -606,7 +595,7 @@ describe('BTS runtime functions', () => {
         expect(app1.callDestroyLifetimeFun).toBe(hostWrapper);
       }
       if (originalDestroy) {
-        expect(originalDestroy).toHaveBeenCalledTimes(1);
+        expect(originalDestroy).not.toHaveBeenCalled();
       }
       if (sharedHost) {
         expect(bindPage()).toBe(card2);
@@ -748,11 +737,15 @@ describe('BTS host services', () => {
     });
   });
 
-  it('supports non-configurable web-core lazy RPC accessors and prototype-inherited BaseApp methods without deleting slots, and fails fast after baseline sync', () => {
+  it('supports non-configurable web-core lazy RPC accessors and overrides inherited prototype methods without invoking legacy host hooks', () => {
     const proto = {
       updateGlobalProps: vi.fn(),
-      onAppReload: vi.fn(),
-      callDestroyLifetimeFun: vi.fn(),
+      onAppReload: vi.fn(() => {
+        throw new TypeError('legacy ReactApp.onAppReload requires appInstance');
+      }),
+      callDestroyLifetimeFun: vi.fn(() => {
+        throw new TypeError('legacy ReactApp.callDestroyLifetimeFun');
+      }),
     };
     const app = Object.create(proto) as HostBTSApp;
     const rpcSlots: Record<string, unknown> = {};
@@ -778,15 +771,16 @@ describe('BTS host services', () => {
     hostGlobal.tt = app;
     const page = services.bindPage();
 
-    // Prototype method is chained on invocation and stops notifying after unsubscribe:
+    // Inherited prototype methods (such as legacy ReactApp.prototype.onAppReload)
+    // must NOT be chained when bindPage() owns the slot:
     const reloadSpy = vi.fn();
     const stopReload = page.onReload(reloadSpy);
-    app.onAppReload?.({ n: 1 });
-    expect(proto.onAppReload).toHaveBeenCalledTimes(1);
+    expect(() => app.onAppReload?.({ n: 1 })).not.toThrow();
+    expect(proto.onAppReload).not.toHaveBeenCalled();
     expect(reloadSpy).toHaveBeenCalledTimes(1);
     stopReload();
-    app.onAppReload?.({ n: 2 });
-    expect(proto.onAppReload).toHaveBeenCalledTimes(2);
+    expect(() => app.onAppReload?.({ n: 2 })).not.toThrow();
+    expect(proto.onAppReload).not.toHaveBeenCalled();
     expect(reloadSpy).toHaveBeenCalledTimes(1);
 
     // Non-configurable web-core { get, set } accessor supports subscribe -> unsubscribe -> resubscribe -> destroy without TypeError:
@@ -1182,25 +1176,17 @@ function createHostEventEmitter(
 }
 
 describe('BTS global events', () => {
-  it('lazily resolves GlobalEventEmitter in page-priority order and fails explicitly when unavailable', () => {
-    const appModuleEmitter = createHostEventEmitter();
-    const appPropEmitter = createHostEventEmitter();
+  it('lazily resolves GlobalEventEmitter from the bound page lynx.getJSModule and fails explicitly when unavailable', () => {
     const lynxModuleEmitter = createHostEventEmitter();
-    const getAppJSModule = vi.fn((name: string) =>
-      name === 'GlobalEventEmitter' ? appModuleEmitter : undefined
-    );
     const getLynxJSModule = vi.fn((name: string) =>
       name === 'GlobalEventEmitter' ? lynxModuleEmitter : undefined
     );
     const app: HostBTSApp = {
-      getJSModule: getAppJSModule,
-      GlobalEventEmitter: appPropEmitter,
       lynx: { getJSModule: getLynxJSModule },
     };
     hostGlobal.tt = app;
 
     const page = bindPage();
-    expect(getAppJSModule).not.toHaveBeenCalled();
     expect(getLynxJSModule).not.toHaveBeenCalled();
 
     const seen: unknown[] = [];
@@ -1212,16 +1198,14 @@ describe('BTS global events', () => {
         seen.push(args);
       },
     );
-    expect(getAppJSModule).toHaveBeenCalledExactlyOnceWith(
+    expect(getLynxJSModule).toHaveBeenCalledExactlyOnceWith(
       'GlobalEventEmitter',
     );
-    expect(appModuleEmitter.count('host:event')).toBe(1);
-    expect(appPropEmitter.count('host:event')).toBe(0);
-    expect(lynxModuleEmitter.count('host:event')).toBe(0);
+    expect(lynxModuleEmitter.count('host:event')).toBe(1);
 
-    appModuleEmitter.emit('host:event', ['alpha', 2, { ok: true }]);
-    appModuleEmitter.emit('host:event', []);
-    appModuleEmitter.trigger('host:event', { triggered: true });
+    lynxModuleEmitter.emit('host:event', ['alpha', 2, { ok: true }]);
+    lynxModuleEmitter.emit('host:event', []);
+    lynxModuleEmitter.trigger('host:event', { triggered: true });
     expect(receiver).toBeUndefined();
     expect(seen).toEqual([
       ['alpha', 2, { ok: true }],
@@ -1229,29 +1213,8 @@ describe('BTS global events', () => {
       [{ triggered: true }],
     ]);
     stop1();
-    expect(appModuleEmitter.count('host:event')).toBe(0);
+    expect(lynxModuleEmitter.count('host:event')).toBe(0);
 
-    // Falls back to app.GlobalEventEmitter when app.getJSModule returns undefined/null:
-    app.getJSModule = () => undefined;
-    const propSpy = vi.fn();
-    const stop2 = page.onGlobalEvent('prop:event', propSpy);
-    expect(getLynxJSModule).not.toHaveBeenCalled();
-    appPropEmitter.emit('prop:event', [42]);
-    expect(propSpy).toHaveBeenCalledExactlyOnceWith(42);
-    stop2();
-
-    // Falls back to page-bound lynx.getJSModule('GlobalEventEmitter') when app properties are absent:
-    app.GlobalEventEmitter = null;
-    const lynxSpy = vi.fn();
-    const stop3 = page.onGlobalEvent('lynx:event', lynxSpy);
-    expect(getLynxJSModule).toHaveBeenCalledExactlyOnceWith(
-      'GlobalEventEmitter',
-    );
-    lynxModuleEmitter.emit('lynx:event', ['from-lynx']);
-    expect(lynxSpy).toHaveBeenCalledExactlyOnceWith('from-lynx');
-    stop3();
-
-    app.GlobalEventEmitter = undefined;
     delete app.lynx!.getJSModule;
     expect(() => page.onGlobalEvent('missing', vi.fn())).toThrow(
       /GlobalEventEmitter/,
@@ -1261,7 +1224,12 @@ describe('BTS global events', () => {
   it('shares one host listener per event name, deduplicates callbacks, and avoids premature keyboard detector teardown', () => {
     const setModule = vi.fn();
     const emitter = createHostEventEmitter(setModule);
-    hostGlobal.tt = { GlobalEventEmitter: emitter };
+    hostGlobal.tt = {
+      lynx: {
+        getJSModule: (name) =>
+          name === 'GlobalEventEmitter' ? emitter : undefined,
+      },
+    };
     const page = bindPage();
 
     const first = vi.fn();
@@ -1302,7 +1270,12 @@ describe('BTS global events', () => {
 
   it('protects dispatch snapshot mutations and fails fast when a listener throws', () => {
     const emitter = createHostEventEmitter();
-    hostGlobal.tt = { GlobalEventEmitter: emitter };
+    hostGlobal.tt = {
+      lynx: {
+        getJSModule: (name) =>
+          name === 'GlobalEventEmitter' ? emitter : undefined,
+      },
+    };
     const page = bindPage();
 
     const order: string[] = [];
@@ -1342,7 +1315,12 @@ describe('BTS global events', () => {
   it('defers host listener removal during global-event dispatch so sibling host listeners are not skipped', async () => {
     const setModule = vi.fn();
     const emitter = createHostEventEmitter(setModule);
-    hostGlobal.tt = { GlobalEventEmitter: emitter };
+    hostGlobal.tt = {
+      lynx: {
+        getJSModule: (name) =>
+          name === 'GlobalEventEmitter' ? emitter : undefined,
+      },
+    };
     const page = bindPage();
 
     const order: string[] = [];
@@ -1383,21 +1361,24 @@ describe('BTS global events', () => {
     const emitterB = createHostEventEmitter();
     const appA: HostBTSApp = {
       nativeAppId: 'card-a',
-      getJSModule: (name) =>
-        name === 'GlobalEventEmitter' ? emitterA : undefined,
-      GlobalEventEmitter: emitterA,
+      lynx: {
+        getJSModule: (name) =>
+          name === 'GlobalEventEmitter' ? emitterA : undefined,
+      },
     };
     const appB: HostBTSApp = {
       nativeAppId: 'card-b',
-      getJSModule: (name) =>
-        name === 'GlobalEventEmitter' ? emitterB : undefined,
-      GlobalEventEmitter: emitterB,
+      lynx: {
+        getJSModule: (name) =>
+          name === 'GlobalEventEmitter' ? emitterB : undefined,
+      },
     };
     hostGlobal.multiApps = { 'card-a': appA };
     hostGlobal.currentAppId = 'card-a';
     hostGlobal.lynx = {
       getApp: () => hostGlobal.multiApps?.[hostGlobal.currentAppId ?? ''],
-      getJSModule: (name) => hostGlobal.lynx?.getApp?.()?.getJSModule?.(name),
+      getJSModule: (name) =>
+        hostGlobal.lynx?.getApp?.()?.lynx?.getJSModule?.(name),
     };
     const pageA = bindPage();
 
@@ -1414,9 +1395,8 @@ describe('BTS global events', () => {
       eventsA.push(`first:${value}`);
       if (value === 'destroy-now') {
         appA.callDestroyLifetimeFun?.();
-        // Simulate lynx-core app.destroy() clearing GlobalEventEmitter after callDestroyLifetimeFun:
-        appA.GlobalEventEmitter = null;
-        delete appA.getJSModule;
+        // Simulate lynx-core app.destroy() clearing modules after callDestroyLifetimeFun:
+        delete appA.lynx!.getJSModule;
       }
     });
     pageA.onGlobalEvent<[string]>('shared:event', (value) => {
@@ -1469,5 +1449,44 @@ describe('BTS global events', () => {
       /GlobalEventEmitter/,
     );
     expect(emitterB.count('shared:event')).toBe(1);
+  });
+
+  it('shares BTSPageScope across duplicate /bts module copies in the same JS realm without overwriting host slots', async () => {
+    const app: HostBTSApp = { nativeAppId: 'dup-bts-card' };
+    hostGlobal.tt = app;
+
+    vi.resetModules();
+    const firstCopy = await import('../src/bts.js');
+    const pageA = firstCopy.bindPage();
+    const reloadSpy = vi.fn();
+    const globalPropsSpy = vi.fn();
+    const destroySpy = vi.fn();
+    pageA.onReload(reloadSpy);
+    pageA.onGlobalPropsChanged(globalPropsSpy);
+    pageA.onDestroy(destroySpy);
+    const installedReload = app.onAppReload;
+    const installedGlobalProps = app.updateGlobalProps;
+    const installedDestroy = app.callDestroyLifetimeFun;
+
+    // Simulate a second bundled copy of @lynx-js/lynx-runtime/bts in the same realm:
+    vi.resetModules();
+    const secondCopy = await import('../src/bts.js');
+    const pageB = secondCopy.bindPage();
+
+    expect(pageB).toBe(pageA);
+    expect(app.onAppReload).toBe(installedReload);
+    expect(app.updateGlobalProps).toBe(installedGlobalProps);
+    expect(app.callDestroyLifetimeFun).toBe(installedDestroy);
+
+    app.onAppReload?.({ count: 1 });
+    app.updateGlobalProps?.({ theme: 'dark' });
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    expect(globalPropsSpy).toHaveBeenCalledWith({ theme: 'dark' });
+    expect(pageB.getGlobalProps()).toEqual({ theme: 'dark' });
+
+    app.callDestroyLifetimeFun?.();
+    expect(destroySpy).toHaveBeenCalledTimes(1);
+    expect(pageA.isDestroyed()).toBe(true);
+    expect(pageB.isDestroyed()).toBe(true);
   });
 });

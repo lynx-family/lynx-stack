@@ -22,7 +22,7 @@
   </style>
   <script thread="main">
     module.exports.create = function () {
-      let container, title, result, background, reply;
+      let container, title, result, hostBadge, background, reply, emit, lastTitle;
       let revision = 0;
       let ready = false;
       let disposed = false;
@@ -40,9 +40,11 @@
         if (disposed || data.revision !== revision) return;
         __SetAttribute(result.raw, 'text', 'Background thread: ' + data.title);
         __FlushElementTree();
+        emit?.({ type: 'formatted', title: data.title });
       }
 
       function requestFormat(props) {
+        lastTitle = props.title;
         background.dispatchEvent({
           type: 'format-title',
           data: { title: props.title, reply, revision: ++revision },
@@ -52,8 +54,14 @@
       return {
         render(context, props) {
           container = context.container;
+          emit = context.emit;
           title = row(context.pageId, props.title.trim(), 'format-title');
           result = row(context.pageId, 'Background thread: waiting', 'format-result');
+          hostBadge = row(
+            context.pageId,
+            'Host status: ' + (props.badge || 'waiting'),
+            'format-result',
+          );
           reply = 'format-result:' + __GetElementUniqueID(title.text);
         },
         onBackgroundReady(props) {
@@ -65,15 +73,23 @@
         },
         update(props) {
           __SetAttribute(title.raw, 'text', props.title.trim());
-          __SetAttribute(result.raw, 'text', 'Background thread: waiting');
-          if (ready) requestFormat(props);
+          __SetAttribute(
+            hostBadge.raw,
+            'text',
+            'Host status: ' + (props.badge || 'waiting'),
+          );
+          if (props.title !== lastTitle) {
+            __SetAttribute(result.raw, 'text', 'Background thread: waiting');
+            if (ready) requestFormat(props);
+          }
         },
         dispose() {
           disposed = true;
           if (ready) background.removeEventListener(reply, showResult);
           if (title) __RemoveElement(container, title.text);
           if (result) __RemoveElement(container, result.text);
-          container = title = result = background = undefined;
+          if (hostBadge) __RemoveElement(container, hostBadge.text);
+          container = title = result = hostBadge = background = emit = undefined;
         },
       };
     };

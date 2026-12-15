@@ -1,6 +1,8 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import type { Unsubscribe } from '@lynx-js/lynx-runtime';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { useEffect, useMemo, useRef } from '@lynx-js/react/hooks';
 
 /**
@@ -39,23 +41,19 @@ export function useLynxGlobalEventListener<T extends (...args: any[]) => void>(
 ): void {
   'background only';
 
-  const previousArgsRef = useRef<[string, T]>(undefined);
+  const unsubscribeRef = useRef<Unsubscribe>(undefined);
 
   useMemo(() => {
-    if (previousArgsRef.current) {
-      const [eventName, listener] = previousArgsRef.current;
-      lynx.getJSModule('GlobalEventEmitter').removeListener(eventName, listener);
-    }
-    lynx.getJSModule('GlobalEventEmitter').addListener(eventName, listener);
-    previousArgsRef.current = [eventName, listener];
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = bindPage().onGlobalEvent(eventName, (...args: unknown[]) => {
+      listener(...args);
+    });
   }, [eventName, listener]);
 
   useEffect(() => {
     return () => {
-      if (previousArgsRef.current) {
-        const [eventName, listener] = previousArgsRef.current;
-        lynx.getJSModule('GlobalEventEmitter').removeListener(eventName, listener);
-      }
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = undefined;
     };
   }, []);
 }

@@ -52,15 +52,15 @@ declare function useTransition(): [false, typeof startTransition];
 declare function use<T>(resource: Promise<T> | Context<T>): T;
 
 /**
- * Returns a deferred copy of a value.
+ * Returns `value` directly for React API compatibility.
  *
- * Note: This is Preact's `useDeferredValue` implementation, which differs from React's:
- * - React defers the value with interruptible, low-priority rendering
- * - Preact returns the previous value first and updates it in a follow-up render
- *   once the current one has finished, without true concurrent rendering
+ * Note: This is Preact's `useDeferredValue` implementation, which differs fundamentally from React's:
+ * - React defers updating the value with interruptible, low-priority rendering
+ * - Preact currently returns `value` synchronously as an identity function without
+ *   deferring updates or scheduling a follow-up render
  *
- * @param value - The value to defer
- * @returns The deferred value
+ * @param value - The value to pass through
+ * @returns The same `value` passed in
  *
  * @public
  */
@@ -92,12 +92,41 @@ declare function useDeferredValue<T>(value: T): T;
 declare const useInsertionEffect: typeof import('@lynx-js/react').useEffect;
 export { startTransition, use, useDeferredValue, useInsertionEffect, useTransition };
 
-// type for the default export
-declare const _default: typeof import('@lynx-js/react') & {
-  startTransition: typeof startTransition;
-  use: typeof use;
-  useDeferredValue: typeof useDeferredValue;
-  useInsertionEffect: typeof useInsertionEffect;
-  useTransition: typeof useTransition;
-};
+// type for the default export (matches `@lynx-js/react` default export + compat additions)
+declare const _default:
+  & Pick<
+    typeof import('@lynx-js/react'),
+    | 'useState'
+    | 'useReducer'
+    | 'useEffect'
+    | 'useLayoutEffect'
+    | 'useRef'
+    | 'useImperativeHandle'
+    | 'useMemo'
+    | 'useCallback'
+    | 'useContext'
+    | 'useDebugValue'
+    | 'useSyncExternalStore'
+    | 'createContext'
+    | 'createRef'
+    | 'Fragment'
+    | 'isValidElement'
+    | 'Children'
+    | 'Component'
+    | 'PureComponent'
+    | 'memo'
+    | 'forwardRef'
+    | 'Suspense'
+    | 'lazy'
+    | 'createElement'
+    | 'cloneElement'
+    | 'createPortal'
+  >
+  & {
+    startTransition: typeof startTransition;
+    use: typeof use;
+    useDeferredValue: typeof useDeferredValue;
+    useInsertionEffect: typeof useInsertionEffect;
+    useTransition: typeof useTransition;
+  };
 export default _default;

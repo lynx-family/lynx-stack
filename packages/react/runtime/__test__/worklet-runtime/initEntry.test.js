@@ -17,7 +17,7 @@ describe('worklet-runtime init entry', () => {
   beforeEach(() => {
     originalLynx = globalThis.lynx;
     originalSystemInfo = globalThis.SystemInfo;
-    jsContext = { addEventListener: vi.fn() };
+    jsContext = { addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() };
     originalSetTimeout = globalThis.setTimeout;
     originalSetInterval = globalThis.setInterval;
     originalClearTimeout = globalThis.clearTimeout;
@@ -61,7 +61,6 @@ describe('worklet-runtime init entry', () => {
   });
 
   it('initializes the main-thread runtime through the public entry', async () => {
-    globalThis.lynx.SystemInfo = { lynxSdkVersion: '2.15' };
     const { registerWorklet } = await import('@lynx-js/react/worklet-runtime/init');
 
     expect(globalThis.lynxWorkletImpl).toBeDefined();
@@ -84,7 +83,7 @@ describe('worklet-runtime init entry', () => {
     await import('@lynx-js/react/worklet-runtime/init');
 
     expect(globalThis.lynxWorkletImpl._jsFunctionLifecycleManager).toBeDefined();
-    expect('SystemInfo' in globalThis).toBe(false);
+    expect(globalThis.SystemInfo).toBe(globalThis.lynx.SystemInfo);
   });
 
   it('preserves runtime state when the init entry is evaluated again', async () => {

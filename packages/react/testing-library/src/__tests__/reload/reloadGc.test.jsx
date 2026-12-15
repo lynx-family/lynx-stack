@@ -8,7 +8,7 @@ import { useInitData } from '@lynx-js/react';
 
 import { render } from '../..';
 import { reloadTemplate } from './reloadTemplate.js';
-import { resetFirstScreenSyncState } from '../../../../runtime/lib/snapshot/lifecycle/event/firstScreenSync.js';
+import { firstScreenSync } from '../../../../runtime/lib/snapshot/lifecycle/event/firstScreenSync.js';
 
 function App() {
   const { text = 'Hello' } = useInitData() ?? {};
@@ -43,7 +43,12 @@ describe('gc after the rendered tree is replaced', () => {
     const gc = vi.fn();
     mainThreadGlobals().lepusng_gc = gc;
     mainThreadGlobals().__FIRST_SCREEN_SYNC_TIMING__ = 'jsReady';
-    resetFirstScreenSyncState();
+    Object.assign(firstScreenSync, {
+      isSynced: false,
+      eventIdSwap: {},
+      isMarkedReady: false,
+      isTreeReady: false,
+    });
     const { container } = render(<App />, { enableMainThread: true, enableBackgroundThread: false });
 
     lynxTestingEnv.switchToMainThread();

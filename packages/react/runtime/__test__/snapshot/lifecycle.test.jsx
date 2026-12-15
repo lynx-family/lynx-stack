@@ -1,22 +1,20 @@
+import { pageSnapshotRoot } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component, options, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEffect, useLayoutEffect, useState } from '../../src/index';
 import { globalEnvManager } from './utils/envManager';
 import { waitSchedule } from './utils/nativeMethod';
-import { globalCommitTaskMap, replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';
-import {
-  __globalSnapshotPatch,
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';
 import { LifecycleConstant } from '../../src/snapshot/lifecycle/constant';
+import { destroyBackground } from '../../src/snapshot/lifecycle/destroy';
 import { CATCH_ERROR } from '../../src/shared/render-constants';
 import { __root } from '../../src/root';
 import { setupPage, backgroundSnapshotInstanceManager } from '../../src/snapshot';
 import { onFunctionCall, resetFunctionCallReturnListener } from '../../src/core/thread-function-call/return-value.js';
 import { getReloadVersion } from '../../src/core/reload-version.js';
-import { reloadBackground } from '../../src/snapshot/lifecycle/reload.js';
+import { reloadBackground } from '../../src/snapshot/lifecycle/reload-background.js';
+import { injectTt } from '../../src/snapshot/lynx/tt.js';
 import { WorkletEvents } from '../../src/worklet-runtime/bindings/events.js';
 
 beforeAll(() => {
@@ -29,9 +27,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  globalCommitTaskMap.clear();
+  pageSnapshotRoot.reset();
   globalEnvManager.resetEnv();
-  deinitGlobalSnapshotPatch();
   vi.restoreAllMocks();
 });
 
@@ -46,7 +43,7 @@ describe('useEffect', () => {
       return <text>{val}</text>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     globalEnvManager.switchToBackground();
 
     render(<Comp />, __root);
@@ -80,7 +77,7 @@ describe('useEffect', () => {
       return <text>{val}</text>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     render(<Comp />, __root);
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -114,7 +111,7 @@ describe('componentDidMount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -162,7 +159,7 @@ describe('componentDidMount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     render(<Comp />, __root);
@@ -215,7 +212,7 @@ describe('componentWillUnmount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     await waitSchedule();
@@ -306,7 +303,7 @@ describe('componentWillUnmount', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     showA = false;
@@ -375,7 +372,9 @@ describe('componentWillUnmount', () => {
 
     expect(willUnmount).toHaveBeenCalledTimes(1);
 
-    lynx.getApp().callDestroyLifetimeFun();
+    // This hook test shares an App with later cases; only unmount the RL tree.
+    // Host destruction is covered with a fresh App in lifecycle/destroy.test.jsx.
+    destroyBackground();
     expect(willUnmount).toHaveBeenCalledTimes(2);
   });
 });
@@ -404,7 +403,7 @@ describe('BackgroundSnapshotInstance remove', () => {
       return <view>{show && <text>1</text>}</view>;
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     await Promise.resolve().then(() => {});
@@ -591,7 +590,7 @@ describe('componentDidUpdate', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     expect(callback).toHaveBeenCalledTimes(0);
@@ -649,7 +648,7 @@ describe('componentDidUpdate', () => {
       }
     }
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
 
     render(<Comp />, __root);
     expect(callback).toHaveBeenCalledTimes(0);
@@ -684,13 +683,16 @@ describe('componentDidUpdate', () => {
 
 it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners on %s', (boundary) => {
   globalEnvManager.switchToBackground();
+  const previousApp = lynx.getApp();
+  vi.spyOn(lynx, 'getApp').mockReturnValue({ GlobalEventEmitter: previousApp.GlobalEventEmitter });
+  injectTt();
   const context = lynx.getCoreContext();
   const addListener = vi.spyOn(context, 'addEventListener').mockClear();
   const removeListener = vi.spyOn(context, 'removeEventListener').mockClear();
   const oldResolve = vi.fn();
   let patchDuringUnmount = null;
   const unmount = vi.fn(() => {
-    patchDuringUnmount = __globalSnapshotPatch;
+    patchDuringUnmount = pageSnapshotRoot.patch;
     // Cleanup can itself create a pending cross-thread call.
     onFunctionCall(oldResolve);
   });
@@ -707,8 +709,8 @@ it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners 
   try {
     __root.__jsx = <Comp />;
     render(__root.__jsx, __root);
-    initGlobalSnapshotPatch();
-    __globalSnapshotPatch.push('pending patch');
+    pageSnapshotRoot.patch = [];
+    pageSnapshotRoot.patch.push('pending patch');
     onFunctionCall(oldResolve);
 
     if (boundary === 'page close') lynx.getApp().callDestroyLifetimeFun();
@@ -716,13 +718,16 @@ it.each(['page close', 'reload'])('cleans Snapshot patches and return listeners 
 
     expect(unmount).toHaveBeenCalledOnce();
     expect.soft(patchDuringUnmount).toBeUndefined();
-    expect.soft(__globalSnapshotPatch).toBeUndefined();
+    expect.soft(pageSnapshotRoot.patch).toBeUndefined();
     for (const [type, listener] of addListener.mock.calls) {
       if (type === WorkletEvents.FunctionCallRet) {
         expect.soft(removeListener).toHaveBeenCalledWith(type, listener);
       }
     }
 
+    if (boundary === 'page close') {
+      vi.spyOn(lynx, 'getApp').mockReturnValue({ GlobalEventEmitter: previousApp.GlobalEventEmitter });
+    }
     const newResolve = vi.fn();
     const resolveId = onFunctionCall(newResolve);
     const listener = addListener.mock.lastCall[1];

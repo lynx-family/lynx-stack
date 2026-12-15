@@ -6,28 +6,11 @@ import {
   createRunOnMainThread,
   takeDelayedRunOnMainThreadData,
 } from '../../../core/thread-function-call/main-thread.js';
-import type { PendingMainThreadCall, RunOnMainThreadOptions } from '../../../core/thread-function-call/main-thread.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
-import { __globalSnapshotPatch } from '../../lifecycle/patch/snapshotPatch.js';
+import { pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 
-type MainThreadWorkletScheduler = (call: PendingMainThreadCall) => boolean;
-
-const runOnMainThreadOptions: RunOnMainThreadOptions = {
-  shouldDispatchRunOnMainThreadDirectly() {
-    return __globalSnapshotPatch !== undefined && !isRendering.value;
-  },
-};
-
-export function setMainThreadWorkletScheduler(
-  scheduler?: MainThreadWorkletScheduler,
-): MainThreadWorkletScheduler | undefined {
-  const previous = runOnMainThreadOptions.scheduleMainThreadWorklet;
-  runOnMainThreadOptions.scheduleMainThreadWorklet = scheduler;
-  return previous;
-}
-
-const runOnMainThreadImpl = createRunOnMainThread(runOnMainThreadOptions);
+let runOnMainThreadImpl: ReturnType<typeof createRunOnMainThread> | undefined;
 
 /**
  * `runOnMainThread` allows triggering main thread functions on the main thread asynchronously.
@@ -52,7 +35,14 @@ const runOnMainThreadImpl = createRunOnMainThread(runOnMainThreadOptions);
 export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
   fn: Fn,
 ): (...args: Parameters<Fn>) => Promise<R> {
-  return runOnMainThreadImpl(fn);
+  if (__LEPUS__) {
+    throw new Error('runOnMainThread can only be used on the background thread.');
+  }
+  return (runOnMainThreadImpl ??= createRunOnMainThread({
+    shouldDispatchRunOnMainThreadDirectly() {
+      return pageSnapshotRoot.patch !== undefined && !isRendering.value;
+    },
+  }))(fn);
 }
 
 export function resetSnapshotMainThreadFunctionRuntime(): void {

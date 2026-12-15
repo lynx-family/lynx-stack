@@ -46,19 +46,10 @@ export function scopeSetEventHandler<T>(
 }
 
 function getGlobalEventEmitter(scope: BTSPageScope): HostGlobalEventEmitter {
-  let emitter = (scope.app.getJSModule?.('GlobalEventEmitter') as
+  const emitter = getScopeLynx(scope)?.getJSModule?.('GlobalEventEmitter') as
     | HostGlobalEventEmitter
     | null
-    | undefined) ?? scope.app.GlobalEventEmitter;
-  if (!emitter) {
-    const scopeLynx = getScopeLynx(scope);
-    if (scopeLynx && (!scopeLynx.getApp || scopeLynx.getApp() === scope.app)) {
-      emitter = scopeLynx.getJSModule?.('GlobalEventEmitter') as
-        | HostGlobalEventEmitter
-        | null
-        | undefined;
-    }
-  }
+    | undefined;
   if (!emitter) {
     throw new Error('[lynx-runtime/bts] requires GlobalEventEmitter');
   }

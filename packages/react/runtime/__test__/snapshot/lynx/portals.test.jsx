@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,11 +12,7 @@ import { setupPage, SnapshotInstance, snapshotInstanceManager } from '../../../s
 
 const HOLE = null;
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
-import {
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-} from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { snapshotPatchApply } from '../../../src/snapshot/lifecycle/patch/snapshotPatchApply';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { installComponentCompat } from '../../../src/core/component';
@@ -24,7 +21,6 @@ import { clearPendingPortalInsertBefore } from '../../../src/snapshot/lynx/porta
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree } from '../utils/nativeMethod';
 import { backgroundSnapshotInstanceManager } from '../../../src/snapshot';
-import { globalBackgroundSnapshotInstancesToRemove } from '../../../src/snapshot/lifecycle/patch/globalState';
 
 beforeAll(() => {
   installComponentCompat();
@@ -35,8 +31,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   globalEnvManager.resetEnv();
-  // Drain any portal ops queued by previous tests so they don't leak across.
-  clearPendingPortalInsertBefore();
 });
 
 afterEach(() => {
@@ -120,7 +114,7 @@ describe('createPortal', () => {
    * Walks the pre-hydrate → hydrate → unmount path:
    *
    *   1. Background's first render queues the portal child into
-   *      `pendingInsertBefore` (because `__globalSnapshotPatch` is `undefined`
+   *      `pageSnapshotRoot.portalInserts` (because `pageSnapshotRoot.patch` is `undefined`
    *      pre-hydrate).
    *   2. `clearPendingPortalInsertBefore`, called from inside hydrate, replays
    *      the queue: `reconstructInstanceTree` re-emits the portal subtree's
@@ -151,7 +145,7 @@ describe('createPortal', () => {
     // Pre-hydrate: main thread direct render + background render.
     // Background creates the portal child BSI; its `CreateElement` push is
     // dropped (global patch is `undefined`) and `fakeRoot.insertBefore`
-    // queues into `pendingInsertBefore` instead of pushing a patch op.
+    // queues into `pageSnapshotRoot.portalInserts` instead of pushing a patch op.
     mountAndHydrate(<App />);
 
     // After hydrate, the portal subtree should be attached under the host
@@ -214,7 +208,7 @@ describe('createPortal', () => {
     // BSI cleanup is debounced 10s by commit's `setTimeout`; advance to
     // drain. This catches both the regular tree teardown AND the portal
     // subtree (via `fakeRoot.removeChild` enqueueing into
-    // `globalBackgroundSnapshotInstancesToRemove`).
+    // `pageSnapshotRoot.removals`).
     vi.advanceTimersByTime(10000);
     vi.useRealTimers();
 
@@ -225,9 +219,9 @@ describe('createPortal', () => {
 
   /**
    * Pre-hydrate cancellation: a portal child queued by `fakeRoot.insertBefore`
-   * (because `__globalSnapshotPatch` is `undefined`) and then immediately
+   * (because `pageSnapshotRoot.patch` is `undefined`) and then immediately
    * removed by `fakeRoot.removeChild` (still pre-hydrate) must be dropped
-   * from `pendingInsertBefore` so the queue replay during hydrate doesn't
+   * from `pageSnapshotRoot.portalInserts` so the queue replay during hydrate doesn't
    * resurrect a node that was already torn down on background.
    */
   it('drops pre-hydrate inserts that were cancelled before hydrate', () => {
@@ -244,26 +238,26 @@ describe('createPortal', () => {
       );
     }
 
-    // Pre-hydrate: render with portal mounted (queues into `pendingInsertBefore`).
+    // Pre-hydrate: render with portal mounted (queues into `pageSnapshotRoot.portalInserts`).
     globalEnvManager.switchToBackground();
     render(<App show={true} />, __root);
     // Re-render without the portal — Portal unmounts, `fakeRoot.removeChild`
-    // fires while `__globalSnapshotPatch` is still undefined and our
+    // fires while `pageSnapshotRoot.patch` is still undefined and our
     // cancellation path drains the matching tuple from the queue.
     render(<App show={false} />, __root);
 
     // Hydrate flushes the queue — the cancelled child must NOT appear.
     globalEnvManager.switchToMainThread();
-    initGlobalSnapshotPatch();
-    clearPendingPortalInsertBefore();
-    expect(__globalSnapshotPatch).toEqual([]);
+    pageSnapshotRoot.patch = [];
+    clearPendingPortalInsertBefore(pageSnapshotRoot);
+    expect(pageSnapshotRoot.patch).toEqual([]);
   });
 
   /**
    * Portal mounts AFTER hydrate (state flips from "no portal" to "portal").
    * Exercises the post-hydrate branch of `fakeRoot.insertBefore`, where
-   * `__globalSnapshotPatch` is already initialized and the op is pushed
-   * directly instead of going through `pendingInsertBefore`.
+   * `pageSnapshotRoot.patch` is already initialized and the op is pushed
+   * directly instead of going through `pageSnapshotRoot.portalInserts`.
    */
   it('mounts a portal post-hydrate via state change', async () => {
     let setShow;
@@ -298,7 +292,7 @@ describe('createPortal', () => {
    * `BackgroundSnapshotInstance` entries into
    * `backgroundSnapshotInstanceManager`. The bg-side `fakeRoot.removeChild`
    * mirrors `BackgroundSnapshotInstance.removeChild` and enqueues the
-   * removed subtree id into `globalBackgroundSnapshotInstancesToRemove`
+   * removed subtree id into `pageSnapshotRoot.removals`
    * so commit-time `tearDown` (debounced 10s) drops the BSIs.
    */
   it('does not leak BSI entries when a portal is toggled off post-hydrate', async () => {
@@ -508,7 +502,7 @@ describe('serializeNodesRef', () => {
 
 describe('snapshotPatchApply for nodesRef ops', () => {
   beforeEach(() => {
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
   });
 
   /**

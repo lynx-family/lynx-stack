@@ -157,6 +157,7 @@ jobs:
       runs-on: lynx-custom-container
       is-web: true
       codecov-flags: "e2e"
+      web-report-name: "playwright-web-elements-shard${{ matrix.shard }}"
       web-report-path: "packages/web-platform/web-elements/playwright-report"
       run: |
         echo "open files limit before: soft=$(ulimit -Sn), hard=$(ulimit -Hn)"
@@ -385,21 +386,22 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-ubuntu-26.04-medium
-      run: >
-        pnpm
-        --filter @lynx-js/react-runtime
-        --filter @lynx-js/react-transform
-        run test
-        --reporter=github-actions
-        --reporter=dot
-        --reporter=junit
-        --outputFile=test-report.junit.xml
-        --coverage.reporter='json'
-        --coverage.reporter='text'
-        --testTimeout=50000
-        --no-cache
-        --logHeapUsage
-        --silent
+      run: |
+        test_args=(
+          --reporter=github-actions
+          --reporter=dot
+          --reporter=junit
+          --outputFile=test-report.junit.xml
+          --coverage.reporter=json
+          --coverage.reporter=text
+          --testTimeout=50000
+          --no-cache
+          --logHeapUsage
+          --silent
+        )
+        pnpm --filter @lynx-js/react-runtime run test:snapshot "${test_args[@]}"
+        pnpm --filter @lynx-js/react-runtime run test:et "${test_args[@]}"
+        pnpm --filter @lynx-js/react-transform run test "${test_args[@]}"
   test-rust:
     needs: build
     uses: ./.github/workflows/rust.yml
@@ -598,7 +600,8 @@ jobs:
       - web-core-e2e
       - website
     if: always()
-    runs-on: ubuntu-26.04
+    runs-on: lynx-ubuntu-26.04-medium
+    permissions: {}
     name: Done
     steps:
       - run: exit 1

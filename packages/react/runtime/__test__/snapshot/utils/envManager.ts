@@ -1,14 +1,13 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { getJSModule } from './jsModule.js';
+import { getJSModule, resetDefaultLynxApp } from './jsModule.js';
 import {
   BackgroundSnapshotInstance,
   backgroundSnapshotInstanceManager,
+  pageSnapshotRoot,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
-import { setupBackgroundDocument, setupDocument } from '../../../src/document.js';
-import { resetFirstScreenSyncState } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch.js';
+import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
 import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { globalPipelineOptions, setPipeline } from '../../../src/core/performance.js';
@@ -18,6 +17,8 @@ import { hydrationMap } from '../../../src/snapshot/snapshot/snapshotInstanceHyd
 import { snapshotManager } from '../../../src/snapshot/snapshot/definition.js';
 import { takeMainThreadRefInitValuePatch } from '../../../src/core/main-thread-ref-init-value.js';
 import { clearMainThreadRefLastIdForTesting } from '../../../src/core/main-thread-ref.js';
+import { injectCalledByNative } from '../../../src/snapshot/lynx/calledByNative.js';
+import { injectTt } from '../../../src/snapshot/lynx/tt.js';
 
 export class EnvManager {
   root: typeof __root | undefined;
@@ -53,7 +54,6 @@ export class EnvManager {
     this.target.__JS__ = false;
     this.target.__MAIN_THREAD__ = true;
     this.target.__BACKGROUND__ = false;
-    setupDocument();
   }
 
   switchToBackground(): void {
@@ -73,7 +73,6 @@ export class EnvManager {
     this.target.__JS__ = true;
     this.target.__MAIN_THREAD__ = false;
     this.target.__BACKGROUND__ = true;
-    setupBackgroundDocument();
   }
 
   resetEnv(): void {
@@ -94,12 +93,17 @@ export class EnvManager {
     hydrationMap.clear();
     shouldDelayUiOps.value = true;
     clearListGlobal();
-    deinitGlobalSnapshotPatch();
+    pageSnapshotRoot.reset();
     takeMainThreadRefInitValuePatch();
     clearMainThreadRefLastIdForTesting();
-    // `renderPage` no longer resets the first-screen state (it is initialized once
-    // at module load), so reset it here for test isolation across tests.
-    resetFirstScreenSyncState();
+    // `renderPage` / `ssrHydrate` no longer resets the first-screen state (it is
+    // initialized once at module load), so reset it here for test isolation across tests.
+    Object.assign(firstScreenSync, {
+      isSynced: false,
+      eventIdSwap: {},
+      isMarkedReady: false,
+      isTreeReady: false,
+    });
     const workletImpl = this.target.lynxWorkletImpl;
     if (workletImpl?._jsFunctionLifecycleManager?.recreate) {
       workletImpl._jsFunctionLifecycleManager = workletImpl._jsFunctionLifecycleManager.recreate();
@@ -108,8 +112,11 @@ export class EnvManager {
     workletImpl?._refImpl?.clearFirstScreenWorkletRefMap?.();
     workletImpl?._eventDelayImpl?.clearDelayedWorklets?.(true);
     getJSModule('GlobalEventEmitter')?.clear();
+    resetDefaultLynxApp();
     this.switchToBackground();
+    injectTt();
     this.switchToMainThread();
+    injectCalledByNative();
   }
 }
 

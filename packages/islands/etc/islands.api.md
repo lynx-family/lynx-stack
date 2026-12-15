@@ -20,6 +20,16 @@ export interface IslandEntry {
 }
 
 // @public
+export interface IslandEvent {
+    readonly type: string;
+}
+
+// @public
+export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
+    readonly [key: string]: IslandEventValue;
+};
+
+// @public
 export interface IslandModule<Props> {
     create(): IslandRenderer<Props>;
 }
@@ -27,6 +37,10 @@ export interface IslandModule<Props> {
 // @public
 export interface IslandRenderContext {
     readonly container: ElementRef;
+    readonly emit: {
+        <Result = unknown>(this: void, event: IslandEvent & Readonly<Record<string, unknown>>): Promise<Result | undefined>;
+        <Result = unknown>(this: void, event: IslandEvent): Promise<Result | undefined>;
+    };
     readonly page: ElementRef;
     readonly pageId: number;
 }
@@ -40,7 +54,7 @@ export interface IslandRenderer<Props> {
 }
 
 // @public
-export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props): IslandRenderer<Props>;
+export function mountIsland<Props>(bundleName: string, name: string, container: ElementRef, props: Props, emit?: (this: void, event: IslandEvent) => unknown): IslandRenderer<Props>;
 
 // @public
 export function registerInlineIsland(id: string, load: () => unknown): IslandEntry;

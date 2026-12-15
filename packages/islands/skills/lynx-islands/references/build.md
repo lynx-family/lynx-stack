@@ -26,13 +26,13 @@ Other module formats can use their own export syntax as long as the compiled mai
 
 `defineExternalBundleRslibConfig` can assemble the thread entries and styles into an external bundle. Choose the source compiler or DSL plugin that fits the producer. The following LynXML setup is one supported path.
 
-For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand:
+For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The additional `pluginIslands()` from `@lynx-js/islands/rsbuild` supplies the `registerIsland(factory)` shorthand in main-thread `.lynxml` entries:
 
 ```js
 registerIsland(createLabel);
 ```
 
-It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Producers that already export `create` can keep their existing registration and build setup.
+It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Producers that already export `create` can keep their existing registration and build setup. Host event notifications (`context.emit`) do not depend on `pluginIslands()`.
 
 For example, use this `rslib.config.js` to enable the shorthand for a `label.lynxml` document from the [LynXML authoring guide](./lynxml.md):
 
@@ -50,7 +50,7 @@ export default defineExternalBundleRslibConfig({
 }, { engineVersion: '3.9' });
 ```
 
-The named entry `label` identifies the Island within the bundle. Match the build's `engineVersion` to the document. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
+The named entry `label` identifies the Island within the bundle. The bundle uses the document’s declared engine version. When building multiple LynXML entries into one bundle, give them the same `engine-version`. JavaScript-only bundles use the configured `engineVersion`, which defaults to `3.5`. For this LynXML setup, leave `require` unshadowed in the background script so the build can register the document's stylesheet.
 
 `pluginIslands()` also defines `__ISLAND__` as `true` in both thread scripts. If the LynXML source also needs to open directly in a native host for debugging, load the [Direct native preview](./lynxml-direct-preview.md) reference for the guarded entry.
 
@@ -63,6 +63,10 @@ pluginIslands({ inline: { label: './xml/label.lynxml' } });
 ```
 
 Use this plugin alongside the host's DSL plugin, such as `pluginReactLynx()`.
+Inline resources inherit the host's engine version and page settings. Hosts with
+LynXML document lookup warn about a different `engine-version` or an ignored
+root `config` attribute. Set shared page options with `pluginLynxConfig()`
+in the host build. Older hosts skip these checks.
 The path resolves relative to the build root. The build reads and watches the
 XML file, extracts both scripts and its stylesheet, and includes the generated
 code and CSS in every entry of the current bundle. Application code does not import XML as a
@@ -138,7 +142,7 @@ use suitable class and event names when multiple producers coexist.
 
 The built Island is embedded within another host's UI. The host provides its surrounding UI and a mount container, loads the Island bundle, passes props and manages the renderer's lifecycle. The producer renders its own nodes inside that container.
 
-ReactLynx is one possible host environment. Import `Island` from `@lynx-js/islands/react` and place `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} />` inside the host's component tree. The ReactLynx adapter manages the container and renderer lifecycle, and the Island runtime loads the renderer and adopts its stylesheet.
+ReactLynx is one possible host environment. Import `Island` from `@lynx-js/islands/react` and place `<Island entry={{ url: bundleUrl, name: 'label' }} props={{ title: 'Hello' }} onEvent={handleEvent} onError={handleError} />` inside the host's component tree. Only `onError` and `onEvent` accept Island callback functions; `props` must contain only JSON-serializable basic data because non-serializable values such as functions are lost across threads and cannot be received inside the Island. The ReactLynx adapter manages the container, background event registration, and renderer lifecycle, and the Island runtime loads the renderer and adopts its stylesheet.
 
 For a bundle that must participate in the first frame when available within the wait budget, use `entry={{ url: bundleUrl, name: 'label', mode: 'sync' }}`. On Native, this calls `fetchBundle().wait(5)` when the resource is still pending. The default `'async'` mode uses immediately available resources and otherwise keeps loading without blocking. A timed-out wait or a platform without `wait()` uses asynchronous completion. Both modes share the request and result, and changing the mode keeps an already mounted renderer. Background initialization still triggers `onBackgroundReady` separately.
 

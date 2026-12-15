@@ -17,6 +17,7 @@ import type { Cloneable } from './Cloneable.js';
  */
 export interface EngineMessageEvent {
   type: string;
+  origin: 'ENGINECONTEXT' | 'NATIVECONTEXT';
   /**
    * The engine call's positional arguments, or `undefined` for an event that
    * carries none - `__DestroyLifetime` is a bare teardown signal, so it does
@@ -26,7 +27,7 @@ export interface EngineMessageEvent {
 }
 
 /**
- * The object returned by `lynx.getEngine()` on the main thread.
+ * Host-side event target. Scripts receive only the listener methods.
  *
  * This is the web counterpart of `ContextProxy::Type::kEngine`
  * (`core/runtime/common/bindings/event/context_proxy.h`). Unlike
@@ -46,7 +47,7 @@ export interface LynxEngineContext {
     listener: (event: EngineMessageEvent) => void,
     options?: boolean | EventListenerOptions,
   ): void;
-  dispatchEvent(event: EngineMessageEvent): number;
+  dispatchEvent(event: Omit<EngineMessageEvent, 'origin'>): number;
   /**
    * Whether at least one listener is currently registered for `type`.
    *
@@ -56,3 +57,8 @@ export interface LynxEngineContext {
    */
   hasEventListener(type: string): boolean;
 }
+
+export type LynxHostEventSource = Pick<
+  LynxEngineContext,
+  'addEventListener' | 'removeEventListener'
+>;

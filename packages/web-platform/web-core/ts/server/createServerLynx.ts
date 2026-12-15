@@ -5,12 +5,15 @@
  */
 
 import type { MainThreadLynx } from '../types/MainThreadLynx.js';
-import type { Cloneable } from '../types/index.js';
+import type { Cloneable, LynxContextEventTarget } from '../types/index.js';
+import { LynxEngineContextImpl } from '../client/mainthread/LynxEngineContext.js';
 
 export function createServerLynx(
   globalProps: Cloneable,
   customSections: Record<string, Cloneable>,
+  engineContext = new LynxEngineContextImpl(),
 ): MainThreadLynx {
+  const nativeContext = new LynxEngineContextImpl('NATIVECONTEXT');
   let pipelineIdInc = 0;
   return {
     // SSR has no host view from which to resolve main-thread modules.
@@ -33,6 +36,9 @@ export function createServerLynx(
       // Return a basic mock for SSR
       return {} as any;
     },
+    getCoreContext() {
+      return {} as LynxContextEventTarget;
+    },
     getDevtool() {
       // SSR renders once, so there are no CSS hot updates to apply.
       return {
@@ -40,16 +46,10 @@ export function createServerLynx(
       };
     },
     getEngine() {
-      // SSR renders the first frame only; there is no engine lifetime to
-      // observe, so hand back an inert proxy. `hasEventListener` reporting
-      // `false` keeps the engine on the direct `globalThis.renderPage` path,
-      // matching how SSR drives rendering today.
-      return {
-        addEventListener() {},
-        removeEventListener() {},
-        dispatchEvent: () => 0,
-        hasEventListener: () => false,
-      };
+      return engineContext.source;
+    },
+    getNative() {
+      return nativeContext.source;
     },
     requestAnimationFrame(cb: () => void) {
       // Invoke immediately or ignore in SSR

@@ -42,6 +42,10 @@ Keep inline injection and external entry registration composable in `pluginIslan
 
 Keep inline resource configuration, virtual entry generation and script/style injection in `src/rsbuild/inline.ts`. Let `src/rsbuild/index.ts` own the public plugin options, shared build flag and external entry registration, then compose the inline setup afterward so it does not replace the external entry exports.
 
+When the host exposes the LynXML document lookup and template hooks, compare inline LynXML's declared engine version with the host's final encoding target. Older hosts must still register and compile inline resources without this check. Share one parsed document per XML path and compilation across both thread loaders, style extraction and metadata consumers; do not walk the module graph. Parse the loader's source when available. If persistent module caching skips the loaders, read through the compilation's input filesystem on demand and share that pending parse. Warn once per mismatched document in each host bundle without changing that target or rejecting the build.
+
+Warn once per inline LynXML file and host bundle when the document declares `config`, independently of any engine version warning. Name the file and bundle, point to `pluginLynxConfig()` in the host build, and preserve the host's page settings.
+
 When inspecting loader paths in build tests, remove the loader query and normalize backslashes to forward slashes before comparing path suffixes. Rspack returns native Windows paths with their loader options appended.
 
 Await TASM decoder results before inspecting them: `decode_wasm` returns a Promise, unlike `decode_napi`. Cover the WASM decoder in the inline build fixture on non-Windows platforms as well so missing awaits cannot hide behind native-only local tests.
@@ -54,6 +58,16 @@ Place the LynXML background interaction example after the basic renderer and bef
 
 Use short event names in Island examples and append the instance's element ID to reply event names. Add namespaces or protocol versions only when the integration needs them.
 
+For producer-to-host events, use `allocateIslandInstanceId()` on the background thread per mount, not an element ID or adapter-local counter. Keep the ID stable across updates and unsubscribe on replacement or unmount. Preserve single-argument `onBackgroundReady(props)` for previews and hosts without event support; producers must tolerate a missing context.
+
+Match React readiness to the mount ID, not just the resource URL and name. A return to the same entry after a pending replacement is a new mount. Test an immediate producer reply from its readiness hook. Do not delay props updates or replay events when `onEvent` is enabled after readiness.
+
+Use one fixed emitter event for producer-to-host notifications, with the instance ID in the argument list. Share the sender with the build plugin. Model Core's live `forEach` and in-place `splice` in dispatch tests: another bundle can unsubscribe a host listener while Core is still iterating, so remove local registrations immediately but defer detaching the empty router.
+
+Keep the event constraint structural: a string `type` is sufficient for a named interface, including nested payloads. Use a function-valued `onEvent` prop so strict function parameter checking applies. Invoke handlers without a receiver and keep synchronous error reporting separate from caller-owned promise rejections. Support optional background-only reply callbacks as the third argument to `emitIslandEvent` (and second argument to `onEvent` / `registerIslandEventListener`), wrapped once with no receiver, preserving 0/1 argument arity, and guarded so calls after listener cleanup, entry switch, or unmount are ignored without consuming active listeners' once guard.
+
 Pass an explicit empty object for payload-free preview handshake messages, including Runtime `sendMessage` calls. Native ContextProxy dispatch requires `data`; make the test bridge reject missing or undefined payloads so VM tests catch this native binding error.
 
 Describe direct native preview using the project's existing development server to expose the raw `.lynxml` URL, without requiring a particular HTTP server tool. When opening a React Island host on Android, verify that both the host URL and the resource URLs compiled into it are reachable through ADB reverse; a reused server can listen on a different port from the embedded resource URLs.
+
+Use the standard external bundle config for Island producers. Vanilla requires all direct LynXML entries in each external bundle to declare the same engine version. Separate bundles may use different versions. Inline resources inherit their containing bundle’s target. Verify version precedence by decoding the emitted bundle.

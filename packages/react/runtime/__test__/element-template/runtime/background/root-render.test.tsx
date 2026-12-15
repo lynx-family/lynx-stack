@@ -1,11 +1,18 @@
-import { options } from 'preact';
+import { Component, options } from 'preact';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
+import { MainThreadRef } from '../../../../src/core/main-thread-ref.js';
+import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
+import {
+  installElementTemplateCommitHook,
+  resetElementTemplateCommitState,
+} from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import {
@@ -13,6 +20,7 @@ import {
   isElementTemplateRendering,
 } from '../../../../src/element-template/background/render-scope.js';
 import { callDestroyLifetimeFun } from '../../../../src/element-template/native/callDestroyLifetimeFun.js';
+import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import { root, useEffect, useState } from '../../../../src/element-template/index.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
 import { __root } from '../../../../src/element-template/runtime/page/root-instance.js';
@@ -116,6 +124,48 @@ describe('ElementTemplate root render timing', () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
+  it('finishes host destruction without sending refs created by unmount or passive cleanup', async () => {
+    installElementTemplateCommitHook();
+    const page = bindPage();
+    page.onDestroy(callDestroyLifetimeFun);
+    const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
+    const cleaned: string[] = [];
+    class Child extends Component {
+      override componentWillUnmount() {
+        new MainThreadRef('unmount');
+        cleaned.push('unmount');
+      }
+      override render() {
+        return null;
+      }
+    }
+    function App() {
+      useEffect(() => () => {
+        new MainThreadRef('effect');
+        cleaned.push('effect');
+      }, []);
+      return <Child />;
+    }
+
+    new MainThreadRef('live');
+    root.render(<App />);
+    await Promise.resolve();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: ElementTemplateLifecycleConstant.updateMTRefInitValue,
+      data: JSON.stringify([[1, 'live']]),
+    });
+    dispatch.mockClear();
+
+    lynx.getApp().callDestroyLifetimeFun();
+
+    expect(page.isDestroyed()).toBe(true);
+    expect(cleaned.sort()).toEqual(['effect', 'unmount']);
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({
+      type: ElementTemplateLifecycleConstant.updateMTRefInitValue,
+    }));
+    expect(takeMainThreadRefInitValuePatch()).toEqual([]);
+  });
+
   it('keeps render scope hook installation idempotent', () => {
     expect(() => {
       installElementTemplateRenderScopeHooks();
@@ -131,7 +181,7 @@ describe('ElementTemplate root render timing', () => {
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0')).toBeNull();
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:1')).toBeUndefined();
     expect((__root as BackgroundPageRootInstance).getRawAttributeSlot(1)).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('keeps the keyed replacement attrs when the old helper cleanup runs', async () => {

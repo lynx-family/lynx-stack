@@ -32,8 +32,11 @@ function globals(values) {
 }
 
 beforeEach(async () => {
-  ({ initializeIslandBackground, mountIsland, requestIslandBundle } =
-    await loadRuntime());
+  ({
+    initializeIslandBackground,
+    mountIsland,
+    requestIslandBundle,
+  } = await loadRuntime());
   const page = { id: 0 };
   globals({
     __GetPageElement: () => page,
@@ -536,18 +539,27 @@ test('mount context uses the current page and each resolved container without ca
   mountIsland('context', 'card', firstContainer, { title: 'First' });
   page = nextPage;
   mountIsland('context', 'card', nextContainer, { title: 'Next' });
-  assert.deepEqual(contexts, [
-    [{
-      page: firstPage,
-      pageId: 0,
-      container: firstContainer,
-    }, { title: 'First' }],
-    [{
-      page: nextPage,
-      pageId: 9,
-      container: nextContainer,
-    }, { title: 'Next' }],
-  ]);
+  assert.equal(contexts.length, 2);
+  assert.equal(typeof contexts[0][0].emit, 'function');
+  assert.equal(typeof contexts[1][0].emit, 'function');
+  assert.deepEqual(
+    contexts.map(([{ page: p, pageId, container }, props]) => [
+      { page: p, pageId, container },
+      props,
+    ]),
+    [
+      [{
+        page: firstPage,
+        pageId: 0,
+        container: firstContainer,
+      }, { title: 'First' }],
+      [{
+        page: nextPage,
+        pageId: 9,
+        container: nextContainer,
+      }, { title: 'Next' }],
+    ],
+  );
   assert.equal(loads, 1);
 });
 
@@ -588,4 +600,64 @@ test('a missing mount page or container disposes the renderer before its render 
     assert.equal(renders, 0);
     assert.equal(disposals, 1);
   }
+});
+
+test('mountIsland passes emit into render context and resolves sync, async, and default replies', async () => {
+  const received = [];
+  let defaultEmit;
+  let customEmit;
+  let asyncEmit;
+  globals({
+    lynx: {
+      loadScript: () => ({
+        create: () => ({
+          render(context, props) {
+            if (props.mode === 'custom') {
+              customEmit = context.emit;
+            } else if (props.mode === 'async') {
+              asyncEmit = context.emit;
+            } else {
+              defaultEmit = context.emit;
+            }
+          },
+          update: () => undefined,
+          dispose: () => undefined,
+        }),
+      }),
+    },
+    __LoadStyleSheet: undefined,
+    __AdoptStyleSheet: undefined,
+  });
+
+  mountIsland('emit-bundle', 'card', { id: 1 }, { mode: 'default' });
+  assert.equal(typeof defaultEmit, 'function');
+  assert.equal(await defaultEmit({ type: 'ignored' }), undefined);
+
+  mountIsland(
+    'emit-bundle',
+    'card',
+    { id: 2 },
+    { mode: 'custom' },
+    event => {
+      received.push(event);
+      return { accepted: true };
+    },
+  );
+  assert.equal(typeof customEmit, 'function');
+  assert.deepEqual(await customEmit({ type: 'submitted', ok: true }), {
+    accepted: true,
+  });
+  assert.deepEqual(received, [{ type: 'submitted', ok: true }]);
+
+  mountIsland(
+    'emit-bundle',
+    'card',
+    { id: 3 },
+    { mode: 'async' },
+    async event => {
+      await Promise.resolve();
+      return { echoed: event.type };
+    },
+  );
+  assert.deepEqual(await asyncEmit({ type: 'ping' }), { echoed: 'ping' });
 });

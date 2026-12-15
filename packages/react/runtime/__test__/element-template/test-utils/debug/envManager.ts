@@ -8,7 +8,6 @@ import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-threa
 import { clearMainThreadRefLastIdForTesting } from '../../../../src/core/main-thread-ref.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { resetTimingState } from '../../../../src/core/performance.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
 import { BackgroundPageRootInstance } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { __root, setRoot } from '../../../../src/element-template/runtime/page/root-instance.js';
@@ -64,7 +63,6 @@ export class ElementTemplateEnvManager {
     this.target.__JS__ = true;
     this.target.__MAIN_THREAD__ = false;
     this.target.__BACKGROUND__ = true;
-    setupBackgroundElementTemplateDocument();
 
     fn?.();
 

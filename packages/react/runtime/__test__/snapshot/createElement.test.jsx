@@ -12,7 +12,6 @@ import { __root } from '../../src/root';
 import { globalEnvManager } from './utils/envManager';
 import { snapshotManager } from '../../src/snapshot';
 import { injectUpdateMainThread } from '../../src/snapshot/lifecycle/patch/updateMainThread';
-import { __globalSnapshotPatch } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { createRef, render } from 'preact';
 import { useState } from 'preact/hooks';
 import { clearCommitTaskId, replaceCommitHook } from '../../src/snapshot/lifecycle/patch/commit';

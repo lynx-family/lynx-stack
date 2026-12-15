@@ -70,6 +70,8 @@ definePage({
     );
     expect(compiled.text.length).toBeGreaterThan(source.length);
     const lifecycle = new Map<string, (event?: unknown) => void>();
+    const native = new EventTarget();
+    const unsubscribeNative = rstest.spyOn(native, 'removeEventListener');
     const events = new Map<string, (event?: unknown) => void>();
     const eventOptions = new Map<string, unknown>();
     const appEvents = new Map<string, (event?: unknown) => void>();
@@ -118,6 +120,7 @@ definePage({
     const context = {
       bridge,
       lynx: {
+        getNative: () => native,
         getEngine: () => ({
           addEventListener: (name: string, handler: () => void) =>
             lifecycle.set(name, handler),
@@ -182,7 +185,8 @@ definePage({
     runInNewContext(main, context);
     const render = lifecycle.get('__RenderPage')!;
     const update = lifecycle.get('__UpdatePage')!;
-    const destroy = lifecycle.get('__DestroyLifetime')!;
+    expect(lifecycle.has('__DestroyLifetime')).toBe(false);
+    lifecycle.get('__UpdateGlobalProps')!({ data: [{ count: 99 }] });
     update({ data: [{ count: 99 }] });
     expect(createPage).not.toHaveBeenCalled();
     render({ data: [{ count: 4 }] });
@@ -214,8 +218,12 @@ definePage({
     appEvents.get('patch')!({ data: 12 });
     expect(texts[0]?.children).toEqual(['12']);
     expect(flush).toHaveBeenCalledTimes(6);
-    destroy();
-    destroy();
+    native.dispatchEvent(new Event('__DestroyLifetime'));
+    native.dispatchEvent(new Event('__DestroyLifetime'));
+    expect(unsubscribeNative).toHaveBeenCalledWith(
+      '__DestroyLifetime',
+      expect.any(Function),
+    );
     tap();
     render();
     update();
@@ -237,6 +245,8 @@ test.each([
   'definePage({render() { createFragment(page, pageId); }});',
   'definePage({render() { __CreatePage("0", 0); }});',
   'definePage({}); lynx.getEngine();',
+  'definePage({}); lynx.getNative();',
+  'definePage({}); lynx["getNative"]();',
   'const x = "<template>fake</template>";',
 ])('rejects invalid reuse contract without executing source: %s', script => {
   expect(() =>

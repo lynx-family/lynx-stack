@@ -111,6 +111,18 @@ const reactLynxExternalTemplate = {
     mainThread: { sectionPath: 'ReactLynx__main-thread' },
     async: false,
   },
+  '@lynx-js/lynx-runtime/bts': {
+    libraryName: ['ReactLynx', 'LynxRuntimeBTS'],
+    background: { sectionPath: 'ReactLynx' },
+    mainThread: { sectionPath: 'ReactLynx__main-thread' },
+    async: false,
+  },
+  '@lynx-js/lynx-runtime/mts': {
+    libraryName: ['ReactLynx', 'LynxRuntimeMTS'],
+    background: { sectionPath: 'ReactLynx' },
+    mainThread: { sectionPath: 'ReactLynx__main-thread' },
+    async: false,
+  },
   preact: {
     libraryName: ['ReactLynx', 'Preact'],
     background: { sectionPath: 'ReactLynx' },

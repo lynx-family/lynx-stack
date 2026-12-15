@@ -1,5 +1,15 @@
 # @lynx-js/externals-loading-webpack-plugin
 
+## 0.6.0
+
+### Minor Changes
+
+- Support `{ expr: string }` for `ExternalValue.libraryName` to select the library name or subpath array with a runtime JavaScript expression. ([#4473](https://github.com/lynx-family/lynx-stack/pull/4473))
+
+### Patch Changes
+
+- Increase the default synchronous external bundle loading timeout from 2 seconds to 5 seconds to match ReactLynx lazy bundle loading. Explicit `timeout` options continue to override the default. ([#4440](https://github.com/lynx-family/lynx-stack/pull/4440))
+
 ## 0.5.0
 
 ### Minor Changes

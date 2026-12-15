@@ -6,8 +6,7 @@
 import { render, options, Component, createElement, process } from 'preact';
 import { beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
-import { setupDocument } from '../../../src/document';
-import { setupPage, snapshotInstanceManager } from '../../../src/snapshot';
+import { SnapshotInstance, setupPage, snapshotInstanceManager } from '../../../src/snapshot';
 import { initProfileHook } from '../../../src/snapshot/debug/profileHooks';
 import { globalPatchOptions } from '../../../src/snapshot/lifecycle/patch/commit';
 import { useState } from '../../../src/index';
@@ -26,13 +25,12 @@ import {
 describe('profile', () => {
   let scratch;
   beforeAll(() => {
-    setupDocument();
     setupPage(__CreatePage('0', 0));
   });
 
   beforeEach(() => {
     snapshotInstanceManager.clear();
-    scratch = document.createElement('root');
+    scratch = new SnapshotInstance('root');
     lynx.performance.profileMark.mockClear();
   });
 

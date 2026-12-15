@@ -224,6 +224,7 @@
 </style>
 <script thread="main">
 const engine = lynx.getEngine();
+const native = lynx.getNative();
 const backgroundThread = lynx.getJSContext();
 const page = __CreatePage("0", 0);
 const pageId = __GetElementUniqueID(page);
@@ -431,8 +432,9 @@ function renderPage() {
   requestForecast(0);
 }
 
+function ignoreHostUpdate() {}
+
 function cleanup() {
-  backgroundThread.dispatchEvent({ type: destroyLifetimeEventName });
   backgroundThread.removeEventListener(
     forecastResultEventName,
     onForecastResult,
@@ -441,7 +443,9 @@ function cleanup() {
     __RemoveEventListener(node, "tap", handler, tapOptions);
   }
   engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener(destroyLifetimeEventName, cleanup);
+  engine.removeEventListener("__UpdatePage", ignoreHostUpdate);
+  engine.removeEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+  native.removeEventListener(destroyLifetimeEventName, cleanup);
   cityTabs.length = 0;
   cityTabTexts.length = 0;
   locationText = undefined;
@@ -458,10 +462,13 @@ function cleanup() {
 
 backgroundThread.addEventListener(forecastResultEventName, onForecastResult);
 engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener(destroyLifetimeEventName, cleanup);
+engine.addEventListener("__UpdatePage", ignoreHostUpdate);
+engine.addEventListener("__UpdateGlobalProps", ignoreHostUpdate);
+native.addEventListener(destroyLifetimeEventName, cleanup);
 </script>
 <script thread="background">
 const mainThread = lynx.getCoreContext();
+const native = lynx.getNative();
 const forecastRequestEventName = "WeatherForecastRequest";
 const forecastResultEventName = "WeatherForecastResult";
 const destroyLifetimeEventName = "__DestroyLifetime";
@@ -534,7 +541,7 @@ function cleanup() {
     forecastRequestEventName,
     onForecastRequest,
   );
-  mainThread.removeEventListener(destroyLifetimeEventName, cleanup);
+  native.removeEventListener(destroyLifetimeEventName, cleanup);
   if (forecastTimer !== undefined) {
     clearTimeout(forecastTimer);
     forecastTimer = undefined;
@@ -542,6 +549,6 @@ function cleanup() {
 }
 
 mainThread.addEventListener(forecastRequestEventName, onForecastRequest);
-mainThread.addEventListener(destroyLifetimeEventName, cleanup);
+native.addEventListener(destroyLifetimeEventName, cleanup);
 </script>
 </lynx>

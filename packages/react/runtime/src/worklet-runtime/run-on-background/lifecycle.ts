@@ -1,6 +1,8 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { onDestroy, sendMessage } from '@lynx-js/lynx-runtime/mts';
+
 import { WorkletEvents } from '../bindings/events.js';
 import { profile } from '../utils/profile.js';
 
@@ -17,12 +19,17 @@ class JsFunctionLifecycleManager {
   private willFire = false;
   private active = true;
   private registry: FinalizationRegistry<number>;
+  private unsubDestroy: () => void;
 
   constructor() {
     this.registry = new FinalizationRegistry<number>(this.removeRef.bind(this));
+    this.unsubDestroy = onDestroy(() => {
+      this.dispose();
+    });
   }
 
   addRef(execId: number, objToRef: object): void {
+    if (!this.active) return;
     if (this.retainedObjects.has(objToRef)) {
       return;
     }
@@ -37,6 +44,7 @@ class JsFunctionLifecycleManager {
   }
 
   removeRef(execId: number): void {
+    if (!this.active) return;
     const rc = this.execIdRefCount.get(execId)!;
     if (rc > 1) {
       this.execIdRefCount.set(execId, rc - 1);
@@ -54,6 +62,10 @@ class JsFunctionLifecycleManager {
 
   dispose(): void {
     this.active = false;
+    this.execIdRefCount.clear();
+    this.execIdSetToFire.clear();
+    this.willFire = false;
+    this.unsubDestroy();
   }
 
   recreate(): JsFunctionLifecycleManager {
@@ -66,11 +78,14 @@ class JsFunctionLifecycleManager {
     this.willFire = false;
     if (this.execIdSetToFire.size === 0) return;
     profile('JsFunctionLifecycleManager.fire', () => {
-      lynx.getJSContext().dispatchEvent({
-        type: WorkletEvents.releaseBackgroundWorkletCtx,
-        data: Array.from(this.execIdSetToFire),
-      });
-      this.execIdSetToFire.clear();
+      try {
+        sendMessage(
+          WorkletEvents.releaseBackgroundWorkletCtx,
+          Array.from(this.execIdSetToFire),
+        );
+      } finally {
+        this.execIdSetToFire.clear();
+      }
     });
   }
 }

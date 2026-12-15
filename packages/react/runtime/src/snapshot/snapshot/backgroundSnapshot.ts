@@ -10,6 +10,7 @@
 
 import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { DEFAULT_ENTRY_NAME } from './constants.js';
 import { createCloneSnapshot, createRuntimeSnapshot, snapshotManager } from './definition.js';
 import type { Snapshot } from './definition.js';
 import { DynamicPartType } from './dynamicPartType.js';
@@ -18,8 +19,14 @@ import type { PlatformInfo } from './platformInfo.js';
 import { reconstructInstanceTree } from './reconstructInstanceTree.js';
 import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
 import type { Ref } from './ref.js';
-import { snapshotCreatorMap } from './snapshot.js';
-import { snapshotCreatorRuntime } from './snapshotCreatorMap.js';
+import type { SnapshotCreator } from './snapshotCreatorMap.js';
+import {
+  setOnDevSnapshotCreated,
+  setSnapshotCreatorMap,
+  snapshotCreatorMap,
+  snapshotCreatorRuntime,
+} from './snapshotCreatorMap.js';
+import { createSnapshotTextNode } from './snapshotDocument.js';
 import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
@@ -30,13 +37,7 @@ import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
-import { globalBackgroundSnapshotInstancesToRemove } from '../lifecycle/patch/globalState.js';
-import {
-  SnapshotOperation,
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  takeGlobalSnapshotPatch,
-} from '../lifecycle/patch/snapshotPatch.js';
+import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
 import { diffArrayAction, diffArrayLepus } from '../renderToOpcodes/hydrate.js';
@@ -151,8 +152,15 @@ function prepareSpreadForCommit(
   return committed ?? spread;
 }
 
+const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');
+
 export class BackgroundSnapshotInstance {
-  constructor(public type: string) {
+  get ownerDocument(): BackgroundSnapshotRoot {
+    return (this as unknown as { [OWNER_DOCUMENT]: BackgroundSnapshotRoot })[OWNER_DOCUMENT];
+  }
+
+  constructor(public type: string, ownerDocument: BackgroundSnapshotRoot = pageSnapshotRoot) {
+    (this as unknown as { [OWNER_DOCUMENT]: BackgroundSnapshotRoot })[OWNER_DOCUMENT] = ownerDocument;
     // Suspense uses 'div'
     if (!snapshotManager.values.has(type) && type !== 'div') {
       if (snapshotCreatorMap[type]) {
@@ -170,7 +178,7 @@ export class BackgroundSnapshotInstance {
     const id = this.__id = backgroundSnapshotInstanceManager.nextId += 1;
     backgroundSnapshotInstanceManager.values.set(id, this);
 
-    __globalSnapshotPatch?.push(SnapshotOperation.CreateElement, type, id);
+    ownerDocument.patch?.push(SnapshotOperation.CreateElement, type, id);
   }
 
   __id: number;
@@ -225,7 +233,7 @@ export class BackgroundSnapshotInstance {
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
     } else {
-      __globalSnapshotPatch?.push(
+      this.ownerDocument.patch?.push(
         SnapshotOperation.InsertBefore,
         this.__id,
         node.__id,
@@ -278,7 +286,8 @@ export class BackgroundSnapshotInstance {
   }
 
   removeChild(node: BackgroundSnapshotInstance): void {
-    __globalSnapshotPatch?.push(
+    const doc = this.ownerDocument;
+    doc.patch?.push(
       SnapshotOperation.RemoveChild,
       this.__id,
       node.__id,
@@ -316,7 +325,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
-    globalBackgroundSnapshotInstancesToRemove.push(node.__id);
+    doc.removals.push(node.__id);
   }
 
   tearDown(): void {
@@ -342,8 +351,9 @@ export class BackgroundSnapshotInstance {
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
       profileStart('ReactLynx::BSI::setAttribute');
     }
+    const snapshotPatch = this.ownerDocument.patch;
     if (key === 'values') {
-      if (__globalSnapshotPatch) {
+      if (snapshotPatch) {
         const oldValues = this.__values;
         if (oldValues) {
           for (let index = 0; index < (value as unknown[]).length; index++) {
@@ -353,7 +363,7 @@ export class BackgroundSnapshotInstance {
               index,
             );
             if (needUpdate) {
-              __globalSnapshotPatch.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 this.__id,
                 index,
@@ -368,7 +378,7 @@ export class BackgroundSnapshotInstance {
             const { valueToCommit } = this.setAttributeImpl((value as unknown[])[index], null, index);
             patch[index] = valueToCommit;
           }
-          __globalSnapshotPatch.push(
+          snapshotPatch.push(
             SnapshotOperation.SetAttributes,
             this.__id,
             patch,
@@ -414,7 +424,7 @@ export class BackgroundSnapshotInstance {
       (this.__values ??= [])[key] = value;
       this.syncListItemPlatformInfo();
     }
-    __globalSnapshotPatch?.push(
+    snapshotPatch?.push(
       SnapshotOperation.SetAttribute,
       this.__id,
       key,
@@ -514,6 +524,93 @@ export class BackgroundSnapshotInstance {
   }
 }
 
+// Kept standalone rather than extending `SnapshotDocument` so bundlers can
+// prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
+// out of main-thread bundles.
+export class BackgroundSnapshotRoot {
+  patch: SnapshotPatch | undefined;
+  removals: number[] = [];
+  readonly portalInserts: unknown[] = [];
+  readonly commitTasks: Map<number, () => void> = new Map();
+
+  createElement(type: string): BackgroundSnapshotInstance {
+    return new BackgroundSnapshotInstance(type, this);
+  }
+
+  createElementNS(_namespace: string | null, type: string): BackgroundSnapshotInstance {
+    return this.createElement(type);
+  }
+
+  createTextNode(text: string | number): BackgroundSnapshotInstance {
+    return createSnapshotTextNode(this, text);
+  }
+
+  takePatch(): SnapshotPatch | undefined {
+    const patch = this.patch;
+    if (patch) {
+      this.patch = [];
+    }
+    return patch;
+  }
+
+  takeRemovals(): number[] {
+    const removals = this.removals;
+    this.removals = [];
+    return removals;
+  }
+
+  reset(): void {
+    this.patch = undefined;
+    this.removals = [];
+    this.portalInserts.length = 0;
+    this.commitTasks.clear();
+  }
+}
+
+export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot();
+
+if (__DEV__ && __JS__) {
+  const devOnlySentSnapshots = new Set<string>();
+  setSnapshotCreatorMap(
+    new Proxy(snapshotCreatorMap, {
+      set(target, prop: string, value: SnapshotCreator) {
+        // The page's HMR registration only emits after its first screen.
+        // Standalone bundle creators (URL-prefixed keys) are available on both threads.
+        if (pageSnapshotRoot.patch && !prop.includes(':')) {
+          pageSnapshotRoot.patch.push(
+            SnapshotOperation.DEV_ONLY_AddSnapshot,
+            prop,
+            value.toString(),
+          );
+          devOnlySentSnapshots.add(prop);
+        } else {
+          devOnlySentSnapshots.delete(prop);
+        }
+        target[prop] = value;
+        return true;
+      },
+    }),
+  );
+  setOnDevSnapshotCreated((uniqID, entryName) => {
+    // For Lazy Bundle, their entryName is not DEFAULT_ENTRY_NAME.
+    // We need to set the entryName correctly for HMR.
+    if (
+      pageSnapshotRoot.patch
+      && entryName !== DEFAULT_ENTRY_NAME
+      // `uniqID` will be `https://example.com/main.lynx.bundle:__snapshot_835da_eff1e_1` when loading a standalone lazy bundle after hydration.
+      && !uniqID.includes(':')
+      && devOnlySentSnapshots.has(uniqID)
+    ) {
+      pageSnapshotRoot.patch.push(
+        SnapshotOperation.DEV_ONLY_SetSnapshotEntryName,
+        uniqID,
+        entryName,
+      );
+      devOnlySentSnapshots.delete(uniqID);
+    }
+  });
+}
+
 export function hydrate(
   before: SerializedSnapshotInstance,
   after: BackgroundSnapshotInstance,
@@ -523,7 +620,8 @@ export function hydrate(
     profileStart('ReactLynx::BSI::hydrate');
   }
   try {
-    initGlobalSnapshotPatch();
+    const root = after.ownerDocument;
+    const snapshotPatch: SnapshotPatch = root.patch = [];
 
     const helper = (
       before: SerializedSnapshotInstance,
@@ -581,7 +679,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.SetAttribute,
                   after.__id,
                   index,
@@ -591,7 +689,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 after.__id,
                 index,
@@ -619,7 +717,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.SetAttribute,
                   after.__id,
                   key,
@@ -629,7 +727,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.SetAttribute,
                 after.__id,
                 key,
@@ -697,7 +795,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.RemoveChild,
                   before.id,
                   node.id,
@@ -706,7 +804,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.RemoveChild,
                 before.id,
                 node.id,
@@ -726,7 +824,7 @@ export function hydrate(
                 },
               });
               try {
-                __globalSnapshotPatch!.push(
+                snapshotPatch.push(
                   SnapshotOperation.InsertBefore,
                   before.id,
                   node.id,
@@ -737,7 +835,7 @@ export function hydrate(
                 profileEnd();
               }
             } else {
-              __globalSnapshotPatch!.push(
+              snapshotPatch.push(
                 SnapshotOperation.InsertBefore,
                 before.id,
                 node.id,
@@ -812,8 +910,9 @@ export function hydrate(
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
     clearQueuedRefs();
-    clearPendingPortalInsertBefore();
-    return takeGlobalSnapshotPatch()!;
+    clearPendingPortalInsertBefore(root);
+    root.patch = [];
+    return snapshotPatch;
   } finally {
     if (shouldProfile) {
       profileEnd();

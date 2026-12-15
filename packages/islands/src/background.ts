@@ -5,6 +5,21 @@
 import { fetchIslandBundle } from './bundle.js';
 import { loadInlineIsland } from './inline.js';
 
+/** A JSON value that can travel in an Island event. @public */
+export type IslandEventValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly IslandEventValue[]
+  | { readonly [key: string]: IslandEventValue };
+
+/** A named notification from one Island instance. Producers must keep all event fields JSON-serializable. @public */
+export interface IslandEvent {
+  /** The business action reported by the producer. */
+  readonly type: string;
+}
+
 const initializedBundles = new Map<string, Set<string>>();
 
 /**

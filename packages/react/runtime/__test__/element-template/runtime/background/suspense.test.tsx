@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { BackgroundElementTemplateInstance } from '../../../../src/element-template/background/instance.js';
+import {
+  BackgroundElementTemplateInstance,
+  pageElementTemplateRoot,
+} from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { root, Suspense, lazy } from '../../../../src/element-template/index.js';
 import { loadLazyBundle } from '../../../../src/core/lynx/lazy-bundle.js';
@@ -198,7 +200,7 @@ function markTreeMaterializedByHydration(instance: BackgroundElementTemplateInst
 
 function markRenderedTreeHydrated(): void {
   markTreeMaterializedByHydration(getBackgroundRoot());
-  markElementTemplateHydrated();
+  pageElementTemplateRoot.hydrated = true;
 }
 
 function parseUpdateOps(stream: ElementTemplateUpdateCommandStream): ParsedOp[] {

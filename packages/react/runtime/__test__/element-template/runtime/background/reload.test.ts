@@ -7,11 +7,9 @@ import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capabili
 import { getReloadVersion } from '../../../../src/core/reload-version.js';
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
   uninstallElementTemplateCommitHookForTesting,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -19,6 +17,7 @@ import {
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { root } from '../../../../src/element-template/index.js';
@@ -52,7 +51,6 @@ describe('ElementTemplate background reload', () => {
     resetElementTemplateHydrationListener();
     backgroundElementTemplateInstanceManager.clear();
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateHydrationListener();
   });
 
@@ -122,7 +120,7 @@ describe('ElementTemplate background reload', () => {
     setEtAttrPlan(oldView.type, [0, adaptRefAttrSlot]);
     oldView.setAttribute('attributeSlots', [callbackRef]);
     oldView.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     dispatch.mockClear();
 
     vi.useFakeTimers();

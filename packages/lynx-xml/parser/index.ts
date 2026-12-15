@@ -54,6 +54,10 @@ export interface LynxXMLParseError {
 export interface LynxXMLParseSuccess {
   /** Indicates that parsing succeeded. */
   success: true;
+  /** The engine version declared by the root `<lynx>` element. */
+  engineVersion: string;
+  /** The JSON object declared by the optional `config` attribute on `<lynx>`. */
+  config?: Record<string, unknown>;
   /**
    * The content of the `<style>` section. `undefined` when the document has no
    * `<style>` section, which is legal.
@@ -136,46 +140,27 @@ function isOpeningTag(
     && (source[boundary] === '>' || isASCIIWhitespace(source[boundary]!));
 }
 
-/**
- * Matches exactly one quoted attribute, optionally with a specific value.
- */
-function isQuotedAttribute(
+function readQuotedAttribute(
   attributes: string,
   attributeName: string,
-  expectedValue?: string,
-): boolean {
-  if (attributes.length === 0) {
-    return false;
-  }
+): string | undefined {
   if (!attributes.startsWith(attributeName)) {
-    return false;
+    return undefined;
   }
   let rest = trimASCIIWhitespace(attributes.slice(attributeName.length));
   if (rest.length === 0 || !rest.startsWith('=')) {
-    return false;
+    return undefined;
   }
   rest = trimASCIIWhitespace(rest.slice(1));
   const quote = rest[0];
   if (rest.length < 3 || (quote !== '"' && quote !== '\'')) {
-    return false;
+    return undefined;
   }
   const closingQuote = rest.indexOf(quote, 1);
   if (closingQuote !== rest.length - 1 || closingQuote <= 1) {
-    return false;
+    return undefined;
   }
-  return expectedValue === undefined
-    || rest.slice(1, closingQuote) === expectedValue;
-}
-
-function isEngineVersionAttribute(attributes: string): boolean {
-  return isQuotedAttribute(attributes, 'engine-version');
-}
-
-function isThreadAttribute(
-  attributes: string,
-  thread: 'main' | 'background',
-): boolean {
-  return isQuotedAttribute(attributes, 'thread', thread);
+  return rest.slice(1, closingQuote);
 }
 
 interface SectionSlot {
@@ -186,6 +171,8 @@ interface SectionSlot {
 class LynxXMLParser {
   #source: string;
   #position = 0;
+  #engineVersion = '';
+  #config?: Record<string, unknown>;
   #style: string | undefined;
   #mainThreadScript: string | undefined;
   #backgroundThreadScript: string | undefined;
@@ -260,6 +247,8 @@ class LynxXMLParser {
     }
     return {
       success: true,
+      engineVersion: this.#engineVersion,
+      ...(this.#config && { config: this.#config }),
       style: this.#style,
       mainThreadScript: this.#mainThreadScript,
       backgroundThreadScript: this.#backgroundThreadScript,
@@ -304,24 +293,57 @@ class LynxXMLParser {
 
   #consumeRootStart(): boolean {
     const source = this.#source;
-    const openingTagEnd = source.indexOf('>', this.#position + 1);
-    if (openingTagEnd === -1) {
+    const engineVersionError =
+      '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute';
+    // Consume complete quoted values so a '>' inside JSON stays in the value.
+    const attribute =
+      /[\t\n\f\r ]+(engine-version|config)[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)')/uy;
+    let cursor = this.#position + '<lynx'.length;
+    attribute.lastIndex = cursor;
+    for (let match; (match = attribute.exec(source)) !== null;) {
+      const value = match[2] ?? match[3]!;
+      if (match[1] === 'engine-version') {
+        if (!value || this.#engineVersion) {
+          return this.#fail(cursor, engineVersionError);
+        }
+        this.#engineVersion = value;
+      } else if (!this.#readConfig(value, cursor)) {
+        return false;
+      }
+      cursor = attribute.lastIndex;
+    }
+    while (cursor < source.length && isASCIIWhitespace(source[cursor]!)) {
+      cursor++;
+    }
+    if (!source.includes('>', cursor)) {
       return this.#fail(this.#position, 'unterminated \'<lynx>\' opening tag');
     }
-    const openingTag = trimASCIIWhitespace(
-      source.slice(this.#position + 1, openingTagEnd),
-    );
-    const tagNameEnd = openingTag.search(/[\t\n\f\r ]/u);
-    const attributes = tagNameEnd === -1
-      ? ''
-      : trimASCIIWhitespace(openingTag.slice(tagNameEnd));
-    if (!isEngineVersionAttribute(attributes)) {
-      return this.#fail(
-        this.#position,
-        '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute',
-      );
+    if (!this.#engineVersion) {
+      return this.#fail(this.#position, engineVersionError);
     }
-    this.#position = openingTagEnd + 1;
+    if (source[cursor] !== '>') {
+      return this.#fail(cursor, 'invalid \'<lynx>\' attribute');
+    }
+    this.#position = cursor + 1;
+    return true;
+  }
+
+  #readConfig(value: string, offset: number): boolean {
+    if (this.#config) {
+      return this.#fail(offset, 'duplicate \'config\' attribute');
+    }
+    let config: unknown;
+    try {
+      config = JSON.parse(value);
+    } catch {
+      return this.#fail(offset, 'invalid JSON in \'config\' attribute');
+    }
+    if (
+      config === null || typeof config !== 'object' || Array.isArray(config)
+    ) {
+      return this.#fail(offset, '\'config\' must be a JSON object');
+    }
+    this.#config = config as Record<string, unknown>;
     return true;
   }
 
@@ -379,14 +401,15 @@ class LynxXMLParser {
       };
     } else if (tagName === 'script') {
       closingTag = '</script>';
-      if (isThreadAttribute(attributes, 'main')) {
+      const thread = readQuotedAttribute(attributes, 'thread');
+      if (thread === 'main') {
         slot = {
           assign: (content) => {
             this.#mainThreadScript = content;
           },
           isSeen: () => this.#mainThreadScript !== undefined,
         };
-      } else if (isThreadAttribute(attributes, 'background')) {
+      } else if (thread === 'background') {
         slot = {
           assign: (content) => {
             this.#backgroundThreadScript = content;

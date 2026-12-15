@@ -16,12 +16,6 @@ type RefToken = [
 
 const refEffectQueue = /*#__PURE__*/ new OrdinaryRefEffectQueue<RefProxy, RefToken>();
 
-let SnapshotRefProxy = RefProxy;
-
-export function setSnapshotRefProxy(proxy: typeof RefProxy = RefProxy): void {
-  SnapshotRefProxy = proxy;
-}
-
 type Ref = OrdinaryRef<RefProxy> & {
   __ref?: { value: number };
 };
@@ -94,7 +88,7 @@ function applyQueuedRefs(): void {
   if (!refEffectQueue.hasPending()) {
     return;
   }
-  refEffectQueue.flush(([refAttr, snapshotType]) => new SnapshotRefProxy(refAttr, snapshotType));
+  refEffectQueue.flush(([refAttr, snapshotType]) => new RefProxy(refAttr, snapshotType));
 }
 
 function queueRefAttrUpdate(

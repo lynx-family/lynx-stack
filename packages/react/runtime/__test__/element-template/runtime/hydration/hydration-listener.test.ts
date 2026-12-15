@@ -11,7 +11,7 @@ import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-threa
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { getReloadVersion, increaseReloadVersion } from '../../../../src/core/reload-version.js';
 import * as elementTemplateAlog from '../../../../src/element-template/debug/alog.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -20,9 +20,11 @@ import {
   installElementTemplatePatchListener,
   resetElementTemplatePatchListener,
 } from '../../../../src/element-template/native/patch-listener.js';
+import { callDestroyLifetimeFun } from '../../../../src/element-template/native/callDestroyLifetimeFun.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { PerformanceTimingFlags, PipelineOrigins, globalPipelineOptions } from '../../../../src/core/performance.js';
@@ -78,10 +80,6 @@ function createSerializedTemplate(handleId: number, templateKey: string): Serial
 
 interface LynxMock {
   getJSContext(): { dispatchEvent(event: { type: string; data: unknown }): number };
-}
-
-interface TTMock {
-  callDestroyLifetimeFun?: () => void;
 }
 
 function parseUpdateEventData(data: unknown): unknown {
@@ -434,7 +432,7 @@ describe('ElementTemplate hydration listener', () => {
       envManager.switchToBackground();
 
       expect(reportError).not.toHaveBeenCalled();
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(oldListId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(oldItemId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(list);
@@ -672,8 +670,8 @@ describe('ElementTemplate hydration listener', () => {
       expect(reportError).toHaveBeenCalledExactlyOnceWith(
         failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
       );
-      expect(globalCommitContext.ops).toEqual([]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([]);
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
@@ -721,7 +719,7 @@ describe('ElementTemplate hydration listener', () => {
     expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(after);
   });
 
-  it('cleans up hydrate listener via tt.callDestroyLifetimeFun', () => {
+  it('cleans up hydrate listener on background destroy', () => {
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -730,8 +728,7 @@ describe('ElementTemplate hydration listener', () => {
     backgroundRoot.appendChild(after);
     const oldId = after.instanceId;
 
-    const tt = lynx.getApp() as unknown as TTMock;
-    tt.callDestroyLifetimeFun?.();
+    callDestroyLifetimeFun();
 
     envManager.switchToMainThread();
     const instances: SerializedCompiledNode[] = [createSerializedTemplate(-1, '_et_test')];

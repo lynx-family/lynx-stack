@@ -2,12 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createProcessData } from '../../../src/core/lynx-data-processors';
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
-import { deinitGlobalSnapshotPatch } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import {
   InitDataConsumer,
   InitDataProvider,
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  deinitGlobalSnapshotPatch();
+  pageSnapshotRoot.patch = undefined;
   elementTree.clear();
   vi.restoreAllMocks();
 });
@@ -724,6 +724,17 @@ describe('triggerDataUpdated', () => {
 });
 
 describe('triggerDataUpdated when jsReady is enabled', () => {
+  it('does not mutate shared host options while adding the first-screen data-updated receipt', () => {
+    renderPage({ msg: 'init' });
+    const options = Object.freeze({ pipelineOptions: { pipelineID: 'shared-update' } });
+    updatePage({ msg: 'update' }, options);
+    const flushOptions = __FlushElementTree.mock.calls.at(-1)[1];
+    expect(options).toEqual({ pipelineOptions: { pipelineID: 'shared-update' } });
+    expect(flushOptions).toEqual({ ...options, triggerDataUpdated: true });
+    expect(flushOptions).not.toBe(options);
+    expect(flushOptions.pipelineOptions).toBe(options.pipelineOptions);
+  });
+
   beforeEach(() => {
     globalThis.__FIRST_SCREEN_SYNC_TIMING__ = 'jsReady';
   });
@@ -780,15 +791,7 @@ describe('triggerDataUpdated when jsReady is enabled', () => {
       expect(__FlushElementTree.mock.calls).toMatchInlineSnapshot(`
         [
           [
-            <page
-              cssId="default-entry-from-native:0"
-            >
-              <text>
-                <raw-text
-                  text="update"
-                />
-              </text>
-            </page>,
+            undefined,
             {
               "triggerDataUpdated": true,
             },
@@ -881,15 +884,7 @@ describe('triggerDataUpdated when jsReady is enabled', () => {
       expect(globalThis.__FlushElementTree.mock.calls).toMatchInlineSnapshot(`
         [
           [
-            <page
-              cssId="default-entry-from-native:0"
-            >
-              <text>
-                <raw-text
-                  text="init"
-                />
-              </text>
-            </page>,
+            undefined,
             {},
           ],
         ]

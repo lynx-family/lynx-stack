@@ -6,7 +6,6 @@ import { backgroundElementTemplateInstanceManager } from '../../../../src/elemen
 import {
   clearEventState,
   flushPendingEvents,
-  publicComponentEvent,
   publishEvent,
   resetEventStateForRuntime,
 } from '../../../../src/element-template/prop-adapters/event.js';
@@ -68,23 +67,13 @@ describe('ElementTemplate event bridge', () => {
     globalThis.__ALOG__ = false;
     const alog = console.alog as unknown as { mock: { calls: unknown[][] }; mockClear(): void };
     alog.mockClear();
-    const handler = vi.fn();
+    const handler = vi.fn(() => false);
     createEventInstance(-9, [0, adaptEventAttrSlot], [handler]);
 
-    publishEvent('-9:0:', { type: 'tap' });
+    expect(publishEvent('-9:0:', { type: 'tap' })).toBeUndefined();
 
     expect(handler).toHaveBeenCalledWith({ type: 'tap' });
     expect(alog.mock.calls).toHaveLength(0);
-  });
-
-  it('dispatches publicComponentEvent through the same handler lookup', () => {
-    const handler = vi.fn();
-    const eventData = { type: 'tap' };
-    createEventInstance(-2, [0, adaptEventAttrSlot], [handler]);
-
-    publicComponentEvent('component-id', '-2:0:', eventData);
-
-    expect(handler).toHaveBeenCalledWith(eventData);
   });
 
   it('dispatches direct and spread event values from their owning raw slots', () => {

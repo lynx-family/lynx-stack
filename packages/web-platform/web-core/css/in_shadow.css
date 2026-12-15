@@ -1,13 +1,20 @@
 @import url("./index.css");
 @import url("@lynx-js/web-elements/index.css");
 
+[lynx-default-display-linear="false"],
 [lynx-default-display-linear="false"] * {
   --lynx-display: flex;
   --lynx-display-toggle: var(--lynx-display-flex);
 }
 
+[lynx-default-overflow-visible="true"],
 [lynx-default-overflow-visible="true"] x-view {
   overflow: visible;
+}
+
+:where([part="page"]:not([lynx-enable-css-inheritance="true"]))
+  :where(x-text, inline-text) {
+  font-family: var(--lynx-host-font-family, inherit);
 }
 
 /* Keep specificity low enough for authored text styles to override inheritance.

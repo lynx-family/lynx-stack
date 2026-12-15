@@ -15,6 +15,7 @@ import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
 import { LynxEncodePlugin, LynxTemplatePlugin } from '../src/index.js';
 
+// Based on the multi-entry regression cases in lynx-family/lynx-stack#4510.
 const context = dirname(fileURLToPath(import.meta.url));
 
 const entries = ['main', 'second'];
@@ -27,7 +28,7 @@ async function build(
     | 'lazy-bundle-multi-entry-importer/both-main',
   mode: 'development' | 'production',
   backgroundFilename: string,
-  layers: 'background' | 'both' | 'none' = 'background',
+  layers: 'background' | 'both' | 'shared-main-thread' | 'none' = 'background',
 ) {
   const output = mkdtempSync(join(tmpdir(), 'tmpl-multi-entry-'));
   onTestFinished(() => rmSync(output, { recursive: true, force: true }));
@@ -43,11 +44,13 @@ async function build(
       const file = `./fixtures/${fixture.replace(/main$/, entry)}.js`;
       return [
         [entry, {
-          import: file,
+          import: layers === 'shared-main-thread' && entry === 'main'
+            ? ['./fixtures/lazy-bundle-multi-entry/util.js', file]
+            : file,
           ...(layers === 'none' ? {} : { layer: 'test:background' }),
           filename: `.lynx/${entry}/${backgroundFilename}`,
         }],
-        ...(layers === 'both'
+        ...(layers === 'both' || layers === 'shared-main-thread'
           ? [[`${entry}__main-thread`, {
             import: file,
             layer: 'test:main-thread',
@@ -55,14 +58,16 @@ async function build(
           }]]
           : []),
       ];
-    })) as Record<string, { import: string; layer?: string; filename: string }>,
-    experiments: { layers: true },
+    })) as Record<
+      string,
+      { import: string | string[]; layer?: string; filename: string }
+    >,
     output: {
       iife: false,
       path: output,
       chunkFilename: 'async/[name].js',
     },
-    optimization: { chunkIds: 'named', minimize: false },
+    optimization: { chunkIds: 'named', minimize: false, splitChunks: false },
     plugins: [
       ...entries.map(entry =>
         new LynxTemplatePlugin({
@@ -171,6 +176,44 @@ async function build(
 }
 
 describe('lazy bundle imported by several entries', () => {
+  test.each(['development', 'production'] as const)(
+    'pairs a shared main-thread chunk with each background without common chunks (%s)',
+    async mode => {
+      const { stats, lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates } =
+        await build(
+          'lazy-bundle-multi-entry/same-main',
+          mode,
+          mode === 'production'
+            ? 'background.[contenthash:8].js'
+            : 'background.js',
+          'shared-main-thread',
+        );
+
+      const urls = entries.map(entry => {
+        const background = lazyBundlesOf(entry);
+        expect(background).toHaveLength(1);
+        expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(background);
+        const [url] = background;
+        expect(stats.compilation.getAsset(url!)).toBeDefined();
+        expect(lazyMainThreadTemplates.get(url!)).toHaveLength(1);
+        expect(lazyTemplates.get(url!)).toHaveLength(1);
+        return url!;
+      });
+      const [main, second] = urls;
+      expect(main).not.toBe(second);
+      expect(lazyMainThreadTemplates.get(main!)).toStrictEqual(
+        lazyMainThreadTemplates.get(second!),
+      );
+      expect(lazyTemplates.get(main!)![0]).not.toContain('UTIL_MODULE_BODY');
+      expect(lazyTemplates.get(second!)![0]).toContain('UTIL_MODULE_BODY');
+      expect(
+        stats.compilation.getAssets().filter(asset =>
+          asset.name.startsWith('async/')
+        ),
+      ).toHaveLength(0);
+    },
+  );
+
   test.each(
     [
       ['development', 'background.js'],

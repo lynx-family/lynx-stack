@@ -6,7 +6,6 @@ import { options } from 'preact';
 import './core/hooks/react.js';
 
 import { setupComponentStack } from './core/component-stack.js';
-import { document, setupBackgroundDocument } from './document.js';
 import { lynxQueueMicrotask } from './shared/microtask.js';
 import { isProfiling } from './shared/profile.js';
 import { initElementPAPICallAlog } from './snapshot/alog/elementPAPICall.js';
@@ -70,10 +69,7 @@ if (typeof __ALOG_ELEMENT_API__ !== 'undefined' && __ALOG_ELEMENT_API__) {
 }
 
 function initBackgroundRuntime(): void {
-  // Trick Preact and TypeScript to accept our custom document adapter.
-  options.document = document as unknown as Document;
   options.requestAnimationFrame = lynxQueueMicrotask;
-  setupBackgroundDocument();
   injectTt();
   addCtxNotFoundEventListener();
 

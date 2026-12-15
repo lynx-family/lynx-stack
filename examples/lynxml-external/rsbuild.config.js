@@ -9,13 +9,21 @@ const mathBundleURL = new URL(
     ?? `http://localhost:${port}/math.lynx.bundle`,
 );
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   source: {
     entry: { host: './src/index.jsx' },
     define: {
       __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href),
       __LABEL_BUNDLE_URL__: JSON.stringify(
         `http://localhost:${port}/label.lynx.bundle`,
+      ),
+      __SLOW_LABEL_BUNDLE_URL__: JSON.stringify(
+        command === 'dev'
+          ? `http://localhost:${port}/slow/label.lynx.bundle`
+          : `http://localhost:${port}/label.lynx.bundle`,
+      ),
+      __MISSING_BUNDLE_URL__: JSON.stringify(
+        `http://localhost:${port}/missing.lynx.bundle`,
       ),
     },
   },
@@ -27,10 +35,20 @@ export default defineConfig({
   server: {
     port,
     strictPort: true,
+    setup: ({ server }) => {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === '/slow/label.lynx.bundle') {
+          req.url = '/label.lynx.bundle';
+          setTimeout(next, 2500);
+          return;
+        }
+        next();
+      });
+    },
     publicDir: [
       { name: 'xml', copyOnBuild: false },
       { name: 'dist-external-bundle/math' },
       { name: 'dist-external-bundle/label' },
     ],
   },
-});
+}));

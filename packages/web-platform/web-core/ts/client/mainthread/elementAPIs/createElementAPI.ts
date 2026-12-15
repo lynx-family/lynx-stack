@@ -62,13 +62,17 @@ const {
   set_inline_styles_in_key_value_vec,
 } = wasmInstance;
 
-function dispatchLynxViewLoadEvent(host: HTMLElement & { url?: string }) {
+function dispatchLynxViewLoadEvent(
+  host: HTMLElement & { url?: string },
+  timing?: Record<string, number>,
+) {
   host.dispatchEvent(
     new CustomEvent('load', {
       detail: {
         statusCode: 0,
         statusMessage: 'success',
         url: host.url ?? '',
+        ...(timing ? { timing } : {}),
       },
       bubbles: true,
       cancelable: true,
@@ -657,13 +661,16 @@ export function createElementAPI(
         backgroundThread.markTiming('ui_operation_flush_start', pipelineId);
         rootDom.appendChild(page);
         (rootDom.host as HTMLElement).style.display = 'flex';
-        dispatchLynxViewLoadEvent(
-          rootDom.host as HTMLElement & { url?: string },
-        );
         backgroundThread.markTiming('ui_operation_flush_end', pipelineId);
         backgroundThread.markTiming('layout_end', pipelineId);
         backgroundThread.markTiming('dispatch_end', pipelineId);
         backgroundThread.flushTimingInfo();
+        dispatchLynxViewLoadEvent(
+          rootDom.host as HTMLElement & { url?: string },
+          backgroundThread.setupTiming
+            ? { ...backgroundThread.setupTiming }
+            : undefined,
+        );
       }
       const timingFlagsAll = page?.parentNode
         ? timingFlags.concat(wasmContext.take_timing_flags())

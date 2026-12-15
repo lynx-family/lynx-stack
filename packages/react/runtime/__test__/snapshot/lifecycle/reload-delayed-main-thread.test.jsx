@@ -13,8 +13,8 @@ import { resetFunctionCallReturnListener } from '../../../src/core/thread-functi
 import { root } from '../../../src/lynx-api.js';
 import { __root } from '../../../src/root.js';
 import { destroyBackground } from '../../../src/snapshot/lifecycle/destroy.js';
-import { globalCommitTaskMap } from '../../../src/snapshot/lifecycle/patch/commit.js';
-import { reloadBackground } from '../../../src/snapshot/lifecycle/reload.js';
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
+import { reloadBackground } from '../../../src/snapshot/lifecycle/reload-background.js';
 import { setupPage } from '../../../src/snapshot/index.js';
 import { runOnMainThread } from '../../../src/snapshot/worklet/call/runOnMainThread.js';
 import { registerWorklet } from '../../../src/worklet-runtime/bindings/index.js';
@@ -93,7 +93,7 @@ it('drops pre-hydration and unmount calls before a reload reuses their return ID
     destroyBackground();
     takeDelayedRunOnMainThreadData();
     resetFunctionCallReturnListener();
-    globalCommitTaskMap.clear();
+    pageSnapshotRoot.reset();
     globalEnvManager.resetEnv();
     elementTree.clear();
     Object.assign(globalThis, workletGlobals);

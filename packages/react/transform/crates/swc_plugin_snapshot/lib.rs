@@ -958,24 +958,35 @@ where
                     }
                   }
                 }
-                JSXAttrName::JSXNamespacedName(JSXNamespacedName { ns, name, .. }) => {
-                  let attr_name: AttrName = AttrName::from_ns(ns.clone().into(), name.clone().into());
-                  match attr_name {
-                    AttrName::WorkletEvent(..) | AttrName::WorkletRef(..) => {
+                JSXAttrName::JSXNamespacedName(ns_name) => {
+                  let span = ns_name.span();
+                  let ns_sym = ns_name.ns.sym.clone();
+                  let name_sym = ns_name.name.sym.clone();
+                  match AttrName::from_ns(ns_name.ns.clone().into(), ns_name.name.clone().into()) {
+                    Some(
+                      attr_name
+                      @ (AttrName::WorkletEvent(..)
+                      | AttrName::WorkletRef(..)
+                      | AttrName::Gesture(..)),
+                    ) => {
                       self.dynamic_parts.push(DynamicPart::Attr(
                         *jsx_attr_value((*value).clone()),
                         self.element_index,
-                        attr_name.clone(),
+                        attr_name,
                       ));
                     }
-                    AttrName::Gesture(..) => {
-                      self.dynamic_parts.push(DynamicPart::Attr(
-                        *jsx_attr_value((*value).clone()),
-                        self.element_index,
-                        attr_name.clone(),
-                      ));
+                    _ => {
+                      HANDLER.with(|handler| {
+                        handler
+                          .struct_span_err(
+                            span,
+                            &format!(
+                              "Unsupported namespaced attribute `{ns_sym}:{name_sym}` on built-in element",
+                            ),
+                          )
+                          .emit()
+                      });
                     }
-                    _ => todo!(),
                   }
                 }
                 #[cfg(swc_ast_unknown)]
@@ -3492,4 +3503,68 @@ aaaaa
     </view>
     "#
   );
+
+  #[test]
+  fn should_report_unsupported_namespaced_attr_without_panicking() {
+    use std::sync::{Arc, Mutex};
+    use swc_core::{
+      common::{
+        errors::{DiagnosticBuilder, Emitter, Handler, HANDLER},
+        FileName, Globals, SourceMap, GLOBALS,
+      },
+      ecma::{ast::EsVersion, parser::parse_file_as_program, visit::VisitMutWith},
+    };
+
+    struct CaptureEmitter(Arc<Mutex<Vec<String>>>);
+    impl Emitter for CaptureEmitter {
+      fn emit(&mut self, db: &mut DiagnosticBuilder<'_>) {
+        self.0.lock().unwrap().push(db.message());
+      }
+    }
+
+    for legacy_slot in [None, Some(true)] {
+      let diagnostics: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+      let cm: Arc<SourceMap> = Arc::new(SourceMap::default());
+      let fm = cm.new_source_file(
+        FileName::Custom("unsupported-ns-attr.jsx".into()).into(),
+        "<view main-thread:foo={1} />",
+      );
+      let mut program = parse_file_as_program(
+        &fm,
+        Syntax::Es(EsSyntax {
+          jsx: true,
+          ..Default::default()
+        }),
+        EsVersion::EsNext,
+        None,
+        &mut vec![],
+      )
+      .unwrap();
+
+      let handler =
+        Handler::with_emitter(true, false, Box::new(CaptureEmitter(diagnostics.clone())));
+      GLOBALS.set(&Globals::new(), || {
+        HANDLER.set(&handler, || {
+          let mut transformer = JSXTransformer::<SingleThreadedComments>::new(
+            super::JSXTransformerConfig {
+              legacy_slot,
+              ..Default::default()
+            },
+            None,
+            TransformMode::Test,
+            Some(cm.clone()),
+          );
+          program.visit_mut_with(&mut transformer);
+        });
+      });
+
+      let messages = diagnostics.lock().unwrap();
+      assert!(
+        messages.iter().any(|msg| {
+          msg.contains("Unsupported namespaced attribute `main-thread:foo` on built-in element")
+        }),
+        "legacy_slot={legacy_slot:?}, unexpected diagnostics: {messages:?}"
+      );
+    }
+  }
 }

@@ -5,7 +5,7 @@
 /** A compact model-facing contract; runtime implementation never enters the prompt. */
 export function scriptReuseInstructions(template: boolean): string {
   return `ScriptReuse is enabled (overrides imported lifecycle and Template script guidance):
-- In the main script call definePage({...}) exactly once at top level. Do not declare or shadow definePage, create a Page, call createFragment, or register engine lifecycle listeners yourself.
+- In the main script call definePage({...}) exactly once at top level. Do not declare or shadow definePage, create a Page, call createFragment, or register host lifecycle listeners yourself.
 - The agent supplies page creation, a "genui-page" flex-column layout class, render-once guarding, lifecycle payload normalization, update flushing, and listener cleanup. Do not reproduce that implementation.
 - Hooks: render(ctx, data), update(ctx, patch), destroy(ctx), all synchronous and optional${
     template ? '' : ' except render'
@@ -33,6 +33,7 @@ export function generateSharedScript(template: boolean): string {
   return `
 function definePage(hooks) {
   const engine = lynx.getEngine();
+  const native = lynx.getNative();
   let rendered = false;
   let destroyed = false;
   let localContext;
@@ -158,10 +159,11 @@ function definePage(hooks) {
     if (hooks.render) hooks.render(ctx, data(event));
   }
   function update(event) {
-    if (!rendered || destroyed) return;
-    if (hooks.update) hooks.update(ctx, data(event));
+    if (!rendered || destroyed || !hooks.update) return;
+    hooks.update(ctx, data(event));
     if (!destroyed) __FlushElementTree();
   }
+  function ignoreGlobalProps() {}
   function destroy() {
     if (destroyed) return;
     destroyed = true;
@@ -170,7 +172,8 @@ function definePage(hooks) {
     } finally {
       engine.removeEventListener("__RenderPage", render);
       engine.removeEventListener("__UpdatePage", update);
-      engine.removeEventListener("__DestroyLifetime", destroy);
+      engine.removeEventListener("__UpdateGlobalProps", ignoreGlobalProps);
+      native.removeEventListener("__DestroyLifetime", destroy);
       try {
         while (disposers.length) disposers[disposers.length - 1]();
       } finally {
@@ -184,7 +187,8 @@ function definePage(hooks) {
   }
   engine.addEventListener("__RenderPage", render);
   engine.addEventListener("__UpdatePage", update);
-  engine.addEventListener("__DestroyLifetime", destroy);
+  engine.addEventListener("__UpdateGlobalProps", ignoreGlobalProps);
+  native.addEventListener("__DestroyLifetime", destroy);
 }
 `;
 }

@@ -1,5 +1,11 @@
 # @lynx-js/config-rsbuild-plugin
 
+## 0.3.1
+
+### Patch Changes
+
+- Upgrade `@lynx-js/type-config` to `4.5.0` to support `enableIntersectionObserverInitialRatioCompatibility`, `enableRawInput`, and `fetchBundleInCurrentThread` in `pluginLynxConfig`. ([#4475](https://github.com/lynx-family/lynx-stack/pull/4475))
+
 ## 0.3.0
 
 ### Minor Changes

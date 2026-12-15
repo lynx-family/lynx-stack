@@ -1,5 +1,20 @@
 # @lynx-js/debug-metadata-rsbuild-plugin
 
+## 0.2.5
+
+### Patch Changes
+
+- Fix dev middleware returning `404 not_found` for `?field=bytecode-debug-info` in multi-environment builds (such as `web` + `lynx`) where child compilers share `outputPath` and `outputFileSystem`. ([#4533](https://github.com/lynx-family/lynx-stack/pull/4533))
+
+## 0.2.4
+
+### Patch Changes
+
+- Optimize build and dev/HMR main-thread overhead in `DefinesInjection` and `@lynx-js/debug-metadata-rsbuild-plugin`: ([#4502](https://github.com/lynx-family/lynx-stack/pull/4502))
+
+  - Index `compilation.modules` in a single pass and cache `moduleGraph.getOutgoingConnections` and per-module define presence within each `finishMake` pass to avoid repeated linear scans and redundant NAPI calls across entries.
+  - Pass `debug-metadata.json` in memory via `WeakMap` between `beforeEncode` and `beforeEmit` to eliminate double serialization, and defer `parseDebugInfoUnits` in dev mode until bytecode debug info is requested via middleware.
+
 ## 0.2.3
 
 ### Patch Changes

@@ -256,4 +256,118 @@ describe('LynxDebugMetadataPlugin single serialization and dev lazy debugInfo', 
     expect(parseSpy).toHaveBeenCalledTimes(2)
     parseSpy.mockRestore()
   })
+
+  test('resolves lazy bytecode-debug-info in a MultiCompiler when an earlier compiler shares outputPath and outputFileSystem', async () => {
+    const lazyDebugInfo: LazyDebugInfoMap = new WeakMap()
+    const { compiler: lynxCompiler, runRound } = setup(true, lazyDebugInfo)
+
+    // Mirrors multi-env configs such as `environments: { web: {}, lynx: {} }`
+    // where Rsbuild assigns the same `outputPath` and `outputFileSystem` to
+    // every child compiler, while `LynxDebugMetadataPlugin` only attaches to
+    // the `lynx` compiler.
+    const webCompiler = {
+      outputPath: lynxCompiler.outputPath,
+      options: { output: { path: lynxCompiler.outputPath } },
+      outputFileSystem: lynxCompiler.outputFileSystem,
+    } as unknown as Rspack.Compiler
+
+    const mw = createDebugMetadataMiddleware({
+      compilerHandle: {
+        compiler: {
+          compilers: [webCompiler, lynxCompiler],
+        } as unknown as Rspack.MultiCompiler,
+      },
+      lazyDebugInfo,
+    })
+
+    runRound(JSON.stringify({ lepusNG_debug_info: makeBody('multiEnvFn') }))
+
+    const bytecodeRes = await request(
+      mw,
+      '/.rspeedy/main/debug-metadata.json?field=bytecode-debug-info&filename=main-thread.js',
+    )
+    expect(bytecodeRes?.status).toBe(200)
+    expect(bytecodeRes?.body).toEqual({
+      lepusNG_debug_info: makeBody('multiEnvFn'),
+    })
+
+    const artifactRes = await request(
+      mw,
+      '/.rspeedy/main/debug-metadata.json?field=artifact&filename=main-thread.js',
+    )
+    expect(artifactRes?.status).toBe(200)
+    expect(
+      (artifactRes?.body as { debugSources: { kind: string }[] }).debugSources
+        .map(d => d.kind),
+    ).toEqual(['bytecode-debug-info', 'source-map'])
+  })
+
+  test('resolves the owning lynx compiler among multiple lynx compilers sharing outputPath and outputFileSystem', async () => {
+    const lazyDebugInfo: LazyDebugInfoMap = new WeakMap()
+    const { compiler: lynxA, assets: assetsA, runRound: runA } = setup(
+      true,
+      lazyDebugInfo,
+    )
+    const { compiler: lynxB, assets: assetsB, runRound: runB } = setup(
+      true,
+      lazyDebugInfo,
+    )
+
+    // Share one filesystem across both compilers, with lynxB emitting a
+    // distinct entry path `.lynx/secondary/debug-metadata.json`.
+    const sharedFs = {
+      readFile(
+        file: string,
+        cb: (err: NodeJS.ErrnoException | null, data?: string) => void,
+      ) {
+        const rel = file.replace(/\\/g, '/').replace(/^[A-Z]:/i, '').replace(
+          /^\/out\//,
+          '',
+        )
+        const entry = rel === '.lynx/secondary/debug-metadata.json'
+          ? assetsB.get('.rspeedy/main/debug-metadata.json')
+          : assetsA.get(rel)
+        cb(
+          entry ? null : Object.assign(new Error('ENOENT'), { code: 'ENOENT' }),
+          entry?.source,
+        )
+      },
+    }
+    ;(lynxA as unknown as { outputFileSystem: unknown }).outputFileSystem =
+      sharedFs
+    ;(lynxB as unknown as { outputFileSystem: unknown }).outputFileSystem =
+      sharedFs
+
+    runA(JSON.stringify({ lepusNG_debug_info: makeBody('entryAFn') }))
+    runB(JSON.stringify({ lepusNG_debug_info: makeBody('entryBFn') }))
+    bytecodeDebugInfo.setLazyDebugInfo(
+      lazyDebugInfo,
+      lynxB,
+      './.lynx/secondary/debug-metadata.json',
+      JSON.stringify({ lepusNG_debug_info: makeBody('entryBFn') }),
+    )
+
+    const mw = createDebugMetadataMiddleware({
+      compilerHandle: {
+        compiler: {
+          compilers: [lynxA, lynxB],
+        } as unknown as Rspack.MultiCompiler,
+      },
+      lazyDebugInfo,
+    })
+
+    const resA = await request(
+      mw,
+      '/.rspeedy/main/debug-metadata.json?field=bytecode-debug-info&filename=main-thread.js',
+    )
+    expect(resA?.status).toBe(200)
+    expect(resA?.body).toEqual({ lepusNG_debug_info: makeBody('entryAFn') })
+
+    const resB = await request(
+      mw,
+      '/.lynx/secondary/debug-metadata.json?field=bytecode-debug-info&filename=main-thread.js',
+    )
+    expect(resB?.status).toBe(200)
+    expect(resB?.body).toEqual({ lepusNG_debug_info: makeBody('entryBFn') })
+  })
 })
