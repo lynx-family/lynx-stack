@@ -2900,6 +2900,9 @@ importers:
       '@lynx-js/skill-lynx-openui':
         specifier: workspace:*
         version: link:../../genui/skill-lynx-openui
+      '@lynx-js/skill-vanilla-lynx':
+        specifier: workspace:*
+        version: link:../../genui/skill-vanilla-lynx
       '@lynx-js/tailwind-preset':
         specifier: workspace:*
         version: link:../../tailwind-preset
