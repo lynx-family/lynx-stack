@@ -26,7 +26,6 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
-import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { getCommitRoot } from '../../../core/commit-root.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
@@ -73,18 +72,6 @@ interface PatchOptions {
   flowIds?: number[];
 }
 
-/**
- * Allow to pass options to the patch operation
- */
-export type GlobalPatchOptions = Omit<PatchOptions, 'reloadVersion'>;
-export let globalPatchOptions: GlobalPatchOptions = {};
-
-function takeGlobalPatchOptions(): GlobalPatchOptions {
-  const res = globalPatchOptions;
-  globalPatchOptions = {};
-  return res;
-}
-
 function enqueueRemovalTask(root: BackgroundSnapshotRoot, removals: number[]): number {
   const commitTaskId = genCommitTaskId();
   if (removals.length) {
@@ -113,7 +100,7 @@ function dispatchPagePatch(
     return;
   }
 
-  const flushOptions = takeGlobalFlushOptions();
+  const flushOptions = patchList.flushOptions ?? {};
   if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
     flushOptions.emptyPatch = true;
   }
@@ -132,7 +119,6 @@ function dispatchRootPatch(
   snapshotPatch: SnapshotPatch,
   isHydration: boolean,
   commitTaskId: number,
-  extraPatchOptions?: GlobalPatchOptions,
 ): void {
   let patch: Patch;
   if (isHydration) {
@@ -143,7 +129,10 @@ function dispatchRootPatch(
     patch = { id: commitTaskId };
   }
   const patchList: PatchList = { patchList: [patch] };
-  const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
+  const { flushOptions, flowIds } = root.commit.take();
+  if (!isEmptyObject(flushOptions)) patchList.flushOptions = flushOptions;
+  const patchOptions = {} as PatchOptions;
+  if (flowIds) patchOptions.flowIds = flowIds;
   if (isHydration) {
     patchOptions.isHydration = true;
   }
@@ -184,14 +173,13 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   }
 
   const snapshotPatch = root.takePatch();
-  const patchOptions = takeGlobalPatchOptions();
   if (!snapshotPatch) {
-    root.onPreHydrationCommit?.();
+    root.commit.reset();
     applyQueuedRefs();
     return;
   }
 
-  dispatchRootPatch(root, snapshotPatch, false, commitTaskId, patchOptions);
+  dispatchRootPatch(root, snapshotPatch, false, commitTaskId);
   applyQueuedRefs();
 }
 

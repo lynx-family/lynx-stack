@@ -100,6 +100,33 @@ it('hydrates B and applies a setState insertion to B while A waits for its first
   expect(manager.get(0)).toBe(page);
 });
 
+it('keeps pending page metadata and reentrant work out of the current dispatch', () => {
+  const { container, target, dispatchPatch } = createHost();
+  const page = pageElementTemplateRoot.commit;
+  page.flushOptions.triggerDataUpdated = true;
+  page.flowIds = [42];
+  const own = container.ownerDocument.commit;
+  hydrateBackgroundElementTemplateRoot(container, { uid: -2 });
+  dispatchPatch.mockClear();
+  dispatchPatch.mockImplementationOnce(() => {
+    own.flushOptions.nativeUpdateDataOrder = 9;
+    own.flowIds = [7];
+  });
+  own.flushOptions.nativeUpdateDataOrder = 8;
+  own.flowIds = [6];
+  render('first', target);
+  render('second', target);
+  const payloads = dispatchPatch.mock.calls.map(([event]) => parseElementTemplateUpdateEventPayload(event.data));
+  expect(payloads).toMatchObject([
+    { flushOptions: { nativeUpdateDataOrder: 8 }, flowIds: [6] },
+    { flushOptions: { nativeUpdateDataOrder: 9 }, flowIds: [7] },
+  ]);
+  expect(own.flushOptions).toEqual({});
+  expect(own.flowIds).toBeUndefined();
+  expect(page.flushOptions).toEqual({ triggerDataUpdated: true });
+  expect(page.flowIds).toEqual([42]);
+});
+
 it('releases only the hydrated root’s pending ref operations after dispatch', () => {
   const a = createHost();
   const b = createHost();

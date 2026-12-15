@@ -6,7 +6,6 @@ import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnaps
 import { Component } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
 import { PerfSpecificKey } from '../../../src/core/performance';
 import { NEXT_STATE } from '../../../src/shared/render-constants';
@@ -39,7 +38,7 @@ describe('installComponentCompat', () => {
     globalThis.__DISABLE_CREATE_SELECTOR_QUERY_INCOMPATIBLE_WARNING__ = false;
     lynx.reportError = vi.fn();
     lynx.getNativeApp().markTiming = vi.fn();
-    globalCommitContext.flushOptions = {};
+    pageSnapshotRoot.commit.flushOptions = {};
     pageSnapshotRoot.timing!.resetTimingState();
   });
 
@@ -57,7 +56,7 @@ describe('installComponentCompat', () => {
     } else {
       delete (Component.prototype as any).__reactLynxOriginalSetState;
     }
-    globalCommitContext.flushOptions = {};
+    pageSnapshotRoot.commit.flushOptions = {};
     pageSnapshotRoot.timing!.resetTimingState();
   });
 
@@ -163,7 +162,7 @@ describe('installComponentCompat', () => {
     componentWithoutTiming.state = {};
     componentWithoutTiming.setState({ count: 1 });
 
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
 
     const componentWithTiming = new Component({}, {}) as any;
     componentWithTiming.state = {};
@@ -173,7 +172,7 @@ describe('installComponentCompat', () => {
 
     componentWithTiming.setState({ count: 2 });
 
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('timing-flag');
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBe('timing-flag');
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith(
       'timing-flag',
       'updateSetStateTrigger',

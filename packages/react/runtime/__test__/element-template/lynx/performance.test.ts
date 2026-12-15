@@ -1,4 +1,3 @@
-import { resetGlobalCommitContext } from '../../../src/core/commit-context.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, createElement, options, render } from 'preact';
 import type { ContainerNode } from 'preact';
@@ -180,7 +179,7 @@ describe('ElementTemplate performance timing (legacy api)', () => {
     }
     expect(counts).toEqual([0, 1]);
     expect(nativeMarkTiming.mock.calls[0]).toEqual(['constructor', 'updateSetStateTrigger']);
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
   });
 
   it('markTimingLegacy follows update timing flag flow', () => {

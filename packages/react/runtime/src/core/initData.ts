@@ -7,7 +7,9 @@ import type { ComponentClass } from 'react';
 import type { Unsubscribe } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import { globalCommitContext } from './commit-context.js';
+import type { CommitOwner } from './commit-context.js';
+import { useDataOwner } from './data-owner.js';
+import { PARENT_DOM } from '../shared/render-constants.js';
 import type { useLynxGlobalEventListener } from './hooks/useLynxGlobalEventListener.js';
 
 type Getter<T> = {
@@ -32,14 +34,14 @@ export function factory<Data>(
   useChanged: (callback: (data: Data) => void) => void;
 }> {
   const Context = createContext({} as Data);
+  const useOwner = () => __JS__ && prop === '__initData' ? useDataOwner() : undefined;
 
   const Provider = ({ children }: { children?: ComponentChildren }) => {
+    const owner = useOwner();
     const [__, set] = useState<Data>(lynx[prop] as Data);
 
     const handleChange = () => {
-      if (prop === '__initData') {
-        globalCommitContext.flushOptions.triggerDataUpdated = true;
-      }
+      if (owner) owner.commit.flushOptions.triggerDataUpdated = true;
       set(lynx[prop] as Data);
     };
 
@@ -57,11 +59,10 @@ export function factory<Data>(
   const Consumer: Consumer<Data> = Context.Consumer;
 
   const use = (): Data => {
+    const owner = useOwner();
     const [__, set] = useState(lynx[prop]);
     useChanged(() => {
-      if (prop === '__initData') {
-        globalCommitContext.flushOptions.triggerDataUpdated = true;
-      }
+      if (owner) owner.commit.flushOptions.triggerDataUpdated = true;
       set(lynx[prop]);
     });
 
@@ -153,7 +154,8 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
       if (!__LEPUS__) {
         this.h = bindPage().onGlobalEvent('onDataChanged', (...args: unknown[]) => {
           const [newData] = args as [S];
-          globalCommitContext.flushOptions.triggerDataUpdated = true;
+          const container = (this as unknown as { [PARENT_DOM]?: { ownerDocument: CommitOwner } })[PARENT_DOM];
+          if (container) container.ownerDocument.commit.flushOptions.triggerDataUpdated = true;
           this.setState(newData);
         });
       }

@@ -3,16 +3,15 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 */
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component, options, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBackgroundSnapshotRoot, hydrateBackgroundSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
-import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
 import { createPageTiming, PipelineOrigins } from '../../../src/core/performance';
-import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { initTimingAPI } from '../../../src/snapshot/lynx/performance';
 import { __root } from '../../../src/root';
 import { setupPage } from '../../../src/snapshot';
@@ -1077,7 +1076,7 @@ describe('independent root timing isolation', () => {
     new Component().setState({ __lynx_timing_flag: 'after_failure' });
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('after_failure', 'updateSetStateTrigger');
     pageTiming.resetTimingState();
-    delete globalCommitContext.flushOptions.__lynx_timing_flag;
+    delete pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag;
   });
 
   it('isolates legacy flags set before Preact assigns the parent DOM', () => {
@@ -1209,7 +1208,7 @@ describe('independent root timing isolation', () => {
     expect(lynx.performance.__functionCallHistory).toEqual([]);
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
     expect(pageTiming.pipeline).toBeUndefined();
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
 
     // Even if a page pipeline is currently active, a root without timing must
     // not flip needTimestamps on the page pipeline.
@@ -1237,9 +1236,9 @@ describe('independent root timing isolation', () => {
     // Legacy setState timing still tracks components without an attached ownerDocument.
     const detachedComp = new Component();
     detachedComp.setState({ __lynx_timing_flag: 'detached_legacy_flag' });
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('detached_legacy_flag');
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBe('detached_legacy_flag');
     expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith('detached_legacy_flag', 'updateSetStateTrigger');
-    globalCommitContext.flushOptions.__lynx_timing_flag = undefined;
+    pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag = undefined;
     pageTiming.resetTimingState();
     lynx.getNativeApp().markTiming.mockClear();
 

@@ -1,9 +1,4 @@
-import {
-  BackgroundElementTemplateInstance,
-  pageElementTemplateRoot,
-  resetGlobalCommitContext,
-  runCase,
-} from '../../_shared.js';
+import { BackgroundElementTemplateInstance, pageElementTemplateRoot, runCase } from '../../_shared.js';
 
 export function run() {
   return runCase(() => {
@@ -12,11 +7,11 @@ export function run() {
     instance.setAttribute('attributeSlots', [props]);
     pageElementTemplateRoot.hydrated = true;
     instance.markMaterializedByHydration();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     instance.setAttribute('attributeSlots', [props]);
     const stream = pageElementTemplateRoot.patch;
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     return stream;
   });
