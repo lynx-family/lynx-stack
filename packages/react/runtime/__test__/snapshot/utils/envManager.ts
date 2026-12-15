@@ -10,7 +10,6 @@ import {
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
 import { resetSnapshotEvents } from '../../../src/snapshot/lifecycle/event/delayEvents.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
-import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
 import { __root, setRoot } from '../../../src/root.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshot.js';
 import { hydrationMap } from '../../../src/snapshot/snapshot/snapshotInstanceHydrationMap.js';
@@ -69,7 +68,7 @@ export class EnvManager {
   }
 
   resetEnv(): void {
-    pageTiming.resetTimingState();
+    pageSnapshotRoot.timing!.resetTimingState();
     if (this.target.__BACKGROUND__) {
       this.switchToMainThread();
     }
@@ -78,7 +77,7 @@ export class EnvManager {
     this.lifecycleEvents = [];
     // @ts-ignore
     setRoot(undefined);
-    pageTiming.setPipeline(undefined);
+    pageSnapshotRoot.timing!.setPipeline(undefined);
     backgroundSnapshotInstanceManager.clear();
     backgroundSnapshotInstanceManager.nextId = 0;
     snapshotInstanceManager.clear();

@@ -11,13 +11,14 @@ import { createBackgroundSnapshotRoot, hydrateBackgroundSnapshotRoot } from '../
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { installComponentCompat } from '../../../src/core/component';
-import { PipelineOrigins } from '../../../src/core/performance';
-import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
+import { createPageTiming, PipelineOrigins } from '../../../src/core/performance';
 import { initTimingAPI } from '../../../src/snapshot/lynx/performance';
 import { __root } from '../../../src/root';
 import { setupPage } from '../../../src/snapshot';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
+
+const pageTiming = pageSnapshotRoot.timing;
 
 beforeAll(() => {
   installComponentCompat(pageSnapshotRoot);
@@ -54,13 +55,48 @@ describe('setState timing api', () => {
   });
 
   it('does not stack timing hooks on repeated init', () => {
-    const renderHook = options.__r;
+    const renderHook = options.renderComponent;
     const rootHook = options.__;
 
     initTimingAPI();
 
-    expect(options.__r).toBe(renderHook);
+    expect(options.renderComponent).toBe(renderHook);
     expect(options.__).toBe(rootHook);
+  });
+
+  it('uses the document that triggered each update even when another pipeline is open', () => {
+    globalEnvManager.switchToBackground();
+    const timing = createPageTiming();
+    const container = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn(), timing });
+    container.ownerDocument.patch = [];
+    const pipeline = { pipelineID: 'page', needTimestamps: true };
+    pageTiming.setPipeline(pipeline);
+    try {
+      options.__({}, container);
+      expect(timing.pipeline).toBeDefined();
+      expect(timing.pipeline).not.toBe(pipeline);
+      expect(pageTiming.pipeline).toBe(pipeline);
+      timing.resetTimingState();
+      options.renderComponent({}, { __P: container });
+      expect(timing.pipeline).toBeDefined();
+      expect(pageTiming.pipeline).toBe(pipeline);
+    } finally {
+      pageTiming.resetTimingState();
+    }
+  });
+
+  it('starts page timing for an empty Snapshot patch only after hydration', () => {
+    globalEnvManager.switchToBackground();
+    const page = __root.ownerDocument;
+    const mark = vi.spyOn(lynx.performance, '_markTiming');
+    mark.mockClear();
+    page.patch = undefined;
+    options.__({}, __root);
+    expect(mark).not.toHaveBeenCalled();
+    page.patch = [];
+    options.__({}, __root);
+    expect(mark.mock.calls).toEqual([['pipelineID', 'diffVdomStart']]);
+    pageTiming.resetTimingState();
   });
 
   it('basic', async function() {

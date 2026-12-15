@@ -7,7 +7,6 @@ import {
 } from '../../../../src/element-template/background/commit-hook.js';
 import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { PipelineOrigins } from '../../../../src/core/performance.js';
-import { pageTiming } from '../../../../src/element-template/lynx/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import {
@@ -77,14 +76,14 @@ describe('ElementTemplate update timing (background commit)', () => {
     envManager.switchToBackground();
 
     resetElementTemplateCommitState();
-    pageTiming.setPipeline(undefined);
+    pageElementTemplateRoot.timing!.setPipeline(undefined);
     globalThis.lynx = originalLynx as typeof lynx;
   });
 
   it('marks diff/pack timings and forwards pipeline options', () => {
     pageElementTemplateRoot.hydrated = true;
-    pageTiming.beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
-    pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
+    pageElementTemplateRoot.timing!.beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
+    pageElementTemplateRoot.timing!.markTimingLegacy('updateSetStateTrigger', 'flag');
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 9 };
@@ -128,7 +127,7 @@ describe('ElementTemplate update timing (background commit)', () => {
 
   it('does not consume a previous environment timing flag during commit', () => {
     pageElementTemplateRoot.hydrated = true;
-    pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
+    pageElementTemplateRoot.timing!.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
     envManager.resetEnv('background');
     nativeMarkTiming.mockClear();

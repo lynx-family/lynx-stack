@@ -16,18 +16,16 @@ import type { Element, Worklet, WorkletRefImpl, WorkletRootScope } from '@lynx-j
 import { isMainThreadHydrating } from '../lifecycle/patch/isMainThreadHydrating.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 
-let mtRefQueue: (WorkletRefImpl<Element> | Worklet | Element)[] = [];
-let mtRefScopes: (WorkletRootScope | undefined)[] = [];
+// Keep each ref, element and scope together in the existing flat queue.
+let mtRefQueue: (WorkletRefImpl<Element> | Worklet | Element | WorkletRootScope | undefined)[] = [];
 
 export function applyRefQueue(): void {
   const queue = mtRefQueue;
-  const scopes = mtRefScopes;
   mtRefQueue = [];
-  mtRefScopes = [];
-  for (let i = 0; i < queue.length; i += 2) {
+  for (let i = 0; i < queue.length; i += 3) {
     const worklet = queue[i] as Worklet | WorkletRefImpl<Element>;
     const element = queue[i + 1] as Element;
-    const scope = scopes[i / 2];
+    const scope = queue[i + 2] as WorkletRootScope | undefined;
     if (scope?.disposed) continue;
     withWorkletRoot(scope, () => {
       if ('_wvid' in worklet) {
@@ -41,19 +39,17 @@ export function applyRefQueue(): void {
 
 export function clearRootRefQueue(scope: WorkletRootScope): void {
   let kept = 0;
-  for (let index = 0; index < mtRefScopes.length; index++) {
-    if (mtRefScopes[index] === scope) continue;
-    mtRefQueue[kept * 2] = mtRefQueue[index * 2]!;
-    mtRefQueue[kept * 2 + 1] = mtRefQueue[index * 2 + 1]!;
-    mtRefScopes[kept++] = mtRefScopes[index];
+  for (let i = 0; i < mtRefQueue.length; i += 3) {
+    if (mtRefQueue[i + 2] === scope) continue;
+    mtRefQueue[kept++] = mtRefQueue[i];
+    mtRefQueue[kept++] = mtRefQueue[i + 1];
+    mtRefQueue[kept++] = mtRefQueue[i + 2];
   }
-  mtRefScopes.length = kept;
-  mtRefQueue.length = kept * 2;
+  mtRefQueue.length = kept;
 }
 
 function addToRefQueue(worklet: Worklet | WorkletRefImpl<Element>, element: Element): void {
-  mtRefQueue.push(worklet, element);
-  mtRefScopes.push(getExecutingWorkletRoot());
+  mtRefQueue.push(worklet, element, getExecutingWorkletRoot());
 }
 
 export function workletUnRef(value: Worklet | WorkletRefImpl<Element>): void {

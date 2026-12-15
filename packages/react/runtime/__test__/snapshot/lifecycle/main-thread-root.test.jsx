@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { WorkletRootScope, withWorkletRoot } from '../../../src/worklet-runtime/bindings';
+import { getExecutingWorkletRoot, WorkletRootScope, withWorkletRoot } from '../../../src/worklet-runtime/bindings';
 import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
 import { destroyMainThreadSnapshotRoot } from '../../../src/snapshot/lifecycle/mainThreadRoot';
 import {
@@ -60,6 +60,22 @@ it('destroys its attached, portaled and detached nodes while leaving sibling res
   expect(detached.childNodes).toEqual([]);
   expect(takeSnapshotResources(a.scope).size).toBe(0);
   destroyMainThreadSnapshotRoot(b.root, b.scope);
+});
+
+it('keeps ref order and ownership when the middle root retires before flush', () => {
+  const attached = [];
+  registerWorklet('main-thread', 'track-ref', ref => {
+    if (ref) attached.push([ref.element, getExecutingWorkletRoot()]);
+  });
+  const ui = () => <view main-thread:ref={{ _wkltId: 'track-ref' }} />;
+  const a = mount(ui);
+  const b = mount(ui);
+  const c = mount(ui);
+  destroyMainThreadSnapshotRoot(b.root, b.scope);
+  applyRefQueue();
+  expect(attached).toEqual([[a.host.children[0], a.scope], [c.host.children[0], c.scope]]);
+  destroyMainThreadSnapshotRoot(a.root, a.scope);
+  destroyMainThreadSnapshotRoot(c.root, c.scope);
 });
 
 it('cancels only its pending main-thread refs, including deferred native materialization', () => {
