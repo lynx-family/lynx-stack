@@ -5,7 +5,6 @@ import { process, render } from 'preact';
 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import { pageTiming } from './performance.js';
 import { runWithForce } from './runWithForce.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
@@ -90,6 +89,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
         profileStart('ReactLynx::hydrate');
       }
+      const pageTiming = (__root as BackgroundSnapshotInstance).ownerDocument.timing!;
       pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
       pageTiming.markTiming('hydrateParseSnapshotStart');
       const before = JSON.parse(lepusSide) as SerializedSnapshotInstance;

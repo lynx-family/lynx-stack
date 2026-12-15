@@ -33,6 +33,7 @@ import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { CommitContext } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
+import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
 import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
@@ -45,7 +46,6 @@ import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import type { RefProxy } from '../lifecycle/ref/delay.js';
-import { pageTiming } from '../lynx/performance.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
 import { diffArrayAction, diffArrayLepus } from '../renderToOpcodes/hydrate.js';
 import { onPostWorkletCtx } from '../worklet/ctx.js';
@@ -584,6 +584,10 @@ export class BackgroundSnapshotRoot {
     this.timing = options?.timing;
   }
 
+  shouldStartUpdatePipeline(): boolean {
+    return this.patch !== undefined;
+  }
+
   createElement(type: string): BackgroundSnapshotInstance {
     return new BackgroundSnapshotInstance(type, this);
   }
@@ -626,7 +630,7 @@ export class BackgroundSnapshotRoot {
 }
 
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot({
-  timing: pageTiming,
+  timing: /* @__PURE__ */ createPageTiming(),
 });
 
 if (__DEV__ && __JS__) {
