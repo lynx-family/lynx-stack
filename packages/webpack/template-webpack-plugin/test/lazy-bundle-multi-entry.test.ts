@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 import { rspack } from '@rspack/core';
-import type { Compiler, Stats } from '@rspack/core';
+import type { Compiler, Configuration, Stats } from '@rspack/core';
 import { describe, expect, onTestFinished, test } from '@rstest/core';
 
 import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
@@ -41,6 +41,7 @@ async function build(
     | 'shared-background'
     | 'none' = 'background',
   lazyBundleFilename = LynxTemplatePlugin.defaultOptions.lazyBundleFilename,
+  module: Configuration['module'] = {},
 ) {
   const output = mkdtempSync(join(tmpdir(), 'tmpl-multi-entry-'));
   onTestFinished(() => rmSync(output, { recursive: true, force: true }));
@@ -53,6 +54,7 @@ async function build(
     : entries;
   const compiler = rspack({
     context,
+    module,
     mode,
     devtool: false,
     entry: Object.fromEntries(routes.flatMap(entry => {
@@ -276,7 +278,7 @@ describe('lazy bundle imported by several entries', () => {
     )).rejects.toThrow(/lazyBundleFilename.*fixed.bundle.*\[name\]/);
   });
 
-  test.each(['query-main', 'path-main', 'inline-main'] as const)(
+  test.each(['query-main', 'path-main', 'inline-main', 'one-main'] as const)(
     'pairs layers by importer request (%s)',
     async fixture => {
       const { lazyBundlesOf, lazyTemplates, lazyMainThreadTemplates } =
@@ -285,6 +287,18 @@ describe('lazy bundle imported by several entries', () => {
           'production',
           'background.js',
           'both',
+          undefined,
+          // The same loader.js is a distinct module per issuer even though
+          // libIdent() returns the same request within each thread.
+          fixture === 'one-main'
+            ? {
+              rules: [{
+                test: /loader\.js$/,
+                issuer: /one-main\.js$/,
+                type: 'javascript/auto',
+              }],
+            }
+            : undefined,
         );
       const [main, second] = entries.map(entry => {
         const urls = lazyBundlesOf(entry);
@@ -304,7 +318,7 @@ describe('lazy bundle imported by several entries', () => {
 
   test.each(
     [
-      ['collision-main', 'fixtures_lazy-bundle-multi-entry_shared.js-085de8f0'],
+      ['collision-main', 'fixtures_lazy-bundle-multi-entry_shared.js-aa4427a5'],
       ['named-main', 'fixtures_lazy-bundle-multi-entry_shared.js'],
     ] as const,
   )(

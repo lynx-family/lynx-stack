@@ -208,8 +208,9 @@ function groupByChunks(
         const unlayered = module.layer && importer.startsWith(prefix)
           ? importer.slice(prefix.length)
           : importer;
-        // A single importer can request both './page?one' and './page?two'.
-        return [unlayered.replace(/^\.\//, ''), request];
+        // Issuer rules can give the same request different module types.
+        // A single importer can also request both './page?one' and './page?two'.
+        return [module.type, unlayered.replace(/^\.\//, ''), request];
       }).sort(),
     );
   });
