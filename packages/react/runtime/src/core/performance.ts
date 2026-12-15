@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { options } from 'preact';
-import type { Component, ContainerNode } from 'preact';
+import type { Component } from 'preact';
 
 import type { BTSPageRuntime, PipelineOptions } from '@lynx-js/lynx-runtime';
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
@@ -170,35 +170,38 @@ export function markMainThreadTiming(pipeline: PipelineOptions | undefined, key:
   if (pipeline?.pipelineID !== undefined && pipeline.needTimestamps) markMtsTiming(pipeline, key);
 }
 
-interface TimingAPIOptions {
-  timing: PageTiming;
-  shouldStartUpdatePipeline: (ownerDocument?: unknown) => boolean;
+let didInstallTimingAPIHooks = false;
+
+interface TimingContainer {
+  ownerDocument: TimingDocument;
 }
 
-let activeTimingAPIOptions: TimingAPIOptions | undefined;
+interface TimingDocument {
+  readonly timing: PageTiming | undefined;
+  shouldStartUpdatePipeline(): boolean;
+}
 
-function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
-  timingAPIOptions.timing.resetTimingState();
-  const installed = activeTimingAPIOptions !== undefined;
-  activeTimingAPIOptions = timingAPIOptions;
-  if (installed) return;
-
-  const helper = (ownerDocument?: unknown) => {
-    const { timing, shouldStartUpdatePipeline } = activeTimingAPIOptions!;
-    if (__JS__ && shouldStartUpdatePipeline(ownerDocument)) {
-      if (!timing.pipeline) {
-        timing.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
-        timing.markTiming('diffVdomStart', true);
-      }
-      timing.markTimingLegacy('updateDiffVdomStart');
+function startUpdateTiming(document?: TimingDocument): void {
+  const timing = document?.timing;
+  if (__JS__ && timing && document.shouldStartUpdatePipeline()) {
+    if (!timing.pipeline) {
+      timing.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
+      timing.markTiming('diffVdomStart', true);
     }
-  };
+    timing.markTimingLegacy('updateDiffVdomStart');
+  }
+}
+
+function installTimingHooks(): void {
+  if (didInstallTimingAPIHooks) return;
+  didInstallTimingAPIHooks = true;
 
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRenderComponent = options[RENDER_COMPONENT];
   options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
-    helper(
-      (component?.[PARENT_DOM] as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument,
+    startUpdateTiming(
+      (component?.[PARENT_DOM] as TimingContainer | null | undefined)
+        ?.ownerDocument,
     );
     /* v8 ignore start */
     oldRenderComponent?.(vnode, component);
@@ -210,17 +213,18 @@ function initTimingAPI(timingAPIOptions: TimingAPIOptions): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
   options[ROOT] = (vnode, parentDom) => {
-    const document = (parentDom as (ContainerNode & { ownerDocument?: unknown }) | null | undefined)?.ownerDocument;
-    if (!mountHookInstalled && document && !(document as { timing?: PageTiming }).timing) {
-      installMountTiming(owner => Boolean((owner as { timing?: PageTiming }).timing));
+    const document = (parentDom as TimingContainer | null | undefined)
+      ?.ownerDocument;
+    if (!mountHookInstalled && document && !document.timing) {
+      installMountTiming(owner => Boolean((owner as TimingDocument).timing));
       mountHookInstalled = true;
     }
-    helper(document);
+    startUpdateTiming(document);
     /* v8 ignore start */
     oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */
   };
 }
 
-export { PerformanceTimingFlags, PipelineOrigins, PerfSpecificKey, initTimingAPI };
+export { PerformanceTimingFlags, PipelineOrigins, PerfSpecificKey, installTimingHooks };
 export type { PerformanceTimingKey, PipelineOrigin };

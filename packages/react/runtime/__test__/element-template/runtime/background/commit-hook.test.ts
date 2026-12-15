@@ -35,7 +35,6 @@ import { ElementTemplateUpdateOps } from '../../../../src/element-template/proto
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-template/protocol/update-event.js';
 import { PipelineOrigins } from '../../../../src/core/performance.js';
-import { pageTiming } from '../../../../src/element-template/lynx/performance.js';
 import {
   enqueueDelayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
