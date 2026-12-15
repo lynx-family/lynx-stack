@@ -204,14 +204,16 @@ instances across every possible list reorder.
 ## Rejected replacement and recovery
 
 Before touching live state, the processor checks the replacement in a separate
-state. Any reported protocol error rejects the whole replacement. Common causes:
+state. Any fatal protocol error rejects the whole replacement (duplicate
+component IDs within a single component batch only report `INTEGRITY_ERROR` and
+apply last-write-wins without rejecting the replacement). Common causes:
 
-| Cause                                                               | Error                                                                      |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Missing `version` or a version other than `"1.0"`.                  | `UNSUPPORTED_VERSION`                                                      |
-| Updating or deleting a surface not yet created in this replacement. | `VALIDATION_FAILED`: `Surface must be created exactly once before updates` |
-| Creating an existing surface twice in the replacement.              | `VALIDATION_FAILED`: `Surface already exists`                              |
-| Violating a catalog's parent/child composition constraints.         | `UNALLOWED_PARENT` or `UNALLOWED_CHILD`                                    |
+| Cause                                                               | Error                                                     |
+| ------------------------------------------------------------------- | --------------------------------------------------------- |
+| Missing `version` or a version other than `"1.0"`.                  | `UNSUPPORTED_VERSION`                                     |
+| Updating or deleting a surface not yet created in this replacement. | `INTEGRITY_ERROR`: `Surface "<surfaceId>" does not exist` |
+| Creating an existing surface twice in the replacement.              | `INTEGRITY_ERROR`: `Surface already exists`               |
+| Violating a catalog's parent/child composition constraints.         | `UNALLOWED_PARENT` or `UNALLOWED_CHILD`                   |
 
 Rejection preserves the live UI and its consumption position. The raw buffer
 already contains the rejected snapshot, so `getSnapshot()` can differ from what

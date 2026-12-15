@@ -2150,11 +2150,7 @@ describe('Template Manager', () => {
   describe('markup cards', () => {
     const markupSource = [
       '<!doctype lynx>',
-      '<lynx engine-version="4.2">',
-      // The viewport, root-relative and font-scale units exercise the transforms:
-      // `transformVW` / `transformVH` / `transformREM` / `transformSP` become
-      // observable in the decoded bytes. Without them those flags are no-ops and
-      // any test comparing two loads would agree however they were propagated.
+      `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true,"asyncRedirect":false}'>`,
       '<style>.a{color:red;display:linear;width:10vw;height:20vh;font-size:2rem;margin:3sp}</style>',
       '<script thread="main">globalThis.__mts = 1;</script>',
       '<script thread="background">globalThis.__bts = 1;</script>',
@@ -2207,12 +2203,12 @@ describe('Template Manager', () => {
 
       const bundle = templateManager.getBundle(url);
       expect(bundle).toBeDefined();
-      // The engine hard-codes a markup bundle's config, so these are the values
-      // a native XML bundle would carry too.
       expect(bundle!.config).toMatchObject({
         cardType: 'react',
         isLazy: 'false',
         enableCSSSelector: 'true',
+        defaultDisplayLinear: 'true',
+        asyncRedirect: 'false',
       });
       expect(bundle!.styleSheet).toBeDefined();
       expect(Object.keys(bundle!.lepusCode ?? {})).toStrictEqual(['root']);

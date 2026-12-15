@@ -241,13 +241,14 @@ export function routeSections(
   const lepusCode: TasmJSONInfo['lepusCode'] = {};
   const manifest: TasmJSONInfo['manifest'] = {};
   const remainingSections: NonNullable<EncodeOptions['customSections']> = {};
-  let cssId = 0;
 
   for (const [name, section] of Object.entries(customSections)) {
     if (section.encoding === 'CSS') {
       const { ruleList } = section.content as { ruleList?: LynxStyleNode[] };
-      // `encodeCSS` requires numeric css-id keys.
-      styleInfo[String(cssId++)] = ruleList ?? [];
+      const globalRules = styleInfo['0'] ??= [];
+      for (const rule of ruleList ?? []) {
+        globalRules.push(rule);
+      }
       remainingSections[name] = section;
     } else if (
       section.encoding === 'JsBytecode'

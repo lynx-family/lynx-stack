@@ -350,9 +350,8 @@ describe('A2UI catalog resolution', () => {
       expect(onMessage.mock.calls.map((call): unknown => call[0])).toEqual([{
         version: '1.0',
         error: {
-          code: 'VALIDATION_FAILED',
+          code: 'CATALOG_NOT_FOUND',
           surfaceId: 's',
-          path: '/createSurface/catalogId',
           message: 'Unknown catalog "other"',
         },
       }]);

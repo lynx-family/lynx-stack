@@ -7,6 +7,7 @@ import path from 'node:path'
 
 import type {
   ChainIdentifier,
+  ProcessAssetsHandler,
   RsbuildPlugin,
   Rspack,
   RspackChain,
@@ -17,6 +18,7 @@ import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 import { configureTemplate } from './template.plugin.js'
 import { getLynxConfig } from '../config.js'
 import type { LynxConfig } from '../config.js'
+import { getLynxmlDocument } from '../loaders/lynxml-loader.js'
 import { isLynx } from '../utils/is-lynx.js'
 
 const PLUGIN_NAME = 'lynx:rsbuild:vanilla'
@@ -56,8 +58,13 @@ export function pluginVanilla(): RsbuildPlugin {
         'loaders/lynxml-loader.js',
       )
       api.expose(Symbol.for('@lynx-js/rsbuild-plugin:lynxml-loader'), loader)
+      api.expose(
+        Symbol.for('@lynx-js/rsbuild-plugin:get-lynxml-document'),
+        getLynxmlDocument,
+      )
       if (api.context.callerName === 'rslib') {
         // External bundles supply their own thread entries and template.
+        api.processAssets({ stage: 'additional' }, applyExternalLynxmlConfig)
         api.modifyBundlerChain((chain, { CHAIN_ID }) => {
           const layers =
             api.useExposed<{ MAIN_THREAD: string, BACKGROUND: string }>(
@@ -144,6 +151,64 @@ export function pluginVanilla(): RsbuildPlugin {
       })
     },
   }
+}
+
+const applyExternalLynxmlConfig: ProcessAssetsHandler = ({
+  compilation,
+  environment,
+}) => {
+  const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation)
+  hooks.beforeEncode.tapPromise(
+    { name: PLUGIN_NAME, stage: -1 },
+    async args => {
+      const { compilerOptions, sourceContent } = args.encodeData
+      if (sourceContent.appType !== 'DynamicComponent') return args
+
+      // Count logical entries in this bundle, not the generated thread pairs.
+      let entryCount = 0
+      const files = new Set<string>()
+      for (const group of args.chunkGroups) {
+        if (!group.isInitial() || group.name == null) continue
+        if (Object.hasOwn(environment.entry, group.name)) entryCount++
+        const entry = compilation.entries.get(group.name)
+        for (const dependency of entry?.dependencies ?? []) {
+          const module = compilation.moduleGraph.getResolvedModule(dependency)
+          if (
+            !(module instanceof compilation.compiler.webpack.NormalModule)
+          ) continue
+          const file = module.resourceResolveData?.path
+          if (file?.endsWith('.lynxml')) files.add(file)
+        }
+      }
+
+      let entryVersion: string | undefined
+      for (const file of files) {
+        const { engineVersion, config } = await getLynxmlDocument(
+          compilation,
+          file,
+        )
+        entryVersion ??= engineVersion
+        if (entryVersion !== engineVersion) {
+          throw new Error(
+            `${args.filenameTemplate}: LynXML entries must declare the same engine-version. Expected "${entryVersion}", but ${file} declares "${engineVersion}".`,
+          )
+        }
+
+        if (!config) continue
+        if (entryCount > 1 || files.size > 1) {
+          throw new Error(
+            `${args.filenameTemplate}: Multiple entries share one pageConfig. Remove the LynXML config attribute from ${file} and use pluginLynxConfig() from @lynx-js/config-rsbuild-plugin in your Rslib config.`,
+          )
+        }
+        sourceContent.config = { ...sourceContent.config, ...config }
+      }
+
+      if (entryVersion !== undefined) {
+        compilerOptions.targetSdkVersion = entryVersion
+      }
+      return args
+    },
+  )
 }
 
 function checkVanillaEntries(

@@ -1801,7 +1801,7 @@ importers:
         version: 3.0.6(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.4
-        version: 2.1.4(hono@4.13.13)
+        version: 2.1.4(hono@5.0.1)
       '@lynx-js/genui-html':
         specifier: workspace:*
         version: link:../html
@@ -1833,8 +1833,8 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       hono:
-        specifier: 4.13.13
-        version: 4.13.13
+        specifier: 5.0.1
+        version: 5.0.1
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -1905,6 +1905,9 @@ importers:
       '@lynx-js/tasm':
         specifier: 0.0.49
         version: 0.0.49
+      '@lynx-js/template-webpack-plugin':
+        specifier: workspace:*
+        version: link:../webpack/template-webpack-plugin
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0
@@ -2157,6 +2160,9 @@ importers:
       pretty-format:
         specifier: ^30.4.1
         version: 30.4.1
+      zustand:
+        specifier: ^5.0.8
+        version: 5.0.8(@types/react@19.2.18)(immer@10.2.0)(react@19.3.0)(use-sync-external-store@1.6.0(react@19.3.0))
 
   packages/react/transform:
     devDependencies:
@@ -2433,6 +2439,9 @@ importers:
 
   packages/rspeedy/lynx-bundle-rslib-config:
     devDependencies:
+      '@lynx-js/config-rsbuild-plugin':
+        specifier: workspace:*
+        version: link:../plugin-config
       '@lynx-js/islands':
         specifier: workspace:*
         version: link:../../islands
@@ -9670,6 +9679,10 @@ packages:
     resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
+
   hookable@6.0.1:
     resolution: {integrity: sha512-uKGyY8BuzN/a5gvzvA+3FVWo0+wUjgtfSdnmjtrOVwQCZPHpHDH2WRO3VZSOeluYrHoDCiXFffZXs8Dj1ULWtw==}
 
@@ -13487,6 +13500,24 @@ packages:
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
+  zustand@5.0.8:
+    resolution: {integrity: sha512-gyPKpIaxY9XcO2vSMrLbiER7QMAMGOQZVRdJ6Zi782jkbzZygq5GI9nG8g+sMgitRtndwaBSl7uiqC49o1SSiw==}
+    engines: {node: '>=12.20.0'}
+    peerDependencies:
+      '@types/react': '>=18.0.0'
+      immer: '>=9.0.6'
+      react: '>=18.0.0'
+      use-sync-external-store: '>=1.2.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      immer:
+        optional: true
+      react:
+        optional: true
+      use-sync-external-store:
+        optional: true
+
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
@@ -14659,9 +14690,9 @@ snapshots:
       hono: 4.13.13
     optional: true
 
-  '@hono/node-server@2.1.4(hono@4.13.13)':
+  '@hono/node-server@2.1.4(hono@5.0.1)':
     dependencies:
-      hono: 4.13.13
+      hono: 5.0.1
 
   '@hono/standard-validator@0.4.0(@standard-schema/spec@1.1.0)(hono@4.13.13)':
     dependencies:
@@ -20199,6 +20230,8 @@ snapshots:
 
   hono@4.13.13: {}
 
+  hono@5.0.1: {}
+
   hookable@6.0.1: {}
 
   htm@3.1.1: {}
@@ -24420,6 +24453,13 @@ snapshots:
   zod@3.25.76: {}
 
   zod@4.6.7: {}
+
+  zustand@5.0.8(@types/react@19.2.18)(immer@10.2.0)(react@19.3.0)(use-sync-external-store@1.6.0(react@19.3.0)):
+    optionalDependencies:
+      '@types/react': 19.2.18
+      immer: 10.2.0
+      react: 19.3.0
+      use-sync-external-store: 1.6.0(react@19.3.0)
 
   zwitch@2.0.4: {}
 

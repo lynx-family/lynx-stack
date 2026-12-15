@@ -9,7 +9,169 @@ import { validateArguments } from './schema.js';
 import { createResolvedSignal } from './signalResolution.js';
 import { setInStore } from './SignalStore.js';
 import type { ProtocolFunctionCall } from './types.js';
+import { isFunctionCall, isObject } from './utils.js';
 import type { CatalogFunctionEntry } from '../catalog/defineCatalog.js';
+
+/** Maximum nesting depth allowed while preflight-checking agent RPC args. */
+const MAX_AGENT_ARG_DEPTH = 1000;
+
+/**
+ * Create an Error tagged with `code: 'INVALID_FUNCTION_CALL'` so RPC handlers
+ * classify permission, catalog, shape, and schema failures without string
+ * matching across bundle boundaries.
+ *
+ * @internal
+ */
+export function createInvalidFunctionCallError(message: string): Error {
+  return Object.assign(new Error(message), {
+    code: 'INVALID_FUNCTION_CALL' as const,
+  });
+}
+
+/** @internal */
+export function isInvalidFunctionCallError(error: unknown): boolean {
+  return error instanceof Error
+    && (error as { code?: unknown }).code === 'INVALID_FUNCTION_CALL';
+}
+
+interface PreflightState {
+  depthError?: Error;
+}
+
+function preflightAgentValue(
+  processor: MessageProcessor,
+  value: unknown,
+  defaultCatalogId: string | undefined,
+  options: Pick<ResolveFunctionOptions, 'userActivated'>,
+  depth: number,
+  state: PreflightState,
+): void {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return;
+  }
+  if (depth >= MAX_AGENT_ARG_DEPTH) {
+    state.depthError ??= new Error(
+      `Maximum argument nesting depth (${MAX_AGENT_ARG_DEPTH}) exceeded`,
+    );
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      preflightAgentValue(
+        processor,
+        item,
+        defaultCatalogId,
+        options,
+        depth + 1,
+        state,
+      );
+    }
+    return;
+  }
+  if (isFunctionCall(value)) {
+    if (
+      Object.keys(value).some(key =>
+        !['@call', 'catalogId', 'args'].includes(key)
+      )
+      || typeof value['@call'] !== 'string'
+      || (value.args !== undefined
+        && (!isObject(value.args) || Array.isArray(value.args)))
+    ) {
+      throw createInvalidFunctionCallError('Invalid function call shape');
+    }
+    const callName = value['@call'];
+    if (callName === '@index') {
+      if (value.args !== undefined) {
+        // Walk parameter values; the args map itself is never a function call.
+        for (const arg of Object.values(value.args)) {
+          preflightAgentValue(
+            processor,
+            arg,
+            defaultCatalogId,
+            options,
+            depth + 1,
+            state,
+          );
+        }
+      }
+      return;
+    }
+    if (callName.startsWith('@')) {
+      throw createInvalidFunctionCallError(
+        `Unknown system function ${callName}`,
+      );
+    }
+    const fnCatalogId = processor.resolveCatalogId(
+      value.catalogId ?? defaultCatalogId,
+    );
+    const catalog = processor.getCatalog(fnCatalogId);
+    if (!catalog) {
+      throw createInvalidFunctionCallError('Unknown function catalog');
+    }
+    const entry = catalog.functions.find(item => item.name === callName);
+    const definition = entry?.definition;
+    if (
+      !entry?.impl
+      || (definition?.allowedCallers ?? 'rendererOnly') === 'rendererOnly'
+      || (definition?.requiresUserActivation && !options.userActivated)
+    ) {
+      throw createInvalidFunctionCallError(
+        `Function "${callName}" is not allowed in this evaluation context`,
+      );
+    }
+    if (value.args !== undefined) {
+      // Walk parameter values; the args map itself is never a function call.
+      for (const arg of Object.values(value.args)) {
+        preflightAgentValue(
+          processor,
+          arg,
+          defaultCatalogId,
+          options,
+          depth + 1,
+          state,
+        );
+      }
+    }
+    return;
+  }
+  for (const item of Object.values(value)) {
+    preflightAgentValue(
+      processor,
+      item,
+      defaultCatalogId,
+      options,
+      depth + 1,
+      state,
+    );
+  }
+}
+
+/**
+ * Static preflight check for `callRendererFunction` arguments.
+ *
+ * Per A2UI 1.0 (upstream #4336), every static `@call` nested inside
+ * `callFunction.args` must satisfy the agent caller boundary
+ * (`allowedCallers !== 'rendererOnly'` and `!requiresUserActivation`) before
+ * any argument expression executes. Nesting deeper than `MAX_AGENT_ARG_DEPTH`
+ * fails closed with an execution error, while still allowing sibling boundary
+ * violations to take precedence as `INVALID_FUNCTION_CALL`.
+ *
+ * @internal
+ */
+export function preflightAgentFunctionCall(
+  processor: MessageProcessor,
+  args: Record<string, unknown> | undefined,
+  defaultCatalogId: string | undefined,
+  options: Pick<ResolveFunctionOptions, 'userActivated'> = {},
+): void {
+  if (args === undefined) return;
+  const state: PreflightState = {};
+  // The args map is a parameter map, never a call: walk its values from depth 0.
+  for (const value of Object.values(args)) {
+    preflightAgentValue(processor, value, defaultCatalogId, options, 0, state);
+  }
+  if (state.depthError) throw state.depthError;
+}
 
 /**
  * Options controlling how function calls are resolved against a catalog.
@@ -18,7 +180,7 @@ export interface ResolveFunctionOptions {
   /** Await a fresh RPC for explicit actions; dynamic bindings reuse a reactive result. */
   awaitResult?: boolean;
   userActivated?: boolean;
-  /** Catalog inherited only by formatString interpolation. */
+  /** Enclosing function catalog inherited by unqualified nested calls resolved through FunctionCallContext. */
   interpolationCatalogId?: string;
   allowAgentRouting?: boolean;
   caller?: 'renderer' | 'agent';
@@ -152,7 +314,7 @@ function evaluateFunctionCall(
     || (fn.args !== undefined
       && (!fn.args || typeof fn.args !== 'object' || Array.isArray(fn.args)))
   ) {
-    throw new Error('Invalid function call shape');
+    throw createInvalidFunctionCallError('Invalid function call shape');
   }
   const surface = processor.getOrCreateSurface(surfaceId);
   if (fn['@call'] === '@index') {
@@ -177,13 +339,17 @@ function evaluateFunctionCall(
     return index + offset;
   }
   if (fn['@call'].startsWith('@')) {
-    throw new Error(`Unknown system function ${fn['@call']}`);
+    throw createInvalidFunctionCallError(
+      `Unknown system function ${fn['@call']}`,
+    );
   }
   const catalogId = processor.resolveCatalogId(
     fn.catalogId ?? options.interpolationCatalogId ?? surface.catalogId,
   );
   const catalog = processor.getCatalog(catalogId);
-  if (!catalog) throw new Error('Unknown function catalog');
+  if (!catalog) {
+    throw createInvalidFunctionCallError('Unknown function catalog');
+  }
   options = { ...options, functions: catalog.functions };
   const entry = catalog.functions.find(entry => entry.name === fn['@call']);
   const definition = entry?.definition;
@@ -195,7 +361,7 @@ function evaluateFunctionCall(
         || (definition?.allowedCallers ?? 'rendererOnly') === 'rendererOnly'))
     || (definition?.requiresUserActivation && !options.userActivated)
   ) {
-    throw new Error(
+    throw createInvalidFunctionCallError(
       `Function "${fn['@call']}" is not allowed in this evaluation context`,
     );
   }
@@ -238,7 +404,10 @@ function evaluateFunctionCall(
         interpolationCatalogId: catalogId!,
         allowAgentRouting: false,
       }
-      : options;
+      : {
+        ...options,
+        interpolationCatalogId: catalogId!,
+      };
     const result = entry.impl(
       args,
       createFunctionContext(processor, surfaceId, dataContextPath, {

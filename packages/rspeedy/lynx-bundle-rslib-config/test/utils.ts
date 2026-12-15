@@ -7,6 +7,7 @@ import fs from 'node:fs'
 interface DecodeTemplateResult {
   'custom-sections': Record<string, string>
   'engine-version': string
+  'page-config': string
 }
 
 export async function decodeTemplate(

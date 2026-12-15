@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { readFileSync, readdirSync } from 'node:fs';
 
-import { describe, expect, test } from '@rstest/core';
+import { describe, expect, rstest, test } from '@rstest/core';
 import Ajv2020 from 'ajv/dist/2020.js';
 
 import { createElement } from '@lynx-js/react';
@@ -295,24 +295,251 @@ describe('official A2UI v1.0 conformance', () => {
   });
 
   test('all emitted lifecycle errors satisfy the renderer schema', () => {
+    const warn = rstest.spyOn(console, 'warn').mockImplementation(() =>
+      undefined
+    );
+    try {
+      const processor = setup();
+      const messages: RendererToAgentMessage[] = [];
+      processor.onEvent(({ message, resolve }) => {
+        messages.push(message as RendererToAgentMessage);
+        resolve([]);
+      });
+      processor.processMessages([
+        { version: 'v0.9', createSurface: { surfaceId: 'old' } },
+        { version: '1.0', createSurface: { surfaceId: 's' } },
+        {
+          version: '1.0',
+          updateComponents: { surfaceId: 'missing', components: [] },
+        },
+        {
+          version: '1.0',
+          updateDataModel: {
+            surfaceId: 'missing_data',
+            path: '/name',
+            value: 'Alice',
+          },
+        },
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 'unknown_cat_surface',
+            catalogId: 'https://example.com/unknown_catalog.json',
+          },
+        },
+        {
+          version: '1.0',
+          updateComponents: {
+            surfaceId: 's',
+            components: [
+              { id: 'root', component: 'Text', text: 'First' },
+              { id: 'root', component: 'Text', text: 'Duplicate' },
+            ],
+          },
+        },
+      ] as unknown as ServerToClientMessage[]);
+      const validate = schemaValidator().compile(rendererSchema);
+      expect(messages).toHaveLength(6);
+      for (const message of messages) {
+        expect(validate(message), JSON.stringify(validate.errors)).toBe(true);
+      }
+      expect(messages).toEqual([
+        expect.objectContaining({
+          version: '1.0',
+          error: expect.objectContaining({
+            code: 'UNSUPPORTED_VERSION',
+            surfaceId: 'old',
+          }) as unknown,
+        }) as unknown,
+        {
+          version: '1.0',
+          error: {
+            code: 'INTEGRITY_ERROR',
+            surfaceId: 's',
+            message: 'Surface already exists',
+          },
+        },
+        {
+          version: '1.0',
+          error: {
+            code: 'INTEGRITY_ERROR',
+            surfaceId: 'missing',
+            message: 'Surface "missing" does not exist',
+          },
+        },
+        {
+          version: '1.0',
+          error: {
+            code: 'INTEGRITY_ERROR',
+            surfaceId: 'missing_data',
+            message: 'Surface "missing_data" does not exist',
+          },
+        },
+        {
+          version: '1.0',
+          error: {
+            code: 'CATALOG_NOT_FOUND',
+            surfaceId: 'unknown_cat_surface',
+            message:
+              'Unknown catalog "https://example.com/unknown_catalog.json"',
+          },
+        },
+        expect.objectContaining({
+          version: '1.0',
+          error: expect.objectContaining({
+            code: 'INTEGRITY_ERROR',
+            surfaceId: 's',
+            message: expect.stringContaining('root') as unknown,
+          }) as unknown,
+        }) as unknown,
+      ]);
+      expect(processor.getSurfaces().has('missing')).toBe(false);
+      expect(processor.getSurfaces().has('missing_data')).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('reports INTEGRITY_ERROR on duplicate component IDs while applying last-write-wins', () => {
     const processor = setup();
-    const messages: RendererToAgentMessage[] = [];
+    const errors: RendererToAgentMessage[] = [];
+    const updates: Record<string, unknown>[] = [];
     processor.onEvent(({ message, resolve }) => {
-      messages.push(message as RendererToAgentMessage);
+      errors.push(message as RendererToAgentMessage);
       resolve([]);
     });
+    processor.processMessages([{
+      version: '1.0',
+      updateComponents: {
+        surfaceId: 's',
+        components: [
+          { id: 'root', component: 'Column', children: ['c1'] },
+          { id: 'c1', component: 'Text', text: 'Original' },
+        ],
+      },
+    }]);
+    processor.onUpdate(data => {
+      updates.push(data);
+    });
+
+    // Duplicate IDs within one updateComponents batch report INTEGRITY_ERROR
+    // without discarding valid siblings or the final definition (last-write-wins).
+    processor.processMessages([{
+      version: '1.0',
+      updateComponents: {
+        surfaceId: 's',
+        components: [
+          { id: 'c2', component: 'Text', text: 'Valid sibling' },
+          { id: 'c1', component: 'Text', text: 'Original' },
+          { id: 'c1', component: 'Text', text: 'Duplicate after resend' },
+        ],
+      },
+    }]);
+    const surface = processor.getSurfaces().get('s')!;
+    expect(surface.components.get('c2')?.['text']).toBe('Valid sibling');
+    expect(surface.components.get('c1')?.['text']).toBe(
+      'Duplicate after resend',
+    );
+    expect(updates).toHaveLength(1);
+
+    // Deduplicating before resend filtering keeps last-write-wins consistent
+    // when the final duplicate matches the already-stored definition.
+    updates.length = 0;
+    processor.processMessages([{
+      version: '1.0',
+      updateComponents: {
+        surfaceId: 's',
+        components: [
+          { id: 'c1', component: 'Text', text: 'Transient' },
+          { id: 'c1', component: 'Text', text: 'Duplicate after resend' },
+        ],
+      },
+    }]);
+    expect(surface.components.get('c1')?.['text']).toBe(
+      'Duplicate after resend',
+    );
+    expect(updates).toEqual([]);
+
+    // Prototype keys and multiple distinct duplicate IDs in one batch are
+    // tracked safely and reported in a single INTEGRITY_ERROR.
+    processor.processMessages([{
+      version: '1.0',
+      updateComponents: {
+        surfaceId: 's',
+        components: [
+          { id: 'toString', component: 'Text', text: 'A' },
+          { id: 'toString', component: 'Text', text: 'B' },
+          { id: 'c2', component: 'Text', text: 'X' },
+          { id: 'c2', component: 'Text', text: 'Y' },
+        ],
+      },
+    }]);
+    expect(surface.components.get('toString')?.['text']).toBe('B');
+    expect(surface.components.get('c2')?.['text']).toBe('Y');
+    expect('error' in errors[2]! && errors[2].error.message).toContain(
+      '"toString", "c2"',
+    );
+
+    // Inline createSurface.components duplicates still create the surface and
+    // apply dataModel + last-write-wins components while reporting INTEGRITY_ERROR.
+    processor.processMessages([{
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'dup_inline',
+        catalogId: 'test',
+        components: [
+          { id: 'root', component: 'Text', text: 'First' },
+          { id: 'root', component: 'Text', text: 'Second' },
+        ],
+        dataModel: { preserved: true },
+      },
+    }]);
+    const inlineSurface = processor.getSurfaces().get('dup_inline');
+    expect(inlineSurface?.components.get('root')?.['text']).toBe('Second');
+    expect(inlineSurface?.store.getDataModel()).toEqual({ preserved: true });
+
+    // Separate updateComponents messages updating the same ID emit no error.
     processor.processMessages([
-      { version: 'v0.9', createSurface: { surfaceId: 'old' } },
-      { version: '1.0', createSurface: { surfaceId: 's' } },
       {
         version: '1.0',
-        updateComponents: { surfaceId: 'missing', components: [] },
+        updateComponents: {
+          surfaceId: 's',
+          components: [{ id: 'c1', component: 'Text', text: 'Updated 1' }],
+        },
       },
-    ] as unknown as ServerToClientMessage[]);
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 's',
+          components: [{ id: 'c1', component: 'Text', text: 'Updated 2' }],
+        },
+      },
+    ]);
+    expect(surface.components.get('c1')?.['text']).toBe('Updated 2');
+
+    // replaceMessages accepts snapshots with duplicate batch IDs (last-write-wins)
+    // while still reporting INTEGRITY_ERROR as a non-fatal diagnostic.
+    const accepted = processor.replaceMessages([{
+      version: '1.0',
+      createSurface: {
+        surfaceId: 's',
+        catalogId: 'test',
+        components: [
+          { id: 'root', component: 'Text', text: 'A' },
+          { id: 'root', component: 'Text', text: 'B' },
+        ],
+      },
+    }]);
+    expect(accepted).toBe(true);
+    expect(processor.getSurfaces().get('s')?.components.get('root')?.['text'])
+      .toBe('B');
+
     const validate = schemaValidator().compile(rendererSchema);
-    expect(messages).toHaveLength(3);
-    for (const message of messages) {
-      expect(validate(message), JSON.stringify(validate.errors)).toBe(true);
+    expect(errors).toHaveLength(5);
+    for (const error of errors) {
+      expect(validate(error), JSON.stringify(validate.errors)).toBe(true);
+      expect('error' in error && error.error.code).toBe('INTEGRITY_ERROR');
+      expect('error' in error && 'path' in error.error).toBe(false);
     }
   });
 
