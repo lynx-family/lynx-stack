@@ -1,3 +1,4 @@
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -303,7 +304,10 @@ describe('ElementTemplate attr slot plan registry', () => {
 
   it('skips queued ref effects for templates without attr plans', () => {
     expect(() => {
-      queueRefAttributeSlotUpdates('_et_without_backend_attrs', { instanceId: -2 }, [() => {}]);
+      queueRefAttributeSlotUpdates('_et_without_backend_attrs', {
+        ownerDocument: pageElementTemplateRoot,
+        instanceId: -2,
+      }, [() => {}]);
     }).not.toThrow();
   });
 
@@ -312,7 +316,9 @@ describe('ElementTemplate attr slot plan registry', () => {
     const newRef = vi.fn();
     setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
 
-    queueRefAttributeSlotUpdates('_et_ref', { instanceId: -2 }, [oldRef], [newRef]);
+    queueRefAttributeSlotUpdates('_et_ref', { ownerDocument: pageElementTemplateRoot, instanceId: -2 }, [oldRef], [
+      newRef,
+    ]);
     flushPendingRefs();
 
     expect(oldRef).toHaveBeenCalledWith(null);
@@ -341,7 +347,12 @@ describe('ElementTemplate attr slot plan registry', () => {
       '-7-1',
       { ref: '-7-2' },
     ]);
-    queueRefAttributeSlotUpdates('_et_multi_ref', { instanceId: -7 }, undefined, rawSlots);
+    queueRefAttributeSlotUpdates(
+      '_et_multi_ref',
+      { ownerDocument: pageElementTemplateRoot, instanceId: -7 },
+      undefined,
+      rawSlots,
+    );
     flushPendingRefs();
 
     expect(directRef).toHaveBeenCalledWith(expect.objectContaining({
@@ -367,7 +378,7 @@ describe('ElementTemplate attr slot plan registry', () => {
 
     queueRefAttributeSlotUpdates(
       '_et_multi_ref',
-      { instanceId: -7 },
+      { ownerDocument: pageElementTemplateRoot, instanceId: -7 },
       [directRef, { ref: spreadRef }],
       [directRef, { ref: undefined }],
     );

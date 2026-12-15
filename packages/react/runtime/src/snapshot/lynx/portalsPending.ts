@@ -20,43 +20,44 @@ import type { BackgroundSnapshotInstance, BackgroundSnapshotRoot } from '../snap
 import { reconstructInstanceTree } from '../snapshot/reconstructInstanceTree.js';
 
 /**
- * Replays tuples of `(container, child, before)` queued by `Portal`'s
- * pre-hydrate `fakeRoot.insertBefore` onto `root.portalInserts` — the root
- * patch buffer is `undefined` before hydrate, so the BSI constructor's
- * `CreateElement` push and our `nodesRefInsertBefore` push would both be
- * silently dropped. We hold them on `root.portalInserts` and replay during
- * `clearPendingPortalInsertBefore` (called from `hydrate()` once the root
- * buffer is initialized).
+ * Replays tuples of `(container, child, before)` queued by `Portal`'s pre-hydrate
+ * `fakeRoot.insertBefore` for `root` once `root.patch` is initialized.
+ * Consumes each successfully replayed tuple even if a later entry throws.
  */
 export const clearPendingPortalInsertBefore = (root: BackgroundSnapshotRoot): void => {
   const portalInserts = root.portalInserts;
-  let i = 0;
-  while (i < portalInserts.length) {
-    const container = portalInserts[i++] as NodesRef;
-    const child = portalInserts[i++] as BackgroundSnapshotInstance;
-    const before = portalInserts[i++] as
-      | BackgroundSnapshotInstance
-      | undefined;
+  let consumed = 0;
+  try {
+    while (consumed < portalInserts.length) {
+      const container = portalInserts[consumed] as NodesRef;
+      const child = portalInserts[consumed + 1] as BackgroundSnapshotInstance;
+      const before = portalInserts[consumed + 2] as
+        | BackgroundSnapshotInstance
+        | undefined;
+      const identifier = serializeNodesRef(container);
 
-    // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
-    // `InsertBefore` ops — they were dropped pre-hydrate because
-    // `child.ownerDocument.patch` was `undefined`. Pass `parentId=undefined` so
-    // the topmost node is left orphan; we link it to the host element via
-    // the following `nodesRefInsertBefore` instead.
-    reconstructInstanceTree([child]);
+      // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
+      // `InsertBefore` ops — they were dropped pre-hydrate because
+      // `root.patch` was `undefined`. Pass `parentId=undefined` so the topmost
+      // node is left orphan; we link it to the host element via the following
+      // `nodesRefInsertBefore` instead.
+      reconstructInstanceTree([child]);
 
-    // Pre-hydrate `before` is effectively always undefined: preact's
-    // initial diff appends each child sequentially, so the queued tuple's
-    // third slot is undefined in normal flows. The `before?.__id` truthy
-    // branch is exercised post-hydrate in the prepend-keyed-children test.
-    /* v8 ignore start */
-    child.ownerDocument.patch!.push(
-      SnapshotOperation.nodesRefInsertBefore,
-      serializeNodesRef(container),
-      child.__id,
-      before?.__id,
-    );
-    /* v8 ignore stop */
+      // Pre-hydrate `before` is effectively always undefined: preact's
+      // initial diff appends each child sequentially, so the queued tuple's
+      // third slot is undefined in normal flows. The `before?.__id` truthy
+      // branch is exercised post-hydrate in the prepend-keyed-children test.
+      /* v8 ignore start */
+      root.patch!.push(
+        SnapshotOperation.nodesRefInsertBefore,
+        identifier,
+        child.__id,
+        before?.__id,
+      );
+      /* v8 ignore stop */
+      consumed += 3;
+    }
+  } finally {
+    portalInserts.splice(0, consumed);
   }
-  portalInserts.length = 0;
 };

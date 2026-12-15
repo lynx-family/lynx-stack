@@ -15,31 +15,29 @@ type RefToken = [
   templateType: string | undefined,
 ];
 
-const refEffectQueue = /*#__PURE__*/ new OrdinaryRefEffectQueue<ElementTemplateRefProxy, RefToken>();
-const delayedRefUiOps: (() => void)[] = [];
-let shouldDelayRefUiOps = true;
+export class ElementTemplateRefState {
+  readonly effects: OrdinaryRefEffectQueue<ElementTemplateRefProxy, RefToken> = new OrdinaryRefEffectQueue();
+  readonly delayedUiOps: (() => void)[] = [];
+  ready = false;
 
-function resolveRefHandleId(handleId: number): number {
-  // The proxy may have been handed to user code before hydrate; resolve the id
-  // at execution time so the same object follows the hydrated native handle.
-  return hydrationMap.get(handleId) ?? handleId;
+  constructor(readonly handles: Map<number, number> = new Map()) {}
 }
 
-function runOrDelayRefUiOp(task: () => void): void {
-  if (!shouldDelayRefUiOps) {
-    task();
-    return;
-  }
-  delayedRefUiOps.push(task);
+export const pageRefState: ElementTemplateRefState = /* @__PURE__ */ new ElementTemplateRefState(hydrationMap);
+
+export interface RefOwner {
+  readonly instanceId: number;
+  readonly type?: string;
+  readonly ownerDocument: { refs: ElementTemplateRefState };
 }
 
 export function getRefValue(handleId: number, attrSlotIndex: number): string {
   return `${handleId}-${attrSlotIndex}`;
 }
 
-export function flushDelayedRefUiOps(): void {
-  const tasks = delayedRefUiOps.splice(0);
-  shouldDelayRefUiOps = false;
+export function flushDelayedRefUiOps(state: ElementTemplateRefState = pageRefState): void {
+  const tasks = state.delayedUiOps.splice(0);
+  state.ready = true;
 
   for (const task of tasks) {
     task();
@@ -47,7 +45,7 @@ export function flushDelayedRefUiOps(): void {
 }
 
 export function clearDelayedRefUiOps(): void {
-  delayedRefUiOps.length = 0;
+  pageRefState.delayedUiOps.length = 0;
 }
 
 export class ElementTemplateRefProxy extends SelectorRefProxy<ElementTemplateRefProxy> {
@@ -55,21 +53,23 @@ export class ElementTemplateRefProxy extends SelectorRefProxy<ElementTemplateRef
     private readonly handleId: number,
     private readonly attrSlotIndex: number,
     templateType?: string,
+    private readonly state: ElementTemplateRefState = pageRefState,
   ) {
     super();
     return this.createProxy(templateType);
   }
 
   protected createProxyTarget(): ElementTemplateRefProxy {
-    return new ElementTemplateRefProxy(this.handleId, this.attrSlotIndex);
+    return new ElementTemplateRefProxy(this.handleId, this.attrSlotIndex, undefined, this.state);
   }
 
   protected runOrDelay(task: () => void): void {
-    runOrDelayRefUiOp(task);
+    if (this.state.ready) task();
+    else this.state.delayedUiOps.push(task);
   }
 
   get selector(): string {
-    return `[ref=${getRefValue(resolveRefHandleId(this.handleId), this.attrSlotIndex)}]`;
+    return `[ref=${getRefValue(this.state.handles.get(this.handleId) ?? this.handleId, this.attrSlotIndex)}]`;
   }
 }
 
@@ -125,31 +125,35 @@ export function prepareSpreadRefAttrValue(
 export function queueRefAttrUpdate(
   oldValue: unknown,
   newValue: unknown,
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   attrSlotIndex: number,
 ): void {
   const oldRef = getRefFromValue(oldValue);
   const newRef = getRefFromValue(newValue);
-  refEffectQueue.queue(oldRef, newRef, instance, attrSlotIndex, [instance.instanceId, attrSlotIndex, instance.type]);
+  instance.ownerDocument.refs.effects.queue(oldRef, newRef, instance, attrSlotIndex, [
+    instance.instanceId,
+    attrSlotIndex,
+    instance.type,
+  ]);
 }
 
-export function flushPendingRefs(): void {
-  refEffectQueue.flush(([handleId, attrSlotIndex, templateType]) =>
-    new ElementTemplateRefProxy(handleId, attrSlotIndex, templateType)
+export function flushPendingRefs(state: ElementTemplateRefState = pageRefState): void {
+  state.effects.flush(([handleId, attrSlotIndex, templateType]) =>
+    new ElementTemplateRefProxy(handleId, attrSlotIndex, templateType, state)
   );
 }
 
 export function clearPendingRefs(): void {
-  refEffectQueue.clear();
+  pageRefState.effects.clear();
 }
 
-export function hasPendingRefs(): boolean {
-  return refEffectQueue.hasPending();
+export function hasPendingRefs(state: ElementTemplateRefState = pageRefState): boolean {
+  return state.effects.hasPending();
 }
 
 export function clearRefState(): void {
   clearPendingRefs();
   hydrationMap.clear();
   clearDelayedRefUiOps();
-  shouldDelayRefUiOps = true;
+  pageRefState.ready = false;
 }
