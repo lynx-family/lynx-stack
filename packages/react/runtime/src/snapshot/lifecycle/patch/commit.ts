@@ -41,6 +41,7 @@ import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/ba
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
+import { runDelayedUiOps } from '../ref/delay.js';
 
 let nextCommitTaskId = 1;
 
@@ -74,11 +75,15 @@ interface PatchOptions {
 
 function enqueueRemovalTask(root: BackgroundSnapshotRoot, removals: number[]): number {
   const commitTaskId = genCommitTaskId();
-  if (removals.length) {
+  if (removals.length || root.dispatchPatch) {
+    const removed = removals.map(id => backgroundSnapshotInstanceManager.values.get(id));
     root.commitTasks.set(commitTaskId, () => {
+      if (!removed.length) return;
       setTimeout(() => {
-        for (const id of removals) {
-          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
+        for (const node of removed) {
+          if (node && !node.parentNode && backgroundSnapshotInstanceManager.values.get(node.__id) === node) {
+            node.tearDown();
+          }
         }
       }, 10000);
     });
@@ -136,12 +141,13 @@ function dispatchRootPatch(
   if (isHydration) {
     patchOptions.isHydration = true;
   }
-  patchOptions.reloadVersion = getReloadVersion();
+  patchOptions.reloadVersion = root.dispatchPatch ? root.reloadVersion : getReloadVersion();
 
   const dispatch = root.dispatchPatch ?? dispatchPagePatch;
   dispatch(
     { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
     () => {
+      if (root.disposed) return;
       if (isHydration) {
         root.commitTasks.forEach((task, id) => {
           if (id > commitTaskId) {
@@ -157,6 +163,7 @@ function dispatchRootPatch(
           root.commitTasks.delete(commitTaskId);
         }
       }
+      if (root.dispatchPatch && !root.commitTasks.size) runDelayedUiOps(root);
     },
   );
 }
@@ -175,12 +182,12 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   const snapshotPatch = root.takePatch();
   if (!snapshotPatch) {
     root.commit.reset();
-    applyQueuedRefs();
+    applyQueuedRefs(root);
     return;
   }
 
   dispatchRootPatch(root, snapshotPatch, false, commitTaskId);
-  applyQueuedRefs();
+  applyQueuedRefs(root);
 }
 
 let commitHookInstalled = false;

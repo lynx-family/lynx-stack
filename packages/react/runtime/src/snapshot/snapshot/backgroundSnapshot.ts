@@ -18,7 +18,7 @@ import { getListItemPlatformInfoFromIndexedValue } from './platformInfo.js';
 import type { PlatformInfo } from './platformInfo.js';
 import { reconstructInstanceTree } from './reconstructInstanceTree.js';
 import { clearQueuedRefs, getRefFromValue, queueRefAttrUpdate } from './ref.js';
-import type { Ref } from './ref.js';
+import type { Ref, RefToken } from './ref.js';
 import type { SnapshotCreator } from './snapshotCreatorMap.js';
 import {
   setOnDevSnapshotCreated,
@@ -35,6 +35,7 @@ import { CommitContext } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
+import { OrdinaryRefEffectQueue } from '../../core/ref.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -42,6 +43,7 @@ import type { GestureKind } from '../gesture/types.js';
 import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
+import type { RefProxy } from '../lifecycle/ref/delay.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
 import { diffArrayAction, diffArrayLepus } from '../renderToOpcodes/hydrate.js';
 import { onPostWorkletCtx } from '../worklet/ctx.js';
@@ -60,6 +62,7 @@ export const backgroundSnapshotInstanceManager: {
   values: /* @__PURE__ */ new Map<number, BackgroundSnapshotInstance>(),
   clear() {
     // not resetting `nextId` to prevent id collision
+    for (const node of this.values.values()) node.ownerDocument.nodes.delete(node);
     this.values.clear();
     if (__DEV__) {
       clearSnapshotVNodeSource();
@@ -181,6 +184,7 @@ export class BackgroundSnapshotInstance {
     this.__snapshot_def = snapshotManager.values.get(type)!;
     const id = this.__id = backgroundSnapshotInstanceManager.nextId += 1;
     backgroundSnapshotInstanceManager.values.set(id, this);
+    ownerDocument.nodes.add(this);
 
     ownerDocument.patch?.push(SnapshotOperation.CreateElement, type, id);
   }
@@ -338,6 +342,7 @@ export class BackgroundSnapshotInstance {
       v.__previousSibling = null;
       v.__nextSibling = null;
       backgroundSnapshotInstanceManager.values.delete(v.__id);
+      v.ownerDocument.nodes.delete(v);
     });
   }
 
@@ -554,6 +559,13 @@ export interface BackgroundSnapshotRootOptions {
 export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
   readonly timing: PageTiming | undefined;
+  disposed = false;
+  reloadVersion = 0;
+  uiReady = false;
+  readonly uiOps: (() => void)[] = [];
+  readonly nodes: Set<BackgroundSnapshotInstance> = new Set();
+  readonly hydrationIds: Set<number> = new Set();
+  readonly refs: OrdinaryRefEffectQueue<RefProxy, RefToken> = new OrdinaryRefEffectQueue();
   readonly commit: CommitContext = new CommitContext();
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
@@ -598,6 +610,10 @@ export class BackgroundSnapshotRoot {
   }
 
   reset(): void {
+    this.uiReady = false;
+    this.uiOps.length = 0;
+    this.refs.clear();
+    this.hydrationIds.clear();
     this.commit.reset();
     this.timing?.resetTimingState();
     this.patch = undefined;
@@ -674,6 +690,7 @@ export function hydrate(
       after: BackgroundSnapshotInstance,
     ) => {
       hydrationMap.set(after.__id, before.id);
+      root.hydrationIds.add(after.__id);
       backgroundSnapshotInstanceManager.updateId(after.__id, before.id);
       // handle value by index
       after.__values?.forEach((value: unknown, index) => {
@@ -955,7 +972,7 @@ export function hydrate(
 
     helper(before, after);
     // Hydration should not trigger ref updates. They were incorrectly triggered when using `setAttribute` to add values to the patch list.
-    clearQueuedRefs();
+    clearQueuedRefs(root);
     clearPendingPortalInsertBefore(root);
     root.patch = [];
     return snapshotPatch;

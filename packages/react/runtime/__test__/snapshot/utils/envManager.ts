@@ -8,7 +8,6 @@ import {
   pageSnapshotRoot,
 } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { firstScreenSync } from '../../../src/snapshot/lifecycle/event/firstScreenSync.js';
-import { shouldDelayUiOps } from '../../../src/snapshot/lifecycle/ref/delay.js';
 import { clearListGlobal } from '../../../src/snapshot/list/list.js';
 import { __root, setRoot } from '../../../src/root.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../../../src/snapshot/snapshot/snapshot.js';
@@ -83,7 +82,6 @@ export class EnvManager {
     snapshotInstanceManager.clear();
     snapshotInstanceManager.nextId = 0;
     hydrationMap.clear();
-    shouldDelayUiOps.value = true;
     clearListGlobal();
     pageSnapshotRoot.reset();
     takeMainThreadRefInitValuePatch();

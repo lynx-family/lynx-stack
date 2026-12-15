@@ -6,7 +6,6 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
 import { delayedEvents } from './event/delayEvents.js';
 import { delayedLifecycleEvents } from './event/delayLifecycleEvents.js';
-import { delayedUiOps } from './ref/delay.js';
 import { destroyBackgroundSnapshotRoot } from './root.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 import { __root } from '../../root.js';
@@ -31,7 +30,6 @@ function destroyBackground(): void {
     if (delayedEvents) {
       delayedEvents.length = 0;
     }
-    delayedUiOps.length = 0;
     resetSnapshotBackgroundFunctionRuntime();
     resetSnapshotMainThreadFunctionRuntime();
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {

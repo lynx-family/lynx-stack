@@ -9,6 +9,7 @@ import { within } from '@testing-library/dom';
 import { LifecycleConstant } from '../../../../runtime/lib/snapshot/lifecycle/constant.js';
 import {
   createBackgroundSnapshotRoot,
+  destroyBackgroundSnapshotRoot,
   hydrateBackgroundSnapshotRoot,
 } from '../../../../runtime/lib/snapshot/lifecycle/root.js';
 import { render as renderMainThread } from '../../../../runtime/lib/snapshot/renderToOpcodes/index.js';
@@ -39,6 +40,14 @@ export function renderSnapshotRoot(ui, container) {
     ...within(container),
     container,
     hydrate: () => act(() => hydrateBackgroundSnapshotRoot(backgroundRoot, frame)),
-    unmount: () => act(() => preactRender(null, backgroundRoot)),
+    unmount: () => {
+      lynxTestingEnv.switchToBackgroundThread();
+      // Commit Portal removals before retiring the document's patch buffer.
+      act(() => preactRender(null, backgroundRoot));
+      lynxTestingEnv.switchToMainThread();
+      mainRoot.removeChildren();
+      lynxTestingEnv.switchToBackgroundThread();
+      act(() => destroyBackgroundSnapshotRoot(backgroundRoot));
+    },
   };
 }

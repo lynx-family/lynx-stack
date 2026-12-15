@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { render } from 'preact';
-import type { ContainerNode } from 'preact';
+import type { ComponentChild, ContainerNode } from 'preact';
 
 import { dispatchRootPatch, enqueueRemovalTask } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
@@ -19,6 +19,7 @@ import type {
   BackgroundSnapshotRootOptions,
   RootPatchPayload,
 } from '../snapshot/backgroundSnapshot.js';
+import { hydrationMap } from '../snapshot/snapshotInstanceHydrationMap.js';
 import type { SerializedSnapshotInstance } from '../snapshot/types.js';
 
 export interface CreateBackgroundSnapshotRootOptions extends BackgroundSnapshotRootOptions {
@@ -40,12 +41,16 @@ function hydrateBackgroundSnapshotRoot(
   container: BackgroundSnapshotInstance,
   frame: SerializedSnapshotInstance,
   hooks?: {
+    reloadVersion?: number;
     afterHydrate?: (snapshotPatch: SnapshotPatch) => void;
     beforeDispatch?: (snapshotPatch: SnapshotPatch) => void;
   },
 ): SnapshotPatch | undefined {
   const root = container.ownerDocument;
-  if (root.patch !== undefined) {
+  if (
+    root.disposed || (hooks?.reloadVersion !== undefined && hooks.reloadVersion !== root.reloadVersion)
+    || root.patch !== undefined
+  ) {
     return undefined;
   }
 
@@ -66,6 +71,8 @@ function hydrateBackgroundSnapshotRoot(
 /** Unmounts a background Snapshot root and releases its pending buffers and commit tasks. */
 function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): void {
   const root = container.ownerDocument;
+  if (root.disposed) return;
+  if (root !== pageSnapshotRoot) root.disposed = true;
   root.patch = undefined;
 
   try {
@@ -85,11 +92,24 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
         });
       }, 10000);
     }
-    root.reset();
     if (root !== pageSnapshotRoot) {
-      backgroundSnapshotInstanceManager.values.delete(container.__id);
+      for (const node of root.nodes) node.tearDown();
+      for (const id of root.hydrationIds) hydrationMap.delete(id);
     }
+    root.reset();
   }
+}
+
+export function reloadBackgroundSnapshotRoot(
+  container: BackgroundSnapshotInstance,
+  jsx: ComponentChild,
+): BackgroundSnapshotInstance {
+  const root = container.ownerDocument;
+  destroyBackgroundSnapshotRoot(container);
+  const replacement = createBackgroundSnapshotRoot({ dispatchPatch: root.dispatchPatch! });
+  replacement.ownerDocument.reloadVersion = root.reloadVersion + 1;
+  render(jsx, replacement as unknown as ContainerNode);
+  return replacement;
 }
 
 /**
