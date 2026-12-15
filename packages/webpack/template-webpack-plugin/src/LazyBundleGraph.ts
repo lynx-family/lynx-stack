@@ -198,16 +198,15 @@ function groupByChunks(
     if (group.name != null) return 'named';
     return JSON.stringify(
       group.origins.map(({ module }) => {
-        // Keep the query and fragment but ignore the thread layer.
-        const file =
-          module && 'resource' in module && typeof module.resource === 'string'
-            ? module.resource
-            : module?.nameForCondition();
-        if (!file) return module?.identifier();
-        // Query and fragment contents are opaque, even when they contain /../.
-        const pathname = file.split(/[?#]/, 1)[0]!;
-        return path.relative(context, pathname).split(path.sep).join('/')
-          + file.slice(pathname.length);
+        // Rspack makes loader and resource paths relative without rewriting
+        // queries. Remove only the layer prefix so the two threads pair.
+        if (!module) return undefined;
+        const request = module.libIdent({ context }) ?? module.identifier();
+        const prefix = `(${module.layer})/`;
+        const unlayered = module.layer && request.startsWith(prefix)
+          ? request.slice(prefix.length)
+          : request;
+        return unlayered.replace(/^\.\//, '');
       }).sort(),
     );
   });

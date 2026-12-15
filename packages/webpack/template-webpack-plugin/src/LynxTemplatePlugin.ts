@@ -997,15 +997,27 @@ class LynxTemplatePluginImpl {
     );
   }
 
-  static #encodedTemplate = new WeakMap<Compilation, Map<string, string>>();
+  static #encodedTemplate = new WeakMap<Compilation, Set<string>>();
 
   async #generateAsyncTemplate(compilation: Compilation) {
     const graph = getLazyBundleGraph(compilation);
     const intermediateRoot = path.dirname(this.#options.intermediate);
 
+    // Validate before any async encode starts. A fixed path works only
+    // for a single bundle. The unnamed context group emits no template.
+    const pattern = this.#options.lazyBundleFilename;
+    if (
+      !pattern.includes('[name]')
+      && [...graph.bundles.keys()].filter(Boolean).length > 1
+    ) {
+      throw new Error(
+        `lazyBundleFilename "${pattern}" maps multiple bundles to the same file. Include [name] in the pattern.`,
+      );
+    }
+
     // We cache the encoded template so that it will not be encoded twice
     if (!LynxTemplatePluginImpl.#encodedTemplate.has(compilation)) {
-      LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Map());
+      LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Set());
     }
 
     const encodedTemplate = LynxTemplatePluginImpl.#encodedTemplate.get(
@@ -1022,18 +1034,12 @@ class LynxTemplatePluginImpl {
 
           const filenameTemplate = this.#getAsyncFilenameTemplate(filename);
 
-          // Different entries can request the same bundle. Only deduplicate
-          // repeated encodes of that bundle, never two bundles at one URL.
-          const previous = encodedTemplate.get(filenameTemplate);
-          if (previous === filename) return Promise.resolve();
-          if (previous !== undefined) {
-            return Promise.reject(
-              new Error(
-                `lazyBundleFilename "${filenameTemplate}" maps both "${previous}" and "${filename}" to the same file. Include [name] in the pattern.`,
-              ),
-            );
+          // Ignore the encoded templates
+          if (encodedTemplate.has(filenameTemplate)) {
+            return Promise.resolve();
           }
-          encodedTemplate.set(filenameTemplate, filename);
+
+          encodedTemplate.add(filenameTemplate);
 
           const asyncAssetsInfoByGroups = this.#getAssetsInformationByFilenames(
             compilation,
