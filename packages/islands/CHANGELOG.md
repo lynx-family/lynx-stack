@@ -1,5 +1,11 @@
 # @lynx-js/islands
 
+## 0.2.1
+
+### Patch Changes
+
+- Warn when an inline LynXML Island declares a root `config` attribute. The Island inherits its host's page settings, which you can configure with `pluginLynxConfig()` in the host build. ([#4561](https://github.com/lynx-family/lynx-stack/pull/4561))
+
 ## 0.2.0
 
 ### Minor Changes

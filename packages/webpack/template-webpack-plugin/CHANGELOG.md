@@ -1,5 +1,13 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.16.13
+
+### Patch Changes
+
+- Fix styles from the second and subsequent CSS sections of an external bundle not matching their elements on web. The sections now share the global CSS scope in declaration order. ([#4536](https://github.com/lynx-family/lynx-stack/pull/4536))
+- Updated dependencies [[`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30), [`0238741`](https://github.com/lynx-family/lynx-stack/commit/0238741f7ce5ab8761cb26ff3898d9579ffa41b8)]:
+  - @lynx-js/web-core@0.30.0
+
 ## 0.16.12
 
 ### Patch Changes

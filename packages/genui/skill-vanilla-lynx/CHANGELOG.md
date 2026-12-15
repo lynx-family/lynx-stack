@@ -1,5 +1,15 @@
 # @lynx-js/skill-vanilla-lynx
 
+## 0.2.8
+
+### Patch Changes
+
+- Validate the optional root `config` as JSON in `check-lynxml.mjs`. The performance guide now covers reusing nodes and images across updates, batching flushes, setting `flex-shrink: 0` on fixed-size flex items, and prioritizing work needed for the first screen. ([#4574](https://github.com/lynx-family/lynx-stack/pull/4574))
+
+  Use the Rspeedy page entry and thread macros for Vanilla Lynx projects. The bundled examples now handle unused host updates.
+
+  The package is now maintained alongside GenUI in lynx-stack. The checker build now uses `acorn` `^8.19.2` and `eslint-scope` `^9.1.3`.
+
 ## 0.2.7
 
 ### Patch Changes
