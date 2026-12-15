@@ -50,6 +50,7 @@ const PerfSpecificKey = '__lynx_timing_flag';
 // Only a page document creates this state. Main-thread consumers receive
 // the pipeline from the individual update instead of reading background state.
 export function createPageTiming(): PageTiming {
+  let hooksInstalled = false;
   let timingFlag: string | undefined;
   let shouldMarkDiffVdomStart = false;
   let shouldMarkDiffVdomEnd = false;
@@ -135,6 +136,12 @@ export function createPageTiming(): PageTiming {
   }
 
   return {
+    init() {
+      resetTimingState();
+      if (hooksInstalled) return;
+      hooksInstalled = true;
+      installTimingHooks();
+    },
     get pipeline() {
       return pipeline;
     },
@@ -156,6 +163,7 @@ export function createPageTiming(): PageTiming {
 }
 
 export interface PageTiming {
+  init(): void;
   readonly pipeline: PipelineOptions | undefined;
   beginPipeline(needTimestamps: boolean, origin: PipelineOrigin, timingFlag?: string): void;
   markTiming(key: PerformanceTimingKey, force?: boolean): void;
@@ -169,8 +177,6 @@ export interface PageTiming {
 export function markMainThreadTiming(pipeline: PipelineOptions | undefined, key: PerformanceTimingKey): void {
   if (pipeline?.pipelineID !== undefined && pipeline.needTimestamps) markMtsTiming(pipeline, key);
 }
-
-let didInstallTimingAPIHooks = false;
 
 interface TimingContainer {
   ownerDocument: TimingDocument;
@@ -193,16 +199,10 @@ function startUpdateTiming(document?: TimingDocument): void {
 }
 
 function installTimingHooks(): void {
-  if (didInstallTimingAPIHooks) return;
-  didInstallTimingAPIHooks = true;
-
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRenderComponent = options[RENDER_COMPONENT];
   options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
-    startUpdateTiming(
-      (component?.[PARENT_DOM] as TimingContainer | null | undefined)
-        ?.ownerDocument,
-    );
+    startUpdateTiming((component?.[PARENT_DOM] as TimingContainer | null | undefined)?.ownerDocument);
     /* v8 ignore start */
     oldRenderComponent?.(vnode, component);
     /* v8 ignore stop */
@@ -213,8 +213,7 @@ function installTimingHooks(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
   options[ROOT] = (vnode, parentDom) => {
-    const document = (parentDom as TimingContainer | null | undefined)
-      ?.ownerDocument;
+    const document = (parentDom as TimingContainer | null | undefined)?.ownerDocument;
     if (!mountHookInstalled && document && !document.timing) {
       installMountTiming(owner => Boolean((owner as TimingDocument).timing));
       mountHookInstalled = true;
@@ -226,5 +225,5 @@ function installTimingHooks(): void {
   };
 }
 
-export { PerformanceTimingFlags, PipelineOrigins, PerfSpecificKey, installTimingHooks };
+export { PerformanceTimingFlags, PipelineOrigins, PerfSpecificKey };
 export type { PerformanceTimingKey, PipelineOrigin };
