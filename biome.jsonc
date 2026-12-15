@@ -56,6 +56,7 @@
       "packages/tools/**",
       "packages/genui/a2ui/tools/**",
       "packages/genui/openui/**",
+      "packages/genui/skill-vanilla-lynx/scripts/**",
 
       "packages/use-sync-external-store/test/**",
 
