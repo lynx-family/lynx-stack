@@ -1,0 +1,231 @@
+// Copyright 2024 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+
+import type { ChunkGroup, Compilation } from '@rspack/core';
+import groupBy from 'object.groupby';
+
+interface AsyncChunkLayout {
+  name: string;
+  layer: string;
+}
+
+/**
+ * One view of the async chunk groups for a compilation. Runtime URLs and
+ * template contents use ownership, while intermediate paths follow group order.
+ */
+export class LazyBundleGraph {
+  readonly bundles: Record<string, ChunkGroup[]>;
+  readonly #owners = new Map<string | number, string>();
+  readonly #layouts = new Map<string | number, AsyncChunkLayout>();
+
+  constructor(
+    compilation: Compilation,
+    asyncChunkName: (name: string) => string,
+  ) {
+    const groupResources = collectChunkGroupResources(compilation);
+    const context = compilation.compiler.context;
+    this.bundles = groupBy(
+      // A statically imported module goes to the initial chunk, leaving its
+      // async chunk empty; `RemoveEmptyChunksPlugin` drops that chunk but
+      // keeps the group, which would otherwise emit an empty lazy bundle.
+      compilation.chunkGroups.filter(cg =>
+        !cg.isInitial() && cg.chunks.length > 0 && groupResources.has(cg)
+      ),
+      cg => {
+        // A `webpackChunkName` is user-provided (the react transform no longer
+        // injects one) — group by it, after the `asyncChunkName` hook. Unnamed
+        // chunk groups are grouped by the resolved modules of their dynamic
+        // imports so that the same file imported via different paths (relative
+        // or alias) produces a single lazy bundle.
+        // See https://github.com/lynx-family/lynx-stack/issues/455
+        if (cg.name !== null && cg.name !== undefined) {
+          // import(/* webpackChunkName: 'a' */ './PageA.js') uses the hook's
+          // name for both thread layers. Named context imports do too, even
+          // when they have no resolved resource path.
+          return asyncChunkName(cg.name);
+        }
+        return resourcesToLazyBundleName(groupResources.get(cg)!, context);
+      },
+    );
+
+    // import('./PageA.js') and import('@/PageA.js') can create different
+    // groups but resolve to the same file. Their resource keys match, so
+    // sharing a chunk between these groups still counts as one owner.
+    const resourceKeys = new Map(
+      [...groupResources]
+        .filter(([, paths]) => paths.length > 0)
+        .map(([group, paths]) => [group, JSON.stringify(paths)]),
+    );
+
+    for (const [name, chunkGroups] of Object.entries(this.bundles)) {
+      // import(`./x/${y}`) has no single resolved resource, so its unnamed
+      // context group gets name ''. Leave it without a lazy bundle owner:
+      // filename generation and runtime loading then use their defaults.
+      // A named context group already went through asyncChunkName above
+      // and, like a named ordinary import, can own a lazy bundle.
+      if (name === '') {
+        continue;
+      }
+      const groups = new Set(chunkGroups);
+      const resources = new Set(
+        chunkGroups.map(group => resourceKeys.get(group))
+          .filter(key => key !== undefined),
+      );
+      // import('./PageA.js')                          => derived: true
+      //   name is inferred from the file, e.g. 'src_PageA.js'.
+      // import(/* webpackChunkName: 'a' */ './PageA.js') => derived: false
+      //   name comes from the explicit chunk group name 'a'.
+      const derived = chunkGroups.every(group => group.name == null);
+
+      for (
+        const chunk of new Set(chunkGroups.flatMap(group => group.chunks))
+      ) {
+        if (chunk.id == null) {
+          continue;
+        }
+        // When checking PageA:
+        //   chunk used by [PageA background]              => owned: true
+        //   chunk used by [PageA, alias resolving to PageA] => owned: true
+        //   shared chunk used by [PageA, PageB]            => owned: false
+        //   chunk used by [initial entry, PageA]           => owned: false
+        const owned = [...chunk.groupsIterable].every(group =>
+          groups.has(group)
+          || (!group.isInitial() && resources.has(resourceKeys.get(group)!))
+        );
+        // For an owned chunk, preserve the existing naming priority:
+        //   no owner yet + explicit name 'a'       => record 'a'
+        //   owner 'a' + derived 'src_PageA.js'     => replace with 'src_PageA.js'
+        //   owner 'src_PageA.js' + explicit 'a'    => keep 'src_PageA.js'
+        //   owner 'a' + another explicit name 'b' => keep the first name 'a'
+        if (owned && (derived || !this.#owners.has(chunk.id))) {
+          this.#owners.set(chunk.id, name);
+        }
+      }
+    }
+
+    for (const [name, chunkGroups] of Object.entries(this.bundles)) {
+      for (
+        const chunk of new Set(chunkGroups.flatMap(group => group.chunks))
+      ) {
+        if (chunk.id == null || !this.#owners.has(chunk.id)) {
+          continue;
+        }
+        // import('./page.js') and import(/* webpackChunkName: 'page' */
+        // './page.js') can share an owned chunk. Keep the existing layout
+        // order: the later 'page' group places it under lazy-bundle/page/,
+        // even if the runtime map prefers the resource-derived bundle URL.
+        // Without a layer, keep the default chunk filename.
+        for (
+          const module of compilation.chunkGraph.getChunkModulesIterable(
+            chunk,
+          )
+        ) {
+          if (module.layer) {
+            this.#layouts.set(chunk.id, { name, layer: String(module.layer) });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  /** Ordinary and shared chunks load separately from lazy bundles. */
+  getOwner(chunkId: string | number): string | undefined {
+    return this.#owners.get(chunkId);
+  }
+
+  getChunkLayout(chunkId: string | number): AsyncChunkLayout | undefined {
+    return this.#layouts.get(chunkId);
+  }
+}
+
+/**
+ * Collect the resolved module paths of the dynamic imports that create each
+ * chunk group, by traversing the `AsyncDependenciesBlock`s of all modules.
+ */
+function collectChunkGroupResources(
+  compilation: Compilation,
+): Map<ChunkGroup, string[]> {
+  const { chunkGraph, moduleGraph } = compilation;
+  const resources = new Map<ChunkGroup, Set<string>>();
+
+  for (const module of compilation.modules) {
+    for (const block of module.blocks) {
+      const chunkGroup = chunkGraph.getBlockChunkGroup(block);
+      if (!chunkGroup) {
+        continue;
+      }
+      // Record import groups even when context imports have no resource path.
+      let chunkGroupResources = resources.get(chunkGroup);
+      if (!chunkGroupResources) {
+        chunkGroupResources = new Set();
+        resources.set(chunkGroup, chunkGroupResources);
+      }
+      for (const dependency of block.dependencies) {
+        // `nameForCondition()` is the resource path of a `NormalModule`. It is
+        // `undefined` for `ContextModule`(e.g. `import(`./locales/${lang}`)`),
+        // which keeps context imports on the default chunk loading.
+        const resource = moduleGraph.getResolvedModule(dependency)
+          ?.nameForCondition();
+        if (!resource) {
+          continue;
+        }
+        chunkGroupResources.add(resource);
+      }
+    }
+  }
+
+  return new Map(
+    Array.from(
+      resources,
+      ([chunkGroup, chunkGroupResources]) => [
+        chunkGroup,
+        Array.from(chunkGroupResources).sort(),
+      ],
+    ),
+  );
+}
+
+const LAZY_BUNDLE_NAME_LIMIT = 100;
+
+function shortenLazyBundleName(name: string): string {
+  const digest = createHash('sha256').update(name).digest('hex').slice(0, 16);
+  const budget = LAZY_BUNDLE_NAME_LIMIT - digest.length - 1;
+  const segments = name.split('/');
+  let tail = segments.at(-1)!;
+  for (let index = segments.length - 2; index >= 0; index--) {
+    const longerTail = `${segments[index]!}/${tail}`;
+    if (longerTail.length > budget) {
+      break;
+    }
+    tail = longerTail;
+  }
+  return `${tail.replace(/\//g, '_')}-${digest}`;
+}
+
+/**
+ * Derive a lazy bundle name from the resolved module paths. The name is
+ * relative to the compiler context with `..` segments replaced, so the
+ * bundle never escapes the `lazy-bundle/` output directory.
+ */
+export function resourcesToLazyBundleName(
+  resources: string[],
+  context: string,
+): string {
+  const name = resources
+    .map(resource =>
+      path.relative(context, resource)
+        .split(path.sep)
+        .map(segment => segment === '..' ? '__' : segment)
+        .join('/')
+    )
+    .join('_');
+
+  return name.length > LAZY_BUNDLE_NAME_LIMIT
+    ? shortenLazyBundleName(name)
+    : name.replace(/\//g, '_');
+}
