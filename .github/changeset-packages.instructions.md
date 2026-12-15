@@ -13,3 +13,5 @@ the pending changeset. Keep entries for packages that still need a release,
 and delete the file when no entries remain.
 If the revert needs no release, run `pnpm changeset add --empty` so the PR
 passes `pnpm changeset status --since=origin/main` without scheduling a version bump.
+
+When a stack is intended to ship in one release, review the final combined changesets rather than publishing one note per implementation step. Consolidate overlapping unreleased notes and describe the final API, not an intermediate removal followed by restoration. Record removed published entrypoints as breaking changes with the appropriate bump, mention bundled dependency upgrades once, and check the full release plan plus dependent peer ranges. Keep any unpublished preview dependency explicit until it is replaced by a publishable version.

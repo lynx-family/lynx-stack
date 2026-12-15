@@ -23,6 +23,7 @@ import {
   resetFirstScreenTreeReady,
   syncFirstScreen,
 } from '../lifecycle/event/firstScreenSync.js';
+import { pageHost } from '../lifecycle/pageHost.js';
 import { reloadMainThread } from '../lifecycle/reload.js';
 import { renderMainThread } from '../lifecycle/render.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
@@ -127,6 +128,7 @@ function renderPage(data: Readonly<Record<string, unknown>> | undefined): void {
     // `rLynxFirstScreenSyncReady` signal.
     onFirstScreenTreeReady();
   }
+  pageHost?.rendered();
 }
 
 function updatePage(

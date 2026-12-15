@@ -10,6 +10,7 @@ import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import type { MTSReloadOptions } from '@lynx-js/lynx-runtime/mts';
 
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
+import { pageHost } from './pageHost.js';
 import { renderMainThread } from './render.js';
 import {
   canReEvalMainThreadEntry,
@@ -30,6 +31,15 @@ import { SnapshotInstance, snapshotInstanceManager } from '../snapshot/snapshot.
 import { applyRefQueue } from '../snapshot/workletRef.js';
 
 function reloadMainThread(data: unknown, options: Readonly<MTSReloadOptions>): void {
+  const afterReload = pageHost?.beforeReload();
+  try {
+    reloadPage(data, options);
+  } finally {
+    afterReload?.();
+  }
+}
+
+function reloadPage(data: unknown, options: Readonly<MTSReloadOptions>): void {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::reloadMainThread');
   }

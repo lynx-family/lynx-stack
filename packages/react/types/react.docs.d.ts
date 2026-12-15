@@ -48,6 +48,7 @@
  * @document ../docs/macros.md
  * @document ../docs/global-events.md
  * @document ../docs/import-attributes.md
+ * @document ../docs/experimental-transfer.md
  *
  * @packageDocumentation
  */
