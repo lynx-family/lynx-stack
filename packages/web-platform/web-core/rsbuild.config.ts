@@ -11,7 +11,11 @@ export default defineConfig({
   output: {
     sourceMap: {
       js: 'source-map',
-      css: true,
+      // Off: with CSS source maps, css-loader appends each module's map, with
+      // its original source, to the CSS that `?inline` imports, such as
+      // `in_shadow.css`. That string stays alive on the main thread (0.39 MiB
+      // of JS heap) and every <lynx-view> links a copy of it.
+      css: false,
     },
     distPath: {
       root: './dist/client_prod',

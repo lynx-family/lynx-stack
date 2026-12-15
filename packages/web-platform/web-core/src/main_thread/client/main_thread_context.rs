@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub struct MainThreadWasmContext {
-  pub(super) unique_id_to_element_map: Vec<Option<Rc<RefCell<Box<LynxElementData>>>>>,
+  pub(super) unique_id_to_element_map: Vec<Option<Rc<RefCell<LynxElementData>>>>,
   pub(super) unique_id_to_dom_map: FnvHashMap<usize, js_sys::WeakRef>,
   pub(super) timing_flags: RefCell<Vec<String>>,
 
@@ -32,7 +32,7 @@ impl MainThreadWasmContext {
   pub(crate) fn get_element_data_by_unique_id(
     &self,
     unique_id: usize,
-  ) -> Option<Rc<RefCell<Box<LynxElementData>>>> {
+  ) -> Option<Rc<RefCell<LynxElementData>>> {
     self
       .unique_id_to_element_map
       .get(unique_id)
@@ -140,7 +140,6 @@ impl MainThreadWasmContext {
       component_id,
     );
 
-    let element_data = Box::new(element_data);
     self
       .unique_id_to_element_map
       .push(Some(Rc::new(RefCell::new(element_data))));

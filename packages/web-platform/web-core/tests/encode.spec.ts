@@ -17,7 +17,6 @@ import {
 import { encode, TasmJSONInfo } from '../ts/encode/webEncoder.js';
 import { TemplateSectionLabel } from '../ts/constants.js';
 import { loadStyleFromJSON } from '../ts/client/decodeWorker/cssLoader.js';
-import { wasmInstance as clientWasmInstance } from '../ts/client/wasm.js';
 
 const X_ELEMENT_ALIASES = [
   ['viewpager', 'x-viewpager-ng'],
@@ -104,7 +103,7 @@ describe('legacy JSON CSS', () => {
       false,
       false,
     );
-    const css = clientWasmInstance.get_style_content(decodedStyleInfo);
+    const css = decodedStyleInfo.styleContent;
 
     for (const [, htmlTag] of X_ELEMENT_ALIASES) {
       expect(css).toContain(`${htmlTag}:not([l-e-name]){width:1px;}`);
