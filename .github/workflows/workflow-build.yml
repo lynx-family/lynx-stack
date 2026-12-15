@@ -146,10 +146,12 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload turbo summary
         if: runner.debug == '1'
-        uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: turbo-summary-${{ runner.os }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: turbo-summary-${{ runner.os }}-${{ github.sha }}
           path: .turbo/runs/*.json
+          retention-days: 1
+          overwrite: true
           include-hidden-files: true
       # Publish PR previews to pkg.pr.new. Only runs on the Ubuntu build, and
       # only when the PR adds a changeset that actually
