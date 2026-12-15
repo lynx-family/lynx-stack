@@ -60,13 +60,27 @@ describe('setState timing api', () => {
   });
 
   it('does not stack timing hooks on repeated init', () => {
-    const renderHook = options.__r;
+    const renderHook = options.renderComponent;
     const rootHook = options.__;
 
     initTimingAPI();
 
-    expect(options.__r).toBe(renderHook);
+    expect(options.renderComponent).toBe(renderHook);
     expect(options.__).toBe(rootHook);
+  });
+
+  it('starts page timing for an empty Snapshot patch only after hydration', () => {
+    globalEnvManager.switchToBackground();
+    const page = __root.ownerDocument;
+    const mark = vi.spyOn(lynx.performance, '_markTiming');
+    mark.mockClear();
+    page.patch = undefined;
+    options.__({}, __root);
+    expect(mark).not.toHaveBeenCalled();
+    page.patch = [];
+    options.__({}, __root);
+    expect(mark.mock.calls).toEqual([['pipelineID', 'diffVdomStart']]);
+    resetTimingState();
   });
 
   it('basic', async function() {

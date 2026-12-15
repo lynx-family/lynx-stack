@@ -97,6 +97,17 @@ describe('ElementTemplate performance timing (current api)', () => {
     );
   });
 
+  it('does not start ET page timing until an operation is queued', () => {
+    initTimingAPI();
+    const container = pageElementTemplateRoot.createElement('view');
+    pageElementTemplateRoot.patch = [];
+    options.__?.({}, container);
+    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    options.__?.({}, container);
+    expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
+  });
+
   it('initTimingAPI hooks diff timing when updates are detected', () => {
     initTimingAPI();
 
@@ -137,7 +148,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     ]);
   });
 
-  it('initTimingAPI reuses installed hooks and replaces backend state', () => {
+  it('initTimingAPI reuses installed hooks and resets page timing', () => {
     initTimingAPI();
     markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
