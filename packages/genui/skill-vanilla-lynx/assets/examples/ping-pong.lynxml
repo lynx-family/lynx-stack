@@ -1,0 +1,154 @@
+<!doctype lynx>
+<lynx engine-version="4.2">
+<style>
+.page {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.status {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.button {
+  margin-top: 16px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background-color: #2563eb;
+}
+
+.button-text {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+</style>
+<script thread="main">
+const engine = lynx.getEngine();
+const mainNative = lynx.getNative();
+const backgroundThread = lynx.getJSContext();
+const page = __CreatePage("0", 0);
+const pageId = __GetElementUniqueID(page);
+const tapOptions = {};
+const mainPingEventName = "PingBackground";
+const mainPongEventName = "PongMain";
+const renderPageEventName = "__RenderPage";
+const mainDestroyEventName = "__DestroyLifetime";
+
+let sequence = 0;
+let statusText;
+let statusRawText;
+let button;
+let rendered = false;
+
+__SetClasses(page, "page");
+
+Object.assign(globalThis, {
+  processData(data) {
+    return data;
+  },
+});
+
+function sendPing() {
+  if (!statusRawText) return;
+  sequence += 1;
+  __SetAttribute(statusRawText, "text", `Ping ${sequence}…`);
+  __FlushElementTree();
+  backgroundThread.dispatchEvent({
+    type: mainPingEventName,
+    data: { sequence },
+  });
+}
+
+function onPong(event) {
+  const pongSequence = event.data?.sequence;
+  if (typeof pongSequence !== "number" || !statusRawText) return;
+  __SetAttribute(statusRawText, "text", `Pong ${pongSequence}`);
+  __FlushElementTree();
+}
+
+function renderPage() {
+  if (rendered) return;
+  rendered = true;
+
+  statusText = __CreateText(pageId);
+  __SetClasses(statusText, "status");
+  statusRawText = __CreateRawText("Tap to send ping");
+  __AppendElement(statusText, statusRawText);
+  __AppendElement(page, statusText);
+
+  button = __CreateView(pageId);
+  __SetClasses(button, "button");
+  __SetAttribute(button, "aria-label", "Send ping");
+  const buttonText = __CreateText(pageId);
+  __SetClasses(buttonText, "button-text");
+  __AppendElement(buttonText, __CreateRawText("Send ping"));
+  __AppendElement(button, buttonText);
+  __AddEventListener(button, "tap", sendPing, tapOptions);
+  __AppendElement(page, button);
+}
+
+function cleanupMainThread() {
+  backgroundThread.removeEventListener(mainPongEventName, onPong);
+  if (button) {
+    __RemoveEventListener(button, "tap", sendPing, tapOptions);
+  }
+  engine.removeEventListener(renderPageEventName, renderPage);
+  mainNative.removeEventListener(mainDestroyEventName, cleanupMainThread);
+  statusText = undefined;
+  statusRawText = undefined;
+  button = undefined;
+}
+
+backgroundThread.addEventListener(mainPongEventName, onPong);
+engine.addEventListener(renderPageEventName, renderPage);
+mainNative.addEventListener(mainDestroyEventName, cleanupMainThread);
+</script>
+<script thread="background">
+const mainThread = lynx.getCoreContext();
+const backgroundNative = lynx.getNative();
+const backgroundPingEventName = "PingBackground";
+const backgroundPongEventName = "PongMain";
+const backgroundDestroyEventName = "__DestroyLifetime";
+
+let pongTimer;
+
+function onPing(event) {
+  const sequence = event.data?.sequence;
+  if (typeof sequence !== "number") return;
+
+  if (pongTimer !== undefined) clearTimeout(pongTimer);
+  // The timer stands in for background-owned async or heavier work.
+  pongTimer = setTimeout(() => {
+    pongTimer = undefined;
+    mainThread.dispatchEvent({
+      type: backgroundPongEventName,
+      data: { sequence },
+    });
+  }, 100);
+}
+
+function cleanupBackgroundThread() {
+  mainThread.removeEventListener(backgroundPingEventName, onPing);
+  backgroundNative.removeEventListener(
+    backgroundDestroyEventName,
+    cleanupBackgroundThread,
+  );
+  if (pongTimer !== undefined) {
+    clearTimeout(pongTimer);
+    pongTimer = undefined;
+  }
+}
+
+mainThread.addEventListener(backgroundPingEventName, onPing);
+backgroundNative.addEventListener(
+  backgroundDestroyEventName,
+  cleanupBackgroundThread,
+);
+</script>
+</lynx>

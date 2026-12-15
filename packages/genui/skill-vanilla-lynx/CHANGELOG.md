@@ -1,0 +1,125 @@
+# @lynx-js/skill-vanilla-lynx
+
+## 0.2.7
+
+### Patch Changes
+
+- Correct Vanilla Lynx examples for clearing classes, merging datasets, resetting page data, and applying text styles and layout explicitly.
+- Correct Native lifecycle subscriptions and Event PAPI guidance, distinguish main/background example identifiers, and register background teardown only when resources need cleanup.
+
+## 0.2.6
+
+### Patch Changes
+
+- Updated dependency `@rslib/core` to `^1.1.1`.
+
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependency `eslint-scope` to `^9.1.2`.
+- Updated dependency `@types/node` to `^24.19.4`.
+- Updated dependency `typescript` to `^7.0.2`.
+
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependency `@rslib/core` to `^1.1.0`.
+- Clarify and validate SystemInfo access: use lynx.SystemInfo on the main thread and global SystemInfo on the background thread.
+
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependency `@rslib/core` to `^1.0.7`.
+- Document initial `lynx.__globalProps` reads and `__UpdateGlobalProps` engine lifecycle handling in `vanilla-lynx`, and add `.lynxml` static-validator hints for bare `__globalProps` and `updateGlobalProps`.
+- Upstream `.lynxml` template authoring and runtime-validation guidance into `@lynx-js/skill-vanilla-lynx` (`SKILL.md`), declare `Apache-2.0` package license metadata, and shrink internal `vanilla-lynx` overlay replacements to internal-only Canvas and package mappings.
+- Align `vanilla-lynx` external-bundle Rslib guidance with `@lynx-js/lynx-bundle-rslib-config` (`pluginLynx()` + exported `LAYERS`), add missing Rspeedy TypeScript declarations (`tsconfig.json` and `rspeedy-env.d.ts`), and prevent partial main-thread updates from resetting existing state fields.
+- Streamline `vanilla-lynx` reference docs by compacting repetitive Element PAPI parameter tables, deduplicating cross-thread bridge prose across `main-thread.md` and `event.md`, unifying app event names, and clarifying hit-testing and companion CSS skill routing in `style.md`.
+
+## 0.2.2
+
+### Patch Changes
+
+- Tighten the `vanilla-lynx` global API allowlist rules, clarify single-clock-source animation timing, and bundle a static `scripts/check-lynxml.mjs` validator for `.lynxml` artifacts.
+
+## 0.2.1
+
+### Patch Changes
+
+- f9527b5: Shorten the Vanilla Lynx skill description while preserving its source-authoring and routing boundaries.
+
+## 0.2.0
+
+### Minor Changes
+
+- 6365289: Add build-free, single-file `.lynxml` as a peer Vanilla Lynx output format
+  alongside Rspeedy projects and build output. Select between them from delivery
+  and build requirements instead of silently defaulting. Add complete non-Canvas
+  XML examples and clarify runtime event, image-update, styling, and
+  external-bundle contracts.
+
+## 0.1.6
+
+### Patch Changes
+
+- dc1f97c: Document parameter contracts for recommended Element PAPI calls and centralize event-listener options guidance.
+- 5ce32f6: Constrain Vanilla Lynx styling to a supported CSS allowlist, highlight Web margin-collapse migration fixes, and tighten routing around source-authoring tasks.
+- 0427be9: Route bundle-size work in the skill description to `rspeedy-bundle-size`, the skill that exists, instead of the nonexistent `rspeedy-bundle-quality`.
+
+## 0.1.5
+
+### Patch Changes
+
+- 5e0c9e0: Document that `__AddEventListener(element, eventName, handler, options)` requires all four arguments, uses `{}` when no options are needed, and must be paired with matching listener cleanup.
+
+## 0.1.4
+
+### Patch Changes
+
+- ac896a0: Not use ReactLynx/JSX in external bundle for VanillaLynx
+
+## 0.1.3
+
+### Patch Changes
+
+- 6f91792: Add reference tables of contents
+
+## 0.1.2
+
+### Patch Changes
+
+- 284e178: Use the Vanilla Lynx Rsbuild plugin for Rspeedy project scaffolds and focus style guidance on Lynx runtime rules.
+
+## 0.1.1
+
+### Patch Changes
+
+- e24a198: Streamline vanilla Lynx guidance and add focused references for building and loading background-thread external bundles.
+
+## 0.1.0
+
+### Minor Changes
+
+- 634c3f4: Add external bundle guidance, split into a build reference (rslib) and a runtime reference (`lynx.fetchBundle` / `lynx.loadScript`), scoped to background-thread use.
+
+## 0.0.4
+
+### Patch Changes
+
+- 97e4f20: Fix runtime event guidance for cross-thread context pairing, explicit target-thread naming, and main/background thread-local event loops.
+
+## 0.0.3
+
+### Patch Changes
+
+- 3719237: Add `processData` implementation to `globalThis` for current SDK compatibility.
+- 0b42f05: Refactor the description of the event context.
+
+## 0.0.2
+
+### Patch Changes
+
+- e96a9af: Add Vanilla Lynx style guidance, streamline reference and runtime-event routing, and restrict the published package to the skill instructions and references so stale generated artifacts cannot be included.
+- 67edfe9: Add separate Element PAPI tree examples for non-scrollable and scrollable containers, including fixed-height `__CreateScrollView` usage.
