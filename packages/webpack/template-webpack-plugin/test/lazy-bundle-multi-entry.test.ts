@@ -23,6 +23,8 @@ const entries = ['main', 'second'];
 async function build(
   fixture:
     | 'lazy-bundle-multi-entry/main'
+    | 'lazy-bundle-multi-entry/collision-main'
+    | 'lazy-bundle-multi-entry-importer/query-main'
     | 'lazy-bundle-multi-entry/same-main'
     | 'lazy-bundle-multi-entry-importer/one-main'
     | 'lazy-bundle-multi-entry-importer/both-main',
@@ -154,11 +156,15 @@ async function build(
       readFileSync(join(output, file), 'utf8'),
     );
     expect(mapping).not.toBeNull();
-    return Object.values(
+    const urls = Object.values(
       runInNewContext(`(${mapping![1]!})`, {
         __webpack_require__: { h: () => stats.hash },
       }) as Record<string, string>,
     );
+    for (const url of urls) {
+      expect(stats.compilation.getAsset(url)).toBeDefined();
+    }
+    return urls;
   };
   const lazyOnly = (templates: Map<string, string[]>) =>
     new Map(
@@ -176,6 +182,43 @@ async function build(
 }
 
 describe('lazy bundle imported by several entries', () => {
+  test('pairs layers by importer including the resource query', async () => {
+    const { lazyBundlesOf, lazyTemplates } = await build(
+      'lazy-bundle-multi-entry-importer/query-main',
+      'production',
+      'background.js',
+      'both',
+    );
+    const [main, second] = entries.map(entry => {
+      const urls = lazyBundlesOf(entry);
+      expect(urls).toHaveLength(1);
+      expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(urls);
+      return urls[0]!;
+    });
+    expect(main).not.toBe(second);
+    expect(lazyTemplates.get(main!)![0]).not.toContain('UTIL_MODULE_BODY');
+    expect(lazyTemplates.get(second!)![0]).toContain('UTIL_MODULE_BODY');
+  });
+
+  test('reserves explicit names before assigning variant names', async () => {
+    const { stats, lazyBundlesOf, lazyTemplates } = await build(
+      'lazy-bundle-multi-entry/collision-main',
+      'production',
+      'background.js',
+    );
+    const named =
+      `lazy-bundle/fixtures_lazy-bundle-multi-entry_shared.js-92e3d386.${stats.hash}.bundle`;
+    const main = lazyBundlesOf('main');
+    expect(main).toContain(named);
+    expect(lazyBundlesOf('second')).toHaveLength(1);
+    expect(new Set(main).size).toBe(2);
+    expect(lazyTemplates.size).toBe(3);
+    expect(lazyTemplates.get(named)![0]).not.toContain('SHARED_MODULE_BODY');
+    expect(lazyTemplates.get(main.find(url => url !== named)!)![0]).toContain(
+      'SHARED_MODULE_BODY',
+    );
+  });
+
   test.each(['development', 'production'] as const)(
     'pairs a shared main-thread chunk with each background without common chunks (%s)',
     async mode => {
@@ -194,7 +237,6 @@ describe('lazy bundle imported by several entries', () => {
         expect(background).toHaveLength(1);
         expect(lazyBundlesOf(entry, 'main-thread')).toStrictEqual(background);
         const [url] = background;
-        expect(stats.compilation.getAsset(url!)).toBeDefined();
         expect(lazyMainThreadTemplates.get(url!)).toHaveLength(1);
         expect(lazyTemplates.get(url!)).toHaveLength(1);
         return url!;
@@ -224,7 +266,7 @@ describe('lazy bundle imported by several entries', () => {
   )(
     'gets one lazy bundle per entry when their chunks differ (%s, %s)',
     async (mode, backgroundFilename) => {
-      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+      const { lazyBundlesOf, lazyTemplates } = await build(
         'lazy-bundle-multi-entry/main',
         mode,
         backgroundFilename,
@@ -241,7 +283,6 @@ describe('lazy bundle imported by several entries', () => {
         expect(filename).toMatch(
           /^lazy-bundle\/fixtures_lazy-bundle-multi-entry_shared\.js-[\da-f]{8}\./,
         );
-        expect(stats.compilation.getAsset(filename)).toBeDefined();
       }
 
       // Every lazy bundle holds the one chunk of its entry.
@@ -367,7 +408,7 @@ describe('lazy bundle imported by several entries', () => {
   test.each(['development', 'production'] as const)(
     'loads the lazy bundle of each import in an entry that has several (%s)',
     async mode => {
-      const { stats, lazyBundlesOf, lazyTemplates } = await build(
+      const { lazyBundlesOf, lazyTemplates } = await build(
         'lazy-bundle-multi-entry-importer/both-main',
         mode,
         'background.js',
@@ -385,7 +426,6 @@ describe('lazy bundle imported by several entries', () => {
         [...second].sort(),
       );
       for (const filename of second) {
-        expect(stats.compilation.getAsset(filename)).toBeDefined();
         expect(lazyTemplates.get(filename)).toHaveLength(1);
       }
 

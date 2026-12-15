@@ -109,6 +109,8 @@ export class LazyBundleGraph {
       }
     }
 
+    // Reserve user-provided names even when their groups are visited later.
+    const reserved = new Set(Object.keys(candidates));
     for (const [name, groups] of Object.entries(candidates)) {
       const layers = new Map<Chunk, string | undefined>();
       for (const chunk of new Set(groups.flatMap(group => group.chunks))) {
@@ -124,7 +126,7 @@ export class LazyBundleGraph {
       // and bundles that already satisfy that constraint unchanged.
       const conflict = new Set(layers.values()).size < layers.size;
       const variants = conflict && groups.every(group => group.name == null)
-        ? groupByChunks(name, groups, layers, context)
+        ? groupByChunks(name, groups, layers, context, reserved)
         : undefined;
       for (const [filename, members] of variants ?? [[name, groups] as const]) {
         this.bundles.set(filename, members);
@@ -189,11 +191,16 @@ function groupByChunks(
   groups: ChunkGroup[],
   owned: ReadonlyMap<Chunk, string | undefined>,
   context: string,
+  reserved: Set<string>,
 ): Map<string, ChunkGroup[]> | undefined {
   const byImporter = groupBy(groups, group =>
     JSON.stringify(
       group.origins.map(({ module }) => {
-        const file = module?.nameForCondition();
+        // Keep the query and fragment but ignore the thread layer.
+        const file =
+          module && 'resource' in module && typeof module.resource === 'string'
+            ? module.resource
+            : module?.nameForCondition();
         return file
           ? path.relative(context, file).split(path.sep).join('/')
           : module?.identifier();
@@ -211,9 +218,16 @@ function groupByChunks(
     const digest = createHash('sha256').update(
       JSON.stringify([name, ...importers.sort()]),
     ).digest('hex').slice(0, 8);
-    const prefix = name.slice(0, LAZY_BUNDLE_NAME_LIMIT - digest.length - 1);
+    let filename: string;
+    let attempt = 0;
+    do {
+      const suffix = attempt === 0 ? `-${digest}` : `-${digest}-${attempt}`;
+      filename = name.slice(0, LAZY_BUNDLE_NAME_LIMIT - suffix.length) + suffix;
+      attempt++;
+    } while (reserved.has(filename));
+    reserved.add(filename);
     result.set(
-      `${prefix}-${digest}`,
+      filename,
       importers.flatMap(key => byImporter[key]!),
     );
   }
