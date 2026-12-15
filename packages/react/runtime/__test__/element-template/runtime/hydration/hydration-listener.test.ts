@@ -27,7 +27,6 @@ import {
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { PerformanceTimingFlags, PipelineOrigins } from '../../../../src/core/performance.js';
-import { pageTiming } from '../../../../src/element-template/lynx/performance.js';
 import {
   clearEventState,
   flushPendingEvents,
@@ -350,7 +349,7 @@ describe('ElementTemplate hydration listener', () => {
       );
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
-      expect(pageTiming.pipeline).toBeUndefined();
+      expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
     } finally {
       lynx.reportError = oldReportError;
     }
@@ -675,7 +674,7 @@ describe('ElementTemplate hydration listener', () => {
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
-      expect(pageTiming.pipeline).toBeUndefined();
+      expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
       flushPendingEvents();
       flushPendingRefs();
       flushDelayedRefUiOps();

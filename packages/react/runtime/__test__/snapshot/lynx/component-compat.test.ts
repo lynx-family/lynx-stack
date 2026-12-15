@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installComponentCompat } from '../../../src/core/component';
 import { PerfSpecificKey } from '../../../src/core/performance';
-import { pageTiming } from '../../../src/snapshot/lynx/performance.js';
 import { NEXT_STATE } from '../../../src/shared/render-constants';
 
 describe('installComponentCompat', () => {
@@ -40,7 +39,7 @@ describe('installComponentCompat', () => {
     lynx.reportError = vi.fn();
     lynx.getNativeApp().markTiming = vi.fn();
     pageSnapshotRoot.commit.flushOptions = {};
-    pageTiming.resetTimingState();
+    pageSnapshotRoot.timing!.resetTimingState();
   });
 
   afterEach(() => {
@@ -58,7 +57,7 @@ describe('installComponentCompat', () => {
       delete (Component.prototype as any).__reactLynxOriginalSetState;
     }
     pageSnapshotRoot.commit.flushOptions = {};
-    pageTiming.resetTimingState();
+    pageSnapshotRoot.timing!.resetTimingState();
   });
 
   it('does not install on non-js threads', () => {
@@ -182,7 +181,7 @@ describe('installComponentCompat', () => {
   });
 
   it('ignores legacy diff timing before a setState timing trigger', () => {
-    pageTiming.markTimingLegacy('updateDiffVdomStart');
+    pageSnapshotRoot.timing!.markTimingLegacy('updateDiffVdomStart');
 
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
   });

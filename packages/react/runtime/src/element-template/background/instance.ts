@@ -10,8 +10,8 @@ import {
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { CommitContext } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
+import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
-import { pageTiming } from '../lynx/performance.js';
 import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
@@ -69,6 +69,10 @@ export class BackgroundElementTemplateRoot {
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
+  shouldStartUpdatePipeline(): boolean {
+    return this.patch.length > 0;
+  }
+
   createElement(type: string): BackgroundElementTemplateInstance {
     return type === 'list'
       ? new BackgroundListElementTemplateInstance(this)
@@ -112,7 +116,7 @@ export class BackgroundElementTemplateRoot {
 export const pageElementTemplateRoot: BackgroundElementTemplateRoot = /* @__PURE__ */ new BackgroundElementTemplateRoot(
   undefined,
   pageRefState,
-  pageTiming,
+  /* @__PURE__ */ createPageTiming(),
 );
 
 const OWNER_DOCUMENT = /* @__PURE__ */ Symbol('ownerDocument');

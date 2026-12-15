@@ -18,7 +18,6 @@ import {
 } from '../../core/thread-function-call/main-thread.js';
 import { printElementTemplateTreeToString } from '../debug/alog.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
-import { pageTiming } from '../lynx/performance.js';
 import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
 import { clearPendingEvents, flushPendingEvents } from '../prop-adapters/event.js';
 import { clearDelayedRefUiOps, clearPendingRefs, flushDelayedRefUiOps } from '../prop-adapters/ref.js';
@@ -46,6 +45,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
   if (__PROFILE__) {
     profileStart('ReactLynx::hydrate');
   }
+  const pageTiming = root.ownerDocument.timing!;
   pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
   try {
     pageTiming.markTiming('hydrateParseSnapshotStart');

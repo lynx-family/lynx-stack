@@ -9,10 +9,11 @@ import {
 } from '../../../src/element-template/background/instance.js';
 import { initTimingAPI } from '../../../src/element-template/lynx/performance.js';
 import { PerformanceTimingFlags, PipelineOrigins } from '../../../src/core/performance.js';
-import { pageTiming } from '../../../src/element-template/lynx/performance.js';
 import { ElementTemplateUpdateOps } from '../../../src/element-template/protocol/opcodes.js';
 import { RENDER_COMPONENT } from '../../../src/shared/render-constants.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
+
+const pageTiming = pageElementTemplateRoot.timing!;
 
 const envManager = new ElementTemplateEnvManager();
 
@@ -91,6 +92,17 @@ describe('ElementTemplate performance timing (current api)', () => {
     );
   });
 
+  it('does not start ET page timing until an operation is queued', () => {
+    initTimingAPI();
+    const container = pageElementTemplateRoot.createElement('view');
+    pageElementTemplateRoot.patch = [];
+    options.__?.({}, container);
+    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
+    pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    options.__?.({}, container);
+    expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
+  });
+
   it('initTimingAPI hooks diff timing when updates are detected', () => {
     initTimingAPI();
 
@@ -112,7 +124,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     expect(other.timing).toBeUndefined();
-    expect(pageElementTemplateRoot.timing).toBe(pageTiming);
+    expect(pageElementTemplateRoot.timing).toBeDefined();
     options.__?.({}, pageElementTemplateRoot.createElement('view'));
     expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
@@ -131,7 +143,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     ]);
   });
 
-  it('initTimingAPI reuses installed hooks and replaces backend state', () => {
+  it('initTimingAPI reuses installed hooks and resets page timing', () => {
     initTimingAPI();
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
 
