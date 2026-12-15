@@ -66,7 +66,11 @@ jobs:
           rustup toolchain install "$toolchain" --profile default
           rustup target add --toolchain "$toolchain" wasm32-unknown-unknown wasm32-wasip1
       - name: TurboCache
-        # Without TOS access, let Turbo rebuild locally.
+        # The physical-exclusive runner has no baked-in OSS credentials, so the
+        # cache action needs them forwarded as secrets. Callers that can't
+        # provide them (deploy-main's benchmark job, fork pull requests where
+        # GitHub withholds secrets) leave these empty; skip the cache then and
+        # let `pnpm turbo build` rebuild locally instead of hard-failing.
         if: ${{ env.ACCESS_KEY != '' && env.SECRET_KEY != '' && env.ENDPOINT != '' && env.BUCKET_NAME != '' && env.REGION != '' }}
         uses: lynx-infra/cache@5c6160a6a4c7fca80a2f3057bb9dfc9513fcb732
         with:
@@ -119,7 +123,7 @@ jobs:
         # profile is kept so a later regression can be diffed against main's
         # profile. include-hidden-files keeps the dotfiles.
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: codspeed-valgrind-tmp-${{ github.sha }}
           path: ${{ runner.temp }}/codspeed-valgrind-tmp
@@ -135,7 +139,7 @@ jobs:
         run: |
           pnpm -r run --workspace-concurrency=1 perfetto
       - name: React benchmark - Upload perfetto output
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: benchmark-react-ptrace-${{ github.sha }}
           path: ./benchmark/react/dist/**/*.ptrace
