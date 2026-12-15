@@ -357,14 +357,11 @@ export function applyDefinesInjection(
             continue;
           }
           const { layer } = mainThread as ModuleWithMeta;
-          const suffix = layer === LAYERS.MAIN_THREAD
-            ? ''
-            : `.${encodeURIComponent(layer ?? '')}`;
           scheduleScope(
             [background],
             [mainThread],
             scope.present,
-            `${resource}.__lynx-react-defines${suffix}.js`,
+            `${resource}.__lynx-react-defines.js`,
             async (request) => {
               definesImports.set(boundaryKey(layer, resource), request);
               await rebuildModule(mainThread);
@@ -378,11 +375,12 @@ export function applyDefinesInjection(
       // A background boundary can lose its last definition or disappear
       // entirely while its main-thread module remains cached and reachable.
       // Rebuild every former owner that no longer needs a synthetic import.
-      await Promise.all(previousBoundaryModules.flatMap(module => {
+      for (const module of previousBoundaryModules) {
         const { resource, layer } = module as ModuleWithMeta;
-        const key = boundaryKey(layer, resource!);
-        return definesImports.has(key) ? [] : [rebuildModule(module)];
-      }));
+        if (!definesImports.has(boundaryKey(layer, resource!))) {
+          await rebuildModule(module);
+        }
+      }
     },
   );
 }
