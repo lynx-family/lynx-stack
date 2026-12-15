@@ -1217,6 +1217,23 @@ class LynxTemplatePluginImpl {
       })
       : null;
 
+    if (
+      isFetchBundleLazy
+      && customSectionSplit
+      && !encodeData.customSections[SECTION_MAIN_THREAD]
+      && !customSectionSplit.sections[SECTION_MAIN_THREAD]
+    ) {
+      // Background-only dynamic `import()` emits no main-thread chunk, so
+      // `lynx.loadScript('main-thread', ...)` in FetchBundle's MTS prepare
+      // would otherwise call `RenderFatal(111101)` (which aborts when DevTool
+      // is enabled without LogBox). Emit a no-op factory matching the
+      // `(entry) => unknown` contract expected by `prepareLazyBundleMTS`.
+      customSectionSplit.sections[SECTION_MAIN_THREAD] = {
+        ...(enableSectionBytecode ? { encoding: 'JsBytecode' as const } : {}),
+        content: '(function () {})',
+      };
+    }
+
     // `LynxEncodePlugin` records where each asset sits in `tasm.json` before
     // the split runs, so the ones that move into a section are restamped here.
     if (customSectionSplit) {
