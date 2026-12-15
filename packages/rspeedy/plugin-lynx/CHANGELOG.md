@@ -1,5 +1,18 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.3.2
+
+### Patch Changes
+
+- Use the engine version declared by direct LynXML entries when encoding an external bundle. Fail the build if entries in the same bundle declare different versions. ([#4547](https://github.com/lynx-family/lynx-stack/pull/4547))
+
+- Apply the LynXML root `config` to single-entry Native and Web external bundles. For multi-entry bundles, move page options to `pluginLynxConfig` in the Rslib configuration. ([#4561](https://github.com/lynx-family/lynx-stack/pull/4561))
+- Updated dependencies [[`757cdee`](https://github.com/lynx-family/lynx-stack/commit/757cdeef3251b84949b1dc428e6eb7732392e36e), [`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30), [`122a95a`](https://github.com/lynx-family/lynx-stack/commit/122a95aeb763df3eed48da4eff0f0f3334ed6374)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.6
+  - @lynx-js/lynx-xml@0.3.0
+  - @lynx-js/template-webpack-plugin@0.16.13
+  - @lynx-js/web-rsbuild-server-middleware@0.30.0
+
 ## 0.3.1
 
 ### Patch Changes
