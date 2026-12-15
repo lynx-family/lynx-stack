@@ -18,7 +18,6 @@ import {
 import { COMMIT } from '../../shared/render-constants.js';
 import { hook, isEmptyObject } from '../../shared/utils.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
-import { pageTiming } from '../lynx/performance.js';
 import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
 import { flushPendingRefs, hasPendingRefs } from '../prop-adapters/ref.js';
 import type { ElementTemplateUpdateCommandStream } from '../protocol/types.js';
@@ -59,6 +58,7 @@ export function cancelElementTemplateRemovedSubtreeCleanup(
 }
 
 function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
+  const pageTiming = pageElementTemplateRoot.timing!;
   const commit = pageElementTemplateRoot.commit.take();
   const hasNativeOps = ops.length > 0;
   const hasDelayedRunOnMainThread = delayedRunOnMainThreadData.length > 0;
@@ -107,7 +107,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       root.takePatch();
       scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
       root.commit.reset();
-      pageTiming.setPipeline(undefined);
+      root.timing!.setPipeline(undefined);
       throw error;
     }
   }

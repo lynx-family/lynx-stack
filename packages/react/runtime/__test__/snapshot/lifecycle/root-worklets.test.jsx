@@ -121,6 +121,28 @@ it.each(['constructor', 'derived-state', 'will-mount'])(
   },
 );
 
+it('restores the outer worklet owner after a nested render throws', () => {
+  const b = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
+  const error = new Error('nested render');
+  let call;
+  function Inner() {
+    expect(getExecutingSnapshotDocument()).toBe(b.ownerDocument);
+    throw error;
+  }
+  function Outer() {
+    expect(() => render(<Inner />, b)).toThrow(error);
+    call = runOnMainThread({ _wkltId: 'outer' });
+    return null;
+  }
+  const a = mount(<Outer />);
+  expect(getExecutingSnapshotDocument()).toBeUndefined();
+  void call();
+  expect(a.root.ownerDocument.mainThreadCalls).toHaveLength(1);
+  expect(b.ownerDocument.mainThreadCalls).toEqual([]);
+  destroyBackgroundSnapshotRoot(a.root);
+  destroyBackgroundSnapshotRoot(b);
+});
+
 it('owns imperative-handle factories and retires worklets retained from them', () => {
   const ref = createRef();
   const observed = [];
