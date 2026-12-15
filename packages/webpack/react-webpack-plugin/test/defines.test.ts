@@ -198,7 +198,7 @@ describe('selectMissingDefines', () => {
   it('keeps only the definitions the other side lacks', () => {
     const missing = selectMissingDefines(
       [define('a'), define('b')],
-      [define('b'), define('c')],
+      new Set(['b', 'c']),
     );
 
     expect(missing.map(({ id }) => id)).toEqual(['a']);
