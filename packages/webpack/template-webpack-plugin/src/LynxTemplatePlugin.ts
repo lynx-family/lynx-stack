@@ -861,8 +861,9 @@ class LynxTemplatePluginImpl {
         compilation.addRuntimeModule(
           chunk,
           new LynxAsyncChunksRuntimeModule((asyncChunk) => {
-            const filename = getLazyBundleGraph(compilation).getOwner(
-              asyncChunk.id!,
+            const filename = getLazyBundleGraph(compilation).getBundleName(
+              chunk,
+              asyncChunk,
             );
 
             if (filename === undefined) {
@@ -996,7 +997,7 @@ class LynxTemplatePluginImpl {
     )!;
 
     await Promise.all(
-      Object.entries(graph.bundles).map(
+      [...graph.bundles].map(
         ([filename, chunkGroups]): Promise<void> => {
           // If no filename is found, avoid generating async template
           if (!filename) {
@@ -1019,11 +1020,9 @@ class LynxTemplatePluginImpl {
               new Set(
                 chunkGroups.flatMap(group =>
                   group.chunks.flatMap(chunk => {
-                    const owner = chunk.id == null
-                      ? undefined
-                      : graph.getOwner(chunk.id);
+                    const owned = graph.owns(filename, chunk);
                     return [...chunk.files].filter(file =>
-                      owner === filename || file.endsWith('.css')
+                      owned || file.endsWith('.css')
                     );
                   })
                 ),

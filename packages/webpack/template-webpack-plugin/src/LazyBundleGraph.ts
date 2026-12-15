@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import type { ChunkGroup, Compilation } from '@rspack/core';
+import type { Chunk, ChunkGroup, Compilation } from '@rspack/core';
 import groupBy from 'object.groupby';
 
 interface AsyncChunkLayout {
@@ -18,8 +18,9 @@ interface AsyncChunkLayout {
  * template contents use ownership, while intermediate paths follow group order.
  */
 export class LazyBundleGraph {
-  readonly bundles: Record<string, ChunkGroup[]>;
-  readonly #owners = new Map<string | number, string>();
+  readonly bundles: Map<string, ChunkGroup[]> = new Map();
+  readonly #reachable = new WeakMap<Chunk, Set<ChunkGroup>>();
+  readonly #owners = new Map<string | number, Set<string>>();
   readonly #layouts = new Map<string | number, AsyncChunkLayout>();
 
   constructor(
@@ -28,7 +29,7 @@ export class LazyBundleGraph {
   ) {
     const groupResources = collectChunkGroupResources(compilation);
     const context = compilation.compiler.context;
-    this.bundles = groupBy(
+    const candidates = groupBy(
       // A statically imported module goes to the initial chunk, leaving its
       // async chunk empty; `RemoveEmptyChunksPlugin` drops that chunk but
       // keeps the group, which would otherwise emit an empty lazy bundle.
@@ -61,7 +62,8 @@ export class LazyBundleGraph {
         .map(([group, paths]) => [group, JSON.stringify(paths)]),
     );
 
-    for (const [name, chunkGroups] of Object.entries(this.bundles)) {
+    const preferred = new Map<string | number, string>();
+    for (const [name, chunkGroups] of Object.entries(candidates)) {
       // import(`./x/${y}`) has no single resolved resource, so its unnamed
       // context group gets name ''. Leave it without a lazy bundle owner:
       // filename generation and runtime loading then use their defaults.
@@ -101,46 +103,121 @@ export class LazyBundleGraph {
         //   owner 'a' + derived 'src_PageA.js'     => replace with 'src_PageA.js'
         //   owner 'src_PageA.js' + explicit 'a'    => keep 'src_PageA.js'
         //   owner 'a' + another explicit name 'b' => keep the first name 'a'
-        if (owned && (derived || !this.#owners.has(chunk.id))) {
-          this.#owners.set(chunk.id, name);
+        if (owned && (derived || !preferred.has(chunk.id))) {
+          preferred.set(chunk.id, name);
         }
       }
     }
 
-    for (const [name, chunkGroups] of Object.entries(this.bundles)) {
-      for (
-        const chunk of new Set(chunkGroups.flatMap(group => group.chunks))
-      ) {
-        if (chunk.id == null || !this.#owners.has(chunk.id)) {
-          continue;
-        }
-        // import('./page.js') and import(/* webpackChunkName: 'page' */
-        // './page.js') can share an owned chunk. Keep the existing layout
-        // order: the later 'page' group places it under lazy-bundle/page/,
-        // even if the runtime map prefers the resource-derived bundle URL.
-        // Without a layer, keep the default chunk filename.
-        for (
-          const module of compilation.chunkGraph.getChunkModulesIterable(
-            chunk,
-          )
-        ) {
-          if (module.layer) {
-            this.#layouts.set(chunk.id, { name, layer: String(module.layer) });
-            break;
+    for (const [name, groups] of Object.entries(candidates)) {
+      const layers = new Map<Chunk, string | undefined>();
+      for (const chunk of new Set(groups.flatMap(group => group.chunks))) {
+        if (chunk.id == null || !preferred.has(chunk.id)) continue;
+        const layer = getLayer(compilation, chunk);
+        if (preferred.get(chunk.id) === name) layers.set(chunk, layer);
+        // A named import and an unnamed import can share a chunk. Layout
+        // follows the last group even when the runtime prefers the derived URL.
+        if (layer) this.#layouts.set(chunk.id, { name, layer });
+      }
+
+      // The encoder accepts one owned script per layer. Keep named imports
+      // and bundles that already satisfy that constraint unchanged.
+      const conflict = new Set(layers.values()).size < layers.size;
+      const variants = conflict && groups.every(group => group.name == null)
+        ? groupByChunks(name, groups, layers, context)
+        : undefined;
+      for (const [filename, members] of variants ?? [[name, groups] as const]) {
+        this.bundles.set(filename, members);
+        for (const chunk of members.flatMap(group => group.chunks)) {
+          if (!layers.has(chunk)) continue;
+          const id = chunk.id!;
+          const owners = this.#owners.get(id) ?? new Set<string>();
+          owners.add(filename);
+          this.#owners.set(id, owners);
+          const layer = layers.get(chunk);
+          if (variants && layer) {
+            this.#layouts.set(id, { name: filename, layer });
           }
         }
       }
     }
   }
 
-  /** Ordinary and shared chunks load separately from lazy bundles. */
-  getOwner(chunkId: string | number): string | undefined {
-    return this.#owners.get(chunkId);
+  owns(filename: string, chunk: Chunk): boolean {
+    return chunk.id != null
+      && this.#owners.get(chunk.id)?.has(filename) === true;
+  }
+
+  // A shared main-thread chunk may be encoded alongside different background
+  // chunks. Pick the pair reached by this runtime's own dynamic import.
+  getBundleName(runtime: Chunk, chunk: Chunk): string | undefined {
+    const names = this.#owners.get(chunk.id!);
+    if (!names) return undefined;
+    if (names.size === 1) return names.values().next().value;
+
+    let reachable = this.#reachable.get(runtime);
+    if (!reachable) {
+      reachable = new Set(runtime.groupsIterable);
+      for (const group of reachable) {
+        for (const child of group.childrenIterable) reachable.add(child);
+      }
+      this.#reachable.set(runtime, reachable);
+    }
+    for (const name of names) {
+      for (const group of this.bundles.get(name)!) {
+        if (reachable.has(group) && group.chunks.includes(chunk)) return name;
+      }
+    }
+    return undefined;
   }
 
   getChunkLayout(chunkId: string | number): AsyncChunkLayout | undefined {
     return this.#layouts.get(chunkId);
   }
+}
+
+function getLayer(compilation: Compilation, chunk: Chunk): string | undefined {
+  for (const module of compilation.chunkGraph.getChunkModulesIterable(chunk)) {
+    if (module.layer) return String(module.layer);
+  }
+  return undefined;
+}
+
+/** Pair the layers of each importer, then share one template per distinct chunk set. */
+function groupByChunks(
+  name: string,
+  groups: ChunkGroup[],
+  owned: ReadonlyMap<Chunk, string | undefined>,
+  context: string,
+): Map<string, ChunkGroup[]> | undefined {
+  const byImporter = groupBy(groups, group =>
+    JSON.stringify(
+      group.origins.map(({ module }) => {
+        const file = module?.nameForCondition();
+        return file
+          ? path.relative(context, file).split(path.sep).join('/')
+          : module?.identifier();
+      }).sort(),
+    ));
+  const variants = Object.values(groupBy(Object.keys(byImporter), importer => {
+    const chunks = byImporter[importer]!.flatMap(group => group.chunks);
+    const ids = chunks.filter(chunk => owned.has(chunk)).map(chunk => chunk.id);
+    return JSON.stringify([...new Set(ids)].sort());
+  }));
+  if (variants.length < 2) return undefined;
+
+  const result = new Map<string, ChunkGroup[]>();
+  for (const importers of variants) {
+    const digest = createHash('sha256').update(
+      JSON.stringify([name, ...importers.sort()]),
+    ).digest('hex').slice(0, 8);
+    const prefix = name.slice(0, LAZY_BUNDLE_NAME_LIMIT - digest.length - 1);
+    result.set(
+      `${prefix}-${digest}`,
+      importers.flatMap(key => byImporter[key]!),
+    );
+  }
+  return result;
 }
 
 /**
