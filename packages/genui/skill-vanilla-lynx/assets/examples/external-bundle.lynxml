@@ -50,9 +50,9 @@ const mainBundleResultEventName = "ExampleBundleResult";
 const renderPageEventName = "__RenderPage";
 const mainDestroyEventName = "__DestroyLifetime";
 
-// Public demo bundle built with entry key "index" exporting { example, add, minus }.
-const bundleUrl =
-  "https://lf3-static.bytednsdoc.com/obj/eden-cn/hkhkeh7nupqbo/rspeedy/example.template.js";
+// Replace this placeholder URL before running the example. The bundle's
+// "index" entry must export { example, add, minus }.
+const bundleUrl = "https://example.com/example.template.js";
 
 let statusText;
 let statusRawText;
