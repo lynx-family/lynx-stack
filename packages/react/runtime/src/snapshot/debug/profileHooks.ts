@@ -6,12 +6,12 @@ import type { ComponentClass, VNode } from 'preact';
 
 import type { TraceOption } from '@lynx-js/types';
 
+import { installPatchProfileHooks } from '../../core/debug/patchProfile.js';
 import {
   BITS,
   COMMIT,
   COMPONENT,
   COMPONENT_DIRTY,
-  DIFF,
   DIFF2,
   DIFFED,
   HOOKS,
@@ -22,7 +22,6 @@ import {
 } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
 import { globalPatchOptions } from '../lifecycle/patch/commit.js';
-import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export function initProfileHook(): void {
   // early-exit if required profiling APIs are unavailable
@@ -188,35 +187,6 @@ export function initProfileHook(): void {
   };
 
   if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
-    const sPatchLength = Symbol('PATCH_LENGTH');
-
-    type PatchedVNode = VNode & { [sPatchLength]?: number };
-
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldDiff = options[DIFF];
-    options[DIFF] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function' && pageSnapshotRoot.patch) {
-        vnode[sPatchLength] = pageSnapshotRoot.patch.length;
-      }
-      oldDiff?.(vnode);
-    };
-
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const oldPatchDiffed = options[DIFFED];
-    options[DIFFED] = (vnode: PatchedVNode) => {
-      if (typeof vnode.type === 'function') {
-        const patchLength = vnode[sPatchLength];
-        delete vnode[sPatchLength];
-        if (pageSnapshotRoot.patch && patchLength === pageSnapshotRoot.patch.length) {
-          // "NoPatch" is a conventional name in Lynx
-          profileMark('ReactLynx::diffFinishNoPatch', {
-            args: {
-              componentName: /* #__INLINE__ */ getDisplayName(vnode.type as ComponentClass),
-            },
-          });
-        }
-      }
-      oldPatchDiffed?.(vnode);
-    };
+    installPatchProfileHooks(profileMark);
   }
 }

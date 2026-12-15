@@ -7,8 +7,10 @@
 import { Component } from 'preact';
 
 import { globalCommitContext } from './commit-context.js';
-import { PerfSpecificKey, markTimingLegacy } from './performance.js';
-import { NEXT_STATE } from '../shared/render-constants.js';
+import type { PageTiming } from './performance.js';
+import { skipPageTiming } from './mount-timing.js';
+import { PerfSpecificKey } from './performance.js';
+import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
 interface ReactAppInstance {
   GlobalEventEmitter: unknown;
@@ -63,7 +65,7 @@ function createLegacyComponentReceiver(
   };
 }
 
-function installComponentCompat(): void {
+function installComponentCompat(page: { readonly timing: PageTiming | undefined }): void {
   if (!__JS__) {
     return;
   }
@@ -142,8 +144,11 @@ function installComponentCompat(): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
-      markTimingLegacy('updateSetStateTrigger', timingFlag);
+      const owner: typeof page = this[PARENT_DOM] ? this[PARENT_DOM].ownerDocument : page;
+      if (owner.timing && !this.props?.[skipPageTiming]) {
+        globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
+        owner.timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
+      }
       this[NEXT_STATE][PerfSpecificKey] = '';
     }
   };
