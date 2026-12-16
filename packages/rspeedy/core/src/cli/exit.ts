@@ -75,17 +75,27 @@ export const exit = (signal: number | undefined = 0): void => {
   gracefulExit(signal)
 }
 
-async function onExit(signal: number) {
-  const duration = Date.now() - start
-  debug(`exit hook fired with signal: ${signal}, duration: ${duration}`)
+let inFlightExitPromise: Promise<void> | null = null
 
-  const callbacks = [...beforeExitCallbacks]
-  beforeExitCallbacks.clear()
-  debug(
-    `awaiting exit promises(length: ${exitPromises.length}) and beforeExit callbacks(length: ${callbacks.length})...`,
-  )
-  await Promise.allSettled([
-    ...exitPromises,
-    ...callbacks.map(callback => callback()),
-  ])
+function onExit(signal: number): Promise<void> {
+  if (inFlightExitPromise) {
+    return inFlightExitPromise
+  }
+
+  inFlightExitPromise = (async () => {
+    const duration = Date.now() - start
+    debug(`exit hook fired with signal: ${signal}, duration: ${duration}`)
+
+    const callbacks = [...beforeExitCallbacks]
+    beforeExitCallbacks.clear()
+    debug(
+      `awaiting exit promises(length: ${exitPromises.length}) and beforeExit callbacks(length: ${callbacks.length})...`,
+    )
+    await Promise.allSettled([
+      ...exitPromises,
+      ...callbacks.map(callback => callback()),
+    ])
+  })()
+
+  return inFlightExitPromise
 }

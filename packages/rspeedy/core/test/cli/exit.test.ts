@@ -16,10 +16,14 @@ rstest.mock('exit-hook', () => ({
 }))
 
 describe('CLI - exit', () => {
-  test('runs registered beforeExit callbacks on exit and supports unregister', async () => {
+  test('awaits registered beforeExit callbacks, shares in-flight shutdown, and supports unregister', async () => {
     const { registerBeforeExit } = await import('../../src/cli/exit.js')
 
-    const activeCallback = rstest.fn(() => Promise.resolve())
+    let resolveCleanup!: () => void
+    const cleanupPromise = new Promise<void>((resolve) => {
+      resolveCleanup = resolve
+    })
+    const activeCallback = rstest.fn(() => cleanupPromise)
     const unregisteredCallback = rstest.fn(() => Promise.resolve())
 
     registerBeforeExit(activeCallback)
@@ -27,13 +31,28 @@ describe('CLI - exit', () => {
     unregister()
 
     expect(registeredOnExit).toBeDefined()
-    await registeredOnExit!(130)
 
+    let firstDone = false
+    let secondDone = false
+    const first = registeredOnExit!(130).then(() => {
+      firstDone = true
+    })
+    // Re-entrant exit call while cleanup is in flight should await the same promise.
+    const second = registeredOnExit!(1).then(() => {
+      secondDone = true
+    })
+
+    await Promise.resolve()
     expect(activeCallback).toHaveBeenCalledTimes(1)
     expect(unregisteredCallback).not.toHaveBeenCalled()
+    expect(firstDone).toBe(false)
+    expect(secondDone).toBe(false)
 
-    // Subsequent exit invocations should not re-run cleared callbacks.
-    await registeredOnExit!(130)
+    resolveCleanup()
+    await Promise.all([first, second])
+
+    expect(firstDone).toBe(true)
+    expect(secondDone).toBe(true)
     expect(activeCallback).toHaveBeenCalledTimes(1)
   })
 })

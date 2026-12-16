@@ -250,9 +250,13 @@ describe('PluginQRCode - CLI Shortcuts', () => {
       order.push('pause')
       return process.stdin
     })
+    let resolveClose!: () => void
+    const closePromise = new Promise<void>((resolve) => {
+      resolveClose = resolve
+    })
     const closeServer = vi.fn(() => {
       order.push('closeServer')
-      return Promise.resolve()
+      return closePromise
     })
     const exit = vi.fn(() => {
       order.push('exit')
@@ -280,9 +284,12 @@ describe('PluginQRCode - CLI Shortcuts', () => {
       closeServer,
     })
 
-    await expect.poll(() => exit).toHaveBeenCalledWith(1)
-    expect(closeServer).toHaveBeenCalledTimes(1)
+    await expect.poll(() => closeServer).toHaveBeenCalledTimes(1)
     expect(pauseSpy).toHaveBeenCalledTimes(1)
+    expect(exit).not.toHaveBeenCalled()
+
+    resolveClose()
+    await expect.poll(() => exit).toHaveBeenCalledWith(1)
     expect(order).toEqual(['pause', 'closeServer', 'exit'])
     pauseSpy.mockRestore()
   })
