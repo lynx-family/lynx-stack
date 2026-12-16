@@ -12,7 +12,7 @@ import type { LynxXMLParseSuccess } from '@lynx-js/lynx-xml/parser'
 const documentsKey: unique symbol = Symbol.for(
   '@lynx-js/rsbuild-plugin:lynxml-documents-by-file',
 )
-type Document = Readonly<LynxXMLParseSuccess>
+type Document = Readonly<Extract<LynxXMLParseSuccess, { page?: undefined }>>
 type Compilation = Rspack.Compilation & {
   [documentsKey]?: Map<string, Promise<Document>>
 }
@@ -42,6 +42,9 @@ async function parseDocument(
   const parsed = parseLynxXML(source ?? await readSource(compilation, file))
   if (!parsed.success) {
     throw new Error(`${file}: ${parsed.error.formattedMessage}`)
+  }
+  if (parsed.page !== undefined) {
+    throw new Error(`${file}: '<page>' is not supported in lynxml-loader yet`)
   }
   return parsed
 }

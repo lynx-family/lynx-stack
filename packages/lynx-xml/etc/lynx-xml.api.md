@@ -5,6 +5,27 @@
 ```ts
 
 // @public
+export interface LynxXMLAttribute {
+    hasValue: boolean;
+    name: string;
+    offset: number;
+    value: string;
+}
+
+// @public
+export type LynxXMLChildNode = LynxXMLElementNode | LynxXMLTextNode;
+
+// @public
+export interface LynxXMLElementNode {
+    attributes: LynxXMLAttribute[];
+    children: LynxXMLChildNode[];
+    offset: number;
+    tag: string;
+    // (undocumented)
+    type: 'element';
+}
+
+// @public
 export interface LynxXMLParseError {
     formattedMessage: string;
     message: string;
@@ -21,13 +42,29 @@ export interface LynxXMLParseFailure {
 export type LynxXMLParseResult = LynxXMLParseSuccess | LynxXMLParseFailure;
 
 // @public
-export interface LynxXMLParseSuccess {
+export type LynxXMLParseSuccess = (LynxXMLParseSuccessBase & {
+    page?: undefined;
+    mainThreadScript: string;
+}) | (LynxXMLParseSuccessBase & {
+    page: LynxXMLElementNode;
+    mainThreadScript: string | undefined;
+});
+
+// @public
+export interface LynxXMLParseSuccessBase {
     backgroundThreadScript: string | undefined;
     config?: Record<string, unknown>;
     engineVersion: string;
-    mainThreadScript: string;
     style: string | undefined;
     success: true;
+}
+
+// @public
+export interface LynxXMLTextNode {
+    offset: number;
+    // (undocumented)
+    type: 'text';
+    value: string;
 }
 
 // @public

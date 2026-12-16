@@ -27,6 +27,10 @@
     "build": "tsc6 --build tsconfig.build.json",
     "test": "rstest run"
   },
+  "dependencies": {
+    "entities": "^8.1.0",
+    "htmlparser2": "^12.0.0"
+  },
   "devDependencies": {
     "@microsoft/api-extractor": "catalog:",
     "@rstest/core": "catalog:rstest"
