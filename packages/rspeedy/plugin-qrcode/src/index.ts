@@ -12,16 +12,16 @@ import type {
   EnvironmentContext,
   RsbuildConfig,
   RsbuildPlugin,
+  RsbuildPluginAPI,
 } from '@rsbuild/core'
-import { logger } from '@rsbuild/core'
 
 import { registerConsoleShortcuts } from './shortcuts.js'
 
 // Rsbuild resolves the promise of `devServer.listen()` only after awaiting the
 // server-started hooks, so throwing here leaves it unsettled and the server
 // hangs. A QR code that cannot be printed should not take the server down.
-function logShortcutError(error: unknown): void {
-  logger.error(
+function logShortcutError(api: RsbuildPluginAPI, error: unknown): void {
+  api.logger.error(
     `[lynx:rsbuild:qrcode] ${
       error instanceof Error ? error.message : String(error)
     }`,
@@ -183,7 +183,7 @@ export function pluginQRCode(
             port,
           )
         } catch (error) {
-          logShortcutError(error)
+          logShortcutError(api, error)
         }
       })
 
@@ -208,7 +208,7 @@ export function pluginQRCode(
             api.onCloseDevServer(unregister)
           }
         } catch (error) {
-          logShortcutError(error)
+          logShortcutError(api, error)
         }
       })
 

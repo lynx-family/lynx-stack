@@ -721,7 +721,6 @@ describe('Plugins - Terminal', () => {
   describe('without the Lynx build engine', () => {
     test('reports instead of hanging the dev server', async () => {
       vi.stubEnv('NODE_ENV', 'development')
-      const errorSpy = vi.spyOn(logger, 'error').mockReturnValue(undefined)
 
       const rsbuild = await createRsbuild({
         rsbuildConfig: {
@@ -741,6 +740,9 @@ describe('Plugins - Terminal', () => {
           plugins: [pluginQRCode({ fullscreen: false })],
         },
       })
+      const errorSpy = vi
+        .spyOn(rsbuild.logger, 'error')
+        .mockReturnValue(undefined)
 
       await using server = await usingDevServer(rsbuild)
 
