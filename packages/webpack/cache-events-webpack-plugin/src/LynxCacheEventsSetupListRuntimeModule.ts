@@ -13,6 +13,7 @@ type LynxCacheEventsSetupListRuntimeModule = new(
     LynxCacheEventsPluginOptions['setupListTransformer']
   >,
   isMainThread?: boolean,
+  preload?: boolean,
 ) => RuntimeModule;
 
 export function createLynxCacheEventsSetupListRuntimeModule(
@@ -26,6 +27,7 @@ export function createLynxCacheEventsSetupListRuntimeModule(
         LynxCacheEventsPluginOptions['setupListTransformer']
       >,
       public isMainThread = false,
+      private preload = false,
     ) {
       super(
         'webpack/runtime/lynx cache events setup list',
@@ -60,7 +62,21 @@ export function createLynxCacheEventsSetupListRuntimeModule(
           set: value => { renderPage = value; },
         });
 
-        // Engine dispatch takes precedence over the global entry once a render
+${
+            this.preload
+              ? `        let updateGlobalProps = globalThis.updateGlobalProps;
+        const update = (...args) => {
+          if (cache.loaded) return updateGlobalProps?.(...args);
+          cache.cachedActions.push({ type: 'updateGlobalProps', data: { args } });
+        };
+        Object.defineProperty(globalThis, 'updateGlobalProps', {
+          configurable: true,
+          get: () => update,
+          set: value => { updateGlobalProps = value; },
+        });
+`
+              : ''
+          }        // Engine dispatch takes precedence over the global entry once a render
         // listener exists. Cache one event (and flush once) for all its listeners.
         const engine = lynx.getEngine?.();
         let restoreEngine;
@@ -108,9 +124,24 @@ export function createLynxCacheEventsSetupListRuntimeModule(
             writable: true,
             value: renderPage,
           });
-          try {
+${
+            this.preload
+              ? `          Object.defineProperty(globalThis, 'updateGlobalProps', {
+            configurable: true, writable: true, value: updateGlobalProps,
+          });
+`
+              : ''
+          }          try {
             for (const action of cache.cachedActions) {
-              if (action.type === 'renderPage') {
+${
+            this.preload
+              ? `              if (action.type === 'updateGlobalProps') {
+                updateGlobalProps?.(...action.data.args);
+                continue;
+              }
+`
+              : ''
+          }              if (action.type === 'renderPage') {
                 if (typeof globalThis.renderPage === 'function') {
                   globalThis.renderPage(...action.data.args);
                 } else if (listeners?.size) {

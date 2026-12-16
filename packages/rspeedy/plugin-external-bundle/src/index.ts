@@ -182,12 +182,11 @@ export interface ReactLynxExternalsPresetOptions {
    * Choose asynchronous loading of the ReactLynx runtime bundle.
    *
    * The web runtime (`@lynx-js/web-core`) can only fetch external bundles
-   * asynchronously (`fetchBundle().then`), so ReactLynx must be mounted as a
-   * promise that consuming modules await before reading a subpath (otherwise
-   * `React.memo` etc. are read off a pending promise and are `undefined`).
+   * asynchronously (`fetchBundle().then`). Wait for ReactLynx at startup or
+   * use promise externals so that subpaths are read after loading.
    * A standalone callback can choose the loading mode at runtime using
    * `systemInfo`. It is serialized into the bundle and cannot capture variables
-   * or imports from the build configuration. Callback mode always makes the
+   * or imports from the build configuration. Without `startupPreload`, callback mode makes the
    * consuming modules asynchronous, even when synchronous loading is selected.
    *
    * Only controls how the runtime is mounted; the web bundle is chosen for
@@ -201,6 +200,15 @@ export interface ReactLynxExternalsPresetOptions {
    * @defaultValue `false`
    */
   async?: ExternalValue['async']
+
+  /**
+   * Load ReactLynx before the application entry while keeping its imports synchronous.
+   * The async option still selects the platform loading method.
+   * @defaultValue false
+   * @example
+   * `{ startupPreload: true, async: true }`
+   */
+  startupPreload?: boolean
 
   /**
    * Override the runtime bundle URL directly.
@@ -635,6 +643,9 @@ function createReactLynxExternals(
       {
         ...external,
         ...(preset?.async === undefined ? {} : { async: preset.async }),
+        ...(preset?.startupPreload === undefined
+          ? {}
+          : { startupPreload: preset.startupPreload }),
         ...bundleReference,
       },
     ]),

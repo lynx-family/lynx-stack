@@ -511,7 +511,9 @@ describe('pluginExternalBundle', () => {
         plugins: [
           pluginStubLayers(),
           pluginExternalBundle({
-            externalsPresets: { reactlynx: { async: runtimeAsyncPredicate } },
+            externalsPresets: {
+              reactlynx: { async: runtimeAsyncPredicate, startupPreload: true },
+            },
           }),
         ],
       },
@@ -525,6 +527,7 @@ describe('pluginExternalBundle', () => {
       )
     ) {
       expect(external.async).toBe(runtimeAsyncPredicate)
+      expect(external.startupPreload).toBe(true)
     }
   })
 
