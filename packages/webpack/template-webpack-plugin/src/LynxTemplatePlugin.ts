@@ -877,8 +877,9 @@ class LynxTemplatePluginImpl {
         compilation.addRuntimeModule(
           chunk,
           new LynxAsyncChunksRuntimeModule((asyncChunk) => {
-            const filename = getLazyBundleGraph(compilation).getOwner(
-              asyncChunk.id!,
+            const filename = getLazyBundleGraph(compilation).getBundleName(
+              chunk,
+              asyncChunk,
             );
 
             if (filename === undefined) {
@@ -1002,6 +1003,18 @@ class LynxTemplatePluginImpl {
     const graph = getLazyBundleGraph(compilation);
     const intermediateRoot = path.dirname(this.#options.intermediate);
 
+    // Validate before any async encode starts. A fixed path works only
+    // for a single bundle. The unnamed context group emits no template.
+    const pattern = this.#options.lazyBundleFilename;
+    if (
+      !pattern.includes('[name]')
+      && [...graph.bundles.keys()].filter(Boolean).length > 1
+    ) {
+      throw new Error(
+        `lazyBundleFilename "${pattern}" maps multiple bundles to the same file. Include [name] in the pattern.`,
+      );
+    }
+
     // We cache the encoded template so that it will not be encoded twice
     if (!LynxTemplatePluginImpl.#encodedTemplate.has(compilation)) {
       LynxTemplatePluginImpl.#encodedTemplate.set(compilation, new Set());
@@ -1012,7 +1025,7 @@ class LynxTemplatePluginImpl {
     )!;
 
     await Promise.all(
-      Object.entries(graph.bundles).map(
+      [...graph.bundles].map(
         ([filename, chunkGroups]): Promise<void> => {
           // If no filename is found, avoid generating async template
           if (!filename) {
@@ -1035,11 +1048,9 @@ class LynxTemplatePluginImpl {
               new Set(
                 chunkGroups.flatMap(group =>
                   group.chunks.flatMap(chunk => {
-                    const owner = chunk.id == null
-                      ? undefined
-                      : graph.getOwner(chunk.id);
+                    const owned = graph.owns(filename, chunk);
                     return [...chunk.files].filter(file =>
-                      owner === filename || file.endsWith('.css')
+                      owned || file.endsWith('.css')
                     );
                   })
                 ),
