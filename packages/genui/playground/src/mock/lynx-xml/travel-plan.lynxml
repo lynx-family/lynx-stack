@@ -1,6 +1,150 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
+<page class="root">
+  <scroll-view class="scroll" scroll-orientation="vertical">
+    <view class="content">
+      <view class="hero">
+        <text class="hero-kicker">WEEKEND PLAN</text>
+        <text class="hero-title">Three days in Porto</text>
+        <text class="hero-subtitle">A relaxed city break balanced across food, culture, and the coast.</text>
+        <view class="hero-stats">
+          <view class="hero-stat">
+            <text class="hero-stat-label">DATES</text>
+            <text class="hero-stat-value">18–20 OCT</text>
+          </view>
+          <view class="hero-stat second">
+            <text class="hero-stat-label">BUDGET</text>
+            <text class="hero-stat-value">€420</text>
+          </view>
+        </view>
+      </view>
+      <text class="section-title">Your itinerary</text>
+      <view id="days" class="day-tabs">
+        <view class="day-tab selected" aria-label="Show FRI 18 itinerary">
+          <text class="day-name selected">FRI</text>
+          <text class="day-date selected">18</text>
+        </view>
+        <view class="day-tab middle" aria-label="Show SAT 19 itinerary">
+          <text class="day-name">SAT</text>
+          <text class="day-date">19</text>
+        </view>
+        <view class="day-tab last" aria-label="Show SUN 20 itinerary">
+          <text class="day-name">SUN</text>
+          <text class="day-date">20</text>
+        </view>
+      </view>
+      <view id="routes" class="route-host">
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">FRI ROUTE</text>
+            <text class="route-summary">3 stops · 5.2 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">10:30</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Hotel check-in</text>
+              <text class="stop-detail">Harbor House · leave bags</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">12:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Mercado lunch</text>
+              <text class="stop-detail">Seasonal plates near the waterfront</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">15:30</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Old town walk</text>
+              <text class="stop-detail">Tiles, bookshops, and river views</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">SAT ROUTE</text>
+            <text class="route-summary">4 stops · 8.7 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">09:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Garden breakfast</text>
+              <text class="stop-detail">Coffee and pastries in Cedofeita</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">11:00</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Serralves Museum</text>
+              <text class="stop-detail">Contemporary art and sculpture park</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">16:00</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Foz coastline</text>
+              <text class="stop-detail">Ocean promenade at golden hour</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">20:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Dinner booking</text>
+              <text class="stop-detail">Small plates at Rua das Flores</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">SUN ROUTE</text>
+            <text class="route-summary">3 stops · 4.1 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">09:30</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Riverside market</text>
+              <text class="stop-detail">Local ceramics and picnic supplies</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">12:30</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Bridge lookout</text>
+              <text class="stop-detail">Panoramic views above the Douro</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">15:00</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Station departure</text>
+              <text class="stop-detail">Collect bags before the 16:10 train</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <style>
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
 .scroll {
   width: 100%;
   height: 100vh;
@@ -226,234 +370,40 @@
 }
 </style>
 <script thread="main">
-const engine = lynx.getEngine();
-const native = lynx.getNative();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
-const tapOptions = {};
-const renderPageEventName = "__RenderPage";
-const destroyLifetimeEventName = "__DestroyLifetime";
+const stopRender = LynxRuntime.onRenderPage(() => {
+  stopRender();
+  const page = __GetPageElement();
+  const find = id => __QuerySelector(page, "#" + id, {});
+  const tabs = __GetChildren(find("days"));
+  const host = find("routes");
+  const routes = __GetChildren(host);
+  let selected = 0;
 
-const days = [
-  {
-    name: "FRI",
-    date: "18",
-    summary: "3 stops · 5.2 km",
-    stops: [
-      ["10:30", "Hotel check-in", "Harbor House · leave bags", "default"],
-      ["12:00", "Mercado lunch", "Seasonal plates near the waterfront", "food"],
-      ["15:30", "Old town walk", "Tiles, bookshops, and river views", "culture"],
-    ],
-  },
-  {
-    name: "SAT",
-    date: "19",
-    summary: "4 stops · 8.7 km",
-    stops: [
-      ["09:00", "Garden breakfast", "Coffee and pastries in Cedofeita", "food"],
-      ["11:00", "Serralves Museum", "Contemporary art and sculpture park", "culture"],
-      ["16:00", "Foz coastline", "Ocean promenade at golden hour", "default"],
-      ["20:00", "Dinner booking", "Small plates at Rua das Flores", "food"],
-    ],
-  },
-  {
-    name: "SUN",
-    date: "20",
-    summary: "3 stops · 4.1 km",
-    stops: [
-      ["09:30", "Riverside market", "Local ceramics and picnic supplies", "food"],
-      ["12:30", "Bridge lookout", "Panoramic views above the Douro", "default"],
-      ["15:00", "Station departure", "Collect bags before the 16:10 train", "culture"],
-    ],
-  },
-];
+  // Keep each day's markup and swap the existing nodes on selection.
+  for (const route of routes.slice(1)) __RemoveElement(host, route);
 
-let selectedDay = 0;
-let routeHost;
-let rendered = false;
-const dayButtons = [];
-const dayNameTexts = [];
-const dayDateTexts = [];
-const buttonListeners = [];
-
-function createText(className, value) {
-  const text = __CreateText(pageId);
-  __SetClasses(text, className);
-  __AppendElement(text, __CreateRawText(value));
-  return text;
-}
-
-function bindTap(node, handler) {
-  __AddEventListener(node, "tap", handler, tapOptions);
-  buttonListeners.push({ node, handler });
-}
-
-function createStat(className, label, value) {
-  const stat = __CreateView(pageId);
-  __SetClasses(stat, className);
-  __AppendElement(stat, createText("hero-stat-label", label));
-  __AppendElement(stat, createText("hero-stat-value", value));
-  return stat;
-}
-
-function createStop(stop) {
-  const row = __CreateView(pageId);
-  __SetClasses(row, "stop");
-  __AppendElement(row, createText("stop-time", stop[0]));
-
-  const marker = __CreateView(pageId);
-  __SetClasses(marker, `stop-marker ${stop[3]}`);
-  __AppendElement(row, marker);
-
-  const copy = __CreateView(pageId);
-  __SetClasses(copy, "stop-copy");
-  __AppendElement(copy, createText("stop-title", stop[1]));
-  __AppendElement(copy, createText("stop-detail", stop[2]));
-  __AppendElement(row, copy);
-  return row;
-}
-
-function createRoute(day) {
-  const route = __CreateView(pageId);
-  __SetClasses(route, "route-card");
-
-  const header = __CreateView(pageId);
-  __SetClasses(header, "route-header");
-  __AppendElement(header, createText("route-label", `${day.name} ROUTE`));
-  __AppendElement(header, createText("route-summary", day.summary));
-  __AppendElement(route, header);
-
-  for (const stop of day.stops) {
-    __AppendElement(route, createStop(stop));
+  function highlight(index, active) {
+    const tab = tabs[index];
+    const [name, date] = __GetChildren(tab);
+    const suffix = active ? " selected" : "";
+    __SetClasses(tab, ["day-tab", "day-tab middle", "day-tab last"][index] + suffix);
+    __SetClasses(name, "day-name" + suffix);
+    __SetClasses(date, "day-date" + suffix);
   }
 
-  __AppendElement(
-    route,
-    createText(
-      "rerender-note",
-      "Selecting another day replaces this complete itinerary subtree.",
-    ),
-  );
-  return route;
-}
-
-function selectDay(index) {
-  if (selectedDay === index || !routeHost) return;
-  selectedDay = index;
-
-  for (let itemIndex = 0; itemIndex < dayButtons.length; itemIndex += 1) {
-    const selected = itemIndex === selectedDay;
-    const positionClass = itemIndex === 1
-      ? "middle"
-      : itemIndex === 2
-      ? "last"
-      : "";
-    __SetClasses(
-      dayButtons[itemIndex],
-      `day-tab ${positionClass}${selected ? " selected" : ""}`,
-    );
-    __SetClasses(dayNameTexts[itemIndex], selected ? "day-name selected" : "day-name");
-    __SetClasses(dayDateTexts[itemIndex], selected ? "day-date selected" : "day-date");
-  }
-
-  __ReplaceElements(
-    routeHost,
-    [createRoute(days[selectedDay])],
-    __GetChildren(routeHost),
-  );
-  __FlushElementTree();
-}
-
-function createDayTab(day, index) {
-  const tab = __CreateView(pageId);
-  const positionClass = index === 1 ? "middle" : index === 2 ? "last" : "";
-  __SetClasses(
-    tab,
-    `day-tab ${positionClass}${index === selectedDay ? " selected" : ""}`,
-  );
-  __SetAttribute(tab, "aria-label", `Show ${day.name} ${day.date} itinerary`);
-
-  const nameText = createText(
-    index === selectedDay ? "day-name selected" : "day-name",
-    day.name,
-  );
-  const dateText = createText(
-    index === selectedDay ? "day-date selected" : "day-date",
-    day.date,
-  );
-  __AppendElement(tab, nameText);
-  __AppendElement(tab, dateText);
-  dayButtons.push(tab);
-  dayNameTexts.push(nameText);
-  dayDateTexts.push(dateText);
-  bindTap(tab, () => selectDay(index));
-  return tab;
-}
-
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  const scroll = __CreateScrollView(pageId);
-  __SetClasses(scroll, "scroll");
-  __SetAttribute(scroll, "scroll-orientation", "vertical");
-
-  const content = __CreateView(pageId);
-  __SetClasses(content, "content");
-
-  const hero = __CreateView(pageId);
-  __SetClasses(hero, "hero");
-  __AppendElement(hero, createText("hero-kicker", "WEEKEND PLAN"));
-  __AppendElement(hero, createText("hero-title", "Three days in Porto"));
-  __AppendElement(
-    hero,
-    createText(
-      "hero-subtitle",
-      "A relaxed city break balanced across food, culture, and the coast.",
-    ),
-  );
-  const stats = __CreateView(pageId);
-  __SetClasses(stats, "hero-stats");
-  __AppendElement(stats, createStat("hero-stat", "DATES", "18–20 OCT"));
-  __AppendElement(stats, createStat("hero-stat second", "BUDGET", "€420"));
-  __AppendElement(hero, stats);
-  __AppendElement(content, hero);
-
-  __AppendElement(content, createText("section-title", "Your itinerary"));
-  const tabs = __CreateView(pageId);
-  __SetClasses(tabs, "day-tabs");
-  for (let index = 0; index < days.length; index += 1) {
-    __AppendElement(tabs, createDayTab(days[index], index));
-  }
-  __AppendElement(content, tabs);
-
-  routeHost = __CreateView(pageId);
-  __SetClasses(routeHost, "route-host");
-  __AppendElement(routeHost, createRoute(days[selectedDay]));
-  __AppendElement(content, routeHost);
-  __AppendElement(scroll, content);
-  __AppendElement(page, scroll);
-}
-
-function ignoreHostUpdate() {}
-
-function cleanup() {
-  for (const { node, handler } of buttonListeners.splice(0)) {
-    __RemoveEventListener(node, "tap", handler, tapOptions);
-  }
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener("__UpdatePage", ignoreHostUpdate);
-  engine.removeEventListener("__UpdateGlobalProps", ignoreHostUpdate);
-  native.removeEventListener(destroyLifetimeEventName, cleanup);
-  dayButtons.length = 0;
-  dayNameTexts.length = 0;
-  dayDateTexts.length = 0;
-  routeHost = undefined;
-}
-
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener("__UpdatePage", ignoreHostUpdate);
-engine.addEventListener("__UpdateGlobalProps", ignoreHostUpdate);
-native.addEventListener(destroyLifetimeEventName, cleanup);
+  tabs.forEach((tab, index) => {
+    const options = {};
+    function selectDay() {
+      if (selected === index) return;
+      highlight(selected, false);
+      highlight(index, true);
+      __ReplaceElements(host, [routes[index]], [routes[selected]]);
+      selected = index;
+      LynxRuntime.flushElementTree();
+    }
+    __AddEventListener(tab, "tap", selectDay, options);
+    LynxRuntime.onDestroy(() => __RemoveEventListener(tab, "tap", selectDay, options));
+  });
+});
 </script>
 </lynx>

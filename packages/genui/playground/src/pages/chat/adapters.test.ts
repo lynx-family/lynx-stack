@@ -67,8 +67,6 @@ test('Lynx XML starts all options on without inheriting another record’s prefe
   const adapter = LYNX_XML_CHAT_ADAPTER.settings;
   const defaults = {
     enableDesignGuidance: true,
-    enableHtmlFragment: true,
-    enableScriptReuse: true,
     stylePreset: 'default',
   };
   expect(adapter.initial()).toMatchObject(defaults);
@@ -81,8 +79,6 @@ test('Lynx XML starts all options on without inheriting another record’s prefe
       JSON.stringify({
         provider: 'test-model',
         enableDesignGuidance: false,
-        enableHtmlFragment: false,
-        enableScriptReuse: false,
         stylePreset: false,
       }),
     ]
@@ -95,23 +91,18 @@ test('Lynx XML starts all options on without inheriting another record’s prefe
 });
 
 test.each([
-  [true, true, true],
-  [true, true, false],
-  [true, false, true],
-  [true, false, false],
-  [false, true, true],
-  [false, true, false],
-  [false, false, true],
-  [false, false, false],
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
 ])(
-  'independently saves and requests Design=%s Template=%s StylePreset=%s',
-  (design, template, preset) => {
+  'independently saves and requests Design=%s StylePreset=%s',
+  (design, preset) => {
     const adapter = LYNX_XML_CHAT_ADAPTER;
     let settings = adapter.settings.initial();
     for (
       const [id, enabled] of [
         ['enableDesignGuidance', design],
-        ['enableHtmlFragment', template],
         ['stylePreset', preset],
       ] as const
     ) {
@@ -130,8 +121,6 @@ test.each([
     const saved = adapter.settings.conversation.snapshot(settings);
     expect(saved).toEqual({
       enableDesignGuidance: design,
-      enableHtmlFragment: template,
-      enableScriptReuse: true,
       stylePreset: preset ? 'default' : false,
     });
     expect(
@@ -140,7 +129,7 @@ test.each([
       .toMatchObject(saved);
     const stored = adapter.settings.serialize(settings);
     for (
-      const key of ['enableDesignGuidance', 'enableHtmlFragment', 'stylePreset']
+      const key of ['enableDesignGuidance', 'stylePreset']
     ) {
       expect(stored).not.toHaveProperty(key);
     }
@@ -158,85 +147,55 @@ test.each([
       signal: new AbortController().signal,
     });
     expect(request.body.enableDesignGuidance !== false).toBe(design);
-    expect(request.body.enableHtmlFragment).toBe(template);
     expect(request.body.stylePreset).toBe(preset ? 'default' : undefined);
   },
 );
 
-test.each([undefined, false, true])(
-  'ScriptReuse defaults on and preserves explicit selection %s',
-  enableScriptReuse => {
-    const adapter = LYNX_XML_CHAT_ADAPTER;
-    const enabled = enableScriptReuse !== false;
-    expect(adapter.settings.initial().enableScriptReuse).toBe(true);
-    const settings = adapter.settings.update(
-      {
-        ...adapter.settings.initial(),
-        enableScriptReuse,
-      },
-      'enableHtmlFragment',
-      'off',
-    );
-    expect(
-      adapter.settings.controls(settings).find(control =>
-        control.id === 'enableScriptReuse'
-      )?.value,
-    ).toBe(enabled ? 'on' : 'off');
-    const saved = adapter.settings.conversation.snapshot(settings);
-    expect(saved.enableScriptReuse).toBe(enabled);
-    expect(
-      adapter.settings.conversation.restore(adapter.settings.initial(), saved)
-        .enableScriptReuse,
-    ).toBe(enabled);
-    expect(adapter.settings.serialize(settings)).not.toHaveProperty(
-      'enableScriptReuse',
-    );
-    const request = adapter.createRequest({
-      prompt: 'Counter',
-      settings,
-      conversation: {
-        history: [{
-          role: 'assistant',
-          content: 'assembled runtime',
-          lynxXmlModelOutput: 'business callbacks',
-        }],
-        dataModel: {},
-      },
-      host: {
-        origin: 'http://localhost:3000',
-        hostname: 'localhost',
-        protocol: 'http:',
-        search: '',
-        baseUrl: '/',
-      },
-      signal: new AbortController().signal,
-    });
-    expect(request.body.enableScriptReuse).toBe(enabled);
-    expect(request.body.enableHtmlFragment).toBe(false);
-    expect(request.body.conversation).toEqual({
+test('sends authored XML in follow-up history without the bundled runtime', () => {
+  const adapter = LYNX_XML_CHAT_ADAPTER;
+  const settings = adapter.settings.initial();
+  const request = adapter.createRequest({
+    prompt: 'Counter',
+    settings,
+    conversation: {
       history: [{
         role: 'assistant',
-        content: enabled ? 'business callbacks' : 'assembled runtime',
+        content: 'assembled runtime',
+        lynxXmlModelOutput: 'business callbacks',
       }],
       dataModel: {},
-    });
-  },
-);
-
-test('toggling Template preserves the independent StylePreset selection', () => {
-  const adapter = LYNX_XML_CHAT_ADAPTER.settings;
-  const settings = adapter.update(
-    adapter.initial(),
-    'enableHtmlFragment',
-    'off',
-  );
-  expect(settings.stylePreset).toBe('default');
-  expect(adapter.update(settings, 'enableHtmlFragment', 'on').stylePreset).toBe(
-    'default',
-  );
+    },
+    host: {
+      origin: 'http://localhost:3000',
+      hostname: 'localhost',
+      protocol: 'http:',
+      search: '',
+      baseUrl: '/',
+    },
+    signal: new AbortController().signal,
+  });
+  expect(request.body.conversation).toEqual({
+    history: [{
+      role: 'assistant',
+      content: 'business callbacks',
+    }],
+    dataModel: {},
+  });
 });
 
-test('keeps intermediate fragment source out of preview and migrates the saved switch', () => {
+test('previews static pages with no main script', () => {
+  const source =
+    '<!doctype lynx><lynx engine-version="4.2"><page><text>Ready</text></page></lynx>';
+  const done = LYNX_XML_CHAT_ADAPTER.stream.fromJson({ text: source });
+  expect(LYNX_XML_CHAT_ADAPTER.stream.finish(done.state)).toEqual({ source });
+  expect(LYNX_XML_CHAT_ADAPTER.preview.source({ source }, {
+    theme: 'light',
+    protocol: PROTOCOLS['lynx-xml'],
+    previewPayloadUrls: null,
+  })).toMatchObject({ source });
+});
+
+test('keeps intermediate fragment source out of preview', () => {
   const intermediate =
     '<!doctype lynx>\n<lynx engine-version="4.2"><template><view/></template><script thread="main">createFragment(page, pageId);</script></lynx>';
   for (
@@ -254,13 +213,6 @@ test('keeps intermediate fragment source out of preview and migrates the saved s
       previewPayloadUrls: null,
     })).toBeUndefined();
   }
-  const migrated = parseStoredProviderSettings(
-    JSON.stringify({ enableHtmlFragmentTool: true }),
-  );
-  expect(migrated.enableHtmlFragment).toBe(true);
-  expect(serializeProviderSettings(migrated)).not.toHaveProperty(
-    'enableHtmlFragmentTool',
-  );
 });
 const reduceOpenUIStream = OPENUI_CHAT_ADAPTER.stream.reduce.bind(
   OPENUI_CHAT_ADAPTER.stream,
@@ -819,6 +771,7 @@ describe('chat protocol adapters', () => {
       data: { text: VALID_LYNX_XML },
     });
     state = partial.state;
+    expect(LYNX_XML_CHAT_ADAPTER.stream.finish(state)).toBeNull();
     expect(partial.emissions).toEqual([
       { type: 'progress', text: VALID_LYNX_XML },
       { type: 'partial', output: { source: VALID_LYNX_XML } },
@@ -998,8 +951,8 @@ describe('chat protocol adapters', () => {
 
   test('shows Original and Transformed for preset-only artifacts without fragment metadata', () => {
     const source = VALID_LYNX_XML.replace(
-      '</lynx>',
-      '<style>.flex { display: flex; }</style></lynx>',
+      '<style>',
+      '<style>.flex { display: flex; }',
     );
     const result = LYNX_XML_CHAT_ADAPTER.stream.fromJson({
       text: source,

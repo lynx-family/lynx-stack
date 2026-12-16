@@ -17,8 +17,6 @@ export interface ConversationGenerationSettings {
   provider?: string;
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   enableDesignGuidance: boolean;
-  enableHtmlFragment?: boolean;
-  enableScriptReuse?: boolean;
   stylePreset?: 'default' | false;
 }
 

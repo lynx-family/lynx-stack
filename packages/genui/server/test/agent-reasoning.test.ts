@@ -296,7 +296,7 @@ for (const api of ['chat', 'responses'] as const) {
 }
 
 test('cached agents keep reasoning overrides scoped to each invocation', async () => {
-  const requests = captureRequests('responses');
+  const requests = captureRequests('responses', lynxXmlTestText(content));
   const service = new LynxXmlAgentService();
   const options = {
     model: 'Fast',

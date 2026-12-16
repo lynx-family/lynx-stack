@@ -14,7 +14,6 @@ interface SkillReferenceSelection {
   file: string;
   markdown: string;
   sections: string[];
-  templateReuseSections?: string[];
   omitLineContaining?: string;
 }
 
@@ -22,8 +21,7 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   {
     file: 'SKILL.md',
     markdown: vanillaLynxSkill,
-    sections: ['Core Rules', 'Authoring Guidelines'],
-    templateReuseSections: ['Core Rules'],
+    sections: ['Core Rules'],
   },
   {
     file: 'references/lynxml.md',
@@ -34,28 +32,19 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
     file: 'references/main-thread.md',
     markdown: mainThreadReference,
     sections: [
-      'Responsibilities',
       'Element PAPI Surface',
-      'Build the Tree',
       'Text Updates',
       'Image Updates',
       'Bind Element Events',
-      'Render',
-      'Update',
-      'Lifecycle Cleanup',
     ],
-    templateReuseSections: ['Element PAPI Surface', 'Image Updates'],
     omitLineContaining: 'processData',
   },
   {
     file: 'references/event.md',
     markdown: eventReference,
     sections: [
-      'Choose a Context',
-      'Engine and Native Events',
       'Element Listener Contracts',
     ],
-    templateReuseSections: ['Choose a Context'],
     omitLineContaining: '__SSRHydrate',
   },
   {
@@ -73,34 +62,12 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   },
 ];
 
-/** Selected guidance bundled directly from `@lynx-js/skill-vanilla-lynx`. */
+/** Shared guidance for the declarative page and the main-thread LynxRuntime API. */
 export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSkillGuidance();
 
-/** Guidance for model-authored business callbacks with agent-owned lifecycle code. */
-export const VANILLA_LYNX_REUSED_SCRIPT_GUIDANCE: string = buildSkillGuidance(
-  'script-reuse',
-);
-
-/** Dynamic API guidance when the agent owns both the initial tree and lifecycle. */
-export const VANILLA_LYNX_TEMPLATE_REUSED_SCRIPT_GUIDANCE: string =
-  buildSkillGuidance('template-script-reuse');
-
-function buildSkillGuidance(
-  mode: 'full' | 'script-reuse' | 'template-script-reuse' = 'full',
-): string {
+function buildSkillGuidance(): string {
   const references = REFERENCE_SELECTIONS.map(selection => {
-    const selectedSections = mode === 'template-script-reuse'
-      ? selection.templateReuseSections ?? selection.sections
-      : selection.sections;
-    const sections = selectedSections.filter(sectionName =>
-      mode === 'full' || ![
-        'Bind Element Events',
-        'Render',
-        'Update',
-        'Lifecycle Cleanup',
-        'Element Listener Contracts',
-      ].includes(sectionName)
-    ).map(sectionName => {
+    const sections = selection.sections.map(sectionName => {
       let section = extractLevelTwoSection(
         selection.markdown,
         sectionName,
@@ -118,13 +85,20 @@ function buildSkillGuidance(
       if (selection.omitLineContaining) {
         section = omitLinesContaining(section, selection.omitLineContaining);
       }
-      if (mode === 'template-script-reuse') {
-        section = compactTemplateReuseSection(
-          section,
-          selection.file,
-          sectionName,
-        );
-      }
+      section = section.split('\n').filter(line =>
+        !line.startsWith('- Put source blocks')
+        && !line.startsWith('- Do not put UI markup')
+        && !line.startsWith('- Create the page root')
+        && !line.includes('__CreatePage')
+      ).join('\n').replace(
+        'create the initial Element PAPI tree',
+        'bind the declared page',
+      );
+      section = section.replaceAll(
+        '__FlushElementTree()',
+        'LynxRuntime.flushElementTree()',
+      )
+        .replaceAll('__DestroyLifetime', 'LynxRuntime.onDestroy');
       return demoteHeadings(section);
     });
 
@@ -142,51 +116,6 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 
 ${references.join('\n\n')}
 `.trim();
-}
-
-function compactTemplateReuseSection(
-  section: string,
-  file: string,
-  heading: string,
-): string {
-  if (file === 'references/lynxml.md') {
-    return section.split('\n').filter(line =>
-      !line.startsWith('- Put source blocks')
-      && !line.startsWith('- Do not put UI markup')
-      && !line.startsWith('- Every lifecycle')
-      && !line.startsWith('- Later UI mutation')
-    ).join('\n');
-  }
-  if (
-    file === 'references/main-thread.md' && heading === 'Element PAPI Surface'
-  ) {
-    return `## Element Handles
-
-Treat ElementRef values as opaque handles. Never read or write their properties,
-enumerate, clone, spread, serialize, or attach application state to them. Use
-the ctx UI helpers to create or mutate nodes. Do not call raw Element PAPI.`;
-  }
-  if (file === 'references/event.md') {
-    return `## App Event Payloads
-
-Use ctx.emit(eventName, data) to dispatch main-thread app events and
-ctx.listen(eventName, handler) to receive their payload from event.data.`;
-  }
-  if (
-    file === 'references/style.md'
-    && heading === 'Runtime Style Application'
-  ) {
-    return `## Runtime Style Application
-
-- Apply static classes in the template. For dynamic state use ctx.setClasses().
-  Reserve ctx.setInlineStyles() for runtime-computed values.
-- For a passive overlay use pointer-events classes. For the
-  user-interaction-enabled Element attribute use ctx.setAttribute().`;
-  }
-  // CSS rules, including the full property lists, are never compacted.
-  return file === 'references/style.md'
-    ? section.replace('real Element PAPI nodes', 'real nodes')
-    : section;
 }
 
 function extractLevelTwoSection(

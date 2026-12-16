@@ -109,7 +109,7 @@ test.each(
     [
       'Lynx XML',
       createLynxXmlBenchAdapter,
-      '<!doctype lynx><lynx engine-version="4.2"><script thread="main"></script></lynx>',
+      '<!doctype lynx><lynx engine-version="4.2"><page><text>Hello</text></page></lynx>',
     ],
     [
       'HTML',

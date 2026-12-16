@@ -16,14 +16,11 @@ entry selects the direct XML path through `protocol=lynx-xml`. Each example uses
 the same single-file format with Lynx CSS plus main-thread and, where needed,
 background-thread JavaScript.
 
-Lynx XML Create offers an **XML fragment** selector, disabled by default.
-With `enableHtmlFragment: true`, the model writes a template, styles, and
-interaction code in one response. The server compiles and assembles the final
-`.lynxml` without a conversion tool or a second model request. Shared search or
-image tools can still require their own model rounds. Bench exposes the same
-choice per comparison group. Preview receives only the compiled final document;
-the artifact viewer shows Original by default for the original model output and
-lets users switch to Transformed. Without conversion, it shows Source.
+Create and Bench use declarative `<page>` markup and automatically include
+LynxRuntime for interactive pages. StylePreset remains optional. The artifact
+viewer shows Original and Transformed when assembly changes the source.
+The Web preview keeps the page markup. Published native previews and screenshot
+requests use the shared Lynx XML page transform.
 
 All generation agents and UI Judge share model-step logging. To diagnose token usage, inspect the server's `agent.model.started`,
 `agent.model.step.completed`, and `agent.model.completed` events. They share an
@@ -35,15 +32,16 @@ messages, including failures missing from `toolResults`. Completion logs compare
 character counts, not token estimates. Unavailable provider details remain
 unknown. Prompts, XML, reasoning text, and tool result bodies are not logged.
 
-The bundled cases are Counter, Travel Plan, Product Card, Weather Card, and
-Todo List. Together they cover main-thread interaction, subtree re-rendering,
-background-thread computation, selection state, and dynamic-list updates
-without external media assets. Their cards use the same flow-grid arrangement
-and shared card styles as A2UI Playground Examples. The Element PAPI trees
-attach an explicitly styled business root directly to an unstyled `page`; each
-layout container enables Flex instead of relying on Lynx's default Linear
-layout. Examples that can exceed one viewport use that business root itself as
-a vertical scroll view.
+The five examples use `<page>` for the initial UI and `LynxRuntime` for
+interactions. Counter combines StylePreset with host updates. Travel Plan
+switches between daily itineraries, Product Card updates the order total,
+Weather Card computes forecasts on the background thread, and Todo List
+reuses task rows as filters change. Each example starts with a vertical
+scroll view directly inside the page and uses explicit Flex layouts.
+
+The editor shows the authored markup. The Web preview assembles the selected
+example by ID. The build also writes standalone `.lynxml` files under
+`demos/lynx-xml/` for native links. Edits stay local to the preview.
 
 The HTML protocol exposes a **Create** surface at `#/html`. It calls the GenUI
 server's `/html/stream` endpoint, shows the standalone document source while it

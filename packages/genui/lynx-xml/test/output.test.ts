@@ -25,36 +25,23 @@ describe('Lynx XML model output', () => {
     );
   });
 
-  test.each([
-    {},
-    { enableHtmlFragment: true },
-    { enableScriptReuse: true },
-    { enableHtmlFragment: true, enableScriptReuse: true },
-  ])(
-    'assembles model responses without caller-side extraction: %j',
-    options => {
-      let script = '';
-      if (options.enableScriptReuse) script = 'definePage({ render(ctx) {} });';
-      else if (options.enableHtmlFragment) {
-        script = 'createFragment(page, pageId);';
-      }
-      const source = VALID_ARTIFACT
-        .replace('globalThis.processData = () => {};', script)
-        .replace(
-          '<style>',
-          (options.enableHtmlFragment ? '<template><view/></template>' : '')
-            + '<style>',
-        );
-      const expected = assembleLynxXmlArtifact(source, options);
-      const response = `Here you go:\n\`\`\`xml\n${source}\n\`\`\``;
-      expect(assembleLynxXmlArtifact(response, options)).toEqual(expected);
-      expect(assembleLynxXmlArtifact(
-        response.replace('<!doctype lynx>\n', ''),
-        options,
-      )).toEqual(expected);
-      expect(normalizeLynxXmlArtifact(expected.text)).toBe(expected.text);
-    },
-  );
+  test('extracts model responses before assembly', () => {
+    const options = {};
+    const source = VALID_ARTIFACT
+      .replace(
+        'globalThis.processData = () => {};',
+        'LynxRuntime.onRenderPage(() => {});',
+      )
+      .replace('<style>', '<page><view/></page><style>');
+    const expected = assembleLynxXmlArtifact(source, options);
+    const response = `Here you go:\n\`\`\`xml\n${source}\n\`\`\``;
+    expect(assembleLynxXmlArtifact(response, options)).toEqual(expected);
+    expect(assembleLynxXmlArtifact(
+      response.replace('<!doctype lynx>\n', ''),
+      options,
+    )).toEqual(expected);
+    expect(normalizeLynxXmlArtifact(expected.text)).toBe(expected.text);
+  });
 
   test('extracts a canonical artifact from a fenced response', () => {
     const response = `Here you go:\n\`\`\`xml\n${VALID_ARTIFACT}\n\`\`\``;
@@ -91,11 +78,11 @@ describe('Lynx XML model output', () => {
         '</lynx>',
         '<script thread="main"></script></lynx>',
       ),
-      'exactly one main-thread script',
+      'duplicate \'<script thread="main">\' section',
     ],
     [
       VALID_ARTIFACT.replace('</script>', ''),
-      'main-thread script is not closed',
+      'missing closing tag \'</script>\'',
     ],
   ])('rejects a broken document contract: %s', (source, error) => {
     expect(() => normalizeLynxXmlArtifact(source)).toThrow(error);
@@ -116,7 +103,7 @@ describe('Lynx XML model output', () => {
       normalizeLynxXmlArtifact(
         '<!doctype lynx><lynx engine-version="4.2"></lynx>',
       )
-    ).toThrow('exactly one main-thread script');
+    ).toThrow('missing \'<script');
     expect(() =>
       normalizeLynxXmlArtifact(
         '<!doctype lynx><lynx engine-version="4.2">'

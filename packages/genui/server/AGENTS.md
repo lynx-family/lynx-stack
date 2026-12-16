@@ -398,8 +398,8 @@ search disabled without affecting the rest of the GenUI server; `GET
 
 Each generation request owns its search budget and returned URL registry,
 independent of the cached Agent instance. A2UI reuses its image-generation
-RequestContext across continuations and validation repairs; Lynx XML shares
-its fragment-conversion RequestContext with search. Other generation services
+RequestContext across continuations and validation repairs. Lynx XML shares
+its request-scoped tool budget across model steps. Other generation services
 create a shared tool RequestContext through `service/common/agent-capabilities.ts`.
 Agent cache keys include both capability settings.
 
@@ -455,13 +455,13 @@ credentials. Optional overrides are `TOS_ENDPOINT`, `TOS_STORAGE_PREFIX`,
 `POST /lynx-xml/stream` uses a dedicated Vanilla Lynx agent and the shared text
 SSE route infrastructure. Stream raw model deltas so the Playground can show
 source growth, but normalize and validate the final document envelope before
-sending `done`. Upload the normalized document as
+sending `done`. Upload the native form from `toNativeLynxXmlArtifact` as
 `lynx-xml/preview/<uuid>/index.lynxml` and return its public `sourceUrl` in the
 `done.preview` object for share and native preview links. Preserve usage and finish-reason metadata when validation
 fails, and report `length` as an exhausted model output budget rather than only
 as a missing XML tag. The final artifact must start with lowercase
-`<!doctype lynx>`, use `<lynx engine-version="4.2">`, include exactly one main
-thread script, and end with `</lynx>`. Keep generated UI on Element PAPI; do
+`<!doctype lynx>`, use `<lynx engine-version="4.2">`, include exactly one `<page>`
+with an optional main-thread script, and end with `</lynx>`. Keep generated UI on Element PAPI; do
 not route it through ReactLynx, JSX, OpenUI, or A2UI.
 
 Create performs one generation attempt. SDK `maxRetries` defaults to zero
@@ -473,26 +473,15 @@ separate retry switch to Create requests. Raw generation remains single-call,
 so Bench retains its configured repair budget. The shared recovery helper is
 still bounded by its caller's explicit attempt budget.
 
-`enableHtmlFragment` defaults to false. When enabled, the model outputs one
-intermediate document with one root-child `<template>` plus styles and scripts in any order;
-the service compiles the template and injects an id-based `createFragment`
-helper before final validation. Conversion is deterministic postprocessing,
-not a Mastra tool. Keep shared search/image capability scopes independent of it.
+Assemble every model response with `assembleLynxXmlArtifact`. Interactive pages
+use the bundled `@lynx-js/lynx-runtime/iife/mts`. StylePreset is optional and
+must match the prompt, agent cache key and every Bench repair attempt.
+Assembly performs no model calls and never runs the generated code.
 
-`enableScriptReuse` independently defaults to false. When enabled, the model
-provides one top-level `definePage({...})` call with business callbacks; the
-agent assembles shared lifecycle, event cleanup, and text helpers through
-`assembleLynxXmlArtifact`. Keep this setting in the prompt, Agent cache key,
-Create request, Bench group, and every repair attempt. Stream original model
-deltas, deliver assembled XML only at completion, and preserve original output
-and usage on both success and failure. Assembly must not execute model code
-or introduce another model round.
-
-Return the exact assembled model text in `metadata.modelOutput` and the successful
-original fragment in `metadata.xmlFragment`; omit fragment metadata when off.
-Stream model text for source inspection, but deliver only the compiled document
-to preview and Judge. Preserve usage and finish reason on compilation failure
-so configured Bench repairs count the failed generation.
+Return original model output in `metadata.modelOutput` and assembled XML in
+`done.text`. Keep page markup in Web previews and reports. Convert with
+`toNativeLynxXmlArtifact` before publishing or submitting to the native Judge.
+Preserve usage and finish reason on assembly failure for Bench repairs.
 
 ## ReactWeb Generation
 
