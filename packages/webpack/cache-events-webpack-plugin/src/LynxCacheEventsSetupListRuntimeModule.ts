@@ -48,6 +48,7 @@ export function createLynxCacheEventsSetupListRuntimeModule(
           let callback = globalThis[name];
           const invoke = (...args) => {
             if (cache.loaded) return callback?.(...args);
+            if (name === 'updateGlobalProps') callback?.__lynxRebindHost?.();
             cache.cachedActions.push({ type: name, data: { args } });
           };
           Object.defineProperty(globalThis, name, {

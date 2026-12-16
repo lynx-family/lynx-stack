@@ -603,6 +603,21 @@ describe('MTS runtime functions', () => {
     expect(getGlobalProps()).toBe(after);
   });
 
+  it('rebinds the host before cache-events replays global props', () => {
+    hostGlobal.lynx = {};
+    const listener = vi.fn();
+    onGlobalPropsChanged(listener);
+    const handler = hostGlobal.updateGlobalProps as unknown as {
+      __lynxRebindHost(): void;
+    };
+    hostGlobal.lynx = { __globalProps: { theme: 'dark' } };
+    handler.__lynxRebindHost();
+    expect(getGlobalProps()).toEqual({ theme: 'dark' });
+    expect(listener).not.toHaveBeenCalled();
+    hostGlobal.updateGlobalProps?.({ theme: 'dark' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps active MTS state and listeners when a host replaces globalThis.lynx before updateGlobalProps', () => {
     const flush = vi.fn();
     hostGlobal.__FlushElementTree = flush;

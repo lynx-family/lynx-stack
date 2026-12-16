@@ -762,9 +762,13 @@ describe('LynxCacheEventsSetupListRuntimeModule', () => {
     sandbox.updateGlobalProps?.({ theme: 'light' }, { id: 1 });
     sandbox.renderPage?.('page');
     const update = (...args: unknown[]) => calls.push(args);
-    sandbox.updateGlobalProps = update;
+    const rebind = rstest.fn();
+    sandbox.updateGlobalProps = Object.assign(update, {
+      __lynxRebindHost: rebind,
+    });
     sandbox.renderPage = value => calls.push(value);
     sandbox.updateGlobalProps?.({ theme: 'dark' });
+    expect(rebind).toHaveBeenCalledTimes(1);
     expect(calls).toEqual([]);
     runtimeCache.loaded = true;
     cleanup();
