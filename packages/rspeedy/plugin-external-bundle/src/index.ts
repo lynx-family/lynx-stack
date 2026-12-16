@@ -197,16 +197,16 @@ export interface ReactLynxExternalsPresetOptions {
    * { async: ({ systemInfo }) => ['Harmony', 'web'].includes(String(systemInfo['platform'])) }
    * ```
    *
-   * @defaultValue `false`
+   * @defaultValue `true` with `startupPreload`, otherwise `false`
    */
   async?: ExternalValue['async']
 
   /**
    * Load ReactLynx before the application entry while keeping its imports synchronous.
-   * The async option still selects the platform loading method.
+   * Preloading uses `.then()` on all platforms unless you explicitly set `async`.
    * @defaultValue false
    * @example
-   * `{ startupPreload: true, async: true }`
+   * `{ startupPreload: true }`
    */
   startupPreload?: boolean
 
@@ -642,7 +642,8 @@ function createReactLynxExternals(
       request,
       {
         ...external,
-        ...(preset?.async === undefined ? {} : { async: preset.async }),
+        async: preset?.async
+          ?? (preset?.startupPreload ? true : external.async),
         ...(preset?.startupPreload === undefined
           ? {}
           : { startupPreload: preset.startupPreload }),

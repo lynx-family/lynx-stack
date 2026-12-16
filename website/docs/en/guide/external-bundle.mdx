@@ -115,13 +115,11 @@ export default defineConfig({
 });
 ```
 
-For an application that needs ReactLynx at startup, replace `reactlynx: true` with the following preset. With `startupPreload` enabled, the entry waits for ReactLynx and its imports stay synchronous. The `async` callback selects the loading method. The default is to leave preloading disabled. Use this option only on application entries, outside lazy bundles and library builds.
+For an application that needs ReactLynx at startup, replace `reactlynx: true` with the following preset. With `startupPreload` enabled, the entry waits for ReactLynx and its imports stay synchronous. Preloading uses `.then()` on every platform by default. An explicit `async` boolean or callback takes precedence. Use `false` only on platforms that support `.wait()`. The default is to leave preloading disabled. Use this option only on application entries, outside lazy bundles and library builds.
 
 ```ts
 reactlynx: {
   startupPreload: true,
-  async: ({ systemInfo }) =>
-    ['Harmony', 'web'].includes(String(systemInfo.platform)),
 },
 ```
 

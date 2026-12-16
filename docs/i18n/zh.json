@@ -950,7 +950,7 @@
   "Literal template classes available for optional preset stylesheet generation.": "可用于生成可选预设样式表的字面量模板类名。",
   "Live reload is used as a fallback when [Dev.hmr]() is disabled or cannot be used in certain scenarios. When enabled, the page will automatically refresh when source files are changed.": "当 [Dev.hmr]() 被禁用或在某些场景下无法使用时，live reload 会作为回退方案。启用后，源文件发生变化时页面会自动刷新。",
   "Lives in this zero-dependency schema package so producer\n(`@lynx-js/react-webpack-plugin`'s loader) and consumer\n(`@lynx-js/debug-metadata-rsbuild-plugin`) can both read the same\nconstant without taking a runtime dep on each other.": "位于这个零依赖的 schema 包中，以便生产者\n（`@lynx-js/react-webpack-plugin` 的 loader）和消费者\n（`@lynx-js/debug-metadata-rsbuild-plugin`）都能读取同一个\n常量，而无需彼此产生运行时依赖。",
-  "Load ReactLynx before the application entry while keeping its imports synchronous.\nThe async option still selects the platform loading method.": "在应用入口执行前加载 ReactLynx，保持同步导入。仍由 `async` 选项选择各平台的加载方式。",
+  "Load ReactLynx before the application entry while keeping its imports synchronous.\nPreloading uses `.then()` on all platforms unless you explicitly set `async`.": "在应用入口执行前加载 ReactLynx，保持同步导入。预加载默认在所有平台使用 `.then()`，显式设置的 `async` 优先。",
   "Load `lodash` library in background layer and `main-thread` layer.": "在后台层和 `main-thread` 层中都加载 `lodash` 库。",
   "Load `lodash` library only in background layer.": "只在后台层加载 `lodash` 库。",
   "Load the ReactLynx runtime bundle and wire its standard module globals.": "加载 ReactLynx 运行时 bundle，并配置其标准模块全局变量。",
