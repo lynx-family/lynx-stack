@@ -247,9 +247,7 @@ export class LynxCacheEventsPluginImpl {
         set.add(LynxRuntimeGlobals.lynxCacheEventsSetupList);
         compilation.addRuntimeModule(
           chunk,
-          new LynxCacheEventsRuntimeModule(
-            set.has(LynxRuntimeGlobals.lynxStartupPreload),
-          ),
+          new LynxCacheEventsRuntimeModule(),
         );
       });
     });

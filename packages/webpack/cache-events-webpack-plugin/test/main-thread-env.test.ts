@@ -25,6 +25,60 @@ function createContext(
   return context;
 }
 
+function setupStartup(start: () => unknown) {
+  const renderPage = rstest.fn();
+  const context = createContext(true, { lynx: {}, renderPage });
+  const RuntimeModule = createLynxCacheEventsRuntimeModule(rspack);
+  const runtimeModule = new RuntimeModule();
+  Object.assign(runtimeModule, {
+    compilation: { compiler: { webpack: rspack } },
+  });
+  const runtime = context['__webpack_require__'] as { x: () => unknown };
+  runtime.x = start;
+  vm.runInContext(runtimeModule.generate()!, context);
+  vm.runInContext('renderPage("early")', context);
+  expect(renderPage).not.toHaveBeenCalled();
+  return { startEntry: runtime.x, renderPage };
+}
+
+describe('startup return values', () => {
+  it('replays immediately and preserves synchronous exports', () => {
+    const exports = {};
+    const { startEntry, renderPage } = setupStartup(() => exports);
+    expect(startEntry()).toBe(exports);
+    expect(renderPage).toHaveBeenCalledWith('early');
+  });
+
+  it('propagates synchronous throws directly', () => {
+    const failure = new Error('entry failed');
+    const { startEntry } = setupStartup(() => {
+      throw failure;
+    });
+    expect(startEntry).toThrow(failure);
+  });
+
+  it('retains finally semantics for a rejected startup', async () => {
+    const failure = new Error('entry failed');
+    const { startEntry, renderPage } = setupStartup(() =>
+      Promise.reject(failure)
+    );
+    await expect(startEntry()).rejects.toBe(failure);
+    expect(renderPage).toHaveBeenCalledWith('early');
+  });
+
+  it('waits for thenables without a finally method', async () => {
+    const { startEntry, renderPage } = setupStartup(() => ({
+      then(resolve: (value: number) => void) {
+        resolve(42);
+      },
+    }));
+    const result = startEntry();
+    expect(renderPage).not.toHaveBeenCalled();
+    await expect(result).resolves.toBe(42);
+    expect(renderPage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('main-thread environment before async startup', () => {
   it('restores Engine listeners and clears startup caches even if a replayed first screen throws', async () => {
     const engine = new EventTarget();
@@ -128,8 +182,8 @@ describe('main-thread environment before async startup', () => {
   });
 });
 
-it('isolates startup failure cleanup to the preloaded entry', async () => {
-  const entry = 'data:text/javascript,renderPage("early"); throw failure;';
+it('only defers synchronous rendering for the preloaded entry', async () => {
+  const entry = 'data:text/javascript,renderPage("early"); mark();';
   const compiler = rspack({
     mode: 'development',
     devtool: false,
@@ -166,19 +220,19 @@ it('isolates startup failure cleanup to the preloaded entry', async () => {
   try {
     const stats = await promisify(compiler.run.bind(compiler))();
     expect(stats?.hasErrors()).toBe(false);
-    const failure = new Error('startup failed');
     for (const name of ['plain', 'preload']) {
-      const renderPage = rstest.fn();
+      const calls: string[] = [];
+      const renderPage = rstest.fn(() => calls.push('render'));
       const context = vm.createContext({
         lynx: {},
         renderPage,
-        failure,
+        mark: () => calls.push('entry'),
       });
       const asset = stats?.compilation.getAsset(`${name}__main-thread.js`);
-      expect(() => {
-        vm.runInContext(asset!.source.source().toString(), context);
-      }).toThrow(failure);
-      expect(renderPage).toHaveBeenCalledTimes(name === 'plain' ? 1 : 0);
+      vm.runInContext(asset!.source.source().toString(), context);
+      expect(calls).toEqual(
+        name === 'plain' ? ['render', 'entry'] : ['entry', 'render'],
+      );
       expect(context['renderPage']).toBe(renderPage);
     }
   } finally {

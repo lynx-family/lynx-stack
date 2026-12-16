@@ -70,19 +70,25 @@ describe('application startup preload', () => {
   let source: string;
   let background: string;
 
-  beforeAll(async () => {
-    directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lynx-preload-'));
+  async function compile(mixed: boolean) {
     await new Promise<void>((resolve, reject) => {
       const compiler = rspack({
         mode: 'development',
         context: path.join(__dirname, 'fixtures', 'import-order'),
-        entry: {
-          background: { import: './runtime-index.js', layer: 'background' },
-          'app__main-thread': {
-            import: './runtime-index.js',
-            layer: 'main-thread',
+        entry: mixed
+          ? {
+            'mixed__main-thread': {
+              import: 'data:text/javascript,import "first"; import "second";',
+              layer: 'main-thread',
+            },
+          }
+          : {
+            background: { import: './runtime-index.js', layer: 'background' },
+            'app__main-thread': {
+              import: './runtime-index.js',
+              layer: 'main-thread',
+            },
           },
-        },
         output: {
           path: directory,
           filename: '[name].js',
@@ -96,16 +102,29 @@ describe('application startup preload', () => {
           new ExternalsLoadingPlugin({
             mainThreadLayer: 'main-thread',
             backgroundLayer: 'background',
-            externals: {
-              component: external('Component'),
-              'component-alias': external('Alias'),
-              'component/subpath': external(['Component', 'Nested']),
-              unused: {
-                ...external('Unused'),
-                startupPreload: false,
-                url: 'unused.bundle',
+            externals: mixed
+              ? {
+                first: {
+                  ...external('First'),
+                  url: 'first.bundle',
+                  async: true,
+                },
+                second: {
+                  ...external('Second'),
+                  url: 'second.bundle',
+                  async: false,
+                },
+              }
+              : {
+                component: external('Component'),
+                'component-alias': external('Alias'),
+                'component/subpath': external(['Component', 'Nested']),
+                unused: {
+                  ...external('Unused'),
+                  startupPreload: false,
+                  url: 'unused.bundle',
+                },
               },
-            },
           }),
         ],
       });
@@ -118,6 +137,11 @@ describe('application startup preload', () => {
         });
       });
     });
+  }
+
+  beforeAll(async () => {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lynx-preload-'));
+    await compile(false);
     source = await fs.readFile(
       path.join(directory, 'app__main-thread.js'),
       'utf8',
@@ -132,15 +156,23 @@ describe('application startup preload', () => {
     if (directory) await fs.rm(directory, { recursive: true, force: true });
   });
 
-  function start(platform: string, code = 0, bundle = source) {
+  function start(
+    platform: string,
+    code = 0,
+    bundle = source,
+    requests: string[] = [],
+  ) {
     const events: string[] = [];
     const component = { run: () => events.push('run') };
     const response = { code, url: 'component.bundle' };
     const wait = rstest.fn(() => response);
-    const fetchBundle = rstest.fn(() => ({
-      wait,
-      then: (cb: (r: object) => void) => queueMicrotask(() => cb(response)),
-    }));
+    const fetchBundle = rstest.fn((url: string) => {
+      requests.push(url);
+      return {
+        wait,
+        then: (cb: (r: object) => void) => queueMicrotask(() => cb(response)),
+      };
+    });
     const app = {};
     const context = {
       module: { exports: undefined as unknown },
@@ -202,12 +234,27 @@ describe('application startup preload', () => {
     expect(fetchBundle).toHaveBeenCalledTimes(1);
   });
 
-  it('restores callbacks without replay when fetching fails', async () => {
+  it('propagates sync failure while observing earlier async rejections', async () => {
+    await compile(true);
+    const mixed = await fs.readFile(
+      path.join(directory, 'mixed__main-thread.js'),
+      'utf8',
+    );
+    const requests: string[] = [];
+    expect(() => start('Harmony', 1, mixed, requests)).toThrow(
+      'Failed to fetch',
+    );
+    expect(requests).toEqual(['first.bundle', 'second.bundle']);
+    // Let the first request reject. The runner reports unhandled rejections.
+    await new Promise<void>(resolve => setImmediate(resolve));
+  });
+
+  it('preserves callback replay and propagates fetch rejection', async () => {
     const { context, events } = start('Harmony', 1);
     context.renderPage();
     await expect(context.module.exports).rejects.toThrow('Failed to fetch');
-    expect(events).toEqual([]);
-    context.renderPage();
     expect(events).toEqual(['render']);
+    context.renderPage();
+    expect(events).toEqual(['render', 'render']);
   });
 });

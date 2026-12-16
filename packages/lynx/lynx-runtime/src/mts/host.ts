@@ -152,10 +152,7 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     }
   };
 
-  const onGlobalPropsInput = (
-    data?: Record<string, unknown> | null,
-    options?: MTSFlushContext,
-  ): void => {
+  const rebindHost = (): void => {
     if (state.destroyed) return;
     if (host.lynx) {
       // On Lynx Engine 2.11-2.12, UpdateGlobalProps replaces globalThis.lynx
@@ -166,6 +163,14 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
         host.SystemInfo = host.lynx.SystemInfo;
       }
     }
+  };
+
+  const onGlobalPropsInput = (
+    data?: Record<string, unknown> | null,
+    options?: MTSFlushContext,
+  ): void => {
+    if (state.destroyed) return;
+    rebindHost();
     const normalizedData = data ?? {};
     dispatchListeners(state.globalPropsListeners, (listener) => {
       listener(normalizedData, options);
@@ -176,6 +181,8 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
   // never fails when a capability (such as updateGlobalProps or processData) has no user listener.
   host.renderPage = onRenderInput;
   host.updatePage = onUpdateInput;
+  // cache-events can defer notifications, but the new host must work immediately.
+  onGlobalPropsInput.__lynxRebindHost = rebindHost;
   host.updateGlobalProps = onGlobalPropsInput;
   host.processData ??= defaultProcessData;
   host.removeComponents ??= noop;

@@ -772,11 +772,17 @@ const startEntry = ${compiler.webpack.RuntimeGlobals.startup};
 ${compiler.webpack.RuntimeGlobals.startup} = () => {
   const globals = ${lynxExternalGlobal};
   const pending = [];
-  for (const name of [${[...preloadNames].join(', ')}]) {
-    const value = globals[name];
-    if (typeof value?.then === 'function') {
-      pending.push(value.then(namespace => { globals[name] = namespace; }));
+  try {
+    for (const name of [${[...preloadNames].join(', ')}]) {
+      const value = globals[name];
+      if (typeof value?.then === 'function') {
+        pending.push(value.then(namespace => { globals[name] = namespace; }));
+      }
     }
+  } catch (error) {
+    // A synchronous load can throw after earlier async loads have started.
+    if (pending.length) Promise.all(pending).catch(() => {});
+    throw error;
   }
   return pending.length ? Promise.all(pending).then(() => startEntry()) : startEntry();
 };`]

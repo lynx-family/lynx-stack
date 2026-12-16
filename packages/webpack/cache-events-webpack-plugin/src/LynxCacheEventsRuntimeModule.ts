@@ -6,15 +6,13 @@ import type { RuntimeModule } from '@rspack/core';
 
 import { RuntimeGlobals as LynxRuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
-type LynxCacheEventsRuntimeModule = new(
-  preload?: boolean,
-) => RuntimeModule;
+type LynxCacheEventsRuntimeModule = new() => RuntimeModule;
 
 export function createLynxCacheEventsRuntimeModule(
   webpack: typeof import('@rspack/core').rspack,
 ): LynxCacheEventsRuntimeModule {
   return class LynxCacheEventsRuntimeModule extends webpack.RuntimeModule {
-    constructor(private preload = false) {
+    constructor() {
       super(
         'webpack/runtime/lynx cache events',
         webpack.RuntimeModule.STAGE_TRIGGER,
@@ -44,25 +42,12 @@ const onLoaded = () => {
   }
 var next = ${RuntimeGlobals.startup};
 ${RuntimeGlobals.startup} = () => {
-${
-        this.preload
-          ? `  const fail = error => {
-    ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions = [];
-    try { onLoaded(); } finally { throw error; }
-  };
-  let result;
-  try {
-    result = next();
-  } catch (error) {
-    return fail(error);
-  }
+  const result = next();
   if (typeof result?.then === 'function') {
-    return result.then(value => { onLoaded(); return value; }, fail);
+    return Promise.resolve(result).finally(onLoaded);
   }
   onLoaded();
-  return result;`
-          : '  return next().finally(onLoaded);'
-      }
+  return result;
 }
 
 ${LynxRuntimeGlobals.lynxCacheEvents}.loaded = false;
