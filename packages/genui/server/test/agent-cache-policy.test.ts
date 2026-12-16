@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, rstest, test } from '@rstest/core';
 
+import { lynxXmlTestText } from './helpers/lynx-xml.js';
 import { createA2UIAgent } from '../agent/a2ui/a2ui-agent.js';
 import type { A2UICatalog } from '../agent/a2ui/a2ui-catalog.js';
 import { createHtmlAgent } from '../agent/html/html-agent.js';
@@ -29,11 +30,11 @@ const catalog: A2UICatalog = {
   examples: [],
 };
 
-function testAgent() {
+function testAgent(text = 'generated') {
   return {
     generate: () =>
       Promise.resolve({
-        text: 'generated',
+        text,
         usage: {},
         finishReason: 'stop',
       }),
@@ -91,8 +92,9 @@ describe('request-scoped provider agent policy', () => {
   });
 
   test('Lynx XML bypasses its cache for ephemeral credentials', async () => {
+    const output = lynxXmlTestText('generated');
     rstest.mocked(createLynxXmlAgent).mockImplementation(() => ({
-      agent: testAgent(),
+      agent: testAgent(output),
       model: 'test-model',
     }));
     const service = new LynxXmlAgentService();
@@ -105,8 +107,8 @@ describe('request-scoped provider agent policy', () => {
     const second = await service.generateRaw([], options);
 
     expect(createLynxXmlAgent).toHaveBeenCalledTimes(2);
-    expect(first.text).toBe('generated');
-    expect(second.text).toBe('generated');
+    expect(first.text).toBe(output);
+    expect(second.text).toBe(output);
   });
 
   test('HTML bypasses its cache for ephemeral credentials', async () => {

@@ -485,14 +485,8 @@ function createBenchRequestGroups(
     ...(group.enableDesignGuidance === false
       ? { enableDesignGuidance: false }
       : {}),
-    ...(group.protocol === 'lynx-xml'
-      ? {
-        enableHtmlFragment: group.enableHtmlFragment === true,
-        enableScriptReuse: group.enableScriptReuse === true,
-        ...(group.stylePreset === 'default'
-          ? { stylePreset: group.stylePreset }
-          : {}),
-      }
+    ...(group.protocol === 'lynx-xml' && group.stylePreset === 'default'
+      ? { stylePreset: group.stylePreset }
       : {}),
     extraInstruction: group.extraInstruction,
     enabled: group.enabled,
@@ -532,14 +526,8 @@ function createBenchPlanSignature(
       reasoningEffort: group.reasoningEffort ?? 'default',
       catalog: usesCatalog(group) ? group.catalog : undefined,
       enableDesignGuidance: group.enableDesignGuidance !== false,
-      ...(group.protocol === 'lynx-xml'
-        ? {
-          enableHtmlFragment: group.enableHtmlFragment === true,
-          enableScriptReuse: group.enableScriptReuse === true,
-          ...(group.stylePreset === 'default'
-            ? { stylePreset: group.stylePreset }
-            : {}),
-        }
+      ...(group.protocol === 'lynx-xml' && group.stylePreset === 'default'
+        ? { stylePreset: group.stylePreset }
         : {}),
       extraInstruction: group.extraInstruction,
       enabled: group.enabled,
@@ -2056,13 +2044,6 @@ export function BenchPage({ sharedPlan }: { sharedPlan?: string }) {
                 modelOptions={env.models}
                 onAdd={addComparisonGroup}
                 onPresetChange={applyBenchPreset}
-                onScriptReuseChange={(id, enabled) =>
-                  updateGroup(id, groupPatch('enableScriptReuse', enabled))}
-                onFragmentChange={(id, enabled) =>
-                  updateGroup(
-                    id,
-                    groupPatch('enableHtmlFragment', enabled),
-                  )}
                 onDesignGuidanceChange={(id, enabled) =>
                   updateGroup(id, groupPatch('enableDesignGuidance', enabled))}
                 onStylePresetChange={(id, preset) =>

@@ -6,13 +6,14 @@ import { expect, test } from '@rstest/core';
 
 import {
   applyLynxXmlStylePreset,
+  assembleLynxXmlArtifact,
   buildLynxXmlSystemPrompt,
-  compileLynxXmlFragment,
-  generateMainThreadScriptResult,
 } from '../src/index.js';
 
 function document(fragment: string, extra = '', style = '') {
-  return `<!doctype lynx><lynx engine-version="4.2">${style}<template>${fragment}</template><script thread="main">createFragment(page, pageId);${extra}</script></lynx>`;
+  return `<!doctype lynx><lynx engine-version="4.2">${style}<page>${fragment}</page><script thread="main">${
+    extra ? 'LynxRuntime.onRenderPage(() => {});' + extra : ''
+  }</script></lynx>`;
 }
 
 test('leaves preset styling disabled by default and preserves custom styles', () => {
@@ -21,8 +22,8 @@ test('leaves preset styling disabled by default and preserves custom styles', ()
     '',
     '<style>.p-4 { padding: 19px; }</style>',
   );
-  const original = compileLynxXmlFragment(source);
-  expect(compileLynxXmlFragment(source, { stylePreset: false })).toEqual(
+  const original = assembleLynxXmlArtifact(source);
+  expect(assembleLynxXmlArtifact(source, { stylePreset: false })).toEqual(
     original,
   );
   expect(original.text).not.toContain('padding: 16px');
@@ -34,10 +35,10 @@ test('generates literal Lynx utility CSS before author styles and retains XML ev
     '<view class="flex flex-col p-4 px-6 rounded-xl bg-blue-500 custom"><text class="text-lg font-bold">bg-red-500</text></view>';
   const customCss = '.custom { padding: 22px; }';
   const style = `<style>${customCss}</style>`;
-  const compiled = compileLynxXmlFragment(document(fragment, '', style), {
+  const compiled = assembleLynxXmlArtifact(document(fragment, '', style), {
     stylePreset: 'default',
   });
-  expect(compiled.xmlFragment).toBe(fragment);
+  expect(compiled.text).toContain(`<page>${fragment}</page>`);
   expect(compiled.text.match(/<style>/gu)).toHaveLength(1);
   expect(compiled.text.match(/<\/style>/gu)).toHaveLength(1);
   expect(compiled.text).toContain('.flex { display: flex; }');
@@ -64,16 +65,16 @@ test('generates literal Lynx utility CSS before author styles and retains XML ev
   expect(compiled.text).not.toContain('<template>');
 });
 
-test.each(['before-template', 'after-script'])(
+test.each(['before-page', 'after-script'])(
   'merges preset CSS into an existing empty style block %s',
   position => {
-    const source = position === 'before-template'
+    const source = position === 'before-page'
       ? document('<view class="p-4"/>', '', '<style></style>')
       : document('<view class="p-4"/>').replace(
         '</lynx>',
         '<style></style></lynx>',
       );
-    const compiled = compileLynxXmlFragment(source, {
+    const compiled = assembleLynxXmlArtifact(source, {
       stylePreset: 'default',
     });
     expect(compiled.text.match(/<style>/gu)).toHaveLength(1);
@@ -92,7 +93,7 @@ test.each([false, 'default'] as const)(
       `<style>${first}</style>`,
     )
       .replace('</lynx>', `<style>${last}</style></lynx>`);
-    const compiled = compileLynxXmlFragment(source, { stylePreset });
+    const compiled = assembleLynxXmlArtifact(source, { stylePreset });
     expect(compiled.text.match(/<style>/gu)).toHaveLength(1);
     expect(compiled.text.match(/<\/style>/gu)).toHaveLength(1);
     expect(compiled.text).toContain(
@@ -100,16 +101,12 @@ test.each([false, 'default'] as const)(
         stylePreset ? '.p-4 { padding: 16px; }\n' : ''
       }${first}\n${last}</style>`,
     );
-    expect(compiled.text).toContain('createFragment(page, pageId);');
+    expect(compiled.text).toContain('<page>');
     expect(compiled.text).not.toContain('<template>');
   },
 );
 
-test('collects decoded template classes and literal dynamic states without executing code', () => {
-  const result = generateMainThreadScriptResult(
-    '<view class="flex flex-col custom&amp;name flex"/>',
-  );
-  expect(result.classNames).toEqual(['flex', 'flex-col', 'custom&name']);
+test('collects page classes and literal dynamic states without executing code', () => {
   const source = document(
     '<view class="flex"/>',
     `
@@ -118,7 +115,7 @@ test('collects decoded template classes and literal dynamic states without execu
     throw new Error("must not execute");
   `,
   );
-  const compiled = compileLynxXmlFragment(source, { stylePreset: 'default' });
+  const compiled = assembleLynxXmlArtifact(source, { stylePreset: 'default' });
   expect(compiled.text.match(/<style>/gu)).toHaveLength(1);
   for (
     const name of [
@@ -135,10 +132,10 @@ test('collects decoded template classes and literal dynamic states without execu
 });
 
 function compileClasses(classes: string) {
-  return compileLynxXmlFragment(
+  return assembleLynxXmlArtifact(
     document(`<view class="${classes}"/><view class="p-4"/>`),
     { stylePreset: 'default' },
-  ).text.split('</style>')[0];
+  ).text.split('<style>')[1]?.split('</style>')[0];
 }
 
 test('uses a stable stylesheet order and deduplicates utilities', () => {
@@ -149,7 +146,7 @@ test('uses a stable stylesheet order and deduplicates utilities', () => {
 });
 
 test('covers sizing, typography, borders, and alpha without browser-only CSS', () => {
-  const compiled = compileLynxXmlFragment(
+  const compiled = assembleLynxXmlArtifact(
     document(
       '<view class="w-full min-w-4 max-w-full min-h-screen h-12 shrink-0 gap-y-2 border-2 border-slate-200 opacity-50"><text class="leading-6 text-center whitespace-normal"/></view>',
     ),
@@ -178,11 +175,11 @@ test('covers sizing, typography, borders, and alpha without browser-only CSS', (
 
 test('keeps custom classes and unsupported utility syntax available to author CSS', () => {
   const source = document('<view class="custom sm:flex bg-[red]"/>');
-  expect(compileLynxXmlFragment(source, { stylePreset: 'default' })).toEqual(
-    compileLynxXmlFragment(source),
+  expect(assembleLynxXmlArtifact(source, { stylePreset: 'default' })).toEqual(
+    assembleLynxXmlArtifact(source),
   );
   expect(() =>
-    compileLynxXmlFragment(source, {
+    assembleLynxXmlArtifact(source, {
       // @ts-expect-error Invalid presets must also fail at runtime.
       stylePreset: 'unknown',
     })
@@ -210,8 +207,8 @@ throw new Error("must not execute");`;
   expect(result).toContain(`<script thread="main">${script}</script>`);
   expect(result).toContain(background);
   expect(result).not.toContain('function createFragment');
-  expect(() => applyLynxXmlStylePreset(document('<view/>'))).toThrow(
-    'Enable Template',
+  expect(applyLynxXmlStylePreset(document('<view class="p-4"/>'))).toContain(
+    '.p-4 { padding: 16px; }',
   );
 });
 
@@ -224,21 +221,16 @@ test('injects a single style section when a direct document has none', () => {
   expect(result).toContain('.p-4 { padding: 16px; }');
 });
 
-test('selects preset prompt guidance independently of Template', () => {
-  const original = buildLynxXmlSystemPrompt({ enableHtmlFragment: true });
+test('selects preset prompt guidance independently of Page', () => {
+  const original = buildLynxXmlSystemPrompt();
   expect(
-    buildLynxXmlSystemPrompt({ enableHtmlFragment: true, stylePreset: false }),
+    buildLynxXmlSystemPrompt({ stylePreset: false }),
   ).toBe(original);
   expect(original).not.toContain('Lynx StylePreset');
   const enabled = buildLynxXmlSystemPrompt({
-    enableHtmlFragment: true,
     stylePreset: 'default',
   });
   expect(enabled).toContain('Lynx StylePreset "default" is enabled');
   expect(enabled).toContain('one step is 4px');
   expect(enabled).not.toContain('Write all CSS,');
-  const direct = buildLynxXmlSystemPrompt({ stylePreset: 'default' });
-  expect(direct).toContain('Lynx StylePreset "default" is enabled');
-  expect(direct).not.toContain('Template mode is enabled');
-  expect(direct).not.toContain('server supplies createFragment');
 });

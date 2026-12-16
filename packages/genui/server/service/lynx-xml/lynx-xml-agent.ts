@@ -6,16 +6,14 @@ import {
   assembleLynxXmlArtifact,
   normalizeLynxXmlArtifact,
 } from '@lynx-js/genui-lynx-xml';
+import type { AssembleLynxXmlArtifactOptions } from '@lynx-js/genui-lynx-xml';
 
 import { initializeArkImageGenerationRunScope } from '../../agent/common/ark-image-generation-tool.js';
 import { createSearchRunScope } from '../../agent/common/doubao-search-tool.js';
 import type { SearchRunScope } from '../../agent/common/doubao-search-tool.js';
 import { registerToolPerformanceObserver } from '../../agent/common/tool-performance.js';
 import { createLynxXmlAgent } from '../../agent/lynx-xml/lynx-xml-agent.js';
-import type {
-  LynxXmlAgent,
-  LynxXmlFragmentOptions,
-} from '../../agent/lynx-xml/lynx-xml-agent.js';
+import type { LynxXmlAgent } from '../../agent/lynx-xml/lynx-xml-agent.js';
 import { pickAgentCapabilityConfig } from '../common/agent-capabilities.js';
 import { createAgentStepLogger } from '../common/agent-step-logger.js';
 import {
@@ -44,12 +42,11 @@ import type {
 } from '../common/types.js';
 
 export interface LynxXmlChatOptions
-  extends ChatOptions, LynxXmlFragmentOptions
+  extends ChatOptions, AssembleLynxXmlArtifactOptions
 {}
 
 export interface LynxXmlGenerationMetadata extends Record<string, unknown> {
   modelOutput: string;
-  xmlFragment?: string;
 }
 
 const LYNX_XML_MAX_GENERATION_ATTEMPTS = 1;
@@ -72,8 +69,6 @@ function buildLynxXmlScopedRunOptions(
   return {
     ...buildOpenAIRunOptions(opts, abortSignal, maxOutputTokens),
     ...createAgentStepLogger(opts, 'lynx-xml', {
-      enableHtmlFragment: opts.enableHtmlFragment === true,
-      enableScriptReuse: opts.enableScriptReuse === true,
       enableStylePreset: opts.stylePreset === 'default',
     }),
     requestContext: scope.requestContext,
@@ -86,29 +81,18 @@ function compileGeneration(
 ): { text: string; metadata: LynxXmlGenerationMetadata } {
   try {
     const startedAt = performance.now();
-    const compiled =
-      opts.enableHtmlFragment === true || opts.enableScriptReuse === true
-        || opts.stylePreset
-        ? assembleLynxXmlArtifact(result.text, {
-          enableHtmlFragment: opts.enableHtmlFragment === true,
-          enableScriptReuse: opts.enableScriptReuse === true,
-          stylePreset: opts.stylePreset ?? false,
-        })
-        : { text: result.text };
+    const compiled = assembleLynxXmlArtifact(result.text, {
+      stylePreset: opts.stylePreset,
+    });
     opts.onPerformanceEvent?.('agent.artifact.assembled', {
       durationMs: performance.now() - startedAt,
       modelOutputChars: result.text.length,
       artifactChars: compiled.text.length,
-      enableScriptReuse: opts.enableScriptReuse === true,
     });
     return {
       text: compiled.text,
       metadata: {
-        ...('xmlFragment' in compiled
-          ? { xmlFragment: compiled.xmlFragment }
-          : {}),
         modelOutput: result.text,
-        ...(opts.enableScriptReuse ? { enableScriptReuse: true } : {}),
         ...(opts.stylePreset ? { stylePreset: opts.stylePreset } : {}),
       },
     };
@@ -124,8 +108,6 @@ export default class LynxXmlAgentService {
     const createAgent = () =>
       createLynxXmlAgent({
         ...pickAgentCapabilityConfig(opts),
-        enableHtmlFragment: opts.enableHtmlFragment,
-        enableScriptReuse: opts.enableScriptReuse,
         stylePreset: opts.stylePreset,
         enableDesignGuidance: opts.enableDesignGuidance,
       }).agent;
@@ -133,11 +115,7 @@ export default class LynxXmlAgentService {
     return this.agentCache.get(
       opts,
       createAgent,
-      (opts.enableHtmlFragment === true
-        ? 'html-fragment-enabled'
-        : 'html-fragment-disabled')
-        + `:style-${opts.stylePreset === 'default' ? 'default' : 'off'}`
-        + `:script-${opts.enableScriptReuse === true ? 'on' : 'off'}`,
+      `style-${opts.stylePreset === 'default' ? 'default' : 'off'}`,
     );
   }
 
