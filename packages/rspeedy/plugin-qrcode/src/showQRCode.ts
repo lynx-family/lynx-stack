@@ -157,7 +157,12 @@ export function formatKittyImage(
   if (rowOffset === 0) {
     return sequence
   }
-  return '\n'.repeat(rowOffset) + `\u001b[${rowOffset}A` + sequence
+  return (
+    '\n'.repeat(rowOffset)
+    + `\u001b[${rowOffset}A`
+    + sequence
+    + `\u001b[${rowOffset}B`
+  )
 }
 
 /**
