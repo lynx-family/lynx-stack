@@ -42,7 +42,12 @@ const onLoaded = () => {
   }
 var next = ${RuntimeGlobals.startup};
 ${RuntimeGlobals.startup} = () => {
-  return next().finally(onLoaded);
+  const result = next();
+  if (typeof result?.then === 'function') {
+    return Promise.resolve(result).finally(onLoaded);
+  }
+  onLoaded();
+  return result;
 }
 
 ${LynxRuntimeGlobals.lynxCacheEvents}.loaded = false;
