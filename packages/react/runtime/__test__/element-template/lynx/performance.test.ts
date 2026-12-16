@@ -1,5 +1,5 @@
 import { globalCommitContext } from '../../../src/core/commit-context.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, createElement, options, render } from 'preact';
 import type { ContainerNode } from 'preact';
 import { installComponentCompat } from '../../../src/core/component.js';
@@ -8,8 +8,7 @@ import {
   BackgroundElementTemplateRoot,
   pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
-import { initTimingAPI } from '../../../src/element-template/lynx/performance.js';
-import { PerformanceTimingFlags, PipelineOrigins } from '../../../src/core/performance.js';
+import { installTimingHooks, PerformanceTimingFlags, PipelineOrigins } from '../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../src/element-template/protocol/opcodes.js';
 import { RENDER_COMPONENT } from '../../../src/shared/render-constants.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
@@ -33,6 +32,8 @@ function createRawTextOps(id: number, text: string) {
   ];
 }
 
+beforeAll(installTimingHooks);
+
 beforeEach(() => {
   envManager.resetEnv('background');
 
@@ -50,7 +51,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  pageTiming.resetTimingState();
   pageElementTemplateRoot.patch = [];
   globalThis.lynx = originalLynx as typeof lynx;
 });
@@ -94,7 +94,6 @@ describe('ElementTemplate performance timing (current api)', () => {
   });
 
   it('does not start ET page timing until an operation is queued', () => {
-    initTimingAPI();
     const container = pageElementTemplateRoot.createElement('view');
     pageElementTemplateRoot.patch = [];
     options.__?.({}, container);
@@ -104,11 +103,9 @@ describe('ElementTemplate performance timing (current api)', () => {
     expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
 
-  it('initTimingAPI hooks diff timing when updates are detected', () => {
-    initTimingAPI();
-
+  it('starts diff timing on a component update', () => {
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    options[RENDER_COMPONENT]?.({} as unknown as object, { __P: pageElementTemplateRoot.createElement('view') } as any);
+    options[RENDER_COMPONENT]?.(createElement('view', null), { __P: pageElementTemplateRoot.createElement('view') });
 
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
       'pipelineID',
@@ -117,11 +114,8 @@ describe('ElementTemplate performance timing (current api)', () => {
   });
 
   it('ignores an independent root while the page has pending changes', () => {
-    initTimingAPI();
     const other = new BackgroundElementTemplateRoot();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
-    options.__?.({}, {} as any);
-    expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     expect(other.timing).toBeUndefined();
@@ -130,9 +124,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
 
-  it('initTimingAPI triggers legacy diff start on ROOT hook', () => {
-    initTimingAPI();
-
+  it('starts legacy diff timing on the ROOT hook', () => {
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
@@ -144,14 +136,12 @@ describe('ElementTemplate performance timing (current api)', () => {
     ]);
   });
 
-  it('initTimingAPI reuses installed hooks and resets page timing', () => {
-    initTimingAPI();
+  it('resets legacy flags without reinstalling hooks', () => {
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
-
-    initTimingAPI();
+    pageElementTemplateRoot.reset();
     nativeMarkTiming.mockClear();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    options[RENDER_COMPONENT]?.({} as unknown as object, { __P: pageElementTemplateRoot.createElement('view') } as any);
+    options[RENDER_COMPONENT]?.(createElement('view', null), { __P: pageElementTemplateRoot.createElement('view') });
 
     expect(nativeMarkTiming).not.toHaveBeenCalled();
     expect(globalThis.lynx.performance._markTiming.mock.calls).toEqual([
@@ -163,7 +153,6 @@ describe('ElementTemplate performance timing (current api)', () => {
 describe('ElementTemplate performance timing (legacy api)', () => {
   it('ignores constructor timing flags on page and independent roots', () => {
     installComponentCompat();
-    initTimingAPI();
     class Early extends Component<object, { __lynx_timing_flag: string }> {
       constructor(props: object) {
         super(props);

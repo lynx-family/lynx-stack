@@ -116,7 +116,7 @@ function replaceCommitHook(): void {
       isRendering.value = false;
 
       // Mark the end of virtual DOM diffing phase for performance tracking
-      pageSnapshotRoot.timing?.markDiffVdomEnd();
+      pageSnapshotRoot.timing!.markDiffVdomEnd();
 
       const backgroundSnapshotInstancesToRemove = pageSnapshotRoot.takeRemovals();
 
@@ -236,7 +236,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOption
   pageTiming.markTiming('packChangesEnd');
   if (pageTiming.pipeline) {
     obj.patchOptions.pipelineOptions = pageTiming.pipeline;
-    pageTiming.setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

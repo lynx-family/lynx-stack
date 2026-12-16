@@ -49,7 +49,6 @@ const PerfSpecificKey = '__lynx_timing_flag';
 // Only a page document creates this state. Main-thread consumers receive
 // the pipeline from the individual update instead of reading background state.
 export function createPageTiming(): PageTiming {
-  let hooksInstalled = false;
   let timingFlag: string | undefined;
   let shouldMarkDiffVdomStart = false;
   let shouldMarkDiffVdomEnd = false;
@@ -113,41 +112,32 @@ export function createPageTiming(): PageTiming {
     }
   }
 
-  function setPipeline(value: PipelineOptions | undefined): void {
-    pipeline = value;
-    if (value === undefined) {
-      pipelinePage = undefined;
-    }
+  function clearPipeline(): void {
+    pipeline = undefined;
+    pipelinePage = undefined;
   }
 
   function resetTimingState(): void {
     timingFlag = undefined;
     shouldMarkDiffVdomStart = false;
     shouldMarkDiffVdomEnd = false;
-    pipeline = undefined;
-    pipelinePage = undefined;
+    clearPipeline();
   }
 
   function markTiming(timestampKey: PerformanceTimingKey, force?: boolean): void {
     if (pipeline?.pipelineID !== undefined && (force || pipeline.needTimestamps)) {
-      (/* v8 ignore next */ pipelinePage ?? bindPage()).markTiming(pipeline, timestampKey);
+      pipelinePage!.markTiming(pipeline, timestampKey);
     }
   }
 
   return {
-    init() {
-      resetTimingState();
-      if (hooksInstalled) return;
-      hooksInstalled = true;
-      installTimingHooks();
-    },
     get pipeline() {
       return pipeline;
     },
     beginPipeline,
     markTiming,
     markTimingLegacy,
-    setPipeline,
+    clearPipeline,
     resetTimingState,
     markDiffVdomEnd() {
       markTimingLegacy('updateDiffVdomEnd');
@@ -162,12 +152,11 @@ export function createPageTiming(): PageTiming {
 }
 
 export interface PageTiming {
-  init(): void;
   readonly pipeline: PipelineOptions | undefined;
   beginPipeline(needTimestamps: boolean, origin: PipelineOrigin, timingFlag?: string): void;
   markTiming(key: PerformanceTimingKey, force?: boolean): void;
   markTimingLegacy(key: PerformanceTimingKey, flag?: string): void;
-  setPipeline(value: PipelineOptions | undefined): void;
+  clearPipeline(): void;
   resetTimingState(): void;
   markDiffVdomEnd(): void;
   enableTimestamps(): boolean;
@@ -186,8 +175,8 @@ interface TimingDocument {
   shouldStartUpdatePipeline(): boolean;
 }
 
-function startUpdateTiming(document?: TimingDocument): void {
-  const timing = document?.timing;
+function startUpdateTiming(document: TimingDocument): void {
+  const { timing } = document;
   if (__JS__ && timing && document.shouldStartUpdatePipeline()) {
     if (!timing.pipeline) {
       timing.beginPipeline(false, PipelineOrigins.updateTriggeredByBts);
@@ -197,11 +186,11 @@ function startUpdateTiming(document?: TimingDocument): void {
   }
 }
 
-function installTimingHooks(): void {
+export function installTimingHooks(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRenderComponent = options[RENDER_COMPONENT];
-  options[RENDER_COMPONENT] = (vnode, component: Component | null | undefined) => {
-    startUpdateTiming((component?.[PARENT_DOM] as TimingContainer | null | undefined)?.ownerDocument);
+  options[RENDER_COMPONENT] = (vnode, component: Component) => {
+    startUpdateTiming(component[PARENT_DOM]!.ownerDocument);
     /* v8 ignore start */
     oldRenderComponent?.(vnode, component);
     /* v8 ignore stop */
@@ -209,9 +198,8 @@ function installTimingHooks(): void {
 
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRoot = options[ROOT];
-  options[ROOT] = (vnode, parentDom) => {
-    const document = (parentDom as TimingContainer | null | undefined)?.ownerDocument;
-    startUpdateTiming(document);
+  options[ROOT] = (vnode, parentDom: TimingContainer) => {
+    startUpdateTiming(parentDom.ownerDocument);
     /* v8 ignore start */
     oldRoot?.(vnode, parentDom);
     /* v8 ignore stop */

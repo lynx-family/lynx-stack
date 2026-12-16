@@ -6,6 +6,7 @@ import { options } from 'preact';
 import './core/hooks/react.js';
 
 import { setupComponentStack } from './core/component-stack.js';
+import { installTimingHooks } from './core/performance.js';
 import { lynxQueueMicrotask } from './shared/microtask.js';
 import { isProfiling } from './shared/profile.js';
 import { initElementPAPICallAlog } from './snapshot/alog/elementPAPICall.js';
@@ -18,7 +19,6 @@ import { injectUpdateMainThread } from './snapshot/lifecycle/patch/updateMainThr
 import { injectCalledByNative } from './snapshot/lynx/calledByNative.js';
 import { setupLynxEnv } from './snapshot/lynx/env.js';
 import { injectLepusMethods } from './snapshot/lynx/injectLepusMethods.js';
-import { initTimingAPI } from './snapshot/lynx/performance.js';
 import { injectPrepareLazyBundleMTS } from './snapshot/lynx/prepareLazyBundleMTS.js';
 import { injectTt } from './snapshot/lynx/tt.js';
 import { injectUpdateMTRefInitValue } from './snapshot/worklet/ref/updateInitValue.js';
@@ -76,7 +76,7 @@ function initBackgroundRuntime(): void {
   if (process.env['NODE_ENV'] === 'test') {}
   else {
     replaceCommitHook();
-    initTimingAPI();
+    installTimingHooks();
     if (__DEV__ && isProfiling) {
       setupVNodeSourceHook();
     }

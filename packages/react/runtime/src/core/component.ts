@@ -7,7 +7,6 @@
 import { Component } from 'preact';
 
 import { globalCommitContext } from './commit-context.js';
-import type { PageTiming } from './performance.js';
 import { PerfSpecificKey } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
@@ -146,10 +145,10 @@ function installComponentCompat(): void {
       this[NEXT_STATE][PerfSpecificKey] = '';
       // Preact assigns the parent DOM after componentWillMount.
       if (!this[PARENT_DOM]) return;
-      const owner: { readonly timing: PageTiming | undefined } = this[PARENT_DOM]!.ownerDocument;
-      if (owner.timing) {
+      const { timing } = this[PARENT_DOM]!.ownerDocument;
+      if (timing) {
         globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
-        owner.timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
+        timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
       }
     }
   };

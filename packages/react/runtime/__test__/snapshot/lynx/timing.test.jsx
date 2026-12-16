@@ -10,10 +10,13 @@ import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit'
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
-import { createPageTiming, PipelineOrigins } from '../../../src/core/performance';
-import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
-import { initTimingAPI } from '../../../src/snapshot/lynx/performance';
-import { BackgroundSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
+import {
+  createPageTiming,
+  installTimingHooks,
+  markMainThreadTiming,
+  PipelineOrigins,
+} from '../../../src/core/performance';
+import { BackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { __root } from '../../../src/root';
 import { setupPage } from '../../../src/snapshot';
 import { globalEnvManager } from '../utils/envManager';
@@ -26,7 +29,7 @@ beforeAll(() => {
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();
-  initTimingAPI();
+  installTimingHooks();
 });
 
 beforeEach(() => {
@@ -43,26 +46,13 @@ afterEach(() => {
 describe('setState timing api', () => {
   it('accepts host pipeline metadata without React timing fields', () => {
     const mark = vi.spyOn(lynx.performance, '_markTiming');
-    pageTiming.setPipeline({ needTimestamps: true });
-    pageTiming.markTiming('mtsRenderStart');
+    markMainThreadTiming({ needTimestamps: true }, 'mtsRenderStart');
     expect(mark).not.toHaveBeenCalled();
 
     const pipeline = { pipelineID: 'host-pipeline', needTimestamps: true };
-    pageTiming.setPipeline(pipeline);
-    pageTiming.markTiming('mtsRenderStart');
+    markMainThreadTiming(pipeline, 'mtsRenderStart');
     expect(mark).toHaveBeenCalledWith('host-pipeline', 'mtsRenderStart');
     expect(pipeline).toEqual({ pipelineID: 'host-pipeline', needTimestamps: true });
-    pageTiming.setPipeline(undefined);
-  });
-
-  it('does not stack timing hooks on repeated init', () => {
-    const renderHook = options.renderComponent;
-    const rootHook = options.__;
-
-    initTimingAPI();
-
-    expect(options.renderComponent).toBe(renderHook);
-    expect(options.__).toBe(rootHook);
   });
 
   it('uses the document that triggered each update even when another pipeline is open', () => {
@@ -70,8 +60,8 @@ describe('setState timing api', () => {
     const timing = createPageTiming();
     const container = new BackgroundSnapshotRoot({ timing }).createElement('root');
     container.ownerDocument.patch = [];
-    const pipeline = { pipelineID: 'page', needTimestamps: true };
-    pageTiming.setPipeline(pipeline);
+    pageTiming.beginPipeline(true, PipelineOrigins.updateTriggeredByBts);
+    const pipeline = pageTiming.pipeline;
     try {
       options.__({}, container);
       expect(timing.pipeline).toBeDefined();
@@ -1176,12 +1166,11 @@ describe('independent root timing isolation', () => {
       );
       expect(pageTiming.pipeline?.needTimestamps).toBe(false);
     } finally {
-      pageTiming.setPipeline(undefined);
+      pageTiming.clearPipeline();
       __root.ownerDocument.patch = savedPagePatch;
     }
 
     // Updating a timing flag on the page root without an active pipeline is a safe no-op.
-    pageTiming.setPipeline(undefined);
     expect(pageTiming.pipeline).toBeUndefined();
     __root.ownerDocument.createElement('view').setAttribute('values', [{ __ltf: 'no_pipeline_flag' }]);
     expect(pageTiming.pipeline).toBeUndefined();

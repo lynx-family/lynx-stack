@@ -62,7 +62,7 @@ function cleanupFailedElementTemplateCommit(
   pageElementTemplateRoot.takePatch();
   pageElementTemplateRoot.removals.clear();
   resetGlobalCommitContext();
-  pageElementTemplateRoot.timing!.setPipeline(undefined);
+  pageElementTemplateRoot.timing!.clearPipeline();
   scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 }
 
@@ -85,9 +85,7 @@ function flushElementTemplateCommitChanges(): void {
       globalCommitContext.flushOptions.pipelineOptions = pageTiming.pipeline;
     }
     pageTiming.markTiming('packChangesEnd');
-    if (pageTiming.pipeline) {
-      pageElementTemplateRoot.timing!.setPipeline(undefined);
-    }
+    pageTiming.clearPipeline();
     if (__PROFILE__) {
       profileEnd();
     }
