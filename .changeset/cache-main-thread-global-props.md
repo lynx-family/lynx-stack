@@ -1,4 +1,5 @@
 ---
+"@lynx-js/lynx-runtime": patch
 "@lynx-js/cache-events-webpack-plugin": patch
 ---
 
