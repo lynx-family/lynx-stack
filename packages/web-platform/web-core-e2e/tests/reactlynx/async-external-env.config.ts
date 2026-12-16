@@ -18,13 +18,10 @@ const config: Config = mergeRspeedyConfig(commonConfig(), {
         'counter-lib': {
           url:
             `http://localhost:${port}/resources/external-bundle/greeting.web.bundle`,
-          libraryName: 'Counter',
           background: { sectionPath: 'counter' },
           mainThread: { sectionPath: 'counter__main-thread' },
-          async: true,
         },
       },
-      globalObject: 'globalThis',
     }),
   ],
   source: {

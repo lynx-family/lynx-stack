@@ -23,7 +23,6 @@ export default defineExternalBundleRslibConfig(
     id: 'greeting',
     output: {
       externalsPresets: { reactlynx: { async: true } },
-      globalObject: 'globalThis',
       distPath: {
         root: path.join(
           import.meta.dirname,
