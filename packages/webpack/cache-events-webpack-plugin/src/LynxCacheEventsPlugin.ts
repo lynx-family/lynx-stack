@@ -75,10 +75,9 @@ export interface LynxCacheEventsPluginOptions {
  *   `globalThis.loadDynamicComponent`, and flushing matching buffered
  *   `loadDynamicComponent` calls before `lynx.QueryComponent` callbacks run.
  *
- * - Main-thread chunks: cached only for entries whose startup is async, such
- *   as an entry that depends on an async external ReactLynx. `renderPage` is
- *   cached and replayed, and `processData` is shimmed as a passthrough until
- *   the real one is installed.
+ * - Main-thread chunks: asynchronous entries cache `renderPage` and
+ *   `updateGlobalProps` together and replay them in arrival order.
+ *   `processData` passes its input through until the real handler is installed.
  *
  * @public
  */

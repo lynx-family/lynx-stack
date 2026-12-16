@@ -60,6 +60,7 @@ interface RuntimeSandbox {
   };
   __FlushElementTree?: () => void;
   loadDynamicComponent?: (...args: unknown[]) => unknown;
+  updateGlobalProps?: (...args: unknown[]) => unknown;
   renderPage?: (...args: unknown[]) => unknown;
   processData?: (data: unknown) => unknown;
 }
@@ -748,6 +749,56 @@ describe('LynxCacheEventsSetupListRuntimeModule', () => {
     expect(realRenderPage).toHaveBeenNthCalledWith(1, { initData: 1 });
     expect(realRenderPage).toHaveBeenNthCalledWith(2, { initData: 2 });
     expect(sandbox.renderPage).toBe(realRenderPage);
+  });
+
+  it('replays global props around the first render in arrival order', () => {
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      isMainThread: true,
+    });
+    const calls: unknown[] = [];
+    sandbox.__FlushElementTree = () => calls.push('flush');
+    runtimeCache.cachedActions = [];
+    const cleanup = getSetupItem(runtimeCache, 'renderPage').setup();
+    sandbox.updateGlobalProps?.({ theme: 'light' }, { id: 1 });
+    sandbox.renderPage?.('page');
+    const update = (...args: unknown[]) => calls.push(args);
+    sandbox.updateGlobalProps = update;
+    sandbox.renderPage = value => calls.push(value);
+    sandbox.updateGlobalProps?.({ theme: 'dark' });
+    expect(calls).toEqual([]);
+    runtimeCache.loaded = true;
+    cleanup();
+    expect(calls).toEqual([[{ theme: 'light' }, { id: 1 }], 'page', 'flush', [{
+      theme: 'dark',
+    }]]);
+    expect(sandbox.updateGlobalProps).toBe(update);
+  });
+
+  it('hands off early global props to Engine listeners and restores live delivery', () => {
+    const { runtimeCache, sandbox } = createRuntimeSandbox({
+      isMainThread: true,
+    });
+    const engine = new EventTarget();
+    sandbox.lynx.getEngine = () => engine;
+    runtimeCache.cachedActions = [];
+    const cleanup = getSetupItem(runtimeCache, 'renderPage').setup();
+    sandbox.updateGlobalProps?.('early');
+    const calls: unknown[] = [];
+    const listener = (event: Event) =>
+      calls.push((event as MessageEvent<unknown>).data);
+    engine.addEventListener('__UpdateGlobalProps', listener);
+    engine.addEventListener('__RenderPage', listener);
+    engine.dispatchEvent(new MessageEvent('__RenderPage', { data: ['page'] }));
+    engine.dispatchEvent(
+      new MessageEvent('__UpdateGlobalProps', { data: ['next'] }),
+    );
+    expect(calls).toEqual([]);
+    runtimeCache.loaded = true;
+    cleanup();
+    engine.dispatchEvent(
+      new MessageEvent('__UpdateGlobalProps', { data: ['live'] }),
+    );
+    expect(calls).toEqual([['early'], ['page'], ['next'], ['live']]);
   });
 
   it('gates Engine renders and flushes once per input across both host entrypoints', () => {
