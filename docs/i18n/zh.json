@@ -2337,6 +2337,7 @@
   "`true` when `DEBUG=lynx`, otherwise `undefined`": "当 `DEBUG=lynx` 时为 `true`，否则为 `undefined`",
   "`true` when the attribute was written with `=\"...\"` / `='...'`.": "当属性带有 `=\"...\"` / `='...'` 值时为 `true`。",
   "`true` when the resolver matched; `false` when the field is known\nbut no value matched (HTTP layer → 404).": "当 resolver 匹配成功时为 `true`；当字段已知\n但没有匹配到值时为 `false`（HTTP 层 → 404）。",
+  "`true` with `startupPreload`, otherwise `false`": "开启 `startupPreload` 时为 `true`，否则为 `false`",
   "`true`: All CSS files are treated as global CSS.": "`true`：所有 CSS 文件都被视为全局 CSS。",
   "`undefined`: Only use scoped CSS for CSS Modules, and treat other CSS files as global CSS. Scoped CSS is faster than global CSS, thus you can use CSS Modules to speedy up your CSS if there are performance issues.": "`undefined`：仅对 CSS Modules 使用作用域 CSS，其他 CSS 文件视为全局 CSS。作用域 CSS 比全局 CSS 更快，因此如果遇到性能问题，可以使用 CSS Modules 来加速 CSS。",
   "`useCallback` will return a memoized version of the callback that only changes if one of the `inputs`\nhas changed.": "`useCallback` 会返回该回调函数的一个 memoized 版本，只有当某个 `inputs`\n发生变化时，该版本才会改变。",
