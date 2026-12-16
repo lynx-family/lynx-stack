@@ -7,6 +7,7 @@ import {
   onReload,
   onRenderPage,
   onUpdateData,
+  sendMessage,
   setPageDataGetter,
 } from '@lynx-js/lynx-runtime/mts';
 import type { MTSFlushContext, MTSReloadOptions, MTSUpdateOptions } from '@lynx-js/lynx-runtime/mts';
@@ -14,11 +15,20 @@ import type { MTSFlushContext, MTSReloadOptions, MTSUpdateOptions } from '@lynx-
 import { flushElementTemplate } from './flush.js';
 import { reloadMainThread } from './reload-main-thread.js';
 import { applyUpdatePageData } from '../../core/lynx-page-data.js';
-import { registerDestroyTask } from '../../core/runtime-destroy.js';
+import { isRuntimeDestroyed, registerDestroyTask } from '../../core/runtime-destroy.js';
+import { ElementTemplateLifecycleConstant } from '../protocol/lifecycle-constant.js';
 import { createElementTemplatePage, setupPage } from '../runtime/page/page.js';
 import { renderMainThread } from '../runtime/render/render-main-thread.js';
 
+function triggerGlobalEventFromLepus(eventName: string, params: unknown): void {
+  if (isRuntimeDestroyed()) {
+    return;
+  }
+  sendMessage(ElementTemplateLifecycleConstant.globalEventFromLepus, [eventName, params]);
+}
+
 function injectCalledByNative(): void {
+  lynx.triggerGlobalEventFromLepus = triggerGlobalEventFromLepus;
   const unsubRender = onRenderPage(renderPage);
   const unsubUpdate = onUpdateData(updatePage);
   const unsubReload = onReload(reloadPage);
