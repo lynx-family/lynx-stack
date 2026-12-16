@@ -49,6 +49,24 @@ describe('startup preload configuration', () => {
     ).toThrow('Inconsistent startupPreload for namespace Component');
   });
 
+  it('rejects async preload with an extracted runtime before compilation', () => {
+    expect(() =>
+      rspack({
+        mode: 'development',
+        optimization: { runtimeChunk: 'single' },
+        plugins: [
+          new ExternalsLoadingPlugin({
+            mainThreadLayer: 'main-thread',
+            backgroundLayer: 'background',
+            externals: { component: external('Component') },
+          }),
+        ],
+      })
+    ).toThrow(
+      'Async startupPreload requires optimization.runtimeChunk to be false',
+    );
+  });
+
   it('requires a static namespace to preload', () => {
     expect(() =>
       new ExternalsLoadingPlugin({

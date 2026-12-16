@@ -423,6 +423,15 @@ export class ExternalsLoadingPlugin {
         asyncPreloadLayers.add(externalsLoadingPluginOptions.backgroundLayer);
       }
     }
+    // An extracted runtime has no entry layer to install the async startup wrapper.
+    if (
+      asyncPreloadLayers.size > 0 && compiler.options.optimization.runtimeChunk
+    ) {
+      throw new Error(
+        'Async startupPreload requires optimization.runtimeChunk to be false.',
+      );
+    }
+
     class ExternalsLoadingRuntimeModule extends RuntimeModule {
       constructor(
         public runtimeRequirements: Set<string>,
