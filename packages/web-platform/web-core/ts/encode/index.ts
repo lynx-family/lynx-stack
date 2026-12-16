@@ -5,6 +5,10 @@
  */
 export { encode, type TasmJSONInfo } from './webEncoder.js';
 export {
+  lowerLynxXMLPage,
+  type LowerLynxXMLPageResult,
+} from './lowerLynxXMLPage.js';
+export {
   diagnoseDiscardedAtRules,
   type DiscardedAtRule,
   encodeLynxXML,

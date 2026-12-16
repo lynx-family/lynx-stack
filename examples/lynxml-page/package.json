@@ -1,0 +1,12 @@
+{
+  "name": "@lynx-js/example-lynxml-page",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "lynxml build --target lynx postcard.page.lynxml"
+  },
+  "dependencies": {
+    "@lynx-js/lynx-xml": "workspace:*"
+  }
+}
