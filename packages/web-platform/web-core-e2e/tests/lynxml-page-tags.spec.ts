@@ -1,0 +1,299 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+import { expect, test } from '@lynx-js/playwright-fixtures';
+import type { Page } from '@playwright/test';
+import type { LynxFetchEvent, LynxViewElement } from '@lynx-js/web-core/client';
+import { encodeLynxXML } from '@lynx-js/web-core/encode';
+import { executeTemplate } from '@lynx-js/web-core/server';
+
+const serveLynxXML = (page: Page, source: string) =>
+  page.addInitScript((xml) => {
+    document.addEventListener('fetch', (event) => {
+      const fetchEvent = event as LynxFetchEvent;
+      if (fetchEvent.request.url.endsWith('.lynxml')) {
+        fetchEvent.respondWith(
+          new Response(xml, {
+            status: 200,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          }),
+        );
+      }
+    });
+  }, source);
+
+test.describe('Lynx XML <page> tags in browser', () => {
+  test('renders a static <page> document without <script thread="main">', async ({ page }) => {
+    const source = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>',
+      '.counter { padding: 24px; background-color: rgb(240, 248, 255); }',
+      '.badge { color: rgb(20, 60, 120); }',
+      '</style>',
+      '<page class="counter" id="page-root" data-kind="static">',
+      '  <text id="title" class="badge">Hello &amp; Lynx &copy;</text>',
+      '  <view id="linear-box" style="display: linear"><text>Inside</text></view>',
+      '  <scroll-view id="scroller" scroll-y></scroll-view>',
+      '</page>',
+      '</lynx>',
+    ].join('\n');
+
+    await serveLynxXML(page, source);
+    await page.goto('/?resourceName=static-page.lynxml', { waitUntil: 'load' });
+
+    await expect(page.locator('#title')).toHaveText('Hello & Lynx \u00a9');
+    await expect(page.locator('#title')).toHaveCSS('color', 'rgb(20, 60, 120)');
+    await expect(page.locator('#page-root')).toHaveCSS(
+      'background-color',
+      'rgb(240, 248, 255)',
+    );
+    await expect(page.locator('#page-root')).toHaveAttribute(
+      'data-kind',
+      'static',
+    );
+    await expect(page.locator('#linear-box')).toHaveCSS('display', 'flex');
+    await expect(page.locator('#scroller')).toHaveAttribute('scroll-y', 'true');
+    const scrollerTag = await page.locator('#scroller').evaluate((el) =>
+      el.tagName.toLowerCase()
+    );
+    expect(scrollerTag).toBe('scroll-view');
+  });
+
+  test('renders and runs interactive tagged-counter <page> + <script thread="main">', async ({ page }) => {
+    const source = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<style>',
+      '.counter { padding: 24px; }',
+      '.button { padding: 12px; background-color: #e4efff; }',
+      '</style>',
+      '<page class="counter">',
+      '  <text id="init-label">pending</text>',
+      '  <text id="count">0</text>',
+      '  <view id="increment" class="button"><text>Add one</text></view>',
+      '</page>',
+      '<script thread="main">',
+      'globalThis.processData = (raw) => ({',
+      '  label: raw && raw.mockData ? "data:" + raw.mockData : "none",',
+      '});',
+      'lynx.getEngine().addEventListener("__RenderPage", (event) => {',
+      '  const data = event.data && event.data[0];',
+      '  const page = __GetPageElement();',
+      '  const initLabel = __QuerySelector(page, "#init-label", {});',
+      '  const initRaw = initLabel && __GetChildren(initLabel)[0];',
+      '  if (initRaw && data && data.label) {',
+      '    __SetAttribute(initRaw, "text", data.label);',
+      '  }',
+      '  const button = __QuerySelector(page, "#increment", {});',
+      '  const label = __QuerySelector(page, "#count", {});',
+      '  const rawText = label && __GetChildren(label)[0];',
+      '  if (button && rawText) {',
+      '    let count = 0;',
+      '    const options = {};',
+      '    function increment() {',
+      '      count += 1;',
+      '      __SetAttribute(rawText, "text", String(count));',
+      '      __FlushElementTree();',
+      '    }',
+      '    __AddEventListener(button, "tap", increment, options);',
+      '    lynx.getNative().addEventListener("__DestroyLifetime", () => {',
+      '      __RemoveEventListener(button, "tap", increment, options);',
+      '    });',
+      '  }',
+      '});',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+
+    await serveLynxXML(page, source);
+    await page.goto('/?resourceName=tagged-counter.lynxml', {
+      waitUntil: 'load',
+    });
+
+    const count = page.locator('#count');
+    const button = page.locator('#increment');
+    await expect(page.locator('#init-label')).toHaveText('data:mockData');
+    await expect(count).toHaveText('0');
+    await expect(button).toHaveCSS('background-color', 'rgb(228, 239, 255)');
+    await expect(button).toHaveText('Add one');
+
+    await button.click();
+    await expect(count).toHaveText('1');
+
+    await button.click();
+    await expect(count).toHaveText('2');
+  });
+
+  test('reports a decode error on malformed <page> bare text', async ({ page }) => {
+    const source =
+      '<lynx engine-version="4.2"><page><view>bare text</view></page></lynx>';
+
+    const errors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        errors.push(msg.text());
+      }
+    });
+    await serveLynxXML(page, source);
+    await page.goto('/?resourceName=bad-page.lynxml', { waitUntil: 'load' });
+
+    await expect.poll(() =>
+      errors.some((text) => text.includes('must be wrapped in \'<text>\''))
+    ).toBe(true);
+  });
+
+  test('hands over from real SSR HTML to CSR with capture listener and survives reload without duplicating static nodes', async ({ page }) => {
+    const pageMarkup = [
+      '<page class="counter" id="page-root">',
+      '  <text id="status">ssr-initial</text>',
+      '  <text id="count">0</text>',
+      '  <view id="increment" class="button"><text>Add one</text></view>',
+      '</page>',
+    ].join('\n');
+    const ssrSource = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      pageMarkup,
+      '</lynx>',
+    ].join('\n');
+    const csrSource = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      pageMarkup,
+      '<script thread="main">',
+      'lynx.getEngine().addEventListener("__RenderPage", () => {',
+      '  const page = __GetPageElement();',
+      '  const status = __QuerySelector(page, "#status", {});',
+      '  const statusRaw = status && __GetChildren(status)[0];',
+      '  if (statusRaw) {',
+      '    __SetAttribute(statusRaw, "text", "hydrated");',
+      '  }',
+      '  const button = __QuerySelector(page, "#increment", {});',
+      '  const countLabel = __QuerySelector(page, "#count", {});',
+      '  const countRaw = countLabel && __GetChildren(countLabel)[0];',
+      '  if (button && countRaw) {',
+      '    let count = 0;',
+      '    const options = {};',
+      '    function increment() {',
+      '      count += 1;',
+      '      __SetAttribute(countRaw, "text", String(count));',
+      '      __FlushElementTree();',
+      '    }',
+      '    __AddEventListener(button, "tap", increment, options);',
+      '    lynx.getNative().addEventListener("__DestroyLifetime", () => {',
+      '      __RemoveEventListener(button, "tap", increment, options);',
+      '    });',
+      '  }',
+      '}, { capture: true });',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+
+    const encoded = encodeLynxXML(ssrSource);
+    expect(encoded.success).toBe(true);
+    if (!encoded.success) {
+      throw new Error(encoded.message);
+    }
+    const ssrHtml = executeTemplate(
+      Buffer.from(encoded.buffer),
+      {},
+      {},
+      [],
+      false,
+      false,
+      'id="ssr-view" height="auto"',
+    );
+    expect(ssrHtml).toBeDefined();
+    expect(ssrHtml).toContain('<template shadowrootmode="open">');
+    expect(ssrHtml).toContain('part="page"');
+
+    await page.route('**/lynxml-ssr-handover', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: [
+          '<!DOCTYPE html>',
+          '<html lang="en">',
+          '<head>',
+          '<meta charset="UTF-8">',
+          '<link rel="stylesheet" href="/node_modules/@lynx-js/web-core/dist/client_prod/static/css/client.css">',
+          '<script type="module" src="/node_modules/@lynx-js/web-core/dist/client_prod/static/js/client.js"></script>',
+          '</head>',
+          `<body>${ssrHtml}</body>`,
+          '</html>',
+        ].join('\n'),
+      });
+    });
+    await serveLynxXML(page, csrSource);
+
+    await page.goto('/lynxml-ssr-handover', { waitUntil: 'load' });
+
+    // Before CSR runs, the SSR declarative shadow DOM page must already be visible.
+    await expect(page.locator('#status')).toHaveText('ssr-initial');
+    await expect(page.locator('#count')).toHaveText('0');
+    const ssrPageCount = await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      const pages = view.shadowRoot!.querySelectorAll('[part="page"]');
+      (window as unknown as { __ssrPage?: Element | undefined }).__ssrPage =
+        pages[0];
+      return pages.length;
+    });
+    expect(ssrPageCount).toBe(1);
+
+    // Start CSR handover on the existing SSR <lynx-view>.
+    await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      view.setAttribute('url', '/resources/ssr-handover.lynxml');
+    });
+
+    await expect(page.locator('#status')).toHaveText('hydrated');
+    const afterHandover = await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      const pages = view.shadowRoot!.querySelectorAll('[part="page"]');
+      const ssrPage = (window as unknown as { __ssrPage?: Element }).__ssrPage;
+      (window as unknown as { __csrPage?: Element | undefined }).__csrPage =
+        pages[0];
+      return {
+        pageCount: pages.length,
+        ssrPageConnected: ssrPage?.isConnected ?? true,
+        replacedPage: pages[0] !== ssrPage,
+      };
+    });
+    expect(afterHandover).toEqual({
+      pageCount: 1,
+      ssrPageConnected: false,
+      replacedPage: true,
+    });
+
+    await page.locator('#increment').click();
+    await expect(page.locator('#count')).toHaveText('1');
+
+    // Trigger real reload() and confirm no duplicate static trees or leaked listeners.
+    await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      view.reload();
+    });
+
+    await expect(page.locator('#count')).toHaveText('0');
+    await expect(page.locator('#status')).toHaveText('hydrated');
+    const afterReload = await page.evaluate(() => {
+      const view = document.querySelector('lynx-view') as LynxViewElement;
+      const shadow = view.shadowRoot!;
+      const csrPage = (window as unknown as { __csrPage?: Element }).__csrPage;
+      return {
+        pageCount: shadow.querySelectorAll('[part="page"]').length,
+        buttonCount: shadow.querySelectorAll('#increment').length,
+        previousCsrPageConnected: csrPage?.isConnected ?? true,
+      };
+    });
+    expect(afterReload).toEqual({
+      pageCount: 1,
+      buttonCount: 1,
+      previousCsrPageConnected: false,
+    });
+
+    await page.locator('#increment').click();
+    await expect(page.locator('#count')).toHaveText('1');
+  });
+});

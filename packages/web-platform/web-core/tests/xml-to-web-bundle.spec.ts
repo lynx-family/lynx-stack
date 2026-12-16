@@ -22,19 +22,28 @@ import * as CSS from '@lynx-js/css-serializer';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as vm from 'node:vm';
 
 import {
   decode_style_info,
   get_font_face_content,
   get_style_content,
 } from '../binary/encode/encode.js';
-import { TemplateSectionLabel } from '../ts/constants.js';
+import {
+  destroyLifetimeEvent,
+  EngineMessageEventType,
+  TemplateSectionLabel,
+} from '../ts/constants.js';
+import { createElementAPI } from '../ts/client/mainthread/elementAPIs/createElementAPI.js';
+import { WASMJSBinding } from '../ts/client/mainthread/elementAPIs/WASMJSBinding.js';
+import { LynxEngineContextImpl } from '../ts/client/mainthread/LynxEngineContext.js';
 import { executeTemplate } from '../ts/server/deploy.js';
 import {
   diagnoseDiscardedAtRules,
   encodeLynxXML,
   xmlToTasmJSON,
 } from '../ts/encode/index.js';
+import { createTestLynxViewInstance } from './createTestLynxViewInstance.js';
 
 const MagicHeader0 = 0x41524453;
 const MagicHeader1 = 0x464F5257;
@@ -783,5 +792,529 @@ describe('XML markup document to web bundle', () => {
       'pageConfig',
       'styleInfo',
     ]);
+  });
+
+  describe('declarative <page> markup lowering', () => {
+    function runInClientMainThread(
+      lepusCode: Record<string, string>,
+      initData: unknown = {},
+      ssrHtml?: string,
+    ) {
+      const lynxViewDom = document.createElement(
+        'div',
+      ) as unknown as HTMLElement;
+      const rootDom = lynxViewDom.attachShadow({ mode: 'open' });
+      let ssrPage: Element | null = null;
+      if (ssrHtml !== undefined) {
+        const container = document.createElement('div');
+        container.innerHTML = ssrHtml;
+        const declarativeTemplate = container.querySelector(
+          'template[shadowrootmode="open"]',
+        ) as HTMLTemplateElement | null;
+        expect(declarativeTemplate).not.toBeNull();
+        rootDom.innerHTML = declarativeTemplate!.innerHTML;
+        ssrPage = rootDom.querySelector('[part="page"]');
+        expect(ssrPage).not.toBeNull();
+      }
+      const mtsBinding = new WASMJSBinding(
+        createTestLynxViewInstance(rootDom),
+      );
+      const mts = createElementAPI(
+        rootDom,
+        mtsBinding,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+      );
+      const engine = new LynxEngineContextImpl('ENGINECONTEXT');
+      const native = new LynxEngineContextImpl('NATIVECONTEXT');
+      let context: vm.Context;
+      const runChunk = (chunkName: string, script: string) => {
+        vm.runInContext(
+          `(function () {\n"use strict";\n${script}\n})();`,
+          context,
+          { filename: chunkName },
+        );
+      };
+      const sandbox: Record<string, unknown> = {
+        ...mts,
+        console,
+        __LoadLepusChunk: (path: string) => {
+          if (!Object.prototype.hasOwnProperty.call(lepusCode, path)) {
+            return false;
+          }
+          runChunk(path, lepusCode[path]!);
+          return true;
+        },
+        lynx: {
+          getEngine: () => engine.source,
+          getNative: () => native.source,
+        },
+      };
+      context = vm.createContext(sandbox);
+      if (lepusCode['root'] !== undefined) {
+        runChunk('root', lepusCode['root']);
+      }
+      const processData = sandbox['processData'];
+      const processedData = typeof processData === 'function'
+        ? (processData as (data: unknown) => unknown)(initData)
+        : initData;
+      if (ssrHtml !== undefined) {
+        rootDom.querySelector('[part="page"]')?.remove();
+      }
+      engine.dispatchEvent({
+        type: EngineMessageEventType.RenderPage,
+        data: [processedData],
+      });
+      mts.__FlushElementTree();
+      return { rootDom, mts, engine, native, ssrPage };
+    }
+
+    test('renders a static <page> without <script thread="main"> on both SSR and CSR', () => {
+      const source = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2" config=\'{"defaultDisplayLinear":true}\'>',
+        '<style>.counter { padding: 24px; }</style>',
+        '<page class="counter" id="root" data-kind="static">',
+        '  <!-- static tree -->',
+        '  <text id="title">Hello&nbsp;&amp;&nbsp;Lynx &copy;</text>',
+        '  <view data-id="123" style="display: linear"><image SRC="https://example.com/a.png" /></view>',
+        '  <scroll-view id="scroller" scroll-y></scroll-view>',
+        '  <text id="inline">Hello <text class="b">world</text>!</text>',
+        '  <text><raw-text text="raw" /></text>',
+        '</page>',
+        '</lynx>',
+      ].join('\n');
+
+      const { buffer } = build(source);
+      const { sections } = readBundle(buffer);
+      const config = readJSONSection(
+        sections.get(TemplateSectionLabel.Configurations)!,
+      );
+      const lepusCode = readStringMap(
+        sections.get(TemplateSectionLabel.LepusCode)!,
+      );
+      expect(config).not.toHaveProperty('mtsEntries');
+      expect(Object.keys(lepusCode)).toStrictEqual(['root']);
+      const rootScript = lepusCode['root']!;
+      expect(
+        rootScript.startsWith(
+          'lynx.getEngine().addEventListener("__RenderPage", function () {',
+        ),
+      ).toBe(true);
+      expect(rootScript).toContain('var __n0 = __CreatePage("0", 0);');
+      expect(rootScript.endsWith('}, { once: true, capture: true });')).toBe(
+        true,
+      );
+      expect(rootScript).not.toContain('__LoadLepusChunk');
+      expect(rootScript).not.toContain('(function');
+      expect(readStringMap(sections.get(TemplateSectionLabel.Manifest)!))
+        .toStrictEqual({ '/app-service.js': '' });
+
+      // SSR execution succeeds for static <page> and preserves data-* attributes.
+      const html = executeTemplate(
+        Buffer.from(buffer),
+        {},
+        {},
+        [],
+        false,
+        false,
+      );
+      expect(html).toContain('part="page"');
+      expect(html).toContain('id="root"');
+      expect(html).toContain('class="counter"');
+      expect(html).toContain('data-kind="static"');
+      expect(html).toContain('data-id="123"');
+      expect(html).toContain('id="title"');
+      expect(html).toContain('Hello\u00a0&amp;\u00a0Lynx \u00a9');
+      expect(html).toContain('src="https://example.com/a.png"');
+      expect(html).toContain('<scroll-view');
+
+      // CSR execution (including SSR -> CSR handover) removes the SSR page and
+      // leaves exactly one page, and a repeated __RenderPage dispatch does not
+      // duplicate static children.
+      const { rootDom, mts, engine, ssrPage } = runInClientMainThread(
+        lepusCode,
+        {},
+        html,
+      );
+      const page = mts.__GetPageElement() as HTMLElement;
+      expect(page).toBeDefined();
+      expect(ssrPage).not.toBeNull();
+      expect(ssrPage!.isConnected).toBe(false);
+      expect(page).not.toBe(ssrPage);
+      expect(rootDom.querySelectorAll('[part="page"]')).toHaveLength(1);
+      expect(rootDom.querySelector('[part="page"]')).toBe(page);
+      const initialChildCount = mts.__GetChildren(page).length;
+      engine.dispatchEvent({
+        type: EngineMessageEventType.RenderPage,
+        data: [{}],
+      });
+      expect(mts.__GetChildren(page)).toHaveLength(initialChildCount);
+      expect(page.getAttribute('id')).toBe('root');
+      expect(page.getAttribute('class')).toBe('counter');
+      expect(mts.__GetDataset(page)).toEqual({ kind: 'static' });
+
+      const title = mts.__QuerySelector(page, '#title', {}) as HTMLElement;
+      expect(mts.__GetChildren(title)[0]?.getAttribute('text')).toBe(
+        'Hello\u00a0&\u00a0Lynx \u00a9',
+      );
+      const scroller = mts.__QuerySelector(
+        page,
+        '#scroller',
+        {},
+      ) as HTMLElement;
+      expect(scroller.tagName.toLowerCase()).toBe('scroll-view');
+      expect(scroller.getAttribute('scroll-y')).toBe('true');
+    });
+
+    test('keeps <script thread="main"> verbatim via sibling chunk and __LoadLepusChunk and runs interactive tagged-counter', async () => {
+      const mainThreadScript = [
+        'lynx.getEngine().addEventListener("__RenderPage", () => {',
+        '  const page = __GetPageElement();',
+        '  const button = __QuerySelector(page, "#increment", {});',
+        '  const label = __QuerySelector(page, "#count", {});',
+        '  const rawText = label && __GetChildren(label)[0];',
+        '  if (button && rawText) {',
+        '    let count = 0;',
+        '    const options = {};',
+        '    function increment() {',
+        '      count += 1;',
+        '      __SetAttribute(rawText, "text", String(count));',
+        '      __FlushElementTree();',
+        '    }',
+        '    __AddEventListener(button, "tap", increment, options);',
+        '    lynx.getNative().addEventListener("__DestroyLifetime", () => {',
+        '      __RemoveEventListener(button, "tap", increment, options);',
+        '    });',
+        '  }',
+        '});',
+      ].join('\n');
+      const source = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page class="counter">',
+        '  <text id="count">0</text>',
+        '  <view id="increment" class="button"><text>Add one</text></view>',
+        '</page>',
+        `<script thread="main">${mainThreadScript}</script>`,
+        '</lynx>',
+      ].join('\n');
+
+      const { buffer } = build(source);
+      const { sections } = readBundle(buffer);
+      const lepusCode = readStringMap(
+        sections.get(TemplateSectionLabel.LepusCode)!,
+      );
+      expect(Object.keys(lepusCode)).toStrictEqual(['root', 'main-thread']);
+      expect(lepusCode['root']).toContain('__CreatePage("0", 0)');
+      expect(lepusCode['root']).toContain('__LoadLepusChunk("main-thread")');
+      expect(lepusCode['main-thread']).toBe(mainThreadScript);
+
+      const { mts, native } = runInClientMainThread(lepusCode);
+      const page = mts.__GetPageElement() as HTMLElement;
+      const button = mts.__QuerySelector(page, '#increment', {}) as HTMLElement;
+      const count = mts.__QuerySelector(page, '#count', {}) as HTMLElement;
+      const rawText = mts.__GetChildren(count)[0] as HTMLElement;
+      expect(rawText.getAttribute('text')).toBe('0');
+
+      const click = () => {
+        button.dispatchEvent(
+          new MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        return new Promise<void>((resolve) =>
+          queueMicrotask(() => queueMicrotask(resolve))
+        );
+      };
+
+      await click();
+      expect(rawText.getAttribute('text')).toBe('1');
+      await click();
+      expect(rawText.getAttribute('text')).toBe('2');
+
+      native.dispatchEvent({ type: destroyLifetimeEvent, data: undefined });
+      await click();
+      expect(rawText.getAttribute('text')).toBe('2');
+    });
+
+    test('runs declarative <page> construction before user capture-phase __RenderPage listeners on CSR and SSR', () => {
+      const source = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page id="root-page"><text id="static">Header</text></page>',
+        '<script thread="main">',
+        'lynx.getEngine().addEventListener("__RenderPage", () => {',
+        '  const page = __GetPageElement();',
+        '  if (!page) throw new Error("expected <page> before capture listener");',
+        '  __AddDataset(page, "captureSawPage", __GetID(page));',
+        '  const pid = __GetElementUniqueID(page);',
+        '  const note = __CreateText(pid);',
+        '  __SetID(note, "from-capture");',
+        '  __AppendElement(note, __CreateRawText("ok"));',
+        '  __AppendElement(page, note);',
+        '}, { capture: true });',
+        '</script>',
+        '</lynx>',
+      ].join('\n');
+
+      const { buffer } = build(source);
+      const { sections } = readBundle(buffer);
+      const lepusCode = readStringMap(
+        sections.get(TemplateSectionLabel.LepusCode)!,
+      );
+
+      const { mts } = runInClientMainThread(lepusCode);
+      const page = mts.__GetPageElement() as HTMLElement;
+      expect(page).toBeDefined();
+      expect(mts.__GetDataset(page)).toEqual({ captureSawPage: 'root-page' });
+      expect(mts.__QuerySelector(page, '#static', {})).not.toBeNull();
+      expect(mts.__QuerySelector(page, '#from-capture', {})).not.toBeNull();
+
+      const html = executeTemplate(
+        Buffer.from(buffer),
+        {},
+        {},
+        [],
+        false,
+        false,
+      );
+      expect(html).toContain('data-captureSawPage="root-page"');
+      expect(html).toContain('id="static"');
+      expect(html).toContain('id="from-capture"');
+      expect(html!.indexOf('id="static"')).toBeLessThan(
+        html!.indexOf('id="from-capture"'),
+      );
+    });
+
+    test('supports processData and __RenderPage initData with <page> on CSR and SSR', () => {
+      const source = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page><text id="static">Header</text></page>',
+        '<script thread="main">',
+        'globalThis.processData = function (raw) {',
+        '  return { label: "processed:" + (raw && raw.name ? raw.name : "none") };',
+        '};',
+        'lynx.getEngine().addEventListener("__RenderPage", (event) => {',
+        '  const data = event.data && event.data[0];',
+        '  const page = __GetPageElement();',
+        '  const pid = __GetElementUniqueID(page);',
+        '  const badge = __CreateText(pid);',
+        '  __SetID(badge, "dynamic");',
+        '  __AppendElement(badge, __CreateRawText(data.label));',
+        '  __AppendElement(page, badge);',
+        '});',
+        '</script>',
+        '</lynx>',
+      ].join('\n');
+
+      const { buffer } = build(source);
+      const { sections } = readBundle(buffer);
+      const lepusCode = readStringMap(
+        sections.get(TemplateSectionLabel.LepusCode)!,
+      );
+
+      const { mts } = runInClientMainThread(lepusCode, {
+        name: 'CSR',
+      });
+      const page = mts.__GetPageElement() as HTMLElement;
+      const dynamic = mts.__QuerySelector(page, '#dynamic', {}) as HTMLElement;
+      expect(mts.__GetChildren(dynamic)[0]?.getAttribute('text')).toBe(
+        'processed:CSR',
+      );
+
+      const html = executeTemplate(
+        Buffer.from(buffer),
+        { name: 'SSR' },
+        {},
+        [],
+        false,
+        false,
+      );
+      expect(html).toContain('Header');
+      expect(html).toContain('id="dynamic"');
+      expect(html).toContain('processed:SSR');
+    });
+
+    test('runs processData before <page> renders and preserves FIFO __RenderPage order on CSR and SSR', () => {
+      const source = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page><text id="static">Header</text></page>',
+        '<script thread="main">',
+        'let pageDuringProcessData = "unset";',
+        'globalThis.processData = function (raw) {',
+        '  pageDuringProcessData = __GetPageElement() === undefined ? "none" : "exists";',
+        '  return { tag: raw.tag, seen: pageDuringProcessData };',
+        '};',
+        'lynx.getEngine().addEventListener("__RenderPage", (event) => {',
+        '  const data = event.data && event.data[0];',
+        '  const page = __GetPageElement();',
+        '  __SetID(page, "processed-" + data.tag + "-" + data.seen);',
+        '});',
+        '</script>',
+        '</lynx>',
+      ].join('\n');
+
+      const { buffer } = build(source);
+      const { sections } = readBundle(buffer);
+      const lepusCode = readStringMap(
+        sections.get(TemplateSectionLabel.LepusCode)!,
+      );
+
+      const { mts } = runInClientMainThread(lepusCode, {
+        tag: 'csr',
+      });
+      expect((mts.__GetPageElement() as HTMLElement).getAttribute('id')).toBe(
+        'processed-csr-none',
+      );
+
+      const html = executeTemplate(
+        Buffer.from(buffer),
+        { tag: 'ssr' },
+        {},
+        [],
+        false,
+        false,
+      );
+      expect(html).toContain('id="processed-ssr-none"');
+      expect(html).toContain('Header');
+    });
+
+    test('rejects reserved host attributes, case-insensitive duplicates, and reserved bundle config keys', () => {
+      const partSource =
+        '<lynx engine-version="4.2"><page part="card"><view /></page></lynx>';
+      const partResult = encodeLynxXML(partSource);
+      expect(partResult.success).toBe(false);
+      if (partResult.success) throw new Error('unreachable');
+      expect(partResult.message).toBe(
+        `invalid TemplateBundle XML at offset ${
+          partSource.indexOf('part="card"')
+        }: attribute 'part' is reserved by the Web runtime`,
+      );
+
+      for (
+        const [source, expected] of [
+          [
+            '<lynx engine-version="4.2"><page PART="card" /></lynx>',
+            'attribute \'PART\' is reserved by the Web runtime',
+          ],
+          [
+            '<lynx engine-version="4.2"><page l-disposed="" /></lynx>',
+            'attribute \'l-disposed\' is reserved by the Web runtime',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view l-uid="1" /></page></lynx>',
+            'attribute \'l-uid\' is reserved by the Web runtime',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view update-list-info="x" /></page></lynx>',
+            'attribute \'update-list-info\' is reserved by the Web runtime',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view onclick="alert(1)" /></page></lynx>',
+            'attribute \'onclick\' is not supported; attach events in \'<script thread="main">\'',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view onClick="alert(1)" /></page></lynx>',
+            'attribute \'onClick\' is not supported; attach events in \'<script thread="main">\'',
+          ],
+          [
+            '<lynx engine-version="4.2"><page lynx-default-display-linear="true" /></lynx>',
+            'attribute \'lynx-default-display-linear\' is reserved by the Web runtime',
+          ],
+          [
+            '<lynx engine-version="4.2"><page id="a" ID="b" /></lynx>',
+            'duplicate attribute \'ID\'',
+          ],
+          [
+            '<lynx engine-version="4.2" config=\'{"isLazy":true}\'><page /></lynx>',
+            '\'isLazy\' is reserved by the bundle loader',
+          ],
+          [
+            '<lynx engine-version="4.2" config=\'{"isExternalBundle":true}\'><page /></lynx>',
+            '\'isExternalBundle\' is reserved by the bundle loader',
+          ],
+        ] as const
+      ) {
+        const failed = encodeLynxXML(source);
+        expect(failed.success).toBe(false);
+        if (failed.success) throw new Error('unreachable');
+        expect(failed.message).toContain(expected);
+      }
+    });
+
+    test('reports invalid <page> semantics with source offsets instead of throwing', () => {
+      const bareTextSource =
+        '<lynx engine-version="4.2"><page><view>bare text</view></page></lynx>';
+      const result = encodeLynxXML(bareTextSource);
+      expect(result.success).toBe(false);
+      if (result.success) {
+        throw new Error('unreachable');
+      }
+      expect(result.message).toBe(
+        `invalid TemplateBundle XML at offset ${
+          bareTextSource.indexOf('bare text')
+        }: text content inside '<view>' must be wrapped in '<text>'`,
+      );
+
+      for (
+        const [source, expected] of [
+          [
+            '<lynx engine-version="4.2"><page><text><raw-text><view/></raw-text></text></page></lynx>',
+            '\'<raw-text>\' cannot contain child elements',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><text><raw-text text="A">B</raw-text></text></page></lynx>',
+            '\'<raw-text>\' cannot specify both \'text\' attribute and text content',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><text><raw-text TEXT="A">B</raw-text></text></page></lynx>',
+            '\'<raw-text>\' cannot specify both \'text\' attribute and text content',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view><raw-text>B</raw-text></view></page></lynx>',
+            '\'<raw-text>\' must be placed inside \'<text>\'',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><list></list></page></lynx>',
+            '\'<list>\' is not supported in static \'<page>\' markup',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><x-list></x-list></page></lynx>',
+            '\'<x-list>\' is not supported in static \'<page>\' markup',
+          ],
+          [
+            '<lynx engine-version="4.2"><page class></page></lynx>',
+            'attribute \'class\' requires a value',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><text><raw-text text /></text></page></lynx>',
+            'attribute \'text\' requires a value',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><text><raw-text TEXT /></text></page></lynx>',
+            'attribute \'TEXT\' requires a value',
+          ],
+        ] as const
+      ) {
+        const failed = encodeLynxXML(source);
+        expect(failed.success).toBe(false);
+        if (failed.success) {
+          throw new Error('unreachable');
+        }
+        expect(failed.message).toMatch(
+          /^invalid TemplateBundle XML at offset \d+:/,
+        );
+        expect(failed.message).toContain(expected);
+      }
+    });
   });
 });

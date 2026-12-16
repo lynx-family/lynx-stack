@@ -41,6 +41,7 @@
 import * as CSS from '@lynx-js/css-serializer';
 import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
 
+import { lowerLynxXMLPage } from './lowerLynxXMLPage.js';
 import { encode, type TasmJSONInfo } from './webEncoder.js';
 
 /**
@@ -49,6 +50,12 @@ import { encode, type TasmJSONInfo } from './webEncoder.js';
  * `createChunkLoading`.
  */
 const backgroundChunkPath = '/app-service.js';
+
+/**
+ * The sibling `lepusCode` chunk name holding `<script thread="main">` verbatim
+ * when declarative `<page>` markup occupies `lepusCode.root`.
+ */
+const mainThreadScriptChunkName = 'main-thread';
 
 /**
  * The `styleInfo` css id a card's own (non component scoped) rules live under.
@@ -86,6 +93,17 @@ const defaultMarkupPageConfig = {
   defaultOverflowVisible: 'false',
   enableJSDataProcessor: 'false',
 } as const;
+
+/**
+ * Internal bundle-identity keys controlled by the bundle loader rather than
+ * author-provided page configuration. Allowing a markup card's `config`
+ * attribute to set these would silently reclassify a card as a lazy component
+ * or external bundle on the binary decode path.
+ */
+const reservedBundleConfigKeys = [
+  'isLazy',
+  'isExternalBundle',
+] as const;
 
 /**
  * A construct the bundle format cannot carry, reported rather than hidden.
@@ -238,13 +256,6 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
   if (!parsed.success) {
     return { success: false, message: parsed.error.formattedMessage };
   }
-  if (parsed.page !== undefined) {
-    return {
-      success: false,
-      message:
-        `invalid TemplateBundle XML at offset ${parsed.page.offset}: '<page>' is not supported in Web Core yet`,
-    };
-  }
 
   // A `<style></style>` section that is present but empty yields `''`, which is
   // meaningfully different from an absent section, so test against `undefined`
@@ -266,6 +277,36 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
     }
   }
 
+  if (parsed.config !== undefined) {
+    for (const key of reservedBundleConfigKeys) {
+      if (Object.prototype.hasOwnProperty.call(parsed.config, key)) {
+        return {
+          success: false,
+          message:
+            `invalid TemplateBundle XML config: '${key}' is reserved by the bundle loader`,
+        };
+      }
+    }
+  }
+
+  const lepusCode: Record<string, string> = {};
+  if (parsed.page !== undefined) {
+    const mainThreadScript = parsed.mainThreadScript;
+    const lowered = lowerLynxXMLPage(
+      parsed.page,
+      mainThreadScript !== undefined ? mainThreadScriptChunkName : undefined,
+    );
+    if (!lowered.success) {
+      return lowered;
+    }
+    lepusCode['root'] = lowered.script;
+    if (mainThreadScript !== undefined) {
+      lepusCode[mainThreadScriptChunkName] = mainThreadScript;
+    }
+  } else {
+    lepusCode['root'] = parsed.mainThreadScript;
+  }
+
   return {
     success: true,
     tasmJSON: {
@@ -282,10 +323,15 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
       },
       cardType: 'react',
       appType: 'card',
-      pageConfig: { ...defaultMarkupPageConfig, ...parsed.config },
-      // The main-thread script rides the card's `root` lepus chunk, which the
-      // runtime auto-executes once the section arrives.
-      lepusCode: { root: parsed.mainThreadScript },
+      pageConfig: {
+        ...defaultMarkupPageConfig,
+        ...parsed.config,
+      },
+      // When `<page>` is present it occupies `lepusCode.root` and loads the
+      // verbatim `<script thread="main">` sibling chunk via `__LoadLepusChunk`,
+      // so neither script needs an IIFE wrapper and the bundle format stays
+      // single-entry `root`.
+      lepusCode,
       // The markup format has no way to carry either.
       customSections: {},
       elementTemplates: {},
