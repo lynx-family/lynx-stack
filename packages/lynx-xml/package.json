@@ -37,7 +37,7 @@
     "test": "rstest run"
   },
   "dependencies": {
-    "entities": "^8.1.0",
+    "entities": "^9.0.0",
     "htmlparser2": "^12.0.0"
   },
   "devDependencies": {
