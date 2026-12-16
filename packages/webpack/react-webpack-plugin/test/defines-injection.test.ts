@@ -294,3 +294,68 @@ module.exports = function (s) {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it('imports only missing paired libraries from the current synchronous graph', async () => {
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(tmpdir(), 'defines-externals-')),
+  );
+  await fs.writeFile(path.join(root, 'main.js'), 'import \'ui/main\';');
+  await fs.writeFile(
+    path.join(root, 'background.js'),
+    `
+    import 'ui/background';
+    import 'card';
+    import 'background-only';
+    export const load = () => import('lazy');
+  `,
+  );
+  try {
+    await new Promise<void>((resolve, reject) => {
+      rspack({
+        context: root,
+        mode: 'none',
+        entry: {
+          main: { import: './main.js', layer: LAYERS.MAIN_THREAD },
+          background: { import: './background.js', layer: LAYERS.BACKGROUND },
+        },
+        externals: {
+          '@lynx-js/react/internal': 'var globalThis.ReactInternal',
+          'ui/main': 'var globalThis.MainUI',
+          'ui/background': 'var globalThis.BackgroundUI',
+          'card': 'var globalThis.Card',
+          'background-only': 'var globalThis.BackgroundOnly',
+          'lazy': 'var globalThis.Lazy',
+        },
+        output: { path: root, filename: '[name].bundle.js' },
+        plugins: [(compiler: Compiler) => {
+          const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+          Object.assign(compiler, {
+            [key]: new Map([
+              ['ui/main', 'UI'],
+              ['ui/background', 'UI'],
+              ['card', 'Card'],
+              ['lazy', 'Lazy'],
+            ]),
+          });
+          applyDefinesInjection(compiler, [
+            { mainThread: 'main', background: 'background' },
+          ], 'paired-externals-test');
+        }],
+      }, (err, stats) => {
+        if (err || stats?.hasErrors()) {
+          reject(err ?? new Error(stats!.toString({ errors: true })));
+        } else {
+          resolve();
+        }
+      });
+    });
+    const main = await fs.readFile(path.join(root, 'main.bundle.js'), 'utf8');
+    expect(main).toContain('globalThis.MainUI');
+    expect(main).toContain('globalThis.Card');
+    expect(main).not.toContain('globalThis.BackgroundUI');
+    expect(main).not.toContain('globalThis.BackgroundOnly');
+    expect(main).not.toContain('globalThis.Lazy');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

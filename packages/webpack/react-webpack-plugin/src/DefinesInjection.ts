@@ -148,7 +148,11 @@ export function applyDefinesInjection(
         }
       });
 
+      const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+      const libraries =
+        (compiler as Compiler & { [key]?: Map<string, string> })[key];
       const traverse = (roots: Module[]) => {
+        const externals = new Map<string, string>();
         const visited = new Set<Module>();
         const defineModules: Module[] = [];
         const asyncBoundaries = new Map<string, Module>();
@@ -159,6 +163,12 @@ export function applyDefinesInjection(
             continue;
           }
           visited.add(module);
+          if (libraries && module instanceof compiler.webpack.ExternalModule) {
+            const library = libraries.get(module.userRequest);
+            if (library) {
+              externals.set(library, module.userRequest);
+            }
+          }
           if (moduleHasDefines(module)) {
             defineModules.push(module);
           }
@@ -186,6 +196,7 @@ export function applyDefinesInjection(
             ),
           },
           asyncBoundaries,
+          externals,
         };
       };
 
@@ -272,8 +283,17 @@ export function applyDefinesInjection(
         (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
       );
       const emitScope = async (
-        { background, present, request, inject }: Scope,
+        { background, mainThread, present, request, inject }: Scope,
       ): Promise<void> => {
+        // External snapshots live in the producer's main-thread section. Import
+        // it in the same scope as the background use, without pulling lazy
+        // dependencies into the entry or reordering existing imports.
+        const imports: string[] = [];
+        for (const [library, source] of background.externals) {
+          if (!mainThread.externals.has(library)) {
+            imports.push(`import ${JSON.stringify(source)};\n`);
+          }
+        }
         const missingSnapshot = selectMissingDefines(
           background.defines.snapshot,
           present.snapshot,
@@ -293,11 +313,13 @@ export function applyDefinesInjection(
           );
         }
         if (
-          keepEmpty || missingSnapshot.length > 0 || missingWorklet.length > 0
+          keepEmpty || imports.length > 0 || missingSnapshot.length > 0
+          || missingWorklet.length > 0
         ) {
           const previousModule = modulesByResource.get(request);
           const content =
             renderDefinesModule(missingSnapshot, missingWorklet, runtimePkg)
+            + imports.join('')
             + (keepEmpty ? '\nif (module.hot) module.hot.accept();' : '');
           if (virtualModulesCache.get(request) !== content) {
             virtualModules.writeModule(request, content);
