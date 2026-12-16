@@ -39,6 +39,12 @@ this directory.
 lynxml build --target lynx postcard.page.lynxml
 ```
 
-Serve the generated [`postcard.lynxml`](./postcard.lynxml) and open its URL
-in Lynx Explorer. Rebuild it after editing the source. Any manual changes to
-the generated file will be overwritten.
+By default, the CLI writes [`postcard.lynxml`](./postcard.lynxml) next to the
+source. Use `-o` or `--output` to choose a different filename.
+
+```sh
+lynxml build --target lynx postcard.page.lynxml -o preview.lynxml
+```
+
+Serve the generated file and open its URL in Lynx Explorer. Rebuild it after
+editing the source. Any manual changes to the generated file will be overwritten.
