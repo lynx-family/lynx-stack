@@ -96,8 +96,10 @@ describe('Plugins - Terminal', () => {
     test('custom schema', async () => {
       vi.stubEnv('NODE_ENV', 'development')
       const { selectKey, isCancel } = await import('@clack/prompts')
-      vi.mocked(selectKey).mockResolvedValue('foo')
-      vi.mocked(isCancel).mockReturnValueOnce(false)
+      vi.mocked(selectKey).mockReturnValue(
+        new Promise(() => {/* keep prompt pending */}),
+      )
+      vi.mocked(isCancel).mockReturnValue(false)
 
       const { renderUnicodeCompact } = await import('uqr')
       vi.mocked(renderUnicodeCompact).mockReturnValueOnce('<data>')
@@ -414,8 +416,10 @@ describe('Plugins - Terminal', () => {
     test('print qrcode when dev', async () => {
       vi.stubEnv('NODE_ENV', 'development')
       const { selectKey, isCancel } = await import('@clack/prompts')
-      vi.mocked(selectKey).mockResolvedValue('foo')
-      vi.mocked(isCancel).mockReturnValueOnce(false)
+      vi.mocked(selectKey).mockReturnValue(
+        new Promise(() => {/* keep prompt pending */}),
+      )
+      vi.mocked(isCancel).mockReturnValue(false)
       const { renderUnicodeCompact } = await import('uqr')
       vi.mocked(renderUnicodeCompact).mockReturnValueOnce('<data>')
       const rsbuild = await createRsbuild(
@@ -506,8 +510,10 @@ describe('Plugins - Terminal', () => {
         renderUnicodeCompact: vi.fn(),
       }))
       const { selectKey, isCancel } = await import('@clack/prompts')
-      vi.mocked(selectKey).mockResolvedValue('foo')
-      vi.mocked(isCancel).mockReturnValueOnce(false)
+      vi.mocked(selectKey).mockReturnValue(
+        new Promise(() => {/* keep prompt pending */}),
+      )
+      vi.mocked(isCancel).mockReturnValue(false)
       const rsbuild = await createRsbuild(
         {
           rsbuildConfig: {
@@ -566,8 +572,10 @@ describe('Plugins - Terminal', () => {
       })
 
       const { selectKey, isCancel } = await import('@clack/prompts')
-      vi.mocked(selectKey).mockResolvedValue('foo')
-      vi.mocked(isCancel).mockReturnValueOnce(false)
+      vi.mocked(selectKey).mockReturnValue(
+        new Promise(() => {/* keep prompt pending */}),
+      )
+      vi.mocked(isCancel).mockReturnValue(false)
       const { renderUnicodeCompact } = await import('uqr')
       vi.mocked(renderUnicodeCompact).mockReturnValueOnce('<data>')
       // write content which has a syntax error

@@ -158,6 +158,16 @@ export function pluginQRCode(
       }
 
       let unregisterPreviewShortcuts: (() => void) | undefined
+      let closeDevServer: (() => Promise<void>) | undefined
+      let closePreviewServer: (() => Promise<void>) | undefined
+
+      api.onBeforeStartDevServer?.(({ server }) => {
+        closeDevServer = () => server.close()
+      })
+
+      api.onBeforeStartPreviewServer?.(({ server }) => {
+        closePreviewServer = () => server.close()
+      })
 
       api.onExit(() => {
         unregisterPreviewShortcuts?.()
@@ -191,6 +201,7 @@ export function pluginQRCode(
               api,
               port,
               schema: effectiveSchema,
+              closeServer: closeDevServer,
             },
           )
           if (unregister) {
@@ -215,6 +226,7 @@ export function pluginQRCode(
             api,
             port,
             schema: effectiveSchema,
+            closeServer: closePreviewServer,
           },
         )
         return unregister

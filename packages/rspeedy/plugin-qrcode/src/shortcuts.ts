@@ -1,6 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { logger } from '@rsbuild/core'
 import type { RsbuildPluginAPI } from '@rsbuild/core'
 
 import type { ExposedAPI } from '@lynx-js/rspeedy'
@@ -32,6 +33,7 @@ interface Options {
     { value: string, label: string, hint?: string, action?(): Promise<void> }
   >
   onPrint?: ((url: string) => Promise<void>) | undefined
+  closeServer?: (() => Promise<void>) | undefined
 }
 
 export async function registerConsoleShortcuts(
@@ -220,9 +222,20 @@ async function loop(
     )[currentSchema]!
   }
 
-  function exit(code?: number) {
+  async function exit(code?: number) {
     cancel('exiting...')
     process.stdin.pause()
+    if (options.closeServer) {
+      try {
+        await options.closeServer()
+      } catch (error) {
+        logger.debug(
+          `[lynx:rsbuild:qrcode] Failed to close server before exit: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    }
     // biome-ignore lint/correctness/useHookAtTopLevel: not react hooks
     const rspeedy = options.api.useExposed<ExposedAPI>(
       Symbol.for('rspeedy.api'),
