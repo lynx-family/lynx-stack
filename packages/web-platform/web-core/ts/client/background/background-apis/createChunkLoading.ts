@@ -4,6 +4,7 @@
 
 import type {
   NativeApp,
+  NativeLynx,
   BTSChunkEntry,
   BundleInitReturnObj,
 } from '../../../types/index.js';
@@ -16,6 +17,7 @@ export function createChunkLoading(
   entryTemplateUrl: string,
   cardType: string,
   fetchResource: (url: string) => Promise<Response> = (url) => fetch(url),
+  prepareLynx?: (lynx: NativeLynx) => void,
 ): {
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
@@ -116,6 +118,9 @@ export function createChunkLoading(
       init(lynxCoreInject) {
         const module = { exports: {} };
         const tt = lynxCoreInject.tt as any;
+        // The kernel supplies the card's final lynx object here. setCard can
+        // run after the entry has already captured the available APIs.
+        prepareLynx?.(tt.lynx);
         const args: unknown[] = [
           undefined,
           module,

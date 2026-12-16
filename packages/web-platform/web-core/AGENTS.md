@@ -206,3 +206,7 @@ Notes:
 
 - Keep helper modules under benches/support/ so Cargo does not treat them as standalone benchmark targets.
 - The helper is included into the crate via a #[path = "../benches/support/bench_support.rs"] module in src/lib.rs, gated behind cfg(all(feature = "client", feature = "encode", target_arch = "wasm32")).
+
+### Optional CanvasNG bindings
+
+The kernel installs CanvasNG on the background card's `lynx` before the entry runs. `canvasBindings.ts` fills missing methods on that card only. Resource reads use the same per-view fetch event as async chunks. Worker-side oscillator and gain operations are batched over the card's RPC port. The main thread owns the Web Audio context and closes it on card disposal.

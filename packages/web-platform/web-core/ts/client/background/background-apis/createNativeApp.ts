@@ -34,6 +34,7 @@ import { createGetPathInfo } from './crossThreadHandlers/createGetPathInfo.js';
 import { createGetFields } from './crossThreadHandlers/createGetFields.js';
 import { createAnimationFrame } from './createAnimationFrame.js';
 import { createChunkLoading } from './createChunkLoading.js';
+import { installCanvasBindings } from './canvasBindings.js';
 import { createFetchWithEvent } from './createFetchWithEvent.js';
 import type { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
 
@@ -77,11 +78,13 @@ export async function createNativeApp(
     queryComponentEndpoint,
   );
   const reportError = mainThreadRpc.createCall(reportErrorEndpoint);
+  const fetchResource = createFetchWithEvent(mainThreadRpc);
   const { templateCache, loadScript, loadScriptAsync, readScript } =
     createChunkLoading(
       entryTemplateUrl,
       cardType,
-      createFetchWithEvent(mainThreadRpc),
+      fetchResource,
+      (lynx) => installCanvasBindings(lynx, fetchResource, mainThreadRpc),
     );
 
   mainThreadRpc.registerHandler(

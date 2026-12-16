@@ -53,6 +53,7 @@ import { registerTriggerElementMethodEndpointHandler } from './crossThreadHandle
 import { registerNapiModulesCallHandler } from './crossThreadHandlers/registerNapiModulesCallHandler.js';
 import { registerNativeModulesCallHandler } from './crossThreadHandlers/registerNativeModulesCallHandler.js';
 import { registerReloadHandler } from './crossThreadHandlers/registerReloadHandler.js';
+import { registerCanvasAudio } from './crossThreadHandlers/registerCanvasAudio.js';
 import { registerFetchEventHandler } from './crossThreadHandlers/registerFetchEventHandler.js';
 
 function createWebWorker(): Worker {
@@ -75,6 +76,7 @@ export class BackgroundThread implements AsyncDisposable {
   } | undefined)[] = [];
 
   #rpc: Rpc;
+  #disposeAudio?: () => void;
   #webWorker?: Worker;
   #pageWorker: PageWorker | undefined;
   #cardDisposal: Promise<void> | undefined;
@@ -258,7 +260,9 @@ export class BackgroundThread implements AsyncDisposable {
   };
 
   #disposeCard(): Promise<void> {
-    return this.#cardDisposal ??= this.#rpc.invoke(disposeEndpoint, []);
+    return this.#cardDisposal ??= this.#rpc.invoke(disposeEndpoint, []).finally(
+      this.#disposeAudio,
+    );
   }
 
   startBTS() {
@@ -374,6 +378,7 @@ export class BackgroundThread implements AsyncDisposable {
       },
     );
     registerReloadHandler(this.#rpc, this.#lynxViewInstance);
+    this.#disposeAudio = registerCanvasAudio(this.#rpc);
     registerFetchEventHandler(this.#rpc, this.#lynxViewInstance);
     registerGetPathInfoHandler(this.#rpc, this.#lynxViewInstance);
     registerGetFieldsHandler(this.#rpc, this.#lynxViewInstance);
