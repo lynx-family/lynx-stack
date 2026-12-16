@@ -11,6 +11,16 @@ import { debug } from '../debug.js'
 const start = Date.now()
 
 const exitPromises: Promise<void>[] = []
+const beforeExitCallbacks = new Set<() => Promise<void> | void>()
+
+export function registerBeforeExit(
+  callback: () => Promise<void> | void,
+): () => void {
+  beforeExitCallbacks.add(callback)
+  return () => {
+    beforeExitCallbacks.delete(callback)
+  }
+}
 
 const unsubscribe = asyncExitHook(onExit, { wait: 1000 })
 
@@ -69,6 +79,13 @@ async function onExit(signal: number) {
   const duration = Date.now() - start
   debug(`exit hook fired with signal: ${signal}, duration: ${duration}`)
 
-  debug(`awaiting exit promises(length: ${exitPromises.length})...`)
-  await Promise.allSettled(exitPromises)
+  const callbacks = [...beforeExitCallbacks]
+  beforeExitCallbacks.clear()
+  debug(
+    `awaiting exit promises(length: ${exitPromises.length}) and beforeExit callbacks(length: ${callbacks.length})...`,
+  )
+  await Promise.allSettled([
+    ...exitPromises,
+    ...callbacks.map(callback => callback()),
+  ])
 }
