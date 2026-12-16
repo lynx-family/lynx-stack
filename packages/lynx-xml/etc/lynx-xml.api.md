@@ -5,6 +5,30 @@
 ```ts
 
 // @public
+export function compileLynxXMLPage(source: string): CompileLynxXMLPageResult;
+
+// @public
+export type CompileLynxXMLPageResult = {
+    success: true;
+    xml: string;
+} | {
+    success: false;
+    message: string;
+};
+
+// @public
+export function lowerLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): LowerLynxXMLPageResult;
+
+// @public
+export type LowerLynxXMLPageResult = {
+    success: true;
+    script: string;
+} | {
+    success: false;
+    message: string;
+};
+
+// @public
 export interface LynxXMLAttribute {
     hasValue: boolean;
     name: string;

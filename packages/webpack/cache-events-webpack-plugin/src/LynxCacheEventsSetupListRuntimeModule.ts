@@ -13,7 +13,6 @@ type LynxCacheEventsSetupListRuntimeModule = new(
     LynxCacheEventsPluginOptions['setupListTransformer']
   >,
   isMainThread?: boolean,
-  preload?: boolean,
 ) => RuntimeModule;
 
 export function createLynxCacheEventsSetupListRuntimeModule(
@@ -27,7 +26,6 @@ export function createLynxCacheEventsSetupListRuntimeModule(
         LynxCacheEventsPluginOptions['setupListTransformer']
       >,
       public isMainThread = false,
-      private preload = false,
     ) {
       super(
         'webpack/runtime/lynx cache events setup list',
@@ -38,129 +36,99 @@ export function createLynxCacheEventsSetupListRuntimeModule(
     override generate(): string {
       const { Template } = this.compilation!.compiler.webpack;
 
-      // Main thread: native calls `renderPage` before ReactLynx loads; cache
-      // it and replay against the real one from `onLoaded`.
+      // Share one setup item so both callbacks replay in arrival order.
       const setupList = this.isMainThread
         ? [
           `{
       name: 'renderPage',
       setup: () => {
         const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
-        let renderPage = globalThis.renderPage;
-        const mockRenderPage = (...args) => {
-          if (cache.loaded) {
-            return renderPage && renderPage(...args);
-          }
-          cache.cachedActions.push({
-            type: 'renderPage',
-            data: { args },
-          });
-        };
-        Object.defineProperty(globalThis, 'renderPage', {
-          configurable: true,
-          get: () => mockRenderPage,
-          set: value => { renderPage = value; },
-        });
-
-${
-            this.preload
-              ? `        let updateGlobalProps = globalThis.updateGlobalProps;
-        const update = (...args) => {
-          if (cache.loaded) return updateGlobalProps?.(...args);
-          cache.cachedActions.push({ type: 'updateGlobalProps', data: { args } });
-        };
-        Object.defineProperty(globalThis, 'updateGlobalProps', {
-          configurable: true,
-          get: () => update,
-          set: value => { updateGlobalProps = value; },
-        });
-`
-              : ''
-          }        // Engine dispatch takes precedence over the global entry once a render
-        // listener exists. Cache one event (and flush once) for all its listeners.
         const engine = lynx.getEngine?.();
+        const gate = (name, type) => {
+          let callback = globalThis[name];
+          const invoke = (...args) => {
+            if (cache.loaded) return callback?.(...args);
+            cache.cachedActions.push({ type: name, data: { args } });
+          };
+          Object.defineProperty(globalThis, name, {
+            configurable: true,
+            get: () => invoke,
+            set: value => { callback = value; },
+          });
+
+          // Native switches to Engine dispatch once a listener is registered.
+          const listeners = new Set();
+          const dispatch = event => {
+            for (const listener of listeners) listener(event);
+          };
+          const receive = event => {
+            if (cache.loaded) return dispatch(event);
+            cache.cachedActions.push({ type: name, data: { event } });
+          };
+          return {
+            type, listeners, receive,
+            restore() {
+              Object.defineProperty(globalThis, name, {
+                configurable: true, writable: true, value: callback,
+              });
+            },
+            replay({ args, event }) {
+              if (!event && typeof globalThis[name] === 'function') {
+                globalThis[name](...args);
+              } else if (listeners.size) {
+                dispatch(event ?? { type, data: args, origin: 'Engine' });
+              } else {
+                return;
+              }
+              // Only a replayed first screen needs the implicit native flush.
+              if (name === 'renderPage' && typeof __FlushElementTree === 'function') {
+                __FlushElementTree();
+              }
+            },
+          };
+        };
+        const render = gate('renderPage', '__RenderPage');
+        const props = gate('updateGlobalProps', '__UpdateGlobalProps');
         let restoreEngine;
-        let listeners;
         if (engine) {
-          const type = '__RenderPage';
+          const lookup = name => name === render.type ? render : name === props.type ? props : undefined;
           const add = engine.addEventListener;
           const remove = engine.removeEventListener;
           const ownAdd = Object.getOwnPropertyDescriptor(engine, 'addEventListener');
           const ownRemove = Object.getOwnPropertyDescriptor(engine, 'removeEventListener');
-          listeners = new Set();
-          const receive = event => {
-            if (cache.loaded) {
-              for (const listener of listeners) listener(event);
-            } else {
-              cache.cachedActions.push({ type: 'engineRenderPage', data: { event } });
-            }
-          };
           engine.addEventListener = function(name, listener) {
-            if (!restoreEngine || name !== type) return add.apply(this, arguments);
-            if (!listeners.size) add.call(engine, type, receive);
-            listeners.add(listener);
+            const target = restoreEngine && lookup(name);
+            if (!target) return add.apply(this, arguments);
+            if (!target.listeners.size) add.call(engine, name, target.receive);
+            target.listeners.add(listener);
           };
           engine.removeEventListener = function(name, listener) {
-            if (name !== type || !listeners.delete(listener)) return remove.apply(this, arguments);
-            if (!listeners.size) remove.call(engine, type, receive);
+            const target = lookup(name);
+            if (!target?.listeners.delete(listener)) return remove.apply(this, arguments);
+            if (!target.listeners.size) remove.call(engine, name, target.receive);
           };
           restoreEngine = () => {
             if (ownAdd) engine.addEventListener = add;
             else delete engine.addEventListener;
             if (ownRemove) engine.removeEventListener = remove;
             else delete engine.removeEventListener;
-            if (listeners.size) {
+            for (const { type, listeners, receive } of [render, props]) {
+              if (!listeners.size) continue;
               remove.call(engine, type, receive);
               for (const listener of listeners) add.call(engine, type, listener);
+              listeners.clear();
             }
-            listeners.clear();
             restoreEngine = undefined;
           };
         }
 
         return () => {
-          Object.defineProperty(globalThis, 'renderPage', {
-            configurable: true,
-            writable: true,
-            value: renderPage,
-          });
-${
-            this.preload
-              ? `          Object.defineProperty(globalThis, 'updateGlobalProps', {
-            configurable: true, writable: true, value: updateGlobalProps,
-          });
-`
-              : ''
-          }          try {
+          render.restore();
+          props.restore();
+          try {
             for (const action of cache.cachedActions) {
-${
-            this.preload
-              ? `              if (action.type === 'updateGlobalProps') {
-                updateGlobalProps?.(...action.data.args);
-                continue;
-              }
-`
-              : ''
-          }              if (action.type === 'renderPage') {
-                if (typeof globalThis.renderPage === 'function') {
-                  globalThis.renderPage(...action.data.args);
-                } else if (listeners?.size) {
-                  const event = {
-                    type: '__RenderPage',
-                    data: action.data.args,
-                    origin: 'Engine',
-                  };
-                  for (const listener of listeners) listener(event);
-                } else {
-                  continue;
-                }
-              } else if (action.type === 'engineRenderPage' && listeners?.size) {
-                for (const listener of listeners) listener(action.data.event);
-              } else {
-                continue;
-              }
-              // Async replay is outside native's implicit first-screen flush.
-              if (typeof __FlushElementTree === 'function') __FlushElementTree();
+              if (action.type === 'renderPage') render.replay(action.data);
+              if (action.type === 'updateGlobalProps') props.replay(action.data);
             }
           } finally {
             restoreEngine?.();

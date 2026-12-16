@@ -149,9 +149,6 @@ describe('application startup preload', () => {
       renderPage: () => {
         events.push('render');
       },
-      updateGlobalProps: () => {
-        events.push('props');
-      },
       lynx: {
         SystemInfo: { platform },
         getApp: () => app,
@@ -190,7 +187,6 @@ describe('application startup preload', () => {
   it('replays early calls in order after the entry runs', async () => {
     const { context, events, fetchBundle, wait } = start('Harmony');
     context.renderPage();
-    context.updateGlobalProps();
     expect(events).toEqual([]);
     await context.module.exports;
     expect(events).toEqual([
@@ -200,7 +196,6 @@ describe('application startup preload', () => {
       'run',
       'run',
       'registered',
-      'props',
       'registered',
     ]);
     expect(wait).not.toHaveBeenCalled();

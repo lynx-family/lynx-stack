@@ -3,5 +3,5 @@
  */
 {
   "extends": "../../api-extractor.json",
-  "mainEntryPointFilePath": "<projectFolder>/lib/parser/index.d.ts",
+  "mainEntryPointFilePath": "<projectFolder>/api.d.ts",
 }

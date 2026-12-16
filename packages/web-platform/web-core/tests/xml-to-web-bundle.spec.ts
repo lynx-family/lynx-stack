@@ -19,6 +19,7 @@
 import './jsdom.js';
 import { describe, expect, test } from '@rstest/core';
 import * as CSS from '@lynx-js/css-serializer';
+import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +42,7 @@ import { executeTemplate } from '../ts/server/deploy.js';
 import {
   diagnoseDiscardedAtRules,
   encodeLynxXML,
+  lowerLynxXMLPage,
   xmlToTasmJSON,
 } from '../ts/encode/index.js';
 import { createTestLynxViewInstance } from './createTestLynxViewInstance.js';
@@ -873,6 +875,29 @@ describe('XML markup document to web bundle', () => {
       mts.__FlushElementTree();
       return { rootDom, mts, engine, native, ssrPage };
     }
+
+    test('can combine a parsed page and its main script without a chunk loader', () => {
+      const doc = parseLynxXML(`
+        <lynx engine-version="4.2">
+          <page><text id="title">Hello</text></page>
+          <script thread="main">
+            lynx.getEngine().addEventListener('__RenderPage', () => {
+              const title = __QuerySelector(__GetPageElement(), '#title', {});
+              __SetAttribute(__GetChildren(title)[0], 'text', 'Ready');
+            });
+          </script>
+        </lynx>`);
+      if (!doc.success || !doc.page) throw new Error('Expected a parsed page');
+      const result = lowerLynxXMLPage(doc.page);
+      if (!result.success) throw new Error(result.message);
+      expect(result.script).not.toContain('__LoadLepusChunk');
+      const { mts } = runInClientMainThread({
+        root: `${result.script}\n${doc.mainThreadScript}`,
+      });
+      const page = mts.__GetPageElement() as HTMLElement;
+      const title = mts.__QuerySelector(page, '#title', {}) as HTMLElement;
+      expect(mts.__GetChildren(title)[0]?.getAttribute('text')).toBe('Ready');
+    });
 
     test('renders a static <page> without <script thread="main"> on both SSR and CSR', () => {
       const source = [

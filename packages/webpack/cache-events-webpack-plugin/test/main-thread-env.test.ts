@@ -129,8 +129,7 @@ describe('main-thread environment before async startup', () => {
 });
 
 it('isolates startup failure cleanup to the preloaded entry', async () => {
-  const entry =
-    'data:text/javascript,updateGlobalProps("early"); throw failure;';
+  const entry = 'data:text/javascript,renderPage("early"); throw failure;';
   const compiler = rspack({
     mode: 'development',
     devtool: false,
@@ -169,18 +168,18 @@ it('isolates startup failure cleanup to the preloaded entry', async () => {
     expect(stats?.hasErrors()).toBe(false);
     const failure = new Error('startup failed');
     for (const name of ['plain', 'preload']) {
-      const updateGlobalProps = rstest.fn();
+      const renderPage = rstest.fn();
       const context = vm.createContext({
         lynx: {},
-        updateGlobalProps,
+        renderPage,
         failure,
       });
       const asset = stats?.compilation.getAsset(`${name}__main-thread.js`);
       expect(() => {
         vm.runInContext(asset!.source.source().toString(), context);
       }).toThrow(failure);
-      expect(updateGlobalProps).toHaveBeenCalledTimes(name === 'plain' ? 1 : 0);
-      expect(context['updateGlobalProps']).toBe(updateGlobalProps);
+      expect(renderPage).toHaveBeenCalledTimes(name === 'plain' ? 1 : 0);
+      expect(context['renderPage']).toBe(renderPage);
     }
   } finally {
     await promisify(compiler.close.bind(compiler))();
