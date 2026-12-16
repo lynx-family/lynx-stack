@@ -32,6 +32,39 @@ const external = (libraryName: string | string[]) => ({
   background: { sectionPath: 'component' },
 });
 
+describe('startup preload configuration', () => {
+  it('rejects inconsistent settings across namespace subpaths', () => {
+    expect(() =>
+      new ExternalsLoadingPlugin({
+        mainThreadLayer: 'main-thread',
+        backgroundLayer: 'background',
+        externals: {
+          component: external('Component'),
+          'component/subpath': {
+            ...external(['Component', 'Nested']),
+            startupPreload: false,
+          },
+        },
+      })
+    ).toThrow('Inconsistent startupPreload for namespace Component');
+  });
+
+  it('requires a static namespace to preload', () => {
+    expect(() =>
+      new ExternalsLoadingPlugin({
+        mainThreadLayer: 'main-thread',
+        backgroundLayer: 'background',
+        externals: {
+          component: {
+            ...external('Component'),
+            libraryName: { expr: 'select()' },
+          },
+        },
+      })
+    ).toThrow('startupPreload requires a static libraryName');
+  });
+});
+
 describe('application startup preload', () => {
   let directory: string;
   let source: string;

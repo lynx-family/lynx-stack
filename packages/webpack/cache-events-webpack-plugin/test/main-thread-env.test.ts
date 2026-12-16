@@ -1,11 +1,15 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { promisify } from 'node:util';
 import vm from 'node:vm';
 
 import { rspack } from '@rspack/core';
 import { describe, expect, it, rstest } from '@rstest/core';
 
+import { RuntimeGlobals as LynxRuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
+
+import { LynxCacheEventsPlugin } from '../src/LynxCacheEventsPlugin.js';
 import { createLynxCacheEventsRuntimeModule } from '../src/LynxCacheEventsRuntimeModule.js';
 import { createLynxCacheEventsSetupListRuntimeModule } from '../src/LynxCacheEventsSetupListRuntimeModule.js';
 
@@ -122,4 +126,63 @@ describe('main-thread environment before async startup', () => {
     expect(vm.runInContext('"NativeModules" in globalThis', withoutGlobals))
       .toBe(false);
   });
+});
+
+it('isolates startup failure cleanup to the preloaded entry', async () => {
+  const entry =
+    'data:text/javascript,updateGlobalProps("early"); throw failure;';
+  const compiler = rspack({
+    mode: 'development',
+    devtool: false,
+    entry: {
+      'plain__main-thread': entry,
+      'preload__main-thread': entry,
+    },
+    output: {
+      chunkLoading: 'lynx',
+      enabledChunkLoadingTypes: [],
+      publicPath: '',
+    },
+    plugins: [new LynxCacheEventsPlugin()],
+  });
+
+  // Both entries have startup. Only one can wait for external namespaces.
+  compiler.hooks.thisCompilation.tap('Startup', compilation => {
+    compilation.hooks.additionalTreeRuntimeRequirements.tap(
+      'Startup',
+      (_, set) => {
+        set.add(rspack.RuntimeGlobals.startup);
+      },
+    );
+    compilation.hooks.runtimeRequirementInTree.for(
+      rspack.RuntimeGlobals.startup,
+    )
+      .tap('Startup', (chunk, set) => {
+        if (chunk.name === 'preload__main-thread') {
+          set.add(LynxRuntimeGlobals.lynxStartupPreload);
+        }
+      });
+  });
+  compiler.hooks.shouldEmit.tap('Startup', () => false);
+  try {
+    const stats = await promisify(compiler.run.bind(compiler))();
+    expect(stats?.hasErrors()).toBe(false);
+    const failure = new Error('startup failed');
+    for (const name of ['plain', 'preload']) {
+      const updateGlobalProps = rstest.fn();
+      const context = vm.createContext({
+        lynx: {},
+        updateGlobalProps,
+        failure,
+      });
+      const asset = stats?.compilation.getAsset(`${name}__main-thread.js`);
+      expect(() => {
+        vm.runInContext(asset!.source.source().toString(), context);
+      }).toThrow(failure);
+      expect(updateGlobalProps).toHaveBeenCalledTimes(name === 'plain' ? 1 : 0);
+      expect(context['updateGlobalProps']).toBe(updateGlobalProps);
+    }
+  } finally {
+    await promisify(compiler.close.bind(compiler))();
+  }
 });
