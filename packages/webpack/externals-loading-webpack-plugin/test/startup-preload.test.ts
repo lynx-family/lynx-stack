@@ -70,7 +70,14 @@ describe('application startup preload', () => {
   let source: string;
   let background: string;
 
-  async function compile(mixed: boolean) {
+  async function compile(
+    mode: 'platform' | 'sync' | 'background-async' | 'mixed',
+  ) {
+    const mixed = mode === 'mixed';
+    const appExternal = (name: string | string[]) => ({
+      ...external(name),
+      async: mode === 'platform' ? predicate : false,
+    });
     await new Promise<void>((resolve, reject) => {
       const compiler = rspack({
         mode: 'development',
@@ -116,9 +123,16 @@ describe('application startup preload', () => {
                 },
               }
               : {
-                component: external('Component'),
-                'component-alias': external('Alias'),
-                'component/subpath': external(['Component', 'Nested']),
+                component: appExternal('Component'),
+                'component-alias': appExternal('Alias'),
+                'component/subpath': appExternal(['Component', 'Nested']),
+                backgroundOnly: {
+                  libraryName: 'BackgroundOnly',
+                  background: { sectionPath: 'other' },
+                  async: true,
+                  startupPreload: mode === 'background-async',
+                  url: 'background-only.bundle',
+                },
                 unused: {
                   ...external('Unused'),
                   startupPreload: false,
@@ -141,7 +155,7 @@ describe('application startup preload', () => {
 
   beforeAll(async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lynx-preload-'));
-    await compile(false);
+    await compile('platform');
     source = await fs.readFile(
       path.join(directory, 'app__main-thread.js'),
       'utf8',
@@ -234,12 +248,43 @@ describe('application startup preload', () => {
     expect(fetchBundle).toHaveBeenCalledTimes(1);
   });
 
+  it('omits the main-thread cache for synchronous preloads even with an async background external', async () => {
+    await compile('background-async');
+    const sync = await fs.readFile(
+      path.join(directory, 'app__main-thread.js'),
+      'utf8',
+    );
+    expect(sync).not.toContain('__webpack_require__.lynx_ce');
+    expect(source).toContain('__webpack_require__.lynx_ce');
+    const { events, wait } = start('Harmony', 0, sync);
+    expect(events).toEqual(['load', 'init', 'run', 'run', 'run']);
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(() => start('Harmony', 1, sync)).toThrow('Failed to fetch');
+  });
+
+  it('preloads synchronous externals before both entries without injecting a cache', async () => {
+    await compile('sync');
+    for (const file of ['app__main-thread.js', 'background.js']) {
+      const bundle = await fs.readFile(path.join(directory, file), 'utf8');
+      expect(bundle).not.toContain('__webpack_require__.lynx_ce');
+      expect(bundle).not.toContain('const startEntry =');
+      expect(start('Harmony', 0, bundle).events).toEqual([
+        'load',
+        'init',
+        'run',
+        'run',
+        'run',
+      ]);
+    }
+  });
+
   it('propagates sync failure while observing earlier async rejections', async () => {
-    await compile(true);
+    await compile('mixed');
     const mixed = await fs.readFile(
       path.join(directory, 'mixed__main-thread.js'),
       'utf8',
     );
+    expect(mixed).toContain('__webpack_require__.lynx_ce');
     const requests: string[] = [];
     expect(() => start('Harmony', 1, mixed, requests)).toThrow(
       'Failed to fetch',

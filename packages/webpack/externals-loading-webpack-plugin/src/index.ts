@@ -413,9 +413,16 @@ export class ExternalsLoadingPlugin {
     const externalsLoadingPluginOptions = this.options;
     const externals = externalsLoadingPluginOptions.externals ?? {};
 
-    const hasPreload = Object.values(externals).some(item =>
-      item.startupPreload
-    );
+    const asyncPreloadLayers = new Set<string>();
+    for (const item of Object.values(externals)) {
+      if (!item.startupPreload || item.async === false) continue;
+      if (item.mainThread?.sectionPath) {
+        asyncPreloadLayers.add(externalsLoadingPluginOptions.mainThreadLayer);
+      }
+      if (item.background?.sectionPath) {
+        asyncPreloadLayers.add(externalsLoadingPluginOptions.backgroundLayer);
+      }
+    }
     class ExternalsLoadingRuntimeModule extends RuntimeModule {
       constructor(
         public runtimeRequirements: Set<string>,
@@ -424,7 +431,7 @@ export class ExternalsLoadingPlugin {
         super(
           'externals-loading-runtime',
           // Install the preload wrapper inside the cache-events startup wrapper.
-          hasPreload
+          asyncPreloadLayers.has(options.layer)
             ? RuntimeModule.STAGE_ATTACH + 1
             : RuntimeModule.STAGE_TRIGGER,
         );
@@ -757,7 +764,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
           loadCode.add(load);
         }
 
-        return [
+        const code = [
           runtimeGlobalsInit,
           loadExternalFunc,
           ...[...url2fetchCode.entries()].map(([urlKey, fetchCode], index) =>
@@ -766,8 +773,10 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             });`
           ),
           ...loadCode,
-          ...(preloadNames.size > 0 && this.chunk?.hasRuntime()
-            ? [`
+        ];
+        if (preloadNames.size > 0 && this.chunk?.hasRuntime()) {
+          if (asyncPreloadLayers.has(chunkLayer)) {
+            code.push(`
 const startEntry = ${compiler.webpack.RuntimeGlobals.startup};
 ${compiler.webpack.RuntimeGlobals.startup} = () => {
   const globals = ${lynxExternalGlobal};
@@ -785,9 +794,15 @@ ${compiler.webpack.RuntimeGlobals.startup} = () => {
     throw error;
   }
   return pending.length ? Promise.all(pending).then(() => startEntry()) : startEntry();
-};`]
-            : []),
-        ].join('\n');
+};`);
+          } else {
+            // Read the deferred getters before entry without forcing startup and its cache.
+            for (const name of preloadNames) {
+              code.push(`void ${lynxExternalGlobal}[${name}];`);
+            }
+          }
+        }
+        return code.join('\n');
       }
     }
 
@@ -805,14 +820,14 @@ ${compiler.webpack.RuntimeGlobals.startup} = () => {
     compiler.hooks.compilation.tap(
       ExternalsLoadingRuntimeModule.name,
       compilation => {
-        const preloadEntries = new WeakSet<Chunk>();
+        const asyncPreloadEntries = new WeakSet<Chunk>();
         // Rspack only preserves built-in requirements across the native boundary.
         // Publish the custom marker during JS runtime requirement resolution.
         compilation.hooks.runtimeRequirementInTree.for(
           compiler.webpack.RuntimeGlobals.startup,
         )
           .tap(ExternalsLoadingRuntimeModule.name, (chunk, requirements) => {
-            if (preloadEntries.has(chunk)) {
+            if (asyncPreloadEntries.has(chunk)) {
               requirements.add(LynxRuntimeGlobals.lynxStartupPreload);
             }
           });
@@ -834,16 +849,11 @@ ${compiler.webpack.RuntimeGlobals.startup} = () => {
                 // Skip chunks without a layer
                 return;
               }
-              if (
-                chunk.hasRuntime()
-                && hasPreload
-                && (layer === externalsLoadingPluginOptions.mainThreadLayer
-                  || layer === externalsLoadingPluginOptions.backgroundLayer)
-              ) {
+              if (chunk.hasRuntime() && asyncPreloadLayers.has(layer)) {
                 runtimeRequirements.add(
                   compiler.webpack.RuntimeGlobals.startup,
                 );
-                preloadEntries.add(chunk);
+                asyncPreloadEntries.add(chunk);
               }
               runtimeRequirements.add(
                 compiler.webpack.RuntimeGlobals.publicPath,
