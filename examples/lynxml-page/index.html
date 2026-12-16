@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lynx Stack · Postcards</title>
+    <link rel="icon" href="data:,">
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@lynx-js/web-core-canary@0.31.0-canary-20261216-7d364a0d/dist/client_prod/static/css/client.css"
+      integrity="sha256-WadflpWmMxdMjEyiKYgkICw9U/L0frFLI6iBDwJeysg="
+      crossorigin="anonymous"
+    >
+    <script type="module">
+    // Start the two cross-origin workers through local module imports.
+      const client = document.getElementById('lynx-client').src;
+      const decoder =
+        new URL('async/web-core-template-loader-thread.js', client).href;
+      const entries = new Set([
+        decoder,
+        new URL('async/web-core-worker-chunk.js', client).href,
+      ]);
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(url, options) {
+          if (entries.delete(url.href)) {
+            if (!entries.size) window.Worker = NativeWorker;
+            let code = `import ${JSON.stringify(url.href)};`;
+            // A file: page cannot load script Blob URLs created by the decoder.
+            if (url.href === decoder && location.protocol === 'file:') {
+              code +=
+                'URL.createObjectURL = blob => new FileReaderSync().readAsDataURL(blob);';
+            }
+            url = 'data:text/javascript,' + encodeURIComponent(code);
+          }
+          super(url, options);
+        }
+      };
+    </script>
+    <script
+      id="lynx-client"
+      type="module"
+      src="https://cdn.jsdelivr.net/npm/@lynx-js/web-core-canary@0.31.0-canary-20261216-7d364a0d/dist/client_prod/static/js/client.js"
+      integrity="sha256-bQK5TItbIAJUZgWu8G8zPfGixcsXxKeEr/n4tr90UAk="
+      crossorigin="anonymous"
+    ></script>
+    <style>
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      background: #eef1f8;
+      font-family: system-ui, sans-serif;
+    }
+    body > lynx-view {
+      width: min(92vw, 720px);
+      margin: 24px 0;
+      border-radius: 20px;
+      box-shadow: 0 16px 44px #151c4218, 0 2px 6px #151c420a;
+    }
+    </style>
+  </head>
+  <body>
+    <lynx-view height="auto"></lynx-view>
+    <script type="module">
+    const lynxml = `<!doctype lynx>
+<lynx engine-version="4.2">
+  <page class="postcard">
+    <view class="row header">
+      <view class="row">
+        <view class="row stripes">
+          <view class="stripe cyan"></view>
+          <view class="stripe blue"></view>
+          <view class="stripe coral"></view>
+        </view>
+        <text class="name">Lynx Stack</text>
+      </view>
+      <view class="row">
+        <text class="number" id="number">01</text>
+        <view class="rule"></view>
+        <text class="number total">03</text>
+      </view>
+    </view>
+    <view class="cover lynx" id="cover">
+      <view class="orbit outer">
+        <view class="dot coral"></view>
+      </view>
+      <view class="orbit inner">
+        <view class="dot cyan"></view>
+      </view>
+      <image
+        id="lynx"
+        class="mark"
+        src="https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/examples/react/src/assets/lynx-logo.png"
+        mode="aspectFit"
+        aria-label="Lynx logo"
+      ></image>
+      <image
+        id="react"
+        class="mark hidden"
+        src="https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/examples/react/src/assets/react-logo.png"
+        mode="aspectFit"
+        aria-label="ReactLynx logo"
+      ></image>
+      <image
+        id="rspeedy"
+        class="mark hidden"
+        src="https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/website/docs/public/rspeedy.png"
+        mode="aspectFit"
+        aria-label="Rspeedy mascot"
+      ></image>
+    </view>
+    <view class="footer">
+      <view class="row controls">
+        <text class="title" id="title">Lynx</text>
+        <view class="row">
+          <view class="button" id="previous" role="button" aria-label="Previous card">
+            <view class="arrow left"></view>
+          </view>
+          <view class="button next" id="next" role="button" aria-label="Next card">
+            <view class="arrow right"></view>
+          </view>
+        </view>
+      </view>
+      <text class="description" id="description">Build native interfaces for iOS, Android, and the web with JavaScript and CSS.</text>
+    </view>
+  </page>
+
+  <script thread="main">
+    const cards = [
+      {
+        id: 'lynx',
+        title: 'Lynx',
+        description: 'Build native interfaces for iOS, Android, and the web with JavaScript and CSS.',
+      },
+      {
+        id: 'react',
+        title: 'ReactLynx',
+        description: 'Use React components and hooks to build interactive Lynx screens.',
+      },
+      {
+        id: 'rspeedy',
+        title: 'Rspeedy',
+        description: 'Preview changes as you code and bundle your Lynx app with Rspack.',
+      },
+    ];
+    const engine = lynx.getEngine();
+    engine.addEventListener('__RenderPage', () => {
+      const page = __GetPageElement();
+      const find = id => __QuerySelector(page, '#' + id, {});
+      const cover = find('cover');
+      const number = __GetChildren(find('number'))[0];
+      const title = __GetChildren(find('title'))[0];
+      const description = __GetChildren(find('description'))[0];
+      let index = 0;
+
+      function turn(step) {
+        __SetClasses(find(cards[index].id), 'mark hidden');
+        index = (index + step + cards.length) % cards.length;
+        const card = cards[index];
+        __SetClasses(cover, 'cover ' + card.id);
+        __SetClasses(find(card.id), 'mark');
+        __SetAttribute(number, 'text', String(index + 1).padStart(2, '0'));
+        __SetAttribute(title, 'text', card.title);
+        __SetAttribute(description, 'text', card.description);
+        __FlushElementTree();
+      }
+
+      function bind(id, step) {
+        const button = find(id);
+        const options = {};
+        const onTap = () => turn(step);
+        __AddEventListener(button, 'tap', onTap, options);
+        lynx.getNative().addEventListener('__DestroyLifetime', () => {
+          __RemoveEventListener(button, 'tap', onTap, options);
+        }, { once: true });
+      }
+      bind('previous', -1);
+      bind('next', 1);
+    }, { once: true });
+  <\/script>
+
+  <style>
+    .postcard {
+      display: flex;
+      flex-direction: column;
+      padding: 0 28rpx;
+      background-color: #ffffff;
+      border-radius: 20px;
+    }
+    .row {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+    }
+    .header {
+      justify-content: space-between;
+      padding: 20px 5px;
+    }
+    .stripes {
+      margin: 0 12px 0 4px;
+      overflow: visible;
+    }
+    .stripe {
+      width: 6px;
+      height: 18px;
+      margin-right: 2px;
+      border-radius: 2px;
+      transform: rotate(18deg);
+    }
+    .cyan {
+      background-color: #36d9e4;
+    }
+    .blue {
+      background-color: #576aff;
+    }
+    .coral {
+      background-color: #ff7053;
+    }
+    .name {
+      font-size: 18px;
+      font-weight: 700;
+      color: #171a2a;
+    }
+    .number {
+      font-size: 14px;
+      font-weight: 600;
+      color: #171a2a;
+      letter-spacing: 1px;
+    }
+    .rule {
+      width: 35px;
+      height: 1px;
+      margin: 0 12px;
+      background-color: #c7cad8;
+    }
+    .total {
+      color: #717589;
+    }
+    .cover {
+      display: flex;
+      position: relative;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 360rpx;
+      min-height: 230px;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: #14172c;
+    }
+    .lynx {
+      background-image: linear-gradient(135deg, #106979, #101c38 38%, #18152f 65%, #763b69);
+    }
+    .react {
+      background-image: linear-gradient(135deg, #16539a, #141936 40%, #102a44 68%, #168b94);
+    }
+    .rspeedy {
+      background-image: linear-gradient(135deg, #794579, #271930 38%, #311928 68%, #b35232);
+    }
+    .orbit {
+      position: absolute;
+      overflow: visible;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 50%;
+    }
+    .outer {
+      width: 478rpx;
+      height: 478rpx;
+      min-width: 294px;
+      min-height: 294px;
+      transform: rotate(32deg);
+    }
+    .inner {
+      width: 292rpx;
+      height: 292rpx;
+      min-width: 184px;
+      min-height: 184px;
+      transform: rotate(150deg);
+    }
+    .dot {
+      position: absolute;
+      top: 50%;
+      left: -5px;
+      margin-top: -4px;
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+    }
+    .mark {
+      width: 60%;
+      height: 54%;
+    }
+    .hidden {
+      display: none;
+    }
+    .footer {
+      display: flex;
+      flex-direction: column;
+      padding: 20px 5px 26px;
+    }
+    .controls {
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: #14182a;
+    }
+    .description {
+      font-size: 16px;
+      line-height: 23px;
+      color: #555e73;
+    }
+    .button {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      border: 1px solid #cbd0dc;
+      align-items: center;
+      justify-content: center;
+    }
+    .next {
+      background-color: #171b30;
+      border-color: #171b30;
+      margin-left: 10px;
+    }
+    .button:active {
+      opacity: 0.7;
+    }
+    .arrow {
+      width: 11px;
+      height: 11px;
+      transform: rotate(45deg);
+    }
+    .left {
+      border-left: 2px solid #171b30;
+      border-bottom: 2px solid #171b30;
+      margin-left: 4px;
+    }
+    .right {
+      border-right: 2px solid #ffffff;
+      border-top: 2px solid #ffffff;
+      margin-right: 4px;
+    }
+  </style>
+</lynx>
+`;
+      const view = document.querySelector('lynx-view');
+      const blob = new Blob([lynxml], { type: 'application/xml' });
+      const url = URL.createObjectURL(blob);
+
+      // Under file:// the decoder worker cannot read the page's Blob URL.
+      view.addEventListener('fetch', event => {
+        if (event.request.url === url) {
+          event.respondWith(new Response(blob));
+        }
+      });
+      view.setAttribute('url', url);
+      window.addEventListener('pagehide', event => {
+        if (!event.persisted) URL.revokeObjectURL(url);
+      });
+    </script>
+  </body>
+</html>
