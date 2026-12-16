@@ -34,7 +34,7 @@ function setupStartup(start: () => unknown) {
   vm.runInContext(runtimeModule.generate()!, context);
   vm.runInContext('renderPage("early")', context);
   expect(renderPage).not.toHaveBeenCalled();
-  return { startEntry: runtime.x, renderPage };
+  return { startEntry: runtime.x, renderPage, context };
 }
 
 describe('startup return values', () => {
@@ -45,12 +45,25 @@ describe('startup return values', () => {
     expect(renderPage).toHaveBeenCalledWith('early');
   });
 
-  it('propagates synchronous throws directly', () => {
+  it('releases the cache and propagates the original synchronous error even if replay throws', () => {
     const failure = new Error('entry failed');
-    const { startEntry } = setupStartup(() => {
+    const { startEntry, renderPage, context } = setupStartup(() => {
       throw failure;
     });
+    renderPage.mockImplementationOnce(() => {
+      throw new Error('replay failed');
+    });
     expect(startEntry).toThrow(failure);
+    expect(renderPage).toHaveBeenCalledWith('early');
+    expect(context['renderPage']).toBe(renderPage);
+    expect(vm.runInContext('__webpack_require__.lynx_ce', context))
+      .toMatchObject({
+        loaded: true,
+        cachedActions: [],
+        setupList: [],
+      });
+    vm.runInContext('renderPage("live")', context);
+    expect(renderPage).toHaveBeenLastCalledWith('live');
   });
 
   it('retains finally semantics for a rejected startup', async () => {
