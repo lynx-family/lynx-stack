@@ -157,7 +157,6 @@ jobs:
       runs-on: lynx-custom-container
       is-web: true
       codecov-flags: "e2e"
-      web-report-name: "playwright-web-elements-shard${{ matrix.shard }}"
       web-report-path: "packages/web-platform/web-elements/playwright-report"
       run: |
         echo "open files limit before: soft=$(ulimit -Sn), hard=$(ulimit -Hn)"
@@ -600,8 +599,7 @@ jobs:
       - web-core-e2e
       - website
     if: always()
-    runs-on: lynx-ubuntu-26.04-medium
-    permissions: {}
+    runs-on: ubuntu-26.04
     name: Done
     steps:
       - run: exit 1
