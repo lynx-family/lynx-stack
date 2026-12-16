@@ -222,6 +222,7 @@ async function loop(
 
   function exit(code?: number) {
     cancel('exiting...')
+    process.stdin.pause()
     // biome-ignore lint/correctness/useHookAtTopLevel: not react hooks
     const rspeedy = options.api.useExposed<ExposedAPI>(
       Symbol.for('rspeedy.api'),

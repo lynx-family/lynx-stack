@@ -239,4 +239,38 @@ describe('PluginQRCode - CLI Shortcuts', () => {
       unregister()
     })
   })
+
+  test('pauses stdin before exiting when user quits', async () => {
+    const { selectKey, isCancel } = await import('@clack/prompts')
+    vi.mocked(selectKey).mockResolvedValue('q')
+    vi.mocked(isCancel).mockReturnValue(false)
+
+    const pauseSpy = vi.spyOn(process.stdin, 'pause').mockReturnThis()
+    const exit = vi.fn()
+    const lynxConfig = createLynxConfig()
+
+    const api = {
+      getNormalizedConfig: vi.fn().mockReturnValue({
+        dev: { assetPrefix: 'https://example.com/' },
+      }),
+      useExposed: vi.fn((id: symbol) => {
+        if (id === Symbol.for('rspeedy.api')) {
+          return { exit }
+        }
+        return lynxConfig
+      }),
+    } as unknown as RsbuildPluginAPI
+
+    await registerConsoleShortcuts({
+      api,
+      entries: ['foo'],
+      schema: i => i,
+      port: 3000,
+      showQRCode: false,
+    })
+
+    await expect.poll(() => exit).toHaveBeenCalledWith(1)
+    expect(pauseSpy).toHaveBeenCalledTimes(1)
+    pauseSpy.mockRestore()
+  })
 })
