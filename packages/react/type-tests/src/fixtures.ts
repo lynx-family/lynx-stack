@@ -26,7 +26,7 @@ export function loadEngineCssSpec(): EngineCssSpec {
   return JSON.parse(raw) as EngineCssSpec;
 }
 
-// Numeric unitless properties adapted from React (MIT, see NOTICE.md):
+// Numeric unitless properties from React DOM's isUnitlessNumber list:
 // https://github.com/facebook/react/blob/bd1b10d8245dafb4aa78bd459ea546464fd0faa0/packages/react-dom-bindings/src/shared/isUnitlessNumber.js
 export const REACT_UNITLESS_PROPERTIES: readonly string[] = [
   'animationIterationCount',
@@ -102,7 +102,7 @@ export const REACT_UNITLESS_PROPERTIES: readonly string[] = [
   'WebkitFlexPositive',
 ];
 
-// Style fixtures adapted from DefinitelyTyped (MIT, see NOTICE.md):
+// Representative React CSSProperties style fixtures:
 // https://github.com/DefinitelyTyped/DefinitelyTyped/blob/a8a179ca7520a9983c401c8c0bd4c203aa6868fc/types/react/test/cssProperties.tsx
 export const DEFINITELY_TYPED_REACT_STYLES: readonly Record<string, unknown>[] = [
   { fontWeight: 'initial' },
