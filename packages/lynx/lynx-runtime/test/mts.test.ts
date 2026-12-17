@@ -885,8 +885,13 @@ describe('MTS page flush', () => {
     hostGlobal.cancelAnimationFrame = cancelRaf;
 
     hostGlobal.lynx = { getNative: () => native1 };
+    let destroyCallError: unknown;
     const destroyListener = vi.fn(() => {
-      expect(() => requestNextFlush()).toThrow(/destroying or destroyed/);
+      try {
+        requestNextFlush();
+      } catch (err) {
+        destroyCallError = err;
+      }
     });
     onDestroy(destroyListener);
     requestNextFlush();
@@ -896,6 +901,10 @@ describe('MTS page flush', () => {
       .toThrow('cancel failed');
     expect(cancelRaf).toHaveBeenCalledExactlyOnceWith(0);
     expect(destroyListener).toHaveBeenCalledTimes(1);
+    expect(destroyCallError).toBeInstanceOf(Error);
+    expect((destroyCallError as Error).message).toMatch(
+      /destroying or destroyed/,
+    );
     expect(() => requestNextFlush()).toThrow(/destroying or destroyed/);
 
     // Even if the stale callback fires anyway, identity + destroyed guard skips flush.
