@@ -3,8 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  formatLynxXmlValidationIssues,
   normalizeLynxXmlArtifact,
   toNativeLynxXmlArtifact,
+  validateLynxXmlArtifact,
 } from '@lynx-js/genui-lynx-xml';
 
 import { getLynxXmlAgentService } from './lynx-xml-agent.js';
@@ -140,18 +142,34 @@ export function createLynxXmlBenchAdapter(
         }
 
         finalText = generated.text;
+        let repairErrors: string[] = [];
         try {
           if (postprocessError) throw postprocessError;
           finalText = normalizeLynxXmlArtifact(generated.text);
           nativeText = toNativeLynxXmlArtifact(finalText);
-          finalErrors = [];
-          finalValid = true;
+          const staticCheck = validateLynxXmlArtifact(nativeText, {
+            disallowBackgroundScript: true,
+          });
+          if (staticCheck.ok) {
+            finalErrors = [];
+            finalValid = true;
+          } else {
+            finalErrors = formatLynxXmlValidationIssues(staticCheck.issues);
+            const shownText = generated.metadata?.modelOutput ?? generated.text;
+            repairErrors = formatLynxXmlValidationIssues(staticCheck.issues, {
+              genuiContract: true,
+              includePositions: shownText === nativeText,
+            });
+            finalValid = false;
+          }
         } catch (error) {
           finalErrors = [
             (error instanceof GenerationPostprocessError
               ? error
               : new GenerationPostprocessError(error, generated)).message,
           ];
+          repairErrors = finalErrors;
+          finalValid = false;
         }
         attempts.push({
           index,
@@ -174,7 +192,7 @@ export function createLynxXmlBenchAdapter(
             },
             repairPrompt:
               `Fix the following validation errors and return the complete Lynx XML artifact:\n${
-                finalErrors.join('\n')
+                repairErrors.join('\n')
               }`,
           });
         }

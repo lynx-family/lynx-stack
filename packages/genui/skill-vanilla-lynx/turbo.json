@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "outputs": ["scripts/**"]
+      "outputs": ["dist/**", "scripts/**"]
     },
     "test": {
       "dependsOn": ["build"],

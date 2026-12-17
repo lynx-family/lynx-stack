@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -58,6 +59,41 @@ test('bundled script preserves shebang, node-only imports, and third-party licen
       spec.startsWith('node:'),
       `unexpected runtime import "${spec}" in bundled script`,
     );
+  }
+});
+
+test('package exports keep published resources resolvable and checker core Node-free', async () => {
+  const require = createRequire(import.meta.url);
+  const exportedSubpaths = [
+    '@lynx-js/skill-vanilla-lynx/checker',
+    '@lynx-js/skill-vanilla-lynx/SKILL.md',
+    '@lynx-js/skill-vanilla-lynx/references/lynxml.md',
+    '@lynx-js/skill-vanilla-lynx/scripts/check-lynxml.mjs',
+    '@lynx-js/skill-vanilla-lynx/assets/examples/counter.lynxml',
+  ];
+  for (const specifier of exportedSubpaths) {
+    const resolved = require.resolve(specifier);
+    assert.ok(resolved.length > 0, `expected resolved path for ${specifier}`);
+  }
+
+  const corePath = fileURLToPath(
+    new URL('../dist/check-lynxml-core.js', import.meta.url),
+  );
+  const coreContent = await readFile(corePath, 'utf8');
+  const coreImports = [
+    ...coreContent.matchAll(
+      /^\s*import\s+(?:[^\s'"][^'"]*from\s+)?['"]([^'"]+)['"]/gm,
+    ),
+  ].map((match) => match[1]);
+  assert.deepEqual(coreImports.sort(), ['acorn', 'eslint-scope']);
+
+  const protoCheck = checkLynxmlSource(
+    '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">toString(); constructor; __proto__;</script></lynx>',
+  );
+  assert.equal(protoCheck.ok, false);
+  assert.ok(protoCheck.issues.length >= 3);
+  for (const issue of protoCheck.issues) {
+    assert.equal(issue.hint, undefined);
   }
 });
 

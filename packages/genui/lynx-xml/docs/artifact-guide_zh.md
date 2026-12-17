@@ -58,6 +58,7 @@ const nativeSource = toNativeLynxXmlArtifact(source);
 - `assembleLynxXmlArtifact` 提取模型输出并检查声明式页面，在交互代码前内联 `@lynx-js/lynx-runtime/iife/mts`。主线程脚本直接使用全局的 `LynxRuntime`，无需导入或复制 SDK。
 - `normalizeLynxXmlArtifact` 从说明文字或代码围栏中提取完整产物，补齐缺失的 doctype 并校验结构。已有的纯脚本产物也可使用该接口。
 - `toNativeLynxXmlArtifact` 将页面编译为原生宿主所需的脚本。纯脚本产物会原样返回。
+- `validateLynxXmlArtifact` 对独立 `.lynxml` 产物执行静态校验（文档信封、规范块顺序、JavaScript 语法、编译器专用或旧版 Element PAPI 全局变量及线程全局白名单；GenUI 仅主线程契约可传 `{ disallowBackgroundScript: true }`）。声明式 `<page>` 文档需先经 `toNativeLynxXmlArtifact` 转换。该方法不执行 JavaScript、不校验 CSS，也不保证运行时渲染；可使用 `formatLynxXmlValidationIssues(result.issues, options?)` 格式化诊断信息。
 
 ## 预设样式
 

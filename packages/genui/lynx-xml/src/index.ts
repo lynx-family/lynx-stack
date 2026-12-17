@@ -15,3 +15,15 @@ export {
 } from './artifact.js';
 export type { AssembleLynxXmlArtifactOptions } from './artifact.js';
 export type { LynxXmlStylePreset } from './style-preset.js';
+export {
+  formatLynxXmlValidationIssues,
+  validateLynxXmlArtifact,
+} from './validate.js';
+export type {
+  FormatLynxXmlValidationIssuesOptions,
+  LynxXmlIssueCode,
+  LynxXmlScriptThread,
+  LynxXmlValidationIssue,
+  LynxXmlValidationResult,
+  ValidateLynxXmlArtifactOptions,
+} from './validate.js';

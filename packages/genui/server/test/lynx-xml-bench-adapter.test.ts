@@ -348,4 +348,109 @@ describe('Lynx XML Bench adapter', () => {
       .toMatchObject({ name: 'AbortError' });
     expect(calls).toBe(1);
   });
+
+  test('rewrites static repair hints for GenUI declarative page + LynxRuntime and omits shifted compiled positions', async () => {
+    const authoredPage = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page><text id="title">Hi</text></page>',
+      '<script thread="main">',
+      'LynxRuntime.onRenderPage(() => {',
+      '  fetch("https://example.test/api");',
+      '  const el = document.getElementById("title");',
+      '  React.createElement("view");',
+      '  processData({});',
+      '  __AddEvent(el, "tap", "onTap");',
+      '  import("./extra.js");',
+      '});',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+    const assembledPage = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page><text id="title">Hi</text></page>',
+      '<script thread="main">',
+      'const LynxRuntime = { onRenderPage(cb) { cb(); }, flushElementTree() {} };',
+      'LynxRuntime.onRenderPage(() => {',
+      '  fetch("https://example.test/api");',
+      '  const el = document.getElementById("title");',
+      '  React.createElement("view");',
+      '  processData({});',
+      '  __AddEvent(el, "tap", "onTap");',
+      '  import("./extra.js");',
+      '});',
+      '</script>',
+      '</lynx>',
+    ].join('\n');
+    const conversations: ChatMessage[][] = [];
+    const adapter = createLynxXmlBenchAdapter({
+      generateRaw(messages) {
+        conversations.push([...messages]);
+        if (conversations.length === 1) {
+          return Promise.resolve({
+            text: assembledPage,
+            usage: { inputTokens: 10, outputTokens: 10 },
+            finishReason: 'stop',
+            metadata: { modelOutput: authoredPage },
+          });
+        }
+        return Promise.resolve({
+          text: SOURCE,
+          usage: { inputTokens: 12, outputTokens: 8 },
+          finishReason: 'stop',
+        });
+      },
+    });
+
+    const result = await adapter.generate(INPUT);
+
+    expect(result.finalValid).toBe(true);
+    expect(result.attempts[0]?.valid).toBe(false);
+    // Attempt logs keep compiled positions for diagnostics.
+    expect(result.attempts[0]?.validationErrors[0]).toMatch(/^line \d+:\d+/u);
+
+    const repairMessage = conversations[1]?.[2]?.content ?? '';
+    expect(conversations[1]?.[1]?.content).toBe(authoredPage);
+    expect(repairMessage).not.toMatch(/line \d+:\d+/u);
+    expect(repairMessage).not.toContain('Move async requests');
+    expect(repairMessage).toContain('do not add a background script');
+    expect(repairMessage).not.toContain('fetchBundle');
+    expect(repairMessage).not.toContain('loadScript');
+    expect(repairMessage).not.toContain('__CreatePage');
+    expect(repairMessage).not.toContain('Element PAPI directly');
+    expect(repairMessage).toContain('author declarative `<page>` markup');
+    expect(repairMessage).not.toContain('Define `processData` on `globalThis`');
+    expect(repairMessage).toContain('__GetPageElement()');
+    expect(repairMessage).toContain('LynxRuntime.flushElementTree()');
+  });
+
+  test('rejects background scripts in Bench even when valid standalone .lynxml', async () => {
+    const withBackground = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<script thread="main">const page = __CreatePage("0", 0); void page;</script>',
+      '<script thread="background">fetch("https://example.test/data");</script>',
+      '</lynx>',
+    ].join('\n');
+    const conversations: ChatMessage[][] = [];
+    const adapter = createLynxXmlBenchAdapter({
+      generateRaw(messages) {
+        conversations.push([...messages]);
+        return Promise.resolve({
+          text: conversations.length === 1 ? withBackground : SOURCE,
+          usage: { inputTokens: 10, outputTokens: 10 },
+          finishReason: 'stop',
+        });
+      },
+    });
+
+    const result = await adapter.generate(INPUT);
+    expect(result.attempts[0]?.valid).toBe(false);
+    expect(result.attempts[0]?.validationErrors[0]).toContain(
+      'main-thread-only',
+    );
+    expect(conversations[1]?.[2]?.content).toContain('main-thread-only');
+    expect(result.finalValid).toBe(true);
+  });
 });

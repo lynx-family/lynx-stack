@@ -119,7 +119,10 @@ function assembleScript(
   }
   if (styleOnly || ast.body.length === 0) return script;
 
-  const scopes = analyze(ast, { ecmaVersion: 2022, sourceType: 'script' });
+  const scopes = analyze(ast as Parameters<typeof analyze>[0], {
+    ecmaVersion: 2022,
+    sourceType: 'script',
+  });
   if (scopes.scopes.some(scope => scope.set.has('LynxRuntime'))) {
     throw new Error(
       'LynxRuntime is supplied by GenUI and must not be shadowed',
