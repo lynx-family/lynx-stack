@@ -38,7 +38,7 @@ import { Suspense } from './snapshot/lynx/suspense.js';
 export type { ReactLynxChildren } from './snapshot/lynx/children.js';
 export type { CloneElement, CreateElement } from './snapshot/lynx/element.js';
 
-installComponentCompat();
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';

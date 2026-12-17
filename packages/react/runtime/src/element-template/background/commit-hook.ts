@@ -11,7 +11,6 @@ import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
-import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -63,7 +62,7 @@ function cleanupFailedElementTemplateCommit(
   pageElementTemplateRoot.takePatch();
   pageElementTemplateRoot.removals.clear();
   resetGlobalCommitContext();
-  setPipeline(undefined);
+  pageElementTemplateRoot.timing!.clearPipeline();
   scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 }
 
@@ -75,20 +74,18 @@ function flushElementTemplateCommitChanges(): void {
     || hasDelayedRunOnMainThread;
   const removedSubtreesAwaitingTeardown = hasNativeOps ? pageElementTemplateRoot.takeRemovals() : [];
   if (hasUpdatePayload) {
-    markTimingLegacy('updateDiffVdomEnd');
-    markTiming('diffVdomEnd');
+    const pageTiming = pageElementTemplateRoot.timing!;
+    pageTiming.markDiffVdomEnd();
 
     if (__PROFILE__) {
       profileStart('ReactLynx::commitChanges');
     }
-    markTiming('packChangesStart');
-    if (globalPipelineOptions) {
-      globalCommitContext.flushOptions.pipelineOptions = globalPipelineOptions;
+    pageTiming.markTiming('packChangesStart');
+    if (pageTiming.pipeline) {
+      globalCommitContext.flushOptions.pipelineOptions = pageTiming.pipeline;
     }
-    markTiming('packChangesEnd');
-    if (globalPipelineOptions) {
-      setPipeline(undefined);
-    }
+    pageTiming.markTiming('packChangesEnd');
+    pageTiming.clearPipeline();
     if (__PROFILE__) {
       profileEnd();
     }

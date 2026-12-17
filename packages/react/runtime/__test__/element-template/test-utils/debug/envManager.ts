@@ -7,8 +7,10 @@ import { installMainThreadHooks } from '../../../../src/core/hooks/mainThreadImp
 import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
 import { clearMainThreadRefLastIdForTesting } from '../../../../src/core/main-thread-ref.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
-import { resetTimingState } from '../../../../src/core/performance.js';
-import { BackgroundPageRootInstance } from '../../../../src/element-template/background/instance.js';
+import {
+  BackgroundPageRootInstance,
+  pageElementTemplateRoot,
+} from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { __root, setRoot } from '../../../../src/element-template/runtime/page/root-instance.js';
 import { resetTemplateId } from '../../../../src/element-template/runtime/template/handle.js';
@@ -20,6 +22,7 @@ type EnvTarget = typeof globalThis & {
   __LEPUS__: boolean | undefined;
   __JS__: boolean | undefined;
   __MAIN_THREAD__: boolean | undefined;
+  __PROFILE__: boolean | undefined;
   __BACKGROUND__: boolean | undefined;
   __USE_ELEMENT_TEMPLATE__: boolean | undefined;
 };
@@ -70,11 +73,12 @@ export class ElementTemplateEnvManager {
   }
 
   resetEnv(initial: 'background' | 'main' = 'background'): void {
+    this.target.__PROFILE__ = true;
     this.mainRoot = undefined;
     this.backgroundRoot = undefined;
     // @ts-expect-error - allow reset to undefined during tests
     setRoot(undefined);
-    resetTimingState();
+    pageElementTemplateRoot.timing!.resetTimingState();
 
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;

@@ -35,7 +35,7 @@ describe('element-template native index wiring', () => {
     vi.doUnmock('../../../src/element-template/debug/elementPAPICall.js');
     vi.doUnmock('../../../src/element-template/debug/profile.js');
     vi.doUnmock('../../../src/core/lynx/env.js');
-    vi.doUnmock('../../../src/element-template/lynx/performance.js');
+    vi.doUnmock('../../../src/core/performance.js');
     vi.doUnmock('../../../src/core/lynx-update-data.js');
     vi.doUnmock('../../../src/core/globalProps.js');
     vi.doUnmock('../../../src/element-template/runtime/page/root-instance.js');
@@ -55,7 +55,7 @@ describe('element-template native index wiring', () => {
     const installElementTemplateCommitHook = vi.fn();
     const installElementTemplateHydrationListener = vi.fn();
     const setRoot = vi.fn();
-    const initTimingAPI = vi.fn();
+    const installTimingHooks = vi.fn();
     const reloadBackground = vi.fn();
 
     vi.doMock('../../../src/element-template/native/main-thread-api.js', () => ({
@@ -85,8 +85,9 @@ describe('element-template native index wiring', () => {
     vi.doMock('../../../src/element-template/runtime/page/root-instance.js', () => ({
       setRoot,
     }));
-    vi.doMock('../../../src/element-template/lynx/performance.js', () => ({
-      initTimingAPI,
+    vi.doMock('../../../src/core/performance.js', async (importOriginal) => ({
+      ...await importOriginal<typeof import('../../../src/core/performance.js')>(),
+      installTimingHooks,
     }));
     vi.doMock('../../../src/element-template/background/instance.js', () => ({
       BackgroundElementTemplateInstance: class BackgroundElementTemplateInstance {},
@@ -109,7 +110,7 @@ describe('element-template native index wiring', () => {
     expect(installElementTemplateCommitHook).not.toHaveBeenCalled();
     expect(installElementTemplateHydrationListener).not.toHaveBeenCalled();
     expect(setRoot).not.toHaveBeenCalled();
-    expect(initTimingAPI).not.toHaveBeenCalled();
+    expect(installTimingHooks).not.toHaveBeenCalled();
   });
 
   it('installs background wiring only on background thread', async () => {
@@ -132,7 +133,7 @@ describe('element-template native index wiring', () => {
     const installElementTemplateHydrationListener = vi.fn();
     const initProfileHook = vi.fn();
     const setupSharedLynxEnv = vi.fn();
-    const initTimingAPI = vi.fn();
+    const installTimingHooks = vi.fn();
     const setRoot = vi.fn();
     const callDestroyLifetimeFun = vi.fn();
     const pageResult = { handled: true };
@@ -171,8 +172,9 @@ describe('element-template native index wiring', () => {
     vi.doMock('../../../src/core/lynx/env.js', () => ({
       setupSharedLynxEnv,
     }));
-    vi.doMock('../../../src/element-template/lynx/performance.js', () => ({
-      initTimingAPI,
+    vi.doMock('../../../src/core/performance.js', async (importOriginal) => ({
+      ...await importOriginal<typeof import('../../../src/core/performance.js')>(),
+      installTimingHooks,
     }));
     vi.doMock('../../../src/core/lynx-update-data.js', () => ({
       updateCardData,
@@ -204,7 +206,7 @@ describe('element-template native index wiring', () => {
     expect(setRoot).toHaveBeenCalledWith(expect.any(MockBackgroundPageRootInstance));
     expect(installElementTemplateHydrationListener).toHaveBeenCalledTimes(1);
     expect(installElementTemplateCommitHook).toHaveBeenCalledTimes(1);
-    expect(initTimingAPI).toHaveBeenCalledTimes(1);
+    expect(installTimingHooks).toHaveBeenCalledTimes(1);
     expect(initProfileHook).toHaveBeenCalledTimes(1);
     expect(setupSharedLynxEnv).toHaveBeenCalledTimes(1);
     expect(resetEventStateForRuntime).toHaveBeenCalledTimes(1);

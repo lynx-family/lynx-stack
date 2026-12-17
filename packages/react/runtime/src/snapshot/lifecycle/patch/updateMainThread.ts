@@ -9,7 +9,7 @@ import { runRunOnMainThreadTask, setEomShouldFlushElementTree } from '@lynx-js/r
 import type { PatchList, PatchOptions } from './commit.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
 import { snapshotPatchApply } from './snapshotPatchApply.js';
-import { markTiming, setPipeline } from '../../../core/performance.js';
+import { markMainThreadTiming } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import { prettyFormatSnapshotPatch } from '../../debug/formatPatch.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
@@ -35,77 +35,72 @@ function updateMainThread(
     });
   }
 
-  setPipeline(patchOptions.pipelineOptions);
-  try {
-    markTiming('mtsRenderStart');
-    markTiming('parseChangesStart');
-    const parsedData = JSON.parse(data) as PatchList;
-    const { patchList, flushOptions = {}, delayedRunOnMainThreadData } = parsedData;
+  markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderStart');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'parseChangesStart');
+  const parsedData = JSON.parse(data) as PatchList;
+  const { patchList, flushOptions = {}, delayedRunOnMainThreadData } = parsedData;
 
-    if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
-      console.alog?.(
-        '[ReactLynxDebug] BTS -> MTS updateMainThread:\n' + JSON.stringify(
-          {
-            data: {
-              ...parsedData,
-              patchList: parsedData.patchList.map(patch => ({
-                ...patch,
-                snapshotPatch: prettyFormatSnapshotPatch(patch.snapshotPatch),
-              })),
-            },
-            patchOptions,
+  if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
+    console.alog?.(
+      '[ReactLynxDebug] BTS -> MTS updateMainThread:\n' + JSON.stringify(
+        {
+          data: {
+            ...parsedData,
+            patchList: parsedData.patchList.map(patch => ({
+              ...patch,
+              snapshotPatch: prettyFormatSnapshotPatch(patch.snapshotPatch),
+            })),
           },
-          null,
-          2,
-        ),
-      );
-    }
+          patchOptions,
+        },
+        null,
+        2,
+      ),
+    );
+  }
 
-    markTiming('parseChangesEnd');
-    markTiming('patchChangesStart');
-    if (patchOptions.isHydration) {
-      setMainThreadHydrating(true);
-    }
-    try {
-      for (const { snapshotPatch, id } of patchList) {
-        __pendingListUpdates.clearAttachedLists();
-        if (snapshotPatch) {
-          snapshotPatchApply(snapshotPatch, id, patchOptions.isHydration === true);
-        }
-        __pendingListUpdates.flush();
-        // console.debug('********** Lepus updatePatch:');
-        // printSnapshotInstance(snapshotInstanceManager.values.get(-1)!);
+  markMainThreadTiming(patchOptions.pipelineOptions, 'parseChangesEnd');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesStart');
+  if (patchOptions.isHydration) {
+    setMainThreadHydrating(true);
+  }
+  try {
+    for (const { snapshotPatch, id } of patchList) {
+      __pendingListUpdates.clearAttachedLists();
+      if (snapshotPatch) {
+        snapshotPatchApply(snapshotPatch, id, patchOptions.isHydration === true);
       }
-    } finally {
-      markTiming('patchChangesEnd');
-      markTiming('mtsRenderEnd');
-      if (patchOptions.isHydration) {
-        setMainThreadHydrating(false);
-      }
-    }
-    applyRefQueue();
-    if (delayedRunOnMainThreadData && isMtsEnabled()) {
-      setEomShouldFlushElementTree(false);
-      for (const data of delayedRunOnMainThreadData) {
-        try {
-          runRunOnMainThreadTask(data.worklet, data.params as ClosureValueType[], data.resolveId);
-          /* v8 ignore next 3 */
-        } catch (e) {
-          lynx.reportError(e as Error);
-        }
-      }
-      setEomShouldFlushElementTree(true);
-    }
-    if (patchOptions.pipelineOptions) {
-      flushOptions.pipelineOptions = patchOptions.pipelineOptions;
-    }
-    flushElementTree(flushOptions);
-
-    if (flowIds) {
-      lynx.performance.profileEnd();
+      __pendingListUpdates.flush();
+      // console.debug('********** Lepus updatePatch:');
+      // printSnapshotInstance(snapshotInstanceManager.values.get(-1)!);
     }
   } finally {
-    setPipeline(undefined);
+    markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesEnd');
+    markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderEnd');
+    if (patchOptions.isHydration) {
+      setMainThreadHydrating(false);
+    }
+  }
+  applyRefQueue();
+  if (delayedRunOnMainThreadData && isMtsEnabled()) {
+    setEomShouldFlushElementTree(false);
+    for (const data of delayedRunOnMainThreadData) {
+      try {
+        runRunOnMainThreadTask(data.worklet, data.params as ClosureValueType[], data.resolveId);
+        /* v8 ignore next 3 */
+      } catch (e) {
+        lynx.reportError(e as Error);
+      }
+    }
+    setEomShouldFlushElementTree(true);
+  }
+  if (patchOptions.pipelineOptions) {
+    flushOptions.pipelineOptions = patchOptions.pipelineOptions;
+  }
+  flushElementTree(flushOptions);
+
+  if (flowIds) {
+    lynx.performance.profileEnd();
   }
 }
 

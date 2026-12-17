@@ -11,14 +11,7 @@ import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-fun
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
-import {
-  PerformanceTimingFlags,
-  PipelineOrigins,
-  beginPipeline,
-  globalPipelineOptions,
-  markTiming,
-  setPipeline,
-} from '../../core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -93,11 +86,12 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
   if (__PROFILE__) {
     profileStart('ReactLynx::hydrate');
   }
-  beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
+  const pageTiming = root.ownerDocument.timing!;
+  pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
   try {
-    markTiming('hydrateParseSnapshotStart');
-    markTiming('hydrateParseSnapshotEnd');
-    markTiming('diffVdomStart');
+    pageTiming.markTiming('hydrateParseSnapshotStart');
+    pageTiming.markTiming('hydrateParseSnapshotEnd');
+    pageTiming.markTiming('diffVdomStart');
 
     root.ownerDocument.takePatch();
     root.ownerDocument.removals.clear();
@@ -124,7 +118,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     if (__PROFILE__) {
       profileEnd();
     }
-    markTiming('diffVdomEnd');
+    pageTiming.markTiming('diffVdomEnd');
 
     if (didHydrateMatchedInstances) {
       root.ownerDocument.hydrated = true;
@@ -147,7 +141,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
         ? takeDelayedRunOnMainThreadData()
         : undefined;
-      const pipelineOptions = globalPipelineOptions;
+      const pipelineOptions = pageTiming.pipeline;
       if (pipelineOptions) {
         globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
       }
@@ -158,7 +152,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       if (__PROFILE__) {
         profileStart('ReactLynx::commitChanges');
       }
-      markTiming('packChangesStart');
+      pageTiming.markTiming('packChangesStart');
       try {
         sendMTRefInitValueToMainThread();
         hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
@@ -176,10 +170,8 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         clearDelayedRefUiOps();
         lynx.reportError(error as Error);
       }
-      markTiming('packChangesEnd');
-      if (pipelineOptions) {
-        setPipeline(undefined);
-      }
+      pageTiming.markTiming('packChangesEnd');
+      pageTiming.clearPipeline();
       if (__PROFILE__) {
         profileEnd();
       }
@@ -199,7 +191,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       flushDelayedRefUiOps();
     }
   } finally {
-    setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
 }
 
