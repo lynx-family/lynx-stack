@@ -4,6 +4,7 @@
 
 import { spawnSync } from 'node:child_process';
 import {
+  linkSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -146,10 +147,24 @@ describe('lynxml build', () => {
       expect(run(['--target', 'lynx', input]).status).toBe(0);
       const xml = readFileSync(output, 'utf8');
       expect(xml).toContain('__CreatePage');
+      expect(run(['--target', 'lynx', input]).status).toBe(0);
+      expect(readFileSync(output, 'utf8')).toBe(xml);
       expect(run([input, '--target=lynx', '-o', '-']).stdout).toBe(xml);
 
       const sameFile = run(['--target', 'lynx', input, '--output', input]);
       expect(sameFile.status).toBe(1);
+      expect(readFileSync(input, 'utf8')).toBe(source);
+
+      const hardLink = join(dir, 'hardlink.lynxml');
+      linkSync(input, hardLink);
+      const sameHardLink = run([
+        '--target',
+        'lynx',
+        input,
+        '--output',
+        hardLink,
+      ]);
+      expect(sameHardLink.status).toBe(1);
       expect(readFileSync(input, 'utf8')).toBe(source);
 
       const invalid = run(['--target', 'lynx', '-', '-o', output], '<broken>');
