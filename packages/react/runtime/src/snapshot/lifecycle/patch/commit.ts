@@ -70,6 +70,7 @@ interface PatchOptions {
   pipelineOptions?: PipelineOptions;
   reloadVersion: number;
   isHydration?: boolean;
+  partialHydration?: true;
   flowIds?: number[];
 }
 
@@ -150,6 +151,7 @@ function dispatchRootPatch(
   const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
   if (isHydration) {
     patchOptions.isHydration = true;
+    if (root !== pageSnapshotRoot) patchOptions.partialHydration = true;
   }
   patchOptions.reloadVersion = getReloadVersion();
 
@@ -188,7 +190,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
 
   const snapshotPatch = root.takePatch();
   const patchOptions = takeGlobalPatchOptions();
-  if (!snapshotPatch) {
+  if (!snapshotPatch || (root.status === 'disposed' && !snapshotPatch.length)) {
     root.onPreHydrationCommit?.();
     applyQueuedRefs();
     return;

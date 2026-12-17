@@ -7,6 +7,7 @@ import type { ContainerNode } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { MainThreadRef } from '../../../../src/core/main-thread-ref.js';
+import { getReloadVersion } from '../../../../src/core/reload-version.js';
 import { installElementTemplateCommitHook } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
@@ -79,9 +80,11 @@ it('hydrates B and applies a setState insertion to B while A waits for its first
   expect(a.dispatchPatch).not.toHaveBeenCalled();
   expect(manager.get(0)).toBe(page);
   expect(pageElementTemplateRoot.hydrated).toBe(false);
+  const version = getReloadVersion();
   env.switchToMainThread();
   for (const [index, [event]] of b.dispatchPatch.mock.calls.entries()) {
     const { ops, isHydration, isRootHydration } = parseElementTemplateUpdateEventPayload(event.data);
+    expect(event.data.patchOptions.reloadVersion).toBe(version);
     expect(isHydration).toBeUndefined();
     expect(isRootHydration).toBe(index === 0 ? true : undefined);
     applyElementTemplateUpdateCommands(ops, isRootHydration);

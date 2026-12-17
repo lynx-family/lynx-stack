@@ -8,12 +8,7 @@ import type { ContainerNode } from 'preact';
 import { dispatchRootPatch, enqueueRemovalTask, scheduleRemovalCleanup } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
-import {
-  BackgroundSnapshotRoot,
-  backgroundSnapshotInstanceManager,
-  hydrate,
-  pageSnapshotRoot,
-} from '../snapshot/backgroundSnapshot.js';
+import { BackgroundSnapshotRoot, hydrate, pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 import type {
   BackgroundSnapshotInstance,
   BackgroundSnapshotRootOptions,
@@ -45,24 +40,35 @@ function hydrateBackgroundSnapshotRoot(
   },
 ): SnapshotPatch | undefined {
   const root = container.ownerDocument;
-  if (root.patch !== undefined) {
+  if (root.status === 'disposed' || root.patch !== undefined) {
     return undefined;
   }
 
-  const snapshotPatch = hydrate(frame, container);
-  hooks?.afterHydrate?.(snapshotPatch);
+  try {
+    const snapshotPatch = hydrate(frame, container);
+    hooks?.afterHydrate?.(snapshotPatch);
+    hooks?.beforeDispatch?.(snapshotPatch);
+    if (!root.patch) return undefined;
 
-  hooks?.beforeDispatch?.(snapshotPatch);
-
-  const commitTaskId = enqueueRemovalTask(root);
-  dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
-  return snapshotPatch;
+    const commitTaskId = enqueueRemovalTask(root);
+    root.status = 'hydrated';
+    dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
+    return snapshotPatch;
+  } catch (error) {
+    // Hydration remaps ids in place. Never send deltas for a failed first frame.
+    root.patch = undefined;
+    if (root !== pageSnapshotRoot) destroyBackgroundSnapshotRoot(container);
+    throw error;
+  }
 }
 
 /** Unmounts a background Snapshot root and releases its pending buffers and commit tasks. */
 function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): void {
   const root = container.ownerDocument;
-  root.patch = undefined;
+  if (root.status === 'disposed') return;
+  // Only a hydrated, independent root needs to remove nodes from a surviving host.
+  if (root === pageSnapshotRoot || root.status !== 'hydrated') root.patch = undefined;
+  if (root !== pageSnapshotRoot) root.status = 'disposed';
 
   try {
     withSyncEffectFlush(() => {
@@ -72,9 +78,8 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
     root.commitTasks.forEach(task => task());
     if (root.removals.length) scheduleRemovalCleanup(root.takeRemovals());
     root.reset();
-    if (root !== pageSnapshotRoot) {
-      backgroundSnapshotInstanceManager.values.delete(container.__id);
-    }
+    // A throwing componentWillUnmount can leave later siblings attached.
+    if (root !== pageSnapshotRoot) container.tearDown();
   }
 }
 

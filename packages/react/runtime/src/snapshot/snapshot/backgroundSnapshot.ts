@@ -557,6 +557,7 @@ export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
   readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
   readonly timing: PageTiming | undefined;
+  status: 'pending' | 'hydrated' | 'disposed' = 'pending';
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -602,6 +603,7 @@ export class BackgroundSnapshotRoot {
 
   reset(): void {
     this.timing?.resetTimingState();
+    if (this.status !== 'disposed') this.status = 'pending';
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;

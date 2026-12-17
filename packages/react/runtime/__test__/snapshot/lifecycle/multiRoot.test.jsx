@@ -6,10 +6,11 @@ import { render } from 'preact';
 import { Suspense } from 'preact/compat';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { root as pageRoot, useState } from '../../../src/index';
+import { createPortal, root as pageRoot, useState } from '../../../src/index';
 import { __root } from '../../../src/root';
 import { LifecycleConstant } from '../../../src/snapshot/lifecycle/constant';
 import { removeCommitHookForTesting, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
+import { SnapshotOperation } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import {
   createBackgroundSnapshotRoot,
@@ -20,10 +21,12 @@ import {
 import { render as renderInto } from '../../../src/snapshot/renderToOpcodes';
 import { backgroundSnapshotInstanceManager } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { SnapshotInstance } from '../../../src/snapshot/snapshot/snapshot';
+import { hydrateJsFnHandles, initRunOnBackgroundDelay } from '../../../src/worklet-runtime/run-on-background/index';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   removeCommitHookForTesting();
   globalEnvManager.resetEnv();
   elementTree.clear();
@@ -113,8 +116,18 @@ it('updates an empty hydrated root while the other roots wait for their first sc
   }
 
   expect(commits).toHaveLength(0);
+  const delay = initRunOnBackgroundDelay();
+  const handle = { _isFirstScreen: true };
+  const pageCallback = vi.fn();
+  vi.stubGlobal('lynxWorkletImpl', {
+    _runOnBackgroundDelayImpl: delay,
+    _eventDelayImpl: { clearDelayedWorklets: vi.fn() },
+    _refImpl: { clearFirstScreenWorkletRefMap: vi.fn() },
+  });
+  delay.delayRunOnBackground(handle, pageCallback);
   hydrateBackgroundSnapshotRoot(rootB, b.frame);
   applyCommit('b');
+  expect(delay.delayedBackgroundFunctionArray).toHaveLength(1);
   hydrateBackgroundSnapshotRoot(rootB, b.frame);
   expect(commits).toHaveLength(0);
   function find(host, id) {
@@ -145,8 +158,10 @@ it('updates an empty hydrated root while the other roots wait for their first sc
     globalEnvManager.switchToBackground();
     onApplied?.();
   }
+  hydrateJsFnHandles({ callback: { _jsFnId: 7 } }, { callback: handle }, 9);
   lynx.getApp().OnLifecycleEvent(...pageFrame);
   applyPageCommit();
+  expect(pageCallback).toHaveBeenCalledExactlyOnceWith(7, 9);
   expect(commits).toHaveLength(0);
   expect(find(page, 'page-child-1')).toBeDefined();
   expect(find(a.host, 'a-0')).toBeDefined();
@@ -291,7 +306,7 @@ it('ignores an old removal when a node was reattached and removed again', () => 
   expect(backgroundSnapshotInstanceManager.values.has(removedAgain.__id)).toBe(false);
 });
 
-it('keeps removals available to destroy when a first-screen hook throws', () => {
+it('retires the root and drains removals when a first-screen hook throws', () => {
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();
   vi.useFakeTimers();
@@ -306,9 +321,45 @@ it('keeps removals available to destroy when a first-screen hook throws', () => 
       },
     })
   ).toThrow('before dispatch');
+  expect(root.ownerDocument.patch).toBeUndefined();
+  expect(backgroundSnapshotInstanceManager.values.has(root.__id)).toBe(false);
+  expect(hydrateBackgroundSnapshotRoot(root, { id: -101, type: 'root' })).toBeUndefined();
   destroyBackgroundSnapshotRoot(root);
   vi.advanceTimersByTime(10000);
   expect(backgroundSnapshotInstanceManager.values.has(child.__id)).toBe(false);
+});
+
+it('does not dispatch if the root was destroyed by a first-screen hook', () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+  const dispatchPatch = vi.fn();
+  const root = createBackgroundSnapshotRoot({ dispatchPatch });
+  render(<view />, root);
+  hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' }, {
+    beforeDispatch: () => destroyBackgroundSnapshotRoot(root),
+  });
+  expect(dispatchPatch).not.toHaveBeenCalled();
+});
+
+it('removes a portal from the surviving page when its root is destroyed', () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  replaceCommitHook();
+  const dispatchPatch = vi.fn();
+  const root = createBackgroundSnapshotRoot({ dispatchPatch });
+  const host = { _nodeSelectToken: { type: 0, identifier: '#live-host' } };
+  render(createPortal(<view />, host), root);
+  const childId = root.ownerDocument.portalInserts[1].__id;
+  hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' });
+  dispatchPatch.mockClear();
+  destroyBackgroundSnapshotRoot(root);
+  expect(dispatchPatch).toHaveBeenCalledOnce();
+  expect(dispatchPatch.mock.calls[0][0].snapshotPatch).toEqual([
+    SnapshotOperation.nodesRefRemoveChild,
+    '#live-host',
+    childId,
+  ]);
 });
 
 it('destroys one background root without affecting sibling roots or the page root', () => {

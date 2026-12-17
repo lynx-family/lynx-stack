@@ -156,6 +156,34 @@ describe('Destroy', () => {
     expect(removeEventListener).toHaveBeenCalledTimes(addEventListener.mock.calls.length);
   });
 
+  test('releases siblings skipped by a throwing independent root unmount', async () => {
+    vi.resetModules();
+    const { globalEnvManager } = await import('../utils/envManager');
+    globalEnvManager.resetEnv();
+    globalEnvManager.switchToBackground();
+    const { Component, Fragment, h, render } = await import('preact');
+    const { createBackgroundSnapshotRoot, destroyBackgroundSnapshotRoot } = await import(
+      '../../../src/snapshot/lifecycle/root'
+    );
+    const { backgroundSnapshotInstanceManager } = await import('../../../src/snapshot/snapshot/backgroundSnapshot');
+
+    class Broken extends Component {
+      componentWillUnmount() {
+        throw new Error('unmount boom');
+      }
+
+      render() {
+        return null;
+      }
+    }
+
+    const root = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
+    render(h(Fragment, null, h(Broken), h('view')), root);
+    const sibling = root.childNodes[0];
+    expect(() => destroyBackgroundSnapshotRoot(root)).toThrow('unmount boom');
+    expect(backgroundSnapshotInstanceManager.values.has(sibling.__id)).toBe(false);
+  });
+
   test('schedules teardown for un-committed removals when unmount throws during destroy', async function() {
     const previousApp = lynx.getApp();
     const app = {

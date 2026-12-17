@@ -673,7 +673,7 @@ describe('main-thread dynamic attr state', () => {
     }
   });
 
-  it('clears an omitted spread ref only on the independent host being hydrated', () => {
+  it.each(['page', 'root'])('clears only the hydrating host’s omitted spread ref (%s first)', (first) => {
     const { updateWorkletRef, restore } = installRefRuntime();
     const templateKey = '_et_spread_host';
     setEtAttrPlan(templateKey, [0, adaptSpreadAttrSlot]);
@@ -686,10 +686,15 @@ describe('main-thread dynamic attr state', () => {
         initializeMainThreadDynamicAttrSlots(uid, templateKey, [{
           id: 'card',
           'main-thread:ref': { type: 'main-thread-ref', value },
-        }]);
+        }], uid === -17 ? 'root' : 'page');
         attachAndComplete([{ uid, ref: TEST_NATIVE_REF }]);
       }
       updateWorkletRef.mockClear();
+      if (first === 'page') {
+        applyPendingMainThreadRefAttachments(true);
+        expect(updateWorkletRef).toHaveBeenCalledExactlyOnceWith(pageRef, null);
+        updateWorkletRef.mockClear();
+      }
       elementTemplateRegistry.set(-17, TEST_NATIVE_REF);
       const child = new BackgroundElementTemplateRoot(vi.fn()).createElement(templateKey);
       child.setAttribute('attributeSlots', [spread]);
@@ -698,8 +703,10 @@ describe('main-thread dynamic attr state', () => {
       applyPendingMainThreadRefAttachments();
       expect(updateWorkletRef).toHaveBeenCalledExactlyOnceWith(hostRef, null);
 
-      applyPendingMainThreadRefAttachments(true);
-      expect(updateWorkletRef).toHaveBeenLastCalledWith(pageRef, null);
+      if (first === 'root') {
+        applyPendingMainThreadRefAttachments(true);
+        expect(updateWorkletRef).toHaveBeenLastCalledWith(pageRef, null);
+      }
     } finally {
       elementTemplateRegistry.delete(-17);
       backgroundElementTemplateInstanceManager.values.delete(-17);

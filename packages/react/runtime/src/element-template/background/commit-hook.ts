@@ -12,6 +12,7 @@ import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot }
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { getCommitRoot } from '../../core/commit-root.js';
+import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -130,7 +131,12 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       else {
         sendMTRefInitValueToMainThread();
         root.dispatchPatch!(
-          createElementTemplateUpdateEvent({ ops, flushOptions: {}, isRootHydration: isHydration || undefined }),
+          createElementTemplateUpdateEvent({
+            ops,
+            flushOptions: {},
+            reloadVersion: getReloadVersion(),
+            isRootHydration: isHydration || undefined,
+          }),
         );
       }
     }
