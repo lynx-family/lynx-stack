@@ -9,10 +9,29 @@ const LYNX_XML_DOCTYPE = '<!doctype lynx>';
 const LYNX_XML_ROOT_END = '</lynx>';
 
 /**
- * Extract complete or partial source for internal normalization and assembly.
+ * Find the index right after the opening `<lynx ...>` tag while skipping quoted attributes.
  * @internal
  */
-export function extractLynxXmlArtifact(value: string): string {
+export function findLynxRootOpenTagEnd(source: string): number {
+  const rootStart = source.search(/<lynx(?=[ \t\n\r\f>])/u);
+  if (rootStart < 0) return -1;
+  let quote: string | null = null;
+  for (let index = rootStart + 1; index < source.length; index += 1) {
+    const ch = source[index]!;
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === '\'') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '>') return index + 1;
+  }
+  return -1;
+}
+
+function extractDocumentSlice(value: string): string {
   const doctypeStart = value.indexOf(LYNX_XML_DOCTYPE);
   const rootStart = value.search(/<lynx\b/u);
   const start = doctypeStart >= 0 ? doctypeStart : rootStart;
@@ -26,6 +45,42 @@ export function extractLynxXmlArtifact(value: string): string {
   return doctypeStart >= 0
     ? artifact
     : `${LYNX_XML_DOCTYPE}\n${artifact}`;
+}
+
+function isCompleteArtifactCandidate(slice: string): boolean {
+  return (
+    slice.endsWith(LYNX_XML_ROOT_END)
+    && !slice.includes('<![CDATA[')
+    && parseLynxXML(slice).success
+  );
+}
+
+/**
+ * Extract complete or partial source for internal normalization and assembly.
+ * @internal
+ */
+export function extractLynxXmlArtifact(value: string): string {
+  // Prefer a fenced block containing a valid, complete artifact so surrounding
+  // prose or earlier example snippets mentioning `<lynx>` do not contaminate extraction.
+  const fencedPattern = /^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gmu;
+  let firstClosedFence: string | undefined;
+  let firstPartialFence: string | undefined;
+  for (const match of value.matchAll(fencedPattern)) {
+    const body = match[1]!;
+    if (!body.includes(LYNX_XML_DOCTYPE) && !/<lynx\b/u.test(body)) continue;
+    const slice = extractDocumentSlice(body);
+    if (isCompleteArtifactCandidate(slice)) return slice;
+    if (slice.endsWith(LYNX_XML_ROOT_END)) {
+      firstClosedFence ??= slice;
+    } else {
+      firstPartialFence ??= slice;
+    }
+  }
+  const rawSlice = extractDocumentSlice(value);
+  if (isCompleteArtifactCandidate(rawSlice)) return rawSlice;
+  if (firstClosedFence !== undefined) return firstClosedFence;
+  if (rawSlice.endsWith(LYNX_XML_ROOT_END)) return rawSlice;
+  return firstPartialFence ?? rawSlice;
 }
 
 /**
@@ -48,13 +103,6 @@ export function normalizeLynxXmlArtifact(value: string): string {
   }
   if (!source.endsWith(LYNX_XML_ROOT_END)) {
     throw new Error('Lynx XML artifact is missing the closing </lynx> tag');
-  }
-
-  const rootSource = source.slice(LYNX_XML_DOCTYPE.length).trimStart();
-  if (!/^<lynx engine-version="[^"]+">/u.test(rootSource)) {
-    throw new Error(
-      'Lynx XML artifact must use <lynx engine-version="..."> as its root',
-    );
   }
   if (source.includes('<![CDATA[')) {
     throw new Error('Lynx XML artifacts must not use CDATA sections');
