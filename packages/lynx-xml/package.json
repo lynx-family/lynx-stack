@@ -19,6 +19,8 @@
       "types": "./lib/transform/index.d.ts",
       "default": "./lib/transform/index.js"
     },
+    "./skill": "./skills/lynx-xml/SKILL.md",
+    "./skill/references/*.md": "./skills/lynx-xml/references/*.md",
     "./package.json": "./package.json"
   },
   "bin": {
@@ -29,7 +31,10 @@
     "lib",
     "!lib/**/*.js.map",
     "!lib/**/*.tsbuildinfo",
-    "README.md"
+    "README.md",
+    "skills/lynx-xml/SKILL.md",
+    "skills/lynx-xml/references",
+    "skills/lynx-xml/assets"
   ],
   "scripts": {
     "api-extractor": "api-extractor run --verbose",

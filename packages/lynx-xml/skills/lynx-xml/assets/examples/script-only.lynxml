@@ -1,0 +1,12 @@
+<!doctype lynx>
+<lynx engine-version="4.2">
+<style>
+.page {
+  display: flex;
+  flex-direction: column;
+}
+</style>
+<script thread="main">
+// Main-thread program creates and manages the page.
+</script>
+</lynx>
