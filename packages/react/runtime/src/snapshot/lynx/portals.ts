@@ -87,6 +87,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // without `__parent` set, preact's later unmount silently no-ops and
         // our `removeChild` here never fires.
         this.childNodes.push(child);
+        child.__removalBatch = undefined;
         (child as unknown as { __parent: unknown }).__parent = this;
 
         if (!this.ownerDocument.patch) {
@@ -108,15 +109,8 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
       removeChild(child) {
         const idx = this.childNodes.indexOf(child);
         if (idx >= 0) this.childNodes.splice(idx, 1);
-        (child as unknown as { __parent: unknown; __removed_from_tree: boolean }).__parent = null;
-        // Mirror `BackgroundSnapshotInstance.removeChild`'s bookkeeping:
-        // mark the subtree as removed and queue its root id for commit-time
-        // `tearDown` (which traverses + deletes from
-        // `backgroundSnapshotInstanceManager`). Without this, the portaled
-        // BSI subtree leaks across mount/unmount cycles. Same in pre- and
-        // post-hydrate paths because the BSI was registered in the manager
-        // at construction time regardless of hydration state.
-        (child as unknown as { __removed_from_tree: boolean }).__removed_from_tree = true;
+        (child as unknown as { __parent: unknown }).__parent = null;
+        child.__removalBatch = this.ownerDocument.removals;
         this.ownerDocument.removals.push(child.__id);
 
         if (this.ownerDocument.patch) {

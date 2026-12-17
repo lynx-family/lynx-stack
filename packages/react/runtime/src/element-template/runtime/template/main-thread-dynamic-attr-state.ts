@@ -511,7 +511,7 @@ export function updateSpreadAttrSlot(
   }
 }
 
-export function reconcileUnhydratedSpreadMTRefSlots(): void {
+function reconcileUnhydratedSpreadMTRefSlots(): void {
   if (unhydratedSpreadMTRefSlots.size === 0) {
     return;
   }

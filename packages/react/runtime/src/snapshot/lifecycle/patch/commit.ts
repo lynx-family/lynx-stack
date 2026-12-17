@@ -85,16 +85,20 @@ function takeGlobalPatchOptions(): GlobalPatchOptions {
   return res;
 }
 
-function enqueueRemovalTask(root: BackgroundSnapshotRoot, removals: number[]): number {
+export function scheduleRemovalCleanup(removals: number[]): void {
+  setTimeout(() => {
+    for (const id of removals) {
+      const node = backgroundSnapshotInstanceManager.values.get(id);
+      if (node?.__removalBatch === removals) node.tearDown();
+    }
+  }, 10000);
+}
+
+function enqueueRemovalTask(root: BackgroundSnapshotRoot): number {
   const commitTaskId = genCommitTaskId();
+  const removals = root.takeRemovals();
   if (removals.length) {
-    root.commitTasks.set(commitTaskId, () => {
-      setTimeout(() => {
-        for (const id of removals) {
-          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
-        }
-      }, 10000);
-    });
+    root.commitTasks.set(commitTaskId, () => scheduleRemovalCleanup(removals));
   }
   return commitTaskId;
 }
@@ -175,8 +179,7 @@ function dispatchRootPatch(
 function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   root.timing?.markDiffVdomEnd();
 
-  const removals = root.takeRemovals();
-  const commitTaskId = enqueueRemovalTask(root, removals);
+  const commitTaskId = enqueueRemovalTask(root);
 
   // Unmount still collects removals and runs refs/effects without MTS work.
   if (!bindPage().isDestroyed()) {

@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushElementTemplate } from '../../../../src/element-template/native/flush.js';
+import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import {
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
@@ -727,6 +728,11 @@ describe('main-thread dynamic attr state', () => {
         flatten: false,
       });
       expect(addRef).toHaveBeenLastCalledWith(203, refCb);
+      expect(updateWorkletRef).not.toHaveBeenCalled();
+
+      // A different host can hydrate its own attributes while this page is still waiting.
+      applyElementTemplateUpdateCommands([], true);
+      applyPendingMainThreadRefAttachments(false);
       expect(updateWorkletRef).not.toHaveBeenCalled();
 
       // If hydration completes without a setAttribute op for this spread slot (because BTS omitted

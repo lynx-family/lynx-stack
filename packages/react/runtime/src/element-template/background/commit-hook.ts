@@ -127,7 +127,12 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
   try {
     if (shouldDispatch) {
       if (page) dispatchPagePatch(ops);
-      else root.dispatchPatch!(createElementTemplateUpdateEvent({ ops, flushOptions: {}, isHydration }));
+      else {
+        sendMTRefInitValueToMainThread();
+        root.dispatchPatch!(
+          createElementTemplateUpdateEvent({ ops, flushOptions: {}, isRootHydration: isHydration || undefined }),
+        );
+      }
     }
     // Dispatch before attaching refs so queries observe the inserted nodes.
     flushPendingRefs(root.refs);

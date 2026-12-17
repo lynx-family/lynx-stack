@@ -5,7 +5,7 @@
 import { render } from 'preact';
 import type { ContainerNode } from 'preact';
 
-import { dispatchRootPatch, enqueueRemovalTask } from './patch/commit.js';
+import { dispatchRootPatch, enqueueRemovalTask, scheduleRemovalCleanup } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
 import {
@@ -52,11 +52,9 @@ function hydrateBackgroundSnapshotRoot(
   const snapshotPatch = hydrate(frame, container);
   hooks?.afterHydrate?.(snapshotPatch);
 
-  const removals = root.takeRemovals();
-
   hooks?.beforeDispatch?.(snapshotPatch);
 
-  const commitTaskId = enqueueRemovalTask(root, removals);
+  const commitTaskId = enqueueRemovalTask(root);
   dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
   return snapshotPatch;
 }
@@ -70,19 +68,9 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
     withSyncEffectFlush(() => {
       render(null, container as unknown as ContainerNode);
     });
-
-    root.commitTasks.forEach(task => {
-      task();
-    });
   } finally {
-    if (root.removals.length) {
-      const pendingRemovals = root.takeRemovals();
-      setTimeout(() => {
-        pendingRemovals.forEach(id => {
-          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
-        });
-      }, 10000);
-    }
+    root.commitTasks.forEach(task => task());
+    if (root.removals.length) scheduleRemovalCleanup(root.takeRemovals());
     root.reset();
     if (root !== pageSnapshotRoot) {
       backgroundSnapshotInstanceManager.values.delete(container.__id);

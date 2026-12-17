@@ -191,7 +191,12 @@ describe('Destroy', () => {
     }
 
     pageSnapshotRoot.patch = [];
+    // This earlier removal is still waiting for the main thread to acknowledge the commit.
+    const pending = pageSnapshotRoot.createElement('view');
+    __root.appendChild(pending);
+    __root.removeChild(pending);
     render(h(Fragment, null, h('view'), h(ThrowingUnmount)), __root);
+    expect(pageSnapshotRoot.commitTasks.size).toBe(1);
     const removedId = __root.childNodes[0].__id;
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
 
@@ -201,6 +206,7 @@ describe('Destroy', () => {
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
 
     vi.runAllTimers();
+    expect(backgroundSnapshotInstanceManager.values.has(pending.__id)).toBe(false);
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(false);
   });
 });

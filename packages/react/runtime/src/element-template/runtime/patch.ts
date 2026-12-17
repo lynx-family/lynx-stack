@@ -18,7 +18,6 @@ import {
   initializeMainThreadDynamicAttrSlots,
   isSpreadDynamicAttrSlot,
   prepareSpreadAttrSlotForNative,
-  reconcileUnhydratedSpreadMTRefSlots,
   updateGestureAttrSlot,
   updateMainThreadEventAttrSlot,
   updateMainThreadRefAttrSlot,
@@ -322,9 +321,6 @@ export function applyElementTemplateUpdateCommands(
         }
       }
     }
-  }
-  if (isHydration) {
-    reconcileUnhydratedSpreadMTRefSlots();
   }
 }
 

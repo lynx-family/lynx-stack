@@ -264,6 +264,53 @@ it('keeps removal completion local to the root that submitted it', () => {
   expect(rootB.ownerDocument.commitTasks.size).toBe(0);
 });
 
+it('ignores an old removal when a node was reattached and removed again', () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  vi.useFakeTimers();
+  const dispatchPatch = vi.fn();
+  const root = createBackgroundSnapshotRoot({ dispatchPatch });
+  const kept = root.ownerDocument.createElement('view');
+  const removedAgain = root.ownerDocument.createElement('view');
+  for (const node of [kept, removedAgain]) {
+    root.appendChild(node);
+    root.removeChild(node);
+  }
+  hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' });
+  dispatchPatch.mock.calls[0][1]();
+  root.appendChild(kept);
+  root.appendChild(removedAgain);
+  root.removeChild(removedAgain);
+
+  vi.advanceTimersByTime(10000);
+  expect(kept.parentNode).toBe(root);
+  expect(backgroundSnapshotInstanceManager.values.get(kept.__id)).toBe(kept);
+  expect(backgroundSnapshotInstanceManager.values.get(removedAgain.__id)).toBe(removedAgain);
+  destroyBackgroundSnapshotRoot(root);
+  vi.advanceTimersByTime(10000);
+  expect(backgroundSnapshotInstanceManager.values.has(removedAgain.__id)).toBe(false);
+});
+
+it('keeps removals available to destroy when a first-screen hook throws', () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  vi.useFakeTimers();
+  const root = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
+  const child = root.ownerDocument.createElement('view');
+  root.appendChild(child);
+  root.removeChild(child);
+  expect(() =>
+    hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' }, {
+      beforeDispatch() {
+        throw new Error('before dispatch');
+      },
+    })
+  ).toThrow('before dispatch');
+  destroyBackgroundSnapshotRoot(root);
+  vi.advanceTimersByTime(10000);
+  expect(backgroundSnapshotInstanceManager.values.has(child.__id)).toBe(false);
+});
+
 it('destroys one background root without affecting sibling roots or the page root', () => {
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();

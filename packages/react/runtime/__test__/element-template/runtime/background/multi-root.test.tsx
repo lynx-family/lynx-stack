@@ -6,6 +6,7 @@ import { Component, createRef, process, render } from 'preact';
 import type { ContainerNode } from 'preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { MainThreadRef } from '../../../../src/core/main-thread-ref.js';
 import { installElementTemplateCommitHook } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
@@ -17,6 +18,7 @@ import {
   destroyBackgroundElementTemplateRoot,
   hydrateBackgroundElementTemplateRoot,
 } from '../../../../src/element-template/background/root.js';
+import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import type { ElementTemplateUpdateEvent } from '../../../../src/element-template/protocol/update-event.js';
 import { parseElementTemplateType } from '../../../../src/element-template/protocol/template-type.js';
 import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-template/protocol/update-event.js';
@@ -78,9 +80,11 @@ it('hydrates B and applies a setState insertion to B while A waits for its first
   expect(manager.get(0)).toBe(page);
   expect(pageElementTemplateRoot.hydrated).toBe(false);
   env.switchToMainThread();
-  for (const [event] of b.dispatchPatch.mock.calls) {
-    const { ops, isHydration } = parseElementTemplateUpdateEventPayload(event.data);
-    applyElementTemplateUpdateCommands(ops, isHydration);
+  for (const [index, [event]] of b.dispatchPatch.mock.calls.entries()) {
+    const { ops, isHydration, isRootHydration } = parseElementTemplateUpdateEventPayload(event.data);
+    expect(isHydration).toBeUndefined();
+    expect(isRootHydration).toBe(index === 0 ? true : undefined);
+    applyElementTemplateUpdateCommands(ops, isRootHydration);
   }
   expect(serializeToJSX(nativeB)).toContain('inserted');
   expect(serializeToJSX(nativeA)).not.toContain('inserted');
@@ -122,6 +126,27 @@ it('releases only the hydrated root’s pending ref operations after dispatch', 
   destroyBackgroundElementTemplateRoot(a.container);
   expect(hydrateBackgroundElementTemplateRoot(a.container, { uid: -1 })).toBe(false);
   expect(select).toHaveBeenCalledOnce();
+});
+
+it('initializes main-thread refs before dispatching the independent update', () => {
+  const host = createHost();
+  hydrateBackgroundElementTemplateRoot(host.container, { uid: -1 });
+  host.dispatchPatch.mockClear();
+  const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
+  const ref = new MainThreadRef(null);
+  render(<view main-thread:ref={ref} />, host.target);
+  expect(dispatch).toHaveBeenCalledWith({
+    type: ElementTemplateLifecycleConstant.updateMTRefInitValue,
+    data: JSON.stringify([[ref.toJSON()._wvid, null]]),
+  });
+  expect(dispatch).toHaveBeenCalledBefore(host.dispatchPatch);
+});
+
+it('does not release ref operations if dispatch destroys the root', () => {
+  const host = createHost();
+  host.dispatchPatch.mockImplementation(() => destroyBackgroundElementTemplateRoot(host.container));
+  expect(hydrateBackgroundElementTemplateRoot(host.container, { uid: -1 })).toBe(false);
+  expect(host.container.ownerDocument.refs.ready).toBe(false);
 });
 
 it('discards an invalid first screen without losing a sibling’s registered handle', () => {
