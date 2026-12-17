@@ -94,4 +94,15 @@ export interface LynxXMLTextNode {
 // @public
 export function parseLynxXML(source: string): LynxXMLParseResult;
 
+// @public
+export function validateLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): ValidateLynxXMLPageResult;
+
+// @public
+export type ValidateLynxXMLPageResult = {
+    success: true;
+} | {
+    success: false;
+    message: string;
+};
+
 ```

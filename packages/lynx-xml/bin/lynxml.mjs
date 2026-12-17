@@ -12,15 +12,20 @@ import {
 } from 'node:fs';
 import { parseArgs } from 'node:util';
 
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
-const usage =
-  `Usage: lynxml build --target lynx [file.page.lynxml|-] [-o <file|->]
+const usage = `Usage:
+  lynxml check <file|->
+  lynxml build --target lynx [file.page.lynxml|-] [-o <file|->]
 
-Build a standalone Lynx XML document from a declarative page.
-Omit the input when the current directory contains one .page.lynxml file.
-By default file.page.lynxml becomes file.lynxml. Use - to read from stdin
-or write to stdout. Use -o or --output to select a destination.`;
+Commands:
+  check   Validate Lynx XML syntax and declarative <page> semantics without executing scripts.
+  build   Compile a declarative <page> into a script-only Lynx XML document for hosts that do not support <page> natively.
+
+Options for build:
+  --target lynx       Required target for standalone script-only output.
+  -o, --output <path> Output path or - for stdout. Omit the input when the current directory contains one .page.lynxml file.`;
 
 function findPage() {
   const pages = readdirSync('.', { withFileTypes: true }).filter(
@@ -34,22 +39,25 @@ function findPage() {
   return pages[0].name;
 }
 
-function main() {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      target: { type: 'string' },
-      output: { type: 'string', short: 'o' },
-    },
-  });
-  if (values.help) {
-    console.info(usage);
-    return;
+function runCheck(file, values) {
+  if (!file || values.target !== undefined || values.output !== undefined) {
+    throw new Error(usage);
   }
+  const source = readFileSync(file === '-' ? 0 : file, 'utf8');
+  const parsed = parseLynxXML(source);
+  if (!parsed.success) {
+    throw new Error(parsed.error.formattedMessage);
+  }
+  if (parsed.page) {
+    const validated = validateLynxXMLPage(parsed.page);
+    if (!validated.success) {
+      throw new Error(validated.message);
+    }
+  }
+}
 
-  const [command, file] = positionals;
-  if (command !== 'build' || positionals.length > 2 || !values.target) {
+function runBuild(file, values) {
+  if (!values.target) {
     throw new Error(usage);
   }
   if (values.target !== 'lynx') {
@@ -79,6 +87,35 @@ function main() {
   } else {
     writeFileSync(output, result.xml);
   }
+}
+
+function main() {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      help: { type: 'boolean', short: 'h' },
+      target: { type: 'string' },
+      output: { type: 'string', short: 'o' },
+    },
+  });
+  if (values.help) {
+    console.info(usage);
+    return;
+  }
+
+  const [command, file] = positionals;
+  if (positionals.length > 2) {
+    throw new Error(usage);
+  }
+  if (command === 'check') {
+    runCheck(file, values);
+    return;
+  }
+  if (command === 'build') {
+    runBuild(file, values);
+    return;
+  }
+  throw new Error(usage);
 }
 
 try {
