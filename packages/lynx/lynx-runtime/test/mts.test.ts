@@ -39,6 +39,7 @@ import {
   onReload,
   onRenderPage,
   onUpdateData,
+  requestNextFlush,
   sendMessage,
   setDataProcessor,
   setPageDataGetter,
@@ -108,6 +109,8 @@ afterEach(() => {
   delete hostGlobal.processData;
   delete hostGlobal.getPageData;
   delete hostGlobal.removeComponents;
+  delete hostGlobal.requestAnimationFrame;
+  delete hostGlobal.cancelAnimationFrame;
 });
 
 describe('MTS runtime functions', () => {
@@ -704,6 +707,206 @@ describe('MTS page flush', () => {
     onDestroy(check);
     native.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined);
     check();
+  });
+
+  it('coalesces repeated requestNextFlush calls across an ID-0 frame and re-arms on completion and reentrant calls', () => {
+    hostGlobal.lynx = {};
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    const queue = new Map<number, () => void>();
+    let nextId = 0;
+    const raf = vi.fn((cb: () => void) => {
+      const id = nextId++;
+      queue.set(id, cb);
+      return id;
+    });
+    const cancelRaf = vi.fn((id: number) => {
+      queue.delete(id);
+    });
+    hostGlobal.requestAnimationFrame = raf;
+    hostGlobal.cancelAnimationFrame = cancelRaf;
+
+    expect(requestNextFlush()).toBeUndefined();
+    expect(requestNextFlush()).toBeUndefined();
+    expect(requestNextFlush()).toBeUndefined();
+    expect(raf).toHaveBeenCalledTimes(1);
+    expect(raf.mock.results[0]?.value).toBe(0);
+    expect(flush).not.toHaveBeenCalled();
+
+    queue.get(0)?.();
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(flush.mock.calls[0]).toEqual([]);
+
+    // Re-arm after completion.
+    requestNextFlush();
+    expect(raf).toHaveBeenCalledTimes(2);
+
+    // Reentrant request during flush schedules a subsequent frame.
+    flush.mockImplementationOnce(() => {
+      requestNextFlush();
+      requestNextFlush();
+    });
+    queue.get(1)?.();
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(raf).toHaveBeenCalledTimes(3);
+
+    queue.get(2)?.();
+    expect(flush).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails naturally when requestAnimationFrame is unavailable without falling back to sync flush', () => {
+    hostGlobal.lynx = {};
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    expect(() => requestNextFlush()).toThrow(TypeError);
+    expect(flush).not.toHaveBeenCalled();
+
+    // No stale pending state left after failure.
+    const callbacks: Array<() => void> = [];
+    hostGlobal.requestAnimationFrame = vi.fn((cb: () => void) => {
+      callbacks.push(cb);
+      return 0;
+    });
+    requestNextFlush();
+    expect(callbacks).toHaveLength(1);
+    callbacks[0]!();
+    expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps explicit flushElementTree calls independent of pending requestNextFlush', () => {
+    hostGlobal.lynx = {};
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    const callbacks: Array<() => void> = [];
+    hostGlobal.requestAnimationFrame = vi.fn((cb: () => void) => {
+      callbacks.push(cb);
+      return callbacks.length - 1;
+    });
+    const cancelRaf = vi.fn();
+    hostGlobal.cancelAnimationFrame = cancelRaf;
+
+    requestNextFlush();
+    flushElementTree();
+    flushElementTree({ triggerLayout: false });
+    flushElementTree({ emptyPatch: true, nativeUpdateDataOrder: 7 });
+
+    expect(cancelRaf).not.toHaveBeenCalled();
+    expect(flush).toHaveBeenCalledTimes(3);
+
+    callbacks[0]!();
+    expect(flush).toHaveBeenCalledTimes(4);
+    expect(flush.mock.calls[3]).toEqual([]);
+  });
+
+  it('recovers cleanly when scheduling or the scheduled flush throws', () => {
+    hostGlobal.lynx = {};
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    const callbacks: Array<() => void> = [];
+    let shouldFailSchedule = true;
+    const raf = vi.fn((cb: () => void) => {
+      if (shouldFailSchedule) {
+        throw new Error('schedule failed');
+      }
+      callbacks.push(cb);
+      return callbacks.length - 1;
+    });
+    hostGlobal.requestAnimationFrame = raf;
+
+    expect(() => requestNextFlush()).toThrow('schedule failed');
+
+    shouldFailSchedule = false;
+    requestNextFlush();
+    expect(callbacks).toHaveLength(1);
+
+    flush.mockImplementationOnce(() => {
+      requestNextFlush();
+      throw new Error('flush failed');
+    });
+    expect(() => callbacks[0]!()).toThrow('flush failed');
+    // Reentrant request queued before the throw remains scheduled.
+    expect(callbacks).toHaveLength(2);
+
+    callbacks[1]!();
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidates pending flushes before onReload listeners without clearing ordinary updates', () => {
+    const engine = createMockContextProxy();
+    hostGlobal.lynx = { getEngine: () => engine };
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    const callbacks: Array<() => void> = [];
+    hostGlobal.requestAnimationFrame = vi.fn((cb: () => void) => {
+      callbacks.push(cb);
+      return callbacks.length - 1;
+    });
+
+    requestNextFlush();
+    expect(callbacks).toHaveLength(1);
+
+    // Ordinary update and GlobalProps change preserve the pending request.
+    engine.emit(NATIVE_EVENT_UPDATE_PAGE, [{ count: 1 }, {}]);
+    engine.emit(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, [{ theme: 'dark' }, {}]);
+
+    onReload(() => {
+      // Queue a fresh flush for the reloaded page.
+      requestNextFlush();
+    });
+    engine.emit(NATIVE_EVENT_UPDATE_PAGE, [
+      { fresh: true },
+      { reloadTemplate: true },
+    ]);
+    expect(callbacks).toHaveLength(2);
+
+    // Stale callback from before reload is a no-op and must not clear the new request.
+    callbacks[0]!();
+    expect(flush).not.toHaveBeenCalled();
+
+    // New page's scheduled callback runs normally.
+    callbacks[1]!();
+    expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels and invalidates pending flushes on destruction, isolates hosts, and tolerates missing or throwing cancelAnimationFrame', () => {
+    const native1 = createMockContextProxy();
+    const flush = vi.fn();
+    hostGlobal.__FlushElementTree = flush;
+    const callbacks: Array<() => void> = [];
+    hostGlobal.requestAnimationFrame = vi.fn((cb: () => void) => {
+      callbacks.push(cb);
+      return callbacks.length - 1;
+    });
+    hostGlobal.cancelAnimationFrame = vi.fn(() => {
+      throw new Error('cancel failed');
+    });
+
+    hostGlobal.lynx = { getNative: () => native1 };
+    const destroyListener = vi.fn(() => {
+      expect(() => requestNextFlush()).toThrow(/destroying or destroyed/);
+    });
+    onDestroy(destroyListener);
+    requestNextFlush();
+
+    // Throwing cancelAnimationFrame must not skip user destroy listeners.
+    expect(() => native1.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined))
+      .toThrow('cancel failed');
+    expect(destroyListener).toHaveBeenCalledTimes(1);
+    expect(() => requestNextFlush()).toThrow(/destroying or destroyed/);
+
+    // Even if the stale callback fires anyway, identity + destroyed guard skips flush.
+    callbacks[0]!();
+    expect(flush).not.toHaveBeenCalled();
+
+    // Second host without cancelAnimationFrame is completely isolated and still guards logically.
+    delete hostGlobal.cancelAnimationFrame;
+    const native2 = createMockContextProxy();
+    hostGlobal.lynx = { getNative: () => native2 };
+    requestNextFlush();
+    expect(callbacks).toHaveLength(2);
+    native2.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined);
+    callbacks[1]!();
+    expect(flush).not.toHaveBeenCalled();
   });
 
   it('caches destroy and peer proxies on MTS hot paths instead of repeating host getter calls', () => {
