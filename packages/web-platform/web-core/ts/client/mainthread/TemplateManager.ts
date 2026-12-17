@@ -215,7 +215,10 @@ export class TemplateManager {
 
   #fail(load: BundleLoad, error: unknown) {
     if (!this.#loads.delete(load.decodeKey)) return;
-    console.error('Error decoding bundle ' + load.url + ':', error);
+    console.error(
+      'Error decoding bundle ' + load.url + ':',
+      error instanceof Error ? error.message : error,
+    );
     for (const section of load.pendingSections) {
       this.#disposeScriptSection(section);
     }
