@@ -10,6 +10,7 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   include: ['test/**/*.test.ts'],
   output: {
     bundleDependencies: [
+      '@lynx-js/lynx-xml',
       '@lynx-js/skill-vanilla-lynx',
       '@lynx-js/lynx-runtime',
     ],

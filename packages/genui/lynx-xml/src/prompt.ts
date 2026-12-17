@@ -89,8 +89,8 @@ GenUI output requirements:
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.
 - Set the <lynx> root's engine-version to "${engineVersion}".
-- Add another attribute to the <lynx> root only when the user or consuming
-  integration defines the corresponding PageConfig key. Never invent root
+- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
+  consuming integration defines PageConfig keys. Never invent root attributes or
   configuration.
 
 ${PAGE_INSTRUCTIONS}
@@ -125,7 +125,7 @@ function buildAdaptationContract(
   return [
     'Lynx XML adaptation contract:',
     `- During dynamic updates, __AppendElement and append helpers take nodes, never ids.
-  In Element PAPI, pass pageId only as the first argument to page-owned creation APIs.`,
+  In Element PAPI, pass pageId only to page-owned creation APIs (as the first argument to __CreateView/__CreateScrollView/__CreateText/__CreateImage/__CreateFrame/__CreateWrapperElement, and as the second argument to __CreateElement(tag, pageId)).`,
     `- Pass parent nodes and local dependencies to helpers. call/apply/bind
   cannot expose caller locals. Declare shared state and node references in scope
   for all render, event, update, and cleanup handlers. Initialize before use.`,
