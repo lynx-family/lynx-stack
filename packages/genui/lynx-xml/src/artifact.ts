@@ -11,9 +11,8 @@ import mainRuntime from '@lynx-js/lynx-runtime/iife/mts?raw';
 import runtimePackage from '@lynx-js/lynx-runtime/package.json' with {
   type: 'json',
 };
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import type { LynxXMLElementNode } from '@lynx-js/lynx-xml/parser';
-import { lowerLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 import { extractLynxXmlArtifact } from './output.js';
 import { generatePresetStyles, validateStylePreset } from './style-preset.js';
@@ -62,8 +61,8 @@ function inspectPage(page: LynxXMLElementNode, classes: Set<string>): void {
     }
   }
   visit(page, 0);
-  // Check runtime constraints (text parents, attributes, etc.) before delivery.
-  const result = lowerLynxXMLPage(page);
+  // Check static <page> constraints (text parents, attributes, etc.) before delivery.
+  const result = validateLynxXMLPage(page);
   if (!result.success) throw new Error(result.message);
 }
 

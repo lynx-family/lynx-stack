@@ -71,7 +71,7 @@ describe('Lynx XML model output', () => {
     ],
     [
       VALID_ARTIFACT.replace(' engine-version="4.2"', ''),
-      'must use <lynx engine-version="..."> as its root',
+      '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute',
     ],
     [
       VALID_ARTIFACT.replace(
@@ -86,6 +86,43 @@ describe('Lynx XML model output', () => {
     ],
   ])('rejects a broken document contract: %s', (source, error) => {
     expect(() => normalizeLynxXmlArtifact(source)).toThrow(error);
+  });
+
+  test('accepts valid root config attributes and delegates invalid root attributes to the parser', () => {
+    const withConfig = VALID_ARTIFACT.replace(
+      '<lynx engine-version="4.2">',
+      '<lynx engine-version="4.2" config=\'{"enableAsyncRequestImage":true}\'>',
+    );
+    expect(normalizeLynxXmlArtifact(withConfig)).toBe(withConfig);
+
+    const reorderedConfig = VALID_ARTIFACT.replace(
+      '<lynx engine-version="4.2">',
+      '<lynx config=\'{"label":"a>b"}\' engine-version="4.2">',
+    );
+    expect(normalizeLynxXmlArtifact(reorderedConfig)).toBe(reorderedConfig);
+
+    for (
+      const [rootTag, expected] of [
+        [
+          '<lynx engine-version="4.2" config=\'[]\'>',
+          '\'config\' must be a JSON object',
+        ],
+        [
+          '<lynx engine-version="4.2" config=\'{bad}\'>',
+          'invalid JSON in \'config\' attribute',
+        ],
+        [
+          '<lynx engine-version="4.2" unknown="1">',
+          'invalid \'<lynx>\' attribute',
+        ],
+      ] as const
+    ) {
+      expect(() =>
+        normalizeLynxXmlArtifact(
+          VALID_ARTIFACT.replace('<lynx engine-version="4.2">', rootTag),
+        )
+      ).toThrow(expected);
+    }
   });
 
   test('leaves JavaScript and CSS parsing to the consumer', () => {
