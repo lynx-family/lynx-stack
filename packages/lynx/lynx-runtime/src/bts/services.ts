@@ -24,7 +24,8 @@ export function scopeGetSystemInfo(
 ): Readonly<LynxSystemInfo> {
   const host = globalThis as unknown as HostGlobalScope;
   return (
-    getScopeLynx(scope)?.SystemInfo
+    scope.systemInfo
+      ?? getScopeLynx(scope)?.SystemInfo
       ?? host.SystemInfo
       ?? host.lynx?.SystemInfo
       ?? {}
