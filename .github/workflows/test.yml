@@ -99,6 +99,8 @@ jobs:
     permissions: {}
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: pnpm eslint . --flag v10_config_lookup_from_file
 
   sherif:
@@ -200,6 +202,8 @@ jobs:
 
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: |
         pnpm turbo api-extractor -- --local
         if test "$(git diff -- './packages/**/*.api.md' --name-only | wc -l)" -gt 0 ; then
@@ -224,6 +228,8 @@ jobs:
     uses: ./.github/workflows/workflow-test.yml
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: |
         pnpm --filter @lynx-js/lynx-stack-docs check:dependencies
         pnpm turbo build --filter @lynx-js/lynx-stack-docs
@@ -409,10 +415,10 @@ jobs:
   test-type:
     needs: build
     uses: ./.github/workflows/workflow-test.yml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: pnpm -r run test:type
   test-rstest:
     needs: build
@@ -446,6 +452,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-windows-2022-large
+      fetch-depth: 1
       run: >
         pnpm exec rstest run
         -c rstest.config.ts
@@ -559,6 +566,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-windows-2022-large
+      fetch-depth: 1
       run: >
         pnpm run test
         --reporter=github-actions
