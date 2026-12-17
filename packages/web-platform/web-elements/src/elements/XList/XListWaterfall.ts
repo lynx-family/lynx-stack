@@ -217,7 +217,7 @@ export class XListWaterfall
       });
     });
     Array.from(this.#dom.children).forEach(element => {
-      this.#resizeObserver?.observe(element);
+      this.#resizeObserver?.observe(element, { box: 'border-box' });
     });
   };
 

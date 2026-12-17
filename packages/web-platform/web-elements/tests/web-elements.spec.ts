@@ -2798,8 +2798,7 @@ test.describe('web-elements test suite', () => {
         // items of a list may overlap on screen.
         const title = getTitle(titlePath);
         await gotoWebComponentPage(page, title);
-        await wait(500);
-        const overlaps = await page.evaluate(() => {
+        const getOverlaps = () => {
           const result: string[] = [];
           for (const list of Array.from(document.querySelectorAll('x-list'))) {
             const rects = Array.from(list.children).map((item) => ({
@@ -2823,8 +2822,28 @@ test.describe('web-elements test suite', () => {
             }
           }
           return result;
-        });
-        expect(overlaps).toEqual([]);
+        };
+        await wait(500);
+        expect(await page.evaluate(getOverlaps)).toEqual([]);
+        // Growing only the border box (padding on a content-box item)
+        // must also re-measure the item.
+        const setItemStyle = (name: string, value: string) =>
+          page.evaluate(([name, value]) => {
+            for (
+              const item of Array.from(
+                document.querySelectorAll<HTMLElement>(
+                  'list-item[item-key="1"]',
+                ),
+              )
+            ) {
+              item.style.setProperty(name!, value!);
+            }
+          }, [name, value]);
+        await setItemStyle('box-sizing', 'content-box');
+        await wait(500);
+        await setItemStyle('padding-bottom', '40px');
+        await wait(500);
+        expect(await page.evaluate(getOverlaps)).toEqual([]);
       },
     );
 
