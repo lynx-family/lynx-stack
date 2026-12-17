@@ -294,3 +294,111 @@ module.exports = function (s) {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it('keeps missing paired imports in their own scope across watch rebuilds', async () => {
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(tmpdir(), 'defines-externals-')),
+  );
+  const boundary = path.join(root, 'boundary.js');
+  const imports = Symbol.for('lynx-test:paired-imports');
+  await fs.writeFile(
+    path.join(root, 'main.js'),
+    `import 'ui/main'; import('./boundary.js');`,
+  );
+  await fs.writeFile(boundary, `import 'widget';`);
+  // Model the main-thread loader after it drops the background-only component.
+  await fs.writeFile(
+    path.join(root, 'loader.cjs'),
+    `
+    module.exports = function () {
+      const map = this._compiler[Symbol.for('lynx-test:paired-imports')];
+      const request = map.get(this._module.layer + '|' + this.resourcePath);
+      return request ? 'import ' + JSON.stringify(request) + ';' : '';
+    };
+  `,
+  );
+  await fs.writeFile(
+    path.join(root, 'background.js'),
+    `
+    import 'ui/background';
+    import 'card';
+    import 'background-only';
+    export const load = () => import('lazy');
+    import('./boundary.js');
+  `,
+  );
+  const compiler = rspack({
+    context: root,
+    mode: 'none',
+    entry: {
+      main: { import: './main.js', layer: LAYERS.MAIN_THREAD },
+      background: { import: './background.js', layer: LAYERS.BACKGROUND },
+    },
+    cache: true,
+    module: {
+      rules: [{
+        test: /boundary\.js$/,
+        issuerLayer: LAYERS.MAIN_THREAD,
+        loader: path.join(root, 'loader.cjs'),
+      }],
+    },
+    externals: {
+      '@lynx-js/react/internal': 'var globalThis.ReactInternal',
+      'ui/main': 'var globalThis.MainUI',
+      'ui/background': 'var globalThis.BackgroundUI',
+      'card': 'var globalThis.Card',
+      'background-only': 'var globalThis.BackgroundOnly',
+      'lazy': 'var globalThis.Lazy',
+      'widget': 'var globalThis.Widget',
+    },
+    output: { path: root, filename: '[name].bundle.js' },
+    plugins: [(compiler: Compiler) => {
+      const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+      Object.assign(compiler, {
+        [imports]: definesImportByBoundary(compiler),
+        [key]: new Map([
+          ['ui/main', 'UI'],
+          ['ui/background', 'UI'],
+          ['card', 'Card'],
+          ['lazy', 'Lazy'],
+          ['widget', 'Widget'],
+        ]),
+      });
+      applyDefinesInjection(compiler, [
+        { mainThread: 'main', background: 'background' },
+      ], 'paired-externals-test');
+    }],
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let builds = 0;
+      compiler.watch({ aggregateTimeout: 25 }, (err, stats) => {
+        if (err || stats?.hasErrors()) {
+          reject(err ?? new Error(stats!.toString({ errors: true })));
+        } else if (
+          !definesImportByBoundary(compiler).has(
+            boundaryKey(LAYERS.MAIN_THREAD, boundary),
+          )
+        ) {
+          reject(new Error('Missing external import on build ' + (builds + 1)));
+        } else if (++builds === 1) {
+          void fs.appendFile(path.join(root, 'main.js'), '\n// unrelated edit')
+            .catch(reject);
+        } else {
+          resolve();
+        }
+      });
+    });
+    const main = await fs.readFile(path.join(root, 'main.bundle.js'), 'utf8');
+    expect(main).toContain('globalThis.MainUI');
+    expect(main).toContain('globalThis.Card');
+    expect(main).not.toContain('globalThis.BackgroundUI');
+    expect(main).not.toContain('globalThis.BackgroundOnly');
+    expect(main).not.toContain('globalThis.Lazy');
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      compiler.close(err => err ? reject(err) : resolve())
+    );
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

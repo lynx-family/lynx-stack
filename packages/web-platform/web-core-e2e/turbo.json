@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "inputs": ["tests/**", "shell-project", "build/**", "resources/**"],
+      "inputs": ["tests/**", "external-libs/**", "shell-project", "build/**", "resources/**"],
       "outputs": ["dist"],
       "env": ["PORT", "CI"]
     }

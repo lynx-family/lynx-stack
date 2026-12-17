@@ -5837,6 +5837,12 @@ test.describe('reactlynx3 tests', () => {
       const errors: string[] = [];
       page.on('console', message => messages.push(message.text()));
       page.on('pageerror', error => errors.push(error.message));
+      let counterRequested = false;
+      page.on('request', request => {
+        if (request.url().endsWith('/greeting.web.bundle')) {
+          counterRequested = true;
+        }
+      });
       let externalRequested = false;
       let releaseExternal!: () => void;
       const externalReady = new Promise<void>(resolve => {
@@ -5866,7 +5872,16 @@ test.describe('reactlynx3 tests', () => {
       await expectHasText(page, 'Count: 0');
       await page.locator('#counter').click();
       await expectHasText(page, 'Count: 1');
+      // The counter belongs to a different entry in the same compilation.
+      expect(counterRequested).toBe(false);
       expect(errors).toEqual([]);
+    });
+
+    test('external-empty-first-screen', async ({ page }, { title }) => {
+      await goto(page, title);
+      await expectHasText(page, 'External count: 0');
+      await page.locator('#external-counter').click();
+      await expectHasText(page, 'External count: 1');
     });
 
     test('external-bundle', async ({ page }, { title }) => {
