@@ -7,7 +7,7 @@ import {
   validateStylePreset,
 } from './style-preset.js';
 import type { LynxXmlStylePreset } from './style-preset.js';
-import { VANILLA_LYNX_SKILL_GUIDANCE } from './vanilla-lynx-skill.js';
+import { getVanillaLynxSkillGuidance } from './vanilla-lynx-skill.js';
 
 /** The default Lynx engine version used by generated XML artifacts. */
 export const LYNX_XML_ENGINE_VERSION = '4.2';
@@ -89,13 +89,13 @@ GenUI output requirements:
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.
 - Set the <lynx> root's engine-version to "${engineVersion}".
-- Add another attribute to the <lynx> root only when the user or consuming
-  integration defines the corresponding PageConfig key. Never invent root
-  configuration.
+- Add a single \`config\` JSON object attribute to the <lynx> root only when the
+  user or consuming integration defines PageConfig keys. Never invent other root
+  attributes or configuration.
 
 ${PAGE_INSTRUCTIONS}
 
-${VANILLA_LYNX_SKILL_GUIDANCE}
+${getVanillaLynxSkillGuidance()}
 
 ${RUNTIME_INSTRUCTIONS}
 
@@ -155,4 +155,5 @@ function buildAdaptationContract(
 }
 
 /** The default Lynx XML generation system prompt. */
-export const LYNX_XML_SYSTEM_PROMPT: string = buildLynxXmlSystemPrompt();
+export const LYNX_XML_SYSTEM_PROMPT: string =
+  /*#__PURE__*/ buildLynxXmlSystemPrompt();

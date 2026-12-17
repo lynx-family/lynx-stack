@@ -12,9 +12,9 @@ GenUI output requirements:
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.
 - Set the <lynx> root's engine-version to "4.2".
-- Add another attribute to the <lynx> root only when the user or consuming
-  integration defines the corresponding PageConfig key. Never invent root
-  configuration.
+- Add a single `config` JSON object attribute to the <lynx> root only when the
+  user or consuming integration defines PageConfig keys. Never invent other root
+  attributes or configuration.
 
 Declarative page requirements:
 - Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> and <script thread="main"> alongside <page>. A purely static page can omit the script.
@@ -60,8 +60,6 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 
 #### Element PAPI Surface
 
-All Element PAPI APIs available on the main thread can be found in [`@lynx-js/type-element-api`](https://www.npmjs.com/package/@lynx-js/type-element-api).
-
 Treat `ElementRef` as an opaque main-thread handle. Never read or write its properties, enumerate it, clone or spread it, serialize it, or attach application state to it. Use Element PAPI APIs to inspect or mutate element state, and use `__ElementIsEqual` to compare node references.
 
 ##### Create and Tree APIs
@@ -75,7 +73,7 @@ Treat `ElementRef` as an opaque main-thread handle. Never read or write its prop
 | `__ReplaceElements(parent: ElementRef, inserted: ElementRef \| ElementRef[] \| undefined, removed: ElementRef \| ElementRef[] \| undefined)` | Replace `removed` children under `parent` with `inserted` (each accepts a single node, array, or `undefined`). |
 | `__GetChildren(parent: ElementRef)` | Read direct children before subtree replacement or listener cleanup. |
 
-For portable subtree replacement, pass node arrays and read current children from the parent:
+For portable subtree replacement, pass node arrays and read current children from the parent.
 
 ##### Node Property, Event, and Utility APIs
 
@@ -108,19 +106,25 @@ this attribute. Never destroy and recreate an `<image>` node during an unrelated
 state update — recreating the node re-triggers image loading and causes visible
 flicker.
 
+#### Incremental Updates
+
+Avoid declarative-style `clear(container)` + subtree rebuilds on state changes:
+
+- **Retain skeletons and patch in place:** Build stable containers, icons/images, and fixed or keyed slots once, keep their `ElementRef` handles, and mutate only changed text (`__SetAttribute(rawText, "text", nextText)`), classes, styles, or attributes.
+- **Reserve `__ReplaceElements` for coarse mode switches:** Only replace subtrees for major view transitions (such as `loading` ↔ `error` ↔ `content` or switching modal kinds), not for counters, countdowns, badges, progress bars, or button states.
+- **Keep `<image>` and animated/stateful nodes mounted:** Recreating `<image>` re-triggers loading/decoding and can flicker; recreating animated or stateful views resets state. Omit `defer-src-invalidation` on `<image>` slots recycled across different list items so the prior item's image does not linger.
+- **Flush once per patch and mount off-screen UI lazily:** Return a `dirty` boolean from section updaters so the top-level patch handler calls `LynxRuntime.flushElementTree()` once; create modals and drawers when opened rather than in `LynxRuntime.onRenderPage`.
+
 #### Bind Element Events
 
 Element PAPI node events must always be bound and removed on the main thread.
 
 Pass runtime event names such as `"tap"` to `__AddEventListener`. Markup binding
 names such as `bindtap` and `catchtap` are not Element PAPI event names.
-See [`event.md#element-event-papi`](event.md#element-event-papi) for listener options, synthetic events, and propagation control through `event.ref`.
 
 ##### Main-Thread Node Events
 
 Keep the handler on the main thread when an event only mutates UI state. Track every listener so node replacement and `LynxRuntime.onDestroy` cleanup can remove it with the corresponding node, event name, handler, and options.
-
-Bind a lightweight main-thread handler for direct UI updates:
 
 ### references/event.md
 
@@ -194,7 +198,7 @@ backdrop-filter, will-change, z-index
 
 #### Responsive Sizing
 
-Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`:
+Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`.
 
 When that pattern does not fit the layout, use `vw` or `vh` directly, or calculate breakpoints in JavaScript and apply explicit classes. `rpx` is Lynx-specific.
 

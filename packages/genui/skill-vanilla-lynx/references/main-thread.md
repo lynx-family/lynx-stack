@@ -124,6 +124,62 @@ __SetAttribute(changingImage, 'defer-src-invalidation', true);
 __SetAttribute(changingImage, 'src', initialSource);
 ```
 
+## Incremental Updates
+
+Avoid declarative-style `clear(container)` + subtree rebuilds on state changes:
+
+- **Retain skeletons and patch in place:** Build stable containers, icons/images, and fixed or keyed slots once, keep their `ElementRef` handles, and mutate only changed text (`__SetAttribute(rawText, "text", nextText)`), classes, styles, or attributes.
+- **Reserve `__ReplaceElements` for coarse mode switches:** Only replace subtrees for major view transitions (such as `loading` ↔ `error` ↔ `content` or switching modal kinds), not for counters, countdowns, badges, progress bars, or button states.
+- **Keep `<image>` and animated/stateful nodes mounted:** Recreating `<image>` re-triggers loading/decoding and can flicker; recreating animated or stateful views resets state. Omit `defer-src-invalidation` on `<image>` slots recycled across different list items so the prior item's image does not linger.
+- **Flush once per patch and mount off-screen UI lazily:** Return a `dirty` boolean from section updaters so the top-level patch handler calls `__FlushElementTree()` once; create modals and drawers when opened rather than in `__RenderPage`.
+
+```javascript
+let cardRefs;
+
+function mountCard(parent, initial) {
+  const root = __CreateView(pageId);
+  __SetClasses(root, 'card');
+  const badge = __CreateImage(pageId);
+  __SetAttribute(badge, 'defer-src-invalidation', true);
+  __SetAttribute(badge, 'src', initial.badgeSrc);
+  const countText = __CreateText(pageId);
+  const countRawText = __CreateRawText(String(initial.count));
+  __AppendElement(countText, countRawText);
+  __AppendElement(root, badge);
+  __AppendElement(root, countText);
+  __AppendElement(parent, root);
+  cardRefs = {
+    badge,
+    badgeSrc: initial.badgeSrc,
+    countRawText,
+    count: String(initial.count),
+  };
+}
+
+function updateCard(patch) {
+  if (!cardRefs) return false;
+  let dirty = false;
+  if (patch.badgeSrc !== undefined && patch.badgeSrc !== cardRefs.badgeSrc) {
+    cardRefs.badgeSrc = patch.badgeSrc;
+    __SetAttribute(cardRefs.badge, 'src', patch.badgeSrc);
+    dirty = true;
+  }
+  if (patch.count !== undefined && String(patch.count) !== cardRefs.count) {
+    cardRefs.count = String(patch.count);
+    __SetAttribute(cardRefs.countRawText, 'text', cardRefs.count);
+    dirty = true;
+  }
+  return dirty;
+}
+
+function applyStatePatch(patch) {
+  let dirty = false;
+  if (updateCard(patch)) dirty = true;
+  // Combine other section updaters before flushing once.
+  if (dirty) __FlushElementTree();
+}
+```
+
 ## Bind Element Events
 
 Element PAPI node events must always be bound and removed on the main thread. Background-thread source never receives an `ElementRef` and never calls `__AddEventListener` or `__RemoveEventListener`.
@@ -295,62 +351,6 @@ engine.addEventListener(renderPageEventName, onRenderPage);
 ## Update
 
 Every update after the initial render mutates the existing tree on the main thread and calls `__FlushElementTree()`. Choose the update driver based on where the new data originates.
-
-### Incremental Updates and Performance
-
-Avoid declarative-style `clear(container)` + subtree rebuilds on state changes:
-
-- **Retain skeletons and patch in place:** Build stable containers, icons/images, and fixed or keyed slots once, keep their `ElementRef` handles, and mutate only changed text (`__SetAttribute(rawText, "text", nextText)`), classes, styles, or attributes.
-- **Reserve `__ReplaceElements` for coarse mode switches:** Only replace subtrees for major view transitions (such as `loading` ↔ `error` ↔ `content` or switching modal kinds), not for counters, countdowns, badges, progress bars, or button states.
-- **Keep `<image>` and animated/stateful nodes mounted:** Recreating `<image>` re-triggers loading/decoding and can flicker; recreating animated or stateful views resets state. Omit `defer-src-invalidation` on `<image>` slots recycled across different list items so the prior item's image does not linger.
-- **Flush once per patch and mount off-screen UI lazily:** Return a `dirty` boolean from section updaters so the top-level patch handler calls `__FlushElementTree()` once; create modals and drawers when opened rather than in `__RenderPage`.
-
-```javascript
-let cardRefs;
-
-function mountCard(parent, initial) {
-  const root = __CreateView(pageId);
-  __SetClasses(root, 'card');
-  const badge = __CreateImage(pageId);
-  __SetAttribute(badge, 'defer-src-invalidation', true);
-  __SetAttribute(badge, 'src', initial.badgeSrc);
-  const countText = __CreateText(pageId);
-  const countRawText = __CreateRawText(String(initial.count));
-  __AppendElement(countText, countRawText);
-  __AppendElement(root, badge);
-  __AppendElement(root, countText);
-  __AppendElement(parent, root);
-  cardRefs = {
-    badge,
-    badgeSrc: initial.badgeSrc,
-    countRawText,
-    count: String(initial.count),
-  };
-}
-
-function updateCard(patch) {
-  if (!cardRefs) return false;
-  let dirty = false;
-  if (patch.badgeSrc !== undefined && patch.badgeSrc !== cardRefs.badgeSrc) {
-    cardRefs.badgeSrc = patch.badgeSrc;
-    __SetAttribute(cardRefs.badge, 'src', patch.badgeSrc);
-    dirty = true;
-  }
-  if (patch.count !== undefined && String(patch.count) !== cardRefs.count) {
-    cardRefs.count = String(patch.count);
-    __SetAttribute(cardRefs.countRawText, 'text', cardRefs.count);
-    dirty = true;
-  }
-  return dirty;
-}
-
-function applyStatePatch(patch) {
-  let dirty = false;
-  if (updateCard(patch)) dirty = true;
-  // Combine other section updaters before flushing once.
-  if (dirty) __FlushElementTree();
-}
-```
 
 ### Engine-Driven Update
 

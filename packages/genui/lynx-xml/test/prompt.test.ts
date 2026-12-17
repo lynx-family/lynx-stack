@@ -69,9 +69,19 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).toContain('`lynx.SystemInfo` on the main thread');
       expect(prompt).toContain('`Intl` is not built in');
       expect(prompt).not.toMatch(
-        /globalThis\.SystemInfo|NativeModules|thread="background"|getJSContext|cross-thread|Rspeedy|assets\/examples|SKILL_DIR|check-lynxml|--json/u,
+        /globalThis\.SystemInfo|NativeModules|thread="background"|getJSContext|cross-thread|Rspeedy|assets\/examples|SKILL_DIR|check-lynxml|--json|\(references\/event\.md|\(event\.md|\(main-thread\.md|examples below|for direct UI updates:/u,
       );
       expect(prompt).toContain('`event.ref`');
+      expect(prompt).toContain('#### Incremental Updates');
+      expect(prompt).toContain(
+        'create modals and drawers when opened rather than in `LynxRuntime.onRenderPage`',
+      );
+      expect(prompt).not.toMatch(/^\s*ref`\.$/mu);
+      expect(prompt).not.toMatch(/\]\((?!https?:)[^)]+\.md\)/u);
+      for (const line of prompt.split('\n')) {
+        const backticks = line.match(/`/gu)?.length ?? 0;
+        expect(backticks % 2).toBe(0);
+      }
     },
   );
 

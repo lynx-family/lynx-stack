@@ -6,6 +6,8 @@
       "dependsOn": ["^build"],
       "inputs": [
         "src/**",
+        "../skill-vanilla-lynx/SKILL.md",
+        "../skill-vanilla-lynx/references/*.md",
         "package.json",
         "rslib.config.ts",
         "tsconfig.build.json",

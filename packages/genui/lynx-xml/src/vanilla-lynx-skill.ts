@@ -35,6 +35,7 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
       'Element PAPI Surface',
       'Text Updates',
       'Image Updates',
+      'Incremental Updates',
       'Bind Element Events',
     ],
     omitLineContaining: 'processData',
@@ -62,8 +63,13 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   },
 ];
 
-/** Shared guidance for the declarative page and the main-thread LynxRuntime API. */
-export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSkillGuidance();
+let cachedGuidance: string | undefined;
+
+/** Lazily assemble and cache shared guidance bundled from `@lynx-js/skill-vanilla-lynx`. */
+export function getVanillaLynxSkillGuidance(): string {
+  cachedGuidance ??= buildSkillGuidance();
+  return cachedGuidance;
+}
 
 function buildSkillGuidance(): string {
   const references = REFERENCE_SELECTIONS.map(selection => {
@@ -82,6 +88,7 @@ function buildSkillGuidance(): string {
       } else {
         section = keepMainThreadGuidance(section);
       }
+      section = stripExternalSkillLinks(section);
       if (selection.omitLineContaining) {
         section = omitLinesContaining(section, selection.omitLineContaining);
       }
@@ -98,7 +105,8 @@ function buildSkillGuidance(): string {
         '__FlushElementTree()',
         'LynxRuntime.flushElementTree()',
       )
-        .replaceAll('__DestroyLifetime', 'LynxRuntime.onDestroy');
+        .replaceAll('__DestroyLifetime', 'LynxRuntime.onDestroy')
+        .replaceAll('__RenderPage', 'LynxRuntime.onRenderPage');
       return demoteHeadings(section);
     });
 
@@ -151,11 +159,31 @@ function normalizeMarkdown(markdown: string): string {
 function stripFencedExamples(markdown: string): string {
   return markdown
     .replace(
+      /(^|\n)([^\n]*):\n\n```(?!text\b)[^\n]*\n[\s\S]*?^```[ \t]*$/gmu,
+      (_match, leading: string, intro: string) =>
+        /\bexamples? below\b|^Bind a lightweight main-thread handler\b/iu.test(
+            intro,
+          )
+          ? leading
+          : `${leading}${intro}.`,
+    )
+    .replace(
       /^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gmu,
       (_match, language: string, content: string) =>
         // The skill uses text fences for normative CSS property lists.
         language.trim() === 'text' ? content.trimEnd() : '',
     )
+    .replace(/\n{3,}/gu, '\n\n')
+    .trim();
+}
+
+function stripExternalSkillLinks(markdown: string): string {
+  return markdown
+    .replace(
+      /^All Element PAPI APIs available on the main thread can be found in \[[^\]]+\]\([^)]+\)\.\n*/mu,
+      '',
+    )
+    .replace(/ ?See \[[^\]]+\]\((?!https?:)[^)]+\)[^\n]*?\.(?=\s|$)/gu, '')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
 }
