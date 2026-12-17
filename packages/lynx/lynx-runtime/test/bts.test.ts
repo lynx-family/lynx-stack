@@ -1489,4 +1489,52 @@ describe('BTS global events', () => {
     expect(pageA.isDestroyed()).toBe(true);
     expect(pageB.isDestroyed()).toBe(true);
   });
+
+  it('stores BTSPageScope as a non-enumerable own symbol on targetApp without a globalThis WeakMap and detaches host refs on destroy', () => {
+    const scopeMapSymbol = Symbol.for('@lynx-js/lynx-runtime/bts:scopeMap');
+    const scopeSymbol = Symbol.for('@lynx-js/lynx-runtime/bts:scope');
+    const systemInfo = { platform: 'android', lynxSdkVersion: '3.4' };
+    const globalProps = { theme: 'dark' };
+    const app: HostBTSApp = {
+      nativeAppId: 'primjs-leak-card',
+      _params: { initData: { seed: 1 } },
+      lynx: { SystemInfo: systemInfo, __globalProps: globalProps },
+    };
+    hostGlobal.tt = app;
+
+    const page = bindPage();
+    expect(
+      Object.prototype.hasOwnProperty.call(globalThis, scopeMapSymbol),
+    ).toBe(false);
+    const descriptor = Object.getOwnPropertyDescriptor(app, scopeSymbol);
+    expect(descriptor?.enumerable).toBe(false);
+    expect(descriptor?.value).toBeDefined();
+    expect(Object.getOwnPropertySymbols(Object.assign({}, app))).not.toContain(
+      scopeSymbol,
+    );
+
+    // Prototype-inherited objects must not reuse a prototype's scope:
+    const childApp = Object.create(app) as HostBTSApp;
+    hostGlobal.tt = childApp;
+    const childPage = bindPage();
+    expect(childPage).not.toBe(page);
+
+    // Destroying releases host back-references while preserving destroyed-handle queries:
+    hostGlobal.tt = app;
+    app.callDestroyLifetimeFun?.();
+    const storedScope = descriptor?.value as {
+      app?: unknown;
+      lynx?: unknown;
+      rawInitData?: unknown;
+    };
+    expect(storedScope.app).toBeUndefined();
+    expect(storedScope.lynx).toBeUndefined();
+    expect(storedScope.rawInitData).toBeUndefined();
+    expect(bindPage()).toBe(page);
+    expect(page.isDestroyed()).toBe(true);
+    expect(page.getInitData()).toEqual({ seed: 1 });
+    expect(page.getGlobalProps()).toBe(globalProps);
+    expect(page.getSystemInfo()).toBe(systemInfo);
+    expect(childPage.isDestroyed()).toBe(false);
+  });
 });
