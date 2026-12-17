@@ -58,27 +58,20 @@ function runCheck(file, values) {
 }
 
 function isSameFile(input, output) {
-  const sourcePath = realpathSync.native(input);
-  const targetPath = realpathSync.native(output);
-  if (
-    process.platform === 'win32'
-      ? sourcePath.toLowerCase() === targetPath.toLowerCase()
-      : sourcePath === targetPath
-  ) {
+  const source = statSync(input, { bigint: true });
+  const target = statSync(output, { bigint: true });
+  if (source.dev !== target.dev || source.ino !== target.ino) {
+    return false;
+  }
+  if (process.platform !== 'win32') {
     return true;
   }
-  const source = statSync(sourcePath, { bigint: true });
-  const target = statSync(targetPath, { bigint: true });
-  // Distinct real paths can only refer to the same file via a hard link (nlink > 1).
-  // Using BigInt ino and requiring nlink > 1 avoids false positives on Windows where
-  // 64-bit NTFS file IDs lose precision as JS numbers or container layers collide on ino.
-  return (
-    source.ino !== 0n
-    && source.nlink > 1n
-    && target.nlink > 1n
-    && source.dev === target.dev
-    && source.ino === target.ino
-  );
+  // On Windows, distinct files on container/virtual filesystems can still collide
+  // on 0n or non-unique file IDs; verify canonical path or hard-link count.
+  if (realpathSync.native(input) === realpathSync.native(output)) {
+    return true;
+  }
+  return source.ino !== 0n && source.nlink > 1n && target.nlink > 1n;
 }
 
 function runBuild(file, values) {

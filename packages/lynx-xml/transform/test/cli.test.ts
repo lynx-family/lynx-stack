@@ -147,12 +147,16 @@ describe('lynxml build', () => {
       expect(run(['--target', 'lynx', input]).status).toBe(0);
       const xml = readFileSync(output, 'utf8');
       expect(xml).toContain('__CreatePage');
+      writeFileSync(output, 'stale');
       expect(run(['--target', 'lynx', input]).status).toBe(0);
       expect(readFileSync(output, 'utf8')).toBe(xml);
       expect(run([input, '--target=lynx', '-o', '-']).stdout).toBe(xml);
 
       const sameFile = run(['--target', 'lynx', input, '--output', input]);
       expect(sameFile.status).toBe(1);
+      expect(sameFile.stderr).toContain(
+        'Input and output must be different files.',
+      );
       expect(readFileSync(input, 'utf8')).toBe(source);
 
       const hardLink = join(dir, 'hardlink.lynxml');
@@ -165,6 +169,9 @@ describe('lynxml build', () => {
         hardLink,
       ]);
       expect(sameHardLink.status).toBe(1);
+      expect(sameHardLink.stderr).toContain(
+        'Input and output must be different files.',
+      );
       expect(readFileSync(input, 'utf8')).toBe(source);
 
       const invalid = run(['--target', 'lynx', '-', '-o', output], '<broken>');
