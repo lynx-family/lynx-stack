@@ -82,17 +82,14 @@ For generated XML, consume `done.preview.sourceUrl` from the server, persist it
 with the assistant turn, and use it for Web-share and native LynxExplorer links.
 Keep the current Web preview on the in-memory final source.
 
-### Template Examples
+### Page Examples
 
-Import examples as raw editor source. Keep `<template>`, styles, and an authored
-`<script thread="main">` together in the XML; the script owns lifecycle and
-interaction logic. Convert with `compileLynxXmlFragment` from
-`@lynx-js/genui/lynx-xml` at preview runtime, never during the build.
-
-Show editable Original and read-only Transformed views. Template list URLs use
-`exampleId` to load and convert the registered example. Preserve the last valid
-preview on conversion errors. Never send an intermediate `<template>` to Lynx
-or expose its source file as a runnable native artifact.
+Use raw `<page>` source with an optional main script for editing. Call
+`assembleLynxXmlArtifact` with the scenario's style preset on initial load and
+after edits. Resolve `exampleId` through the registered scenarios for list
+previews. Show editable Original and read-only Transformed views and preserve
+the last valid preview on errors. Keep assembled scripts out of follow-up
+prompts when original model output is available.
 
 ### Element Layout
 

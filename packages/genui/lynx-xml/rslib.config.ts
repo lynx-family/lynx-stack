@@ -36,7 +36,7 @@ const config: RslibConfig = defineConfig({
       module: {
         rules: [
           {
-            test: /\.md$/,
+            test: /\.(?:md|js)$/,
             resourceQuery: /raw/,
             type: 'asset/source',
           },

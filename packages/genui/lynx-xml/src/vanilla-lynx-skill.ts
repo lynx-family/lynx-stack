@@ -14,7 +14,6 @@ interface SkillReferenceSelection {
   file: string;
   markdown: string;
   sections: string[];
-  templateReuseSections?: string[];
   omitLineContaining?: string;
 }
 
@@ -27,32 +26,25 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   {
     file: 'references/lynxml.md',
     markdown: lynxXmlReference,
-    sections: ['Document Contract', 'Pre-delivery Check'],
+    sections: ['Document Contract', 'Manual Checks'],
   },
   {
     file: 'references/main-thread.md',
     markdown: mainThreadReference,
     sections: [
-      'Responsibilities',
       'Element PAPI Surface',
-      'Build the Tree',
+      'Text Updates',
+      'Image Updates',
       'Bind Element Events',
-      'Render',
-      'Update',
-      'Lifecycle Cleanup',
     ],
-    templateReuseSections: ['Element PAPI Surface', 'Build the Tree'],
     omitLineContaining: 'processData',
   },
   {
     file: 'references/event.md',
     markdown: eventReference,
     sections: [
-      'Choose a Context',
-      'Engine and Native Events',
-      'Element Event PAPI',
+      'Element Listener Contracts',
     ],
-    templateReuseSections: ['Choose a Context'],
     omitLineContaining: '__SSRHydrate',
   },
   {
@@ -70,34 +62,12 @@ const REFERENCE_SELECTIONS: SkillReferenceSelection[] = [
   },
 ];
 
-/** Selected guidance bundled directly from `@lynx-js/skill-vanilla-lynx`. */
+/** Shared guidance for the declarative page and the main-thread LynxRuntime API. */
 export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSkillGuidance();
 
-/** Guidance for model-authored business callbacks with agent-owned lifecycle code. */
-export const VANILLA_LYNX_REUSED_SCRIPT_GUIDANCE: string = buildSkillGuidance(
-  'script-reuse',
-);
-
-/** Dynamic API guidance when the agent owns both the initial tree and lifecycle. */
-export const VANILLA_LYNX_TEMPLATE_REUSED_SCRIPT_GUIDANCE: string =
-  buildSkillGuidance('template-script-reuse');
-
-function buildSkillGuidance(
-  mode: 'full' | 'script-reuse' | 'template-script-reuse' = 'full',
-): string {
+function buildSkillGuidance(): string {
   const references = REFERENCE_SELECTIONS.map(selection => {
-    const selectedSections = mode === 'template-script-reuse'
-      ? selection.templateReuseSections ?? selection.sections
-      : selection.sections;
-    const sections = selectedSections.filter(sectionName =>
-      mode === 'full' || ![
-        'Bind Element Events',
-        'Render',
-        'Update',
-        'Lifecycle Cleanup',
-        'Element Event PAPI',
-      ].includes(sectionName)
-    ).map(sectionName => {
+    const sections = selection.sections.map(sectionName => {
       let section = extractLevelTwoSection(
         selection.markdown,
         sectionName,
@@ -112,31 +82,23 @@ function buildSkillGuidance(
       } else {
         section = keepMainThreadGuidance(section);
       }
-      if (sectionName === 'Pre-delivery Check') {
-        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
-          '- The document closes',
-          '- Main-thread JavaScript',
-          '- Every lifecycle',
-          '- Later UI mutation',
-          '- No source block',
-        ]);
-      }
-      if (sectionName === 'Element Event PAPI') {
-        section = `## ${sectionName}\n\n` + selectParagraphs(section, [
-          'Both listener APIs',
-          'A callback receives',
-        ]);
-      }
       if (selection.omitLineContaining) {
         section = omitLinesContaining(section, selection.omitLineContaining);
       }
-      if (mode === 'template-script-reuse') {
-        section = compactTemplateReuseSection(
-          section,
-          selection.file,
-          sectionName,
-        );
-      }
+      section = section.split('\n').filter(line =>
+        !line.startsWith('- Put source blocks')
+        && !line.startsWith('- Do not put UI markup')
+        && !line.startsWith('- Create the page root')
+        && !line.includes('__CreatePage')
+      ).join('\n').replace(
+        'create the initial Element PAPI tree',
+        'bind the declared page',
+      );
+      section = section.replaceAll(
+        '__FlushElementTree()',
+        'LynxRuntime.flushElementTree()',
+      )
+        .replaceAll('__DestroyLifetime', 'LynxRuntime.onDestroy');
       return demoteHeadings(section);
     });
 
@@ -154,74 +116,6 @@ prompt focused; plain-text constraint lists and surrounding rules are preserved.
 
 ${references.join('\n\n')}
 `.trim();
-}
-
-function compactTemplateReuseSection(
-  section: string,
-  file: string,
-  heading: string,
-): string {
-  if (file === 'SKILL.md') {
-    return selectParagraphs(section, ['- Rely only', '- In Vanilla Lynx']);
-  }
-  if (file === 'references/lynxml.md') {
-    return section.split('\n').filter(line =>
-      !line.startsWith('- Put source blocks')
-      && !line.startsWith('- Do not put UI markup')
-      && !line.startsWith('- Every lifecycle')
-      && !line.startsWith('- Later UI mutation')
-    ).join('\n');
-  }
-  if (file === 'references/main-thread.md') {
-    if (heading === 'Build the Tree') {
-      // These update constraints live beside the initial-tree instructions.
-      return selectParagraphs(section, [
-        'Raw-text nodes are immutable',
-        'When an existing image will switch sources',
-      ]);
-    }
-    return `## Element Handles
-
-Treat ElementRef values as opaque handles. Never read or write their properties,
-enumerate, clone, spread, serialize, or attach application state to them. Use
-the ctx UI helpers to create or mutate nodes. Do not call raw Element PAPI.`;
-  }
-  if (file === 'references/event.md') {
-    return `## App Event Payloads
-
-Use ctx.emit(eventName, data) to dispatch main-thread app events and
-ctx.listen(eventName, handler) to receive their payload from event.data.`;
-  }
-  if (
-    file === 'references/style.md'
-    && heading === 'Runtime Style Application'
-  ) {
-    return `## Runtime Style Application
-
-- Apply static classes in the template. For dynamic state use ctx.setClasses().
-  Reserve ctx.setInlineStyles() for runtime-computed values.
-- For a passive overlay use pointer-events classes. For the
-  user-interaction-enabled Element attribute use ctx.setAttribute().`;
-  }
-  // CSS rules, including the full property lists, are never compacted.
-  return file === 'references/style.md'
-    ? section.replace('real Element PAPI nodes', 'real nodes')
-    : section;
-}
-
-function selectParagraphs(markdown: string, prefixes: string[]): string {
-  const paragraphs = markdown.split(/\n{2,}|\n(?=- )/u);
-  return prefixes.map(prefix => {
-    const paragraph = paragraphs.find(value => value.startsWith(prefix));
-    if (!paragraph) {
-      throw new Error(
-        `[genui-lynx-xml] Missing skill paragraph starting with ${
-          JSON.stringify(prefix)
-        }.`,
-      );
-    }
-    return paragraph;
-  }).join('\n\n');
 }
 
 function extractLevelTwoSection(
@@ -250,7 +144,8 @@ function extractLevelTwoSection(
 }
 
 function normalizeMarkdown(markdown: string): string {
-  return markdown.replace(/\r\n?/gu, '\n').trim();
+  // Aligned Markdown tables otherwise add padding to every generated prompt.
+  return markdown.replace(/\r\n?/gu, '\n').replace(/ {2,}\|/gu, ' |').trim();
 }
 
 function stripFencedExamples(markdown: string): string {
@@ -266,7 +161,7 @@ function stripFencedExamples(markdown: string): string {
 }
 
 function keepMainThreadGuidance(markdown: string): string {
-  // The pinned skill mixes both thread modes in paragraphs and table rows.
+  // The skill mixes both thread modes in paragraphs and table rows.
   // Preserve their main-thread clauses before dropping the remaining guidance.
   // Style guidance bypasses this filter: CSS background properties are valid.
   return markdown
@@ -292,10 +187,6 @@ function keepMainThreadGuidance(markdown: string): string {
       '.',
     )
     .replaceAll(', then optional `<script thread="background">`', '')
-    .replaceAll(
-      'Main and optional background JavaScript are',
-      'Main-thread JavaScript is',
-    )
     .split('\n')
     .filter(line => !/\bbackground\b|cross-thread/iu.test(line))
     .join('\n')

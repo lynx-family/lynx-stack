@@ -1059,7 +1059,7 @@ exports[`executeTemplate should run lepusCode.root from basic-element-x-swiper-a
           ><x-swiper-item
             style="background-color: yellow"
           ></x-swiper-item></x-swiper
-        ><x-view class="btn"></x-view
+        ><x-view class="btn" data-testid="autoplay"></x-view
       ></x-view></div></template
 ></lynx-view>
 "
@@ -1143,7 +1143,7 @@ exports[`executeTemplate should run lepusCode.root from basic-element-x-viewpage
     </style>
     <div part="page" lynx-default-overflow-visible="true">
       <x-view class="page"
-        ><x-viewpager-ng class="viewpager-content"
+        ><x-viewpager-ng class="viewpager-content" data-testid="bindchange"
           ><template shadowrootmode="open"
             ><style>
               #bounce-padding {

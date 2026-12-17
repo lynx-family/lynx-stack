@@ -2555,6 +2555,78 @@ describe('Element APIs', () => {
     expect(styleElement!.textContent).toContain('color:red');
   });
 
+  test('push_style_sheet from a decoded style sheet', () => {
+    const { StyleSheetResource } = wasmInstance;
+    const styleSheet = wasmInstance.decode_style_sheet(
+      encodeCSS(
+        {
+          '0': [
+            {
+              type: 'FontFaceRule',
+              style: [{ name: 'font-family', value: 'demo' }],
+            },
+            {
+              type: 'StyleRule',
+              selectorText: { value: '.test' },
+              style: [{ name: 'color', value: 'red' }],
+              variables: {},
+            },
+          ],
+        } as Parameters<typeof encodeCSS>[0],
+      ),
+      undefined,
+      true,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(styleSheet.cssOgMap).toBeUndefined();
+    const resource = StyleSheetResource.fromDecodedStyleSheet(
+      styleSheet.styleContent,
+      styleSheet.fontFaceContent,
+      styleSheet.cssOgMap,
+      document,
+    );
+    mtsBinding.wasmContext!.push_style_sheet(resource);
+
+    const styleText = Array.from(
+      rootDom.querySelectorAll('style'),
+      style => style.textContent,
+    );
+    expect(styleText).toContain(styleSheet.styleContent);
+    expect(styleSheet.styleContent).toContain('.test');
+    expect(styleSheet.styleContent).toContain('color:red');
+    const fontFace = rootDom.host.querySelector('style');
+    expect(fontFace!.textContent).toBe(styleSheet.fontFaceContent);
+    expect(styleSheet.fontFaceContent).toContain('@font-face');
+  });
+
+  test('decode_style_sheet keeps the CSS OG map without CSS selectors', () => {
+    const styleSheet = wasmInstance.decode_style_sheet(
+      encodeCSS({
+        '0': [
+          {
+            type: 'StyleRule',
+            selectorText: { value: '.test' },
+            style: [{ name: 'color', value: 'red' }],
+            variables: {},
+          },
+        ],
+      }),
+      undefined,
+      false,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(styleSheet.cssOgMap).toBeInstanceOf(Uint8Array);
+    expect(styleSheet.cssOgMap!.byteLength).toBeGreaterThan(0);
+    // The single class selector goes to the map instead of the style content.
+    expect(styleSheet.styleContent).not.toContain('.test');
+  });
+
   describe('replace_style_sheet', () => {
     const lazyEntry = 'https://example.com/lazy.web.bundle';
     const createStyleSheet = (

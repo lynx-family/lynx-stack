@@ -269,4 +269,131 @@ describe('element-template native index wiring', () => {
     expect(legacyPageHandler).not.toHaveBeenCalled();
     expect(legacyComponentHandler).not.toHaveBeenCalled();
   });
+
+  it('delivers lynx.triggerGlobalEventFromLepus with pre-render delay, error reporting, and destroy safety', async () => {
+    const onLifecycleEvent = vi.fn();
+    vi.stubGlobal('__OnLifecycleEvent', onLifecycleEvent);
+    const app = globalThis.lynx.getApp();
+    app._params = { initData: {}, updateData: {} };
+    const reportError = vi.spyOn(globalThis.lynx, 'reportError').mockImplementation(() => {});
+    const received: unknown[] = [];
+    const listener = vi.fn((payload: unknown) => {
+      received.push(payload);
+    });
+    const throwingListener = vi.fn(() => {
+      throw new Error('listener boom');
+    });
+    globalThis.lynx.getJSModule('GlobalEventEmitter').addListener('fromLepus', listener);
+    globalThis.lynx.getJSModule('GlobalEventEmitter').addListener('boomEvent', throwingListener);
+
+    try {
+      envManager.resetEnv('main');
+      await import('../../../src/element-template/native/index.js');
+
+      vi.resetModules();
+      envManager.switchToBackground();
+      await import('../../../src/element-template/native/index.js');
+      const { createElement } = await import('preact');
+      const { useLynxGlobalEventListener } = await import(
+        '../../../src/core/hooks/useLynxGlobalEventListener.js'
+      );
+      const { root } = await import('../../../src/element-template/client/root.js');
+
+      const hookReceived: unknown[] = [];
+      function App() {
+        useLynxGlobalEventListener('fromLepus', (payload: unknown) => {
+          hookReceived.push(payload);
+        });
+        return null;
+      }
+
+      // Events arriving before first root.render() are delayed until render completes.
+      envManager.switchToMainThread(() => {
+        globalThis.lynx.triggerGlobalEventFromLepus?.('boomEvent', { step: 0 });
+        globalThis.lynx.triggerGlobalEventFromLepus?.('fromLepus', { count: 1 });
+      });
+      expect(onLifecycleEvent).not.toHaveBeenCalled();
+
+      envManager.switchToBackground();
+      expect(throwingListener).not.toHaveBeenCalled();
+      expect(listener).not.toHaveBeenCalled();
+
+      root.render(createElement(App, null));
+      expect(throwingListener).toHaveBeenCalledTimes(1);
+      expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'listener boom' }));
+      expect(received).toEqual([{ count: 1 }]);
+      expect(hookReceived).toEqual([{ count: 1 }]);
+
+      // Once rendered (even before hydration), subsequent events dispatch immediately.
+      envManager.switchToMainThread(() => {
+        globalThis.lynx.triggerGlobalEventFromLepus?.('fromLepus', { count: 2 });
+      });
+      envManager.switchToBackground();
+      expect(received).toEqual([{ count: 1 }, { count: 2 }]);
+      expect(hookReceived).toEqual([{ count: 1 }, { count: 2 }]);
+
+      // BTS destroy unsubscribes and stops delivering events.
+      app.callDestroyLifetimeFun();
+      envManager.switchToMainThread(() => {
+        globalThis.lynx.triggerGlobalEventFromLepus?.('fromLepus', { count: 3 });
+      });
+      envManager.switchToBackground();
+      expect(received).toEqual([{ count: 1 }, { count: 2 }]);
+      expect(hookReceived).toEqual([{ count: 1 }, { count: 2 }]);
+
+      // MTS destroy stops sending without throwing.
+      envManager.switchToMainThread(() => {
+        globalThis.lynx.getNative().dispatchEvent({ type: '__DestroyLifetime', data: undefined });
+        expect(() => {
+          globalThis.lynx.triggerGlobalEventFromLepus?.('fromLepus', { count: 4 });
+        }).not.toThrow();
+      });
+    } finally {
+      globalThis.lynx.getJSModule('GlobalEventEmitter').removeListener('fromLepus', listener);
+      globalThis.lynx.getJSModule('GlobalEventEmitter').removeListener('boomEvent', throwingListener);
+      delete app._params;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cancels remaining delayed global events when an earlier event triggers teardown', async () => {
+    const app = globalThis.lynx.getApp();
+    app._params = { initData: {}, updateData: {} };
+    const received: string[] = [];
+    const destroyListener = vi.fn(() => {
+      received.push('destroy');
+      app.callDestroyLifetimeFun();
+    });
+    const afterDestroyListener = vi.fn(() => {
+      received.push('after');
+    });
+    globalThis.lynx.getJSModule('GlobalEventEmitter').addListener('destroyNow', destroyListener);
+    globalThis.lynx.getJSModule('GlobalEventEmitter').addListener('afterDestroy', afterDestroyListener);
+
+    try {
+      envManager.resetEnv('main');
+      await import('../../../src/element-template/native/index.js');
+
+      vi.resetModules();
+      envManager.switchToBackground();
+      await import('../../../src/element-template/native/index.js');
+      const { root } = await import('../../../src/element-template/client/root.js');
+
+      envManager.switchToMainThread(() => {
+        globalThis.lynx.triggerGlobalEventFromLepus?.('destroyNow', {});
+        globalThis.lynx.triggerGlobalEventFromLepus?.('afterDestroy', {});
+      });
+
+      envManager.switchToBackground();
+      root.render(null);
+
+      expect(received).toEqual(['destroy']);
+      expect(destroyListener).toHaveBeenCalledTimes(1);
+      expect(afterDestroyListener).not.toHaveBeenCalled();
+    } finally {
+      globalThis.lynx.getJSModule('GlobalEventEmitter').removeListener('destroyNow', destroyListener);
+      globalThis.lynx.getJSModule('GlobalEventEmitter').removeListener('afterDestroy', afterDestroyListener);
+      delete app._params;
+    }
+  });
 });

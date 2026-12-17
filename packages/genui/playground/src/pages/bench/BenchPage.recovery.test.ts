@@ -208,7 +208,6 @@ describe('BenchPage report recovery', () => {
         enableDesignGuidance: false,
         protocol: 'lynx-xml' as const,
         catalog: 'none',
-        enableHtmlFragment: true,
         extraInstruction: 'Use compact spacing',
       })),
       scenarios: [{ ...DEFAULT_BENCH_SCENARIOS[0]!, prompt: '显示天气 🌤' }],

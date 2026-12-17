@@ -21,25 +21,24 @@ export function LynxXmlRender() {
     };
   }, []);
 
-  const [templateSource, setTemplateSource] = useState<string>();
-  const [templateError, setTemplateError] = useState('');
+  const [exampleSource, setExampleSource] = useState<string>();
+  const [exampleError, setExampleError] = useState('');
   useEffect(() => {
-    if (!initial.exampleId) return;
+    const { exampleId } = initial;
+    if (!exampleId) return;
     let active = true;
     void import('../pages/demos/lynx-xml.js')
-      .then(({ LYNX_XML_SCENARIOS }) => {
+      .then(({ findLynxXmlScenario }) => {
         if (!active) return;
-        const scenario = LYNX_XML_SCENARIOS.find(({ id }) =>
-          id === initial.exampleId
-        );
-        if (!scenario?.templateSource) {
-          throw new Error('Unknown Lynx XML template example.');
+        const scenario = findLynxXmlScenario(exampleId);
+        if (!scenario) {
+          throw new Error('Unknown Lynx XML example.');
         }
-        setTemplateSource(scenario.source);
+        setExampleSource(scenario.source);
       })
       .catch(error => {
         if (active) {
-          setTemplateError(
+          setExampleError(
             error instanceof Error ? error.message : String(error),
           );
         }
@@ -62,16 +61,16 @@ export function LynxXmlRender() {
     );
   }, []);
 
-  if (templateError) {
-    return <div className='lynxXmlRenderError'>{templateError}</div>;
+  if (exampleError) {
+    return <div className='lynxXmlRenderError'>{exampleError}</div>;
   }
-  if (initial.exampleId && !templateSource) return null;
-  return initial.sourceUrl || templateSource
+  if (initial.exampleId && !exampleSource) return null;
+  return initial.sourceUrl || exampleSource
     ? (
       <LynxXmlView
         className='lynxXmlRenderView'
         sourceUrl={initial.exampleId ? undefined : initial.sourceUrl}
-        source={templateSource}
+        source={exampleSource}
         onLoad={handleLoad}
       />
     )

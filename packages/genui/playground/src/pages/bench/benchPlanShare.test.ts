@@ -25,9 +25,8 @@ function fixture() {
         ...group,
         extraInstruction: '保持中文内容完整',
         enableDesignGuidance: false,
-        enableHtmlFragment: true,
         ...(group.protocol === 'lynx-xml'
-          ? { stylePreset: 'default' as const, enableScriptReuse: true }
+          ? { stylePreset: 'default' as const }
           : {}),
       }),
     ),
@@ -85,7 +84,7 @@ test.each([false, 'default'] as const)(
       ...initial,
       groups: initial.groups.map(group =>
         group.protocol === 'lynx-xml'
-          ? { ...group, enableHtmlFragment: false, stylePreset }
+          ? { ...group, stylePreset }
           : group
       ),
     };

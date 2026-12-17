@@ -328,4 +328,4 @@ export const LYNX_XML_STYLE_PRESET_INSTRUCTIONS: string =
 - Colors: bg/text/border-white/black/transparent, or bg/text/border-COLOR-SHADE. COLOR: ${
     Object.keys(COLORS).join(', ')
   }. SHADE: 50, 100, 200, 300, 400, 500, 600, 700, 800, 900.
-- Use complete class names in template class attributes and JavaScript string literals, including all possible dynamic states. Do not construct utility names by concatenating fragments.`;
+- Use complete class names in XML class attributes and JavaScript string literals, including all possible dynamic states. Do not construct utility names by concatenating fragments.`;

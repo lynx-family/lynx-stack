@@ -304,8 +304,6 @@ test.each([false, true])(
       expect(record?.meta.generationSettings).toEqual({
         provider: 'test-model',
         enableDesignGuidance: false,
-        enableHtmlFragment: false,
-        enableScriptReuse: false,
         stylePreset: 'default',
       });
       const payload = {
@@ -353,16 +351,12 @@ test.each([false, true])(
       if (typeof init?.body !== 'string') throw new Error('Expected JSON body');
       const body = JSON.parse(init.body) as Record<string, unknown>;
       expect(body.enableDesignGuidance).toBe(false);
-      expect(body.enableHtmlFragment).toBe(false);
-      expect(body.enableScriptReuse).toBe(false);
       expect(body.stylePreset).toBe('default');
       return generated();
     });
     await mountPage();
     await updateUI(() => {
       checkbox('Design').click();
-      checkbox('Template').click();
-      checkbox('ScriptReuse').click();
     });
     await updateUI(() => {
       const textarea = container.querySelector('textarea')!;
@@ -427,21 +421,18 @@ test.each([false, true])(
     expect(container.textContent).toContain('Est. cost ¥27.0000');
     verifyUsage();
     expect(checkbox('Design').checked).toBe(false);
-    expect(checkbox('Template').checked).toBe(false);
     expect(checkbox('StylePreset').checked).toBe(true);
-    expect(checkbox('ScriptReuse').checked).toBe(false);
-    for (const label of ['Design', 'Template', 'StylePreset', 'ScriptReuse']) {
+    for (const label of ['Design', 'StylePreset']) {
       expect(checkbox(label).disabled).toBe(true);
     }
     await updateUI(() => {
       for (
-        const label of ['Design', 'Template', 'StylePreset', 'ScriptReuse']
+        const label of ['Design', 'StylePreset']
       ) {
         checkbox(label).click();
       }
     });
     expect(checkbox('Design').checked).toBe(false);
-    expect(checkbox('Template').checked).toBe(false);
     expect(checkbox('StylePreset').checked).toBe(true);
     const unchanged = await loadConversation(savedId!);
     expect(unchanged?.meta.generationSettings).toEqual(
@@ -452,12 +443,10 @@ test.each([false, true])(
       await React.act(async () => {
         expect(await getActiveConversationId('lynx-xml')).not.toBe(savedId);
       });
-      for (const label of ['Design', 'Template', 'StylePreset']) {
+      for (const label of ['Design', 'StylePreset']) {
         expect(checkbox(label).checked).toBe(true);
         expect(checkbox(label).disabled).toBe(false);
       }
-      expect(checkbox('ScriptReuse').checked).toBe(true);
-      expect(checkbox('ScriptReuse').disabled).toBe(false);
     });
     await updateUI(() => {
       const item = [
@@ -473,11 +462,9 @@ test.each([false, true])(
         expect(await getActiveConversationId('lynx-xml')).toBe(savedId);
       });
       expect(checkbox('Design').checked).toBe(false);
-      expect(checkbox('Template').checked).toBe(false);
       expect(checkbox('StylePreset').checked).toBe(true);
-      expect(checkbox('ScriptReuse').checked).toBe(false);
       for (
-        const label of ['Design', 'Template', 'StylePreset', 'ScriptReuse']
+        const label of ['Design', 'StylePreset']
       ) {
         expect(checkbox(label).disabled).toBe(true);
       }
@@ -493,7 +480,6 @@ test('restores each conversation independently and survives late model loading',
     generationSettings: {
       provider: 'test-model',
       enableDesignGuidance: false,
-      enableHtmlFragment: true,
       stylePreset: false,
     },
   });
@@ -502,7 +488,6 @@ test('restores each conversation independently and survives late model loading',
     generationSettings: {
       provider: 'other-model',
       enableDesignGuidance: true,
-      enableHtmlFragment: false,
       stylePreset: 'default',
     },
   });
@@ -514,7 +499,6 @@ test('restores each conversation independently and survives late model loading',
   rstest.stubGlobal('fetch', () => loading);
   await mountPage();
   expect(checkbox('Design').checked).toBe(false);
-  expect(checkbox('Template').checked).toBe(true);
   expect(checkbox('StylePreset').checked).toBe(false);
   await updateUI(() => {
     const item = [...container.querySelectorAll<HTMLButtonElement>(
@@ -527,7 +511,6 @@ test('restores each conversation independently and survives late model loading',
       await getActiveConversationId('lynx-xml');
     });
     expect(checkbox('Design').checked).toBe(true);
-    expect(checkbox('Template').checked).toBe(false);
     expect(checkbox('StylePreset').checked).toBe(true);
   });
   await React.act(async () =>
@@ -537,7 +520,6 @@ test('restores each conversation independently and survives late model loading',
     }))
   );
   expect(checkbox('Design').checked).toBe(true);
-  expect(checkbox('Template').checked).toBe(false);
   expect(checkbox('StylePreset').checked).toBe(true);
   const provider = container.querySelector<HTMLSelectElement>(
     '[aria-label="Provider"]',
@@ -557,7 +539,7 @@ test('restores each conversation independently and survives late model loading',
 test('saves checkbox edits before sending, reloads them, and defaults new records on', async () => {
   rstest.stubGlobal('fetch', () => Promise.resolve(jsonResponse(MODELS)));
   await mountPage();
-  const labels = ['Design', 'Template', 'StylePreset', 'ScriptReuse'];
+  const labels = ['Design', 'StylePreset'];
   for (const label of labels) expect(checkbox(label).checked).toBe(true);
   await updateUI(() => {
     for (const label of labels) checkbox(label).click();
@@ -569,8 +551,6 @@ test('saves checkbox edits before sending, reloads them, and defaults new record
     expect(saved?.meta.generationSettings).toEqual({
       provider: 'test-model',
       enableDesignGuidance: false,
-      enableHtmlFragment: false,
-      enableScriptReuse: false,
       stylePreset: false,
     });
   });
@@ -589,7 +569,6 @@ test('saves checkbox edits before sending, reloads them, and defaults new record
   const previous = await loadConversation(id!);
   expect(previous?.meta.generationSettings).toMatchObject({
     enableDesignGuidance: false,
-    enableHtmlFragment: false,
     stylePreset: false,
   });
 });

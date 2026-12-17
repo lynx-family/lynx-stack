@@ -2,22 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
+
 const LYNX_XML_DOCTYPE = '<!doctype lynx>';
 const LYNX_XML_ROOT_END = '</lynx>';
-const MAIN_THREAD_START = '<script thread="main">';
-const MAIN_THREAD_END = '</script>';
-
-function countOccurrences(source: string, value: string): number {
-  let count = 0;
-  let offset = 0;
-  while (offset < source.length) {
-    const next = source.indexOf(value, offset);
-    if (next === -1) break;
-    count++;
-    offset = next + value.length;
-  }
-  return count;
-}
 
 /**
  * Extract complete or partial source for internal normalization and assembly.
@@ -42,10 +31,8 @@ export function extractLynxXmlArtifact(value: string): string {
 /**
  * Extract, normalize, and validate the document-level contract of a Lynx XML artifact.
  *
- * Requires a closing Lynx root with an engine version, exactly one closed
- * main-thread script, and no CDATA sections. Does not execute code or validate
- * JavaScript, CSS, Element PAPI semantics, or rendering. Compile intermediate
- * Template or ScriptReuse documents before validating the final artifact.
+ * Accepts a declarative `<page>` with an optional main script or a script-only
+ * document. Does not execute scripts or validate JavaScript or CSS.
  *
  * @throws Error when the document-level contract is invalid.
  * @example
@@ -69,22 +56,23 @@ export function normalizeLynxXmlArtifact(value: string): string {
       'Lynx XML artifact must use <lynx engine-version="..."> as its root',
     );
   }
-  if (countOccurrences(source, MAIN_THREAD_START) !== 1) {
-    throw new Error(
-      'Lynx XML artifact must contain exactly one main-thread script',
-    );
-  }
-  const mainThreadStart = source.indexOf(MAIN_THREAD_START);
-  if (
-    !source.slice(mainThreadStart + MAIN_THREAD_START.length).includes(
-      MAIN_THREAD_END,
-    )
-  ) {
-    throw new Error('Lynx XML main-thread script is not closed');
-  }
   if (source.includes('<![CDATA[')) {
     throw new Error('Lynx XML artifacts must not use CDATA sections');
   }
-
+  const doc = parseLynxXML(source);
+  if (!doc.success) throw new Error(doc.error.formattedMessage);
   return source;
+}
+
+/**
+ * Prepare an assembled artifact for native hosts that require a main-thread script.
+ * Leaves script-only documents unchanged.
+ */
+export function toNativeLynxXmlArtifact(source: string): string {
+  const doc = parseLynxXML(source);
+  if (!doc.success) throw new Error(doc.error.formattedMessage);
+  if (!doc.page) return source;
+  const result = compileLynxXMLPage(source);
+  if (!result.success) throw new Error(result.message);
+  return result.xml;
 }

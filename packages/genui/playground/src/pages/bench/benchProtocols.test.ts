@@ -75,65 +75,6 @@ describe('Bench preset group names', () => {
 });
 
 describe('Bench protocol selection', () => {
-  test('defaults ScriptReuse on for new XML groups and preserves historical selections', () => {
-    for (const preset of ['protocol', 'platform'] as const) {
-      expect(
-        createBenchPresetGroups(preset, 'model').find(group =>
-          group.protocol === 'lynx-xml'
-        ),
-      ).toMatchObject({ enableScriptReuse: true, stylePreset: 'default' });
-    }
-    const original = withBenchProtocol(
-      createDefaultBenchGroups('model')[0]!,
-      'lynx-xml',
-    );
-    expect(original.enableScriptReuse).toBe(true);
-    for (const enableScriptReuse of [undefined, false, true]) {
-      const saved = { ...original, enableScriptReuse };
-      const restored = createBenchGroupsFromReport({
-        groups: [saved],
-        env: { apiKeyConfigured: false, model: 'model' },
-      })[0]!;
-      expect(restored.enableScriptReuse).toBe(enableScriptReuse === true);
-      expect(withBenchProtocol(restored, 'lynx-xml').enableScriptReuse).toBe(
-        enableScriptReuse === true,
-      );
-    }
-  });
-
-  test('restores enabled conversion and reports it as a comparison difference', () => {
-    const baseline = {
-      ...withBenchProtocol(
-        createDefaultBenchGroups('model')[0]!,
-        'lynx-xml',
-      ),
-      enableHtmlFragment: false,
-      stylePreset: false as const,
-    };
-    const enabled = {
-      ...baseline,
-      id: 'enabled',
-      enableHtmlFragment: true,
-    };
-    expect(getBenchGroupDifferences(enabled, baseline)).toEqual([
-      'Template',
-    ]);
-    expect(
-      createBenchGroupsFromReport({
-        groups: [enabled],
-        env: { apiKeyConfigured: false, model: 'model' },
-      })[0]
-        ?.enableHtmlFragment,
-    ).toBe(true);
-    const { enableHtmlFragment: _flag, ...legacy } = baseline;
-    expect(
-      createBenchGroupsFromReport({
-        groups: [legacy],
-        env: { apiKeyConfigured: false, model: 'model' },
-      })[0]
-        ?.enableHtmlFragment,
-    ).toBe(false);
-  });
   test('restores preset styles and identifies them in XML comparisons', () => {
     const baseline = withBenchProtocol(
       createDefaultBenchGroups('model')[0]!,
@@ -141,7 +82,6 @@ describe('Bench protocol selection', () => {
     );
     const enabled = {
       ...baseline,
-      enableHtmlFragment: false,
       stylePreset: false as const,
     };
     const preset = {
@@ -153,7 +93,7 @@ describe('Bench protocol selection', () => {
       'StylePreset',
     ]);
     const groups = createBenchGroupsFromReport({
-      groups: [preset, { ...preset, id: 'off', enableHtmlFragment: false }],
+      groups: [preset, { ...preset, id: 'other' }],
       env: { apiKeyConfigured: false, model: 'model' },
     });
     expect(groups[0]?.stylePreset).toBe('default');
@@ -170,7 +110,6 @@ describe('Bench protocol selection', () => {
       profile: 'native',
       catalog: 'none',
       model: 'test-model',
-      enableHtmlFragment: true,
       stylePreset: 'default',
     });
     expect(usesCatalog(xml)).toBe(false);
@@ -188,11 +127,10 @@ describe('Bench protocol selection', () => {
     expect(
       withBenchProtocol({
         ...xml,
-        enableHtmlFragment: false,
         stylePreset: false,
       }, 'lynx-xml'),
     )
-      .toMatchObject({ enableHtmlFragment: false, stylePreset: false });
+      .toMatchObject({ stylePreset: false });
   });
 
   test('offers XML after A2UI/OpenUI and supports an XML baseline', () => {

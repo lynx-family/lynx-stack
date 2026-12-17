@@ -39,8 +39,6 @@ export interface ProtocolBenchAdapterInput {
   reasoningEffort?: ChatOptions['reasoningEffort'];
   onPerformanceEvent?: ChatOptions['onPerformanceEvent'];
   enableDesignGuidance?: boolean;
-  enableHtmlFragment?: boolean;
-  enableScriptReuse?: boolean;
   stylePreset?: 'default' | false;
   runId: string;
   pairId: string;

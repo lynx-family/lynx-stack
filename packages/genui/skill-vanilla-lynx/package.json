@@ -1,0 +1,39 @@
+{
+  "name": "@lynx-js/skill-vanilla-lynx",
+  "version": "0.2.8",
+  "description": "Author Vanilla Lynx as build-free XML or Rspeedy projects with Element PAPI.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lynx-family/lynx-stack.git",
+    "directory": "packages/genui/skill-vanilla-lynx"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": [
+    "SKILL.md",
+    "CHANGELOG.md",
+    "assets",
+    "evals",
+    "references",
+    "scripts"
+  ],
+  "scripts": {
+    "build": "rslib build",
+    "test": "rstest",
+    "test:type": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@rslib/core": "catalog:rslib",
+    "@rstest/core": "catalog:rstest",
+    "@types/node": "^26.6.11",
+    "acorn": "^8.19.2",
+    "eslint-scope-9": "npm:eslint-scope@^9.1.3",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

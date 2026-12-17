@@ -2,7 +2,9 @@
 applyTo: "packages/webpack/react-webpack-plugin/**/*"
 ---
 
-Keep definition injection for entry pairs sequential: each pair reads the module graph and then adds or rebuilds modules, so starting another pair before those writes finish can access a graph that Rspack is still building. Include asynchronous boundary traversal in the same sequential operation.
+Analyze all entry pairs and asynchronous boundaries before adding or rebuilding modules. Await each injection before starting the next so no graph read overlaps a pending Rspack write.
+
+For a shared asynchronous boundary, keep its local main-thread definitions and only the inherited definitions available on every incoming path. Revisit its children when this set shrinks. A first-visit check can miss required definitions, while enumerating paths through cyclic dynamic imports can make builds stall.
 
 Use real Rspack compilation to test the ordering of graph reads and write callbacks without relying on timing sleeps. Count pending writes as an ordering invariant, not proof of a native crash: Rspack may batch callbacks. Distinguish controlled timing reproductions, module-graph exceptions, native panics, and runner-initiated shutdown failures in investigation reports.
 

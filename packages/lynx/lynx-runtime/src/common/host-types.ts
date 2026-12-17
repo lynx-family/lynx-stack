@@ -137,6 +137,8 @@ export interface HostGlobalScope {
   __FlushElementTree?:
     | ((page?: unknown, options?: Readonly<MTSFlushOptions>) => void)
     | undefined;
+  requestAnimationFrame?: ((callback: () => void) => number) | undefined;
+  cancelAnimationFrame?: ((id: number) => void) | undefined;
   SystemInfo?: LynxSystemInfo | undefined;
   lynx?: HostLynxObject | undefined;
   tt?: HostBTSApp | undefined;

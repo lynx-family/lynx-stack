@@ -39,6 +39,7 @@ export default tseslint.config(
       // rspeedy/rsbuild build output for the genui-playground (lynx bundle
       // + the rsbuild static site that serves it).
       'packages/genui/playground/www/**',
+      'packages/genui/skill-vanilla-lynx/scripts/**',
       // rspeedy build output for the standalone examples (producer / consumer
       // dist; react-debug-metadata keeps it as a turbo cache output so its
       // error-remapping suite can read it — build artifacts, not source).
@@ -287,6 +288,16 @@ export default tseslint.config(
     files: ['packages/genui/index.ts'],
     rules: {
       'import/no-unresolved': 'off',
+    },
+  },
+  {
+    // The example runs in the reader's project with its own build dependencies.
+    files: [
+      'packages/genui/skill-vanilla-lynx/references/external-build.md/**',
+    ],
+    rules: {
+      'import/no-unresolved': 'off',
+      'n/no-extraneous-import': 'off',
     },
   },
   // TypeScript-related

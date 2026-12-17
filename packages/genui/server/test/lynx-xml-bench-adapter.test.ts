@@ -31,6 +31,28 @@ const INPUT: ProtocolBenchAdapterInput = {
 };
 
 describe('Lynx XML Bench adapter', () => {
+  test('keeps page source for the report and sends standalone XML to the native Judge', async () => {
+    const text =
+      '<!doctype lynx><lynx engine-version="4.2"><page><text>Hello</text></page></lynx>';
+    const adapter = createLynxXmlBenchAdapter({
+      generateRaw(messages) {
+        expect(messages[0]?.content).toContain('declarative <page>');
+        return Promise.resolve({
+          text,
+          usage: undefined,
+          finishReason: 'stop',
+        });
+      },
+    });
+    const result = await adapter.generate({ ...INPUT });
+    expect(result.finalText).toBe(text);
+    expect(result.judgePayload?.kind).toBe('lynx-xml-source');
+    if (result.judgePayload?.kind !== 'lynx-xml-source') {
+      throw new Error('Missing XML');
+    }
+    expect(result.judgePayload.rawText).toContain('__CreateRawText("Hello")');
+  });
+
   test('keeps usage on upstream failure without treating it as an XML validation failure', async () => {
     const adapter = createLynxXmlBenchAdapter({
       generateRaw() {
@@ -55,14 +77,14 @@ describe('Lynx XML Bench adapter', () => {
 
   test('repairs compilation failures with original output and counts the failed generation', async () => {
     const source =
-      '<!doctype lynx><lynx engine-version="4.2"><template><view></template></lynx>';
+      '<!doctype lynx><lynx engine-version="4.2"><page><view></page></lynx>';
     let calls = 0;
     const adapter = createLynxXmlBenchAdapter({
       retryDelayMs: 0,
       generateRaw(messages) {
         if (++calls === 1) {
           throw new GenerationPostprocessError(
-            new Error('Invalid XML fragment'),
+            new Error('Invalid XML page'),
             {
               text: source,
               usage: { inputTokens: 10, outputTokens: 5 },
@@ -71,7 +93,7 @@ describe('Lynx XML Bench adapter', () => {
           );
         }
         expect(messages[1]?.content).toBe(source);
-        expect(messages[2]?.content).toContain('Invalid XML fragment');
+        expect(messages[2]?.content).toContain('Invalid XML page');
         return Promise.resolve({
           text: SOURCE,
           usage: { inputTokens: 20, outputTokens: 8 },
@@ -81,7 +103,6 @@ describe('Lynx XML Bench adapter', () => {
     });
     const result = await adapter.generate({
       ...INPUT,
-      enableHtmlFragment: true,
     });
     expect(result.finalValid).toBe(true);
     expect(result.attempts.map(attempt => attempt.totalTokens)).toEqual([
@@ -90,18 +111,14 @@ describe('Lynx XML Bench adapter', () => {
     ]);
     expect(result.attempts[0]?.outputChars).toBe(source.length);
   });
-  test.each([undefined, false, true, 'default', 'preset-only'] as const)(
-    'passes fragment selection through every repair: %s',
+  test.each([undefined, 'default'] as const)(
+    'passes the style preset through every repair: %s',
     async (enabled) => {
       let calls = 0;
       const adapter = createLynxXmlBenchAdapter({
         generateRaw(_messages, options) {
-          expect(options.enableScriptReuse).toBe(enabled === true);
-          expect(options.enableHtmlFragment).toBe(
-            enabled === true || enabled === 'default',
-          );
           expect(options.stylePreset).toBe(
-            enabled === 'default' || enabled === 'preset-only'
+            enabled === 'default'
               ? 'default'
               : undefined,
           );
@@ -114,11 +131,7 @@ describe('Lynx XML Bench adapter', () => {
       });
       await adapter.generate({
         ...INPUT,
-        enableScriptReuse: enabled === true,
-        ...(enabled === undefined
-          ? {}
-          : { enableHtmlFragment: enabled === true || enabled === 'default' }),
-        ...(enabled === 'default' || enabled === 'preset-only'
+        ...(enabled === 'default'
           ? { stylePreset: 'default' as const }
           : {}),
       });
@@ -174,11 +187,11 @@ describe('Lynx XML Bench adapter', () => {
   });
 
   test.each([false, true])(
-    'regenerates compactly after token exhaustion with fragment mode %s',
-    async (enableHtmlFragment) => {
+    'regenerates compactly after token exhaustion with empty response %s',
+    async (emptyResponse) => {
       const conversations: ChatMessage[][] = [];
       const settings: unknown[] = [];
-      const truncated = enableHtmlFragment ? '' : SOURCE.slice(0, -16);
+      const truncated = emptyResponse ? '' : SOURCE.slice(0, -16);
       const controller = new AbortController();
       const adapter = createLynxXmlBenchAdapter({
         generateRaw(messages, options, signal) {
@@ -191,7 +204,7 @@ describe('Lynx XML Bench adapter', () => {
               usage: { inputTokens: 10, outputTokens: 16_384 },
               finishReason: 'length',
             };
-            if (enableHtmlFragment) {
+            if (emptyResponse) {
               throw new GenerationPostprocessError(
                 new Error(
                   'Fragment document requires a <!doctype lynx> document with a <lynx> root',
@@ -212,7 +225,6 @@ describe('Lynx XML Bench adapter', () => {
       const result = await adapter.generate({
         ...INPUT,
         enableDesignGuidance: false,
-        enableHtmlFragment,
       }, controller.signal);
 
       expect(conversations.map(messages => messages.length)).toEqual([1, 2]);
@@ -232,7 +244,6 @@ describe('Lynx XML Bench adapter', () => {
         model: INPUT.provider.model,
         maxRetries: 0,
         enableDesignGuidance: false,
-        enableHtmlFragment,
       });
       expect(result.attempts[0]).toMatchObject({
         valid: false,

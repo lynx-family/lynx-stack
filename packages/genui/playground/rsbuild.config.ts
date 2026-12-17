@@ -5,13 +5,17 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@rsbuild/core';
 import type { RsbuildPlugin } from '@rsbuild/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 
+import { toNativeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+
 import { resolveGenuiServerUrl } from './genui-server-url.js';
+import { assembleLynxXmlExample } from './src/mock/lynx-xml.js';
 import { OPENUI_CANVAS_RELATIVITY_RAW } from './src/mock/openui-canvas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -290,6 +294,13 @@ export default defineConfig({
       {
         from: 'src/mock/lynx-xml/*.lynxml',
         to: 'demos/lynx-xml/[name][ext]',
+        transform(content, path) {
+          const source = assembleLynxXmlExample(
+            basename(path, '.lynxml'),
+            content.toString(),
+          );
+          return toNativeLynxXmlArtifact(source);
+        },
       },
       ...(HAS_PHASE_TWO_SCREENSHOTS
         ? [{

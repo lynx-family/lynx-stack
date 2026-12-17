@@ -8,15 +8,28 @@ import { pluginExternalBundle } from '@lynx-js/external-bundle-rsbuild-plugin';
 
 import { commonConfig } from './commonConfig.js';
 
+const port = process.env['PORT'] ?? 3080;
+
 const config: Config = mergeRspeedyConfig(commonConfig(), {
   plugins: [
     pluginExternalBundle({
       externalsPresets: { reactlynx: { async: true } },
-      globalObject: 'globalThis',
+      externals: {
+        'counter-lib': {
+          url:
+            `http://localhost:${port}/resources/external-bundle/greeting.web.bundle`,
+          background: { sectionPath: 'counter' },
+          mainThread: { sectionPath: 'counter__main-thread' },
+        },
+      },
     }),
   ],
   source: {
     entry: {
+      'external-empty-first-screen': {
+        import: path.join(import.meta.dirname, 'external-bundle', 'empty.jsx'),
+        publicPath: '/dist/',
+      },
       'async-external-env': {
         import: path.join(
           import.meta.dirname,

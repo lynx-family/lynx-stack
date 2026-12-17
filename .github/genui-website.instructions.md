@@ -6,7 +6,7 @@ Expose the website GenUI guide through package-owned Markdown: `packages/genui/d
 
 Describe generated Lynx XML source as an artifact (产物). Explain `normalizeLynxXmlArtifact` as extraction, normalization, and structural validation (提取、规范化并校验产物); keep its public API name unchanged. Reserve documentation (文档) for the guide itself.
 
-Use transformation (转换 / transform) for Template, ScriptReuse, and StylePreset in Lynx XML guides. Use `assembleLynxXmlArtifact` as the unified transformation entry point in examples and retain existing API names.
+Document declarative `<page>` markup and automatic LynxRuntime injection in both Lynx XML guides. Use `assembleLynxXmlArtifact` in examples and explain how `toNativeLynxXmlArtifact` prepares a page for script-only hosts.
 
 Keep the hosted-renderer playground quick start in `packages/genui/docs/playground.md` and `playground_zh.md`, synchronized by `website/sidebars/genui.ts`. Verify Web query parameters against `playground/src/render/query.ts` and native payload fields against `playground/lynx-src/a2ui/App.tsx`. Distinguish the Web `a2ui.web.js` bundle from the native `a2ui.lynx.js` bundle, and explain that native hosts must pass query payloads into global props; a bundle URL alone does not provide page data.
 

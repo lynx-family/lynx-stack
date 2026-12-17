@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 
 import { describe, expect, rstest, test } from '@rstest/core';
 
+import { toNativeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+
 import {
   LYNX_XML_DEMOS_LIST_SOURCE,
   LYNX_XML_DEMOS_PAGE_SOURCE,
@@ -14,24 +16,7 @@ import {
 import { PROTOCOLS } from '../../utils/protocol.js';
 
 const FLEX_LAYOUT_CLASSES: Readonly<Record<string, readonly string[]>> = {
-  'script-reuse-counter': ['genui-page', 'flex'],
-  'style-preset-counter': ['flex'],
-  'template-counter': [
-    'counter-card',
-    'value-panel',
-    'stats',
-    'stat',
-    'stepper',
-    'step-button',
-    'reset-button',
-  ],
-  counter: [
-    'counter-card',
-    'value-panel',
-    'stepper',
-    'step-button',
-    'reset-button',
-  ],
+  counter: ['flex'],
   'travel-plan': [
     'scroll',
     'content',
@@ -92,10 +77,7 @@ const FLEX_LAYOUT_CLASSES: Readonly<Record<string, readonly string[]>> = {
 };
 
 const ROW_LAYOUT_CLASSES: Readonly<Record<string, readonly string[]>> = {
-  'script-reuse-counter': ['flex-row'],
-  'style-preset-counter': ['flex-row'],
-  'template-counter': ['stats', 'stepper'],
-  counter: ['stepper'],
+  counter: ['flex-row'],
   'travel-plan': ['hero-stats', 'day-tabs', 'route-header', 'stop'],
   'product-card': ['meta-row', 'swatches', 'purchase-row', 'quantity'],
   'weather-card': [
@@ -144,26 +126,27 @@ describe('Lynx XML showcase', () => {
       'product-card',
       'weather-card',
       'todo-list',
-      'template-counter',
-      'style-preset-counter',
-      'script-reuse-counter',
     ]);
-    for (const scenario of LYNX_XML_SCENARIOS) {
-      expect(scenario.source).toMatch(/^<!doctype lynx>/u);
-      expect(scenario.source).toContain('<lynx engine-version="4.2">');
-      expect(scenario.source).toContain('<script thread="main">');
-      expect(scenario.source).toMatch(/<\/lynx>\s*$/u);
-      expect(scenario.sourcePath).toMatch(/\.lynxml$/u);
-      expect(scenario.source).not.toMatch(/\.mp[34][?"']/iu);
-      expect(scenario.source).not.toContain('__SetClasses(page,');
-      expect(scenario.source).not.toContain('const app = __CreateView');
-      expect(scenario.source).not.toMatch(/\.page\s*\{/u);
-      if (!scenario.templateSource) {
-        expect(scenario.source).toMatch(
-          /__AppendElement\(page, (?:card|scroll)\);/u,
-        );
-      }
-      expect(scenario.source).not.toContain('<template>');
+    for (const { source, authoredSource } of LYNX_XML_SCENARIOS) {
+      expect(authoredSource).toMatch(
+        /^<!doctype lynx>\s*<lynx engine-version="4.2">/u,
+      );
+      expect(authoredSource).toMatch(
+        /<page class="[^"]+">\s*<scroll-view [^>]*scroll-orientation="vertical"/u,
+      );
+      expect(authoredSource).toContain('LynxRuntime.onRenderPage');
+      expect(authoredSource).toContain('LynxRuntime.onDestroy');
+      expect(authoredSource).toContain('LynxRuntime.flushElementTree()');
+      expect(authoredSource).not.toMatch(
+        /__CreatePage|__FlushElementTree|lynx\.get|var LynxRuntime|<template>/u,
+      );
+      expect(source).toContain('<page class=');
+      expect(source.split('// BEGIN @lynx-js/lynx-runtime iife/mts'))
+        .toHaveLength(2);
+      expect(source).not.toContain('__CreatePage');
+      const native = toNativeLynxXmlArtifact(source);
+      expect(native).toContain('__CreatePage');
+      expect(native).not.toContain('<page class=');
     }
     expect(LYNX_XML_SCENARIOS[1]!.source).toContain('__ReplaceElements');
     expect(LYNX_XML_SCENARIOS[3]!.source).toContain(
@@ -189,248 +172,99 @@ describe('Lynx XML showcase', () => {
     }
   });
 
-  test.each(LYNX_XML_SCENARIOS.map(({ id, source }) => [id, source] as const))(
-    '%s registers host updates on Engine and cleans up on Native teardown',
-    (_id, source) => {
-      const engine = createEventSource();
-      const native = createEventSource();
-      const bridge = createEventSource();
-      const main = source.split('<script thread="main">')[1]!.split(
-        '</script>',
-      )[0]!;
-      runInNewContext(main, {
-        lynx: {
-          getEngine: () => engine,
-          getNative: () => native,
-          getJSContext: () => bridge,
-        },
-        __CreatePage: () => ({}),
-        __GetElementUniqueID: () => 0,
-      });
-      expect([...engine.listeners.keys()].sort()).toEqual([
-        '__RenderPage',
-        '__UpdateGlobalProps',
-        '__UpdatePage',
-      ]);
-      engine.listeners.get('__UpdatePage')!();
-      engine.listeners.get('__UpdateGlobalProps')!();
-      native.listeners.get('__DestroyLifetime')!();
-      expect(
-        engine.listeners.size + native.listeners.size + bridge.listeners.size,
-      ).toBe(0);
-    },
-  );
-
-  test('weather cancels its pending forecast on background Native teardown without a main-thread message', () => {
+  test('weather uses the background runtime and cancels its pending forecast on teardown', () => {
     const { source } = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario('weather-card')!;
     const background = source.split('<script thread="background">')[1]!.split(
       '</script>',
     )[0]!;
-    const native = createEventSource();
+    expect(background).toContain('// BEGIN @lynx-js/lynx-runtime iife/bts');
+    const app = { callDestroyLifetimeFun: () => undefined };
     const mainThread = createEventSource();
     const clearTimeout = rstest.fn();
     runInNewContext(background, {
-      lynx: { getNative: () => native, getCoreContext: () => mainThread },
+      lynx: { getApp: () => app, getCoreContext: () => mainThread },
       setTimeout: () => 42,
       clearTimeout,
     });
     mainThread.listeners.get('WeatherForecastRequest')!({
       data: { city: 'Tokyo', requestId: 1 },
     });
-    native.listeners.get('__DestroyLifetime')!();
+    app.callDestroyLifetimeFun();
     expect(clearTimeout).toHaveBeenCalledWith(42);
-    expect(mainThread.listeners.size + native.listeners.size).toBe(0);
-  });
-
-  test('uses the entry node itself as a vertical scroll view', () => {
-    for (const scenario of LYNX_XML_SCENARIOS) {
-      const node = scenario.templateSource ? 'element' : '(?:card|scroll)';
-      expect(scenario.source).toMatch(
-        new RegExp(`${node} = __CreateScrollView\\(pageId\\);`, 'u'),
-      );
-      expect(scenario.source).toMatch(
-        new RegExp(
-          `__SetAttribute\\(${node}, "scroll-orientation", "vertical"\\)`,
-          'u',
-        ),
-      );
-    }
+    expect(mainThread.listeners.size).toBe(0);
   });
 
   test('enables HTML language support in the Lynx XML editor', () => {
     expect(LYNX_XML_DEMOS_PAGE_SOURCE.editor.extensions).toHaveLength(1);
   });
 
-  test('constructs a direct XML preview URL for each card', () => {
-    const scenario = LYNX_XML_SCENARIOS[0]!;
-    const previewUrl = new URL(
-      LYNX_XML_DEMOS_LIST_SOURCE.createPreviewUrl({
+  test.each(LYNX_XML_SCENARIOS)(
+    'previews and shares the assembled $id example',
+    scenario => {
+      const previewUrl = new URL(LYNX_XML_DEMOS_LIST_SOURCE.createPreviewUrl({
         baseUrl: 'https://lynx-stack.dev/genui/',
         protocol: PROTOCOLS['lynx-xml'],
         scenario,
         theme: 'light',
-      }),
-    );
+      }));
+      expect(previewUrl.pathname).toBe('/genui/render.html');
+      expect(previewUrl.searchParams.get('protocol')).toBe('lynx-xml');
+      expect(previewUrl.searchParams.get('exampleId')).toBe(scenario.id);
+      expect(previewUrl.searchParams.get('sourceUrl')).toBe(
+        `https://lynx-stack.dev/genui/${scenario.sourcePath}`,
+      );
+      const expected = {
+        source: scenario.source,
+        sourcePath: scenario.sourcePath,
+      };
+      expect(LYNX_XML_DEMOS_PAGE_SOURCE.createScenarioPreviewInput(scenario))
+        .toEqual(expected);
+      const editorValue = LYNX_XML_DEMOS_PAGE_SOURCE.getEditorValue(scenario);
+      expect(editorValue).toBe(scenario.authoredSource);
+      expect(
+        LYNX_XML_DEMOS_PAGE_SOURCE.commit({
+          scenario,
+          editorValue,
+          editorEdited: false,
+        }).value?.previewInput,
+      ).toEqual(expected);
+      const invalid = editorValue.replace('</page>', '');
+      expect(
+        LYNX_XML_DEMOS_PAGE_SOURCE.commit({
+          scenario,
+          editorValue: invalid,
+          editorEdited: true,
+        }).error,
+      ).toContain('invalid TemplateBundle XML');
+      const transformed = LYNX_XML_DEMOS_PAGE_SOURCE.editor.views[1]!;
+      expect(transformed.editable).toBe(false);
+      expect(transformed.getValue({ editorValue: invalid, scenario }))
+        .toContain('Conversion failed:');
+    },
+  );
 
-    expect(previewUrl.pathname).toBe('/genui/render.html');
-    expect(previewUrl.searchParams.get('protocol')).toBe('lynx-xml');
-    expect(previewUrl.searchParams.get('sourceUrl')).toBe(
-      `https://lynx-stack.dev/genui/${scenario.sourcePath}`,
-    );
+  test('resolves previous counter links without duplicating cards', () => {
+    for (
+      const id of [
+        'template-counter',
+        'style-preset-counter',
+        'script-reuse-counter',
+      ]
+    ) {
+      expect(LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(id)?.id).toBe('counter');
+    }
   });
 
-  test('keeps static sources shareable until the editor changes them', () => {
-    const scenario = LYNX_XML_SCENARIOS[0]!;
-    expect(
-      LYNX_XML_DEMOS_PAGE_SOURCE.createScenarioPreviewInput(scenario),
-    ).toEqual({
-      source: scenario.source,
-      sourcePath: scenario.sourcePath,
-    });
-
-    const edited = LYNX_XML_DEMOS_PAGE_SOURCE.commit({
-      editorEdited: true,
-      editorValue: scenario.source.replace('WEEKEND EDIT', 'CUSTOM EDIT'),
-      scenario,
-    });
-    expect(edited).toMatchObject({
-      value: {
-        previewInput: { sourcePath: undefined },
-        playbackChunks: [],
-      },
-    });
-  });
-
-  test('converts templates with authored scripts at preview time and marks template list URLs', () => {
-    const scenario = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(
-      'template-counter',
-    )!;
+  test('keeps editable counter markup and styles separate from the assembled runtime', () => {
+    const scenario = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario('counter')!;
     const original = LYNX_XML_DEMOS_PAGE_SOURCE.getEditorValue(scenario);
-    expect(original).toContain('<template>');
-    expect(original).toContain('<script thread="main">');
-    expect(original).toContain('nodes = createFragment(page, pageId);');
-    expect(original).not.toContain('function createFragment(');
-    expect(LYNX_XML_DEMOS_PAGE_SOURCE.commit({
-      scenario,
-      editorValue: original,
-      editorEdited: false,
-    })).toMatchObject({
-      value: {
-        previewInput: {
-          source: scenario.source,
-          sourcePath: undefined,
-        },
-      },
-    });
-    const previewUrl = new URL(LYNX_XML_DEMOS_LIST_SOURCE.createPreviewUrl({
-      baseUrl: 'https://lynx-stack.dev/genui/',
-      protocol: PROTOCOLS['lynx-xml'],
-      scenario,
-      theme: 'light',
-    }));
-    expect(previewUrl.searchParams.get('exampleId')).toBe('template-counter');
-    expect(previewUrl.searchParams.get('sourceUrl')).toBe(
-      'https://lynx-stack.dev/genui/demos/lynx-xml/template-counter.lynxml',
-    );
-
-    const editorValue = original.replace('Daily counter', 'Reading counter')
-      .replace('count += 1;', 'count += 2;');
-    const edited = LYNX_XML_DEMOS_PAGE_SOURCE.commit({
-      scenario,
-      editorValue,
-      editorEdited: true,
-    });
-    if (!('value' in edited)) throw new Error(edited.error);
-    expect(edited.value.previewInput.sourcePath).toBeUndefined();
-    expect(edited.value.previewInput.source).not.toContain('<template>');
-    expect(edited.value.previewInput.source).toContain(
-      '__CreateRawText("Reading counter")',
-    );
-    expect(edited.value.previewInput.source).toContain('count += 2;');
-    const transformed = LYNX_XML_DEMOS_PAGE_SOURCE.editor.views[1]!;
-    expect(transformed.editable).toBe(false);
-    expect(transformed.getValue({ editorValue, scenario })).toBe(
-      edited.value.previewInput.source,
-    );
-
-    const invalid = original.replace('</template>', '');
-    expect(LYNX_XML_DEMOS_PAGE_SOURCE.commit({
-      scenario,
-      editorValue: invalid,
-      editorEdited: true,
-    })).toEqual({
-      error: 'Fragment document contains an unclosed source block',
-    });
-    expect(transformed.getValue({ editorValue: invalid, scenario })).toContain(
-      'Conversion failed: Fragment document contains an unclosed source block',
-    );
-  });
-
-  test('preserves the example style preset when compiling editor changes', () => {
-    const scenario = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(
-      'style-preset-counter',
-    )!;
-    const original = LYNX_XML_DEMOS_PAGE_SOURCE.getEditorValue(scenario);
-    expect(original).toContain('<template>');
+    expect(original).toContain('LynxRuntime.onUpdateData');
     expect(original).not.toContain('display: flex;');
     expectCssDeclaration(
       scenario.source,
       'bg-white',
       'background-color: #ffffff;',
     );
-
-    const editorValue = original.replace('bg-white', 'bg-indigo-50');
-    const edited = LYNX_XML_DEMOS_PAGE_SOURCE.commit({
-      scenario,
-      editorValue,
-      editorEdited: true,
-    });
-    if (!('value' in edited)) throw new Error(edited.error);
-    const { source, sourcePath } = edited.value.previewInput;
-    expect(sourcePath).toBeUndefined();
-    expect(source).not.toContain('<template>');
-    expectCssDeclaration(source, 'bg-indigo-50', 'background-color: #eef2ff;');
-    expect(LYNX_XML_DEMOS_PAGE_SOURCE.editor.views[1]!.getValue({
-      editorValue,
-      scenario,
-    })).toBe(source);
-    const previewUrl = new URL(LYNX_XML_DEMOS_LIST_SOURCE.createPreviewUrl({
-      baseUrl: 'https://lynx-stack.dev/genui/',
-      protocol: PROTOCOLS['lynx-xml'],
-      scenario,
-      theme: 'light',
-    }));
-    expect(previewUrl.searchParams.get('exampleId')).toBe(scenario.id);
-  });
-
-  test('assembles ScriptReuse for list previews and edited source without exposing the intermediate artifact', () => {
-    const scenario = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(
-      'script-reuse-counter',
-    )!;
-    const original = LYNX_XML_DEMOS_PAGE_SOURCE.getEditorValue(scenario);
-    const baseline = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(
-      'style-preset-counter',
-    )!.templateSource!;
-    expect(original.split('<script thread="main">')[0]).toBe(
-      baseline.split('<script thread="main">')[0],
-    );
-    expect(original).toContain('definePage({');
-    expect(original).toContain('ctx.on(');
-    expect(original).toContain('ctx.setText(');
-    expect(original).not.toContain('function definePage(');
-    expect(original).not.toContain('lynx.getEngine()');
-    expect(original.length).toBeLessThan(baseline.length);
-    expect(
-      LYNX_XML_DEMOS_PAGE_SOURCE.createScenarioPreviewInput(scenario),
-    ).toEqual({ source: scenario.source, sourcePath: undefined });
-    const previewUrl = new URL(LYNX_XML_DEMOS_LIST_SOURCE.createPreviewUrl({
-      baseUrl: 'https://lynx-stack.dev/genui/',
-      protocol: PROTOCOLS['lynx-xml'],
-      scenario,
-      theme: 'light',
-    }));
-    expect(previewUrl.searchParams.get('exampleId')).toBe(scenario.id);
-
     const editorValue = original.replace('count += 1;', 'count += 2;')
       .replace('bg-white', 'bg-indigo-50');
     const edited = LYNX_XML_DEMOS_PAGE_SOURCE.commit({
@@ -438,11 +272,12 @@ describe('Lynx XML showcase', () => {
       editorValue,
       editorEdited: true,
     });
-    if (!('value' in edited)) throw new Error(edited.error);
+    if (!edited.value) throw new Error(edited.error);
     const { source, sourcePath } = edited.value.previewInput;
     expect(sourcePath).toBeUndefined();
     expect(source).not.toContain('<template>');
-    expect(source).toContain('function definePage(');
+    expect(source).toContain('var LynxRuntime');
+    expect(source).not.toContain('__CreatePage');
     expect(source).toContain('count += 2;');
     expectCssDeclaration(source, 'bg-indigo-50', 'background-color: #eef2ff;');
     expect(LYNX_XML_DEMOS_PAGE_SOURCE.editor.views[1]!.getValue({
@@ -451,26 +286,22 @@ describe('Lynx XML showcase', () => {
     })).toBe(source);
     expect(LYNX_XML_DEMOS_PAGE_SOURCE.commit({
       scenario,
-      editorValue: original.replace('definePage({', 'missingHelper({'),
+      editorValue: original.replaceAll('LynxRuntime.', 'missingHelper.'),
       editorEdited: true,
     })).toMatchObject({
-      error: 'ScriptReuse requires one top-level definePage({...}) call',
+      error: 'Register LynxRuntime.onRenderPage() in the main script',
     });
   });
 
-  test.each([
-    'template-counter',
-    'style-preset-counter',
-    'script-reuse-counter',
-  ])(
-    'renders %s once, handles counter events, and cleans up',
-    (id) => {
-      const scenario = LYNX_XML_DEMOS_PAGE_SOURCE.findScenario(
-        id,
-      )!;
+  test.each(LYNX_XML_SCENARIOS)(
+    'renders $id once, handles events, and cleans up',
+    scenario => {
+      const { id } = scenario;
       interface Element {
         tag: string;
-        children: (Element | string)[];
+        children: Element[];
+        text?: string;
+        classes?: string;
       }
       const create = (tag: string): Element => ({ tag, children: [] });
       const page = create('page');
@@ -478,27 +309,61 @@ describe('Lynx XML showcase', () => {
       const taps = new Map<Element, () => void>();
       const engine = createEventSource();
       const native = createEventSource();
+      const dispatchEvent = rstest.fn();
+      const bridge = { ...createEventSource(), dispatchEvent };
       const flush = rstest.fn();
+      let createPage: (() => void) | undefined;
       const context = {
         lynx: {
-          getEngine: () => engine,
+          getEngine: () => ({
+            addEventListener(
+              name: string,
+              handler: () => void,
+              options?: { capture: boolean },
+            ) {
+              if (options?.capture) createPage = handler;
+              else engine.addEventListener(name, handler);
+            },
+          }),
           getNative: () => native,
+          getJSContext: () => bridge,
         },
         __CreatePage: () => page,
+        __GetPageElement: () => page,
+        __QuerySelector: (root: Element, selector: string) => {
+          expect(root).toBe(page);
+          return byId.get(selector.slice(1));
+        },
         __GetElementUniqueID: () => 0,
         __CreateScrollView: () => create('scroll-view'),
         __CreateView: () => create('view'),
         __CreateText: () => create('text'),
-        __CreateRawText: (text: string) => text,
-        __SetClasses: rstest.fn(),
-        __SetAttribute: rstest.fn(),
-        __SetID: (node: Element, id: string) => byId.set(id, node),
-        __AppendElement: (parent: Element, child: Element | string) =>
-          parent.children.push(child),
-        __GetChildren: (node: Element) => node.children,
-        __ReplaceElements: (node: Element, children: Element['children']) => {
-          node.children = children;
+        __CreateRawText: (text: string) => ({ ...create('raw-text'), text }),
+        __SetClasses: (node: Element, classes: string) => {
+          node.classes = classes;
         },
+        __GetClasses: (node: Element) => node.classes?.split(' ') ?? [],
+        __SetInlineStyles: rstest.fn(),
+        __RemoveElement: (parent: Element, child: Element) => {
+          const index = parent.children.indexOf(child);
+          expect(index).toBeGreaterThanOrEqual(0);
+          parent.children.splice(index, 1);
+        },
+        __ReplaceElements: (
+          parent: Element,
+          children: Element[],
+          old: Element[],
+        ) => {
+          expect(parent.children).toEqual(old);
+          parent.children = children;
+        },
+        __SetAttribute: (node: Element, name: string, value: string) => {
+          if (name === 'text') node.text = value;
+        },
+        __SetID: (node: Element, id: string) => byId.set(id, node),
+        __AppendElement: (parent: Element, child: Element) =>
+          parent.children.push(child),
+        __GetChildren: (node: Element) => [...node.children],
         __AddEventListener: (
           node: Element,
           _name: string,
@@ -507,37 +372,92 @@ describe('Lynx XML showcase', () => {
         __RemoveEventListener: (node: Element) => taps.delete(node),
         __FlushElementTree: flush,
       };
-      const script = scenario.source.split('<script thread="main">')[1]!.split(
+      const script = toNativeLynxXmlArtifact(scenario.source).split(
+        '<script thread="main">',
+      )[1]!.split(
         '</script>',
       )[0]!;
       runInNewContext(script, context);
-      engine.listeners.get('__RenderPage')!();
-      engine.listeners.get('__RenderPage')!();
+      createPage!();
+      engine.listeners.get('__RenderPage')!({ data: [{}] });
+      engine.listeners.get('__RenderPage')!({ data: [{}] });
+      const label = (name: string) => byId.get(name)?.children[0]?.text;
       expect(page.children).toHaveLength(1);
       expect(page.children[0]).toMatchObject({ tag: 'scroll-view' });
-      expect(JSON.stringify(page)).toContain('Daily counter');
-      expect(JSON.stringify(page)).toContain('Steps to go');
       expect(flush).not.toHaveBeenCalled();
-      expect(byId.get('count')?.children).toEqual(['8']);
-      expect(taps.size).toBe(3);
-      const tap = (id: string) => taps.get(byId.get(id)!)!();
-      tap('increment');
-      expect(byId.get('count')?.children).toEqual(['9']);
-      expect(byId.get('remaining')?.children).toEqual(['3']);
-      tap('decrement');
-      expect(byId.get('count')?.children).toEqual(['8']);
-      for (let step = 0; step < 4; step++) tap('increment');
-      expect(byId.get('count')?.children).toEqual(['12']);
-      expect(byId.get('note')?.children).toEqual(['Daily goal reached!']);
-      expect(byId.get('remaining')?.children).toEqual(['0']);
-      tap('reset');
-      tap('decrement');
-      expect(byId.get('count')?.children).toEqual(['0']);
-      expect(byId.get('remaining')?.children).toEqual(['12']);
-      expect(flush).toHaveBeenCalledTimes(8);
+      const tap = (name: string) => taps.get(byId.get(name)!)!();
+      const child = (name: string, index: number) =>
+        byId.get(name)!.children[index]!;
+      if (id === 'counter') {
+        expect(label('count')).toBe('8');
+        tap('increment');
+        expect(label('count')).toBe('9');
+        expect(label('remaining')).toBe('3');
+        for (let step = 0; step < 3; step++) tap('increment');
+        expect(label('note')).toBe('Daily goal reached!');
+        tap('reset');
+        tap('decrement');
+        expect(label('count')).toBe('0');
+        engine.listeners.get('__UpdatePage')!({ data: [{ count: 6 }] });
+        expect(label('count')).toBe('6');
+        expect(label('remaining')).toBe('6');
+        expect(flush).toHaveBeenCalledTimes(7);
+      } else if (id === 'travel-plan') {
+        const initial = child('routes', 0);
+        expect(byId.get('routes')!.children).toHaveLength(1);
+        taps.get(child('days', 1))!();
+        expect(JSON.stringify(child('routes', 0))).toContain(
+          'Serralves Museum',
+        );
+        taps.get(child('days', 2))!();
+        expect(JSON.stringify(child('routes', 0))).toContain(
+          'Station departure',
+        );
+        taps.get(child('days', 0))!();
+        expect(child('routes', 0)).toBe(initial);
+      } else if (id === 'product-card') {
+        tap('ink');
+        tap('increment');
+        expect(label('price')).toBe('$256');
+        tap('add');
+        expect(label('confirmation')).toBe('2 Ink pairs added');
+        tap('decrement');
+        expect(label('confirmation')).toBe('Add to bag');
+      } else if (id === 'todo-list') {
+        const completed = child('list', 1);
+        tap('done');
+        expect(label('shown')).toBe('1 item shown');
+        tap('clear');
+        expect(taps.has(completed)).toBe(false);
+        expect(label('shown')).toBe('0 items shown');
+        tap('add');
+        expect(label('summary')).toBe('3 open · 0 completed');
+        taps.get(child('list', 0))!();
+        expect(label('summary')).toBe('2 open · 1 completed');
+        tap('active');
+        expect(label('shown')).toBe('2 items shown');
+      } else if (id === 'weather-card') {
+        expect(dispatchEvent).toHaveBeenCalledTimes(1);
+        taps.get(child('cities', 2))!();
+        expect(label('location')).toBe('Paris');
+        expect(dispatchEvent).toHaveBeenLastCalledWith({
+          type: 'WeatherForecastRequest',
+          data: { city: 'Paris', requestId: 2 },
+        });
+        const result = bridge.listeners.get('WeatherForecastResult')!;
+        result({ data: { requestId: 1, temperature: 23 } });
+        expect(label('temperature')).toBe('--°');
+        result({ data: { requestId: 2, temperature: 14 } });
+        expect(label('temperature')).toBe('14°');
+        tap('refresh');
+        expect(dispatchEvent).toHaveBeenCalledTimes(3);
+      }
+      expect(flush).toHaveBeenCalled();
       native.listeners.get('__DestroyLifetime')!();
       expect(taps.size).toBe(0);
-      expect(engine.listeners.size + native.listeners.size).toBe(0);
+      expect(native.listeners.size + bridge.listeners.size).toBe(0);
+      engine.listeners.get('__RenderPage')!({ data: [{}] });
+      expect(taps.size).toBe(0);
     },
   );
 });

@@ -260,9 +260,6 @@ export function describeChatRequest(request: ChatHttpRequest): unknown {
       ? conversation.history.length
       : 0,
     designGuidance: body.enableDesignGuidance !== false,
-    ...(typeof body.enableHtmlFragment === 'boolean'
-      ? { htmlFragment: body.enableHtmlFragment }
-      : {}),
   };
 }
 
