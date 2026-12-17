@@ -192,6 +192,9 @@ function createBTSPageScope(
   if (existing) {
     return existing;
   }
+  if (!Object.isExtensible(targetApp)) {
+    throw new TypeError('[lynx-runtime/bts] BTS App is not extensible');
+  }
 
   let boundLynx = targetApp.lynx;
   if (
@@ -220,15 +223,6 @@ function createBTSPageScope(
     destroyListeners: new Map(),
   };
 
-  // Define the own symbol before mutating host lifecycle slots so non-extensible
-  // App objects fail fast without partially replacing host callbacks.
-  Object.defineProperty(targetApp, BTS_SCOPE_SYMBOL, {
-    value: scope,
-    configurable: true,
-    writable: true,
-    enumerable: false,
-  });
-
   ensureBTSSlot(scope, 'onAppReload', (newData) => {
     scope.initData = mergeBTSInitData(
       scope.rawInitData,
@@ -245,27 +239,34 @@ function createBTSPageScope(
       return;
     }
     scope.destroyed = true;
+    const globalEvents = scope.globalEvents;
+    scope.globalEvents = undefined;
+    const messages = scope.messages;
+    scope.messages = undefined;
+    if (scope.eventEntry) {
+      scope.eventEntry.current = undefined;
+      scope.eventEntry = undefined;
+    }
+    const cleanups: Array<() => void> = [
+      () => {
+        scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
+      },
+    ];
+    if (globalEvents) {
+      cleanups.push(() => clearMultiplexed(globalEvents));
+    }
+    if (messages) {
+      cleanups.push(() => clearMultiplexed(messages));
+    }
+    for (const [listener, reg] of [...scope.destroyListeners]) {
+      cleanups.push(() => {
+        if (scope.destroyListeners.get(listener) === reg) {
+          listener();
+        }
+      });
+    }
     try {
-      scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
-      if (scope.globalEvents) {
-        clearMultiplexed(scope.globalEvents);
-        scope.globalEvents = undefined;
-      }
-      if (scope.messages) {
-        clearMultiplexed(scope.messages);
-        scope.messages = undefined;
-      }
-      if (scope.eventEntry) {
-        scope.eventEntry.current = undefined;
-        scope.eventEntry = undefined;
-      }
-      invokeAll(
-        [...scope.destroyListeners].map(([listener, reg]) => () => {
-          if (scope.destroyListeners.get(listener) === reg) {
-            listener();
-          }
-        }),
-      );
+      invokeAll(cleanups);
     } finally {
       scope.destroyListeners.clear();
       for (const listeners of scope.slots.values()) {
@@ -281,6 +282,12 @@ function createBTSPageScope(
     }
   };
 
+  Object.defineProperty(targetApp, BTS_SCOPE_SYMBOL, {
+    value: scope,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
   return scope;
 }
 
