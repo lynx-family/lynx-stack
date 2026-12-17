@@ -7,6 +7,7 @@ import {
   existsSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -56,6 +57,23 @@ function runCheck(file, values) {
   }
 }
 
+function isSameFile(input, output) {
+  const source = statSync(input, { bigint: true });
+  const target = statSync(output, { bigint: true });
+  if (source.dev !== target.dev || source.ino !== target.ino) {
+    return false;
+  }
+  if (process.platform !== 'win32') {
+    return true;
+  }
+  // On Windows, distinct files on container/virtual filesystems can still collide
+  // on 0n or non-unique file IDs; verify canonical path or hard-link count.
+  if (realpathSync.native(input) === realpathSync.native(output)) {
+    return true;
+  }
+  return source.ino !== 0n && source.nlink > 1n && target.nlink > 1n;
+}
+
 function runBuild(file, values) {
   if (!values.target) {
     throw new Error(usage);
@@ -70,12 +88,13 @@ function runBuild(file, values) {
     throw new Error('Expected a .page.lynxml input or an explicit --output.');
   }
   const output = values.output ?? input.replace(/\.page\.lynxml$/, '.lynxml');
-  if (input !== '-' && output !== '-' && existsSync(output)) {
-    const source = statSync(input);
-    const target = statSync(output);
-    if (source.dev === target.dev && source.ino === target.ino) {
-      throw new Error('Input and output must be different files.');
-    }
+  if (
+    input !== '-'
+    && output !== '-'
+    && existsSync(output)
+    && isSameFile(input, output)
+  ) {
+    throw new Error('Input and output must be different files.');
   }
 
   const result = compileLynxXMLPage(
