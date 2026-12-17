@@ -848,6 +848,8 @@ describe('MTS page flush', () => {
     // Ordinary update and GlobalProps change preserve the pending request.
     engine.emit(NATIVE_EVENT_UPDATE_PAGE, [{ count: 1 }, {}]);
     engine.emit(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, [{ theme: 'dark' }, {}]);
+    requestNextFlush();
+    expect(callbacks).toHaveLength(1);
 
     onReload(() => {
       // Queue a fresh flush for the reloaded page.
@@ -868,7 +870,7 @@ describe('MTS page flush', () => {
     expect(flush).toHaveBeenCalledTimes(1);
   });
 
-  it('cancels and invalidates pending flushes on destruction, isolates hosts, and tolerates missing or throwing cancelAnimationFrame', () => {
+  it('cancels and invalidates pending flushes on destruction, keeps subsequent hosts independent, and tolerates missing or throwing cancelAnimationFrame', () => {
     const native1 = createMockContextProxy();
     const flush = vi.fn();
     hostGlobal.__FlushElementTree = flush;
@@ -877,9 +879,10 @@ describe('MTS page flush', () => {
       callbacks.push(cb);
       return callbacks.length - 1;
     });
-    hostGlobal.cancelAnimationFrame = vi.fn(() => {
+    const cancelRaf = vi.fn(() => {
       throw new Error('cancel failed');
     });
+    hostGlobal.cancelAnimationFrame = cancelRaf;
 
     hostGlobal.lynx = { getNative: () => native1 };
     const destroyListener = vi.fn(() => {
@@ -891,6 +894,7 @@ describe('MTS page flush', () => {
     // Throwing cancelAnimationFrame must not skip user destroy listeners.
     expect(() => native1.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined))
       .toThrow('cancel failed');
+    expect(cancelRaf).toHaveBeenCalledExactlyOnceWith(0);
     expect(destroyListener).toHaveBeenCalledTimes(1);
     expect(() => requestNextFlush()).toThrow(/destroying or destroyed/);
 
