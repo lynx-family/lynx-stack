@@ -131,9 +131,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         lynx.reportError(error as Error);
       }
       pageTiming.markTiming('packChangesEnd');
-      if (pipelineOptions) {
-        pageTiming.setPipeline(undefined);
-      }
+      pageTiming.clearPipeline();
       if (__PROFILE__) {
         profileEnd();
       }
@@ -153,7 +151,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       flushDelayedRefUiOps();
     }
   } finally {
-    pageTiming.setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
 }
 

@@ -47,7 +47,6 @@ describe('ElementTemplate update timing (main thread patch)', () => {
 
   afterEach(() => {
     resetElementTemplatePatchListener();
-    pageElementTemplateRoot.timing!.setPipeline(undefined);
   });
 
   it('marks parse/patch timings using pipeline options', () => {

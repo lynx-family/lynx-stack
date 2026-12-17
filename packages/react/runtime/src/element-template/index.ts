@@ -34,7 +34,6 @@ import {
   useSyncExternalStore,
 } from '@lynx-js/react/hooks';
 
-import { pageElementTemplateRoot } from './background/instance.js';
 import { installComponentCompat } from '../core/component.js';
 import { createGlobalProps } from '../core/globalProps.js';
 import type { GlobalProps } from '../core/globalProps.js';
@@ -43,7 +42,7 @@ import { factory, withInitDataInState } from '../core/initData.js';
 import type { InitData } from '../core/lynx-data-processors.js';
 import './native/index.js';
 
-if (__JS__) installComponentCompat(pageElementTemplateRoot);
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';

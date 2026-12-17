@@ -2,7 +2,6 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +16,7 @@ import { elementTree, waitSchedule } from '../utils/nativeMethod';
 import { isRendering } from '../../../src/snapshot/lifecycle/isRendering';
 
 beforeAll(() => {
-  installComponentCompat(pageSnapshotRoot);
+  installComponentCompat();
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();

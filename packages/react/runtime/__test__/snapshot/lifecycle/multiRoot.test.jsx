@@ -330,7 +330,9 @@ it('handles a mounted component suspending during its own state update without t
   const fallbackId = 'fallback';
   render(
     <Suspense fallback={<view id={fallbackId} />}>
-      <SuspendingChild />
+      <view>
+        <SuspendingChild />
+      </view>
     </Suspense>,
     root,
   );

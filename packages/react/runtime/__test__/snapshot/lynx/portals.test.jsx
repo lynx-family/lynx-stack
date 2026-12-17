@@ -23,7 +23,7 @@ import { elementTree } from '../utils/nativeMethod';
 import { backgroundSnapshotInstanceManager } from '../../../src/snapshot';
 
 beforeAll(() => {
-  installComponentCompat(pageSnapshotRoot);
+  installComponentCompat();
   setupPage(__CreatePage('0', 0));
   injectUpdateMainThread();
   replaceCommitHook();

@@ -73,9 +73,7 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
     globalCommitContext.flushOptions.pipelineOptions = pageTiming.pipeline;
   }
   pageTiming.markTiming('packChangesEnd');
-  if (pageTiming.pipeline) {
-    pageElementTemplateRoot.timing!.setPipeline(undefined);
-  }
+  pageTiming.clearPipeline();
   if (__PROFILE__) {
     profileEnd();
   }
@@ -108,7 +106,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       root.takePatch();
       scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
       resetGlobalCommitContext();
-      pageElementTemplateRoot.timing!.setPipeline(undefined);
+      root.timing!.clearPipeline();
       throw error;
     }
   }

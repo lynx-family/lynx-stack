@@ -68,7 +68,6 @@ export class EnvManager {
   }
 
   resetEnv(): void {
-    pageSnapshotRoot.timing!.resetTimingState();
     if (this.target.__BACKGROUND__) {
       this.switchToMainThread();
     }
@@ -77,7 +76,6 @@ export class EnvManager {
     this.lifecycleEvents = [];
     // @ts-ignore
     setRoot(undefined);
-    pageSnapshotRoot.timing!.setPipeline(undefined);
     backgroundSnapshotInstanceManager.clear();
     backgroundSnapshotInstanceManager.nextId = 0;
     snapshotInstanceManager.clear();

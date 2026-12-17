@@ -34,12 +34,11 @@ import { Children } from './snapshot/lynx/children.js';
 import { cloneElement, createElement } from './snapshot/lynx/element.js';
 import { createPortal } from './snapshot/lynx/portals.js';
 import { Suspense } from './snapshot/lynx/suspense.js';
-import { pageSnapshotRoot } from './snapshot/snapshot/backgroundSnapshot.js';
 
 export type { ReactLynxChildren } from './snapshot/lynx/children.js';
 export type { CloneElement, CreateElement } from './snapshot/lynx/element.js';
 
-if (__JS__) installComponentCompat(pageSnapshotRoot);
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';

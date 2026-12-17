@@ -3,12 +3,16 @@
 // LICENSE file in the root directory of this source tree.
 import type { VNode } from 'preact';
 
-import { getParentDocument } from './mount-timing.js';
-import { COMPONENT, PARENT_DOM } from '../shared/render-constants.js';
+import { COMPONENT, PARENT, PARENT_DOM } from '../shared/render-constants.js';
 
-// Suspense temporarily clears the scheduled component's _parentDom.
-// Its enclosing boundary is still attached to the same document.
 export function getCommitRoot<Root>(vnode: VNode): Root {
-  const container = vnode[COMPONENT]![PARENT_DOM] as unknown as { ownerDocument: Root } | null;
-  return container ? container.ownerDocument : getParentDocument(vnode) as Root;
+  const container = vnode[COMPONENT]![PARENT_DOM];
+  if (container) return container.ownerDocument as Root;
+
+  // Suspense temporarily detaches the scheduled component. Walk past host
+  // VNodes to the enclosing component, respecting a Portal's own container.
+  let parent = vnode[PARENT]!;
+  while (!parent[COMPONENT]?.[PARENT_DOM]) parent = parent[PARENT]!;
+  const portal = (parent.props as { [PARENT_DOM]?: { ownerDocument: Root } })[PARENT_DOM];
+  return (portal ?? parent[COMPONENT]![PARENT_DOM]!).ownerDocument as Root;
 }

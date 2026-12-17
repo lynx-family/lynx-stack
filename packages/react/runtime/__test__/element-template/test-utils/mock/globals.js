@@ -8,7 +8,9 @@ import { installPerformanceGlobals } from './performance.js';
 
 export function injectGlobals() {
   globalThis.__DEV__ = true;
-  globalThis.__PROFILE__ = true;
+  // Both threads bootstrap in the same VM. Enable profiling in resetEnv
+  // once a thread is selected, so main-thread renders never run BTS hooks.
+  globalThis.__PROFILE__ = false;
   globalThis.__ALOG__ = true;
   globalThis.__JS__ = true;
   globalThis.__LEPUS__ = true;

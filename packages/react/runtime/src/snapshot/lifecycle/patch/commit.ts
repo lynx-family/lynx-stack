@@ -273,7 +273,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   pageTiming.markTiming('packChangesEnd');
   if (pageTiming.pipeline) {
     obj.patchOptions.pipelineOptions = pageTiming.pipeline;
-    pageTiming.setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

@@ -22,6 +22,7 @@ type EnvTarget = typeof globalThis & {
   __LEPUS__: boolean | undefined;
   __JS__: boolean | undefined;
   __MAIN_THREAD__: boolean | undefined;
+  __PROFILE__: boolean | undefined;
   __BACKGROUND__: boolean | undefined;
   __USE_ELEMENT_TEMPLATE__: boolean | undefined;
 };
@@ -72,6 +73,7 @@ export class ElementTemplateEnvManager {
   }
 
   resetEnv(initial: 'background' | 'main' = 'background'): void {
+    this.target.__PROFILE__ = true;
     this.mainRoot = undefined;
     this.backgroundRoot = undefined;
     // @ts-expect-error - allow reset to undefined during tests

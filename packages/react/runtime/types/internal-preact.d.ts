@@ -3,6 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 import 'preact';
 
+import type { BackgroundElementTemplateRoot } from '../src/element-template/background/instance.js';
+import type { BackgroundSnapshotRoot } from '../src/snapshot/snapshot/backgroundSnapshot.js';
+
 declare module 'preact' {
   interface Options {
     /** _diff */
@@ -56,7 +59,7 @@ declare module 'preact' {
 
   interface Component<P = {}, S = {}> {
     /** _parentDom */
-    __P?: ContainerNode | null;
+    __P?: { readonly ownerDocument: BackgroundSnapshotRoot | BackgroundElementTemplateRoot } | null;
     /** _vnode */
     __v?: VNode<P> | null;
     /** _renderCallbacks */
