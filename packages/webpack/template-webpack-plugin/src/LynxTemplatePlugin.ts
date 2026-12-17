@@ -103,6 +103,7 @@ export interface TemplateHooks {
    */
   beforeEncode: AsyncSeriesWaterfallHook<{
     encodeData: EncodeRawData;
+    lazyBundleFetcher?: 'FetchBundle' | 'QueryComponent';
     filenameTemplate: string;
     /**
      * The chunk groups covered by this template.
@@ -1003,13 +1004,21 @@ class LynxTemplatePluginImpl {
     const graph = getLazyBundleGraph(compilation);
     const intermediateRoot = path.dirname(this.#options.intermediate);
 
+    // The unnamed context group emits no template. Neither does a bundle
+    // without assets, such as a Module Federation remote import.
+    const bundles = [...graph.bundles].filter(([filename, chunkGroups]) =>
+      filename
+      && chunkGroups.some(group =>
+        group.getFiles().some(chunkFile =>
+          predicateNonHotModuleReplacementAsset(chunkFile, compilation)
+        )
+      )
+    );
+
     // Validate before any async encode starts. A fixed path works only
-    // for a single bundle. The unnamed context group emits no template.
+    // for a single bundle.
     const pattern = this.#options.lazyBundleFilename;
-    if (
-      !pattern.includes('[name]')
-      && [...graph.bundles.keys()].filter(Boolean).length > 1
-    ) {
+    if (!pattern.includes('[name]') && bundles.length > 1) {
       throw new Error(
         `lazyBundleFilename "${pattern}" maps multiple bundles to the same file. Include [name] in the pattern.`,
       );
@@ -1025,13 +1034,8 @@ class LynxTemplatePluginImpl {
     )!;
 
     await Promise.all(
-      [...graph.bundles].map(
+      bundles.map(
         ([filename, chunkGroups]): Promise<void> => {
-          // If no filename is found, avoid generating async template
-          if (!filename) {
-            return Promise.resolve();
-          }
-
           const filenameTemplate = this.#getAsyncFilenameTemplate(filename);
 
           // Ignore the encoded templates
@@ -1197,6 +1201,7 @@ class LynxTemplatePluginImpl {
 
     const { encodeData } = await hooks.beforeEncode.promise({
       encodeData: encodeRawData,
+      lazyBundleFetcher: this.#options.lazyBundleFetcher,
       filenameTemplate,
       chunkGroups,
       intermediate,

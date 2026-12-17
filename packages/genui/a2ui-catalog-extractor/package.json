@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "@rstest/core": "catalog:rstest",
-    "@types/node": "^26.6.11"
+    "@types/node": "^24.13.3"
   },
   "engines": {
     "node": ">=22"

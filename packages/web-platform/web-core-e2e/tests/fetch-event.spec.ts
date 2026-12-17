@@ -12,6 +12,9 @@ const pink = 'rgb(255, 192, 203)';
 declare global {
   var fetchEventUrls: string[];
   var bodyChunksPosted: number;
+  var closeCardResponse: () => void;
+  var cardResponseClosedAt: number;
+  var streamedTimingEvents: Record<string, number>[];
 }
 
 /**
@@ -35,6 +38,71 @@ const answerFetchEvents = (page: Page, from = '', to = '') =>
   }, { from, to });
 
 test.describe('lynx-view fetch event', () => {
+  test('renders before EOF and delivers complete setup timing after EOF', async ({ page }) => {
+    await page.addInitScript(() => {
+      globalThis.streamedTimingEvents = [];
+      document.addEventListener('timing', (event) => {
+        globalThis.streamedTimingEvents.push({
+          ...(event as CustomEvent<Record<string, number>>).detail,
+        });
+      }, true);
+      document.addEventListener('fetch', (event) => {
+        const fetchEvent = event as LynxFetchEvent;
+        if (
+          !fetchEvent.request.url.endsWith('/api-lynx-performance.web.bundle')
+        ) {
+          return;
+        }
+        fetchEvent.respondWith(
+          fetch(fetchEvent.request).then(async response => {
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            return new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(bytes);
+                  globalThis.closeCardResponse = () => {
+                    globalThis.cardResponseClosedAt = performance.timeOrigin
+                      + performance.now();
+                    controller.close();
+                  };
+                },
+              }),
+              { headers: response.headers },
+            );
+          }),
+        );
+      });
+    });
+    await page.goto('/?casename=api-lynx-performance', { waitUntil: 'load' });
+    try {
+      // The card must mount while its response remains open. Its first timing
+      // report waits for decoding, but rendering does not.
+      await expect(page.locator('#target')).toBeVisible();
+      expect(await page.evaluate(() => globalThis.cardResponseClosedAt))
+        .toBeUndefined();
+    } finally {
+      await page.evaluate(() => globalThis.closeCardResponse());
+    }
+    await expect.poll(() =>
+      page.evaluate(() =>
+        globalThis.streamedTimingEvents.filter(timing =>
+          timing['decode_end'] !== undefined
+        ).length
+      )
+    ).toBe(1);
+    const { setup, closedAt } = await page.evaluate(() => ({
+      setup: globalThis.streamedTimingEvents[0]!,
+      closedAt: globalThis.cardResponseClosedAt,
+    }));
+    expect(setup['decode_start']).toBeGreaterThan(0);
+    expect(setup['decode_end']).toBeGreaterThanOrEqual(closedAt);
+    expect(setup['layout_end']).toBeLessThan(closedAt);
+    await expect(page.locator('#target')).toHaveCSS(
+      'background-color',
+      'rgb(0, 128, 0)',
+    );
+  });
+
   test('renders the bundle a listener responds with', async ({ page }) => {
     await answerFetchEvents(page, 'fetch-event-alias', 'basic-pink-rect');
     // There is no such bundle: the view only renders through the listener.

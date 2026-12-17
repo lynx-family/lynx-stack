@@ -36,6 +36,40 @@ export function createTimingSystem(
   const dispatchLynxViewEvent = uiThreadRpc.createCall(
     dispatchLynxViewEventEndpoint,
   );
+  const pendingReports: Array<{
+    timing: Record<string, number>;
+    awaitDecode: boolean;
+    emit: () => void;
+  }> = [];
+  let flushingReports = false;
+  const flushReports = () => {
+    if (flushingReports) return;
+    const setupReport = pendingReports[0];
+    if (setupReport?.awaitDecode) {
+      if (setupTiming['decode_end'] === undefined) return;
+      setupReport.timing['decode_end'] = setupTiming['decode_end'];
+    }
+    flushingReports = true;
+    let didThrow = false;
+    let firstError: unknown;
+    try {
+      while (pendingReports.length > 0) {
+        for (const report of pendingReports.splice(0)) {
+          try {
+            report.emit();
+          } catch (error) {
+            if (!didThrow) {
+              didThrow = true;
+              firstError = error;
+            }
+          }
+        }
+      }
+    } finally {
+      flushingReports = false;
+    }
+    if (didThrow) throw firstError;
+  };
   let commonTimingFlags: string[] = [];
   function markTimingInternal(
     markTimingRecords: Array<
@@ -54,6 +88,7 @@ export function createTimingSystem(
       const timingInfo = pipelineIdToTiming.get(pipelineId)!;
       timingInfo[timingKey] = timeStamp;
     }
+    flushReports();
   }
   const registerGlobalEmitter = (globalEventEmitter: EventEmitter) => {
     mainThreadRpc.registerHandler(
@@ -72,17 +107,28 @@ export function createTimingSystem(
           if (pipelineTiming) {
             Object.assign(setupTiming, pipelineTiming);
           }
+          // Streaming can paint before EOF. Snapshot the first paint now, but
+          // publish it only once decode_end arrives so both public consumers
+          // receive a complete setup report with the original paint times.
+          const timing = { ...setupTiming };
           const timingInfo: TimingInfo = {
             extra_timing: {},
-            setup_timing: setupTiming,
+            setup_timing: timing,
             update_timings: {},
             metrics: {},
             has_reload: false,
             thread_strategy: 0,
             url: '',
           };
-          globalEventEmitter.emit(ListenerKeys.onSetup, [timingInfo]);
-          dispatchLynxViewEvent('timing', setupTiming);
+          pendingReports.push({
+            timing,
+            awaitDecode: timing['decode_start'] !== undefined
+              && timing['decode_end'] === undefined,
+            emit: () => {
+              globalEventEmitter.emit(ListenerKeys.onSetup, [timingInfo]);
+              dispatchLynxViewEvent('timing', timing);
+            },
+          });
         } else {
           const timings =
             (pipelineId ? pipelineIdToTiming.get(pipelineId) : undefined) ?? {};
@@ -101,8 +147,14 @@ export function createTimingSystem(
             thread_strategy: 0,
             url: '',
           };
-          globalEventEmitter.emit(ListenerKeys.onUpdate, [timingInfo]);
-          dispatchLynxViewEvent('timing', timings);
+          pendingReports.push({
+            timing: timings,
+            awaitDecode: false,
+            emit: () => {
+              globalEventEmitter.emit(ListenerKeys.onUpdate, [timingInfo]);
+              dispatchLynxViewEvent('timing', timings);
+            },
+          });
         }
         if (pipelineId) {
           pipelineIdToTimingFlags.delete(pipelineId);
@@ -111,6 +163,7 @@ export function createTimingSystem(
         if (isFp) {
           isFp = false;
         }
+        flushReports();
       },
     );
   };

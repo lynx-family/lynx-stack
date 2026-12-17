@@ -86,7 +86,13 @@ export class LazyBundleGraph {
       for (
         const chunk of new Set(chunkGroups.flatMap(group => group.chunks))
       ) {
-        if (chunk.id == null) {
+        if (
+          chunk.id == null
+          || chunkGroups.some(group =>
+            group.chunks.includes(chunk)
+            && !chunkGroupCanEmitJavaScript(compilation, group)
+          )
+        ) {
           continue;
         }
         // When checking PageA:
@@ -178,6 +184,25 @@ export class LazyBundleGraph {
   getChunkLayout(chunkId: string | number): AsyncChunkLayout | undefined {
     return this.#layouts.get(chunkId);
   }
+}
+
+function chunkGroupCanEmitJavaScript(
+  compilation: Compilation,
+  chunkGroup: ChunkGroup,
+) {
+  return chunkGroup.chunks.some(chunk => {
+    if (compilation.chunkGraph.getNumberOfEntryModules(chunk) > 0) {
+      return true;
+    }
+    const modules = compilation.chunkGraph
+      .getChunkModulesIterableBySourceType(chunk, 'javascript');
+    // Rspack exposes Module Federation remote placeholders as JavaScript
+    // modules even though they are fulfilled by the remotes runtime and do
+    // not emit a chunk asset.
+    return Array.from(modules ?? []).some(
+      module => module.type !== 'remote-module',
+    );
+  });
 }
 
 function getLayer(compilation: Compilation, chunk: Chunk): string | undefined {
