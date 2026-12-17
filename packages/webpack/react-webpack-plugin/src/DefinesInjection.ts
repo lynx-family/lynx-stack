@@ -163,6 +163,12 @@ export function applyDefinesInjection(
             continue;
           }
           visited.add(module);
+          // A cached boundary can still point to the previous build's injected
+          // imports. Only dependencies from the original graph count as present.
+          const resource = (module as ModuleWithMeta).resource;
+          if (resource && virtualModulesCache.has(resource)) {
+            continue;
+          }
           if (libraries && module instanceof compiler.webpack.ExternalModule) {
             const library = libraries.get(module.userRequest);
             if (library) {
