@@ -98,10 +98,9 @@ export function collectDefines<TModule>(
 
 export function selectMissingDefines(
   candidates: readonly Define[],
-  present: readonly Define[],
+  present: ReadonlySet<string>,
 ): Define[] {
-  const defined = new Set(present.map(({ id }) => id));
-  return candidates.filter(({ id }) => !defined.has(id));
+  return candidates.filter(({ id }) => !present.has(id));
 }
 
 export function renderDefines(defines: readonly Define[]): string {

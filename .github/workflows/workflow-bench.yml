@@ -28,10 +28,6 @@ jobs:
     if: github.event_name != 'merge_group'
     runs-on: physical-exclusive
     env:
-      # physical-exclusive has no runner-provided TOS credentials. Fork PRs
-      # lack repository secrets, so profile uploads to GitHub are best effort
-      # on PRs. Benchmark execution failures still fail the job.
-      HAS_TOS: ${{ secrets.ACCESS_KEY != '' && secrets.SECRET_KEY != '' && secrets.ENDPOINT != '' && secrets.BUCKET_NAME != '' && secrets.REGION != '' }}
       ACCESS_KEY: ${{ secrets.ACCESS_KEY }}
       SECRET_KEY: ${{ secrets.SECRET_KEY }}
       ENDPOINT: ${{ secrets.ENDPOINT }}
@@ -70,8 +66,12 @@ jobs:
           rustup toolchain install "$toolchain" --profile default
           rustup target add --toolchain "$toolchain" wasm32-unknown-unknown wasm32-wasip1
       - name: TurboCache
-        # Without TOS access, let Turbo rebuild locally.
-        if: env.HAS_TOS == 'true'
+        # The physical-exclusive runner has no baked-in OSS credentials, so the
+        # cache action needs them forwarded as secrets. Callers that can't
+        # provide them (deploy-main's benchmark job, fork pull requests where
+        # GitHub withholds secrets) leave these empty; skip the cache then and
+        # let `pnpm turbo build` rebuild locally instead of hard-failing.
+        if: ${{ env.ACCESS_KEY != '' && env.SECRET_KEY != '' && env.ENDPOINT != '' && env.BUCKET_NAME != '' && env.REGION != '' }}
         uses: lynx-infra/cache@5c6160a6a4c7fca80a2f3057bb9dfc9513fcb732
         with:
           path: .turbo
@@ -122,15 +122,7 @@ jobs:
         # Uploaded on every run (including green) on purpose: the raw callgrind
         # profile is kept so a later regression can be diffed against main's
         # profile. include-hidden-files keeps the dotfiles.
-        if: always() && env.HAS_TOS == 'true'
-        uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
-        with:
-          name: codspeed-valgrind-tmp-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/codspeed-valgrind-tmp
-          include-hidden-files: true
-      - name: Upload Valgrind profile to GitHub without TOS credentials
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
-        if: always() && env.HAS_TOS != 'true'
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: codspeed-valgrind-tmp-${{ github.sha }}
@@ -147,14 +139,6 @@ jobs:
         run: |
           pnpm -r run --workspace-concurrency=1 perfetto
       - name: React benchmark - Upload perfetto output
-        if: env.HAS_TOS == 'true'
-        uses: lynx-infra/upload-artifact@b32caae38013b23115647b6454b17bd25e8c7466
-        with:
-          name: benchmark-react-ptrace-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: ./benchmark/react/dist/**/*.ptrace
-      - name: React benchmark - Upload perfetto output to GitHub without TOS credentials
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
-        if: env.HAS_TOS != 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: benchmark-react-ptrace-${{ github.sha }}

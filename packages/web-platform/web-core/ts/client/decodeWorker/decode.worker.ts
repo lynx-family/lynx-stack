@@ -13,6 +13,7 @@ import type {
 } from './types.js';
 
 import { wasmInstance } from '../wasm.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 import type { PageConfig } from '../../types/PageConfig.js';
 
 let wasmModuleLoadedResolve: () => void;
@@ -138,6 +139,29 @@ function decodeJSONMap<T>(buffer: Uint8Array): Record<string, T> {
   }
 
   return JSON.parse(jsonString);
+}
+
+/**
+ * Posts a decoded `StyleInfo` section. The style content goes as strings, which
+ * the main thread hands to its `<style>` elements without a copy in its own
+ * linear memory, and the CSS OG map as a transferred buffer.
+ */
+function postStyleSheet(
+  send: (message: MainMessage, transfer?: Transferable[]) => void,
+  url: string,
+  styleSheet: DecodedStyleSheet,
+  config: Partial<PageConfig>,
+) {
+  send(
+    {
+      type: 'section',
+      label: TemplateSectionLabel.StyleInfo,
+      url,
+      data: styleSheet,
+      config,
+    } as MainMessage,
+    styleSheet.cssOgMap ? [styleSheet.cssOgMap.buffer] : [],
+  );
 }
 
 function postHeartbreak() {
@@ -363,24 +387,19 @@ async function handleStream(
       }
       case TemplateSectionLabel.StyleInfo: {
         await wasmModuleLoadedPromise;
-        const buffer = wasmInstance.decode_style_info(
-          content,
-          getCSSScopeEntry(config, url),
-          config['enableCSSSelector'] === 'true',
-          transformVW,
-          transformVH,
-          transformREM,
-          transformSP,
-        );
-        send(
-          {
-            type: 'section',
-            label,
-            url,
-            data: buffer.buffer,
-            config,
-          } as MainMessage,
-          [buffer.buffer],
+        postStyleSheet(
+          send,
+          url,
+          wasmInstance.decode_style_sheet(
+            content,
+            getCSSScopeEntry(config, url),
+            config['enableCSSSelector'] === 'true',
+            transformVW,
+            transformVH,
+            transformREM,
+            transformSP,
+          ),
+          config,
         );
         break;
       }
@@ -601,24 +620,19 @@ async function handleJSON(
   // StyleInfo
   if (json.styleInfo) {
     await wasmModuleLoadedPromise;
-    const buffer = loadStyleFromJSON(
-      json.styleInfo,
-      config['enableCSSSelector'] === 'true',
-      transformVW,
-      transformVH,
-      transformREM,
-      transformSP,
-      getCSSScopeEntry(config, url),
-    );
-    send(
-      {
-        type: 'section',
-        label: TemplateSectionLabel.StyleInfo,
-        url,
-        data: buffer.buffer,
-        config,
-      } as MainMessage,
-      [buffer.buffer],
+    postStyleSheet(
+      send,
+      url,
+      loadStyleFromJSON(
+        json.styleInfo,
+        config['enableCSSSelector'] === 'true',
+        transformVW,
+        transformVH,
+        transformREM,
+        transformSP,
+        getCSSScopeEntry(config, url),
+      ),
+      config,
     );
   }
 

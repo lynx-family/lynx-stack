@@ -11,19 +11,13 @@ import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-fun
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
-import {
-  PerformanceTimingFlags,
-  PipelineOrigins,
-  beginPipeline,
-  globalPipelineOptions,
-  markTiming,
-  setPipeline,
-} from '../../core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../core/thread-function-call/main-thread.js';
+import { CHILDREN } from '../../shared/render-constants.js';
 import { printElementTemplateTreeToString } from '../debug/alog.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
 import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
@@ -35,12 +29,51 @@ import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { __root } from '../runtime/page/root-instance.js';
 
 let unsubscribe: Unsubscribe | undefined;
+let unsubscribeGlobalEvent: Unsubscribe | undefined;
+let delayedGlobalEvents: [string, unknown][] | undefined;
+let globalEventResetGeneration = 0;
+
+function dispatchGlobalEventFromLepus([eventName, params]: [string, unknown]): void {
+  try {
+    lynx.getJSModule('GlobalEventEmitter').trigger(eventName, params as Record<string, any>);
+  } catch (error) {
+    lynx.reportError(error as Error);
+  }
+}
+
+function onGlobalEventFromLepus(payload: [string, unknown]): void {
+  if (!(CHILDREN in __root)) {
+    (delayedGlobalEvents ??= []).push(payload);
+    return;
+  }
+  dispatchGlobalEventFromLepus(payload);
+}
+
+export function flushDelayedElementTemplateGlobalEvents(): void {
+  if (!delayedGlobalEvents) {
+    return;
+  }
+  const events = delayedGlobalEvents;
+  delayedGlobalEvents = undefined;
+  const generation = globalEventResetGeneration;
+  for (let index = 0; index < events.length; index += 1) {
+    if (generation !== globalEventResetGeneration) {
+      return;
+    }
+    dispatchGlobalEventFromLepus(events[index]!);
+  }
+}
 
 export function installElementTemplateHydrationListener(): void {
   resetElementTemplateHydrationListener();
   resetElementTemplateCommitState();
 
-  unsubscribe = bindPage().onMessage(ElementTemplateLifecycleConstant.hydrate, onHydrate);
+  const page = bindPage();
+  unsubscribe = page.onMessage(ElementTemplateLifecycleConstant.hydrate, onHydrate);
+  unsubscribeGlobalEvent = page.onMessage<[string, unknown]>(
+    ElementTemplateLifecycleConstant.globalEventFromLepus,
+    onGlobalEventFromLepus,
+  );
 }
 
 function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext): void {
@@ -53,11 +86,12 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
   if (__PROFILE__) {
     profileStart('ReactLynx::hydrate');
   }
-  beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
+  const pageTiming = root.ownerDocument.timing!;
+  pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
   try {
-    markTiming('hydrateParseSnapshotStart');
-    markTiming('hydrateParseSnapshotEnd');
-    markTiming('diffVdomStart');
+    pageTiming.markTiming('hydrateParseSnapshotStart');
+    pageTiming.markTiming('hydrateParseSnapshotEnd');
+    pageTiming.markTiming('diffVdomStart');
 
     root.ownerDocument.takePatch();
     root.ownerDocument.removals.clear();
@@ -84,7 +118,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
     if (__PROFILE__) {
       profileEnd();
     }
-    markTiming('diffVdomEnd');
+    pageTiming.markTiming('diffVdomEnd');
 
     if (didHydrateMatchedInstances) {
       root.ownerDocument.hydrated = true;
@@ -107,7 +141,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
         ? takeDelayedRunOnMainThreadData()
         : undefined;
-      const pipelineOptions = globalPipelineOptions;
+      const pipelineOptions = pageTiming.pipeline;
       if (pipelineOptions) {
         globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
       }
@@ -118,7 +152,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       if (__PROFILE__) {
         profileStart('ReactLynx::commitChanges');
       }
-      markTiming('packChangesStart');
+      pageTiming.markTiming('packChangesStart');
       try {
         sendMTRefInitValueToMainThread();
         hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
@@ -136,10 +170,8 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         clearDelayedRefUiOps();
         lynx.reportError(error as Error);
       }
-      markTiming('packChangesEnd');
-      if (pipelineOptions) {
-        setPipeline(undefined);
-      }
+      pageTiming.markTiming('packChangesEnd');
+      pageTiming.clearPipeline();
       if (__PROFILE__) {
         profileEnd();
       }
@@ -159,11 +191,15 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       flushDelayedRefUiOps();
     }
   } finally {
-    setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
 }
 
 export function resetElementTemplateHydrationListener(): void {
+  globalEventResetGeneration += 1;
   unsubscribe?.();
   unsubscribe = undefined;
+  unsubscribeGlobalEvent?.();
+  unsubscribeGlobalEvent = undefined;
+  delayedGlobalEvents = undefined;
 }

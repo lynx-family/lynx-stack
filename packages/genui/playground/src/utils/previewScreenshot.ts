@@ -4,6 +4,8 @@
 
 /* eslint-disable n/no-unsupported-features/node-builtins -- Screenshot requests run in the browser. */
 
+import { toNativeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+
 import type { PreviewImageSettings } from '../components/PreviewImage.js';
 import type { PreviewPanelSource } from '../components/PreviewPanel.js';
 
@@ -165,7 +167,7 @@ export async function capturePreviewScreenshot(
     if (!source.source?.trim()) {
       throw new Error('No Lynx XML source to capture.');
     }
-    fields.source = source.source;
+    fields.source = toNativeLynxXmlArtifact(source.source);
   } else {
     const templateUrl = source.url && nativeTemplateUrl(source.url);
     if (!templateUrl) throw new Error('No native Lynx template to capture.');

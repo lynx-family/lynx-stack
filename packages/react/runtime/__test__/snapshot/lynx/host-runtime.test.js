@@ -110,3 +110,17 @@ it.each([false, true])('keeps Snapshot state semantics through host runtime noti
   expect(lynx.__initData).toEqual({ count: 5 });
   expect(card.getGlobalProps()).toEqual({ theme: 'blue' });
 });
+
+it('wires Snapshot triggerGlobalEventFromLepus on main thread via __OnLifecycleEvent', () => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToMainThread();
+  const onLifecycleEvent = vi.fn();
+  vi.stubGlobal('__OnLifecycleEvent', onLifecycleEvent);
+  try {
+    setupLynxEnv();
+    lynx.triggerGlobalEventFromLepus('ready', { count: 1 });
+    expect(onLifecycleEvent).toHaveBeenCalledExactlyOnceWith(['globalEventFromLepus', ['ready', { count: 1 }]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

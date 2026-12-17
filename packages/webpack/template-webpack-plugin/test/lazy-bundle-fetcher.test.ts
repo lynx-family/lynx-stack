@@ -23,6 +23,7 @@ import {
 } from '../src/index.js';
 
 const FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/entry.js';
+const BG_ONLY_FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/bg-only.js';
 const CONTEXT = dirname(fileURLToPath(import.meta.url));
 
 interface CapturedEncode {
@@ -61,6 +62,7 @@ function buildConfig(
   mode: 'development' | 'production',
   normalizeWebManifest = false,
   lazyBundleFetcher: 'FetchBundle' | 'QueryComponent' = 'FetchBundle',
+  entry = FIXTURE_ENTRY,
 ): webpack.Configuration {
   // Each build gets its own temp output dir so parallel/serial test runs
   // don't clobber each other (or the package's `dist/`).
@@ -69,7 +71,7 @@ function buildConfig(
     context: CONTEXT,
     mode,
     devtool: false,
-    entry: FIXTURE_ENTRY,
+    entry,
     output: { iife: false, path: dist },
     plugins: [
       capturePlugin,
@@ -210,5 +212,42 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     expect(background).toEqual(expect.any(String));
     expect(background).toContain('"background"');
     expect(background).not.toContain('tt.define(\'/app-service.js\'');
+  });
+
+  test('background-only lazy bundle emits no-op main-thread section in production', async () => {
+    const { captured, plugin } = captureBeforeEmit();
+    await runWebpack(
+      buildConfig(
+        plugin,
+        'production',
+        false,
+        'FetchBundle',
+        BG_ONLY_FIXTURE_ENTRY,
+      ),
+    );
+    const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
+    expect(lazy?.customSections['background']).toBeDefined();
+    expect(lazy?.customSections['main-thread']).toEqual({
+      encoding: 'JsBytecode',
+      content: '(function () {})',
+    });
+  });
+
+  test('background-only lazy bundle emits plain no-op main-thread section in development', async () => {
+    const { captured, plugin } = captureBeforeEmit();
+    await runWebpack(
+      buildConfig(
+        plugin,
+        'development',
+        false,
+        'FetchBundle',
+        BG_ONLY_FIXTURE_ENTRY,
+      ),
+    );
+    const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
+    expect(lazy?.customSections['background']).toBeDefined();
+    expect(lazy?.customSections['main-thread']).toEqual({
+      content: '(function () {})',
+    });
   });
 });

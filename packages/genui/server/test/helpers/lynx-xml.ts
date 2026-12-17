@@ -4,7 +4,6 @@
 
 /** Give mocked model text the document envelope required by XML finalization. */
 export function lynxXmlTestText(text: string): string {
-  return `<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">const testOutput = ${
-    JSON.stringify(text)
-  };</script></lynx>`;
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  return `<!doctype lynx>\n<lynx engine-version="4.2"><page><text>${escaped}</text></page></lynx>`;
 }

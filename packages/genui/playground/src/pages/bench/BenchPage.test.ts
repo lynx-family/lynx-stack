@@ -55,7 +55,6 @@ test('renders a Lynx XML comparison with native capability and no catalog', () =
       modelOptions: [{ id: 'test-model', label: 'Test model' }],
       onAdd: noop,
       onCatalogChange: noop,
-      onFragmentChange: noop,
       onStylePresetChange: noop,
       onDesignGuidanceChange: noop,
       onEnabledChange: noop,
@@ -71,9 +70,8 @@ test('renders a Lynx XML comparison with native capability and no catalog', () =
   expect(markup).toMatch(
     /aria-label="Baseline Reasoning"><span>default<\/span>/u,
   );
-  expect(markup).toMatch(
-    /aria-label="Baseline Template"><span>On<\/span>/u,
-  );
+  expect(markup).not.toContain('Baseline LynxRuntime');
+  expect(markup).not.toContain('Baseline Template');
   expect(markup).toMatch(/aria-label="Baseline StylePreset"><span>On<\/span>/u);
   expect(markup).not.toContain('<p class="benchFieldHint">');
   expect(markup).not.toContain('Baseline Profile');
@@ -232,7 +230,6 @@ describe('BenchPage', () => {
         modelOptions: [],
         onAdd: noop,
         onCatalogChange: noop,
-        onFragmentChange: noop,
         onStylePresetChange: noop,
         onDesignGuidanceChange: noop,
         onEnabledChange: noop,
@@ -285,7 +282,6 @@ describe('BenchPage', () => {
         ],
         onAdd: noop,
         onCatalogChange: noop,
-        onFragmentChange: noop,
         onStylePresetChange: noop,
         onDesignGuidanceChange: noop,
         onEnabledChange: noop,

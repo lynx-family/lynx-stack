@@ -6,4 +6,5 @@ export const enum ElementTemplateLifecycleConstant {
   hydrate = 'rLynxElementTemplateHydrate',
   update = 'rLynxElementTemplateUpdate',
   updateMTRefInitValue = 'rLynxElementTemplateRefInitValue',
+  globalEventFromLepus = 'rLynxElementTemplateGlobalEventFromLepus',
 }

@@ -7,6 +7,13 @@ export function setupLynxEnv(): void {
   setupSharedLynxEnv();
 
   if (__LEPUS__) {
+    lynx.triggerGlobalEventFromLepus = function(
+      eventName: string,
+      params: unknown,
+    ) {
+      __OnLifecycleEvent(['globalEventFromLepus', [eventName, params]]);
+    };
+
     lynx.reportError = function(e: Error | string) {
       const error = e instanceof Error ? e : new Error(JSON.stringify(e));
       _ReportError(error, {

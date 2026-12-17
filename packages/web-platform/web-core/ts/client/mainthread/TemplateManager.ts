@@ -14,6 +14,7 @@ import type {
   InitMessage,
 } from '../decodeWorker/types.js';
 import type { PageConfig, DecodedTemplate } from '../../types/index.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 
 const wasm = import(
   /* webpackMode: "eager" */
@@ -427,12 +428,16 @@ export class TemplateManager {
         case TemplateSectionLabel.Configurations:
           bundle.config = data;
           break;
-        case TemplateSectionLabel.StyleInfo:
-          bundle.styleSheet = new StyleSheetResource(
-            new Uint8Array(data as ArrayBuffer),
+        case TemplateSectionLabel.StyleInfo: {
+          const styleSheet = data as DecodedStyleSheet;
+          bundle.styleSheet = StyleSheetResource.fromDecodedStyleSheet(
+            styleSheet.styleContent,
+            styleSheet.fontFaceContent,
+            styleSheet.cssOgMap,
             document,
           );
           break;
+        }
         case TemplateSectionLabel.LepusCode:
           bundle.lepusCode = data;
           break;

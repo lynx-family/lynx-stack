@@ -316,6 +316,14 @@ function isLibraryNameExpr(
   );
 }
 
+function getLibraryName(
+  request: string | string[],
+  name: ExternalValue['libraryName'],
+): string {
+  const library = isLibraryNameExpr(name) ? request : (name ?? request);
+  return Array.isArray(library) ? library[0]! : library;
+}
+
 function getLynxExternalGlobal(globalObject?: string) {
   return `${globalObject ?? 'lynx'}[Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]`;
 }
@@ -386,6 +394,19 @@ export class ExternalsLoadingPlugin {
 
     const externalsLoadingPluginOptions = this.options;
     const externals = externalsLoadingPluginOptions.externals ?? {};
+
+    // A consumer can only import a matching section for dual-layer bundles.
+    // Subpath exports sharing a mount evaluate the same section.
+    const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+    const target = compiler as Compiler & { [key]?: Map<string, string> };
+    const libraries = target[key] ??= new Map<string, string>();
+    for (const [request, external] of Object.entries(externals)) {
+      if (
+        external.background?.sectionPath && external.mainThread?.sectionPath
+      ) {
+        libraries.set(request, getLibraryName(request, external.libraryName));
+      }
+    }
 
     class ExternalsLoadingRuntimeModule extends RuntimeModule {
       constructor(
@@ -634,12 +655,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             continue;
           }
 
-          const libraryNameWithDefault = isLibraryNameExpr(libraryName)
-            ? pkgName
-            : (libraryName ?? pkgName);
-          const libraryNameStr = Array.isArray(libraryNameWithDefault)
-            ? libraryNameWithDefault[0]
-            : libraryNameWithDefault;
+          const libraryNameStr = getLibraryName(pkgName, libraryName);
           const externalName = JSON.stringify(libraryNameStr);
 
           const normalizedExternal = bundlePath

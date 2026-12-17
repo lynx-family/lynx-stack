@@ -1,6 +1,6 @@
 {
   "name": "upgrade-rspeedy",
-  "version": "0.19.3",
+  "version": "0.19.4",
   "description": "Upgrade Rspeedy-related packages",
   "keywords": [
     "webpack",
@@ -68,6 +68,7 @@
     "@lynx-js/runtime-config-webpack-plugin": "workspace:*",
     "@lynx-js/runtime-wrapper-webpack-plugin": "workspace:*",
     "@lynx-js/skill-lynx-openui": "workspace:*",
+    "@lynx-js/skill-vanilla-lynx": "workspace:*",
     "@lynx-js/tailwind-preset": "workspace:*",
     "@lynx-js/template-webpack-plugin": "workspace:*",
     "@lynx-js/testing-environment": "workspace:*",

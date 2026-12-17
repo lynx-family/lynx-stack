@@ -8,7 +8,7 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import { runWithForce } from './runWithForce.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
-import { PerformanceTimingFlags, PipelineOrigins, beginPipeline, markTiming } from '../../core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -100,8 +100,9 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
         profileStart('ReactLynx::hydrate');
       }
-      beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
-      markTiming('hydrateParseSnapshotStart');
+      const pageTiming = (__root as BackgroundSnapshotInstance).ownerDocument.timing!;
+      pageTiming.beginPipeline(true, PipelineOrigins.reactLynxHydrate, PerformanceTimingFlags.reactLynxHydrate);
+      pageTiming.markTiming('hydrateParseSnapshotStart');
       const before = JSON.parse(lepusSide) as SerializedSnapshotInstance;
       if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
         console.alog?.(
@@ -124,8 +125,8 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
             + printSnapshotInstanceToString(__root as BackgroundSnapshotInstance),
         );
       }
-      markTiming('hydrateParseSnapshotEnd');
-      markTiming('diffVdomStart');
+      pageTiming.markTiming('hydrateParseSnapshotEnd');
+      pageTiming.markTiming('diffVdomStart');
       const snapshotPatch = hydrate(
         before,
         __root as BackgroundSnapshotInstance,
@@ -139,7 +140,7 @@ function onLifecycleEventImpl(type: LifecycleConstant, data: unknown): void {
       if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
         profileEnd();
       }
-      markTiming('diffVdomEnd');
+      pageTiming.markTiming('diffVdomEnd');
 
       // TODO: It seems `delayedEvents` and `delayedLifecycleEvents` should be merged into one array to ensure the proper order of events.
       flushDelayedLifecycleEvents();

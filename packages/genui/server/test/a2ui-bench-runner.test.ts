@@ -12,7 +12,6 @@ import {
 } from '../service/common/bench/judge.js';
 import type {
   ProtocolBenchAdapter,
-  ProtocolBenchAdapterInput,
 } from '../service/common/bench/protocol-adapter.js';
 import { runBenchJob, summarizeGroup } from '../service/common/bench/runner.js';
 import {
@@ -258,9 +257,7 @@ describe('A2UI Bench UI Judge integration', () => {
         adapters: {
           [protocol]: {
             protocol,
-            generate: (input: ProtocolBenchAdapterInput) => {
-              expect(input.enableHtmlFragment).toBeUndefined();
-              expect(input.enableScriptReuse).toBeUndefined();
+            generate: () => {
               return Promise.resolve({
                 attempts: [{
                   index: 1,
@@ -358,8 +355,6 @@ describe('A2UI Bench UI Judge integration', () => {
       protocol: 'lynx-xml',
       profile: 'native',
       model: 'xml-model',
-      enableHtmlFragment: true,
-      enableScriptReuse: true,
     }];
     const store = getBenchJobStore();
     const job = store.createJob(benchRequest, 1);
@@ -367,9 +362,7 @@ describe('A2UI Bench UI Judge integration', () => {
       adapters: {
         'lynx-xml': {
           protocol: 'lynx-xml',
-          generate: (input: ProtocolBenchAdapterInput) => {
-            expect(input.enableHtmlFragment).toBe(true);
-            expect(input.enableScriptReuse).toBe(true);
+          generate: () => {
             return Promise.resolve({
               attempts: [{
                 index: 1,

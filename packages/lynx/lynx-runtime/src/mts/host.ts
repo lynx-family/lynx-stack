@@ -61,6 +61,7 @@ export interface MTSHostState {
     [K in MTSSingleOwnerKey]?: HostGlobalScope[K];
   };
   messages?: MessageSubscriptions | undefined;
+  pendingFlush?: (() => void) | undefined;
 }
 
 const MTS_STATE_MAP_SYMBOL = Symbol.for(
@@ -141,6 +142,10 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     const normalizedData = data ?? {};
     const normalizedOptions = options ?? {};
     if (normalizedOptions.reloadTemplate) {
+      // Logically invalidate any coalesced flush scheduled before this reload
+      // before dispatching onReload listeners so stale rAF callbacks cannot
+      // flush the incoming page or clear a request queued by the new entry.
+      state.pendingFlush = undefined;
       state.initData = copyHostData(normalizedData);
       dispatchListeners(state.reloadListeners, (listener) => {
         listener(normalizedData, normalizedOptions);
@@ -212,18 +217,22 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
       if (state.destroyed) return;
       state.globalProps = host.lynx?.__globalProps ?? state.globalProps;
       state.destroyed = true;
+      const pendingFlush = state.pendingFlush;
+      state.pendingFlush = undefined;
       try {
         if (state.messages) {
           clearMultiplexed(state.messages);
           state.messages = undefined;
         }
-        invokeAll(
-          [...state.destroyListeners].map(([listener, reg]) => () => {
+        const teardowns = [...state.destroyListeners].map(
+          ([listener, reg]) => () => {
             if (state.destroyListeners.get(listener) === reg) {
               listener();
             }
-          }),
+          },
         );
+        if (pendingFlush) teardowns.unshift(pendingFlush);
+        invokeAll(teardowns);
       } finally {
         state.renderListeners.clear();
         state.updateListeners.clear();

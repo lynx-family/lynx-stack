@@ -7,8 +7,8 @@
 import { Component } from 'preact';
 
 import { globalCommitContext } from './commit-context.js';
-import { PerfSpecificKey, markTimingLegacy } from './performance.js';
-import { NEXT_STATE } from '../shared/render-constants.js';
+import { PerfSpecificKey } from './performance.js';
+import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
 interface ReactAppInstance {
   GlobalEventEmitter: unknown;
@@ -142,9 +142,14 @@ function installComponentCompat(): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
-      markTimingLegacy('updateSetStateTrigger', timingFlag);
       this[NEXT_STATE][PerfSpecificKey] = '';
+      // Preact assigns the parent DOM after componentWillMount.
+      if (!this[PARENT_DOM]) return;
+      const { timing } = this[PARENT_DOM]!.ownerDocument;
+      if (timing) {
+        globalCommitContext.flushOptions.__lynx_timing_flag = timingFlag;
+        timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
+      }
     }
   };
 }

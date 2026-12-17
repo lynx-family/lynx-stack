@@ -1,5 +1,19 @@
 # @lynx-js/genui
 
+## 0.9.3
+
+### Patch Changes
+
+- Align A2UI 1.0 lifecycle error codes with the official conformance specification: report `CATALOG_NOT_FOUND` for unregistered `createSurface.catalogId`, report `INTEGRITY_ERROR` for duplicate `createSurface` IDs and updates/deletes targeting non-existent surfaces, and report `INTEGRITY_ERROR` when a single `updateComponents` or inline `createSurface.components` batch contains duplicate component IDs while still applying the deduplicated batch (last-write-wins). ([#4556](https://github.com/lynx-family/lynx-stack/pull/4556))
+
+- Enforce A2UI 1.0 agent caller boundaries and `requiresUserActivation` rules on nested `@call` arguments and `${...}` template calls inside `callRendererFunction`, returning `INVALID_FUNCTION_CALL` (with static argument preflight before sibling execution, stopping template evaluation on the first error, and depth-limit fail-closed handling), guard against malformed `callRendererFunction` envelopes, and inherit the enclosing function's catalog ID when resolving unqualified nested calls through `FunctionCallContext`. ([#4553](https://github.com/lynx-family/lynx-stack/pull/4553))
+
+- Build Lynx XML prompts from the Vanilla Lynx workspace skill. Include updated text and image reuse guidance and keep Template with ScriptReuse limited to the `ctx` helpers. ([#4574](https://github.com/lynx-family/lynx-stack/pull/4574))
+- Updated dependencies [[`d3dc35d`](https://github.com/lynx-family/lynx-stack/commit/d3dc35d3d0f63a457206d8f3e8b1debce2562110), [`461c02a`](https://github.com/lynx-family/lynx-stack/commit/461c02ad31db029fa9387f865cba39e5a2ef5aeb)]:
+  - @lynx-js/rsbuild-plugin@0.3.2
+  - @lynx-js/react-rsbuild-plugin@0.22.8
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+
 ## 0.9.2
 
 ### Patch Changes

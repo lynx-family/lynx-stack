@@ -10,15 +10,19 @@ import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 // @lynx-js/web-core). The `greeting` entry is emitted as a `greeting`
 // (background) section, a `greeting__main-thread` section, and a CSS section,
 // served to the e2e dev server from `resources/external-bundle/`.
+// The counter sections share ReactLynx with the async host so both register
+// snapshots in the same runtime as the page.
 export default defineExternalBundleRslibConfig(
   {
     source: {
       entry: {
+        counter: path.join(import.meta.dirname, 'src', 'counter.jsx'),
         greeting: path.join(import.meta.dirname, 'src', 'index.ts'),
       },
     },
     id: 'greeting',
     output: {
+      externalsPresets: { reactlynx: { async: true } },
       distPath: {
         root: path.join(
           import.meta.dirname,

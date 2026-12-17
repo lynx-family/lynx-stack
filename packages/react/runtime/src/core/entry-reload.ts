@@ -52,7 +52,9 @@ export function reEvalBackgroundEntry(
   options: Record<string, unknown> | undefined,
   retire: () => void,
 ): void {
-  const data = Object.assign({}, lynx.__initData, updateData);
+  const data = options?.['resetPageData']
+    ? Object.assign({}, updateData)
+    : Object.assign({}, lynx.__initData, updateData);
   destroyRuntime();
   increaseReloadVersion();
   retire();

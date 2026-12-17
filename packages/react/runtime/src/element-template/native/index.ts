@@ -18,6 +18,7 @@ import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalPro
 import { installMainThreadHooks } from '../../core/hooks/mainThreadImpl.js';
 import { setupSharedLynxEnv } from '../../core/lynx/env.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
+import { installTimingHooks } from '../../core/performance.js';
 import { lynxQueueMicrotask } from '../../shared/microtask.js';
 import { installElementTemplateCommitHook } from '../background/commit-hook.js';
 import { installElementTemplateHydrationListener } from '../background/hydration-listener.js';
@@ -25,7 +26,6 @@ import { BackgroundPageRootInstance } from '../background/instance.js';
 import { installElementTemplateRenderScopeHooks } from '../background/render-scope.js';
 import { initElementTemplatePAPICallAlog } from '../debug/elementPAPICall.js';
 import { initProfileHook } from '../debug/profile.js';
-import { initTimingAPI } from '../lynx/performance.js';
 import { installElementTemplateRefInitValueListener } from '../main-thread-ref-init-value.js';
 import { publishEvent, resetEventStateForRuntime } from '../prop-adapters/event.js';
 import { __root, setRoot } from '../runtime/page/root-instance.js';
@@ -85,7 +85,7 @@ function init(): void {
     installElementTemplateRenderScopeHooks();
     installElementTemplateCommitHook();
     if (process.env['NODE_ENV'] !== 'test') {
-      initTimingAPI();
+      installTimingHooks();
       if (lynx.performance?.isProfileRecording?.()) {
         initProfileHook();
       }

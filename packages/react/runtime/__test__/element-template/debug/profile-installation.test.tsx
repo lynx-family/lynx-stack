@@ -1,27 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
-
-const envManager = new ElementTemplateEnvManager();
+import type { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 
 describe('initProfileHook installation', () => {
   let restoreHooks: (() => void) | undefined;
-  beforeEach(() => {
+  let envManager: ElementTemplateEnvManager;
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    const { ElementTemplateEnvManager } = await import('../test-utils/debug/envManager.js');
+    envManager = new ElementTemplateEnvManager();
     envManager.resetEnv('background');
   });
 
   afterEach(() => {
     restoreHooks?.();
     restoreHooks = undefined;
-    vi.resetModules();
   });
 
   it.each(['main', 'background'] as const)('preserves profiling callback contracts on %s', async target => {
     envManager.resetEnv(target);
     const { Component, createElement, options } = await import('preact');
-    const { COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, RENDER } = await import('../../../src/shared/render-constants.js');
+    const { COMMIT, COMPONENT, DIFF, DIFF2, DIFFED, PARENT_DOM, RENDER } = await import(
+      '../../../src/shared/render-constants.js'
+    );
     const previousHooks = {
       [COMMIT]: options[COMMIT],
       [DIFF]: options[DIFF],
@@ -74,6 +76,10 @@ describe('initProfileHook installation', () => {
     const vnode = createElement(Example, {});
     const oldVNode = createElement(Example, {});
     const instance = vnode[COMPONENT] = new Example({});
+    if (target === 'background') {
+      const { BackgroundPageRootInstance } = await import('../../../src/element-template/background/instance.js');
+      instance[PARENT_DOM] = new BackgroundPageRootInstance();
+    }
     const originalRender = instance.render;
 
     const nextState = { count: 1 };
@@ -92,7 +98,6 @@ describe('initProfileHook installation', () => {
       expect(oldCommit.mock.calls).toEqual([[vnode, commitQueue]]);
       expect(oldCommit.mock.contexts).toEqual([undefined]);
       expect(performance.profileEnd).toHaveBeenCalledTimes(3);
-      expect(oldDiff.mock.contexts).toEqual([undefined]);
     }
     expect(oldSetState.mock.calls).toEqual([[nextState, setStateCallback]]);
     expect(oldSetState.mock.contexts).toEqual([instance]);

@@ -1,5 +1,11 @@
 # @lynx-js/cache-events-webpack-plugin
 
+## 0.2.6
+
+### Patch Changes
+
+- Flush matching buffered `globalThis.loadDynamicComponent` calls before invoking `lynx.QueryComponent` callbacks that resolve while async entry startup is still pending, so dynamic component exports are populated without blocking top-level awaited imports or startup cleanup. ([#4554](https://github.com/lynx-family/lynx-stack/pull/4554))
+
 ## 0.2.5
 
 ### Patch Changes

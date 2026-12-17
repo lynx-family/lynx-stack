@@ -32,7 +32,8 @@ import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
-import { globalPipelineOptions } from '../../core/performance.js';
+import { createPageTiming } from '../../core/performance.js';
+import type { PageTiming } from '../../core/performance.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
@@ -126,12 +127,13 @@ function prepareWorkletForCommit(worklet: Worklet): Worklet | null {
 function prepareSpreadForCommit(
   spread: Record<string, unknown>,
   oldSpread: Record<string, unknown> | undefined,
+  ownerDocument: BackgroundSnapshotRoot,
 ): Record<string, unknown> {
   let committed: Record<string, unknown> | undefined;
   for (const key in spread) {
     const v = spread[key];
-    if (key === '__lynx_timing_flag' && oldSpread?.[key] != v && globalPipelineOptions) {
-      globalPipelineOptions.needTimestamps = true;
+    if (key === '__lynx_timing_flag' && oldSpread?.[key] != v) {
+      ownerDocument.timing?.enableTimestamps();
     }
     if (!v || typeof v !== 'object') {
       continue;
@@ -475,7 +477,9 @@ export class BackgroundSnapshotInstance {
         );
         return {
           needUpdate,
-          valueToCommit: needUpdate ? prepareSpreadForCommit(newSpread, oldSpread) : newSpread,
+          valueToCommit: needUpdate
+            ? prepareSpreadForCommit(newSpread, oldSpread, this.ownerDocument)
+            : newSpread,
         };
       }
       if ('__ref' in newValueObj) {
@@ -504,8 +508,10 @@ export class BackgroundSnapshotInstance {
       }
       if ('__ltf' in newValueObj) {
         // __lynx_timing_flag
-        if (globalPipelineOptions && (oldValue as { __ltf?: unknown } | undefined)?.__ltf != newValueObj['__ltf']) {
-          globalPipelineOptions.needTimestamps = true;
+        if (
+          (oldValue as { __ltf?: unknown } | undefined)?.__ltf != newValueObj['__ltf']
+          && this.ownerDocument.timing?.enableTimestamps()
+        ) {
           return { needUpdate: true, valueToCommit: newValue };
         }
         return { needUpdate: false, valueToCommit: newValue };
@@ -524,14 +530,28 @@ export class BackgroundSnapshotInstance {
   }
 }
 
+export interface BackgroundSnapshotRootOptions {
+  timing?: PageTiming;
+}
+
 // Kept standalone rather than extending `SnapshotDocument` so bundlers can
 // prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
+  readonly timing: PageTiming | undefined;
+  profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
   readonly portalInserts: unknown[] = [];
   readonly commitTasks: Map<number, () => void> = new Map();
+
+  constructor(options?: BackgroundSnapshotRootOptions) {
+    this.timing = options?.timing;
+  }
+
+  shouldStartUpdatePipeline(): boolean {
+    return this.patch !== undefined;
+  }
 
   createElement(type: string): BackgroundSnapshotInstance {
     return new BackgroundSnapshotInstance(type, this);
@@ -548,6 +568,7 @@ export class BackgroundSnapshotRoot {
   takePatch(): SnapshotPatch | undefined {
     const patch = this.patch;
     if (patch) {
+      this.profiledPatchLength += patch.length;
       this.patch = [];
     }
     return patch;
@@ -560,6 +581,7 @@ export class BackgroundSnapshotRoot {
   }
 
   reset(): void {
+    this.timing?.resetTimingState();
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;
@@ -567,7 +589,13 @@ export class BackgroundSnapshotRoot {
   }
 }
 
-export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ new BackgroundSnapshotRoot();
+// Keep timing creation inside the pure call so the main-thread bundle can
+// drop the whole page root without evaluating constructor arguments.
+function createPageSnapshotRoot(): BackgroundSnapshotRoot {
+  return new BackgroundSnapshotRoot({ timing: createPageTiming() });
+}
+
+export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ createPageSnapshotRoot();
 
 if (__DEV__ && __JS__) {
   const devOnlySentSnapshots = new Set<string>();
@@ -643,7 +671,7 @@ export function hydrate(
               // Cache a clean spread for future diffs. For the patch payload, create a committed copy
               // with runtime fields (e.g. `_execId`) injected.
               (after.__values![index]! as Record<string, unknown>)['__spread'] = __spread;
-              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined);
+              value = prepareSpreadForCommit(__spread, old as Record<string, unknown> | undefined, root);
             } else if ('__ref' in value) {
               // skip patch
               value = old;

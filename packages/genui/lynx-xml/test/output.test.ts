@@ -25,36 +25,23 @@ describe('Lynx XML model output', () => {
     );
   });
 
-  test.each([
-    {},
-    { enableHtmlFragment: true },
-    { enableScriptReuse: true },
-    { enableHtmlFragment: true, enableScriptReuse: true },
-  ])(
-    'assembles model responses without caller-side extraction: %j',
-    options => {
-      let script = '';
-      if (options.enableScriptReuse) script = 'definePage({ render(ctx) {} });';
-      else if (options.enableHtmlFragment) {
-        script = 'createFragment(page, pageId);';
-      }
-      const source = VALID_ARTIFACT
-        .replace('globalThis.processData = () => {};', script)
-        .replace(
-          '<style>',
-          (options.enableHtmlFragment ? '<template><view/></template>' : '')
-            + '<style>',
-        );
-      const expected = assembleLynxXmlArtifact(source, options);
-      const response = `Here you go:\n\`\`\`xml\n${source}\n\`\`\``;
-      expect(assembleLynxXmlArtifact(response, options)).toEqual(expected);
-      expect(assembleLynxXmlArtifact(
-        response.replace('<!doctype lynx>\n', ''),
-        options,
-      )).toEqual(expected);
-      expect(normalizeLynxXmlArtifact(expected.text)).toBe(expected.text);
-    },
-  );
+  test('extracts model responses before assembly', () => {
+    const options = {};
+    const source = VALID_ARTIFACT
+      .replace(
+        'globalThis.processData = () => {};',
+        'LynxRuntime.onRenderPage(() => {});',
+      )
+      .replace('<style>', '<page><view/></page><style>');
+    const expected = assembleLynxXmlArtifact(source, options);
+    const response = `Here you go:\n\`\`\`xml\n${source}\n\`\`\``;
+    expect(assembleLynxXmlArtifact(response, options)).toEqual(expected);
+    expect(assembleLynxXmlArtifact(
+      response.replace('<!doctype lynx>\n', ''),
+      options,
+    )).toEqual(expected);
+    expect(normalizeLynxXmlArtifact(expected.text)).toBe(expected.text);
+  });
 
   test('extracts a canonical artifact from a fenced response', () => {
     const response = `Here you go:\n\`\`\`xml\n${VALID_ARTIFACT}\n\`\`\``;
@@ -84,21 +71,58 @@ describe('Lynx XML model output', () => {
     ],
     [
       VALID_ARTIFACT.replace(' engine-version="4.2"', ''),
-      'must use <lynx engine-version="..."> as its root',
+      '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute',
     ],
     [
       VALID_ARTIFACT.replace(
         '</lynx>',
         '<script thread="main"></script></lynx>',
       ),
-      'exactly one main-thread script',
+      'duplicate \'<script thread="main">\' section',
     ],
     [
       VALID_ARTIFACT.replace('</script>', ''),
-      'main-thread script is not closed',
+      'missing closing tag \'</script>\'',
     ],
   ])('rejects a broken document contract: %s', (source, error) => {
     expect(() => normalizeLynxXmlArtifact(source)).toThrow(error);
+  });
+
+  test('accepts valid root config attributes and delegates invalid root attributes to the parser', () => {
+    const withConfig = VALID_ARTIFACT.replace(
+      '<lynx engine-version="4.2">',
+      '<lynx engine-version="4.2" config=\'{"enableAsyncRequestImage":true}\'>',
+    );
+    expect(normalizeLynxXmlArtifact(withConfig)).toBe(withConfig);
+
+    const reorderedConfig = VALID_ARTIFACT.replace(
+      '<lynx engine-version="4.2">',
+      '<lynx config=\'{"label":"a>b"}\' engine-version="4.2">',
+    );
+    expect(normalizeLynxXmlArtifact(reorderedConfig)).toBe(reorderedConfig);
+
+    for (
+      const [rootTag, expected] of [
+        [
+          '<lynx engine-version="4.2" config=\'[]\'>',
+          '\'config\' must be a JSON object',
+        ],
+        [
+          '<lynx engine-version="4.2" config=\'{bad}\'>',
+          'invalid JSON in \'config\' attribute',
+        ],
+        [
+          '<lynx engine-version="4.2" unknown="1">',
+          'invalid \'<lynx>\' attribute',
+        ],
+      ] as const
+    ) {
+      expect(() =>
+        normalizeLynxXmlArtifact(
+          VALID_ARTIFACT.replace('<lynx engine-version="4.2">', rootTag),
+        )
+      ).toThrow(expected);
+    }
   });
 
   test('leaves JavaScript and CSS parsing to the consumer', () => {
@@ -116,7 +140,7 @@ describe('Lynx XML model output', () => {
       normalizeLynxXmlArtifact(
         '<!doctype lynx><lynx engine-version="4.2"></lynx>',
       )
-    ).toThrow('exactly one main-thread script');
+    ).toThrow('missing \'<script');
     expect(() =>
       normalizeLynxXmlArtifact(
         '<!doctype lynx><lynx engine-version="4.2">'

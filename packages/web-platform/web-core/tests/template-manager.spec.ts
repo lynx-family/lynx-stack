@@ -2264,9 +2264,10 @@ describe('Template Manager', () => {
      * binary reader takes over. If it were reordered, adapted, or given the wrong
      * transform flags on the way through, these would diverge.
      *
-     * The `StyleInfo` payload is copied out of the message before it is posted:
-     * the worker transfers that `ArrayBuffer`, so reading it afterwards would
-     * find it detached.
+     * Binary payloads are copied out of the message before it is posted: the
+     * worker transfers their `ArrayBuffer`s, so reading them afterwards would
+     * find them detached. The `StyleInfo` payload is a decoded style sheet,
+     * recorded by its style content.
      */
     test('is indistinguishable from loading the bundle compiled from it', async () => {
       const compiled = encodeLynxXML(markupSource);
@@ -2274,7 +2275,8 @@ describe('Template Manager', () => {
       const bundleBytes = (compiled as { buffer: Uint8Array }).buffer;
 
       function recordSections() {
-        const seen: { label: number; bytes?: number[] }[] = [];
+        const seen: { label: number; bytes?: number[]; style?: string[] }[] =
+          [];
         const original = globalThis.postMessage;
         const spy = rstest.spyOn(globalThis, 'postMessage')
           .mockImplementation(
@@ -2284,6 +2286,14 @@ describe('Template Manager', () => {
                   label: message.label,
                   ...(message.data instanceof ArrayBuffer
                     ? { bytes: Array.from(new Uint8Array(message.data)) }
+                    : {}),
+                  ...(typeof message.data?.styleContent === 'string'
+                    ? {
+                      style: [
+                        message.data.styleContent,
+                        message.data.fontFaceContent,
+                      ],
+                    }
                     : {}),
                 });
               }

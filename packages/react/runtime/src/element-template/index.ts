@@ -42,7 +42,7 @@ import { factory, withInitDataInState } from '../core/initData.js';
 import type { InitData } from '../core/lynx-data-processors.js';
 import './native/index.js';
 
-installComponentCompat();
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';

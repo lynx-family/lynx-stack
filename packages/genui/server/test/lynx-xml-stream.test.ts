@@ -34,16 +34,16 @@ const TRANSFORMED_ARTIFACT = [
   '<lynx engine-version="4.2">',
   '<script thread="main">',
   'globalThis.processData = () => {};',
-  'globalThis.__CreateView = () => {};',
   '</script>',
+  '<page><view><text>Counter</text></view></page>',
   '</lynx>',
 ].join('\n');
 
 const INTERMEDIATE_FRAGMENT = [
   '<!doctype lynx>',
   '<lynx engine-version="4.2">',
-  '<template><view><text>Counter</text></view></template>',
-  '<script thread="main">definePage({});</script>',
+  '<page><view><text>Counter</text></view></page>',
+  '<script thread="main">LynxRuntime.onRenderPage(() => {});</script>',
   '</lynx>',
 ].join('\n');
 
@@ -72,73 +72,69 @@ describe('Lynx XML stream route', () => {
     rstest.mocked(publishLynxXmlArtifact).mockResolvedValue(undefined);
   });
 
-  test.each([false, true])(
-    'returns the upstream failure before XML processing (fragment=%s)',
-    async enableHtmlFragment => {
-      const global = globalThis as GlobalWithLynxXmlService;
-      const previous = global.__LYNX_XML_AGENT_SERVICE__;
-      const usage = {
-        inputTokens: 9685,
-        outputTokens: 16384,
-        reasoningTokens: 16384,
-      };
-      const upstream = Object.assign(
-        new Error('Invalid input: Bearer request-secret'),
-        {
-          statusCode: 400,
-          responseHeaders: {
-            'x-request-id': 'ark-request-1',
-            authorization: 'private-header',
-          },
-          requestBodyValues: { input: 'private prompt' },
-          responseBody: 'private response body',
+  test('returns the upstream failure before XML processing', async () => {
+    const global = globalThis as GlobalWithLynxXmlService;
+    const previous = global.__LYNX_XML_AGENT_SERVICE__;
+    const usage = {
+      inputTokens: 9685,
+      outputTokens: 16384,
+      reasoningTokens: 16384,
+    };
+    const upstream = Object.assign(
+      new Error('Invalid input: Bearer request-secret'),
+      {
+        statusCode: 400,
+        responseHeaders: {
+          'x-request-id': 'ark-request-1',
+          authorization: 'private-header',
         },
-      );
-      global.__LYNX_XML_AGENT_SERVICE__ = {
-        streamAsAsyncIterable: () =>
-          Promise.resolve({
-            textStream: Readable.from([]),
-            finalize: async () => ({
-              ...await finalizeResult({
-                text: '',
-                usage,
-                finishReason: 'error',
-                error: upstream,
-              }),
+        requestBodyValues: { input: 'private prompt' },
+        responseBody: 'private response body',
+      },
+    );
+    global.__LYNX_XML_AGENT_SERVICE__ = {
+      streamAsAsyncIterable: () =>
+        Promise.resolve({
+          textStream: Readable.from([]),
+          finalize: async () => ({
+            ...await finalizeResult({
               text: '',
+              usage,
+              finishReason: 'error',
+              error: upstream,
             }),
+            text: '',
           }),
-      };
-      try {
-        const response = await app.request('/lynx-xml/stream', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: [{ role: 'user', content: 'Hello' }],
-            enableHtmlFragment,
-          }),
+        }),
+    };
+    try {
+      const response = await app.request('/lynx-xml/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'Hello' }],
+        }),
+      });
+      const body = await response.text();
+      const frame = body.split('\n\n').find(value =>
+        value.startsWith('event: error\n')
+      )!;
+      expect(JSON.parse(frame.slice('event: error\ndata: '.length)))
+        .toMatchObject({
+          message: 'Invalid input: Bearer [REDACTED]',
+          statusCode: 400,
+          upstreamRequestId: 'ark-request-1',
+          finishReason: 'error',
+          usage,
         });
-        const body = await response.text();
-        const frame = body.split('\n\n').find(value =>
-          value.startsWith('event: error\n')
-        )!;
-        expect(JSON.parse(frame.slice('event: error\ndata: '.length)))
-          .toMatchObject({
-            message: 'Invalid input: Bearer [REDACTED]',
-            statusCode: 400,
-            upstreamRequestId: 'ark-request-1',
-            finishReason: 'error',
-            usage,
-          });
-        expect(body).not.toContain('event: done');
-        expect(body).not.toContain('doctype');
-        expect(body).not.toContain('private');
-        expect(body).not.toContain('request-secret');
-      } finally {
-        global.__LYNX_XML_AGENT_SERVICE__ = previous;
-      }
-    },
-  );
+      expect(body).not.toContain('event: done');
+      expect(body).not.toContain('doctype');
+      expect(body).not.toContain('private');
+      expect(body).not.toContain('request-secret');
+    } finally {
+      global.__LYNX_XML_AGENT_SERVICE__ = previous;
+    }
+  });
 
   test('does not accept complete XML when the service reports an error without details', async () => {
     const global = globalThis as GlobalWithLynxXmlService;
@@ -200,7 +196,6 @@ describe('Lynx XML stream route', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [{ role: 'user', content: 'Hello' }],
-          enableHtmlFragment: true,
         }),
       });
       const body = await response.text();
@@ -213,8 +208,8 @@ describe('Lynx XML stream route', () => {
       global.__LYNX_XML_AGENT_SERVICE__ = previous;
     }
   });
-  test.each([undefined, false, true, 'default', 'preset-only'])(
-    'forwards the fragment choice with default off: %s',
+  test.each([undefined, 'default'])(
+    'forwards style options with default off: %s',
     async (enabled) => {
       const global = globalThis as GlobalWithLynxXmlService;
       const previous = global.__LYNX_XML_AGENT_SERVICE__;
@@ -239,22 +234,14 @@ describe('Lynx XML stream route', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messages: [{ role: 'user', content: 'Hello' }],
-            enableHtmlFragment: enabled === undefined
-              ? undefined
-              : enabled === true || enabled === 'default',
-            enableScriptReuse: enabled === true,
-            ...(enabled === 'default' || enabled === 'preset-only'
+            ...(enabled === 'default'
               ? { stylePreset: 'default' }
               : {}),
           }),
         });
         expect(await response.text()).toContain('event: done');
-        expect(received?.enableScriptReuse).toBe(enabled === true);
-        expect(received?.enableHtmlFragment).toBe(
-          enabled === true || enabled === 'default',
-        );
         expect(received?.stylePreset).toBe(
-          enabled === 'default' || enabled === 'preset-only'
+          enabled === 'default'
             ? 'default'
             : undefined,
         );
@@ -263,23 +250,10 @@ describe('Lynx XML stream route', () => {
       }
     },
   );
-  test('rejects non-boolean fragment options', async () => {
-    const response = await app.request('/lynx-xml/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: [{ role: 'user', content: 'Hello' }],
-        enableHtmlFragment: 'true',
-      }),
-    });
-    expect(response.status).toBe(400);
-  });
-  test.each([{ enableScriptReuse: 'true' }, {
+  test.each([{
     stylePreset: true,
-    enableHtmlFragment: true,
   }, {
     stylePreset: 'unknown',
-    enableHtmlFragment: true,
   }])(
     'rejects invalid style preset options: %j',
     async options => {
@@ -355,7 +329,7 @@ describe('Lynx XML stream route', () => {
     },
   );
 
-  test('uploads the transformed artifact rather than the model fragment', async () => {
+  test('publishes native XML while keeping page markup in the Web response', async () => {
     const global = globalThis as GlobalWithLynxXmlService;
     const previous = global.__LYNX_XML_AGENT_SERVICE__;
     rstest.mocked(publishLynxXmlArtifact).mockResolvedValue({
@@ -392,7 +366,7 @@ describe('Lynx XML stream route', () => {
         frame.startsWith('event: done\n')
       );
       expect(publishLynxXmlArtifact).toHaveBeenCalledWith(
-        TRANSFORMED_ARTIFACT,
+        expect.stringContaining('__CreateRawText("Counter")'),
       );
       expect(publishLynxXmlArtifact).not.toHaveBeenCalledWith(
         INTERMEDIATE_FRAGMENT,

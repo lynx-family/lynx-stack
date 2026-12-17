@@ -89,15 +89,27 @@ function build(
  * mutable-globals | 74 | 61 | 13.1
  */
 
+/**
+ * The shadow stack of the Rust code, at the bottom of linear memory.
+ *
+ * rustc reserves 1 MiB by default, 16 of the 17 pages of the initial memory of
+ * an instance, and the main thread and the decode worker each have one. The
+ * code needs far less: its decoders are iterative and run in 8 KiB, so 64 KiB
+ * leaves ample headroom (and the debug builds, with their larger frames, run
+ * in it too). An overflow runs off the bottom of linear memory and traps
+ * instead of corrupting the heap.
+ */
+const stackSize = '-C link-arg=-zstack-size=65536';
+
 build(
   'client',
-  '-C opt-level=3 -C target_feature=+bulk-memory,+sign-ext,+simd128,+reference-types,+nontrapping-fptoint,+mutable-globals',
+  `-C opt-level=3 -C target_feature=+bulk-memory,+sign-ext,+simd128,+reference-types,+nontrapping-fptoint,+mutable-globals ${stackSize}`,
   '',
   '-O4 --enable-bulk-memory-opt --enable-sign-ext --enable-simd --enable-reference-types --enable-nontrapping-float-to-int --enable-mutable-globals',
 );
 build(
   'client',
-  '-C opt-level=z -C target_feature=+bulk-memory -C strip=symbols',
+  `-C opt-level=z -C target_feature=+bulk-memory -C strip=symbols ${stackSize}`,
   '',
   '-Oz --enable-nontrapping-float-to-int',
   'web',
@@ -105,7 +117,7 @@ build(
 );
 build(
   'server',
-  '-C opt-level=3 -C target_feature=+bulk-memory,+sign-ext,+simd128,+reference-types,+nontrapping-fptoint,+mutable-globals',
+  `-C opt-level=3 -C target_feature=+bulk-memory,+sign-ext,+simd128,+reference-types,+nontrapping-fptoint,+mutable-globals ${stackSize}`,
   '',
   '-O4 --enable-bulk-memory-opt --enable-sign-ext --enable-simd --enable-reference-types --enable-nontrapping-float-to-int --enable-mutable-globals',
   'experimental-nodejs-module',

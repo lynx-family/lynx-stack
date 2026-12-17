@@ -69,6 +69,21 @@ describe('ElementTemplate entry reload', () => {
     expect(cleanup).toHaveBeenCalledOnce();
   });
 
+  it('drops prior initData when reload requests resetPageData', () => {
+    lynx.__initData = { retained: 'initial', count: 1 };
+    const reloadCard = vi.fn(() => true);
+    vi.spyOn(lynx, 'getApp').mockReturnValue({ callDestroyLifetimeFun, reloadCard } as never);
+    const options = { resetPageData: true };
+
+    reloadBackground({ count: 2 }, options);
+    expect(reloadCard).toHaveBeenCalledWith({ count: 2 }, options);
+
+    lynx.__initData = { retained: 'initial', count: 2 };
+    reloadCard.mockClear();
+    reloadBackground({}, options);
+    expect(reloadCard).toHaveBeenCalledWith({}, options);
+  });
+
   it('retires the bound BTS page scope before reloadCard rebinds lynx.getApp() to a fresh card', () => {
     type ReloadableApp = {
       _params: { initData: Record<string, unknown>; updateData: Record<string, unknown> };

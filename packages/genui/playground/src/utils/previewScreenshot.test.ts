@@ -27,7 +27,8 @@ const settings: PreviewImageSettings = {
 const xmlSource = {
   route: 'lynxml' as const,
   entry: 'index.lynxml',
-  source: '<lynx><view /></lynx>',
+  source:
+    '<!doctype lynx><lynx engine-version="4.2"><script thread="main"></script></lynx>',
 };
 
 afterEach(() => {
@@ -210,6 +211,24 @@ test('sends native multipart data with screen settings and no credentials or red
     screenshotSettleMs: '2000',
     timeoutMs: '30000',
   });
+});
+
+test('lowers the current declarative page for native Image capture', async () => {
+  const fetch = rstest.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({ url: imageUrl }),
+  );
+  rstest.stubGlobal('fetch', fetch);
+  await capturePreviewScreenshot(
+    {
+      ...xmlSource,
+      source:
+        '<!doctype lynx><lynx engine-version="4.2"><page><text>Edited</text></page></lynx>',
+    },
+    settings,
+    new AbortController().signal,
+  );
+  const form = fetch.mock.calls[0]![1]!.body as FormData;
+  expect(form.get('source')).toContain('__CreateRawText("Edited")');
 });
 
 test('preserves endpoint path prefixes, explicit zero delay, and XML source', async () => {

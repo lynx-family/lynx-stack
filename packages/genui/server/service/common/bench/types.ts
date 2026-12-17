@@ -86,8 +86,6 @@ export interface BenchGroupRequest {
   /** Generation reasoning effort. Defaults to default, inheriting the selected model configuration. */
   reasoningEffort?: 'default' | OpenAIReasoningEffort;
   enableDesignGuidance?: boolean;
-  enableHtmlFragment?: boolean;
-  enableScriptReuse?: boolean;
   stylePreset?: 'default' | false;
   id: string;
   role: BenchRole;
