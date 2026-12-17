@@ -12,8 +12,8 @@ GenUI output requirements:
   handlers in at most one <script thread="main"> block. Use only APIs available
   on the main thread.
 - Set the <lynx> root's engine-version to "4.2".
-- Add another attribute to the <lynx> root only when the user or consuming
-  integration defines the corresponding PageConfig key. Never invent root
+- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
+  consuming integration defines PageConfig keys. Never invent root attributes or
   configuration.
 
 Declarative page requirements:
@@ -21,122 +21,200 @@ Declarative page requirements:
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).
 
-## Imported Vanilla Lynx guidance
+## Imported Lynx XML and Vanilla Lynx guidance
 
-The following selected guidance is bundled from @lynx-js/skill-vanilla-lynx. It is
-the source of truth for Element PAPI, lifecycle, local events,
-and Lynx styling behavior unless the later Lynx XML adaptation contract
-explicitly overrides it. Code examples are omitted to keep the generation
-prompt focused; plain-text constraint lists and surrounding rules are preserved.
+The following standalone reference documents are bundled directly from
+`@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx`. They are the source
+of truth for Lynx XML source blocks, declarative `<page>` rules, Element PAPI,
+element events, and Lynx styling behavior unless the GenUI adaptation contract
+overrides them. Code examples are omitted to keep the generation prompt focused;
+normative plain-text property lists and surrounding rules are preserved.
 
-### SKILL.md
+### @lynx-js/lynx-xml/skill/references/source-blocks.md
 
-#### Core Rules
+- Start standalone documents with lowercase `<!doctype lynx>` followed by one
+  lowercase `<lynx engine-version="...">` root and close with `</lynx>`.
+- Do not add an XML declaration (`<?xml ...?>`), CDATA sections (`<![CDATA[`),
+  or a `<config>` block.
+- Include at most one `<style>` block (with no attributes). Each `<script>`
+  block accepts only its quoted `thread` attribute.
+- Keep CSS and JavaScript source text raw inside `<style>` and `<script>`; do
+  not XML-escape script operators or wrap blocks in CDATA.
+- Write closing tags without internal whitespace (`</style>`, `</script>`,
+  `</lynx>`).
+- Never place a literal `</script>` or `</style>` closing sequence (including
+  optional whitespace before `>`, such as `</script >`) inside the matching
+  source block, even inside a string literal or comment.
+- Keep `.lynxml` source lean because the engine parses it at load time: do not
+  inline large Base64 fonts or images into `<style>` or `<script>`.
 
-- Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in), Element PAPI, and Lynx runtime globals documented by this skill (`lynx`, `console`, timers, and `requestAnimationFrame`/`cancelAnimationFrame`). Do not use ReactLynx, JSX, virtual DOM, or undeclared browser/Node globals such as `window`, `document`, `navigator`, `localStorage`, or `performance` (use either `Date.now()` or the `requestAnimationFrame` callback timestamp consistently without mixing the two; `lynx.performance` is for trace/timing observation and has no `.now()`).
-- In Vanilla Lynx Fiber source, read system metadata from `lynx.SystemInfo` on the main thread. Fields are read-only; check target types or API docs.
+### @lynx-js/lynx-xml/skill/references/page.md
 
-### references/lynxml.md
+A `<page>` element directly inside `<lynx>` declares the page's static initial
+element tree.
 
-#### Document Contract
+#### Static Tree Rules
 
-- Start with exactly `<!doctype lynx>` and use one lowercase `<lynx>` root.
-- Give the root exactly one non-empty, quoted `engine-version` attribute.
-- Include at most one block of each kind. `<style>` accepts no attributes; each `<script>` accepts only its quoted `thread` attribute.
-- Keep JavaScript and CSS source text raw. Do not wrap it in CDATA or XML-escape it.
-- Write closing tags without internal whitespace (`</style>`, `</script>`, `</lynx>`) for Web preview compatibility, and do not place a literal `</script>` or `</style>` closing tag (including optional whitespace before `>`, such as `</script >`, which native LynxML treats as a closing tag) inside the matching source block, even inside a string or comment.
-- Do not add an XML declaration or a `<config>` block.
-- Keep `.lynxml` source lean because the engine parses it on-device at load time: do not inline large Base64 fonts or images into `<style>` or `<script>`.
+- Use well-formed XML with lowercase tags, literal attributes, and standard XML
+  entities for text and attribute values.
+- `<page>` is purely static: XML does not evaluate interpolation (`{{...}}`),
+  conditional/loop directives, or declarative event-handler attributes. Do not
+  rely on template directives or inline event bindings; attach dynamic behavior
+  from script.
+- Native event attributes matching `on[a-z]+` (such as `onclick`) are rejected
+  in `<page>` markup.
+- Attribute names are normalized case-insensitively; duplicate attributes on the
+  same element (including case-only variants such as `id` and `ID`) are invalid.
+- `id`, `class`, and `style` must specify a value (`<view class />` is invalid).
+  Other valueless attributes represent boolean `true`. `data-*` attributes map
+  to element dataset entries.
+- Wrap all visible text inside `<text>` or `<inline-text>`. Non-whitespace text
+  directly inside containers such as `<view>` or `<page>` is invalid.
+- `<raw-text>` is valid only inside `<text>` or `<inline-text>`, cannot contain
+  child elements, and cannot specify both a `text` attribute and text content.
+  If a `text` attribute is present, it must have a value.
+- `<list>` and `<x-list>` are not supported in static `<page>` markup.
+- Give unique `id` values only to elements that scripts need to query.
 
-#### Manual Checks
+#### Initial-Tree Lifecycle Contract
 
-- The document closes every source block and ends with `</lynx>`.
-- Each script is syntactically complete and references only globals supported on its thread.
-- Every lifecycle and node-event handler referenced by name is declared on the expected thread.
-- Later UI mutation paths reuse existing nodes for incremental updates and call `LynxRuntime.flushElementTree()` once after their final mutation.
-- No source block contains the literal closing sequence for its own tag.
+- `<page>` defines only the initial element tree; once created, the tree is a
+  normal Lynx element tree owned by the running page instance and is not
+  automatically reset on later host data updates.
+- Top-level script execution does not guarantee the `<page>` instance exists
+  yet. The initial element tree is ready before the host's first render callback
+  runs, so scripts can query and mutate it during first render and participate
+  in the same initial flush.
+- A purely static document with `<page>` and no script renders without user
+  JavaScript.
+- Initial-tree readiness does not mean layout, platform views, or first paint
+  have completed.
 
-### references/main-thread.md
+### @lynx-js/skill-vanilla-lynx/references/element-papi.md
+
+Use this reference for main-thread JavaScript runtime boundaries and Element
+PAPI node operations. It is independent of how the page is delivered or how
+host lifecycle events are wired.
+
+#### Main-Thread Runtime Environment
+
+- Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in),
+  Element PAPI, and main-thread Lynx runtime globals (`lynx`, `console`, timers,
+  and `requestAnimationFrame`/`cancelAnimationFrame`).
+- Do not use ReactLynx, JSX, virtual DOM, or browser/Node globals such as
+  `window`, `document`, `navigator`, `localStorage`, or `performance`. Use
+  either `Date.now()` or the `requestAnimationFrame` callback timestamp
+  consistently without mixing the two; `lynx.performance` is for trace/timing
+  observation and has no `.now()`.
+- Read system metadata from `lynx.SystemInfo` on the main thread. Fields are
+  read-only.
 
 #### Element PAPI Surface
 
-All Element PAPI APIs available on the main thread can be found in [`@lynx-js/type-element-api`](https://www.npmjs.com/package/@lynx-js/type-element-api).
+All main-thread Element PAPI declarations are published in
+`@lynx-js/type-element-api`.
 
-Treat `ElementRef` as an opaque main-thread handle. Never read or write its properties, enumerate it, clone or spread it, serialize it, or attach application state to it. Use Element PAPI APIs to inspect or mutate element state, and use `__ElementIsEqual` to compare node references.
+Treat `ElementRef` as an opaque main-thread handle. Never read or write its
+properties, enumerate it, clone or spread it, serialize it, or attach
+application state to it. Use Element PAPI APIs to inspect or mutate element
+state, and use `__ElementIsEqual` to compare node references.
 
-##### Create and Tree APIs
+##### Tree Creation and Mutation APIs
 
+Obtain numeric `pageId` from `__GetElementUniqueID(page)`. Pass `pageId` as
+the first argument to specialized page-owned creation APIs (`__CreateView`,
+`__CreateScrollView`, `__CreateText`, `__CreateImage`, `__CreateFrame`,
+`__CreateWrapperElement`). For generic tag creation, pass the tag name first and
+`pageId` second: `__CreateElement(tag, pageId)`. `__CreateRawText` takes visible
+text instead of `pageId`.
 
 | API | Contract & Use |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| --- | --- |
+| `__GetPageElement()` | Read the existing page root element when a declarative `<page>` has already created it. |
+| `__QuerySelector(node, selector, options)` | Query a descendant element (for example `__QuerySelector(page, "#count", {})`). |
 | `__CreateScrollView(pageId)` / `__CreateView(pageId)` / `__CreateImage(pageId)` / `__CreateText(pageId)` | Create scrollable, container, image, or text nodes owned by `pageId`. |
+| `__CreateElement(tag: string, pageId: number)` | Create a generic element by tag name owned by `pageId` (`tag` first, `pageId` second). |
 | `__CreateRawText(text: string)` | Create a text leaf to append directly under a Text node. |
-| `__AppendElement(parent: ElementRef, child: ElementRef)` | Attach `child` under `parent` (use for initial children when `parent` is empty). |
-| `__ReplaceElements(parent: ElementRef, inserted: ElementRef \| ElementRef[] \| undefined, removed: ElementRef \| ElementRef[] \| undefined)` | Replace `removed` children under `parent` with `inserted` (each accepts a single node, array, or `undefined`). |
+| `__AppendElement(parent: ElementRef, child: ElementRef)` | Attach `child` under `parent` (both arguments must be node handles, never ids). |
+| `__ReplaceElements(parent: ElementRef, inserted, removed)` | Replace `removed` children under `parent` with `inserted` (each accepts a node, node array, or `undefined`; for portable replacement pass arrays and `__GetChildren(parent)`). |
 | `__GetChildren(parent: ElementRef)` | Read direct children before subtree replacement or listener cleanup. |
-
-For portable subtree replacement, pass node arrays and read current children from the parent:
 
 ##### Node Property, Event, and Utility APIs
 
 | API | Contract & Use |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `__SetID(node: ElementRef, id: string \| null)` / `__GetID(node: ElementRef)` | Set (`string` or `null`) or read a stable element id. |
-| `__SetClasses(node: ElementRef, classes: string)` / `__AddClass(node: ElementRef, className: string)` / `__GetClasses(node)` | Replace classes (use `""` to clear), append one class, or read class names (`string[]`). |
-| `__SetInlineStyles(node: ElementRef, styles: unknown)` / `__GetInlineStyles(node: ElementRef)` | Apply runtime-computed inline styles (typed as `unknown`) or read the inline style string. |
-| `__SetAttribute(node: ElementRef, name: string, value: any)` / `__GetAttributeByName(node: ElementRef, name: string)` | Set or read a named element attribute. |
-| `__SetDataset(node: ElementRef, dataset: Record<string, unknown> \| undefined)` / `__AddDataset(node, key, value)` / `__GetDataset(node)` | Merge by key, set one entry, or read the dataset. Neither `{}` nor `undefined` clears existing keys. |
-| `__AddEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)` | Bind a main-thread UI event. All 4 arguments are required; pass `{}` when no listener options are needed. |
-| `__RemoveEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)` | Remove a node listener during replacement or teardown using the matching 4-argument tuple. |
-| `__GetElementUniqueID(node: ElementRef)` / `__ElementIsEqual(left: ElementRef, right: ElementRef)` | Obtain numeric `pageId` or compare opaque `ElementRef` handles. |
+| --- | --- |
+| `__SetID(node, id)` / `__GetID(node)` | Set (`string` or `null`) or read a stable element id. |
+| `__SetClasses(node, classes)` / `__AddClass(node, className)` / `__GetClasses(node)` | Replace classes (use `""` to clear), append one class, or read class names (`string[]`). |
+| `__SetInlineStyles(node, styles)` / `__GetInlineStyles(node)` | Apply runtime-computed inline styles or read the inline style string. |
+| `__SetAttribute(node, name, value)` / `__GetAttributeByName(node, name)` | Set or read a named element attribute. |
+| `__SetDataset(node, dataset)` / `__AddDataset(node, key, value)` / `__GetDataset(node)` | Merge by key, set one entry, or read the dataset. Neither `{}` nor `undefined` clears existing keys. |
+| `__AddEventListener(node, eventName, handler, options)` | Bind a main-thread UI event. All 4 arguments are required; pass `{}` when no options are needed. |
+| `__RemoveEventListener(node, eventName, handler, options)` | Remove a node listener during replacement or teardown using the matching 4-argument tuple. |
+| `__GetElementUniqueID(node)` / `__ElementIsEqual(left, right)` | Obtain numeric `pageId` or compare opaque `ElementRef` handles. |
 
-Do not call compiler-only or legacy PAPIs (`__CreateFor`, `__CreateIf`, `__UpdateIfNodeIndex`, `__UpdateForChildCount`, `__SetLepusInitData`, `__CreateStyleObject`, `__SetStyleObject`, `__UpdateStyleObject`, or `__AddEvent`) in Vanilla Lynx main-thread code.
+Do not call compiler-only or legacy PAPIs (`__CreateFor`, `__CreateIf`,
+`__UpdateIfNodeIndex`, `__UpdateForChildCount`, `__SetLepusInitData`,
+`__CreateStyleObject`, `__SetStyleObject`, `__UpdateStyleObject`, or
+`__AddEvent`) in main-thread code.
 
 #### Text Updates
 
-Create RawText nodes only as direct children of a Text node. For later text updates, retain the RawText handle and mutate its `"text"` attribute in place (`__SetAttribute(rawText, "text", nextText)`) to avoid allocating a new leaf on frequent updates (such as counters or countdowns), or retain the Text parent and replace its children when rebuilding inline text runs.
+Create RawText nodes only as direct children of a Text node. For later text
+updates, retain the RawText handle and mutate its `"text"` attribute in place
+(`__SetAttribute(rawText, "text", nextText)`) to avoid allocating a new leaf on
+frequent updates (such as counters or countdowns), or retain the Text parent and
+replace its children when rebuilding inline text runs.
 
 #### Image Updates
 
-When an existing image for the same logical item will switch sources, retain the `<image>` handle and set
-`defer-src-invalidation` before its initial `src`. This keeps the current
-resource visible until the replacement loads. Do not enable `defer-src-invalidation`
-on list slots that are recycled across different items — otherwise the newly bound
-item briefly displays the previous item's image. Track the last assigned `src` and
-skip a later assignment when the value is unchanged; static images do not need
-this attribute. Never destroy and recreate an `<image>` node during an unrelated
-state update — recreating the node re-triggers image loading and causes visible
-flicker.
+When an existing image for the same logical item will switch sources, retain the
+`<image>` handle and set `defer-src-invalidation` before its initial `src`. This
+keeps the current resource visible until the replacement loads. Do not enable
+`defer-src-invalidation` on list slots that are recycled across different items
+— otherwise the newly bound item briefly displays the previous item's image.
+Track the last assigned `src` and skip a later assignment when the value is
+unchanged; static images do not need this attribute. Never destroy and recreate
+an `<image>` node during an unrelated state update — recreating the node
+re-triggers image loading and causes visible flicker.
 
-#### Bind Element Events
+### @lynx-js/skill-vanilla-lynx/references/element-events.md
 
-Element PAPI node events must always be bound and removed on the main thread.
-
-Pass runtime event names such as `"tap"` to `__AddEventListener`. Markup binding
-names such as `bindtap` and `catchtap` are not Element PAPI event names.
-See [`event.md#element-event-papi`](event.md#element-event-papi) for listener options, synthetic events, and propagation control through `event.ref`.
-
-##### Main-Thread Node Events
-
-Keep the handler on the main thread when an event only mutates UI state. Track every listener so node replacement and `LynxRuntime.onDestroy` cleanup can remove it with the corresponding node, event name, handler, and options.
-
-Bind a lightweight main-thread handler for direct UI updates:
-
-### references/event.md
+Use these APIs only in main-thread Fiber code. Do not infer availability from
+browser Event APIs.
 
 #### Element Listener Contracts
 
-Both listener APIs require all four arguments, including `{}` when no options are needed. Use runtime event names such as `"tap"` rather than markup attributes such as `bindtap` or `catchtap`. Retain the node, name, callback, and options for removal, including the same capture setting and closure/binding mode. Do not rely on duplicate registration or automatic removal for lifecycle cleanup.
+- Both `__AddEventListener(node, name, handler, options)` and
+  `__RemoveEventListener(node, name, handler, options)` require all four
+  arguments, including `{}` when no options are needed.
+- Use runtime event names such as `"tap"` rather than markup attributes such as
+  `bindtap` or `catchtap`.
+- Retain the node, event name, callback, and options for removal, including the
+  same `capture` setting and closure/binding mode. Remove listeners before
+  replacing nodes and during page teardown; do not rely on duplicate
+  registration or automatic removal.
+- A callback receives an `ElementEvent` payload; touch and custom event
+  callbacks may expose a native handle as `event.ref`. Keep `event.ref` on the
+  main thread and never pass the whole payload object where a handle is
+  expected.
 
-A callback receives an `ElementEvent` payload; touch/custom event callbacks expose the native handle as `event.ref`. Pass that handle to propagation PAPIs, not the entire payload. Keep it on the main thread.
+##### Common Listener Options
 
-### references/style.md
+- Prefer a function callback with `{}` or `{ capture: true }`.
+- `once` requests one-shot delivery; verify target SDK support before relying on
+  automatic removal.
+- Do not pass a browser `AbortSignal` or assume a browser `preventDefault`
+  contract.
+
+### @lynx-js/skill-vanilla-lynx/references/style.md
+
+Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rules below as a strict authoring surface, not as a catalog of everything the Lynx parser may accept: an unknown property can make decoding fail rather than merely dropping the declaration.
 
 #### Runtime Style Application
 
 - Apply classes with `__SetClasses()` or `__AddClass()`. Reserve `__SetInlineStyles()` for runtime-computed values; browser DOM and CSSOM style APIs are unavailable.
 - Encode state, hierarchy, and item position in explicit class names so styles never depend on structural selectors.
-- For a build-free `.lynxml` targeting Lynx 3.5 or newer, use `pointer-events: none` for a passive overlay and `pointer-events: auto` to restore hit testing.
+- When targeting Lynx 3.5 or newer, use `pointer-events: none` for a passive overlay and `pointer-events: auto` to restore hit testing.
 - When targeting older Lynx versions without CSS `pointer-events` support, set `__SetAttribute(node, "user-interaction-enabled", false)` on the Element PAPI node instead. `user-interaction-enabled` is an Element attribute with a boolean value, never a CSS property.
 
 #### Strict Authoring Rules
@@ -222,7 +300,7 @@ Lynx StylePreset "default" is enabled:
 
 Lynx XML adaptation contract:
 - During dynamic updates, __AppendElement and append helpers take nodes, never ids.
-  In Element PAPI, pass pageId only as the first argument to page-owned creation APIs.
+  In Element PAPI, pass pageId only to page-owned creation APIs (as the first argument to __CreateView/__CreateScrollView/__CreateText/__CreateImage/__CreateFrame/__CreateWrapperElement, and as the second argument to __CreateElement(tag, pageId)).
 - Pass parent nodes and local dependencies to helpers. call/apply/bind
   cannot expose caller locals. Declare shared state and node references in scope
   for all render, event, update, and cleanup handlers. Initialize before use.

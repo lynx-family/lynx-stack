@@ -132,44 +132,25 @@ In background source, use `lynx.getJSContext()` for the equivalent local loop. N
 
 ## Element Event PAPI
 
-Use these APIs only in main-thread Fiber source. They are unavailable to background scripts and do not apply to Air/RadonDiff. Check the target SDK's event-refactor support (`enableEventHandleRefactor`) and installed `@lynx-js/type-element-api` declarations when integrating an existing build. Do not infer availability from browser Event APIs.
+Use Element Event PAPI only in main-thread Fiber source (unavailable to background scripts and Air/RadonDiff). For portable listener registration and cleanup rules, read [`element-events.md`](element-events.md).
 
-## Element Listener Contracts
+The additional synthetic-event and propagation operations below depend on Native Fiber SDK support (`enableEventHandleRefactor` / `@lynx-js/type-element-api`); verify target host support before using them in Web preview environments:
 
-Both listener APIs require all four arguments, including `{}` when no options are needed. Use runtime event names such as `"tap"` rather than markup attributes such as `bindtap` or `catchtap`. Retain the node, name, callback, and options for removal, including the same capture setting and closure/binding mode. Do not rely on duplicate registration or automatic removal for lifecycle cleanup.
+| API                                          | Contract                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__CreateEvent(type, name, options, detail)` | Return an opaque `ElementEventRef` (`type`: `0` none, `1` touch, `2` keyboard, `3` wheel, `4` pointer, `5` UI, `6` mouse, `7` message, `8` custom). |
+| `__DispatchEvent(node, eventRef)`            | Synchronously dispatch on the element tree; return the SDK's boolean dispatch result.                                                               |
+| `__StopPropagation(eventRef)`                | Stop further traversal while allowing remaining listeners on the current target.                                                                    |
+| `__StopImmediatePropagation(eventRef)`       | Also stop remaining listeners for this event on the current target.                                                                                 |
 
-A callback receives an `ElementEvent` payload; touch/custom event callbacks expose the native handle as `event.ref`. Pass that handle to propagation PAPIs, not the entire payload. Keep it on the main thread.
+### Compatibility Listener Options
 
-## Element Event Operations
-
-| API                                                   | Contract                                                                               |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `__AddEventListener(node, name, handler, options)`    | Register a main-thread callback, or a Native handler name with the client closure mode |
-| `__RemoveEventListener(node, name, handler, options)` | Remove the matching listener from that node                                            |
-| `__CreateEvent(type, name, options, detail)`          | Return an opaque `ElementEventRef`                                                     |
-| `__DispatchEvent(node, eventRef)`                     | Synchronously dispatch on the element tree; return the SDK's boolean dispatch result   |
-| `__StopPropagation(eventRef)`                         | Stop further traversal while allowing remaining listeners on the current target        |
-| `__StopImmediatePropagation(eventRef)`                | Also stop remaining listeners for this event on the current target                     |
-
-### Listener Options
-
-| Option         | Default        | Use                                                                                      |
-| -------------- | -------------- | ---------------------------------------------------------------------------------------- |
-| `capture`      | `false`        | Select a capture-phase listener for ordinary callback registration                       |
-| `once`         | `false`        | Request one-shot delivery; verify target SDK support before relying on automatic removal |
-| `closure_type` | `0` (`NONE`)   | Choose ordinary main-thread callbacks, compatibility bindings, or Native handlers        |
-| `bind_type`    | `1` (`BUBBLE`) | Select compatibility binding behavior with `CORE` / `CLIENT` closure modes               |
-
-Prefer a function callback with `{}` or `{ capture: true }` for Vanilla Lynx:
-
-- `closure_type: 0` (`NONE`) registers a main-thread closure using ordinary listener options.
-- `closure_type: 2` (`CORE`) implements compatibility `bind` / `main-thread:bind` behavior; `bind_type` determines capture/catch behavior.
-- `closure_type: 3` (`CLIENT`) accepts a string handler name and routes the event to the host LogicExecutor in Embedded Mode. Use it only when that host integration exists.
-- `closure_type: 1` (`JS`) is not an implemented shortcut to a background callback. Use a main-thread function and send selected serializable data through `lynx.getJSContext()`.
-
-The compatibility `bind_type` values are `0` none, `1` bubble (`bindXXX`), `2` capture (`capture-bindXXX`), `3` capture-catch, `4` bubble-catch (`catchXXX`), and `5` global (`global-bindXXX`). These values do not change the runtime event name.
-
-Some type versions expose `passive` and a boolean `signal`; do not pass a browser `AbortSignal` or assume browser cancellation semantics. The current PAPI surface has no `preventDefault` operation, so do not interpret the dispatch result as a browser default-action contract.
+| Option         | Default        | Use                                                                                                                                                                          |
+| -------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture`      | `false`        | Select a capture-phase listener for ordinary callback registration                                                                                                           |
+| `once`         | `false`        | Request one-shot delivery; verify target SDK support before relying on automatic removal                                                                                     |
+| `closure_type` | `0` (`NONE`)   | Choose ordinary main-thread callbacks (`0`), compatibility bindings (`2` `CORE`), or Native LogicExecutor handlers (`3` `CLIENT`); `1` (`JS`) is not an implemented shortcut |
+| `bind_type`    | `1` (`BUBBLE`) | Select compatibility binding behavior with `CORE` / `CLIENT` closure modes (`0` none, `1` bubble, `2` capture, `3` capture-catch, `4` bubble-catch, `5` global)              |
 
 ### Create and Control Element Events
 

@@ -77,7 +77,15 @@
   },
   {
     "query": "我有 Vanilla Lynx 的 main thread、background thread 和 CSS 源码，想组合成一个完整 .lynxml，source blocks 应该怎样组织？",
-    "should_trigger": true
+    "should_trigger": false
+  },
+  {
+    "query": ".lynxml 文件里可以写几个 <style> 块，静态 <page> 的属性和闭合标签规则是什么？",
+    "should_trigger": false
+  },
+  {
+    "query": "这个 .lynxml 文件解析报错了，帮我检查一下它的 XML 文档格式并转换成旧宿主可用的脚本形式。",
+    "should_trigger": false
   },
   {
     "query": "怎么在本地启动静态服务，让 Lynx Host 或真机通过 URL 访问我刚生成的 .lynxml 文件？",

@@ -16,10 +16,12 @@ CSS, or runtime correctness. The public GenUI package must declare dependencies
 left external by the Lynx XML library, including `eslint-scope`, so this subpath
 works in production installs without workspace devDependencies.
 
-Generate exactly one declarative `<page>`. Use `@lynx-js/lynx-xml/parser` and
-`@lynx-js/lynx-xml/transform` for page semantics. Keep markup in Web artifacts.
-Call `toNativeLynxXmlArtifact` for script-only native hosts, including published
-previews and screenshot requests. Keep existing script-only inputs readable.
+Generate exactly one declarative `<page>`. Use `@lynx-js/lynx-xml/parser`
+(`parseLynxXML` and `validateLynxXMLPage`) for document and page validation, and
+reserve `@lynx-js/lynx-xml/transform` for transitional lowering (`toNativeLynxXmlArtifact`)
+on script-only native hosts, including published previews and screenshot
+requests. Keep markup in Web artifacts and keep existing script-only inputs
+readable.
 
 Static pages may omit the main script. In interactive scripts, read the existing
 page with `__GetPageElement()` from `LynxRuntime.onRenderPage`. Use Element PAPI
@@ -39,23 +41,25 @@ Preserve usage and finish reasons on failure. Create makes one generation
 attempt and Bench owns its configured repair budget. Exercise actual render,
 tap, host updates and teardown in tests.
 
-Use the workspace `@lynx-js/skill-vanilla-lynx` dependency for shared document,
-Element PAPI, lifecycle, main-thread event, and style guidance. Select and
-sanitize Markdown in `src/vanilla-lynx-skill.ts`, import with `?raw`, and inline
-it through Rslib and Rstest. Do not duplicate shared guidance or add runtime
+Compose shared prompt facts from standalone references in `@lynx-js/lynx-xml`
+(`source-blocks.md`, `page.md`) and `@lynx-js/skill-vanilla-lynx`
+(`element-papi.md`, `element-events.md`, `style.md`) via `?raw` imports in
+`src/vanilla-lynx-skill.ts`, inlining them through Rslib and Rstest without
+semantic text rewriting. Do not duplicate shared guidance or add runtime
 filesystem reads, Rspeedy, external bundles, or a required `globalThis.processData`
 contract. Keep local prompt overrides deterministic and tested.
 
-The skill is published independently. Add an explicit skill changeset for shipped
-Markdown, examples, or evals because automatic change detection only covers `src/**`.
-Check the Lynx XML prompt snapshots and add a GenUI changeset when its output changes.
+The skills are published independently (`@lynx-js/lynx-xml` and
+`@lynx-js/skill-vanilla-lynx`). Add explicit changesets for shipped Markdown,
+examples, or evals because automatic change detection only covers `src/**`.
+Check the Lynx XML prompt snapshots and add a GenUI changeset when its output
+changes.
 
-When updating the skill, keep its main-thread global constraints and
-manual artifact checks, not its filesystem templates or checker CLI workflow.
-Generate at most one main-thread script. Filter background and cross-thread
-guidance without dropping CSS background properties or main-thread event
-rules. Preserve the full CSS allowlist and forbidden property lists from
-`text` fences in both prompt variants. Keep the shared upstream skill unchanged.
+Keep the standalone shared references free of Rspeedy, background-thread, or
+checker CLI workflow assumptions so GenUI can include them directly without
+semantic regex filtering. Generate at most one main-thread script. Preserve the
+full CSS allowlist and forbidden property lists from `text` fences in both
+prompt variants.
 
 Keep `eslint-scope` external in the intermediate library build; bundle it once
 in the consuming server to avoid duplicated CommonJS module tables.
