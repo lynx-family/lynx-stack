@@ -4,6 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BackgroundElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
+import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { flushElementTemplate } from '../../../../src/element-template/native/flush.js';
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import {
@@ -34,6 +36,8 @@ import { prepareMTEventCtxForNative } from '../../../../src/element-template/run
 import type { MTEventNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-event-ctx.js';
 import type { Worklet } from '../../../../src/worklet-runtime/bindings/types.js';
 import { initWorklet } from '../../../../src/worklet-runtime/workletRuntime.js';
+import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
+import { hydrateBackground } from '../../test-utils/debug/hydrate.js';
 import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 const MT_EVENT_TEMPLATE = '_et_mt_event';
@@ -666,6 +670,41 @@ describe('main-thread dynamic attr state', () => {
       expect(getMainThreadDynamicAttrState(17, 0)?.nativeHeldValue).toBe(nextCtx);
     } finally {
       globalThis.lynxWorkletImpl = previousWorkletImpl;
+    }
+  });
+
+  it('clears an omitted spread ref only on the independent host being hydrated', () => {
+    const { updateWorkletRef, restore } = installRefRuntime();
+    const templateKey = '_et_spread_host';
+    setEtAttrPlan(templateKey, [0, adaptSpreadAttrSlot]);
+    const hostRef = { _wvid: 55 };
+    const pageRef = { _wvid: 56 };
+    const spread = { id: 'card', 'has-react-ref': true, flatten: false };
+    vi.stubGlobal('__SetAttributeOfElementTemplate', vi.fn());
+    try {
+      for (const [uid, value] of [[-17, hostRef], [-18, pageRef]] as const) {
+        initializeMainThreadDynamicAttrSlots(uid, templateKey, [{
+          id: 'card',
+          'main-thread:ref': { type: 'main-thread-ref', value },
+        }]);
+        attachAndComplete([{ uid, ref: TEST_NATIVE_REF }]);
+      }
+      updateWorkletRef.mockClear();
+      elementTemplateRegistry.set(-17, TEST_NATIVE_REF);
+      const child = new BackgroundElementTemplateRoot(vi.fn()).createElement(templateKey);
+      child.setAttribute('attributeSlots', [spread]);
+      const ops = hydrateBackground({ uid: -17, templateKey, attributeSlots: [spread] }, child);
+      applyElementTemplateUpdateCommands(ops, true);
+      applyPendingMainThreadRefAttachments();
+      expect(updateWorkletRef).toHaveBeenCalledExactlyOnceWith(hostRef, null);
+
+      applyPendingMainThreadRefAttachments(true);
+      expect(updateWorkletRef).toHaveBeenLastCalledWith(pageRef, null);
+    } finally {
+      elementTemplateRegistry.delete(-17);
+      backgroundElementTemplateInstanceManager.values.delete(-17);
+      restore();
+      vi.unstubAllGlobals();
     }
   });
 
