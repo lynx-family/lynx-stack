@@ -12,9 +12,9 @@ This package verifies ReactLynx CSS type compatibility from a real consumer pers
    - `typed`: `const s: CSSProperties = { [prop]: value }; <text style={s} />`
    - `variable`: `const styles = { card: { width: 100, [prop]: value } }; <view style={styles.card} />`
    - `const`: `const s = { width: 100, [prop]: value } as const; <view style={s} />`
-   - `spread`: `const part = flag ? { [prop]: value } : {}; <view style={{ width: 100, ...part }} />`
+   - `spread`: `const part = { [prop]: value }; <view style={{ width: 100, ...part }} />`
 3. **Real-world scenarios & strict compiler flags (`test/__snapshots__/css-scenarios.snap`)**
-   Exercises React unitless numbers, DefinitelyTyped `@types/react` style fixtures (see [NOTICE.md](./NOTICE.md)), Lynx linear/relative layout styles, dynamic template literals (`` `${n}px` ``, `` `${n}rpx` ``), CSS custom properties (`--*`), string `style`, multi-element intrinsic tags, main-thread `Element` style APIs, `exactOptionalPropertyTypes: true`, and negative typo/type guards.
+   Exercises React unitless numbers, DefinitelyTyped `@types/react` style fixtures (see [NOTICE.md](./NOTICE.md)), Lynx linear/relative layout styles, dynamic template literals (`` `${n}px` ``, `` `${n}rpx` ``), CSS custom properties (`--*`), string `style`, conditional union spreads (`flag ? { ... } : {}`), multi-element intrinsic tags, main-thread `Element` style APIs, `exactOptionalPropertyTypes: true`, and negative typo/type guards.
 
 ## Commands
 

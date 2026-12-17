@@ -107,7 +107,7 @@ describe('ReactLynx CSS consumer type compatibility', () => {
       };
 
       // Rewrite csstype.d.ts export to simulate narrowing & property removal
-      const makeCsstypeSource = (withIndexSignature: boolean): string =>
+      const makeCsstypeSource = (extraMember?: string): string =>
         [
           'import * as CSS from "csstype";',
           'export type Modify<T, R> = Omit<T, keyof R> & R;',
@@ -116,10 +116,10 @@ describe('ReactLynx CSS consumer type compatibility', () => {
           '  overflow?: "hidden" | "visible";',
           '  // Dropping numeric support from unitless flexShrink breaks numeric style props',
           '  flexShrink?: "initial" | "inherit";',
-          ...(withIndexSignature ? ['  [key: string]: unknown;'] : []),
+          ...(extraMember ? [`  ${extraMember}`] : []),
           '};',
         ].join('\n');
-      writeFileSync(csstypeFile, makeCsstypeSource(false));
+      writeFileSync(csstypeFile, makeCsstypeSource());
 
       const mutatedDecl = extractCssDeclarations(mutantOptions);
       const mutatedUsage = runCssUsageMatrix(
@@ -151,8 +151,17 @@ describe('ReactLynx CSS consumer type compatibility', () => {
         '[flexShrink] (engine+types)\n  [types] num:TS2322,',
       );
 
-      // 4. Adding an index signature widens CSSProperties and swallows JSX typo diagnostics
-      writeFileSync(csstypeFile, makeCsstypeSource(true));
+      // 4. Adding string or template-literal index signatures is captured in declarations
+      writeFileSync(
+        csstypeFile,
+        makeCsstypeSource('[key: `--${string}`]: string | number | undefined;'),
+      );
+      const templateIndexDecl = extractCssDeclarations(mutantOptions);
+      expect(templateIndexDecl.snapshotText).toContain(
+        '[index:`--${string}`] number | string | undefined',
+      );
+
+      writeFileSync(csstypeFile, makeCsstypeSource('[key: string]: unknown;'));
       const widenedDecl = extractCssDeclarations(mutantOptions);
       expect(widenedDecl.snapshotText).toContain('[index:string] unknown');
 

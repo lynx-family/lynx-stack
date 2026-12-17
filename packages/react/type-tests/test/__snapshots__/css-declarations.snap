@@ -1,5 +1,4 @@
-[index:string] none
-[index:number] none
+[index] none
 [properties:count] 843
 
 KhtmlBoxAlign?: "-moz-initial" | "baseline" | "center" | "end" | "inherit" | "initial" | "revert" | "revert-layer" | "start" | "stretch" | "unset" | undefined

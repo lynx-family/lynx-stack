@@ -129,11 +129,17 @@ export function extractCssDeclarations(
     .filter((prop) => !prop.name.startsWith('__@'))
     .sort((a, b) => compareStrings(a.name, b.name));
 
-  const stringIndex = styleType.getStringIndexType();
-  const numberIndex = styleType.getNumberIndexType();
+  const indexSignatures = checker
+    .getIndexInfosOfType(styleType)
+    .map((info) => {
+      const keyType = formatExpandedPropertyType(checker, info.keyType);
+      const valueType = formatExpandedPropertyType(checker, info.type);
+      const prefix = info.isReadonly ? 'readonly ' : '';
+      return `[index:${prefix}${keyType}] ${valueType}`;
+    })
+    .sort((a, b) => compareStrings(a, b));
   const lines: string[] = [
-    `[index:string] ${stringIndex ? formatExpandedPropertyType(checker, stringIndex) : 'none'}`,
-    `[index:number] ${numberIndex ? formatExpandedPropertyType(checker, numberIndex) : 'none'}`,
+    ...(indexSignatures.length > 0 ? indexSignatures : ['[index] none']),
     `[properties:count] ${properties.length}`,
     '',
   ];
