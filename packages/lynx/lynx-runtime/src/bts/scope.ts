@@ -17,6 +17,7 @@ import {
 import type {
   BTSEventHandler,
   BTSPageRuntime,
+  LynxSystemInfo,
   Unsubscribe,
 } from '../common/types.js';
 
@@ -40,8 +41,9 @@ export interface BTSEventEntry {
 
 /** @internal */
 export interface BTSPageScope {
-  app: HostBTSApp;
+  app: HostBTSApp | undefined;
   lynx: HostLynxObject | undefined;
+  systemInfo?: LynxSystemInfo | undefined;
   rawInitData: Record<string, unknown> | undefined;
   initData: Record<string, unknown>;
   globalProps: Record<string, unknown>;
@@ -54,28 +56,29 @@ export interface BTSPageScope {
   destroyListeners: Map<() => void, Unsubscribe>;
 }
 
-const BTS_SCOPE_MAP_SYMBOL = Symbol.for(
-  '@lynx-js/lynx-runtime/bts:scopeMap',
-);
+/** @internal */
+export type LiveBTSPageScope = BTSPageScope & { app: HostBTSApp };
 
-type HostWithBTSScopeMap = HostGlobalScope & {
-  [BTS_SCOPE_MAP_SYMBOL]?: WeakMap<HostBTSApp, BTSPageScope>;
+// Attach the scope directly to targetApp rather than a globalThis WeakMap:
+// older PrimJS GC/RC unconditionally traces WeakMap values, so a WeakMap
+// entry whose value points back to its key (targetApp / boundLynx) leaks
+// the entire page App across LynxGroup navigations (primjs#406).
+const BTS_SCOPE_SYMBOL = Symbol.for('@lynx-js/lynx-runtime/bts:scope');
+
+type HostBTSAppWithScope = HostBTSApp & {
+  [BTS_SCOPE_SYMBOL]?: BTSPageScope;
 };
 
-function getBTSScopeMap(
-  host: HostGlobalScope,
-): WeakMap<HostBTSApp, BTSPageScope> {
-  const store = host as HostWithBTSScopeMap;
-  let map = store[BTS_SCOPE_MAP_SYMBOL];
-  if (!map) {
-    map = new WeakMap<HostBTSApp, BTSPageScope>();
-    store[BTS_SCOPE_MAP_SYMBOL] = map;
-  }
-  return map;
+function getOwnBTSScope(targetApp: HostBTSApp): BTSPageScope | undefined {
+  return Object.prototype.hasOwnProperty.call(targetApp, BTS_SCOPE_SYMBOL)
+    ? (targetApp as HostBTSAppWithScope)[BTS_SCOPE_SYMBOL]
+    : undefined;
 }
 
 /** @internal */
-export function assertScopeAlive(scope: BTSPageScope): void {
+export function assertScopeAlive(
+  scope: BTSPageScope,
+): asserts scope is LiveBTSPageScope {
   if (scope.destroyed) {
     throw new Error('[lynx-runtime/bts] destroying or destroyed page');
   }
@@ -99,16 +102,20 @@ export function resolveHostLynx(
 
 /** @internal */
 export function getScopeLynx(scope: BTSPageScope): HostLynxObject | undefined {
-  if (scope.app.lynx) {
-    return scope.app.lynx;
+  const app = scope.app;
+  if (!app) {
+    return undefined;
+  }
+  if (app.lynx) {
+    return app.lynx;
   }
   if (
     scope.lynx
-    && (!scope.lynx.getApp || scope.lynx.getApp() === scope.app)
+    && (!scope.lynx.getApp || scope.lynx.getApp() === app)
   ) {
     return scope.lynx;
   }
-  return resolveHostLynx(scope.app, globalThis as unknown as HostGlobalScope);
+  return resolveHostLynx(app, globalThis as unknown as HostGlobalScope);
 }
 
 function mergeBTSInitData(
@@ -123,7 +130,7 @@ function mergeBTSInitData(
 
 /** @internal */
 export function ensureBTSSlot(
-  scope: BTSPageScope,
+  scope: LiveBTSPageScope,
   key: string,
   before?: AnySlotFn,
 ): BTSSlotListeners {
@@ -181,8 +188,7 @@ function createBTSPageScope(
   host: HostGlobalScope,
   lexicalLynx: HostLynxObject | undefined,
 ): BTSPageScope {
-  const btsScopeMap = getBTSScopeMap(host);
-  const existing = btsScopeMap.get(targetApp);
+  const existing = getOwnBTSScope(targetApp);
   if (existing) {
     return existing;
   }
@@ -203,7 +209,7 @@ function createBTSPageScope(
     : undefined;
   const initData = mergeBTSInitData(rawInitData, params?.updateData);
 
-  const scope: BTSPageScope = {
+  const scope: LiveBTSPageScope = {
     app: targetApp,
     lynx: boundLynx,
     rawInitData,
@@ -230,6 +236,7 @@ function createBTSPageScope(
       return;
     }
     scope.destroyed = true;
+    scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
     if (scope.globalEvents) {
       clearMultiplexed(scope.globalEvents);
       scope.globalEvents = undefined;
@@ -256,10 +263,14 @@ function createBTSPageScope(
         listeners.clear();
       }
       scope.slots.clear();
+      // Break targetApp <-> scope cycles immediately for PrimJS RC mode and
+      // detach scope-owned host references after destruction.
+      const detached: BTSPageScope = scope;
+      detached.app = detached.lynx = detached.rawInitData = undefined;
     }
   };
 
-  btsScopeMap.set(targetApp, scope);
+  Object.defineProperty(targetApp, BTS_SCOPE_SYMBOL, { value: scope });
   return scope;
 }
 

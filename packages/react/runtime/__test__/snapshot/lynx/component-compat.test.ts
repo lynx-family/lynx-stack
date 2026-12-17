@@ -65,7 +65,7 @@ describe('installComponentCompat', () => {
 
     globalThis.__JS__ = false;
 
-    installComponentCompat(pageSnapshotRoot);
+    installComponentCompat();
 
     expect(Component.prototype.setState).toBe(setState);
   });
@@ -106,7 +106,7 @@ describe('installComponentCompat', () => {
     lynx.getElementById = vi.fn(() => element);
     lynx.createSelectorQuery = vi.fn(() => selectorQuery);
 
-    installComponentCompat(pageSnapshotRoot);
+    installComponentCompat();
 
     const component = new Component({}, {}) as any;
 
@@ -149,10 +149,10 @@ describe('installComponentCompat', () => {
     expect(lynx.reportError).toHaveBeenCalledTimes(4);
   });
 
-  it('wraps setState once and records legacy timing flags', () => {
-    installComponentCompat(pageSnapshotRoot);
+  it('wraps setState once and consumes detached timing flags without marking the page', () => {
+    installComponentCompat();
     const wrappedSetState = Component.prototype.setState;
-    installComponentCompat(pageSnapshotRoot);
+    installComponentCompat();
 
     expect((Component.prototype as any).__reactLynxOriginalSetState).toBe(originalSetState);
     expect(Component.prototype.setState).not.toBe(originalSetState);
@@ -172,11 +172,9 @@ describe('installComponentCompat', () => {
 
     componentWithTiming.setState({ count: 2 });
 
-    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBe('timing-flag');
-    expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith(
-      'timing-flag',
-      'updateSetStateTrigger',
-    );
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
+    expect(componentWithTiming[NEXT_STATE].count).toBe(2);
     expect(componentWithTiming[NEXT_STATE][PerfSpecificKey]).toBe('');
   });
 

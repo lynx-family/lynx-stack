@@ -69,19 +69,24 @@ interface PatchOptions {
   pipelineOptions?: PipelineOptions;
   reloadVersion: number;
   isHydration?: boolean;
+  partialHydration?: true;
   flowIds?: number[];
 }
 
-function enqueueRemovalTask(root: BackgroundSnapshotRoot, removals: number[]): number {
+export function scheduleRemovalCleanup(removals: number[]): void {
+  setTimeout(() => {
+    for (const id of removals) {
+      const node = backgroundSnapshotInstanceManager.values.get(id);
+      if (node?.__removalBatch === removals) node.tearDown();
+    }
+  }, 10000);
+}
+
+function enqueueRemovalTask(root: BackgroundSnapshotRoot): number {
   const commitTaskId = genCommitTaskId();
+  const removals = root.takeRemovals();
   if (removals.length) {
-    root.commitTasks.set(commitTaskId, () => {
-      setTimeout(() => {
-        for (const id of removals) {
-          backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
-        }
-      }, 10000);
-    });
+    root.commitTasks.set(commitTaskId, () => scheduleRemovalCleanup(removals));
   }
   return commitTaskId;
 }
@@ -135,6 +140,7 @@ function dispatchRootPatch(
   if (flowIds) patchOptions.flowIds = flowIds;
   if (isHydration) {
     patchOptions.isHydration = true;
+    if (root !== pageSnapshotRoot) patchOptions.partialHydration = true;
   }
   patchOptions.reloadVersion = getReloadVersion();
 
@@ -164,8 +170,7 @@ function dispatchRootPatch(
 function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   root.timing?.markDiffVdomEnd();
 
-  const removals = root.takeRemovals();
-  const commitTaskId = enqueueRemovalTask(root, removals);
+  const commitTaskId = enqueueRemovalTask(root);
 
   // Unmount still collects removals and runs refs/effects without MTS work.
   if (!bindPage().isDestroyed()) {
@@ -173,7 +178,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   }
 
   const snapshotPatch = root.takePatch();
-  if (!snapshotPatch) {
+  if (!snapshotPatch || (root.status === 'disposed' && !snapshotPatch.length)) {
     root.commit.reset();
     applyQueuedRefs();
     return;
@@ -261,7 +266,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   pageTiming.markTiming('packChangesEnd');
   if (pageTiming.pipeline) {
     obj.patchOptions.pipelineOptions = pageTiming.pipeline;
-    pageTiming.setPipeline(undefined);
+    pageTiming.clearPipeline();
   }
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();

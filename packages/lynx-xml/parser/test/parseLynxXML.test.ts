@@ -666,4 +666,320 @@ describe('parseLynxXML', () => {
       expect(anyOrder.backgroundThreadScript).toBe('background-code');
     });
   });
+
+  describe('<page> element tree', () => {
+    it('parses <page> with nested tags, config, style, and optional main script', () => {
+      const result = expectSuccess(parseLynxXML(
+        '<!doctype lynx>\n'
+          + '<lynx engine-version="4.2" config=\'{"defaultDisplayLinear":true}\'>\n'
+          + '<style>.counter { padding: 24px; }</style>\n'
+          + '<page class="counter" data-expr="a > b">\n'
+          + '  <!-- inside page -->\n'
+          + '  <text id="count">0</text>\n'
+          + '  <view id="increment" class="button"><text>Add &amp; one</text></view>\n'
+          + '  <image src="https://example.com/a.png?x=1&copy=2" />\n'
+          + '  <scroll-view scroll-y id="scroller"></scroll-view>\n'
+          + '</page>\n'
+          + '<script thread="main">const page = __GetPageElement();</script>\n'
+          + '</lynx>',
+      ));
+
+      expect(result.engineVersion).toBe('4.2');
+      expect(result.config).toStrictEqual({ defaultDisplayLinear: true });
+      expect(result.style).toBe('.counter { padding: 24px; }');
+      expect(result.mainThreadScript).toBe('const page = __GetPageElement();');
+      expect(result.page).toMatchObject({
+        type: 'element',
+        tag: 'page',
+        attributes: [
+          { name: 'class', value: 'counter', hasValue: true },
+          { name: 'data-expr', value: 'a > b', hasValue: true },
+        ],
+        children: [
+          { type: 'text', value: '\n  \n  ' },
+          {
+            type: 'element',
+            tag: 'text',
+            attributes: [{ name: 'id', value: 'count', hasValue: true }],
+            children: [{ type: 'text', value: '0' }],
+          },
+          { type: 'text', value: '\n  ' },
+          {
+            type: 'element',
+            tag: 'view',
+            attributes: [
+              { name: 'id', value: 'increment', hasValue: true },
+              { name: 'class', value: 'button', hasValue: true },
+            ],
+            children: [
+              {
+                type: 'element',
+                tag: 'text',
+                attributes: [],
+                children: [{ type: 'text', value: 'Add & one' }],
+              },
+            ],
+          },
+          { type: 'text', value: '\n  ' },
+          {
+            type: 'element',
+            tag: 'image',
+            attributes: [
+              {
+                name: 'src',
+                value: 'https://example.com/a.png?x=1&copy=2',
+                hasValue: true,
+              },
+            ],
+            children: [],
+          },
+          { type: 'text', value: '\n  ' },
+          {
+            type: 'element',
+            tag: 'scroll-view',
+            attributes: [
+              { name: 'scroll-y', value: '', hasValue: false },
+              { name: 'id', value: 'scroller', hasValue: true },
+            ],
+            children: [],
+          },
+          { type: 'text', value: '\n' },
+        ],
+      });
+    });
+
+    it('accepts boolean attributes in first, middle, last, and consecutive positions', () => {
+      const result = expectSuccess(parseLynxXML(
+        '<lynx engine-version="4.2"><page>'
+          + '<scroll-view scroll-y id="first" />'
+          + '<scroll-view id="mid" scroll-y class="c" />'
+          + '<scroll-view scroll-y enable-scroll id="multi" />'
+          + '</page></lynx>',
+      ));
+
+      const children = result.page!.children;
+      expect(children).toHaveLength(3);
+      expect(children[0]).toMatchObject({
+        tag: 'scroll-view',
+        attributes: [
+          { name: 'scroll-y', value: '', hasValue: false },
+          { name: 'id', value: 'first', hasValue: true },
+        ],
+      });
+      expect(children[1]).toMatchObject({
+        tag: 'scroll-view',
+        attributes: [
+          { name: 'id', value: 'mid', hasValue: true },
+          { name: 'scroll-y', value: '', hasValue: false },
+          { name: 'class', value: 'c', hasValue: true },
+        ],
+      });
+      expect(children[2]).toMatchObject({
+        tag: 'scroll-view',
+        attributes: [
+          { name: 'scroll-y', value: '', hasValue: false },
+          { name: 'enable-scroll', value: '', hasValue: false },
+          { name: 'id', value: 'multi', hasValue: true },
+        ],
+      });
+    });
+
+    it('allows omitting <script thread="main"> when <page> is present', () => {
+      const result = expectSuccess(parseLynxXML(
+        '<lynx engine-version="4.2"><page class="static"><text>Hello</text></page></lynx>',
+      ));
+
+      expect(result.mainThreadScript).toBeUndefined();
+      expect(result.page?.tag).toBe('page');
+      expect(result.page?.children).toHaveLength(1);
+    });
+
+    it('accepts a self-closing <page/> element', () => {
+      const result = expectSuccess(parseLynxXML(
+        '<lynx engine-version="4.2"><page class="empty" /></lynx>',
+      ));
+
+      expect(result.mainThreadScript).toBeUndefined();
+      expect(result.page).toMatchObject({
+        type: 'element',
+        tag: 'page',
+        attributes: [{ name: 'class', value: 'empty', hasValue: true }],
+        children: [],
+      });
+      expect(result.page?.offset).toBe('<lynx engine-version="4.2">'.length);
+    });
+
+    it('decodes semicolon-terminated HTML and numeric entities in a single pass', () => {
+      const result = expectSuccess(parseLynxXML(
+        '<lynx engine-version="4.2"><page data-v="&quot;&apos;&lt;&gt;&amp;lt;&nbsp;&copy;&#65;&#x42;">'
+          + '<text>&amp;lt; &nbsp;&copy;&mdash; &#65; &#x42; &unknown; ?a=1&copy=2</text>'
+          + '</page></lynx>',
+      ));
+
+      expect(result.page?.attributes[0]?.value).toBe('"\'<>&lt;\u00A0©AB');
+      const textEl = result.page?.children[0];
+      expect(textEl?.type === 'element' && textEl.children[0]).toMatchObject({
+        type: 'text',
+        value: '&lt; \u00A0©— A B &unknown; ?a=1&copy=2',
+      });
+    });
+
+    it('rejects malformed <page> sections with structured errors', () => {
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page></page><page></page></lynx>',
+      )).toBe('duplicate \'<page>\' section');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><page></page></page></lynx>',
+      )).toBe('nested \'<page>\' element is not supported');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><script thread="main"></script></page></lynx>',
+      )).toBe('\'<script>\' is not supported inside \'<page>\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><style></style></page></lynx>',
+      )).toBe('\'<style>\' is not supported inside \'<page>\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><SCRIPT>alert(1)</SCRIPT></page></lynx>',
+      )).toBe('invalid element name');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><PAGE></PAGE></page></lynx>',
+      )).toBe('invalid element name');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><text>hi</view></page></lynx>',
+      )).toBe('mismatched closing tag \'</view>\', expected \'</text>\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><text>hi</page></lynx>',
+      )).toBe('mismatched closing tag \'</page>\', expected \'</text>\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page id="a" id="b"></page></lynx>',
+      )).toBe('duplicate attribute \'id\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page id=a></page></lynx>',
+      )).toBe('attribute \'id\' requires a quoted value');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page id="a"class="b"/></lynx>',
+      )).toBe('expected whitespace before attribute');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><view /hidden/></page></lynx>',
+      )).toBe('unexpected \'/\' inside \'<view>\' opening tag');
+
+      for (
+        const [source, expectedMessage, expectedNeedle] of [
+          [
+            '<lynx engine-version="4.2"><page//></lynx>',
+            'unexpected \'/\' inside \'<page>\' opening tag',
+            '//>',
+          ],
+          [
+            '<lynx engine-version="4.2"><page / ></lynx>',
+            'malformed self-closing \'<page>\' tag',
+            '/ >',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view //></page></lynx>',
+            'unexpected \'/\' inside \'<view>\' opening tag',
+            '//>',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view foo / /></page></lynx>',
+            'unexpected \'/\' inside \'<view>\' opening tag',
+            '/ />',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view a="1"//></page></lynx>',
+            'unexpected \'/\' inside \'<view>\' opening tag',
+            '//>',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><view a="1" / ></page></lynx>',
+            'malformed self-closing \'<view>\' tag',
+            '/ >',
+          ],
+        ] as const
+      ) {
+        const parsed = parseLynxXML(source);
+        expect(parsed.success).toBe(false);
+        if (!parsed.success) {
+          expect(parsed.error.message).toBe(expectedMessage);
+          expect(parsed.error.offset).toBe(source.indexOf(expectedNeedle));
+        }
+      }
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page></ page></lynx>',
+      )).toBe('malformed closing tag \'</page>\'');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><![CDATA[x]]></page></lynx>',
+      )).toBe('CDATA sections are not supported');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><?pi?></page></lynx>',
+      )).toBe('processing instructions are not supported');
+
+      expect(expectFailure(
+        '<lynx engine-version="4.2"><page><!-- oops</page></lynx>',
+      )).toBe('unterminated comment');
+
+      for (
+        const [source, expectedMessage, expectedNeedle] of [
+          [
+            '<lynx engine-version="4.2"><page></></page></lynx>',
+            'unexpected \'<\' in element text',
+            '</>',
+          ],
+          [
+            '<lynx engine-version="4.2"><page>< view/></page></lynx>',
+            'unexpected \'<\' in element text',
+            '< view/>',
+          ],
+          [
+            '<lynx engine-version="4.2"><page><!--note--!><text>Hi</text></page></lynx>',
+            'malformed comment terminator',
+            '--!>',
+          ],
+        ] as const
+      ) {
+        const parsed = parseLynxXML(source);
+        expect(parsed.success).toBe(false);
+        if (!parsed.success) {
+          expect(parsed.error.message).toBe(expectedMessage);
+          expect(parsed.error.offset).toBe(source.indexOf(expectedNeedle));
+        }
+      }
+
+      const escapedLt = expectSuccess(
+        parseLynxXML(
+          '<lynx engine-version="4.2"><page><!--note--><text>&lt;/&gt;</text></page></lynx>',
+        ),
+      );
+      expect(
+        escapedLt.page?.children[0]?.type === 'element'
+          && escapedLt.page.children[0].children[0],
+      ).toMatchObject({ type: 'text', value: '</>' });
+
+      for (
+        const truncated of [
+          '<lynx engine-version="4.2"><page',
+          '<lynx engine-version="4.2"><page id="',
+          '<lynx engine-version="4.2"><page><view',
+          '<lynx engine-version="4.2"><page><view>',
+          '<lynx engine-version="4.2"><page></page',
+        ]
+      ) {
+        expect(() => parseLynxXML(truncated)).not.toThrow();
+        expect(parseLynxXML(truncated).success).toBe(false);
+      }
+    });
+  });
 });

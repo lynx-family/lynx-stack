@@ -38,6 +38,7 @@ export function hydrateBackgroundElementTemplateRoot(
     if (!hydrateRootChildrenIntoContext(frame.childSlots?.[0] ?? [], container)) return false;
     root.hydrated = true;
     flushElementTemplateRoot(root, true);
+    if (root.disposed) return false;
     dispatched = true;
   } finally {
     // Rebinding handles is not transactional. Retire a partially bound tree.

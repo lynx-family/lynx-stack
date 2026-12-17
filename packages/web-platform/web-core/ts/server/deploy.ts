@@ -50,6 +50,28 @@ export function executeTemplate(
   const engine = new LynxEngineContextImpl('ENGINECONTEXT', cause => {
     renderFailure ??= { cause };
   });
+  const decoder = new TextDecoder('utf-8');
+  const isLazy = config['isLazy'] === 'true';
+  let context: vm.Context;
+
+  const runLepusChunk = (chunkName: string, codeBuf: Uint8Array) => {
+    const code = decoder.decode(codeBuf);
+    const wrappedCode = `
+        (function() {
+          "use strict";
+          const navigator = undefined;
+          const postMessage = undefined;
+          const window = undefined;
+          ${isLazy && chunkName === 'root' ? 'module.exports =' : ''}
+          ${code}
+        })()
+      `;
+
+    vm.runInContext(wrappedCode, context, {
+      filename: chunkName,
+    });
+  };
+
   const sandbox: Record<string, any> = {
     module: { exports: {} },
     exports: {},
@@ -66,36 +88,50 @@ export function executeTemplate(
     _ReportError: (err: Error) => {
       console.error(err);
     },
+    __LoadLepusChunk: (
+      path: string,
+      chunkConfig?: { dynamicComponentEntry?: string; chunkType?: number },
+    ) => {
+      if (
+        typeof path !== 'string'
+        || (chunkConfig?.dynamicComponentEntry
+          && chunkConfig.dynamicComponentEntry !== '__Card__')
+        || !Object.prototype.hasOwnProperty.call(result.lepusCode, path)
+      ) {
+        return false;
+      }
+      const codeBuf = result.lepusCode[path];
+      if (!codeBuf) {
+        return false;
+      }
+      const previousModule = sandbox['module'];
+      const previousExports = sandbox['exports'];
+      const nextExports = {};
+      sandbox['module'] = { exports: nextExports };
+      sandbox['exports'] = nextExports;
+      try {
+        runLepusChunk(path, codeBuf);
+      } finally {
+        // A nested load must return control to its caller's CommonJS module.
+        sandbox['module'] = previousModule;
+        sandbox['exports'] = previousExports;
+      }
+      return true;
+    },
     ...elementAPIs,
     __QueryComponent: () => {
       return null;
     },
   };
 
-  const context = vm.createContext(sandbox);
+  context = vm.createContext(sandbox);
 
   // Style Info block removed as it is passed to createElementAPI
 
   // Lepus Code
   const rootCodeBuf = result.lepusCode['root'];
   if (rootCodeBuf) {
-    const rootCode = new TextDecoder('utf-8').decode(rootCodeBuf);
-    const isLazy = config['isLazy'] === 'true';
-
-    const wrappedCode = `
-        (function() { 
-          "use strict"; 
-          const navigator = undefined;
-          const postMessage = undefined;
-          const window = undefined; 
-          ${isLazy ? 'module.exports =' : ''} 
-          ${rootCode}
-        })()
-      `;
-
-    vm.runInContext(wrappedCode, context, {
-      filename: `root`,
-    });
+    runLepusChunk('root', rootCodeBuf);
     const renderPageFunction = sandbox['renderPage'];
     const type = EngineMessageEventType.RenderPage;
     const useEngine = engine.hasEventListener(type);

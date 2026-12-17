@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
-
-const envManager = new ElementTemplateEnvManager();
+import type { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 
 describe('initProfileHook installation', () => {
   let restoreHooks: (() => void) | undefined;
-  beforeEach(() => {
+  let envManager: ElementTemplateEnvManager;
+  beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    const { ElementTemplateEnvManager } = await import('../test-utils/debug/envManager.js');
+    envManager = new ElementTemplateEnvManager();
     envManager.resetEnv('background');
   });
 
   afterEach(() => {
     restoreHooks?.();
     restoreHooks = undefined;
-    vi.resetModules();
   });
 
   it.each(['main', 'background'] as const)('preserves profiling callback contracts on %s', async target => {
@@ -76,6 +76,10 @@ describe('initProfileHook installation', () => {
     const vnode = createElement(Example, {});
     const oldVNode = createElement(Example, {});
     const instance = vnode[COMPONENT] = new Example({});
+    if (target === 'background') {
+      const { BackgroundPageRootInstance } = await import('../../../src/element-template/background/instance.js');
+      instance[PARENT_DOM] = new BackgroundPageRootInstance();
+    }
     const originalRender = instance.render;
 
     const nextState = { count: 1 };

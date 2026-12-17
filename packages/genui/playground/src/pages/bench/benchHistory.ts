@@ -121,9 +121,7 @@ export function createBenchGroupsFromReport(
   const fallbackModel = report.env?.model ?? CUSTOM_PROVIDER_MODEL;
   const reportGroups = Array.isArray(report.groups) ? report.groups : [];
   const groups = reportGroups.map((group, index) => {
-    const item = group as Partial<BenchGroup> & {
-      enableHtmlFragmentTool?: boolean;
-    };
+    const item = group as Partial<BenchGroup>;
     const protocol = isBenchProtocol(item.protocol)
       ? item.protocol
       : 'a2ui';
@@ -135,14 +133,8 @@ export function createBenchGroupsFromReport(
         ? { enableDesignGuidance: false }
         : {}),
       ...(protocol === 'lynx-xml'
-        ? {
-          enableHtmlFragment:
-            (item.enableHtmlFragment ?? item.enableHtmlFragmentTool) === true,
-          enableScriptReuse: item.enableScriptReuse === true,
-          ...(item.stylePreset === 'default' || item.stylePreset === false
-            ? { stylePreset: item.stylePreset }
-            : {}),
-        }
+          && (item.stylePreset === 'default' || item.stylePreset === false)
+        ? { stylePreset: item.stylePreset }
         : {}),
       profile: isBenchProfile(item.profile)
         ? item.profile

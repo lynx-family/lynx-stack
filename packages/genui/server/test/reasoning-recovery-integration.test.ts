@@ -10,7 +10,7 @@ import LynxXmlAgentService from '../service/lynx-xml/lynx-xml-agent.js';
 const BASE_URL = 'https://reasoning-provider.example/v1';
 const MODEL = 'same-upstream-model';
 const DOCUMENT =
-  '<!doctype lynx><lynx engine-version="4.2"><template><view><text><raw-text text="Hello"/></text></view></template><script thread="main">const page = __CreatePage("0", 0); const pageId = __GetElementUniqueID(page); createFragment(page, pageId);</script></lynx>';
+  '<!doctype lynx><lynx engine-version="4.2"><page><view><text>Hello</text></view></page></lynx>';
 const REASONING = 'Plan the greeting layout.';
 
 function modelResponse(
@@ -181,7 +181,6 @@ test.each(
       model: 'Selected',
       enableWebSearch: false,
       enableImageGeneration: false,
-      enableHtmlFragment: true,
       onPerformanceEvent: log,
       onReasoning,
     };
@@ -239,7 +238,7 @@ test.each(
 
     // A new explicit request can succeed without changing its budget or effort.
     const final = await generate();
-    expect(final.text).toContain('__CreateView(pageId)');
+    expect(final.text).toBe(DOCUMENT);
     expect(final.metadata.modelOutput).toBe(DOCUMENT);
     expect(requests).toHaveLength(2);
     const budgetKey = api === 'responses'

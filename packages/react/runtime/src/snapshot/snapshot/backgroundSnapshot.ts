@@ -198,7 +198,8 @@ export class BackgroundSnapshotInstance {
   private __lastChild: BackgroundSnapshotInstance | null = null;
   private __previousSibling: BackgroundSnapshotInstance | null = null;
   private __nextSibling: BackgroundSnapshotInstance | null = null;
-  private __removed_from_tree?: boolean;
+  // Each commit takes a fresh array. An older timer must not tear down a later removal.
+  __removalBatch?: number[] | undefined;
 
   get parentNode(): BackgroundSnapshotInstance | null {
     return this.__parent;
@@ -231,8 +232,8 @@ export class BackgroundSnapshotInstance {
     node: BackgroundSnapshotInstance,
     beforeNode?: BackgroundSnapshotInstance,
   ): void {
-    if (node.__removed_from_tree) {
-      node.__removed_from_tree = false;
+    if (node.__removalBatch) {
+      node.__removalBatch = undefined;
       // This is only called by `lazy`/`Suspense` through `appendChild` so beforeNode is always undefined.
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
@@ -296,7 +297,6 @@ export class BackgroundSnapshotInstance {
       this.__id,
       node.__id,
     );
-    node.__removed_from_tree = true;
 
     if (node.__parent !== this) {
       throw new Error('The node to be removed is not a child of this node.');
@@ -329,6 +329,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
+    node.__removalBatch = doc.removals;
     doc.removals.push(node.__id);
   }
 
@@ -555,6 +556,7 @@ export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
   readonly timing: PageTiming | undefined;
   readonly commit: CommitContext = new CommitContext();
+  status: 'pending' | 'hydrated' | 'disposed' = 'pending';
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -600,6 +602,7 @@ export class BackgroundSnapshotRoot {
   reset(): void {
     this.commit.reset();
     this.timing?.resetTimingState();
+    if (this.status !== 'disposed') this.status = 'pending';
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;

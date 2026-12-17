@@ -14,16 +14,6 @@ import { globalEnvManager } from '../utils/envManager';
 
 afterEach(() => globalEnvManager.resetEnv());
 
-it('skips patch profiling when a Preact host has no owner document', () => {
-  globalEnvManager.switchToBackground();
-  function Hostless() {
-    return null;
-  }
-  lynx.performance.profileMark.mockClear();
-  render(<Hostless />, { nodeType: 1 });
-  expect(lynx.performance.profileMark.mock.calls.some(([name]) => name === 'ReactLynx::diffFinishNoPatch')).toBe(false);
-});
-
 it('profiles an empty nested Portal commit but counts changes flushed by the Portal', () => {
   globalEnvManager.switchToBackground();
   replaceCommitHook();

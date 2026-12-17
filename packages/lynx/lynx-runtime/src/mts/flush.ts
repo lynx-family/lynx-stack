@@ -37,3 +37,36 @@ export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
       : rawOptions,
   );
 }
+
+/**
+ * Request a page-root flush (`flushElementTree()`) in a host animation frame callback.
+ *
+ * Multiple calls on the same MTS host coalesce until the scheduled callback begins.
+ * Calls made during that flush schedule a subsequent callback. Explicit
+ * `flushElementTree()` calls remain independent and do not cancel a pending request.
+ *
+ * Use only for DSL-owned updates that require no host flush options; host updates,
+ * reloads, and GlobalProps changes must still submit their originating options via
+ * `flushElementTree(options)`.
+ *
+ * Pending requests are invalidated on reload and canceled/invalidated on observed
+ * host destruction. Requires a live MTS host with global `requestAnimationFrame`
+ * and `__FlushElementTree`.
+ *
+ * This schedules submission only: it does not defer element mutations, guarantee a
+ * single flush per display frame, or signal layout/paint completion.
+ */
+export function requestNextFlush(): void {
+  const host = globalThis as unknown as HostGlobalScope;
+  const state = getAliveMTSState(host);
+  if (state.pendingFlush) return;
+  const cancel = (): void => {
+    host.cancelAnimationFrame?.(id);
+  };
+  const id = host.requestAnimationFrame!(() => {
+    if (state.pendingFlush !== cancel) return;
+    state.pendingFlush = undefined;
+    flushElementTree();
+  });
+  state.pendingFlush = cancel;
+}

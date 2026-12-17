@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { options } from 'preact';
-import type { Component, ComponentClass, VNode } from 'preact';
+import type { ComponentClass, VNode } from 'preact';
 
 import { COMPONENT, DIFF2, DIFFED, PARENT_DOM, RENDER } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
@@ -17,11 +17,8 @@ export function installPatchProfileHooks(profileMark: typeof lynx.performance.pr
   const sample = Symbol('PATCH_SAMPLE');
   type ProfileVNode = VNode & { [sample]?: { root: ProfileRoot; length: number } };
 
-  function capture(vnode: ProfileVNode, component: Component): void {
-    // Hostless Preact containers have no Lynx patch to sample.
-    const parent = component[PARENT_DOM] as { ownerDocument?: ProfileRoot } | null | undefined;
-    const root = parent?.ownerDocument;
-    if (root?.patch) {
+  function capture(vnode: ProfileVNode, root: ProfileRoot): void {
+    if (root.patch) {
       // A nested render (e.g. Portal) can drain the buffer before DIFFED.
       vnode[sample] = { root, length: root.profiledPatchLength + root.patch.length };
     }
@@ -32,14 +29,15 @@ export function installPatchProfileHooks(profileMark: typeof lynx.performance.pr
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldDiff2 = options[DIFF2];
   options[DIFF2] = (vnode: ProfileVNode, oldVNode) => {
-    const component = oldVNode[COMPONENT];
-    if (component) capture(vnode, component);
+    // Suspense can temporarily detach the old component.
+    const parent = oldVNode[COMPONENT]?.[PARENT_DOM];
+    if (parent) capture(vnode, parent.ownerDocument);
     oldDiff2?.(vnode, oldVNode);
   };
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRender = options[RENDER];
   options[RENDER] = (vnode: ProfileVNode) => {
-    if (!vnode[sample]) capture(vnode, vnode[COMPONENT]!);
+    if (!vnode[sample]) capture(vnode, vnode[COMPONENT]![PARENT_DOM]!.ownerDocument);
     oldRender?.(vnode);
   };
   // eslint-disable-next-line @typescript-eslint/unbound-method

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 
@@ -9,21 +9,21 @@ describe('ElementTemplate native init', () => {
 
   afterEach(() => {
     process.env['NODE_ENV'] = originalEnv;
-    vi.resetModules();
-    vi.doUnmock('../../../src/element-template/lynx/performance.js');
   });
 
-  it('initializes timing api outside test env', async () => {
+  it('installs the shared timing hooks once across page resets', async () => {
     process.env['NODE_ENV'] = 'production';
     envManager.resetEnv('background');
 
-    const initTimingAPI = vi.fn();
-    vi.doMock('../../../src/element-template/lynx/performance.js', () => ({
-      initTimingAPI,
-    }));
-
+    const { options } = await import('preact');
+    const original = options.renderComponent;
     await import('../../../src/element-template/native/index.js');
+    const installed = options.renderComponent;
+    expect(installed).toBeDefined();
+    expect(installed).not.toBe(original);
 
-    expect(initTimingAPI).toHaveBeenCalledTimes(1);
+    const { pageElementTemplateRoot } = await import('../../../src/element-template/background/instance.js');
+    pageElementTemplateRoot.reset();
+    expect(options.renderComponent).toBe(installed);
   });
 });

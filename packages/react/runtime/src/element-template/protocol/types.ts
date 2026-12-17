@@ -185,7 +185,9 @@ export interface ElementTemplateUpdateCommitContext {
   ops: ElementTemplateUpdateCommandStream;
   flushOptions: ElementTemplateFlushOptions;
   flowIds?: number[] | undefined;
+  /** Only page hydration completes the first screen and releases page-wide refs. */
   isHydration?: boolean | undefined;
+  isRootHydration?: boolean | undefined;
   reloadVersion?: number | undefined;
   delayedRunOnMainThreadData?: RunWorkletCtxData[] | undefined;
 }

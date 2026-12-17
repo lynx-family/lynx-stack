@@ -3,97 +3,166 @@
  * Licensed under the Apache License Version 2.0 that can be found in the
  * LICENSE file in the root directory of this source tree.
  */
-use super::raw_style_info::{RawStyleInfo, Rule};
+use super::raw_style_info::{
+  ArchivedRawStyleInfo, ArchivedStyleSheet, RawStyleInfo, Rule, StyleSheet,
+};
 use fnv::{FnvHashMap, FnvHashSet};
+use rkyv::de::deserializers::SharedDeserializeMap;
+use rkyv::Deserialize;
 
-#[derive(Default)]
-pub struct FlattenedStyleSheet {
+/// The rules of a style sheet, yielded as owned `Rule`s one at a time.
+///
+/// Boxed rather than generic so that the decoder is compiled once for both the
+/// owned and the archived `RawStyleInfo`.
+pub(crate) type Rules<'a> = Box<dyn Iterator<Item = Result<Rule, wasm_bindgen::JsError>> + 'a>;
+
+pub struct FlattenedStyleSheet<'a> {
   pub(crate) imported_by: Vec<i32>,
-  pub(crate) rules: Vec<Rule>,
+  pub(crate) rules: Rules<'a>,
 }
 
-#[derive(Default)]
-pub struct FlattenedStyleInfo {
-  pub(crate) css_id_to_style_sheet: FnvHashMap<i32, FlattenedStyleSheet>,
+pub struct FlattenedStyleInfo<'a> {
+  pub(crate) css_id_to_style_sheet: FnvHashMap<i32, FlattenedStyleSheet<'a>>,
   pub(crate) style_content_str_size_hint: usize,
 }
 
-impl From<RawStyleInfo> for FlattenedStyleInfo {
-  fn from(mut style_info: RawStyleInfo) -> Self {
-    // Step 1. Topological sorting
-    /*
-     * kahn's algorithm
-     * 1. The RawStyleInfo is already equivalent to a adjacency list. (cssId, import)
-     * 2. The RawStyleInfo is a DAG therefore we don't need to do cyclic detection
-     */
-    let mut in_degree_map: FnvHashMap<i32, i32> = FnvHashMap::default();
-    let mut sorted_css_ids: Vec<i32> = Vec::with_capacity(style_info.css_id_to_style_sheet.len());
-    let mut imported_by_map: FnvHashMap<i32, FnvHashSet<i32>> = FnvHashMap::default();
-    let mut flattened_style_info = FlattenedStyleInfo::default();
+/// A style sheet of a `RawStyleInfo`, owned or archived.
+trait StyleSheetSource<'a> {
+  fn imports(&self) -> &[i32];
+  fn into_rules(self) -> Rules<'a>;
+}
 
-    for (css_id, style_sheet) in style_info.css_id_to_style_sheet.iter() {
-      in_degree_map.entry(*css_id).or_insert(0);
-      for imported_css_id in style_sheet.imports.iter() {
-        let in_degree = in_degree_map.entry(*imported_css_id).or_insert(0);
-        *in_degree += 1;
-      }
-    }
-
-    // Initialize the queue with nodes having in-in_degree of 0
-    for (css_id, in_degree) in in_degree_map.iter() {
-      if *in_degree == 0 {
-        sorted_css_ids.push(*css_id);
-      }
-    }
-
-    let mut index = 0;
-    // Process the queue in place
-    while index < sorted_css_ids.len() {
-      let css_id = sorted_css_ids[index];
-      index += 1;
-      // Decrease the in-in_degree of all imported CSS files
-      if let Some(style_sheet) = style_info.css_id_to_style_sheet.get(&css_id) {
-        for imported_css_id in style_sheet.imports.iter() {
-          let in_degree = in_degree_map.entry(*imported_css_id).or_insert(1);
-          *in_degree -= 1;
-          if *in_degree == 0 {
-            sorted_css_ids.push(*imported_css_id);
-          }
-        }
-      }
-    }
-
-    // Step 2. generate deps;
-    for css_id in sorted_css_ids.iter() {
-      if let Some(style_sheet) = style_info.css_id_to_style_sheet.get(css_id) {
-        // mark it is imported by itself
-        imported_by_map.entry(*css_id).or_default().insert(*css_id);
-        let current_css_id_imported_by = imported_by_map.get(css_id).unwrap().clone();
-        for importing_css_id in style_sheet.imports.iter() {
-          let importing_css_id_imported_by = imported_by_map.entry(*importing_css_id).or_default();
-          importing_css_id_imported_by.extend(current_css_id_imported_by.iter().cloned());
-        }
-      }
-    }
-
-    // Step 3. generate flattened style info
-    for css_id in sorted_css_ids.iter() {
-      if let Some(style_sheet) = style_info.css_id_to_style_sheet.remove(css_id) {
-        let imported_by_set = imported_by_map.get(css_id).unwrap();
-        let imported_by: Vec<i32> = imported_by_set.iter().cloned().collect();
-        let flattened_style_sheet = FlattenedStyleSheet {
-          imported_by,
-          rules: style_sheet.rules,
-        };
-        flattened_style_info
-          .css_id_to_style_sheet
-          .insert(*css_id, flattened_style_sheet);
-      }
-    }
-    flattened_style_info.style_content_str_size_hint = style_info.style_content_str_size_hint;
-
-    flattened_style_info
+impl StyleSheetSource<'static> for StyleSheet {
+  fn imports(&self) -> &[i32] {
+    &self.imports
   }
+  fn into_rules(self) -> Rules<'static> {
+    Box::new(self.rules.into_iter().map(Ok))
+  }
+}
+
+impl<'a> StyleSheetSource<'a> for &'a ArchivedStyleSheet {
+  fn imports(&self) -> &[i32] {
+    &self.imports
+  }
+  /// Deserializes the rules one at a time, so that only the rule being decoded
+  /// is alive in linear memory instead of the whole `RawStyleInfo`.
+  fn into_rules(self) -> Rules<'a> {
+    Box::new(self.rules.iter().map(|rule| {
+      rule
+        .deserialize(&mut SharedDeserializeMap::new())
+        .map_err(|e| wasm_bindgen::JsError::new(&format!("Failed to decode Rule: {e:?}")))
+    }))
+  }
+}
+
+impl From<RawStyleInfo> for FlattenedStyleInfo<'static> {
+  fn from(style_info: RawStyleInfo) -> Self {
+    flatten(
+      style_info.css_id_to_style_sheet,
+      style_info.style_content_str_size_hint,
+    )
+  }
+}
+
+impl<'a> From<&'a ArchivedRawStyleInfo> for FlattenedStyleInfo<'a> {
+  fn from(style_info: &'a ArchivedRawStyleInfo) -> Self {
+    // Built the way rkyv deserializes the map (same capacity, same insertion
+    // order), so that it iterates in the same order as `RawStyleInfo`'s and the
+    // style content comes out the same.
+    let mut css_id_to_style_sheet = FnvHashMap::with_capacity_and_hasher(
+      style_info.css_id_to_style_sheet.len(),
+      Default::default(),
+    );
+    for (css_id, style_sheet) in style_info.css_id_to_style_sheet.iter() {
+      css_id_to_style_sheet.insert(*css_id, style_sheet);
+    }
+    flatten(
+      css_id_to_style_sheet,
+      style_info.style_content_str_size_hint as usize,
+    )
+  }
+}
+
+fn flatten<'a, S: StyleSheetSource<'a>>(
+  mut css_id_to_style_sheet: FnvHashMap<i32, S>,
+  style_content_str_size_hint: usize,
+) -> FlattenedStyleInfo<'a> {
+  // Step 1. Topological sorting
+  /*
+   * kahn's algorithm
+   * 1. The RawStyleInfo is already equivalent to a adjacency list. (cssId, import)
+   * 2. The RawStyleInfo is a DAG therefore we don't need to do cyclic detection
+   */
+  let mut in_degree_map: FnvHashMap<i32, i32> = FnvHashMap::default();
+  let mut sorted_css_ids: Vec<i32> = Vec::with_capacity(css_id_to_style_sheet.len());
+  let mut imported_by_map: FnvHashMap<i32, FnvHashSet<i32>> = FnvHashMap::default();
+  let mut flattened_style_info = FlattenedStyleInfo {
+    css_id_to_style_sheet: FnvHashMap::default(),
+    style_content_str_size_hint,
+  };
+
+  for (css_id, style_sheet) in css_id_to_style_sheet.iter() {
+    in_degree_map.entry(*css_id).or_insert(0);
+    for imported_css_id in style_sheet.imports().iter() {
+      let in_degree = in_degree_map.entry(*imported_css_id).or_insert(0);
+      *in_degree += 1;
+    }
+  }
+
+  // Initialize the queue with nodes having in-in_degree of 0
+  for (css_id, in_degree) in in_degree_map.iter() {
+    if *in_degree == 0 {
+      sorted_css_ids.push(*css_id);
+    }
+  }
+
+  let mut index = 0;
+  // Process the queue in place
+  while index < sorted_css_ids.len() {
+    let css_id = sorted_css_ids[index];
+    index += 1;
+    // Decrease the in-in_degree of all imported CSS files
+    if let Some(style_sheet) = css_id_to_style_sheet.get(&css_id) {
+      for imported_css_id in style_sheet.imports().iter() {
+        let in_degree = in_degree_map.entry(*imported_css_id).or_insert(1);
+        *in_degree -= 1;
+        if *in_degree == 0 {
+          sorted_css_ids.push(*imported_css_id);
+        }
+      }
+    }
+  }
+
+  // Step 2. generate deps;
+  for css_id in sorted_css_ids.iter() {
+    if let Some(style_sheet) = css_id_to_style_sheet.get(css_id) {
+      // mark it is imported by itself
+      imported_by_map.entry(*css_id).or_default().insert(*css_id);
+      let current_css_id_imported_by = imported_by_map.get(css_id).unwrap().clone();
+      for importing_css_id in style_sheet.imports().iter() {
+        let importing_css_id_imported_by = imported_by_map.entry(*importing_css_id).or_default();
+        importing_css_id_imported_by.extend(current_css_id_imported_by.iter().cloned());
+      }
+    }
+  }
+
+  // Step 3. generate flattened style info
+  for css_id in sorted_css_ids.iter() {
+    if let Some(style_sheet) = css_id_to_style_sheet.remove(css_id) {
+      let imported_by_set = imported_by_map.get(css_id).unwrap();
+      let imported_by: Vec<i32> = imported_by_set.iter().cloned().collect();
+      let flattened_style_sheet = FlattenedStyleSheet {
+        imported_by,
+        rules: style_sheet.into_rules(),
+      };
+      flattened_style_info
+        .css_id_to_style_sheet
+        .insert(*css_id, flattened_style_sheet);
+    }
+  }
+
+  flattened_style_info
 }
 
 #[cfg(test)]

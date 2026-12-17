@@ -136,7 +136,7 @@ const protocols = [
     'lynx-xml',
     createLynxXmlBenchAdapter,
     () =>
-      '<!doctype lynx><lynx engine-version="4.2"><script thread="main">const page = __CreatePage("0", 0);</script></lynx>',
+      '<!doctype lynx><lynx engine-version="4.2"><page><text>Hello</text></page></lynx>',
   ],
 ] as const;
 

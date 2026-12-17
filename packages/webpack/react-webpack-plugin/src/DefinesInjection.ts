@@ -74,7 +74,6 @@ export function applyDefinesInjection(
           previousBoundaryModules.push(module);
         }
       }
-      const writtenRequests = new Set<string>();
       const edgesCache = new Map<
         Module,
         { sync: Module[]; async: [string, Module][] }
@@ -149,7 +148,11 @@ export function applyDefinesInjection(
         }
       });
 
+      const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+      const libraries =
+        (compiler as Compiler & { [key]?: Map<string, string> })[key];
       const traverse = (roots: Module[]) => {
+        const externals = new Map<string, string>();
         const visited = new Set<Module>();
         const defineModules: Module[] = [];
         const asyncBoundaries = new Map<string, Module>();
@@ -160,6 +163,18 @@ export function applyDefinesInjection(
             continue;
           }
           visited.add(module);
+          // A cached boundary can still point to the previous build's injected
+          // imports. Only dependencies from the original graph count as present.
+          const resource = (module as ModuleWithMeta).resource;
+          if (resource && virtualModulesCache.has(resource)) {
+            continue;
+          }
+          if (libraries && module instanceof compiler.webpack.ExternalModule) {
+            const library = libraries.get(module.userRequest);
+            if (library) {
+              externals.set(library, module.userRequest);
+            }
+          }
           if (moduleHasDefines(module)) {
             defineModules.push(module);
           }
@@ -187,6 +202,7 @@ export function applyDefinesInjection(
             ),
           },
           asyncBoundaries,
+          externals,
         };
       };
 
@@ -194,15 +210,7 @@ export function applyDefinesInjection(
         new Promise<void>((resolve, reject) => {
           compilation.rebuildModule(
             module,
-            (err) => {
-              edgesCache.delete(module);
-              hasDefinesCache.delete(module);
-              if (err) {
-                reject(err);
-              } else {
-                resolve();
-              }
-            },
+            (err) => err ? reject(err) : resolve(),
           );
         });
 
@@ -222,34 +230,83 @@ export function applyDefinesInjection(
           });
       };
 
-      const processScope = async (
+      interface DefineIds {
+        snapshot: Set<string>;
+        worklet: Set<string>;
+      }
+      interface Scope {
+        background: ReturnType<typeof traverse>;
+        mainThread: ReturnType<typeof traverse>;
+        local: DefineIds;
+        present: DefineIds;
+        request: string;
+        inject: (request: string) => Promise<void>;
+      }
+      const scopes = new Map<string, Scope>();
+      const pending = new Set<Scope>();
+      const scheduleScope = (
         backgroundRoots: Module[],
         mainThreadRoots: Module[],
-        inheritedPresent: { snapshot: string[]; worklet: string[] },
-        ancestors: ReadonlySet<string>,
+        inherited: DefineIds,
         request: string,
         inject: (request: string) => Promise<void>,
-        keepEmpty = false,
-      ): Promise<void> => {
+      ): void => {
+        const existing = scopes.get(request);
+        if (existing) {
+          for (const kind of ['snapshot', 'worklet'] as const) {
+            for (const id of existing.present[kind]) {
+              if (!inherited[kind].has(id) && !existing.local[kind].has(id)) {
+                existing.present[kind].delete(id);
+                pending.add(existing);
+              }
+            }
+          }
+          return;
+        }
         const background = traverse(backgroundRoots);
         const mainThread = traverse(mainThreadRoots);
-        const present = {
-          snapshot: [
-            ...inheritedPresent.snapshot,
-            ...mainThread.defines.snapshot.map(({ id }) => id),
-          ],
-          worklet: [
-            ...inheritedPresent.worklet,
-            ...mainThread.defines.worklet.map(({ id }) => id),
-          ],
+        const local = {
+          snapshot: new Set(mainThread.defines.snapshot.map(({ id }) => id)),
+          worklet: new Set(mainThread.defines.worklet.map(({ id }) => id)),
         };
+        const present = {
+          snapshot: new Set([...inherited.snapshot, ...local.snapshot]),
+          worklet: new Set([...inherited.worklet, ...local.worklet]),
+        };
+        const scope = {
+          background,
+          mainThread,
+          local,
+          present,
+          request,
+          inject,
+        };
+        scopes.set(request, scope);
+        pending.add(scope);
+      };
+
+      const keepEmpty = Boolean(
+        (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
+      );
+      const emitScope = async (
+        { background, mainThread, present, request, inject }: Scope,
+      ): Promise<void> => {
+        // External snapshots live in the producer's main-thread section. Import
+        // it in the same scope as the background use, without pulling lazy
+        // dependencies into the entry or reordering existing imports.
+        const imports: string[] = [];
+        for (const [library, source] of background.externals) {
+          if (!mainThread.externals.has(library)) {
+            imports.push(`import ${JSON.stringify(source)};\n`);
+          }
+        }
         const missingSnapshot = selectMissingDefines(
           background.defines.snapshot,
-          present.snapshot.map((id) => ({ id, code: '' })),
+          present.snapshot,
         );
         const missingWorklet = selectMissingDefines(
           background.defines.worklet,
-          present.worklet.map((id) => ({ id, code: '' })),
+          present.worklet,
         );
         const unmergeable = missingWorklet.filter(
           (define) => define.unmergeable,
@@ -262,30 +319,18 @@ export function applyDefinesInjection(
           );
         }
         if (
-          keepEmpty || missingSnapshot.length > 0 || missingWorklet.length > 0
+          keepEmpty || imports.length > 0 || missingSnapshot.length > 0
+          || missingWorklet.length > 0
         ) {
-          let previousModule = modulesByResource.get(request);
-          if (!previousModule && writtenRequests.has(request)) {
-            for (const module of compilation.modules) {
-              if ((module as ModuleWithMeta).resource === request) {
-                previousModule = module;
-                modulesByResource.set(request, module);
-                break;
-              }
-            }
-          }
+          const previousModule = modulesByResource.get(request);
           const content =
             renderDefinesModule(missingSnapshot, missingWorklet, runtimePkg)
-            + ((compiler as unknown as Record<symbol, unknown>)[
-                MAIN_THREAD_HMR
-              ]
-              ? '\nif (module.hot) module.hot.accept();'
-              : '');
+            + imports.join('')
+            + (keepEmpty ? '\nif (module.hot) module.hot.accept();' : '');
           if (virtualModulesCache.get(request) !== content) {
             virtualModules.writeModule(request, content);
             virtualModulesCache.set(request, content);
           }
-          writtenRequests.add(request);
           // Updating the virtual file does not invalidate a module already
           // reused by this compilation. Rebuild it before reusing its imports.
           if (previousModule) {
@@ -298,44 +343,13 @@ export function applyDefinesInjection(
             ),
           });
         }
-        for (
-          const [resource, backgroundBoundary] of background.asyncBoundaries
-        ) {
-          const mainThreadBoundary = mainThread.asyncBoundaries.get(
-            resource,
-          );
-          if (!mainThreadBoundary || ancestors.has(resource)) {
-            continue;
-          }
-          await processScope(
-            [backgroundBoundary],
-            [mainThreadBoundary],
-            present,
-            new Set([...ancestors, resource]),
-            `${resource}.__lynx-react-defines.js`,
-            async (boundaryRequest) => {
-              definesImports.set(
-                boundaryKey(
-                  (mainThreadBoundary as ModuleWithMeta).layer,
-                  resource,
-                ),
-                boundaryRequest,
-              );
-              await rebuildModule(mainThreadBoundary);
-            },
-            keepEmpty,
-          );
-        }
       };
 
-      // Each pair reads the graph before mutating it. Finish those mutations
-      // before another pair traverses a graph that Rspack is still building.
       for (const { mainThread, background } of entryPairs) {
-        await processScope(
+        scheduleScope(
           entryRoots(background),
           entryRoots(mainThread),
-          { snapshot: [], worklet: [] },
-          new Set(),
+          { snapshot: new Set(), worklet: new Set() },
           path.join(
             compiler.context,
             `__lynx-react-defines.${mainThread}.js`,
@@ -361,12 +375,30 @@ export function applyDefinesInjection(
               await addEntry(originalRequest);
             }
           },
-          // HMR only reexecutes cached self-accepted modules. Keep the root
-          // definition module executed even before its first definition.
-          Boolean(
-            (compiler as unknown as Record<symbol, unknown>)[MAIN_THREAD_HMR],
-          ),
         );
+      }
+      for (const scope of pending) {
+        pending.delete(scope);
+        for (const [resource, background] of scope.background.asyncBoundaries) {
+          const mainThread = scope.mainThread.asyncBoundaries.get(resource);
+          if (!mainThread) {
+            continue;
+          }
+          const { layer } = mainThread as ModuleWithMeta;
+          scheduleScope(
+            [background],
+            [mainThread],
+            scope.present,
+            `${resource}.__lynx-react-defines.js`,
+            async (request) => {
+              definesImports.set(boundaryKey(layer, resource), request);
+              await rebuildModule(mainThread);
+            },
+          );
+        }
+      }
+      for (const scope of scopes.values()) {
+        await emitScope(scope);
       }
       // A background boundary can lose its last definition or disappear
       // entirely while its main-thread module remains cached and reachable.

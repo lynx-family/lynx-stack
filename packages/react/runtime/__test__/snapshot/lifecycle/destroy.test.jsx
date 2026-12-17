@@ -156,6 +156,76 @@ describe('Destroy', () => {
     expect(removeEventListener).toHaveBeenCalledTimes(addEventListener.mock.calls.length);
   });
 
+  test.each(['pending', 'hydrated', 'dispatch error'])(
+    'releases skipped siblings and portals on unmount error (%s)',
+    async (phase) => {
+      const hydrated = phase !== 'pending';
+      vi.resetModules();
+      const { globalEnvManager } = await import('../utils/envManager');
+      globalEnvManager.resetEnv();
+      globalEnvManager.switchToBackground();
+      const { Component, Fragment, h, render } = await import('preact');
+      const { createPortal } = await import('../../../src/snapshot/lynx/portals');
+      const { SnapshotOperation } = await import('../../../src/snapshot/lifecycle/patch/snapshotPatch');
+      const {
+        createBackgroundSnapshotRoot,
+        destroyBackgroundSnapshotRoot,
+        hydrateBackgroundSnapshotRoot,
+        pageSnapshotRoot,
+      } = await import(
+        '../../../src/snapshot/lifecycle/root'
+      );
+      const { backgroundSnapshotInstanceManager } = await import('../../../src/snapshot/snapshot/backgroundSnapshot');
+
+      class Broken extends Component {
+        componentWillUnmount() {
+          throw new Error('unmount boom');
+        }
+
+        render() {
+          return null;
+        }
+      }
+
+      const { values } = backgroundSnapshotInstanceManager;
+      const page = pageSnapshotRoot.createElement('view');
+      const other = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
+      const dispatchPatch = vi.fn();
+      const root = createBackgroundSnapshotRoot({ dispatchPatch });
+      // Detached nodes are outside both the skipped subtree and the portal.
+      root.ownerDocument.createElement('view');
+      const host = { _nodeSelectToken: { type: 0, identifier: '#live-host' } };
+      render(h(Fragment, null, h(Broken), h('view'), createPortal(h('view'), host)), root);
+      const portal = root.ownerDocument.portalInserts[1];
+      expect(values.get(portal.__id)).toBe(portal);
+      if (hydrated) {
+        hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' });
+        dispatchPatch.mockClear();
+      }
+      const dispatchError = new Error('dispatch failed');
+      if (phase === 'dispatch error') {
+        dispatchPatch.mockImplementationOnce(() => {
+          throw dispatchError;
+        });
+        vi.spyOn(lynx, 'reportError').mockImplementation(() => {});
+      }
+      expect(() => destroyBackgroundSnapshotRoot(root)).toThrow('unmount boom');
+      if (phase === 'dispatch error') expect(lynx.reportError).toHaveBeenCalledWith(dispatchError);
+      expect([...values.values()].some(node => node.ownerDocument === root.ownerDocument)).toBe(false);
+      expect(values.get(page.__id)).toBe(page);
+      expect(values.get(other.__id)).toBe(other);
+      if (hydrated) {
+        expect(dispatchPatch.mock.calls[0][0].snapshotPatch).toEqual([
+          SnapshotOperation.nodesRefRemoveChild,
+          '#live-host',
+          portal.__id,
+        ]);
+      } else {
+        expect(dispatchPatch).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   test('schedules teardown for un-committed removals when unmount throws during destroy', async function() {
     const previousApp = lynx.getApp();
     const app = {
@@ -191,7 +261,12 @@ describe('Destroy', () => {
     }
 
     pageSnapshotRoot.patch = [];
+    // This earlier removal is still waiting for the main thread to acknowledge the commit.
+    const pending = pageSnapshotRoot.createElement('view');
+    __root.appendChild(pending);
+    __root.removeChild(pending);
     render(h(Fragment, null, h('view'), h(ThrowingUnmount)), __root);
+    expect(pageSnapshotRoot.commitTasks.size).toBe(1);
     const removedId = __root.childNodes[0].__id;
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
 
@@ -201,6 +276,7 @@ describe('Destroy', () => {
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(true);
 
     vi.runAllTimers();
+    expect(backgroundSnapshotInstanceManager.values.has(pending.__id)).toBe(false);
     expect(backgroundSnapshotInstanceManager.values.has(removedId)).toBe(false);
   });
 });

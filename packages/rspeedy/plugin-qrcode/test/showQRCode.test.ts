@@ -250,7 +250,7 @@ describe('showQRCode - Terminal Image Rendering', () => {
       expect(lines[13]).toBe(
         `\u001b[13A\u001b_Ga=T,f=100,q=2,C=1,c=28,r=14;${
           smallBuf.toString('base64')
-        }\u001b\\`,
+        }\u001b\\\u001b[13B`,
       )
 
       // Multi-chunk (> 4096 base64 chars)
@@ -262,6 +262,7 @@ describe('showQRCode - Terminal Image Rendering', () => {
         '\u001b[9A\u001b_Ga=T,f=100,q=2,C=1,c=20,r=10,m=1;',
       )
       expect(multiLines[9]).toContain('\u001b_Gq=2,m=0;')
+      expect(multiLines[9]?.endsWith('\u001b[9B')).toBe(true)
     })
 
     test('formats iTerm2 OSC 1337 sequence', () => {
@@ -315,7 +316,7 @@ describe('showQRCode - Terminal Image Rendering', () => {
         // Extract base64 PNG from the Kitty sequence and verify the 4-module (32px) white quiet zone
         const payload = (output.split('\n').at(-1) ?? '')
           .split('\u001b\\')
-          .filter(Boolean)
+          .filter(chunk => chunk.includes(';'))
           .map(chunk => chunk.slice(chunk.indexOf(';') + 1))
           .join('')
         const png = Buffer.from(payload, 'base64')

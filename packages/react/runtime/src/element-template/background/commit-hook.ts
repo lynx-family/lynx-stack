@@ -11,6 +11,7 @@ import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { getCommitRoot } from '../../core/commit-root.js';
+import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
@@ -72,9 +73,7 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
     commit.flushOptions.pipelineOptions = pageTiming.pipeline;
   }
   pageTiming.markTiming('packChangesEnd');
-  if (pageTiming.pipeline) {
-    pageTiming.setPipeline(undefined);
-  }
+  pageTiming.clearPipeline();
   if (__PROFILE__) {
     profileEnd();
   }
@@ -107,7 +106,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       root.takePatch();
       scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
       root.commit.reset();
-      root.timing!.setPipeline(undefined);
+      root.timing!.clearPipeline();
       throw error;
     }
   }
@@ -134,7 +133,16 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
     if (page) dispatchPagePatch(ops);
     else {
       const { flushOptions, flowIds } = root.commit.take();
-      root.dispatchPatch!(createElementTemplateUpdateEvent({ ops, flushOptions, flowIds, isHydration }));
+      sendMTRefInitValueToMainThread();
+      root.dispatchPatch!(
+        createElementTemplateUpdateEvent({
+          ops,
+          flushOptions,
+          flowIds,
+          reloadVersion: getReloadVersion(),
+          isRootHydration: isHydration || undefined,
+        }),
+      );
     }
     // Dispatch before attaching refs so queries observe the inserted nodes.
     flushPendingRefs(root.refs);

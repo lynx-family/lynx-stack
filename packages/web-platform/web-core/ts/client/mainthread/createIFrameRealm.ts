@@ -65,6 +65,7 @@ export async function createIFrameRealm(parent: Node): Promise<JSRealm> {
     xhr.send(null);
     if (xhr.status === 200) {
       const script = iframe.contentDocument!.createElement('script');
+      script.nonce = nonce || '';
       script.textContent = xhr.responseText;
       const previousModule = iframeWindow.module;
       const module = { exports: undefined as unknown };

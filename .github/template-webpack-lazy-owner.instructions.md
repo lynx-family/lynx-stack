@@ -9,3 +9,5 @@ Regression tests for runtime lazy-bundle mappings should check the complete gene
 Add new scenarios as separate tests and fixtures. Preserve existing regression inputs and assertions; if they fail after an implementation change, investigate the implementation before changing the test.
 
 The encode hooks expose intermediate directories built with the host's path separators. Normalize backslashes to forward slashes before comparing these directories with emitted asset paths in cross-platform tests.
+
+Keep lazy bundle grouping, ownership and intermediate paths in LazyBundleGraph. For multi-entry imports, test with splitChunks disabled and with a main-thread chunk shared across entries whose background dependencies differ. Check that both thread runtimes of each entry select the same emitted bundle and that its scripts contain the dependencies missing from that entry.

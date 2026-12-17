@@ -14,6 +14,7 @@ import type {
   InitMessage,
 } from '../decodeWorker/types.js';
 import type { PageConfig, DecodedTemplate } from '../../types/index.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 
 const wasm = import(
   /* webpackMode: "eager" */
@@ -288,8 +289,11 @@ export class TemplateManager {
         break;
       }
       case TemplateSectionLabel.StyleInfo: {
-        const resource = new StyleSheetResource(
-          new Uint8Array(data as ArrayBuffer),
+        const styleSheet = data as DecodedStyleSheet;
+        const resource = StyleSheetResource.fromDecodedStyleSheet(
+          styleSheet.styleContent,
+          styleSheet.fontFaceContent,
+          styleSheet.cssOgMap,
           document,
         );
         const bundle = this.#loadingBundles.get(url);

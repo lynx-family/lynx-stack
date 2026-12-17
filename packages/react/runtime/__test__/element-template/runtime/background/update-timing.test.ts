@@ -76,7 +76,6 @@ describe('ElementTemplate update timing (background commit)', () => {
     envManager.switchToBackground();
 
     resetElementTemplateCommitState();
-    pageElementTemplateRoot.timing!.setPipeline(undefined);
     globalThis.lynx = originalLynx as typeof lynx;
   });
 

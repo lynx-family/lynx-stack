@@ -25,7 +25,7 @@ export {
   setDataProcessor,
   setPageDataGetter,
 } from './mts/data.js';
-export { flushElementTree } from './mts/flush.js';
+export { flushElementTree, requestNextFlush } from './mts/flush.js';
 export { isDestroyed, onDestroy } from './mts/host.js';
 export {
   createPipeline,

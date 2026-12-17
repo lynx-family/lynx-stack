@@ -6,8 +6,6 @@
 
 import { Component } from 'preact';
 
-import type { CommitOwner } from './commit-context.js';
-import { skipPageTiming } from './mount-timing.js';
 import { PerfSpecificKey } from './performance.js';
 import { NEXT_STATE, PARENT_DOM } from '../shared/render-constants.js';
 
@@ -64,7 +62,7 @@ function createLegacyComponentReceiver(
   };
 }
 
-function installComponentCompat(page: CommitOwner): void {
+function installComponentCompat(): void {
   if (!__JS__) {
     return;
   }
@@ -143,12 +141,14 @@ function installComponentCompat(page: CommitOwner): void {
     // @ts-ignore
     const timingFlag = this[NEXT_STATE][PerfSpecificKey];
     if (timingFlag) {
-      const owner: CommitOwner = this[PARENT_DOM] ? this[PARENT_DOM].ownerDocument : page;
-      if (owner.timing && !this.props?.[skipPageTiming]) {
-        owner.commit.flushOptions.__lynx_timing_flag = timingFlag;
-        owner.timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
-      }
       this[NEXT_STATE][PerfSpecificKey] = '';
+      // Preact assigns the parent DOM after componentWillMount.
+      if (!this[PARENT_DOM]) return;
+      const { timing, commit } = this[PARENT_DOM]!.ownerDocument;
+      if (timing) {
+        commit.flushOptions.__lynx_timing_flag = timingFlag;
+        timing.markTimingLegacy('updateSetStateTrigger', timingFlag);
+      }
     }
   };
 }

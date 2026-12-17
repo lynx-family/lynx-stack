@@ -19,3 +19,5 @@ Fetch all external bundles on first import and share the fetch across imports an
 Serialize runtime URL resolvers as standalone functions without build-time closures. Preserve the native fetchBundle handler for string results so synchronous wait() remains available; only Promise URL results need an asynchronous chain. Keep fixed URLs and bundlePath on the existing loading path.
 
 Keep the default synchronous external bundle timeout aligned with ReactLynx lazy bundle loading at 5 seconds. External plugin `timeout` options are expressed in milliseconds and must be converted to seconds for the native handler's `wait()`. Preserve explicit per-external and plugin-level overrides.
+
+For ReactLynx empty first screens, verify that the main thread evaluates the external component section before applying the background patch. A deferred getter or a successful bundle request alone does not establish snapshot registration. Cover the rendered component and a follow-up interaction, and check that sibling entries do not load the component.
