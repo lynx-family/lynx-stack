@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { HostContextProxy, HostMessageEvent } from './host-types.js';
-import { dispatchListeners, invokeAll } from './protocol.js';
+import { dispatchListeners } from './protocol.js';
 import type { Unsubscribe } from './types.js';
 
 /** @internal */
@@ -93,14 +93,11 @@ export function subscribeMultiplexed<
 export function clearMultiplexed<TCallback>(
   subscriptions: MultiplexMap<TCallback>,
 ): void {
-  const entries = [...subscriptions.values()];
+  for (const entry of subscriptions.values()) {
+    entry.listeners.clear();
+    entry.unsubscribeHost();
+  }
   subscriptions.clear();
-  invokeAll(
-    entries.map((entry) => () => {
-      entry.listeners.clear();
-      entry.unsubscribeHost();
-    }),
-  );
 }
 
 /**
