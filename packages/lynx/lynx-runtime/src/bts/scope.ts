@@ -220,6 +220,15 @@ function createBTSPageScope(
     destroyListeners: new Map(),
   };
 
+  // Define the own symbol before mutating host lifecycle slots so non-extensible
+  // App objects fail fast without partially replacing host callbacks.
+  Object.defineProperty(targetApp, BTS_SCOPE_SYMBOL, {
+    value: scope,
+    configurable: true,
+    writable: true,
+    enumerable: false,
+  });
+
   ensureBTSSlot(scope, 'onAppReload', (newData) => {
     scope.initData = mergeBTSInitData(
       scope.rawInitData,
@@ -235,21 +244,21 @@ function createBTSPageScope(
     if (scope.destroyed) {
       return;
     }
-    scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
     scope.destroyed = true;
-    if (scope.globalEvents) {
-      clearMultiplexed(scope.globalEvents);
-      scope.globalEvents = undefined;
-    }
-    if (scope.messages) {
-      clearMultiplexed(scope.messages);
-      scope.messages = undefined;
-    }
-    if (scope.eventEntry) {
-      scope.eventEntry.current = undefined;
-      scope.eventEntry = undefined;
-    }
     try {
+      scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
+      if (scope.globalEvents) {
+        clearMultiplexed(scope.globalEvents);
+        scope.globalEvents = undefined;
+      }
+      if (scope.messages) {
+        clearMultiplexed(scope.messages);
+        scope.messages = undefined;
+      }
+      if (scope.eventEntry) {
+        scope.eventEntry.current = undefined;
+        scope.eventEntry = undefined;
+      }
       invokeAll(
         [...scope.destroyListeners].map(([listener, reg]) => () => {
           if (scope.destroyListeners.get(listener) === reg) {
@@ -264,7 +273,7 @@ function createBTSPageScope(
       }
       scope.slots.clear();
       // Break targetApp <-> scope cycles immediately for PrimJS RC mode and
-      // keep lingering BTSPageRuntime handles from retaining destroyed hosts.
+      // detach scope-owned host references after destruction.
       const detached: BTSPageScope = scope;
       detached.app = undefined;
       detached.lynx = undefined;
@@ -272,12 +281,6 @@ function createBTSPageScope(
     }
   };
 
-  Object.defineProperty(targetApp, BTS_SCOPE_SYMBOL, {
-    value: scope,
-    configurable: true,
-    writable: true,
-    enumerable: false,
-  });
   return scope;
 }
 

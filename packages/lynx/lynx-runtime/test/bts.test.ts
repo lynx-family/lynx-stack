@@ -1537,4 +1537,81 @@ describe('BTS global events', () => {
     expect(page.getSystemInfo()).toBe(systemInfo);
     expect(childPage.isDestroyed()).toBe(false);
   });
+
+  it('detaches host references even when SystemInfo or host listener teardown throws, and rejects non-extensible apps before mutating slots', () => {
+    const scopeSymbol = Symbol.for('@lynx-js/lynx-runtime/bts:scope');
+
+    // Non-extensible App fails fast before replacing pre-existing lifecycle slots:
+    const onAppReload = vi.fn();
+    const updateGlobalProps = vi.fn();
+    const callDestroyLifetimeFun = vi.fn();
+    const sealedApp: HostBTSApp = Object.preventExtensions({
+      onAppReload,
+      updateGlobalProps,
+      callDestroyLifetimeFun,
+    });
+    hostGlobal.tt = sealedApp;
+    expect(() => bindPage()).toThrow(TypeError);
+    expect(sealedApp.onAppReload).toBe(onAppReload);
+    expect(sealedApp.updateGlobalProps).toBe(updateGlobalProps);
+    expect(sealedApp.callDestroyLifetimeFun).toBe(callDestroyLifetimeFun);
+
+    // Throwing SystemInfo getter still marks destroyed and detaches scope host refs:
+    const throwingInfoApp: HostBTSApp = {
+      _params: { initData: { seed: 1 } },
+      lynx: Object.defineProperty({}, 'SystemInfo', {
+        get() {
+          throw new Error('SystemInfo getter failed');
+        },
+      }),
+    };
+    hostGlobal.tt = throwingInfoApp;
+    const infoPage = bindPage();
+    expect(() => throwingInfoApp.callDestroyLifetimeFun?.()).toThrow(
+      'SystemInfo getter failed',
+    );
+    expect(infoPage.isDestroyed()).toBe(true);
+    const infoScope = (
+      throwingInfoApp as Record<symbol, {
+        app?: unknown;
+        lynx?: unknown;
+        rawInitData?: unknown;
+      }>
+    )[scopeSymbol];
+    expect(infoScope?.app).toBeUndefined();
+    expect(infoScope?.lynx).toBeUndefined();
+    expect(infoScope?.rawInitData).toBeUndefined();
+
+    // Throwing GlobalEventEmitter.removeListener still marks destroyed and detaches refs:
+    const failingEmitter = {
+      addListener: vi.fn(),
+      removeListener: vi.fn(() => {
+        throw new Error('removeListener failed');
+      }),
+    };
+    const failingEmitterApp: HostBTSApp = {
+      _params: { initData: { seed: 2 } },
+      lynx: {
+        getJSModule: (name: string) =>
+          name === 'GlobalEventEmitter' ? failingEmitter : undefined,
+      },
+    };
+    hostGlobal.tt = failingEmitterApp;
+    const emitterPage = bindPage();
+    emitterPage.onGlobalEvent('evt', vi.fn());
+    expect(() => failingEmitterApp.callDestroyLifetimeFun?.()).toThrow(
+      'removeListener failed',
+    );
+    expect(emitterPage.isDestroyed()).toBe(true);
+    const emitterScope = (
+      failingEmitterApp as Record<symbol, {
+        app?: unknown;
+        lynx?: unknown;
+        rawInitData?: unknown;
+      }>
+    )[scopeSymbol];
+    expect(emitterScope?.app).toBeUndefined();
+    expect(emitterScope?.lynx).toBeUndefined();
+    expect(emitterScope?.rawInitData).toBeUndefined();
+  });
 });
