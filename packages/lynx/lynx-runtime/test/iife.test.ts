@@ -161,10 +161,16 @@ describe('IIFE builds for build-free .lynxml scripts', () => {
     const native = createMockProxy();
     const peer = createMockProxy();
     const flush = vi.fn();
+    const rafQueue: Array<() => void> = [];
+    const raf = vi.fn((cb: () => void) => {
+      rafQueue.push(cb);
+      return rafQueue.length - 1;
+    });
     const events: unknown[] = [];
 
     const sandbox: Record<string, unknown> = {
       __FlushElementTree: flush,
+      requestAnimationFrame: raf,
       lynx: {
         __globalProps: { theme: 'light' },
         getEngine: () => engine,
@@ -189,6 +195,8 @@ LynxRuntime.onUpdateData(function(data, options) {
 });
 LynxRuntime.onMessage('ping', function(payload) {
   record(['msg', payload.step]);
+  LynxRuntime.requestNextFlush();
+  LynxRuntime.requestNextFlush();
   LynxRuntime.sendMessage('pong', { ok: true });
 });
 LynxRuntime.onDestroy(function() {
@@ -221,6 +229,8 @@ function emitInRealm(target, type, payload) {
       ),
     );
     emitInRealm(peer, 'ping', evalInContext('{ step: 1 }'));
+    expect(raf).toHaveBeenCalledTimes(1);
+    rafQueue[0]!();
     emitInRealm(native, '__DestroyLifetime', undefined);
 
     expect(events).toEqual([
@@ -229,11 +239,13 @@ function emitInRealm(target, type, payload) {
       ['msg', 1],
       ['destroy', true],
     ]);
-    expect(flush).toHaveBeenCalledExactlyOnceWith(undefined, {
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(flush).toHaveBeenNthCalledWith(1, undefined, {
       timingFlag: 'flag-1',
       triggerLayout: true,
       __lynx_timing_flag: 'flag-1',
     });
+    expect(flush.mock.calls[1]).toEqual([]);
     expect(peer.dispatched).toEqual([{ type: 'pong', data: { ok: true } }]);
   });
 

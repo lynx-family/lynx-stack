@@ -175,6 +175,10 @@ it('requires typed message payloads and exposes semantic update, flush and pipel
     // @ts-expect-error Reset is input metadata, not a page flush option.
     mts.flushElementTree({ resetPageData: true });
     mts.flushElementTree({ reloadTemplate: true, nativeUpdateDataOrder: 1 });
+    mts.requestNextFlush();
+    expectTypeOf(mts.requestNextFlush).toEqualTypeOf<() => void>();
+    // @ts-expect-error requestNextFlush is strictly parameterless; use flushElementTree(options) for host updates.
+    mts.requestNextFlush({ timingFlag: 't' });
     // @ts-expect-error Native consumes processor results synchronously.
     mts.setDataProcessor(async (data: object) => data);
     // @ts-expect-error Native consumes getter results synchronously.
