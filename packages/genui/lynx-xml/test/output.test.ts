@@ -49,6 +49,44 @@ describe('Lynx XML model output', () => {
     expect(normalizeLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
   });
 
+  test('ignores prose mentions and earlier invalid/incomplete fences when extracting', () => {
+    const response = [
+      'Here is your <!doctype lynx> artifact:',
+      '```txt',
+      '<lynx>',
+      '```',
+      '',
+      'Skeleton:',
+      '```xml',
+      '<lynx engine-version="4.2"><style>.root {}</style></lynx>',
+      '```',
+      '',
+      'Invalid root:',
+      '```xml',
+      '<lynx><script thread="main">1;</script></lynx>',
+      '```',
+      '',
+      '```xml',
+      VALID_ARTIFACT,
+      '```',
+      'Make sure it closes with </lynx>.',
+    ].join('\n');
+    expect(extractLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+    expect(normalizeLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+  });
+
+  test('prefers a complete unfenced artifact over an earlier invalid closed fence', () => {
+    const response = [
+      '```xml',
+      '<lynx></lynx>',
+      '```',
+      '',
+      VALID_ARTIFACT,
+    ].join('\n');
+    expect(extractLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+    expect(normalizeLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+  });
+
   test('keeps an in-progress artifact available to streaming clients', () => {
     expect(extractLynxXmlArtifact(
       '<!doctype lynx>\n<lynx engine-version="4.2">',

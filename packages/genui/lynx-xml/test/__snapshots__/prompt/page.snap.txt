@@ -272,7 +272,7 @@ backdrop-filter, will-change, z-index
 
 #### Responsive Sizing
 
-Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`:
+Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`.
 
 When that pattern does not fit the layout, use `vw` or `vh` directly, or calculate breakpoints in JavaScript and apply explicit classes. `rpx` is Lynx-specific.
 

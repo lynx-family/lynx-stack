@@ -9,6 +9,7 @@
     "directory": "packages/genui/lynx-xml"
   },
   "license": "Apache-2.0",
+  "sideEffects": false,
   "type": "module",
   "exports": {
     ".": {
