@@ -1,0 +1,18 @@
+{
+  "name": "@lynx-js/react-type-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "rstest run"
+  },
+  "dependencies": {
+    "@lynx-js/react": "workspace:*"
+  },
+  "devDependencies": {
+    "@lynx-js/types": "4.1.0",
+    "@rstest/core": "catalog:rstest",
+    "@types/react": "^19.2.18",
+    "typescript": "catalog:"
+  }
+}
