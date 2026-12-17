@@ -8,6 +8,7 @@ import type {
 } from '@rsbuild/core'
 
 import { LAYERS, ReactWebpackPlugin } from '@lynx-js/react-webpack-plugin'
+import { getJavaScriptDevtool } from '@lynx-js/rsbuild-plugin/internal/devtool'
 
 import type { PluginReactLynxOptions } from './pluginReactLynx.js'
 
@@ -37,17 +38,12 @@ function getLoaderOptions(
   options: Required<PluginReactLynxOptions>,
   isMainThread = false,
 ) {
-  const jsSourceMap = typeof output?.sourceMap === 'object'
-    ? output.sourceMap.js
-    : undefined
-  const inlineSourcesContent: boolean = output?.sourceMap === true || !(
-    // `false`
-    output?.sourceMap === false
-    // `false`
-    || output?.sourceMap?.js === false
-    // explicitly disable source content
-    || (typeof jsSourceMap === 'string' && jsSourceMap.includes('nosources'))
-  )
+  const sourceMap = output?.sourceMap
+  const jsSourceMap = typeof sourceMap === 'object'
+    ? getJavaScriptDevtool(sourceMap.js)
+    : sourceMap
+  const inlineSourcesContent = jsSourceMap !== false
+    && !(typeof jsSourceMap === 'string' && jsSourceMap.includes('nosources'))
 
   const {
     compat,

@@ -12,6 +12,7 @@ import type {
 import invariant from 'tiny-invariant'
 import type { UndefinedOnPartialDeep } from 'type-fest'
 
+import { getJavaScriptDevtool } from '../utils/devtool.js'
 import { isLynx } from '../utils/is-lynx.js'
 import { EvalSourceMapDevToolPlugin } from '../webpack/EvalSourceMapDevToolPlugin.js'
 import { SourceMapDevToolPlugin } from '../webpack/SourceMapDevToolPlugin.js'
@@ -82,10 +83,7 @@ export function pluginSourcemap(): RsbuildPlugin {
           applyDropSourceMapAssets(chain)
         }
 
-        function getDevtoolFromSourceMap(): Extract<
-          Rspack.DevTool,
-          string | false
-        > {
+        function getDevtoolFromSourceMap(): Rspack.DevTool {
           const DEFAULT_DEV_DEVTOOL = 'cheap-module-source-map'
 
           switch (typeof output?.sourceMap) {
@@ -157,10 +155,11 @@ function applyDropSourceMapAssets(chain: RspackChain): void {
 
 function applySourceMapPlugin(
   chain: RspackChain,
-  devtool: Rspack.DevTool,
+  configuredDevtool: Rspack.DevTool,
   publicPath: string | undefined,
 ): void {
-  if (devtool === false) {
+  const devtool = getJavaScriptDevtool(configuredDevtool)
+  if (!devtool) {
     return
   }
 
@@ -177,7 +176,9 @@ function applySourceMapPlugin(
     const noSources = devtool.includes('nosources')
     const debugIds = devtool.includes('debugids')
 
+    const perAsset = Array.isArray(configuredDevtool)
     const options = {
+      ...(perAsset && !evalWrapped ? { test: /^[^?]*\.[cm]?js(?:$|\?)/i } : {}),
       filename: inline
         ? null
         : (output?.sourceMapFilename ?? '[file].map[query]'),
@@ -195,11 +196,16 @@ function applySourceMapPlugin(
       debugIds,
     } satisfies UndefinedOnPartialDeep<Rspack.SourceMapDevToolPluginOptions>
 
+    // Rspack still owns CSS maps when Lynx replaces the JavaScript plugin.
+    // A final JavaScript entry overrides earlier `javascript` and `all` entries.
+    const remainingDevtool = perAsset
+      ? configuredDevtool.concat({
+        type: 'javascript',
+        use: false,
+      }) as typeof configuredDevtool
+      : false
     chain
-      // If you want to use a custom configuration for this plugin in development mode
-      // Make sure to disable the default one. I.e. set `devtool: false`.
-      // See: https://webpack.js.org/plugins/source-map-dev-tool-plugin/
-      .devtool(false)
+      .devtool(remainingDevtool)
       .plugin(CHAIN_ID_DEV_SOURCEMAP)
       .when(
         evalWrapped,
