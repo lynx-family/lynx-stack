@@ -1933,8 +1933,8 @@ importers:
         specifier: workspace:*
         version: link:../rspeedy/plugin-react
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../webpack/template-webpack-plugin
@@ -2492,8 +2492,8 @@ importers:
         specifier: workspace:*
         version: link:../plugin-lynx
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../../webpack/template-webpack-plugin
@@ -3652,8 +3652,8 @@ importers:
         specifier: workspace:*
         version: link:../../tools/css-serializer
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../../web-platform/web-core
@@ -3669,9 +3669,6 @@ importers:
       object.groupby:
         specifier: ^1.0.3
         version: 1.0.3
-      tinypool:
-        specifier: ^2.2.0
-        version: 2.2.0
     devDependencies:
       '@lynx-js/test-tools':
         specifier: workspace:*
@@ -5594,8 +5591,8 @@ packages:
     peerDependencies:
       '@lynx-js/react': workspace:*
 
-  '@lynx-js/tasm@0.0.49':
-    resolution: {integrity: sha512-sI+xmLXaMvXWFN5n47kYNHFEMIEpkrz/bVvU2GwvhB26lXfYPdSNedE3bh85vfW/vAmYsB/TbKwtiNhXgN3LDw==}
+  '@lynx-js/tasm@0.0.57':
+    resolution: {integrity: sha512-93x8zE0N8xqwfOFKghiK7KeslZDMIDsnJg/PmFq5ELl/NaDH1QU/DSGKZTD7WgDq/BTI/w2XvKlpdNfaQg/EHg==}
     hasBin: true
 
   '@lynx-js/trace-processor@0.0.1':
@@ -12826,10 +12823,6 @@ packages:
     resolution: {integrity: sha512-Zba82s87IFq9A9XmjiX5uZA/ARWDrB03OHlq+Vw1fSdt0I+4/Kutwy8BP4Y/y/aORMo61FQ0vIb5j44vSo5Pkg==}
     engines: {node: ^18.0.0 || >=20.0.0}
 
-  tinypool@2.2.0:
-    resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
-    engines: {node: ^20.0.0 || >=22.0.0}
-
   tinyrainbow@2.0.0:
     resolution: {integrity: sha512-op4nsTR47R6p0vMUUoYl/a+ljLFVtlfaXkLQmqfLR1qHma1h/ysYk4hEXZ880bf2CYgTskvTa/e196Vd5dDQXw==}
     engines: {node: '>=14.0.0'}
@@ -15800,7 +15793,7 @@ snapshots:
       - react
       - react-dom
 
-  '@lynx-js/tasm@0.0.49': {}
+  '@lynx-js/tasm@0.0.57': {}
 
   '@lynx-js/trace-processor@0.0.1':
     dependencies:
@@ -23624,8 +23617,6 @@ snapshots:
       picomatch: 4.0.7
 
   tinypool@1.1.1: {}
-
-  tinypool@2.2.0: {}
 
   tinyrainbow@2.0.0: {}
 
