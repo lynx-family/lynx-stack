@@ -8,7 +8,12 @@ import type { ContainerNode } from 'preact';
 import { dispatchRootPatch, enqueueRemovalTask, scheduleRemovalCleanup } from './patch/commit.js';
 import type { SnapshotPatch } from './patch/snapshotPatch.js';
 import { withSyncEffectFlush } from '../../core/sync-effect-flush.js';
-import { BackgroundSnapshotRoot, hydrate, pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
+import {
+  BackgroundSnapshotRoot,
+  backgroundSnapshotInstanceManager,
+  hydrate,
+  pageSnapshotRoot,
+} from '../snapshot/backgroundSnapshot.js';
 import type {
   BackgroundSnapshotInstance,
   BackgroundSnapshotRootOptions,
@@ -74,12 +79,32 @@ function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): v
     withSyncEffectFlush(() => {
       render(null, container as unknown as ContainerNode);
     });
+  } catch (error) {
+    if (root !== pageSnapshotRoot) {
+      // A throwing unmount can skip later siblings, including portals outside
+      // the container tree. Scan the manager only on this exceptional path.
+      container.tearDown();
+      for (const node of backgroundSnapshotInstanceManager.values.values()) {
+        if (node.ownerDocument !== root) continue;
+        node.parentNode?.removeChild(node);
+        node.tearDown();
+      }
+      const patch = root.takePatch();
+      if (patch?.length) {
+        try {
+          dispatchRootPatch(root, patch, false, enqueueRemovalTask(root));
+        } catch (dispatchError) {
+          // Preserve the component's original unmount error.
+          lynx.reportError(dispatchError as Error);
+        }
+      }
+    }
+    throw error;
   } finally {
     root.commitTasks.forEach(task => task());
     if (root.removals.length) scheduleRemovalCleanup(root.takeRemovals());
     root.reset();
-    // A throwing componentWillUnmount can leave later siblings attached.
-    if (root !== pageSnapshotRoot) container.tearDown();
+    if (root !== pageSnapshotRoot) backgroundSnapshotInstanceManager.values.delete(container.__id);
   }
 }
 
