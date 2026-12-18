@@ -190,7 +190,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
 
   const snapshotPatch = root.takePatch();
   const patchOptions = takeGlobalPatchOptions();
-  if (!snapshotPatch || (root.status === 'disposed' && !snapshotPatch.length)) {
+  if (!snapshotPatch || (root.disposed && !snapshotPatch.length)) {
     root.onPreHydrationCommit?.();
     applyQueuedRefs();
     return;

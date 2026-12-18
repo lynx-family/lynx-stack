@@ -140,16 +140,15 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
         );
       }
     }
-    // Dispatch before attaching refs so queries observe the inserted nodes.
-    flushPendingRefs(root.refs);
   } catch (error) {
     root.refs.effects.clear();
-    root.refs.delayedUiOps.length = 0;
     throw error;
   } finally {
     if (page) resetGlobalCommitContext();
     scheduleElementTemplateRemovedSubtreeCleanup(removals);
   }
+  // Dispatch before attaching refs so queries observe the inserted nodes.
+  flushPendingRefs(root.refs);
 }
 
 export function installElementTemplateCommitHook(): void {

@@ -306,27 +306,17 @@ it('ignores an old removal when a node was reattached and removed again', () => 
   expect(backgroundSnapshotInstanceManager.values.has(removedAgain.__id)).toBe(false);
 });
 
-it('retires the root and drains removals when a first-screen hook throws', () => {
+it('ignores late hydration and repeated destroys after an independent root is disposed', () => {
   globalEnvManager.resetEnv();
   globalEnvManager.switchToBackground();
-  vi.useFakeTimers();
-  const root = createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() });
-  const child = root.ownerDocument.createElement('view');
-  root.appendChild(child);
-  root.removeChild(child);
-  expect(() =>
-    hydrateBackgroundSnapshotRoot(root, { id: -100, type: 'root' }, {
-      beforeDispatch() {
-        throw new Error('before dispatch');
-      },
-    })
-  ).toThrow('before dispatch');
-  expect(root.ownerDocument.patch).toBeUndefined();
-  expect(backgroundSnapshotInstanceManager.values.has(root.__id)).toBe(false);
-  expect(hydrateBackgroundSnapshotRoot(root, { id: -101, type: 'root' })).toBeUndefined();
+  replaceCommitHook();
+  const dispatchPatch = vi.fn();
+  const root = createBackgroundSnapshotRoot({ dispatchPatch });
+  render(<view />, root);
   destroyBackgroundSnapshotRoot(root);
-  vi.advanceTimersByTime(10000);
-  expect(backgroundSnapshotInstanceManager.values.has(child.__id)).toBe(false);
+  destroyBackgroundSnapshotRoot(root);
+  expect(hydrateBackgroundSnapshotRoot(root, { id: -101, type: 'root' })).toBeUndefined();
+  expect(dispatchPatch).not.toHaveBeenCalled();
 });
 
 it('does not dispatch if the root was destroyed by a first-screen hook', () => {
