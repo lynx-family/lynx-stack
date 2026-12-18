@@ -1933,8 +1933,8 @@ importers:
         specifier: workspace:*
         version: link:../rspeedy/plugin-react
       '@lynx-js/tasm':
-        specifier: 0.0.57
-        version: 0.0.57
+        specifier: 0.0.58
+        version: 0.0.58
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../webpack/template-webpack-plugin
@@ -2492,8 +2492,8 @@ importers:
         specifier: workspace:*
         version: link:../plugin-lynx
       '@lynx-js/tasm':
-        specifier: 0.0.57
-        version: 0.0.57
+        specifier: 0.0.58
+        version: 0.0.58
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../../webpack/template-webpack-plugin
@@ -3659,8 +3659,8 @@ importers:
         specifier: workspace:*
         version: link:../../tools/css-serializer
       '@lynx-js/tasm':
-        specifier: 0.0.57
-        version: 0.0.57
+        specifier: 0.0.58
+        version: 0.0.58
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../../web-platform/web-core
@@ -5598,8 +5598,8 @@ packages:
     peerDependencies:
       '@lynx-js/react': workspace:*
 
-  '@lynx-js/tasm@0.0.57':
-    resolution: {integrity: sha512-93x8zE0N8xqwfOFKghiK7KeslZDMIDsnJg/PmFq5ELl/NaDH1QU/DSGKZTD7WgDq/BTI/w2XvKlpdNfaQg/EHg==}
+  '@lynx-js/tasm@0.0.58':
+    resolution: {integrity: sha512-RxpVpUG33GOIwq4rjhHofPGkXv7/jSCSFPFuLyGJUXEER1skKsV136+fyNQgkYlHnEbwprz9RIbmuCx0JRk3uQ==}
     hasBin: true
 
   '@lynx-js/trace-processor@0.0.1':
@@ -15800,7 +15800,7 @@ snapshots:
       - react
       - react-dom
 
-  '@lynx-js/tasm@0.0.57': {}
+  '@lynx-js/tasm@0.0.58': {}
 
   '@lynx-js/trace-processor@0.0.1':
     dependencies:
