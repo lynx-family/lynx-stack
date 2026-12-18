@@ -1,5 +1,22 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.3.3
+
+### Patch Changes
+
+- Parse an optional top-level `<page>` element tree in `@lynx-js/lynx-xml`: ([#4562](https://github.com/lynx-family/lynx-stack/pull/4562))
+
+  - `@lynx-js/lynx-xml`: Tokenize `<page>` subtrees with `htmlparser2` (XML mode) and decode entities with `entities/decode`, exposing the parsed AST as `result.page` with UTF-16 `offset` on every node and attribute. Allow omitting `<script thread="main">` when `<page>` is present.
+    - **Type change (0.x breaking for existing TypeScript callers)**: `LynxXMLParseSuccess` is now a discriminated union (`type` instead of `interface`, so `interface X extends LynxXMLParseSuccess` no longer compiles and `result.mainThreadScript` is `string | undefined` unless narrowed). Callers that do not handle `<page>` should guard with `if (result.page !== undefined) { ... return; }` (or narrow on `if (result.page === undefined)`) to recover `result.mainThreadScript: string`.
+  - `@lynx-js/rsbuild-plugin`: Explicitly reject `<page>` until lowering support lands.
+- Updated dependencies [[`b49af4d`](https://github.com/lynx-family/lynx-stack/commit/b49af4d4f8be3abd9059641804baa1c2ff14d193), [`689bb01`](https://github.com/lynx-family/lynx-stack/commit/689bb01a2cba539b8492f0a020da14f79051fdd8), [`890be25`](https://github.com/lynx-family/lynx-stack/commit/890be25c4f0ecfde23cab5fe34fee414b708525a), [`9ede30e`](https://github.com/lynx-family/lynx-stack/commit/9ede30ecd55259f7e5212366c363f8c3e329d747), [`00c691f`](https://github.com/lynx-family/lynx-stack/commit/00c691f07494554848aa12e9f5e2c7926b49e308), [`4032d6b`](https://github.com/lynx-family/lynx-stack/commit/4032d6bf53b525d44693e2d4a06285a3005e2ea4), [`31dca31`](https://github.com/lynx-family/lynx-stack/commit/31dca31c8ca0d02bd07f0e970ddf177880e02265), [`b9aa6ca`](https://github.com/lynx-family/lynx-stack/commit/b9aa6ca026640647b8955bfc711e7d9306b066ef), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb), [`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794), [`de74310`](https://github.com/lynx-family/lynx-stack/commit/de743105278bf532b70c98be0983a566de4ccafe)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.7
+  - @lynx-js/template-webpack-plugin@0.17.0
+  - @lynx-js/lynx-xml@0.4.0
+  - @lynx-js/web-rsbuild-server-middleware@0.31.0
+  - @lynx-js/chunk-loading-webpack-plugin@0.4.4
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.7
+
 ## 0.3.2
 
 ### Patch Changes

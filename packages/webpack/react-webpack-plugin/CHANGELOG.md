@@ -1,5 +1,17 @@
 # @lynx-js/react-webpack-plugin
 
+## 0.15.6
+
+### Patch Changes
+
+- Fix `Snapshot not found` when a ReactLynx page renders an empty first screen and uses an external component only on the background thread. Import the corresponding main-thread section in the same loading scope so its snapshots are registered before the first patch. ([#4601](https://github.com/lynx-family/lynx-stack/pull/4601))
+
+- Fix slow builds with cyclic dynamic imports and preserve required snapshot and worklet definitions when multiple paths load the same async module. ([#4585](https://github.com/lynx-family/lynx-stack/pull/4585))
+
+- Accept `@lynx-js/template-webpack-plugin` 0.17 alongside the previously supported versions. ([#4610](https://github.com/lynx-family/lynx-stack/pull/4610))
+- Updated dependencies [[`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
 ## 0.15.5
 
 ### Patch Changes

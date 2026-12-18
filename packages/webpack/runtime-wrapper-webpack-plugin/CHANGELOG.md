@@ -1,5 +1,12 @@
 # @lynx-js/runtime-wrapper-webpack-plugin
 
+## 0.2.7
+
+### Patch Changes
+
+- Updated dependencies [[`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
 ## 0.2.6
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/skill-vanilla-lynx",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Author Vanilla Lynx as build-free XML or Rspeedy projects with Element PAPI.",
   "repository": {
     "type": "git",

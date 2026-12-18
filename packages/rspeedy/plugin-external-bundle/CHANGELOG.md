@@ -1,5 +1,16 @@
 # @lynx-js/external-bundle-rsbuild-plugin
 
+## 0.8.0
+
+### Minor Changes
+
+- Opt into `externalsPresets.reactlynx.startupPreload` to load ReactLynx before application startup and keep imports synchronous. Early main-thread callbacks are replayed after startup. Preloading defaults to asynchronous loading on every platform unless `async` is explicitly set. ([#4597](https://github.com/lynx-family/lynx-stack/pull/4597))
+
+### Patch Changes
+
+- Updated dependencies [[`3c1e0fe`](https://github.com/lynx-family/lynx-stack/commit/3c1e0fe781e76fde8064abeb606495ad906b21eb), [`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.7.0
+
 ## 0.7.1
 
 ### Patch Changes
