@@ -561,9 +561,14 @@ export class ExternalsLoadingPlugin {
           const { name, external, globalObject } = entry;
           if (!external.url && !external.bundlePath) continue;
           const mount = globalObject + ':' + name;
-          // Subpaths consume an existing namespace. An async subpath must not
-          // replace its synchronous root loader with a Promise.
-          if (Array.isArray(external.libraryName) && mounts.has(mount)) {
+          // Synchronous imports read the namespace immediately. Async imports
+          // can await a plain value, so prefer a sync loader in either order.
+          const existing = mounts.get(mount);
+          if (
+            existing && external.async !== false
+            && (existing.external.async === false
+              || Array.isArray(external.libraryName))
+          ) {
             continue;
           }
           mounts.set(mount, entry);
@@ -956,9 +961,7 @@ ${compiler.webpack.RuntimeGlobals.startup} = () => {
             undefined,
             accessor
               ? `Promise.resolve(${mount}).then(function (m) { return m${accessor}; })`
-              : (typeof isAsync === 'function'
-                ? `Promise.resolve(${mount})`
-                : mount),
+              : `Promise.resolve(${mount})`,
             'promise',
           );
         }

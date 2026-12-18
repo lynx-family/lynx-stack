@@ -208,3 +208,54 @@ it.each([false, true])(
     }
   },
 );
+
+it.each([false, true])(
+  'keeps a sync subpath usable alongside an async root (root first: %s)',
+  async rootFirst => {
+    const shared = { url: 'shop.bundle', background: { sectionPath: 'shop' } };
+    const root = new ExternalsLoadingPlugin({
+      ...layers,
+      externals: { shop: { ...shared, libraryName: 'Shop', async: true } },
+    });
+    const subpath = new ExternalsLoadingPlugin({
+      ...layers,
+      externals: {
+        'shop/cart': { ...shared, libraryName: ['Shop', 'cart'], async: false },
+      },
+    });
+    const sources = await compile(
+      rootFirst ? [root, subpath] : [subpath, root],
+      {
+        sync: {
+          import:
+            'data:text/javascript,import { count } from "shop/cart"; globalThis.count = count();',
+          layer: 'background',
+        },
+        both: {
+          import:
+            'data:text/javascript,import { cart } from "shop"; import { count } from "shop/cart"; globalThis.count = cart.count() + count();',
+          layer: 'background',
+        },
+      },
+    );
+    for (const [entry, source] of sources) {
+      const context = {
+        count: 0,
+        lynx: {
+          fetchBundle: (url: string) => {
+            const response = { code: 0, url };
+            return {
+              wait: () => response,
+              then: (cb: (value: object) => void) => cb(response),
+            };
+          },
+          getCustomSectionSync: () => undefined,
+          loadScript: () => ({ cart: { count: () => 1 } }),
+        },
+      };
+      runInNewContext(source, context);
+      if (entry === 'both') await setImmediate();
+      expect(context.count).toBe(entry === 'both' ? 2 : 1);
+    }
+  },
+);
