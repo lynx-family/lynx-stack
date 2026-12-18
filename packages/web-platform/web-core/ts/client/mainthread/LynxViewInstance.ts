@@ -36,6 +36,7 @@ import {
   disposeHostContexts,
   LynxEngineContextImpl,
 } from './LynxEngineContext.js';
+import { runMarkupResources } from './runMarkupResources.js';
 import { templateManager } from './TemplateManager.js';
 import { loadAllWebElements } from '../webElementsDynamicLoader.js';
 // @ts-expect-error
@@ -91,6 +92,7 @@ export class LynxViewInstance implements AsyncDisposable {
   #bundleLoadCache: Map<string, Promise<unknown>> = new Map();
   #pageConfig?: PageConfig;
   private disposed = false;
+  private markupController?: AbortController;
   #mtsScriptsExecuted = false;
   #initDataProcessorName?: string;
   #nativeModulesMap: NativeModulesMap;
@@ -266,6 +268,49 @@ export class LynxViewInstance implements AsyncDisposable {
     this.#replacedStyleSheets.set(entryUrl, base64Bundle);
   }
 
+  #startWebWorker(processedData: Cloneable) {
+    this.backgroundThread.startWebWorker(
+      processedData,
+      this.globalprops,
+      templateManager.getBundle(this.templateUrl)!.config!.cardType,
+      templateManager.getBundle(this.templateUrl)?.customSections as Record<
+        string,
+        Cloneable
+      >,
+      this.#nativeModulesMap,
+      this.#napiModulesMap,
+    );
+  }
+
+  async #runMarkupResources(resources: string, urlMap: Record<string, string>) {
+    this.markupController = new AbortController();
+    const styles = await runMarkupResources(
+      JSON.parse(resources),
+      this.parentDom,
+      this.mtsRealm,
+      urlMap,
+      this.markupController.signal,
+      (source, async) => {
+        // A background tag may precede main-thread data processing.
+        this.#startWebWorker(this.initData);
+        void this.backgroundThread.runMarkupScript(source, async);
+      },
+    );
+    if (!styles.length || this.disposed) return;
+    const sheet = await templateManager.compileMarkupStyles(
+      styles,
+      this.#pageConfig?.enableCSSSelector === 'true',
+      [this.transformVW, this.transformVH, this.transformREM, this.transformSP],
+    );
+    try {
+      if (!this.disposed) {
+        this.mtsWasmBinding.wasmContext?.push_style_sheet(sheet, undefined);
+      }
+    } finally {
+      sheet.free();
+    }
+  }
+
   async onMTSScriptsLoaded(currentUrl: string, isLazy: boolean) {
     if (this.disposed) return;
     this.backgroundThread.markTiming('lepus_execute_start');
@@ -282,6 +327,18 @@ export class LynxViewInstance implements AsyncDisposable {
       await this.mtsRealm.loadScript(
         urlMap['root'],
       );
+      if (this.disposed) return;
+      const resources = this.#pageConfig?.lynxXMLResources;
+      if (resources && currentUrl === this.templateUrl) {
+        try {
+          await this.#runMarkupResources(resources, urlMap);
+        } catch (error) {
+          console.error(
+            '[lynx-web] Failed to process Lynx XML resources',
+            error,
+          );
+        }
+      }
       if (this.disposed) return;
       this.onMTSScriptsExecuted();
     }
@@ -318,17 +375,7 @@ export class LynxViewInstance implements AsyncDisposable {
       )
       : this.initData;
     this.backgroundThread.markTiming('data_processor_end');
-    this.backgroundThread.startWebWorker(
-      processedData,
-      this.globalprops,
-      templateManager.getBundle(this.templateUrl)!.config!.cardType,
-      templateManager.getBundle(this.templateUrl)?.customSections as Record<
-        string,
-        Cloneable
-      >,
-      this.#nativeModulesMap,
-      this.#napiModulesMap,
-    );
+    this.#startWebWorker(processedData);
     if (this.isSSR) {
       this.rootDom.querySelector('[part="page"]')?.remove();
     }
@@ -515,6 +562,7 @@ export class LynxViewInstance implements AsyncDisposable {
 
   async [Symbol.asyncDispose]() {
     this.disposed = true;
+    this.markupController?.abort();
     // Give the card a chance to clean up (remove element listeners, notify the
     // background thread) while the element tree and wasmContext are still
     // alive. Mirrors the `__DestroyLifetime` dispatch in

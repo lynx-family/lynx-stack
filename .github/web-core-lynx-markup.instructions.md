@@ -11,3 +11,5 @@ When `<page>` is present in Web Core, lower it into `lepusCode.root` wrapped in 
 When encoding a Lynx XML card for Web, always register the fixed `/app-service.js` manifest entry expected by Lynx Core. Preserve an explicit background script verbatim; when the optional background block is absent, synthesize an empty chunk instead of omitting the entry and allowing a network fallback.
 
 Parse the optional root `config` attribute as a JSON object in the shared LynXML parser. Merge its keys over the markup defaults in Web Core so the existing `pageConfig` encoder handles their wire representation.
+
+Use `parseLynxXMLResources` for Web Core markup and keep the single-section `parseLynxXML` contract for existing consumers. Preserve the original bundle layout for single inline sections. For repeated scripts or external sources, resolve URLs only against an explicit preceding `<base href="..."/>` and preserve declaration order in the bundle. Fetch resources per view, including when the containing bundle is cached. Keep the CSS encoder behind the decode worker's lazy import and parse each stylesheet independently before combining rules in declaration order.

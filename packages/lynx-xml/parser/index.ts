@@ -24,7 +24,7 @@
  * ```
  */
 
-export { parseLynxXML } from './parseLynxXML.js';
+export { parseLynxXML, parseLynxXMLResources } from './parseLynxXML.js';
 export type {
   LynxXMLAttribute,
   LynxXMLChildNode,
@@ -34,6 +34,8 @@ export type {
   LynxXMLParseResult,
   LynxXMLParseSuccess,
   LynxXMLParseSuccessBase,
+  LynxXMLResource,
+  LynxXMLResourceDocument,
   LynxXMLTextNode,
 } from './parseLynxXML.js';
 export { validateLynxXMLPage } from './validateLynxXMLPage.js';

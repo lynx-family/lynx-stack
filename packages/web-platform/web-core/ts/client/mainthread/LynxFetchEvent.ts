@@ -25,8 +25,9 @@ const responses = new WeakMap<LynxFetchEvent, Promise<Response>>();
  * `FetchEvent` does.
  *
  * It is fired for the template bundles of the view (the card, its lazy
- * components and its external bundles) and for the scripts its background
- * thread loads asynchronously over http(s). It bubbles and is composed, so a
+ * components and its external bundles), for external Lynx XML scripts and
+ * styles over HTTP(S), and for scripts loaded asynchronously by the background
+ * thread over HTTP(S). It bubbles and is composed, so a
  * listener on an ancestor can answer for several views; the view is the
  * event's `target`.
  *
