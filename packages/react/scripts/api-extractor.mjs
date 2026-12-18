@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Extractor, ExtractorConfig } from '@microsoft/api-extractor';
 
-for (const file of ['api-extractor.json', 'api-extractor.transfer.json']) {
+for (const file of ['api-extractor.json', 'api-extractor.transfer.json', 'api-extractor.page.json']) {
   const config = ExtractorConfig.loadFileAndPrepare(fileURLToPath(new URL(`../${file}`, import.meta.url)));
   const result = Extractor.invoke(config, {
     localBuild: process.argv.includes('--local'),

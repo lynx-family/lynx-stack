@@ -1,0 +1,178 @@
+.deal {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border-radius: 23rpx;
+  overflow: hidden;
+}
+.media {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #f0f0f0;
+}
+.cover, .poster {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+.brand {
+  color: #0a0a0a;
+  font-weight: bold;
+  font-size: 38rpx;
+}
+.poster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.large {
+  font-size: 103rpx;
+  line-height: 112rpx;
+  font-weight: bold;
+  color: white;
+}
+.slogan {
+  font-size: 28rpx;
+  color: #ffffff;
+  margin-top: 16rpx;
+}
+.distance, .ad, .play {
+  position: absolute;
+  left: 17rpx;
+  bottom: 17rpx;
+  background-color: rgba(0, 0, 0, 0.5);
+  border-radius: 8rpx;
+  padding: 5rpx 10rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  color: #ffffff;
+  font-size: 20rpx;
+}
+.km {
+  color: white;
+  font-size: 21rpx;
+  line-height: 28rpx;
+}
+.pin {
+  width: 15rpx;
+  height: 15rpx;
+  background-color: white;
+  border-radius: 50% 50% 0 50%;
+  transform: rotate(45deg);
+  margin-right: 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dot {
+  width: 6rpx;
+  height: 6rpx;
+  background-color: #777777;
+  border-radius: 50%;
+}
+.ad {
+  left: auto;
+  right: 16rpx;
+  background-color: rgba(0, 0, 0, 0.18);
+  font-size: 16rpx;
+}
+.play {
+  bottom: auto;
+  top: 15rpx;
+}
+.info {
+  height: 196rpx;
+  box-sizing: border-box;
+  padding: 10rpx 17rpx 12rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.title {
+  color: #1a1a23;
+  font-size: 28rpx;
+  line-height: 38rpx;
+  height: 76rpx;
+  text-overflow: ellipsis;
+}
+.promo {
+  font-size: 23rpx;
+  color: #fb3357;
+}
+.price-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.amount, .yuan {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: #fa3055;
+}
+.yuan {
+  font-size: 24rpx;
+  margin-top: 7rpx;
+}
+.old {
+  color: #acacac;
+  font-size: 22rpx;
+  text-decoration: line-through;
+  margin-left: 9rpx;
+}
+.sales {
+  margin-left: auto;
+  color: #929292;
+  font-size: 22rpx;
+}
+.hot {
+  background-color: #ac2427;
+  padding-bottom: 20rpx;
+}
+.tagline {
+  font-size: 23rpx;
+  color: #ffeab8;
+  border: 1rpx solid #f8c580;
+  border-radius: 7rpx;
+  padding: 4rpx 14rpx;
+  margin-bottom: 12rpx;
+}
+.headline {
+  color: #ffe9aa;
+  font-weight: bold;
+  font-size: 55rpx;
+}
+.new {
+  color: #00a687;
+  font-size: 22rpx;
+  margin-left: 16rpx;
+}
+.coupon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-start;
+  background-color: #fff2eb;
+  border-radius: 10rpx;
+  padding: 6rpx 10rpx;
+}
+.ticket {
+  font-size: 19rpx;
+  font-weight: bold;
+  color: #ffffff;
+  background-color: #fa6831;
+  border-radius: 5rpx;
+  padding: 0 4rpx;
+}
+.voucher {
+  color: #f26128;
+  font-size: 23rpx;
+}

@@ -94,6 +94,10 @@ export default defineConfig({
       },
       { find: '@lynx-js/react/internal', replacement: path.resolve(__dirname, './src/internal.ts') },
       {
+        find: '@lynx-js/react/experimental/page',
+        replacement: path.resolve(__dirname, './src/snapshot/experimental/page.ts'),
+      },
+      {
         find: '@lynx-js/react/experimental/transfer',
         replacement: path.resolve(__dirname, './src/snapshot/experimental/transfer.ts'),
       },

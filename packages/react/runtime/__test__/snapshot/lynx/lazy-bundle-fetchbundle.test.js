@@ -235,6 +235,26 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
     expect(thenCalled).toBe(true);
   });
 
+  test('a cached module still prepares styles for a second document', async () => {
+    waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+    const { lazyStyleHooks } = await import('../../../src/core/lynx/lazyStyles');
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+    for (const id of ['A', 'B']) {
+      const page = { id, version: 0 };
+      lazyStyleHooks.request = () => page;
+      await loadLazyBundle('foo', 'sync');
+      await loadLazyBundle('foo', 'sync');
+      expect(callLepusMethod).toHaveBeenLastCalledWith(
+        'rLynxPrepareLazyBundleMTS',
+        { url: 'foo', host: undefined, page },
+        expect.any(Function),
+      );
+    }
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    expect(callLepusMethod).toHaveBeenCalledTimes(2);
+  });
+
   test('a repeat sync load is served from the success cache (no re-fetch/prepare)', async () => {
     waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
     loadScript.mockReturnValueOnce({ default: 'BG' });

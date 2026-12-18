@@ -14,8 +14,10 @@ import { SnapshotInstance } from '../snapshot/snapshot.js';
 import { applyRefQueue, clearRootRefQueue } from '../snapshot/workletRef.js';
 
 /** Prepares an independent first screen without depending on the page root. */
-export function createMainThreadSnapshotRoot(jsx: ReactNode): { root: SnapshotInstance; scope: WorkletRootScope } {
-  const scope = new WorkletRootScope();
+export function createMainThreadSnapshotRoot(
+  jsx: ReactNode,
+  scope: WorkletRootScope = new WorkletRootScope(),
+): { root: SnapshotInstance; scope: WorkletRootScope } {
   const root = withWorkletRoot(scope, () => new SnapshotInstance('root'));
   try {
     withWorkletRoot(scope, () => {
@@ -33,6 +35,7 @@ export function attachMainThreadSnapshotRoot(
   root: SnapshotInstance,
   scope: WorkletRootScope,
   host: FiberElement,
+  pageOptions?: FlushOptions,
 ): void {
   root.__elements = [host];
   root.__element_root = host;
@@ -44,7 +47,8 @@ export function attachMainThreadSnapshotRoot(
     __pendingListUpdates.flush();
     applyRefQueue();
   });
-  __FlushElementTree(__page, {});
+  if (pageOptions) __FlushElementTree(host, pageOptions);
+  else __FlushElementTree(__page, {});
 }
 
 /** Retires attached, portaled and detached nodes belonging to one host root. */

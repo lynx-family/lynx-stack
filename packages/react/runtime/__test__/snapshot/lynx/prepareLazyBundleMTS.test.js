@@ -56,6 +56,25 @@ describe('prepareLazyBundleMTS handler', () => {
     return globalThis.rLynxPrepareLazyBundleMTS({ url, host });
   }
 
+  test('evaluates once and routes the cached sheet independently to each document', async () => {
+    const { lazyStyleHooks } = await import('../../../src/core/lynx/lazyStyles');
+    const adopt = lazyStyleHooks.adopt = vi.fn();
+    thenMock.mockImplementationOnce(cb => cb({ code: 0, url: 'u' }));
+    const sheet = { id: 'sheet' };
+    loadStyleSheet.mockReturnValueOnce(sheet);
+    for (const id of ['A', 'B']) {
+      const page = { id, version: 0 };
+      globalThis.rLynxPrepareLazyBundleMTS({ url: 'foo', host: HOST, page });
+      expect(adopt).toHaveBeenCalledWith(page, 'foo', sheet);
+    }
+    expect(adoptStyleSheet).not.toHaveBeenCalled();
+    invoke('foo');
+    invoke('foo');
+    expect(adoptStyleSheet).toHaveBeenCalledTimes(1);
+    expect(loadScript).toHaveBeenCalledTimes(1);
+    expect(loadStyleSheet).toHaveBeenCalledTimes(1);
+  });
+
   test('happy path: loadScript(main-thread) → evaluate(url) → host handler → CSS adopt', () => {
     thenMock.mockImplementationOnce((cb) => cb({ code: 0, url: 'u' }));
     const evaluate = vi.fn(() => ({ chunk: 'x' }));

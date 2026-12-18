@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { lazyStyleHooks } from './lazyStyles.js';
+
 // Inlined rather than imported from `snapshot/` so this `core/` module stays
 // free of runtime-backend dependencies (enforced by
 // `guardrails/snapshot-containment`). `PREPARE_LAZY_BUNDLE_MTS` must stay in
@@ -20,6 +22,7 @@ const PREPARE_LAZY_BUNDLE_MTS = 'rLynxPrepareLazyBundleMTS';
 // on success — a failed load stays out of the cache and can be retried, exactly
 // like `prepareLazyBundleMTS`'s main-thread cache.
 const fetchBundleBgCache = new Map<string, unknown>();
+let preparedDocuments: WeakMap<object, Set<string>> | undefined;
 
 /**
  * To make code below works
@@ -223,7 +226,7 @@ export const loadLazyBundle: <
           bundleName: response.url,
         })(source);
         const styleSheet = __LoadStyleSheet(SECTION_CSS, response.url);
-        if (styleSheet !== null) {
+        if (styleSheet && !lazyStyleHooks.sync?.(source, styleSheet)) {
           __AdoptStyleSheet(styleSheet);
         }
       } catch {
@@ -233,8 +236,27 @@ export const loadLazyBundle: <
       r.then = makeSyncThen(result);
       return r;
     } else if (__JS__) {
+      const page = lazyStyleHooks.request?.();
+      const payload = page ? { url: source, host, page } : { url: source, host };
+      let prepared: Set<string> | undefined;
+      // Ordinary bundles only need the module cache. Track adoption separately
+      // when a host requests per-document styles, including the default document.
+      if (lazyStyleHooks.request) {
+        const owner = page ?? lazyStyleHooks.request;
+        preparedDocuments ??= new WeakMap();
+        prepared = preparedDocuments.get(owner);
+        if (!prepared) preparedDocuments.set(owner, prepared = new Set());
+      }
       const cached = fetchBundleBgCache.get(source);
       if (cached !== undefined) {
+        if (prepared && !prepared.has(source)) {
+          try {
+            lynx.getNativeApp().callLepusMethod(PREPARE_LAZY_BUNDLE_MTS, payload, () => {});
+            prepared.add(source);
+          } catch (e) {
+            return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+          }
+        }
         const r: Promise<T> = Promise.resolve(cached as T);
         r.then = makeSyncThen(cached as T);
         return r;
@@ -268,13 +290,14 @@ export const loadLazyBundle: <
         try {
           lynx.getNativeApp().callLepusMethod(
             PREPARE_LAZY_BUNDLE_MTS,
-            { url: source, host },
+            payload,
             () => {},
           );
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
         // Fully loaded and prepared — cache so repeat loads skip the work above.
+        prepared?.add(source);
         fetchBundleBgCache.set(source, result);
         const r: Promise<T> = Promise.resolve(result);
         r.then = makeSyncThen(result);
@@ -311,10 +334,11 @@ export const loadLazyBundle: <
           try {
             lynx.getNativeApp().callLepusMethod(
               PREPARE_LAZY_BUNDLE_MTS,
-              { url: source, host },
+              payload,
               () => {
                 // Fully loaded and MT-prepared — cache so repeat loads skip
                 // the fetch / background eval / MT prepare above.
+                prepared?.add(source);
                 fetchBundleBgCache.set(source, btsResult);
                 resolve(btsResult);
               },

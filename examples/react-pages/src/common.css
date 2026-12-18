@@ -1,0 +1,80 @@
+.card {
+  height: 50%;
+  width: 10%;
+}
+.panel {
+  width: 100%;
+  height: 100%;
+  background-color: #ffffff;
+  border-radius: 30rpx;
+  padding: 32rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.name {
+  font-size: 34rpx;
+  font-weight: bold;
+  color: #142039;
+}
+.file {
+  font-size: 21rpx;
+  color: #576a82;
+  padding: 8rpx 16rpx;
+  border-radius: 14rpx;
+  background-color: #f2f5fa;
+}
+.meter {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.selector {
+  font-size: 26rpx;
+  color: #3c4b60;
+}
+.percent {
+  font-weight: bold;
+  font-size: 46rpx;
+}
+.track {
+  margin-top: 14rpx;
+  width: 100%;
+  height: 40rpx;
+  justify-content: center;
+  display: flex;
+  flex-direction: column;
+}
+.card {
+  border-radius: 12rpx;
+}
+.count {
+  font-size: 23rpx;
+  color: #63748a;
+}
+.button {
+  padding: 16rpx 32rpx;
+  border-radius: 18rpx;
+}
+.button-label {
+  font-size: 23rpx;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.viewport-probe {
+  width: 50vw;
+  height: 25vh;
+}
+@media (orientation: landscape) {
+  .viewport-probe {
+    height: 50vh;
+  }
+}

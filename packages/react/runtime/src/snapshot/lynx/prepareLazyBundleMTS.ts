@@ -3,13 +3,31 @@
 // LICENSE file in the root directory of this source tree.
 
 import { SECTION_CSS, SECTION_MAIN_THREAD } from './lazyBundleConstants.js';
+import { lazyStyleHooks } from '../../core/lynx/lazyStyles.js';
+import type { LazyPage } from '../../core/lynx/lazyStyles.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
 
-const cache = new Set<string>();
+interface PreparedBundle {
+  sheet?: StyleSheet;
+  defaultAdopted?: boolean;
+}
 
-function prepareLazyBundleMTS(payload: { url: string; host?: string }): void {
-  const { url, host } = payload;
-  if (cache.has(url)) return;
+const cache = new Map<string, PreparedBundle>();
+
+function prepareLazyBundleMTS(payload: { url: string; host?: string; page?: LazyPage }): void {
+  const { url, host, page } = payload;
+  function adopt(entry: PreparedBundle): void {
+    if (!entry.sheet) return;
+    if (page) {
+      // An expired page must never fall through to the default document.
+      lazyStyleHooks.adopt?.(page, url, entry.sheet);
+    } else if (!entry.defaultAdopted) {
+      __AdoptStyleSheet(entry.sheet);
+      entry.defaultAdopted = true;
+    }
+  }
+  const cached = cache.get(url);
+  if (cached) return adopt(cached);
   let handler;
   try {
     handler = lynx.fetchBundle(url, {});
@@ -27,7 +45,8 @@ function prepareLazyBundleMTS(payload: { url: string; host?: string }): void {
     // pinned a failed fetch/non-zero response and blocked the retry above.
     // A subsequent `loadScript` throw below is a BG-only bundle (deterministic,
     // not retryable), so caching here is still correct.
-    cache.add(url);
+    const entry: PreparedBundle = {};
+    cache.set(url, entry);
     let loaded: unknown;
     try {
       const evaluate = lynx.loadScript<(entry: string) => unknown>(
@@ -55,8 +74,9 @@ function prepareLazyBundleMTS(payload: { url: string; host?: string }): void {
     if (typeof processEvalResult === 'function') {
       processEvalResult(() => loaded, url);
     }
-    const styleSheet = __LoadStyleSheet(SECTION_CSS, response.url);
-    if (styleSheet !== null) __AdoptStyleSheet(styleSheet);
+    const sheet = __LoadStyleSheet(SECTION_CSS, response.url);
+    if (sheet) entry.sheet = sheet;
+    adopt(entry);
   });
 }
 

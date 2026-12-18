@@ -7,6 +7,8 @@ import { dropFunctionCallReturnIds } from '../../core/thread-function-call/retur
 
 /** Main-thread execution lifetime, independent of the page's hydration epoch. */
 export class WorkletRootScope {
+  /** Optional execution wrapper supplied by a host with independent documents. */
+  declare runInScope?: <T>(callback: () => T) => T;
   hydrated = false;
   disposed = false;
   readonly functionReturnIds: Set<number> = new Set<number>();
@@ -36,7 +38,7 @@ export function withWorkletRoot<T>(root: WorkletRootScope | undefined, callback:
   const previous = executingRoot;
   executingRoot = root;
   try {
-    return callback();
+    return root !== previous && root?.runInScope ? root.runInScope(callback) : callback();
   } finally {
     executingRoot = previous;
   }

@@ -248,7 +248,7 @@ describe('snapshot containment guardrails', () => {
             const resolved = stripModuleExtension(path.resolve(path.dirname(file), specifier));
             return isWithinDir(resolved, experimentalDir) || isWithinDir(resolved, experimentalLibDir);
           }
-          return /^@lynx-js\/react(?:\/runtime\/(?:src|lib)|-runtime\/(?:src|lib))?\/(?:experimental\/transfer|snapshot\/experimental)(?:\/|$)/
+          return /^@lynx-js\/react(?:\/runtime\/(?:src|lib)|-runtime\/(?:src|lib))?\/(?:experimental\/(?:page|transfer)|snapshot\/experimental)(?:\/|$)/
             .test(specifier);
         })
       )
@@ -264,11 +264,39 @@ describe('snapshot containment guardrails', () => {
 
     expect(transferCouplingOffenders).toEqual([]);
 
-    const transferRegistryOffenders = mainlineSources
-      .filter((file) => /\bTransferRegistry\b/.test(fs.readFileSync(file, 'utf8')))
+    const registryOffenders = mainlineSources
+      .filter((file) => /\b(?:TransferRegistry|PageRegistry)\b/.test(fs.readFileSync(file, 'utf8')))
       .map((file) => toPosixPath(path.relative(runtimeRoot, file)));
 
-    expect(transferRegistryOffenders).toEqual([]);
+    expect(registryOffenders).toEqual([]);
+  });
+
+  test('keeps native page bindings out of ordinary, Transfer and Element Template runtimes', () => {
+    const pageDir = path.join(srcRoot, 'snapshot', 'experimental', 'page');
+    const pageBindings = /\b__(?:EnterPage|LeavePage|ReleasePage)\b/;
+    const offenders = walkFiles(srcRoot)
+      .filter(file => !isWithinDir(file, pageDir))
+      .filter(file => pageBindings.test(fs.readFileSync(file, 'utf8')))
+      .map(file => toPosixPath(path.relative(runtimeRoot, file)));
+    expect(offenders).toEqual([]);
+  });
+
+  test('keeps the native page and transfer protocols independent', () => {
+    const dir = path.join(srcRoot, 'snapshot', 'experimental');
+    for (const [entry, other] of [['page', 'transfer'], ['transfer', 'page']] as const) {
+      const files = [path.join(dir, entry + '.ts'), ...walkFiles(path.join(dir, entry))];
+      for (const file of files) {
+        const imports = getModuleSpecifiers(file);
+        expect(imports.filter(specifier =>
+          specifier.split('/').includes(other)
+          || specifier.endsWith('/' + other + '.js')
+        )).toEqual([]);
+        const otherProtocol = entry === 'page'
+          ? /TransferRegistry|transferId|transfer-view|__\w*Transfer/
+          : /PageRegistry|__Page(?:Create|Frame|Patch|Update|Destroy|Resize|Reload)/;
+        expect(fs.readFileSync(file, 'utf8')).not.toMatch(otherProtocol);
+      }
+    }
   });
 
   test('prevents transform output from referencing untracked old runtime source paths', () => {
