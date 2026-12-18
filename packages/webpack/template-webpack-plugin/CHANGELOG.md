@@ -1,5 +1,12 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.17.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/web-core@0.31.1
+
 ## 0.17.0
 
 ### Minor Changes

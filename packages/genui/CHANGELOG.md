@@ -1,5 +1,14 @@
 # @lynx-js/genui
 
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+  - @lynx-js/react-rsbuild-plugin@0.22.10
+  - @lynx-js/rsbuild-plugin@0.3.4
+
 ## 0.10.0
 
 ### Minor Changes
