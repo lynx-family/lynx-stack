@@ -8,7 +8,7 @@ import type { Command } from 'commander'
 import color from 'picocolors'
 
 import type { CommonOptions } from './commands.js'
-import { exit } from './exit.js'
+import { exit, registerBeforeExit } from './exit.js'
 import { createRspeedy } from '../create-rspeedy.js'
 import { init } from './init.js'
 
@@ -38,7 +38,10 @@ export async function preview(
       )
     }
 
-    await rspeedy.preview()
+    const result = await rspeedy.preview()
+    if (result?.server?.close) {
+      registerBeforeExit(result.server.close)
+    }
   } catch (error) {
     logger.error('Failed to start preview server.')
     logger.error(error)
