@@ -9,7 +9,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createBackgroundSnapshotRoot, hydrateBackgroundSnapshotRoot } from '../../../src/snapshot/lifecycle/root';
 import { replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
-import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
 import {
   createPageTiming,
@@ -1080,7 +1079,7 @@ describe('independent root timing isolation', () => {
     render(<EarlyUpdate />, createBackgroundSnapshotRoot({ dispatchPatch: vi.fn() }));
     render(<EarlyUpdate />, __root);
     expect(timing).not.toHaveBeenCalled();
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
   });
 
   it('does not start or leak page timing state when a root without timing renders or updates', async function() {
@@ -1156,7 +1155,7 @@ describe('independent root timing isolation', () => {
     expect(lynx.performance.__functionCallHistory).toEqual([]);
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
     expect(pageTiming.pipeline).toBeUndefined();
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageSnapshotRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
 
     // Even if a page pipeline is currently active, a root without timing must
     // not flip needTimestamps on the page pipeline.

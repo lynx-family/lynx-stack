@@ -9,7 +9,6 @@ import { beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { setupPage, snapshotInstanceManager } from '../../../src/snapshot';
 import { BackgroundSnapshotRoot, pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { initProfileHook } from '../../../src/snapshot/debug/profileHooks';
-import { globalPatchOptions } from '../../../src/snapshot/lifecycle/patch/commit';
 import { useState } from '../../../src/index';
 import { globalEnvManager } from '../utils/envManager';
 import {
@@ -364,11 +363,11 @@ describe('profile', () => {
       update = setValue;
       return <view />;
     }
-    const previousFlowIds = globalPatchOptions.flowIds;
+    const previousFlowIds = pageSnapshotRoot.commit.flowIds;
     onTestFinished(() => {
-      globalPatchOptions.flowIds = previousFlowIds;
+      pageSnapshotRoot.commit.flowIds = previousFlowIds;
     });
-    globalPatchOptions.flowIds = undefined;
+    pageSnapshotRoot.commit.flowIds = undefined;
     render(<App />, scratch);
     lynx.performance.profileMark.mockClear();
     lynx.performance.profileFlowId.mockClear();

@@ -94,6 +94,8 @@ describe('initProfileHook installation', () => {
     options[DIFFED]?.(vnode);
 
     if (target === 'background') {
+      const { pageElementTemplateRoot } = await import('../../../src/element-template/background/instance.js');
+      instance[PARENT_DOM] = pageElementTemplateRoot.createElement('view') as unknown as import('preact').ContainerNode;
       options[COMMIT]?.(vnode, commitQueue);
       expect(oldCommit.mock.calls).toEqual([[vnode, commitQueue]]);
       expect(oldCommit.mock.contexts).toEqual([undefined]);

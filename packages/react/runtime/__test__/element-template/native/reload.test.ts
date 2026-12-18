@@ -115,7 +115,8 @@ vi.mock('../../../src/element-template/debug/profile.js', () => ({
   profileStart: vi.fn(),
 }));
 
-vi.mock('preact', () => ({
+vi.mock('preact', async importOriginal => ({
+  ...await importOriginal<typeof import('preact')>(),
   render: vi.fn(),
 }));
 

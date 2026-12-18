@@ -28,6 +28,24 @@ vi.mock('@lynx-js/lynx-runtime/mts', async importOriginal => {
   }
 });
 
+// ET source tests load both entrypoints in one realm. Register the BTS
+// commit hook before profiling (the device order), and keep that chain
+// separate from MTS commits, which have no background component.
+vi.mock('../../../src/element-template/native/index.js', async importOriginal => {
+  if (!globalThis.__BACKGROUND__ || !globalThis.__MAIN_THREAD__) return importOriginal();
+  const { options } = await import('preact');
+  const { COMMIT } = await import('../../../src/shared/render-constants.js');
+  const { installElementTemplateCommitHook } = await import('../../../src/element-template/background/commit-hook.js');
+  const main = options[COMMIT];
+  installElementTemplateCommitHook();
+  const entry = await importOriginal();
+  const background = options[COMMIT];
+  options[COMMIT] = function(...args) {
+    return (globalThis.__MAIN_THREAD__ ? main : background)?.apply(this, args);
+  };
+  return entry;
+});
+
 globalThis.__REGISTER_ELEMENT_TEMPLATES__ = registerTemplates;
 
 injectGlobals();

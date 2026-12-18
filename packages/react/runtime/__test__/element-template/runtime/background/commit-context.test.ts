@@ -4,7 +4,6 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { resetGlobalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundElementTemplateRoot,
@@ -19,7 +18,7 @@ describe('ElementTemplate commit context', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
     pageElementTemplateRoot.reset();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
   });
 
   it('rotates the page document command stream when taking ops', () => {

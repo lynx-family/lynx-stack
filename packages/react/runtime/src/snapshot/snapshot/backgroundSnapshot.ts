@@ -31,7 +31,7 @@ import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
-import { takeGlobalFlushOptions } from '../../core/commit-context.js';
+import { CommitContext } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
@@ -546,7 +546,6 @@ export interface RootPatchPayload {
 
 export interface BackgroundSnapshotRootOptions {
   dispatchPatch?: (payload: RootPatchPayload, onApplied: () => void) => void;
-  onPreHydrationCommit?: () => void;
   timing?: PageTiming;
 }
 
@@ -555,8 +554,8 @@ export interface BackgroundSnapshotRootOptions {
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
   readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
-  readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
   readonly timing: PageTiming | undefined;
+  readonly commit: CommitContext = new CommitContext();
   status: 'pending' | 'hydrated' | 'disposed' = 'pending';
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
@@ -566,7 +565,6 @@ export class BackgroundSnapshotRoot {
 
   constructor(options?: BackgroundSnapshotRootOptions) {
     this.dispatchPatch = options?.dispatchPatch;
-    this.onPreHydrationCommit = options?.onPreHydrationCommit;
     this.timing = options?.timing;
   }
 
@@ -602,6 +600,7 @@ export class BackgroundSnapshotRoot {
   }
 
   reset(): void {
+    this.commit.reset();
     this.timing?.resetTimingState();
     if (this.status !== 'disposed') this.status = 'pending';
     this.patch = undefined;
@@ -614,7 +613,7 @@ export class BackgroundSnapshotRoot {
 // Keep timing creation inside the pure call so the main-thread bundle can
 // drop the whole page root without evaluating constructor arguments.
 function createPageSnapshotRoot(): BackgroundSnapshotRoot {
-  return new BackgroundSnapshotRoot({ timing: createPageTiming(), onPreHydrationCommit: takeGlobalFlushOptions });
+  return new BackgroundSnapshotRoot({ timing: createPageTiming() });
 }
 
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ createPageSnapshotRoot();

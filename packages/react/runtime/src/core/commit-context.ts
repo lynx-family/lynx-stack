@@ -4,26 +4,31 @@
 
 import type { MTSFlushOptions } from '@lynx-js/lynx-runtime';
 
+import type { PageTiming } from './performance.js';
+
 export type CommitFlushOptions = MTSFlushOptions & {
   __lynx_timing_flag?: string | undefined;
 };
 
-export interface GlobalCommitContext {
-  flushOptions: CommitFlushOptions;
-  flowIds?: number[];
+export interface CommitOwner {
+  readonly timing: PageTiming | undefined;
+  readonly commit: CommitContext;
 }
 
-export const globalCommitContext: GlobalCommitContext = {
-  flushOptions: {},
-};
+/** Pending metadata for one background root. Detach it before invoking a
+ * dispatcher or ref callback, either of which can synchronously render again. */
+export class CommitContext {
+  flushOptions: CommitFlushOptions = {};
+  flowIds: number[] | undefined;
 
-export function resetGlobalCommitContext(): void {
-  globalCommitContext.flushOptions = {};
-  delete globalCommitContext.flowIds;
-}
+  take(): Pick<CommitContext, 'flushOptions' | 'flowIds'> {
+    const { flushOptions, flowIds } = this;
+    this.reset();
+    return { flushOptions, flowIds };
+  }
 
-export function takeGlobalFlushOptions(): CommitFlushOptions {
-  const flushOptions = globalCommitContext.flushOptions;
-  globalCommitContext.flushOptions = {};
-  return flushOptions;
+  reset(): void {
+    this.flushOptions = {};
+    this.flowIds = undefined;
+  }
 }
