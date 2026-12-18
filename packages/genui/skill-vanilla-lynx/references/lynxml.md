@@ -50,23 +50,16 @@ lean without large inlined Base64 assets.
 
 ## Pre-delivery Validation
 
-Choose the check matching the document form:
-
-- **Declarative `<page>` `.lynxml`**:
-  - Validate format and `<page>` semantics with `npx @lynx-js/lynx-xml check path/to/artifact.lynxml`
-    (or `-` via stdin), then perform the manual script checks below.
-  - Do not run the legacy script-only checker below on a `<page>` document (it
-    rejects `<page>` elements).
-- **Script-only `.lynxml` (no `<page>`)**:
-  - Run the bundled static checker (`SKILL_DIR` is the directory containing
-    `SKILL.md`) to check the script-only envelope, JS syntax, forbidden PAPI
-    APIs, and thread globals:
+Run the bundled static checker (`SKILL_DIR` is the directory containing
+`SKILL.md`) on both declarative `<page>` and script-only `.lynxml` documents to
+validate the document envelope, static `<page>` semantics, JS syntax, forbidden
+PAPI APIs, and thread globals:
 
 ```bash
-# Validate a script-only file on disk:
+# Validate a file on disk:
 node "$SKILL_DIR/scripts/check-lynxml.mjs" path/to/artifact.lynxml
 
-# Validate inline script-only XML via stdin:
+# Validate inline XML via stdin:
 node "$SKILL_DIR/scripts/check-lynxml.mjs" - <<'EOF'
 <!doctype lynx>
 ...
@@ -76,10 +69,17 @@ EOF
 Add `--json` for structured `{ ok, files }` output. Exit `0` means static
 validation passed; exit `1` reports `<target>:<line>:<column> error [<code>[/<thread>]] <message>`
 (`envelope-error`, `syntax-error`, `unsupported-syntax`, `forbidden-api`,
-`wrong-thread-global`, `undeclared-global`).
+`wrong-thread-global`, `undeclared-global`). For format-only validation without
+Vanilla JS/PAPI or extra Vanilla delivery checks (non-empty `<script thread="main">`
+when `<page>` is omitted, whitespace-only `engine-version`, and literal closing
+tags containing whitespace such as `</script >` or `</style >`),
+`npx @lynx-js/lynx-xml check <file|->` validates the shared container and
+`<page>` rules. Both checkers follow `@lynx-js/lynx-xml/parser` in allowing
+arbitrary section order and omitted doctypes, but standalone documents delivered
+to Native hosts should still start with `<!doctype lynx>`.
 
 - When authoring or modifying a document, fix reported issues and re-run the
-  applicable check until it exits `0`.
+  check until it exits `0`.
 - When performing a read-only review, do not modify source files; report each
   emitted issue in your findings.
 - Always perform the [Manual Checks](#manual-checks) below after static checks

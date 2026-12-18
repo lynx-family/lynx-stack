@@ -1874,6 +1874,9 @@ importers:
 
   packages/genui/skill-vanilla-lynx:
     devDependencies:
+      '@lynx-js/lynx-xml':
+        specifier: workspace:*
+        version: link:../../lynx-xml
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
