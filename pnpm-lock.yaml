@@ -219,6 +219,7 @@ packageExtensionsChecksum: sha256-Y9ZLHWMP51V1VaeUicx/UxFRX96fq7QFLXtege8aEOA=
 
 patchedDependencies:
   '@cfworker/json-schema@4.1.4': 4a24b57540c8e580c07bcb358b0997f2fa4d39dd4cd83110763e8a60719b23a2
+  '@lynx-js/types@4.1.0': e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6
   '@napi-rs/cli@2.18.4': ba947eb1c48b2a85834e99f92cbbae896722ce61fd5ae67507a3be9041959ebd
   '@rollup/plugin-typescript': 926ba262ec682d27369f1a8648a0dfb657fb5f1b28539ca3628d292276c91c3d
 
@@ -397,7 +398,7 @@ importers:
         version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
@@ -590,7 +591,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -655,7 +656,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -683,7 +684,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -711,7 +712,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -745,7 +746,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -782,7 +783,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -810,7 +811,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -835,7 +836,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -863,7 +864,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -888,7 +889,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -913,7 +914,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -947,7 +948,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -984,7 +985,7 @@ importers:
         version: link:../../packages/react-umd
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../../packages/web-platform/web-core
@@ -1021,7 +1022,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1049,7 +1050,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1077,7 +1078,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1102,7 +1103,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1133,7 +1134,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-lynx
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1155,7 +1156,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1177,7 +1178,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1208,7 +1209,7 @@ importers:
         version: 4.5.0
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1233,7 +1234,7 @@ importers:
         version: link:../../packages/rspeedy/plugin-react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1261,7 +1262,7 @@ importers:
         version: link:../../packages/webpack/template-webpack-plugin
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1289,7 +1290,7 @@ importers:
         version: link:../../packages/rspeedy/core
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
@@ -1311,7 +1312,7 @@ importers:
         version: link:../../packages/rspeedy/core
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react':
         specifier: ^19.2.18
         version: 19.2.18
@@ -1345,7 +1346,7 @@ importers:
         version: link:../../packages/tailwind-preset
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1376,7 +1377,7 @@ importers:
         version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1390,7 +1391,7 @@ importers:
         version: link:../rspeedy/plugin-config
       '@lynx-js/lynx-ui':
         specifier: '>=3.133.0'
-        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react-rsbuild-plugin':
         specifier: workspace:^
         version: link:../rspeedy/plugin-react
@@ -1470,7 +1471,7 @@ importers:
         version: link:../cli
       '@lynx-js/lynx-ui':
         specifier: ^3.135.4
-        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react':
         specifier: workspace:*
         version: link:../../react
@@ -1479,7 +1480,7 @@ importers:
         version: link:../../rspeedy/plugin-react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
@@ -1590,7 +1591,7 @@ importers:
         version: link:../../react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
@@ -1609,7 +1610,7 @@ importers:
     devDependencies:
       '@lynx-js/lynx-ui':
         specifier: ^3.135.4
-        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react':
         specifier: workspace:*
         version: link:../../react
@@ -1618,7 +1619,7 @@ importers:
         version: link:../../rspeedy/plugin-react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
@@ -1706,7 +1707,7 @@ importers:
         version: link:../../rspeedy/core
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -1909,7 +1910,7 @@ importers:
         version: link:../../webpack/template-webpack-plugin
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       i18next:
         specifier: 26.3.6
         version: 26.3.6(typescript@6.0.3)
@@ -1940,7 +1941,7 @@ importers:
         version: link:../webpack/template-webpack-plugin
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.1(@types/node@26.6.11)
@@ -2011,7 +2012,7 @@ importers:
         version: link:../../react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@testing-library/jest-dom':
         specifier: ^7.0.0
         version: 7.0.0(@testing-library/dom@10.4.1)
@@ -2038,7 +2039,7 @@ importers:
         version: link:../react
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rslib/core':
         specifier: catalog:rslib
         version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
@@ -2069,7 +2070,7 @@ importers:
     devDependencies:
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.1(@types/node@26.6.11)
@@ -2148,7 +2149,7 @@ importers:
         version: link:../transform
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -2274,7 +2275,7 @@ importers:
         version: 0.0.12
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-platform/web-core
@@ -2423,7 +2424,7 @@ importers:
         version: link:../../webpack/test-tools
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
@@ -2930,7 +2931,7 @@ importers:
         version: link:../../testing-library/testing-environment
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@lynx-js/use-sync-external-store':
         specifier: workspace:*
         version: link:../../use-sync-external-store
@@ -3078,7 +3079,7 @@ importers:
         version: link:../../../rspeedy/core
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@rsbuild/plugin-babel':
         specifier: 2.1.0
         version: 2.1.0(@rsbuild/core@2.3.3(core-js@3.50.0))(@rspack/core@2.3.4(@swc/helpers@0.5.24))(supports-color@10.2.2)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
@@ -3121,7 +3122,7 @@ importers:
         version: link:../../rspeedy/core
       '@lynx-js/types':
         specifier: 4.1.0
-        version: 4.1.0
+        version: 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -15203,10 +15204,10 @@ snapshots:
       '@lynx-js/debug-metadata': 0.1.0
       '@yume-chan/adb': 3.0.0-beta.4
 
-  '@lynx-js/gesture-runtime@2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)':
+  '@lynx-js/gesture-runtime@2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))':
     dependencies:
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
 
   '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3': {}
 
@@ -15214,371 +15215,371 @@ snapshots:
 
   '@lynx-js/lynx-core@0.1.4': {}
 
-  '@lynx-js/lynx-ui-button@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-button@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-button@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-button@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-checkbox@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-checkbox@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-checkbox@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-checkbox@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-common@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-common@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-common@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-common@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-dialog@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-dialog@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-dialog@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-dialog@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-draggable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-draggable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-draggable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-draggable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-feed-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-feed-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-feed-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-feed-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-form@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-form@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-form@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-form@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-input@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-input@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-input@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-input@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-lazy-component@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-lazy-component@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-lazy-component@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-lazy-component@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-list@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-overlay@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-overlay@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-overlay@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-overlay@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-popover@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-popover@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
-      '@types/react': 18.3.31
-      clsx: 2.1.1
-    transitivePeerDependencies:
-      - react
-      - react-dom
-
-  '@lynx-js/lynx-ui-popover@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
-    dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
-      '@types/react': 19.2.18
-      clsx: 2.1.1
-    transitivePeerDependencies:
-      - react
-      - react-dom
-
-  '@lynx-js/lynx-ui-presence@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
-    dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-presence@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-popover@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-radio-group@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-presence@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-radio-group@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-presence@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-scroll-view@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-radio-group@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
+      '@types/react': 18.3.31
+      clsx: 2.1.1
+    transitivePeerDependencies:
+      - react
+      - react-dom
+
+  '@lynx-js/lynx-ui-radio-group@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/react': link:packages/react
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
+      '@types/react': 19.2.18
+      clsx: 2.1.1
+    transitivePeerDependencies:
+      - react
+      - react-dom
+
+  '@lynx-js/lynx-ui-scroll-view@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+    dependencies:
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/react': link:packages/react
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-scroll-view@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-scroll-view@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-sheet@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-sheet@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/motion': 0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/motion': 0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
@@ -15586,15 +15587,15 @@ snapshots:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-sheet@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-sheet@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/motion': 0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-overlay': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/motion': 0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
@@ -15602,184 +15603,184 @@ snapshots:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-slider@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-slider@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-slider@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-slider@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-sortable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-sortable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-sortable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-sortable@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-swipe-action@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-swipe-action@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-swipe-action@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-swipe-action@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/gesture-runtime': 2.1.1(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-swiper@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-swiper@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-swiper@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-swiper@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-switch@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-switch@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui-switch@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui-switch@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
       '@lynx-js/react-use': 0.2.2(@lynx-js/react@packages+react)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
       clsx: 2.1.1
     transitivePeerDependencies:
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-feed-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-form': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-popover': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-sheet': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-slider': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-sortable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-swipe-action': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-swiper': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-feed-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-form': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-popover': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-sheet': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-slider': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-sortable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-swipe-action': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-swiper': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 18.3.31
     transitivePeerDependencies:
       - '@emotion/is-prop-valid'
       - react
       - react-dom
 
-  '@lynx-js/lynx-ui@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/lynx-ui@3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-feed-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-form': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-popover': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-sheet': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-slider': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-sortable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-swipe-action': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-swiper': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-button': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-checkbox': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-common': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-dialog': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-draggable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-feed-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-form': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-input': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-lazy-component': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-list': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-popover': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-presence': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-radio-group': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-scroll-view': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-sheet': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-slider': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-sortable': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-swipe-action': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-swiper': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-ui-switch': 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@lynx-js/react': link:packages/react
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
       '@types/react': 19.2.18
     transitivePeerDependencies:
       - '@emotion/is-prop-valid'
       - react
       - react-dom
 
-  '@lynx-js/motion@0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@lynx-js/motion@0.0.3(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@lynx-js/react': link:packages/react
       framer-motion: 12.34.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       motion-dom: 12.23.12
       motion-utils: 12.23.6
     optionalDependencies:
-      '@lynx-js/types': 4.1.0
+      '@lynx-js/types': 4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)
     transitivePeerDependencies:
       - '@emotion/is-prop-valid'
       - react
@@ -15810,7 +15811,7 @@ snapshots:
 
   '@lynx-js/type-element-api@0.0.12': {}
 
-  '@lynx-js/types@4.1.0':
+  '@lynx-js/types@4.1.0(patch_hash=e5263b756efd80abf708c630662221f97809deabc5c6c0eede8c9673a90527e6)':
     dependencies:
       csstype: 3.1.3
 
