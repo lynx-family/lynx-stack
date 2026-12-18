@@ -292,7 +292,7 @@ describe('ElementTemplate root render timing', () => {
     const { options: preactOptions } = await import('preact');
     // Fire the renderComponent hook without a following commit (a render that
     // throws or suspends): the generation microtask must clear the flag.
-    preactOptions!['renderComponent']!(<view />, null);
+    preactOptions!['renderComponent']!(<view />, { __P: __root } as Component);
     expect(isElementTemplateRendering()).toBe(true);
     await Promise.resolve();
     expect(isElementTemplateRendering()).toBe(false);

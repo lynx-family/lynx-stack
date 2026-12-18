@@ -31,6 +31,7 @@ import { hydrationMap } from './snapshotInstanceHydrationMap.js';
 import { transformSpread } from './spread.js';
 import type { SerializedSnapshotInstance } from './types.js';
 import { isCloneSnapshot, isCompiledSnapshot, traverseSnapshotInstance } from './utils.js';
+import { takeGlobalFlushOptions } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
@@ -38,6 +39,7 @@ import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
+import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
@@ -196,7 +198,8 @@ export class BackgroundSnapshotInstance {
   private __lastChild: BackgroundSnapshotInstance | null = null;
   private __previousSibling: BackgroundSnapshotInstance | null = null;
   private __nextSibling: BackgroundSnapshotInstance | null = null;
-  private __removed_from_tree?: boolean;
+  // Each commit takes a fresh array. An older timer must not tear down a later removal.
+  __removalBatch?: number[] | undefined;
 
   get parentNode(): BackgroundSnapshotInstance | null {
     return this.__parent;
@@ -229,8 +232,8 @@ export class BackgroundSnapshotInstance {
     node: BackgroundSnapshotInstance,
     beforeNode?: BackgroundSnapshotInstance,
   ): void {
-    if (node.__removed_from_tree) {
-      node.__removed_from_tree = false;
+    if (node.__removalBatch) {
+      node.__removalBatch = undefined;
       // This is only called by `lazy`/`Suspense` through `appendChild` so beforeNode is always undefined.
       /* v8 ignore next */
       reconstructInstanceTree([node], this.__id, beforeNode?.__id);
@@ -294,7 +297,6 @@ export class BackgroundSnapshotInstance {
       this.__id,
       node.__id,
     );
-    node.__removed_from_tree = true;
 
     if (node.__parent !== this) {
       throw new Error('The node to be removed is not a child of this node.');
@@ -327,6 +329,7 @@ export class BackgroundSnapshotInstance {
       }
     });
 
+    node.__removalBatch = doc.removals;
     doc.removals.push(node.__id);
   }
 
@@ -530,7 +533,20 @@ export class BackgroundSnapshotInstance {
   }
 }
 
+/**
+ * Normalized patch payload dispatched by a {@link BackgroundSnapshotRoot}.
+ */
+export interface RootPatchPayload {
+  readonly id: number;
+  readonly snapshotPatch: SnapshotPatch;
+  readonly isHydration: boolean;
+  readonly patchList: PatchList;
+  readonly patchOptions: PatchOptions;
+}
+
 export interface BackgroundSnapshotRootOptions {
+  dispatchPatch?: (payload: RootPatchPayload, onApplied: () => void) => void;
+  onPreHydrationCommit?: () => void;
   timing?: PageTiming;
 }
 
@@ -538,7 +554,10 @@ export interface BackgroundSnapshotRootOptions {
 // prove `pageSnapshotRoot` side-effect-free and tree-shake `BackgroundSnapshot*`
 // out of main-thread bundles.
 export class BackgroundSnapshotRoot {
+  readonly dispatchPatch: BackgroundSnapshotRootOptions['dispatchPatch'];
+  readonly onPreHydrationCommit: BackgroundSnapshotRootOptions['onPreHydrationCommit'];
   readonly timing: PageTiming | undefined;
+  status: 'pending' | 'hydrated' | 'disposed' = 'pending';
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
   removals: number[] = [];
@@ -546,6 +565,8 @@ export class BackgroundSnapshotRoot {
   readonly commitTasks: Map<number, () => void> = new Map();
 
   constructor(options?: BackgroundSnapshotRootOptions) {
+    this.dispatchPatch = options?.dispatchPatch;
+    this.onPreHydrationCommit = options?.onPreHydrationCommit;
     this.timing = options?.timing;
   }
 
@@ -582,6 +603,7 @@ export class BackgroundSnapshotRoot {
 
   reset(): void {
     this.timing?.resetTimingState();
+    if (this.status !== 'disposed') this.status = 'pending';
     this.patch = undefined;
     this.removals = [];
     this.portalInserts.length = 0;
@@ -592,7 +614,7 @@ export class BackgroundSnapshotRoot {
 // Keep timing creation inside the pure call so the main-thread bundle can
 // drop the whole page root without evaluating constructor arguments.
 function createPageSnapshotRoot(): BackgroundSnapshotRoot {
-  return new BackgroundSnapshotRoot({ timing: createPageTiming() });
+  return new BackgroundSnapshotRoot({ timing: createPageTiming(), onPreHydrationCommit: takeGlobalFlushOptions });
 }
 
 export const pageSnapshotRoot: BackgroundSnapshotRoot = /* @__PURE__ */ createPageSnapshotRoot();

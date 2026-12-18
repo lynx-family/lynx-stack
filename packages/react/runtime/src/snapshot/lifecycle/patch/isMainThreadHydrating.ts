@@ -5,8 +5,9 @@ import { onHydrationFinished } from '@lynx-js/react/worklet-runtime/bindings';
 
 export let isMainThreadHydrating = false;
 
-export function setMainThreadHydrating(isHydrating: boolean): void {
-  if (!isHydrating && isMainThreadHydrating) {
+export function setMainThreadHydrating(isHydrating: boolean, partial = false): void {
+  // Attribute hydration runs for every root. Only the page releases first-screen work.
+  if (!isHydrating && isMainThreadHydrating && !partial) {
     onHydrationFinished();
   }
   isMainThreadHydrating = isHydrating;

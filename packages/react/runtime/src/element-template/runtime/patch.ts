@@ -18,7 +18,6 @@ import {
   initializeMainThreadDynamicAttrSlots,
   isSpreadDynamicAttrSlot,
   prepareSpreadAttrSlotForNative,
-  reconcileUnhydratedSpreadMTRefSlots,
   updateGestureAttrSlot,
   updateMainThreadEventAttrSlot,
   updateMainThreadRefAttrSlot,
@@ -91,7 +90,7 @@ export function applyElementTemplateUpdateCommands(
           resolvedChildSlots,
           true,
           options,
-          true,
+          'patch',
         );
         break;
       }
@@ -228,7 +227,7 @@ export function applyElementTemplateUpdateCommands(
               handleId,
               type,
               [attributes ?? null],
-              true,
+              'patch',
             );
             registerElementTemplateListState(handleId, listState, nativeRef);
           }
@@ -322,9 +321,6 @@ export function applyElementTemplateUpdateCommands(
         }
       }
     }
-  }
-  if (isHydration) {
-    reconcileUnhydratedSpreadMTRefSlots();
   }
 }
 

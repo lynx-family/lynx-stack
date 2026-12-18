@@ -117,6 +117,7 @@ export function cleanup() {
   act(() => {
     preactRender(null, __root);
   });
+  __root.ownerDocument.reset();
 
   globalThis.lynxTestingEnv.switchToMainThread();
   lynxTestingEnv.mainThread.elementTree.root = undefined;

@@ -42,6 +42,16 @@ afterEach(async () => {
   // Drain registered lifetimes before resetting reused modules. Tests that keep
   // the same App after its first destruction still need their RL state reset.
   const g = globalThis;
+  // A test can finish on MTS. Restore the background container together with
+  // its flags so teardown unmounts the same tree that background render owns.
+  const { __root, setRoot } = await import('../../../src/element-template/runtime/page/root-instance.js');
+  if (!__root?.ownerDocument) {
+    const { backgroundElementTemplateInstanceManager } = await import(
+      '../../../src/element-template/background/manager.js'
+    );
+    const { BackgroundPageRootInstance } = await import('../../../src/element-template/background/instance.js');
+    setRoot(backgroundElementTemplateInstanceManager.get(0) ?? new BackgroundPageRootInstance());
+  }
 
   g.__LEPUS__ = false;
   g.__JS__ = true;

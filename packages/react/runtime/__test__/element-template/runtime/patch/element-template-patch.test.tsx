@@ -1042,7 +1042,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     }
   });
 
-  it('flushes delayed runOnBackground calls after hydration apply and before native flush', () => {
+  it.each(['page', 'independent'])('only releases page work on page hydration (%s root)', (root) => {
     const targetId = 118;
     const oldCtx = { _wkltId: 'tap', count: 1 };
     const nextCtx = { _wkltId: 'tap', count: 2 };
@@ -1079,11 +1079,15 @@ describe('ElementTemplate patch stream (apply)', () => {
       dispatchElementTemplateUpdate({
         ops: [ElementTemplateUpdateOps.setMainThreadEvent, targetId, 0, { type: 'worklet', value: nextCtx }],
         flushOptions: {},
-        isHydration: true,
+        ...(root === 'page' ? { isHydration: true } : { isRootHydration: true }),
       });
       envManager.switchToMainThread();
 
       expect(hydrateCtx).toHaveBeenCalledWith(nextCtx, oldCtx);
+      if (root === 'independent') {
+        expect(callOrder).toEqual(['hydrate', 'flushElementTree']);
+        return;
+      }
       expect(runDelayedBackgroundFunctions).toHaveBeenCalledTimes(1);
       expect(callOrder).toEqual([
         'hydrate',
