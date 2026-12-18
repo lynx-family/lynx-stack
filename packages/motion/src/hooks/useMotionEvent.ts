@@ -13,6 +13,9 @@ import type { MainThreadRef } from '@lynx-js/react';
 
 import { getMotionValueReady } from './useMotionValueRefCore.js';
 
+const MAX_SUBSCRIBE_RETRIES = 10;
+const SUBSCRIBE_RETRY_DELAY_MS = 16;
+
 interface Subscription {
   id: number;
   unsubscribe: (() => void) | undefined;
@@ -42,6 +45,8 @@ export function useMotionValueRefEvent<
   useEffect(() => {
     const id = ++nextSubscriptionId.current;
     let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
     const subscribe = runOnMainThread(() => {
       'main thread';
       const value = valueRef?.current;
@@ -57,22 +62,59 @@ export function useMotionValueRefEvent<
       return true;
     });
 
+    const waitNextRetry = () =>
+      new Promise<void>((resolve) => {
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          resolve();
+        }, SUBSCRIBE_RETRY_DELAY_MS);
+      });
+
+    const trySubscribe = async (attemptPromise?: Promise<unknown>) => {
+      try {
+        return (await (attemptPromise ?? subscribe())) === true;
+      } catch {
+        return false;
+      }
+    };
+
     const ready = getMotionValueReady(valueRef);
     const subscribed = subscribe();
-    if (ready) {
-      // Subscribe immediately when possible so other effects can publish the first change.
-      // Older runtimes can resolve a failed worklet call with undefined.
-      void Promise.all([subscribed, ready]).then(
-        ([didSubscribe, initialized]) => {
-          if (!disposed && didSubscribe !== true && initialized === true) {
-            void subscribe();
-          }
-        },
-      );
-    }
+
+    // Subscribe immediately when possible so other effects can publish the first change.
+    // Older runtimes can resolve a failed worklet call with undefined.
+    void (async () => {
+      if (await trySubscribe(subscribed) || disposed) {
+        return;
+      }
+      if (ready) {
+        try {
+          await ready;
+        } catch {
+          // Fall through to bounded retries below.
+        }
+        if (disposed || await trySubscribe()) {
+          return;
+        }
+      }
+      for (
+        let attempt = 0;
+        attempt < MAX_SUBSCRIBE_RETRIES && !disposed;
+        attempt++
+      ) {
+        await waitNextRetry();
+        if (disposed || await trySubscribe()) {
+          return;
+        }
+      }
+    })();
 
     return () => {
       disposed = true;
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       void runOnMainThread(() => {
         'main thread';
         if (subscriptionRef == null) {
