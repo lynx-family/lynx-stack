@@ -241,7 +241,6 @@ export function prepareSpreadAttrSlotForNative(
   }
   if (activeMTRefWrapper) {
     nativeSpread['has-react-ref'] = true;
-    nativeSpread['flatten'] = false;
   }
   return nativeSpread;
 }

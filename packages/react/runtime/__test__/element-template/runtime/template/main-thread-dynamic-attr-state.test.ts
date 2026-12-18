@@ -695,12 +695,11 @@ describe('main-thread dynamic attr state', () => {
       };
 
       const nativeSlots = prepareMainThreadDynamicAttrSlotsForNative('_et_spread_retain', [initialSlot]);
-      expect(nativeSlots?.[0]).toEqual({
+      expect(nativeSlots?.[0]).toStrictEqual({
         id: 'card',
         'main-thread:bindtap': { type: 'worklet', value: eventCtx },
         'main-thread:gesture': initialSlot['main-thread:gesture'],
         'has-react-ref': true,
-        flatten: false,
       });
       expect(addRef.mock.calls).toEqual([
         [201, eventCtx],
@@ -721,10 +720,9 @@ describe('main-thread dynamic attr state', () => {
       };
       expect(prepareSpreadAttrSlotForNative(null)).toBeNull();
       const preparedForNative = prepareSpreadAttrSlotForNative(unappliedNextSlot);
-      expect(preparedForNative).toEqual({
+      expect(preparedForNative).toStrictEqual({
         id: 'card-rejected',
         'has-react-ref': true,
-        flatten: false,
       });
       expect(addRef).toHaveBeenLastCalledWith(203, refCb);
       expect(updateWorkletRef).not.toHaveBeenCalled();

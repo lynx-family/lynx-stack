@@ -230,11 +230,11 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
 
     const listInfo = findLatestCreatedList();
     expect(listInfo.attributes).not.toHaveProperty('main-thread:ref');
+    expect(listInfo.attributes).not.toHaveProperty('flatten');
     expect(listInfo.attributes).not.toHaveProperty('component-at-indexes');
     expect(listInfo.attributes).toMatchObject({
       id: 'feed-list',
       'has-react-ref': true,
-      flatten: false,
       'component-at-index': listInfo.componentAtIndex,
       'enqueue-component': listInfo.enqueueComponent,
     });

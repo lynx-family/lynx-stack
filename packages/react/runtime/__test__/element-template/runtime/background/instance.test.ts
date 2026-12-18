@@ -2720,6 +2720,39 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
     expect(getEventHandlerForEventValue(eventValue)).toBeUndefined();
   });
 
+  it.each([
+    { key: 'name', initial: { name: 'spread-anchor' } },
+    { key: 'flatten', initial: {} },
+  ])('patches both explicit undefined and subsequent omission of spread $key after hydration', ({ key, initial }) => {
+    // For <view flatten={true} {...phase.name} /> and <view flatten={false} {...phase.flatten} />,
+    // the static flatten value stays in the template and slot 0 holds only the spread object.
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
+    const instance = new BackgroundElementTemplateInstance('view');
+    instance.setAttribute('attributeSlots', [initial]);
+    instance.emitCreate();
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
+
+    // Encode explicit undefined as null so the JSON comparison distinguishes slot 0 from {}.
+    instance.setAttribute('attributeSlots', [{ [key]: undefined }]);
+    expect(pageElementTemplateRoot.patch).toStrictEqual([
+      ElementTemplateUpdateOps.setAttribute,
+      instance.instanceId,
+      0,
+      { [key]: null },
+    ]);
+
+    // Send the entire slot again when { [key]: null } becomes {} so Native sees the key removal.
+    pageElementTemplateRoot.patch = [];
+    instance.setAttribute('attributeSlots', [{}]);
+    expect(pageElementTemplateRoot.patch).toStrictEqual([
+      ElementTemplateUpdateOps.setAttribute,
+      instance.instanceId,
+      0,
+      {},
+    ]);
+  });
+
   it('prepares spread event keys after hydration and registers handlers by event value', () => {
     setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');

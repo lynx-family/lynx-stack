@@ -81,6 +81,13 @@ function findLatestSetAttributeForSlot(slotIndex: number): Record<string, unknow
   return entry[3] as Record<string, unknown> | null;
 }
 
+function expectSpreadRefWithoutFlatten(attrs: Record<string, unknown>): void {
+  // Replace main-thread:ref with its marker without adding flatten to the spread sent to Native.
+  expect(attrs).not.toHaveProperty('main-thread:ref');
+  expect(attrs['has-react-ref']).toBe(true);
+  expect(attrs).not.toHaveProperty('flatten');
+}
+
 function extractSpreadWorklet(spread: Record<string, unknown>, key: string): Worklet {
   const wrapper = spread[key] as MTEventNativeWrapper | undefined;
   expect(wrapper).toMatchObject({ type: 'worklet' });
@@ -178,11 +185,8 @@ describe('Compiled ET spread MTEvent, MTRef, and Gesture lifecycle', () => {
     const firstSpread = firstScreenSlots[0]!;
     const nestedSpread = firstScreenSlots[2]!;
 
-    // Spread main-thread:ref is stripped before Native create while layout-only/flatten guards are added.
-    expect(firstSpread).not.toHaveProperty('main-thread:ref');
-    expect(firstSpread).toMatchObject({ 'has-react-ref': true, flatten: false });
-    expect(nestedSpread).not.toHaveProperty('main-thread:ref');
-    expect(nestedSpread).toMatchObject({ 'has-react-ref': true, flatten: false });
+    expectSpreadRefWithoutFlatten(firstSpread);
+    expectSpreadRefWithoutFlatten(nestedSpread);
 
     const preHydrateTap = extractSpreadWorklet(firstSpread, 'main-thread:bindtap');
     const preHydrateMove = extractSpreadWorklet(firstSpread, 'main-thread:catchtouchmove');
@@ -214,8 +218,7 @@ describe('Compiled ET spread MTEvent, MTRef, and Gesture lifecycle', () => {
       ),
     ).toHaveLength(2);
     const hydratedSpread = findLatestSetAttributeForSlot(0)!;
-    expect(hydratedSpread).not.toHaveProperty('main-thread:ref');
-    expect(hydratedSpread).toMatchObject({ 'has-react-ref': true, flatten: false });
+    expectSpreadRefWithoutFlatten(hydratedSpread);
 
     const hydratedTap = extractSpreadWorklet(hydratedSpread, 'main-thread:bindtap');
     const hydratedMove = extractSpreadWorklet(hydratedSpread, 'main-thread:catchtouchmove');
@@ -526,9 +529,7 @@ describe('Compiled ET spread MTEvent, MTRef, and Gesture lifecycle', () => {
     expect(listAttrs['id']).toBe('list-id');
     expect(listAttrs['main-thread:bindtap']).toMatchObject({ type: 'worklet' });
     expect(listAttrs['main-thread:gesture']).toMatchObject({ type: 'gesture' });
-    expect(listAttrs).not.toHaveProperty('main-thread:ref');
-    expect(listAttrs['has-react-ref']).toBe(true);
-    expect(listAttrs['flatten']).toBe(false);
+    expectSpreadRefWithoutFlatten(listAttrs);
     env.switchToBackground();
     expect(onRefReport).toHaveBeenCalledWith('mount:first', 'present');
   });

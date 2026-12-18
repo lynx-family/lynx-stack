@@ -1,8 +1,5 @@
-use once_cell::sync::Lazy;
-use std::collections::HashSet;
-
 use swc_core::{
-  common::{errors::HANDLER, util::take::Take, Spanned, DUMMY_SP},
+  common::{errors::HANDLER, util::take::Take, Spanned},
   ecma::{
     ast::{JSXExpr, *},
     utils::is_literal,
@@ -12,8 +9,8 @@ use swc_core::{
 use swc_plugins_shared::{
   css::get_string_inline_style_from_literal,
   jsx_helpers::{
-    jsx_attr_name, jsx_attr_value, jsx_children_to_expr, jsx_has_dynamic_key,
-    jsx_is_children_full_dynamic, jsx_is_custom, jsx_is_list, jsx_text_to_str,
+    jsx_attr_value, jsx_children_to_expr, jsx_has_dynamic_key, jsx_is_children_full_dynamic,
+    jsx_is_custom, jsx_is_list, jsx_text_to_str,
   },
 };
 
@@ -22,17 +19,6 @@ use super::template_attribute::{
   template_attribute_key, template_namespaced_attribute_descriptor_key, TemplateAttributeSlot,
 };
 use super::template_slot::{is_slot_placeholder, slot_placeholder_node};
-
-static NO_FLATTEN_ATTRIBUTES: Lazy<HashSet<String>> = Lazy::new(|| {
-  HashSet::from([
-    "name".to_string(),
-    "clip-radius".to_string(),
-    "overlap".to_string(),
-    "exposure-scene".to_string(),
-    "exposure-id".to_string(),
-    "main-thread:ref".to_string(),
-  ])
-});
 
 #[derive(Debug)]
 pub(super) enum DynamicAttributePart {
@@ -58,16 +44,6 @@ pub(super) struct ExtractedTemplateParts {
   pub dynamic_attrs: Vec<DynamicAttributePart>,
   pub dynamic_attr_slots: Vec<TemplateAttributeSlot>,
   pub dynamic_children: Vec<DynamicElementPart>,
-}
-
-fn bool_jsx_attr(value: bool) -> JSXAttrValue {
-  JSXAttrValue::JSXExprContainer(JSXExprContainer {
-    span: DUMMY_SP,
-    expr: JSXExpr::Expr(Box::new(Expr::Lit(Lit::Bool(Bool {
-      span: DUMMY_SP,
-      value,
-    })))),
-  })
 }
 
 fn is_static_attr_literal(expr: &Expr) -> bool {
@@ -208,39 +184,6 @@ where
       | AttrName::MTRef
       | AttrName::Gesture => {
         self.push_dynamic_attr(*jsx_attr_value((*value).clone()), attr_name, key);
-      }
-    }
-  }
-
-  fn ensure_flatten_attr(&self, n: &mut JSXElement) {
-    let mut flatten = None;
-    for attr in &n.opening.attrs {
-      if let JSXAttrOrSpread::JSXAttr(attr) = attr {
-        let name = jsx_attr_name(&attr.name.clone()).to_string();
-        if NO_FLATTEN_ATTRIBUTES.contains(&name) {
-          flatten = Some(JSXAttrOrSpread::JSXAttr(JSXAttr {
-            span: DUMMY_SP,
-            name: JSXAttrName::Ident(IdentName::new("flatten".into(), DUMMY_SP)),
-            value: Some(bool_jsx_attr(false)),
-          }));
-          break;
-        }
-      }
-    }
-
-    if let Some(flatten) = flatten {
-      let mut has_origin_flatten = false;
-      for attr in &mut n.opening.attrs {
-        if let JSXAttrOrSpread::JSXAttr(attr) = attr {
-          let name = jsx_attr_name(&attr.name.clone()).to_string();
-          if name == *"flatten" {
-            attr.value = Some(bool_jsx_attr(false));
-            has_origin_flatten = true;
-          }
-        }
-      }
-      if !has_origin_flatten {
-        n.opening.attrs.push(flatten);
       }
     }
   }
@@ -397,8 +340,6 @@ where
         n.visit_mut_with(self);
         return;
       }
-
-      self.ensure_flatten_attr(n);
 
       n.opening
         .attrs

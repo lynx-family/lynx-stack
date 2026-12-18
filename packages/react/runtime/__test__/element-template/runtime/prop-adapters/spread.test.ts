@@ -91,6 +91,17 @@ describe('ElementTemplate spread prop adapter', () => {
     });
   });
 
+  it.each([
+    { kind: 'compiled', prepare: prepareSpreadAttrSlot },
+    { kind: 'typed', prepare: prepareTypedSpreadAttrSlot },
+  ])('preserves explicit nullish name and flatten keys in $kind spreads', ({ prepare }) => {
+    // Encode both explicit undefined and null as null. Omitted keys must stay absent from the slot.
+    const expected = { name: null, flatten: null };
+    expect(prepare(-1, 0, { name: undefined, flatten: undefined })).toStrictEqual(expected);
+    expect(prepare(-1, 0, { name: null, flatten: null })).toStrictEqual(expected);
+    expect(prepare(-1, 0, {})).toStrictEqual({});
+  });
+
   it('normalizes nullish spread class values to an empty class string', () => {
     const prepared = prepareSpreadAttrSlot(-2, 0, { className: null });
 

@@ -137,8 +137,7 @@ function prepareSpreadAttrSlotImpl(
     }
 
     if (
-      spreadValue === undefined
-      || transformedKey.endsWith(':ref')
+      transformedKey.endsWith(':ref')
       || transformedKey.endsWith(':gesture')
       || isNamespacedEventPropKey(key)
       || typeof spreadValue === 'function'
@@ -146,7 +145,9 @@ function prepareSpreadAttrSlotImpl(
       continue;
     }
 
-    prepared[transformedKey] = spreadValue as SerializableValue;
+    // Preserve explicit empty values through JSON so Native can resolve
+    // overrides in declaration order.
+    prepared[transformedKey] = (spreadValue ?? null) as SerializableValue;
   }
 
   if (rawSources) {
