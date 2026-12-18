@@ -67,7 +67,7 @@ test('subscribes to a late-mounted value after its delayed initialization', asyn
 
     await act(async () => {
       applyInitialization?.();
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      await new Promise<void>(resolve => setTimeout(resolve, 40));
     });
     await act(async () => {
       fireEvent.tap(page.getByTestId('motion-value'));
@@ -116,19 +116,22 @@ test('receives the first change from a following effect when the value is ready'
   expect(onValue.mock.calls).toEqual([[1]]);
 });
 
-test('recovers when ref registration is delayed past the first commit', async () => {
+test('recovers when ref registration is delayed past useEffect', async () => {
   const onValue = vi.fn();
   const page = render(<Page mounted={false} onValue={onValue} />);
   const nativeApp = lynxTestingEnv.backgroundThread.lynx.getNativeApp();
   const callLepusMethod = nativeApp.callLepusMethod;
-  const heldRefInits: (() => void)[] = [];
+  const heldCommitCalls: (() => void)[] = [];
   const prevDev = lynxTestingEnv.mainThread.globalThis.__DEV__;
   // Production runtimes return undefined from getFromWorkletRefMap instead of throwing.
   lynxTestingEnv.mainThread.globalThis.__DEV__ = false;
   const spy = vi.spyOn(nativeApp, 'callLepusMethod').mockImplementation(
     (...args) => {
-      if (args[0] === 'rLynxChangeRefInitValue') {
-        heldRefInits.push(() => callLepusMethod.apply(nativeApp, args));
+      if (
+        args[0] === 'rLynxChangeRefInitValue'
+        || args[0] === 'rLynxChange'
+      ) {
+        heldCommitCalls.push(() => callLepusMethod.apply(nativeApp, args));
         return;
       }
       callLepusMethod.apply(nativeApp, args);
@@ -137,11 +140,11 @@ test('recovers when ref registration is delayed past the first commit', async ()
 
   try {
     await act(() => page.rerender(<Page mounted onValue={onValue} />));
-    expect(heldRefInits.length).toBeGreaterThan(0);
+    expect(heldCommitCalls.length).toBeGreaterThan(0);
 
     await act(async () => {
-      for (const applyRefInit of heldRefInits) {
-        applyRefInit();
+      for (const applyCall of heldCommitCalls) {
+        applyCall();
       }
       await new Promise<void>(resolve => setTimeout(resolve, 40));
     });

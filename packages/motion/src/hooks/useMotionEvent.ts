@@ -11,8 +11,6 @@ import {
 } from '@lynx-js/react';
 import type { MainThreadRef } from '@lynx-js/react';
 
-import { getMotionValueReady } from './useMotionValueRefCore.js';
-
 const MAX_SUBSCRIBE_RETRIES = 10;
 const SUBSCRIBE_RETRY_DELAY_MS = 16;
 
@@ -78,7 +76,6 @@ export function useMotionValueRefEvent<
       }
     };
 
-    const ready = getMotionValueReady(valueRef);
     const subscribed = subscribe();
 
     // Subscribe immediately when possible so other effects can publish the first change.
@@ -86,16 +83,6 @@ export function useMotionValueRefEvent<
     void (async () => {
       if (await trySubscribe(subscribed) || disposed) {
         return;
-      }
-      if (ready) {
-        try {
-          await ready;
-        } catch {
-          // Fall through to bounded retries below.
-        }
-        if (disposed || await trySubscribe()) {
-          return;
-        }
       }
       for (
         let attempt = 0;
