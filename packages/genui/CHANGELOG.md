@@ -1,5 +1,25 @@
 # @lynx-js/genui
 
+## 0.10.0
+
+### Minor Changes
+
+- Generate Lynx XML with a declarative `<page>` and automatically inline `@lynx-js/lynx-runtime` for interactive pages. Replace the template and script reuse options and fragment helpers with `assembleLynxXmlArtifact`. Use `toNativeLynxXmlArtifact` for hosts that require a main-thread script. ([#4605](https://github.com/lynx-family/lynx-stack/pull/4605))
+
+### Patch Changes
+
+- Validate declarative `<page>` trees in `@lynx-js/genui/lynx-xml` using `validateLynxXMLPage` from `@lynx-js/lynx-xml/parser` instead of the lowering transform, and delegate root attribute checks in `normalizeLynxXmlArtifact` to `parseLynxXML` so valid root `config` JSON attributes are accepted. ([#4612](https://github.com/lynx-family/lynx-stack/pull/4612))
+
+- Split standalone Element PAPI, element event, and Lynx style references out of `@lynx-js/skill-vanilla-lynx` and compose the `@lynx-js/genui/lynx-xml` system prompt directly from `@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx` without semantic text rewriting: ([#4613](https://github.com/lynx-family/lynx-stack/pull/4613))
+
+  - `@lynx-js/skill-vanilla-lynx`: Extract standalone `references/element-papi.md` and `references/element-events.md`, make `references/style.md` delivery-neutral, refocus `references/lynxml.md` on wiring Vanilla Lynx into `.lynxml` (deferring format rules to the `lynx-xml` skill), and update trigger and outcome evals.
+  - `@lynx-js/genui`: Compose the Lynx XML system prompt directly from `@lynx-js/lynx-xml/skill/references/{source-blocks,page}.md` and `@lynx-js/skill-vanilla-lynx/references/{element-papi,element-events,style}.md`, clarify optional root `config` guidance, and remove semantic string filtering/replacement from `vanilla-lynx-skill.ts`.
+- Updated dependencies [[`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2)]:
+  - @lynx-js/rsbuild-plugin@0.3.3
+  - @lynx-js/react-rsbuild-plugin@0.22.9
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+  - @lynx-js/react-signals@0.0.8
+
 ## 0.9.3
 
 ### Patch Changes

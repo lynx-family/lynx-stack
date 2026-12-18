@@ -1,5 +1,11 @@
 # @lynx-js/css-extract-webpack-plugin
 
+## 0.11.3
+
+### Patch Changes
+
+- Accept `@lynx-js/template-webpack-plugin` 0.17 alongside the previously supported versions. ([#4610](https://github.com/lynx-family/lynx-stack/pull/4610))
+
 ## 0.11.2
 
 ### Patch Changes

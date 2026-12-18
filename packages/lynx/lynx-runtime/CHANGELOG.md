@@ -1,5 +1,15 @@
 # @lynx-js/lynx-runtime
 
+## 0.0.4
+
+### Patch Changes
+
+- Buffer early main-thread `updateGlobalProps` calls alongside `renderPage` during asynchronous startup and replay both in arrival order. ([#4599](https://github.com/lynx-family/lynx-stack/pull/4599))
+
+- Avoid retaining destroyed BTS `App` instances on older PrimJS engines by storing `BTSPageScope` as a non-enumerable own `Symbol.for('@lynx-js/lynx-runtime/bts:scope')` property on `targetApp` instead of a `globalThis` `WeakMap`, and clearing `scope.app`, `scope.lynx`, and `scope.rawInitData` in `callDestroyLifetimeFun` after caching the page-scoped `lynx.SystemInfo` reference. Duplicate `@lynx-js/lynx-runtime/bts` copies in the same JS realm must be aligned on this version to share page scope. ([#4607](https://github.com/lynx-family/lynx-stack/pull/4607))
+
+- Add `requestNextFlush()` to `@lynx-js/lynx-runtime/mts` (and `/iife/mts`) to coalesce repeated optionless page-root flushes into a single host animation frame callback while keeping explicit `flushElementTree(options)` calls independent and invalidating pending requests on reload and destruction. ([#4608](https://github.com/lynx-family/lynx-stack/pull/4608))
+
 ## 0.0.3
 
 ### Patch Changes

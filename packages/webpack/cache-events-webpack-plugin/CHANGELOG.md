@@ -1,5 +1,17 @@
 # @lynx-js/cache-events-webpack-plugin
 
+## 0.2.7
+
+### Patch Changes
+
+- Buffer early main-thread `updateGlobalProps` calls alongside `renderPage` during asynchronous startup and replay both in arrival order. ([#4599](https://github.com/lynx-family/lynx-stack/pull/4599))
+
+- Preserve synchronous entry exports and replay cached events immediately when startup returns a plain value. Continue waiting for asynchronous entries to settle. ([#4603](https://github.com/lynx-family/lynx-stack/pull/4603))
+
+- Opt into `externalsPresets.reactlynx.startupPreload` to load ReactLynx before application startup and keep imports synchronous. Early main-thread callbacks are replayed after startup. Preloading defaults to asynchronous loading on every platform unless `async` is explicitly set. ([#4597](https://github.com/lynx-family/lynx-stack/pull/4597))
+- Updated dependencies [[`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
 ## 0.2.6
 
 ### Patch Changes

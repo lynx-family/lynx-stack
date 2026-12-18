@@ -1,5 +1,25 @@
 # @lynx-js/web-core
 
+## 0.31.0
+
+### Minor Changes
+
+- Load external Lynx XML scripts and styles in Web Core. Mix inline blocks with `<script thread="main" src="..."/>`, `<script thread="background" src="..."/>`, and `<style src="..."/>`. Declare a `<base href="..."/>` before relative URLs. Use `parseLynxXMLResources` to inspect these declarations without fetching them. ([#4621](https://github.com/lynx-family/lynx-stack/pull/4621))
+
+- Use `lynxml build --target lynx card.page.lynxml` to generate a standalone `card.lynxml`. The new `@lynx-js/lynx-xml/transform` entry point exports `compileLynxXMLPage` for complete documents and `lowerLynxXMLPage` for parsed page trees. Web Core reuses the shared transform and exposes its Web-specific version of `lowerLynxXMLPage` through `@lynx-js/web-core/encode`. ([#4598](https://github.com/lynx-family/lynx-stack/pull/4598))
+
+- Lower declarative `<page>` markup tags in single-file Lynx XML (`.lynxml`) into `lepusCode.root` (wrapped in a `{ once: true, capture: true }` `__RenderPage` listener on `lynx.getEngine()`), loading an optional `<script thread="main">` verbatim from the sibling `lepusCode["main-thread"]` chunk via `__LoadLepusChunk("main-thread")`, with static Element PAPI code generation and compile-time validation of reserved Web attributes and loader config keys. ([#4560](https://github.com/lynx-family/lynx-stack/pull/4560))
+
+### Patch Changes
+
+- Align Lynx XML default `defaultDisplayLinear` and `defaultOverflowVisible` page configs with native `LynxBinaryConfigDecoder::DecodePageConfig` (`'true'` by default), while keeping root `config` overrides supported. ([#4624](https://github.com/lynx-family/lynx-stack/pull/4624))
+
+- Support `__LoadLepusChunk` for sibling chunks in SSR (`executeTemplate`), align SSR page Element PAPIs (`__GetPageElement`, idempotent `__CreatePage`, `__AddDataset`), and forward the CSP `nonce` to inline scripts created by `loadScriptSync`. ([#4563](https://github.com/lynx-family/lynx-stack/pull/4563))
+- Updated dependencies [[`63e6e56`](https://github.com/lynx-family/lynx-stack/commit/63e6e56cdd0fc34ce5cef9327939fd9a1f4f1197), [`9ede30e`](https://github.com/lynx-family/lynx-stack/commit/9ede30ecd55259f7e5212366c363f8c3e329d747), [`4032d6b`](https://github.com/lynx-family/lynx-stack/commit/4032d6bf53b525d44693e2d4a06285a3005e2ea4), [`31dca31`](https://github.com/lynx-family/lynx-stack/commit/31dca31c8ca0d02bd07f0e970ddf177880e02265), [`b9aa6ca`](https://github.com/lynx-family/lynx-stack/commit/b9aa6ca026640647b8955bfc711e7d9306b066ef), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2)]:
+  - @lynx-js/css-serializer@0.1.10
+  - @lynx-js/lynx-xml@0.4.0
+  - @lynx-js/web-worker-rpc@0.31.0
+
 ## 0.30.0
 
 ### Minor Changes

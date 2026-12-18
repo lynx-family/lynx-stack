@@ -1,5 +1,17 @@
 # @lynx-js/externals-loading-webpack-plugin
 
+## 0.7.0
+
+### Minor Changes
+
+- Opt into `externalsPresets.reactlynx.startupPreload` to load ReactLynx before application startup and keep imports synchronous. Early main-thread callbacks are replayed after startup. Preloading defaults to asynchronous loading on every platform unless `async` is explicitly set. ([#4597](https://github.com/lynx-family/lynx-stack/pull/4597))
+
+### Patch Changes
+
+- Fix `Snapshot not found` when a ReactLynx page renders an empty first screen and uses an external component only on the background thread. Import the corresponding main-thread section in the same loading scope so its snapshots are registered before the first patch. ([#4601](https://github.com/lynx-family/lynx-stack/pull/4601))
+- Updated dependencies [[`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
 ## 0.6.0
 
 ### Minor Changes
