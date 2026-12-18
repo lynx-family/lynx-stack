@@ -72,27 +72,18 @@ const cardCSSId = '0';
  * Default page configuration for a markup card. The root `config`
  * attribute overrides individual defaults before encoding.
  *
- * The web-only keys have no engine counterpart and follow `buildLynxTemplate()`
- * in `packages/repl`, the established precedent for rendering a hand-written
- * card on web:
- *
- * - `enableRemoveCSSScope: true` - a markup card has a single global stylesheet
- *   and no per-component css scoping, so scoping must not be applied.
- * - `defaultDisplayLinear: false` - **differs from `packages/repl`, which passes
- *   `true`.** The engine is followed instead: `Build()` never sets this field and
- *   the generated `PageConfig` declares `bool default_display_linear_{false}`,
- *   so a native XML bundle renders with `false`. It is also what hand-written
- *   CSS expects, since a document's `flex-direction` / `display: flex` rules
- *   assume web box semantics rather than an implicit linear container.
- * - `defaultOverflowVisible: false` - likewise, `overflow: hidden` is the Lynx
- *   default and hand-written CSS opts in explicitly.
+ * - `enableCSSSelector: true` / `enableRemoveCSSScope: true` - a markup card
+ *   uses standard CSS selectors against a single global stylesheet with no
+ *   per-component scoping.
+ * - `defaultDisplayLinear: true` / `defaultOverflowVisible: true` - match
+ *   native `LynxBinaryConfigDecoder::DecodePageConfig` defaults for Lynx XML.
  * - `enableJSDataProcessor: false` - the markup format has no data processor.
  */
 const defaultMarkupPageConfig = {
   enableCSSSelector: 'true',
   enableRemoveCSSScope: 'true',
-  defaultDisplayLinear: 'false',
-  defaultOverflowVisible: 'false',
+  defaultDisplayLinear: 'true',
+  defaultOverflowVisible: 'true',
   enableJSDataProcessor: 'false',
 } as const;
 

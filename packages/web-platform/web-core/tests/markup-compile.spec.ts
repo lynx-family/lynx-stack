@@ -142,7 +142,8 @@ describe('a markup card compiles to bundle bytes', () => {
         isLazy: 'false',
         enableCSSSelector: 'true',
         enableRemoveCSSScope: 'true',
-        defaultDisplayLinear: 'false',
+        defaultDisplayLinear: 'true',
+        defaultOverflowVisible: 'true',
       });
     });
 
