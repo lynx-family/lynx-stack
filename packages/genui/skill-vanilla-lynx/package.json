@@ -8,11 +8,26 @@
     "directory": "packages/genui/skill-vanilla-lynx"
   },
   "license": "Apache-2.0",
+  "sideEffects": false,
   "type": "module",
+  "exports": {
+    "./checker": {
+      "types": "./dist/check-lynxml-core.d.ts",
+      "default": "./dist/check-lynxml-core.js"
+    },
+    "./SKILL.md": "./SKILL.md",
+    "./CHANGELOG.md": "./CHANGELOG.md",
+    "./references/*": "./references/*",
+    "./scripts/*": "./scripts/*",
+    "./assets/*": "./assets/*",
+    "./evals/*": "./evals/*",
+    "./package.json": "./package.json"
+  },
   "files": [
     "SKILL.md",
     "CHANGELOG.md",
     "assets",
+    "dist",
     "evals",
     "references",
     "scripts"
@@ -27,8 +42,20 @@
     "@rstest/core": "catalog:rstest",
     "@types/node": "^26.6.11",
     "acorn": "^8.19.2",
-    "eslint-scope-9": "npm:eslint-scope@^9.1.3",
+    "eslint-scope": "^9.1.3",
     "typescript": "catalog:"
+  },
+  "peerDependencies": {
+    "acorn": "^8.0.0",
+    "eslint-scope": "^9.0.0"
+  },
+  "peerDependenciesMeta": {
+    "acorn": {
+      "optional": true
+    },
+    "eslint-scope": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=18"

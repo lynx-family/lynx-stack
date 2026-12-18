@@ -26,7 +26,7 @@ function readPackageFile(
 function buildBundledLicenseHeader(): string {
   const acornLicense = readPackageFile(localRequire, 'acorn', 'LICENSE');
   const eslintScopePkgPath = localRequire.resolve(
-    'eslint-scope-9/package.json',
+    'eslint-scope/package.json',
   );
   const eslintScopeRequire = createRequire(eslintScopePkgPath);
   const eslintScopeLicense = readFileSync(
@@ -78,6 +78,8 @@ const config: RslibConfig = defineConfig({
         },
       },
       output: {
+        autoExternal: false,
+        target: 'node',
         filename: {
           js: '[name].mjs',
         },
@@ -85,10 +87,27 @@ const config: RslibConfig = defineConfig({
       },
       autoExtension: false,
     },
+    {
+      format: 'esm',
+      syntax: 'es2022',
+      dts: {
+        bundle: true,
+        typescriptPath: fileURLToPath(
+          import.meta.resolve('@typescript/native'),
+        ),
+      },
+      source: {
+        entry: {
+          'check-lynxml-core': './src/check-lynxml-core.ts',
+        },
+      },
+      output: {
+        autoExternal: false,
+        externals: ['acorn', 'eslint-scope'],
+        distPath: './dist',
+      },
+    },
   ],
-  output: {
-    target: 'node',
-  },
   plugins: [
     {
       name: 'embed-third-party-licenses',

@@ -62,6 +62,7 @@ const nativeSource = toNativeLynxXmlArtifact(source);
 - `assembleLynxXmlArtifact` extracts the model output, checks the declared page and inlines `@lynx-js/lynx-runtime/iife/mts` before interactive code. A main script uses the supplied `LynxRuntime` global. Avoid importing or copying the SDK.
 - `normalizeLynxXmlArtifact` extracts a complete artifact from prose or fences, adds a missing doctype and validates its structure. It also accepts existing script-only artifacts.
 - `toNativeLynxXmlArtifact` compiles the page for native hosts that need a script. Script-only artifacts pass through unchanged.
+- `validateLynxXmlArtifact` statically validates a standalone `.lynxml` artifact (envelope, canonical block order, JavaScript syntax, compiler-only or legacy Element PAPI globals, and thread-specific global allowlists; pass `{ disallowBackgroundScript: true }` for main-thread-only GenUI contracts). Convert `<page>` documents with `toNativeLynxXmlArtifact` first. It does not execute JavaScript, validate CSS, or guarantee runtime rendering. Format reported issues with `formatLynxXmlValidationIssues(result.issues, options?)`.
 
 ## Preset styles
 
