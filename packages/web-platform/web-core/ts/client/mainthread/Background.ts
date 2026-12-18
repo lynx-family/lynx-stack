@@ -27,6 +27,7 @@ import {
   reportErrorEndpoint,
   dispatchLynxViewEventEndpoint,
   updateBTSChunkEndpoint,
+  runMarkupScriptEndpoint,
   queryComponentEndpoint,
   requestAnimationFrameEndpoint,
   fetchExternalBundleEndpoint,
@@ -259,6 +260,11 @@ export class BackgroundThread implements AsyncDisposable {
 
   #disposeCard(): Promise<void> {
     return this.#cardDisposal ??= this.#rpc.invoke(disposeEndpoint, []);
+  }
+
+  async runMarkupScript(source: string, async: boolean) {
+    await this.#btsReady;
+    this.#rpc.invoke(runMarkupScriptEndpoint, [source, async]);
   }
 
   startBTS() {

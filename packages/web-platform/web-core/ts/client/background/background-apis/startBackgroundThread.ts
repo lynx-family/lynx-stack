@@ -6,9 +6,13 @@ import { Rpc } from '@lynx-js/web-worker-rpc';
 import { createBackgroundLynx } from './createBackgroundLynx.js';
 import { createNativeApp } from './createNativeApp.js';
 import { registerDisposeHandler } from './crossThreadHandlers/registerDisposeHandler.js';
-import { BackgroundThreadStartEndpoint } from '../../endpoints.js';
+import {
+  BackgroundThreadStartEndpoint,
+  runMarkupScriptEndpoint,
+} from '../../endpoints.js';
 import { createNapiLoader } from './createNapiLoader.js';
 import { createTimingSystem } from './createTimingSystem.js';
+import type { BundleInitReturnObj } from '../../../types/index.js';
 import type { WorkerStartMessage } from '../../../types/WorkerStartMessage.js';
 
 export function startBackgroundThread(
@@ -80,12 +84,42 @@ export function startBackgroundThread(
           }, nativeLynx);
         },
       );
+      // Serialize default scripts on this card without blocking other cards
+      // sharing the worker. Async loads only wait for preceding defaults.
+      let disposed = false;
+      let pending = Promise.resolve();
+      const run = async (source: string, isAsync: boolean) => {
+        if (disposed) return;
+        const script = await new Promise<BundleInitReturnObj>(
+          (resolve, reject) => {
+            nativeApp.loadScriptAsync(source, (error, chunk) => {
+              if (chunk) resolve(chunk);
+              else reject(new Error(error ?? 'Missing script'));
+            });
+          },
+        );
+        // An async completion cannot interrupt a default script's load.
+        if (isAsync) await pending;
+        if (!disposed && nativeApp.tt) script.init({ tt: nativeApp.tt });
+      };
+      mainThreadRpc.registerHandler(
+        runMarkupScriptEndpoint,
+        (source, isAsync) => {
+          const task = pending.then(() => run(source, isAsync)).catch(error => {
+            console.error('[lynx-web] Failed to run', source, error);
+          });
+          if (!isAsync) pending = task;
+        },
+      );
       registerDisposeHandler(
         mainThreadRpc,
         nativeApp,
         destroyCard,
         callDestroyLifetimeFun,
-        dispose,
+        () => {
+          disposed = true;
+          dispose();
+        },
       );
     },
   );
