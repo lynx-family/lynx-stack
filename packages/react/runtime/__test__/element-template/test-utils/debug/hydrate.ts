@@ -12,6 +12,7 @@ export function hydrateBackground(
 ): ElementTemplateUpdateCommandStream {
   const root = {
     ownerDocument: instance.ownerDocument,
+    instanceId: 0,
     childNodes: [instance],
   } as unknown as BackgroundElementTemplateInstance;
 

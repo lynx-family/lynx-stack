@@ -78,7 +78,7 @@ function updateMainThread(
     markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesEnd');
     markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderEnd');
     if (patchOptions.isHydration) {
-      setMainThreadHydrating(false);
+      setMainThreadHydrating(false, patchOptions.partialHydration);
     }
   }
   applyRefQueue();

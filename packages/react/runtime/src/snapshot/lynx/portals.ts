@@ -9,10 +9,9 @@ import type { ReactNode } from 'react';
 import type { NodesRef } from '@lynx-js/types';
 
 import { serializeNodesRef } from './nodesRef.js';
-import { CHILDREN, MASK, PARENT, VNODE } from '../../shared/render-constants.js';
+import { CHILDREN, MASK, PARENT, PARENT_DOM, VNODE } from '../../shared/render-constants.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
-import { pageSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
-import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotInstance, BackgroundSnapshotRoot } from '../snapshot/backgroundSnapshot.js';
 
 export { clearPendingPortalInsertBefore } from './portalsPending.js';
 
@@ -67,7 +66,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     // Create a fake DOM parent node that manages a subset of `container`'s children:
     interface FakeRoot {
       nodeType: number;
-      ownerDocument: typeof pageSnapshotRoot;
+      ownerDocument: BackgroundSnapshotRoot;
       parentNode: NodesRef;
       childNodes: BackgroundSnapshotInstance[];
       [CHILDREN]: { [MASK]: VNode[typeof MASK] };
@@ -76,7 +75,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
     }
     const fakeRoot: FakeRoot = {
       nodeType: 1,
-      ownerDocument: pageSnapshotRoot,
+      ownerDocument: (_this[PARENT_DOM]! as unknown as BackgroundSnapshotInstance).ownerDocument,
       parentNode: container,
       childNodes: [],
       [CHILDREN]: { [MASK]: root![MASK] },
@@ -88,6 +87,7 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
         // without `__parent` set, preact's later unmount silently no-ops and
         // our `removeChild` here never fires.
         this.childNodes.push(child);
+        child.__removalBatch = undefined;
         (child as unknown as { __parent: unknown }).__parent = this;
 
         if (!this.ownerDocument.patch) {
@@ -109,15 +109,8 @@ function Portal(this: PortalThis, props: PortalProps): ComponentChildren {
       removeChild(child) {
         const idx = this.childNodes.indexOf(child);
         if (idx >= 0) this.childNodes.splice(idx, 1);
-        (child as unknown as { __parent: unknown; __removed_from_tree: boolean }).__parent = null;
-        // Mirror `BackgroundSnapshotInstance.removeChild`'s bookkeeping:
-        // mark the subtree as removed and queue its root id for commit-time
-        // `tearDown` (which traverses + deletes from
-        // `backgroundSnapshotInstanceManager`). Without this, the portaled
-        // BSI subtree leaks across mount/unmount cycles. Same in pre- and
-        // post-hydrate paths because the BSI was registered in the manager
-        // at construction time regardless of hydration state.
-        (child as unknown as { __removed_from_tree: boolean }).__removed_from_tree = true;
+        (child as unknown as { __parent: unknown }).__parent = null;
+        child.__removalBatch = this.ownerDocument.removals;
         this.ownerDocument.removals.push(child.__id);
 
         if (this.ownerDocument.patch) {

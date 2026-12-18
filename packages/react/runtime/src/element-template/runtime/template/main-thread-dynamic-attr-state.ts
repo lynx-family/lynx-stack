@@ -392,7 +392,7 @@ export function initializeMainThreadDynamicAttrSlots(
   handleId: number,
   templateType: string,
   attributeSlots: readonly unknown[] | null | undefined,
-  isCreatedByPatch = false,
+  source: 'page' | 'root' | 'patch' = 'page',
 ): void {
   const slotKinds = getMainThreadDynamicAttrSlotKinds(templateType);
   if (!slotKinds) {
@@ -413,7 +413,8 @@ export function initializeMainThreadDynamicAttrSlots(
     } else if (kind === 'spread') {
       registerHandleSlot(spreadAttrSlots, handleId, attrSlotIndex);
       const { nextSpec } = commitSpreadSlotState(handleId, attrSlotIndex, value, false);
-      if (!isCreatedByPatch && nextSpec !== undefined) {
+      // Independent roots replay their own spread slots, even if the page hydrates first.
+      if (source === 'page' && nextSpec !== undefined) {
         registerHandleSlot(unhydratedSpreadMTRefSlots, handleId, attrSlotIndex);
       }
     }
@@ -511,7 +512,7 @@ export function updateSpreadAttrSlot(
   }
 }
 
-export function reconcileUnhydratedSpreadMTRefSlots(): void {
+function reconcileUnhydratedSpreadMTRefSlots(): void {
   if (unhydratedSpreadMTRefSlots.size === 0) {
     return;
   }

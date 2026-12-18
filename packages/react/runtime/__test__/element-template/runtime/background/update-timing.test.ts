@@ -1,5 +1,6 @@
+import { createElement, render } from 'preact';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement, options, render } from 'preact';
+import { commitPage } from '../../test-utils/debug/commit.js';
 
 import {
   installElementTemplateCommitHook,
@@ -104,7 +105,7 @@ describe('ElementTemplate update timing (background commit)', () => {
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
     globalCommitContext.flushOptions = { nativeUpdateDataOrder: 9 };
 
-    options.__c?.({} as unknown as object, []);
+    commitPage();
 
     envManager.switchToMainThread();
     expect(updateEvents).toHaveLength(1);
@@ -149,7 +150,7 @@ describe('ElementTemplate update timing (background commit)', () => {
     nativeMarkTiming.mockClear();
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
 
-    options.__c?.({} as unknown as object, []);
+    commitPage();
 
     envManager.switchToMainThread();
     expect(updateEvents).toHaveLength(1);

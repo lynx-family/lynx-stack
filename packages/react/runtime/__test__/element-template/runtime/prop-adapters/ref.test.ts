@@ -1,3 +1,4 @@
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hydrationMap } from '../../../../src/element-template/hydration-map.js';
@@ -36,7 +37,7 @@ describe('ElementTemplate ref prop adapter', () => {
   it('attaches function refs with an ET selector proxy', () => {
     const ref = vi.fn();
 
-    queueRefAttrUpdate(null, ref, { instanceId: -2 }, 0);
+    queueRefAttrUpdate(null, ref, { ownerDocument: pageElementTemplateRoot, instanceId: -2 }, 0);
     flushPendingRefs();
 
     expect(ref).toHaveBeenCalledTimes(1);
@@ -48,7 +49,7 @@ describe('ElementTemplate ref prop adapter', () => {
   it('detaches function refs through cleanup when the callback returned one', () => {
     const cleanup = vi.fn();
     const ref = vi.fn(() => cleanup);
-    const instance = { instanceId: -2 };
+    const instance = { ownerDocument: pageElementTemplateRoot, instanceId: -2 };
 
     queueRefAttrUpdate(null, ref, instance, 0);
     flushPendingRefs();
@@ -63,7 +64,7 @@ describe('ElementTemplate ref prop adapter', () => {
 
   it('detaches function refs with null when there is no cleanup', () => {
     const ref = vi.fn();
-    const instance = { instanceId: -2 };
+    const instance = { ownerDocument: pageElementTemplateRoot, instanceId: -2 };
 
     queueRefAttrUpdate(null, ref, instance, 0);
     flushPendingRefs();
@@ -77,7 +78,7 @@ describe('ElementTemplate ref prop adapter', () => {
 
   it('updates object refs and skips unchanged identities', () => {
     const ref = { current: null };
-    const instance = { instanceId: -2 };
+    const instance = { ownerDocument: pageElementTemplateRoot, instanceId: -2 };
 
     queueRefAttrUpdate(null, ref, instance, 0);
     flushPendingRefs();
@@ -105,7 +106,7 @@ describe('ElementTemplate ref prop adapter', () => {
 
     try {
       const ref = vi.fn();
-      queueRefAttrUpdate(null, ref, { instanceId: -2 }, 0);
+      queueRefAttrUpdate(null, ref, { ownerDocument: pageElementTemplateRoot, instanceId: -2 }, 0);
       flushPendingRefs();
 
       ref.mock.calls[0]![0].setNativeProps({ opacity: 1 }).exec();
@@ -139,7 +140,7 @@ describe('ElementTemplate ref prop adapter', () => {
 
     try {
       const ref = vi.fn();
-      queueRefAttrUpdate(null, ref, { instanceId: 1 }, 0);
+      queueRefAttrUpdate(null, ref, { ownerDocument: pageElementTemplateRoot, instanceId: 1 }, 0);
       flushPendingRefs();
 
       ref.mock.calls[0]![0].setNativeProps({ opacity: 1 }).exec();
@@ -183,7 +184,12 @@ describe('ElementTemplate ref prop adapter', () => {
       flushDelayedRefUiOps();
 
       const leafRef = { current: null as ElementTemplateRefProxy | null };
-      queueRefAttrUpdate(null, leafRef, { instanceId: 7, type: '_et_leaf_a' }, 1);
+      queueRefAttrUpdate(
+        null,
+        leafRef,
+        { ownerDocument: pageElementTemplateRoot, instanceId: 7, type: '_et_leaf_a' },
+        1,
+      );
       flushPendingRefs();
 
       const fail1 = vi.fn();
