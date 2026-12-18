@@ -79,6 +79,9 @@ test.each(['before-page', 'after-script'])(
     });
     expect(compiled.text.match(/<style>/gu)).toHaveLength(1);
     expect(compiled.text).toContain('<style>.p-4 { padding: 16px; }\n</style>');
+    expect(compiled.text.indexOf('<style>')).toBeLessThan(
+      compiled.text.indexOf('<script thread="main">'),
+    );
   },
 );
 
@@ -219,6 +222,9 @@ test('injects a single style section when a direct document has none', () => {
   expect(result.match(/<style>/gu)).toHaveLength(1);
   expect(result).toContain('.flex { display: flex; }');
   expect(result).toContain('.p-4 { padding: 16px; }');
+  expect(result.indexOf('<style>')).toBeLessThan(
+    result.indexOf('<script thread="main">'),
+  );
 });
 
 test('selects preset prompt guidance independently of Page', () => {

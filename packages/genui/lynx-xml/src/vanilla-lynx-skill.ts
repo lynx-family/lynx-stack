@@ -37,7 +37,8 @@ const SHARED_REFERENCES: SharedReference[] = [
 ];
 
 /** Shared format, Element PAPI, event, and style facts bundled without semantic rewriting. */
-export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSharedGuidance();
+export const VANILLA_LYNX_SKILL_GUIDANCE: string =
+  /*#__PURE__*/ buildSharedGuidance();
 
 function buildSharedGuidance(): string {
   const sections = SHARED_REFERENCES.map(({ label, markdown }) => {
@@ -77,10 +78,17 @@ function stripDocumentTitle(markdown: string): string {
 function stripFencedExamples(markdown: string): string {
   return markdown
     .replace(
-      /^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gmu,
-      (_match, language: string, content: string) =>
+      /(:[ \t]*\n+)?^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gmu,
+      (
+        _match,
+        colon: string | undefined,
+        language: string,
+        content: string,
+      ) =>
         // Style reference uses text fences for normative CSS property lists.
-        language.trim() === 'text' ? content.trimEnd() : '',
+        language.trim() === 'text'
+          ? `${colon ?? ''}${content.trimEnd()}`
+          : (colon ? '.' : ''),
     )
     .replace(/\n{3,}/gu, '\n\n')
     .trim();

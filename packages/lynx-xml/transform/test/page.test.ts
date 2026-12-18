@@ -120,18 +120,28 @@ describe('compileLynxXMLPage', () => {
   it('preserves metadata and raw sections and registers page creation first', () => {
     const main = 'throw new Error("must not execute while transforming");';
     const background = '\nconst value = 42;\n';
-    const doc = standalone(
+    const compiled = compileLynxXMLPage(
       '<lynx engine-version="4.1" config=\'{"title":"It\\u0027s a card"}\'>'
-        + '<style></style><script thread="main">' + main + '</script>'
+        + '<script thread="main">' + main + '</script>'
         + '<page><view /></page>'
+        + '<style>.card { display: flex; }</style>'
         + '<script thread="background">' + background + '</script></lynx>',
     );
+    if (!compiled.success) throw new Error(compiled.message);
+    expect(compiled.xml.indexOf('<style>')).toBeLessThan(
+      compiled.xml.indexOf('<script thread="main">'),
+    );
+    expect(compiled.xml.indexOf('<script thread="main">')).toBeLessThan(
+      compiled.xml.indexOf('<script thread="background">'),
+    );
+    const doc = parseLynxXML(compiled.xml);
+    if (!doc.success || doc.page) throw new Error('Expected standalone doc');
     expect(doc.engineVersion).toBe('4.1');
     expect(doc.config).toEqual({ title: 'It\'s a card' });
     expect(doc.mainThreadScript).toContain('__RenderPage');
     expect(doc.mainThreadScript.endsWith(main)).toBe(true);
     expect(doc.backgroundThreadScript).toBe(background);
-    expect(doc.style).toBe('');
+    expect(doc.style).toBe('.card { display: flex; }');
   });
 
   it('reports parser errors, missing pages and invalid page markup', () => {

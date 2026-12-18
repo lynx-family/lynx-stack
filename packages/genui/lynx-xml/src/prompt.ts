@@ -155,4 +155,5 @@ function buildAdaptationContract(
 }
 
 /** The default Lynx XML generation system prompt. */
-export const LYNX_XML_SYSTEM_PROMPT: string = buildLynxXmlSystemPrompt();
+export const LYNX_XML_SYSTEM_PROMPT: string =
+  /*#__PURE__*/ buildLynxXmlSystemPrompt();

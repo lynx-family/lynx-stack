@@ -14,7 +14,7 @@ import runtimePackage from '@lynx-js/lynx-runtime/package.json' with {
 import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import type { LynxXMLElementNode } from '@lynx-js/lynx-xml/parser';
 
-import { extractLynxXmlArtifact } from './output.js';
+import { extractLynxXmlArtifact, findLynxRootOpenTagEnd } from './output.js';
 import { generatePresetStyles, validateStylePreset } from './style-preset.js';
 import type { LynxXmlStylePreset } from './style-preset.js';
 
@@ -205,8 +205,29 @@ function assemble(
     if (script !== original) scripts.set(thread, script);
   }
   const css = options.stylePreset ? generatePresetStyles(classes) : '';
+  const finalStyle = doc.style === undefined
+    ? (css ? `\n${css}\n` : undefined)
+    : (css ? `${css}\n${doc.style}` : doc.style);
+  let styleAfterScript = false;
+  if (doc.style !== undefined) {
+    let seenScript = false;
+    for (const match of merged.matchAll(blocks)) {
+      if (match[1] !== undefined) {
+        if (seenScript) styleAfterScript = true;
+      } else if (match[0].startsWith('<script')) {
+        seenScript = true;
+      }
+    }
+  }
+  const moveOrInsertStyle =
+    (doc.style === undefined && finalStyle !== undefined)
+    || styleAfterScript;
+
   let text = merged.replace(blocks, (block: string, style?: string) => {
-    if (style !== undefined && css) return `<style>${css}\n${style}</style>`;
+    if (style !== undefined) {
+      if (moveOrInsertStyle) return '';
+      return css ? `<style>${css}\n${style}</style>` : block;
+    }
     const thread = /^<script\s+thread\s*=\s*["'](main|background)["']/u.exec(
       block,
     )?.[1];
@@ -215,11 +236,12 @@ function assemble(
     }
     return block;
   });
-  if (css && doc.style === undefined) {
-    text = text.replace(
-      /<\/lynx>$/u,
-      () => `<style>\n${css}\n</style>\n</lynx>`,
-    );
+  if (moveOrInsertStyle && finalStyle !== undefined) {
+    const rootEnd = findLynxRootOpenTagEnd(text);
+    if (rootEnd >= 0) {
+      const styleBlock = `<style>${finalStyle}</style>`;
+      text = `${text.slice(0, rootEnd)}\n${styleBlock}${text.slice(rootEnd)}`;
+    }
   }
   return text;
 }
