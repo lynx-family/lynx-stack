@@ -185,6 +185,12 @@ test('validates .lynxml document envelopes, section ordering, and closing tags',
       pattern: /engine-version/,
     },
     {
+      name: 'whitespace-only engine-version',
+      source:
+        '<!doctype lynx>\n<lynx engine-version="   "><script thread="main">void 0;</script></lynx>',
+      pattern: /engine-version/,
+    },
+    {
       name: 'CDATA section',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main"><![CDATA[const x = 1;]]></script></lynx>',
@@ -217,6 +223,28 @@ test('validates .lynxml document envelopes, section ordering, and closing tags',
       hintPattern: /literal `<\/script>`/,
     },
     {
+      name: 'literal closing script tag with whitespace inside string',
+      source:
+        '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">const s = "</script >";</script></lynx>',
+      pattern: /Literal closing sequence `<\/script \.\.\.>`/,
+      hintPattern: /literal `<\/script>`/,
+    },
+    {
+      name: 'literal closing style tag with whitespace inside comment',
+      source:
+        '<!doctype lynx>\n<lynx engine-version="4.2"><style>/* </style > */</style><script thread="main">void 0;</script></lynx>',
+      pattern: /Literal closing sequence `<\/style \.\.\.>`/,
+      hintPattern: /literal `<\/style>`/,
+    },
+    {
+      name:
+        'literal closing style tag before later script hints style, not script',
+      source:
+        '<!doctype lynx>\n<lynx engine-version="4.2"><style>/* </style> */</style><script thread="main">void 0;</script></lynx>',
+      pattern: /unexpected content outside a section/,
+      hintPattern: /`<style>` block cannot contain a literal `<\/style>`/,
+    },
+    {
       name: 'closing script tag with whitespace before >',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">void 0;</script ></lynx>',
@@ -245,6 +273,23 @@ test('validates .lynxml document envelopes, section ordering, and closing tags',
       assert.match(result.issues[0]?.hint ?? '', hintPattern);
     }
   }
+
+  // Unexpected text before a normal <script> must not emit a misleading literal </script> hint.
+  const strayTextBeforeScript = checkLynxmlSource(
+    '<!doctype lynx>\n<lynx engine-version="4.2">\n  junk\n  <script thread="main">void 0;</script>\n</lynx>',
+  );
+  assert.equal(strayTextBeforeScript.ok, false);
+  assert.equal(strayTextBeforeScript.issues[0]?.code, 'envelope-error');
+  assert.equal(strayTextBeforeScript.issues[0]?.hint, undefined);
+
+  // Standalone CR line endings map script diagnostics to the expected line and column.
+  const crSeparated =
+    '<!doctype lynx>\n<lynx engine-version="4.2"><page/>\r<script thread="main">\rdocument;\r</script></lynx>';
+  const crResult = checkLynxmlSource(crSeparated);
+  assert.equal(crResult.ok, false);
+  assert.equal(crResult.issues[0]?.line, 4);
+  assert.equal(crResult.issues[0]?.column, 1);
+  assert.equal(crResult.issues[0]?.symbol, 'document');
 });
 
 test('validates declarative <page> documents and maps page and script errors to exact positions', () => {

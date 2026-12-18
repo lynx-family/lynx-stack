@@ -70,8 +70,13 @@ Add `--json` for structured `{ ok, files }` output. Exit `0` means static
 validation passed; exit `1` reports `<target>:<line>:<column> error [<code>[/<thread>]] <message>`
 (`envelope-error`, `syntax-error`, `unsupported-syntax`, `forbidden-api`,
 `wrong-thread-global`, `undeclared-global`). For format-only validation without
-Vanilla JS/PAPI checks, `npx @lynx-js/lynx-xml check <file|->` validates the
-same container and `<page>` rules.
+Vanilla JS/PAPI or extra Vanilla delivery checks (non-empty `<script thread="main">`
+when `<page>` is omitted, whitespace-only `engine-version`, and literal closing
+tags containing whitespace such as `</script >` or `</style >`),
+`npx @lynx-js/lynx-xml check <file|->` validates the shared container and
+`<page>` rules. Both checkers follow `@lynx-js/lynx-xml/parser` in allowing
+arbitrary section order and omitted doctypes, but standalone documents delivered
+to Native hosts should still start with `<!doctype lynx>`.
 
 - When authoring or modifying a document, fix reported issues and re-run the
   check until it exits `0`.

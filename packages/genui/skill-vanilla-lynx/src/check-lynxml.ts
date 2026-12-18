@@ -92,6 +92,12 @@ const PARSER_ERROR_PREFIX =
   /^invalid TemplateBundle XML at offset (\d+): ([\s\S]*)$/;
 const SCRIPT_THREAD_ATTR =
   /\bthread[\t\n\f\r ]*=[\t\n\f\r ]*(?:"(main|background)"|'(main|background)')/u;
+// Native LynxML (`lynxml_parser.cc`) treats `</script ...>` / `</style ...>`
+// with optional ASCII whitespace before `>` as a closing tag for raw blocks.
+const WHITESPACE_CLOSING_SCRIPT = /<\/script[\t\n\f\r ]+>/u;
+const WHITESPACE_CLOSING_STYLE = /<\/style[\t\n\f\r ]+>/u;
+const NEXT_SECTION_OR_CLOSE =
+  /<\/(script|style)>|<(?:script|style|page)\b|<\/lynx>/u;
 
 // Formal parameter list from lynx::runtime::js::AddAppServiceWrapForJsContent
 // in core/runtime/js/js_bundle.cc.
@@ -570,10 +576,14 @@ function skipPageSection(source: string, startOffset: number): number {
   return cursor;
 }
 
-function locateScriptContentStarts(source: string): {
+interface LocatedSections {
+  rootStart: number;
+  style?: number;
   main?: number;
   background?: number;
-} {
+}
+
+function locateSectionOffsets(source: string): LocatedSections {
   let pos = source.startsWith(UTF8_BOM) ? UTF8_BOM.length : 0;
 
   const skipIgnorable = (): void => {
@@ -597,10 +607,11 @@ function locateScriptContentStarts(source: string): {
     pos += LYNX_DOCTYPE.length;
     skipIgnorable();
   }
+  const rootStart = pos;
   // Skip validated `<lynx ...>` opening tag.
   pos = findTagEnd(source, pos).end + 1;
 
-  const starts: { main?: number; background?: number } = {};
+  const starts: LocatedSections = { rootStart };
   while (pos < source.length) {
     skipIgnorable();
     if (pos >= source.length || source.startsWith('</lynx>', pos)) {
@@ -621,6 +632,7 @@ function locateScriptContentStarts(source: string): {
       source.startsWith('<style', pos)
       && (source[pos + 6] === '>' || isASCIIWhitespace(source[pos + 6]!))
     ) {
+      starts.style = contentStart;
       const closePos = source.indexOf('</style>', contentStart);
       pos = closePos === -1 ? source.length : closePos + '</style>'.length;
       continue;
@@ -650,7 +662,13 @@ function locateScriptContentStarts(source: string): {
 function buildLineStarts(source: string): number[] {
   const starts = [0];
   for (let i = 0; i < source.length; i += 1) {
-    if (source[i] === '\n') {
+    const ch = source[i];
+    if (ch === '\n' || ch === '\u2028' || ch === '\u2029') {
+      starts.push(i + 1);
+    } else if (ch === '\r') {
+      if (source[i + 1] === '\n') {
+        i += 1;
+      }
       starts.push(i + 1);
     }
   }
@@ -692,15 +710,13 @@ function getEnvelopeErrorHint(
     return 'XML declarations (`<?xml ...?>`) are not allowed in `.lynxml`; start with `<!doctype lynx>` or `<lynx engine-version="...">`.';
   }
   if (message.includes('CDATA')) {
-    return 'Keep CSS and JavaScript source text raw without CDATA or XML escaping.';
+    return 'Remove `<![CDATA[...]]>` wrappers; `.lynxml` does not support CDATA sections.';
   }
   if (message === 'unexpected content outside a section') {
-    const rest = source.slice(offset);
-    if (rest.includes('</script>')) {
-      return 'A `<script>` block cannot contain a literal `</script>` closing tag, even inside strings or comments.';
-    }
-    if (rest.includes('</style>')) {
-      return 'A `<style>` block cannot contain a literal `</style>` closing tag, even inside strings or comments.';
+    const nextToken = NEXT_SECTION_OR_CLOSE.exec(source.slice(offset));
+    const closedTag = nextToken?.[1];
+    if (closedTag === 'script' || closedTag === 'style') {
+      return `A \`<${closedTag}>\` block cannot contain a literal \`</${closedTag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`;
     }
   }
   if (message.includes('\'config\'')) {
@@ -746,6 +762,14 @@ function parseEnvelope(
     );
   }
 
+  const starts = locateSectionOffsets(source);
+  if (trimASCIIWhitespace(parsed.engineVersion).length === 0) {
+    return addEnvelopeError(
+      starts.rootStart,
+      '\'<lynx>\' requires a non-empty \'engine-version\' attribute.',
+    );
+  }
+
   if (parsed.page !== undefined) {
     const pageCheck = validateLynxXMLPage(parsed.page);
     if (!pageCheck.success) {
@@ -756,13 +780,74 @@ function parseEnvelope(
     }
   }
 
-  const starts = locateScriptContentStarts(source);
+  const rawSections: Array<{
+    tag: 'style' | 'script';
+    content: string | undefined;
+    contentStart: number | undefined;
+    pattern: RegExp;
+  }> = [
+    {
+      tag: 'style',
+      content: parsed.style,
+      contentStart: starts.style,
+      pattern: WHITESPACE_CLOSING_STYLE,
+    },
+    {
+      tag: 'script',
+      content: parsed.mainThreadScript,
+      contentStart: starts.main,
+      pattern: WHITESPACE_CLOSING_SCRIPT,
+    },
+    {
+      tag: 'script',
+      content: parsed.backgroundThreadScript,
+      contentStart: starts.background,
+      pattern: WHITESPACE_CLOSING_SCRIPT,
+    },
+  ];
+  let earliestWhitespaceClose:
+    | { offset: number; tag: 'style' | 'script' }
+    | undefined;
+  for (const section of rawSections) {
+    if (section.content === undefined) {
+      continue;
+    }
+    if (section.contentStart === undefined) {
+      throw new Error(
+        `Internal error: failed to locate <${section.tag}> content start after parseLynxXML succeeded.`,
+      );
+    }
+    const match = section.pattern.exec(section.content);
+    if (match !== null) {
+      const offset = section.contentStart + match.index;
+      if (
+        earliestWhitespaceClose === undefined
+        || offset < earliestWhitespaceClose.offset
+      ) {
+        earliestWhitespaceClose = { offset, tag: section.tag };
+      }
+    }
+  }
+  if (earliestWhitespaceClose !== undefined) {
+    const { offset, tag } = earliestWhitespaceClose;
+    return addEnvelopeError(
+      offset,
+      `Literal closing sequence \`</${tag} ...>\` inside \`<${tag}>\` is not allowed.`,
+      `A \`<${tag}>\` block cannot contain a literal \`</${tag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`,
+    );
+  }
+
   if (
     parsed.page === undefined
     && trimASCIIWhitespace(parsed.mainThreadScript).length === 0
   ) {
+    if (starts.main === undefined) {
+      throw new Error(
+        'Internal error: failed to locate <script thread="main"> content start after parseLynxXML succeeded.',
+      );
+    }
     return addEnvelopeError(
-      starts.main ?? 0,
+      starts.main,
       '`<script thread="main">` must not be empty when `<page>` is omitted.',
       'Create the page root with `__CreatePage("0", 0)` and render initial UI in `<script thread="main">`, or declare an initial tree in `<page>`.',
     );
@@ -771,12 +856,12 @@ function parseEnvelope(
   return {
     mainScript: parsed.mainThreadScript === undefined
       ? undefined
-      : { content: parsed.mainThreadScript, contentStart: starts.main ?? 0 },
+      : { content: parsed.mainThreadScript, contentStart: starts.main! },
     backgroundScript: parsed.backgroundThreadScript === undefined
       ? undefined
       : {
         content: parsed.backgroundThreadScript,
-        contentStart: starts.background ?? 0,
+        contentStart: starts.background!,
       },
   };
 }
