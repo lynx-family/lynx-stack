@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { runInNewContext } from 'node:vm';
+
 import { describe, expect, it } from '@rstest/core';
 
 import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
@@ -132,6 +134,54 @@ describe('compileLynxXMLPage', () => {
     expect(doc.mainThreadScript.endsWith(main)).toBe(true);
     expect(doc.backgroundThreadScript).toBe(background);
     expect(doc.style).toBe('');
+  });
+
+  it('preserves leading directive prologues without misclassifying string expressions', () => {
+    const strictCheck =
+      'var strict = (function () { return this === undefined; })();';
+    for (
+      const main of [
+        `"use strict";\n${strictCheck}`,
+        `'use strict'\n${strictCheck}`,
+        `// header\n/* block */\n"use strict";\n"custom directive"\n${strictCheck}`,
+        `"use strict"; ${strictCheck}`,
+      ]
+    ) {
+      const doc = standalone(
+        `<lynx engine-version="4.2"><page><view /></page><script thread="main">${main}</script></lynx>`,
+      );
+      expect(doc.mainThreadScript.indexOf('use strict')).toBeLessThan(
+        doc.mainThreadScript.indexOf('__RenderPage'),
+      );
+      expect(doc.mainThreadScript.indexOf('__RenderPage')).toBeLessThan(
+        doc.mainThreadScript.indexOf('var strict'),
+      );
+      const sandbox: Record<string, unknown> = {
+        lynx: {
+          getEngine: () => ({ addEventListener: () => undefined }),
+        },
+      };
+      runInNewContext(doc.mainThreadScript, sandbox);
+      expect(sandbox.strict).toBe(true);
+    }
+
+    for (
+      const expression of [
+        '"hello" + " world";',
+        '"hello"\n+ " world";',
+        '"hello".toUpperCase();',
+        '"hello"\n(fn);',
+        '"hello"\n[0];',
+        '"use strict"\nin obj;',
+      ]
+    ) {
+      const doc = standalone(
+        `<lynx engine-version="4.2"><page><view /></page><script thread="main">${expression}</script></lynx>`,
+      );
+      expect(doc.mainThreadScript.indexOf('__RenderPage')).toBeLessThan(
+        doc.mainThreadScript.indexOf(expression),
+      );
+    }
   });
 
   it('reports parser errors, missing pages and invalid page markup', () => {
