@@ -4,7 +4,7 @@
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 
-import type { RsbuildConfig, RsbuildPlugin } from '@rsbuild/core'
+import type { RsbuildConfig, RsbuildPlugin, Rspack } from '@rsbuild/core'
 import { beforeEach, describe, expect, rstest, test } from '@rstest/core'
 
 import { createStubRsbuild } from './createStubRsbuild.js'
@@ -52,6 +52,51 @@ describe('pluginSourcemap', () => {
           debugIds: false,
         }),
       )
+    })
+
+    test('handles JavaScript maps and leaves CSS entries to Rspack', async () => {
+      const { SourceMapDevToolPlugin } = await import(
+        '../src/webpack/SourceMapDevToolPlugin.js'
+      )
+      const entries = [
+        { type: 'all', use: 'source-map' },
+        { type: 'javascript', use: 'nosources-source-map' },
+        { type: 'css', use: 'inline-source-map' },
+      ] as const
+      const rsbuild = await createStubRsbuild({
+        // The pinned Rspack 2.3 types predate per-asset devtool entries.
+        output: {
+          sourceMap: { js: [...entries] as unknown as Rspack.DevTool },
+        },
+      })
+
+      const config = await rsbuild.unwrapConfig({ action: 'build' })
+      expect(config.devtool).toEqual([...entries, {
+        type: 'javascript',
+        use: false,
+      }])
+      expect(SourceMapDevToolPlugin).toHaveBeenCalledWith(
+        expect.objectContaining({ noSources: true }),
+      )
+      const [{ test: assetTest }] = rstest.mocked(SourceMapDevToolPlugin).mock
+        .calls[0]!
+      expect('chunk.mjs?v=1').toMatch(assetTest as RegExp)
+      expect('styles.css').not.toMatch(assetTest as RegExp)
+    })
+
+    test('leaves CSS-only maps to Rspack', async () => {
+      const { SourceMapDevToolPlugin } = await import(
+        '../src/webpack/SourceMapDevToolPlugin.js'
+      )
+      const entries = [{ type: 'css', use: 'inline-source-map' }] as const
+      const rsbuild = await createStubRsbuild({
+        output: {
+          sourceMap: { js: [...entries] as unknown as Rspack.DevTool },
+        },
+      })
+      const config = await rsbuild.unwrapConfig({ action: 'build' })
+      expect(config.devtool).toEqual(entries)
+      expect(SourceMapDevToolPlugin).not.toHaveBeenCalled()
     })
 
     test('with output.assetPrefix', async () => {
