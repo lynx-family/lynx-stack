@@ -9,7 +9,6 @@ import {
   pageElementTemplateRoot,
 } from '../../../src/element-template/background/instance.js';
 import { installTimingHooks, PerformanceTimingFlags, PipelineOrigins } from '../../../src/core/performance.js';
-import { ElementTemplateUpdateOps } from '../../../src/element-template/protocol/opcodes.js';
 import { RENDER_COMPONENT } from '../../../src/shared/render-constants.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
 
@@ -20,20 +19,7 @@ const envManager = new ElementTemplateEnvManager();
 let nativeMarkTiming: ReturnType<typeof vi.fn>;
 let originalLynx: unknown;
 
-function createRawTextOps(id: number, text: string) {
-  return [
-    ElementTemplateUpdateOps.createTemplate,
-    id,
-    '_et_builtin_raw_text',
-    null,
-    [text],
-    [],
-    null,
-  ];
-}
-
 beforeAll(installTimingHooks);
-
 beforeEach(() => {
   envManager.resetEnv('background');
 
@@ -51,7 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  pageElementTemplateRoot.patch = [];
+  pageElementTemplateRoot.reset();
   globalThis.lynx = originalLynx as typeof lynx;
 });
 
@@ -93,18 +79,17 @@ describe('ElementTemplate performance timing (current api)', () => {
     );
   });
 
-  it('does not start ET page timing until an operation is queued', () => {
+  it('does not start ET page timing until hydrated, even before patch ops are emitted', () => {
     const container = pageElementTemplateRoot.createElement('view');
-    pageElementTemplateRoot.patch = [];
     options.__?.({}, container);
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
-    pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    pageElementTemplateRoot.hydrated = true;
     options.__?.({}, container);
     expect(lynx.performance._onPipelineStart).toHaveBeenCalledTimes(1);
   });
 
-  it('starts diff timing on a component update', () => {
-    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
+  it('starts diff timing on a component update once hydrated', () => {
+    pageElementTemplateRoot.hydrated = true;
     options[RENDER_COMPONENT]?.(createElement('view', null), { __P: pageElementTemplateRoot.createElement('view') });
 
     expect(globalThis.lynx.performance._markTiming).toHaveBeenCalledWith(
@@ -113,9 +98,9 @@ describe('ElementTemplate performance timing (current api)', () => {
     );
   });
 
-  it('ignores an independent root while the page has pending changes', () => {
+  it('ignores an independent root while the page is hydrated', () => {
     const other = new BackgroundElementTemplateRoot();
-    pageElementTemplateRoot.patch = createRawTextOps(1, 'page');
+    pageElementTemplateRoot.hydrated = true;
     options.__?.({}, other.createElement('view'));
     expect(lynx.performance._onPipelineStart).not.toHaveBeenCalled();
     expect(other.timing).toBeUndefined();
@@ -126,7 +111,7 @@ describe('ElementTemplate performance timing (current api)', () => {
 
   it('starts legacy diff timing on the ROOT hook', () => {
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'flag');
-    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.hydrated = true;
 
     options.__?.({}, pageElementTemplateRoot.createElement('view'));
 
@@ -140,7 +125,7 @@ describe('ElementTemplate performance timing (current api)', () => {
     pageTiming.markTimingLegacy('updateSetStateTrigger', 'stale-flag');
     pageElementTemplateRoot.reset();
     nativeMarkTiming.mockClear();
-    pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
+    pageElementTemplateRoot.hydrated = true;
     options[RENDER_COMPONENT]?.(createElement('view', null), { __P: pageElementTemplateRoot.createElement('view') });
 
     expect(nativeMarkTiming).not.toHaveBeenCalled();

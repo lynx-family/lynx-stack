@@ -58,6 +58,7 @@ pub(super) struct ExtractedTemplateParts {
   pub dynamic_attrs: Vec<DynamicAttributePart>,
   pub dynamic_attr_slots: Vec<TemplateAttributeSlot>,
   pub dynamic_children: Vec<DynamicElementPart>,
+  pub has_static_timing_flag: bool,
 }
 
 fn bool_jsx_attr(value: bool) -> JSXAttrValue {
@@ -91,6 +92,7 @@ where
   attr_slot_counter: i32,
   child_slot_counter: i32,
   has_css_id_value: bool,
+  has_static_timing_flag: bool,
 }
 
 impl<'a, V> ElementTemplateExtractor<'a, V>
@@ -108,6 +110,7 @@ where
       attr_slot_counter: 0,
       child_slot_counter: 0,
       has_css_id_value,
+      has_static_timing_flag: false,
     }
   }
 
@@ -179,14 +182,32 @@ where
     preserve_literal_expr: bool,
   ) {
     match &attr_name {
-      AttrName::Attr | AttrName::Dataset | AttrName::Class | AttrName::ID => {
+      AttrName::Attr
+      | AttrName::Dataset
+      | AttrName::Class
+      | AttrName::ID
+      | AttrName::TimingFlag => {
+        let mut is_dynamic = false;
         if let Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
           expr: JSXExpr::Expr(expr),
           ..
         })) = value
         {
           if !(preserve_literal_expr && is_static_attr_literal(expr)) {
+            is_dynamic = true;
             self.push_dynamic_attr(*expr.clone(), attr_name, key);
+          }
+        }
+        if !is_dynamic && matches!(attr_name, AttrName::TimingFlag) {
+          let is_null_literal = matches!(
+            value,
+            Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
+              expr: JSXExpr::Expr(expr),
+              ..
+            })) if matches!(&**expr, Expr::Lit(Lit::Null(_)))
+          );
+          if !is_null_literal {
+            self.has_static_timing_flag = true;
           }
         }
       }
@@ -289,6 +310,7 @@ where
       dynamic_attrs: self.dynamic_attrs,
       dynamic_attr_slots: self.dynamic_attr_slots,
       dynamic_children: self.dynamic_children,
+      has_static_timing_flag: self.has_static_timing_flag,
     }
   }
 }

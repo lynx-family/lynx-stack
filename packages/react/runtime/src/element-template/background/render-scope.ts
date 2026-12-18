@@ -3,10 +3,18 @@
 // LICENSE file in the root directory of this source tree.
 
 import { options } from 'preact';
+import type { Component } from 'preact';
 
+import type { PageTiming } from '../../core/performance.js';
 import { lynxQueueMicrotask } from '../../shared/microtask.js';
-import { RENDER_COMPONENT, ROOT } from '../../shared/render-constants.js';
+import { PARENT_DOM, RENDER_COMPONENT, ROOT } from '../../shared/render-constants.js';
 import { hook } from '../../shared/utils.js';
+
+interface TimingContainer {
+  ownerDocument?: {
+    readonly timing?: PageTiming | undefined;
+  };
+}
 
 let installed = false;
 let elementTemplateRendering = false;
@@ -31,23 +39,29 @@ export function installElementTemplateRenderScopeHooks(): void {
   }
   installed = true;
 
-  hook(options, RENDER_COMPONENT, onPreactRenderHook);
-  hook(options, ROOT, onPreactRenderHook);
+  hook(options, RENDER_COMPONENT, (old, vnode, component: Component) => {
+    old?.(vnode, component);
+    if (__BACKGROUND__) {
+      markPreactRenderInProgress(
+        (component?.[PARENT_DOM] as TimingContainer | null | undefined)?.ownerDocument?.timing,
+      );
+    }
+  });
+  hook(options, ROOT, (old, vnode, parentDom: TimingContainer) => {
+    old?.(vnode, parentDom);
+    if (__BACKGROUND__) {
+      markPreactRenderInProgress(parentDom?.ownerDocument?.timing);
+    }
+  });
 }
 
-function onPreactRenderHook<T extends unknown[]>(old: ((...args: T) => void) | undefined, ...args: T): void {
-  old?.(...args);
-  if (__BACKGROUND__) {
-    markPreactRenderInProgress();
-  }
-}
-
-function markPreactRenderInProgress(): void {
+function markPreactRenderInProgress(timing?: PageTiming): void {
   elementTemplateRendering = true;
   const generation = ++renderGeneration;
   lynxQueueMicrotask(() => {
     if (generation === renderGeneration) {
       elementTemplateRendering = false;
+      timing?.clearPipeline();
     }
   });
 }

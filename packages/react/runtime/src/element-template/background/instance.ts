@@ -4,6 +4,7 @@
 
 import {
   getAttributeSlotUpdateOp,
+  hasTimingFlagForCreate,
   prepareAttributeSlots as prepareRawAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
@@ -60,7 +61,7 @@ export class BackgroundElementTemplateRoot {
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
   shouldStartUpdatePipeline(): boolean {
-    return this.patch.length > 0;
+    return this.hydrated;
   }
 
   createElement(type: string): BackgroundElementTemplateInstance {
@@ -283,6 +284,14 @@ export class BackgroundElementTemplateInstance {
     // An unmaterialized subtree may receive attr updates before it is inserted;
     // prepare here so its materializing insert attaches the latest ref value.
     this.prepareAttributeSlotsForNative();
+    const timing = this.ownerDocument.timing;
+    if (
+      timing?.pipeline
+      && !timing.pipeline.needTimestamps
+      && hasTimingFlagForCreate(this.type, this.attributeSlots, this.getAttributeSlotPlan())
+    ) {
+      timing.enableTimestamps();
+    }
     this.emitCreate();
   }
 
@@ -570,6 +579,7 @@ export class BackgroundElementTemplateInstance {
           previousPreparedSlots: previousSlots,
           previousRawSlots,
           attributePlan: this.getAttributeSlotPlan(),
+          timing: canEmitUpdatePatch ? doc.timing : undefined,
         },
       );
       if (shouldQueueRefEffects) {
