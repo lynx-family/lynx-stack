@@ -1,5 +1,11 @@
 # @lynx-js/web-elements
 
+## 0.12.23
+
+### Patch Changes
+
+- Updated dependency `markdown-it` to `^15.1.0`. ([#4629](https://github.com/lynx-family/lynx-stack/pull/4629))
+
 ## 0.12.22
 
 ### Patch Changes
