@@ -408,19 +408,14 @@ export class ExternalsLoadingPlugin {
   }
 
   apply(compiler: Compiler): void {
-    const { RuntimeModule } = compiler.webpack;
-
-    const externalsLoadingPluginOptions = this.options;
-    const externals = externalsLoadingPluginOptions.externals ?? {};
-
     const asyncPreloadLayers = new Set<string>();
-    for (const item of Object.values(externals)) {
+    for (const item of Object.values(this.options.externals ?? {})) {
       if (!item.startupPreload || item.async === false) continue;
       if (item.mainThread?.sectionPath) {
-        asyncPreloadLayers.add(externalsLoadingPluginOptions.mainThreadLayer);
+        asyncPreloadLayers.add(this.options.mainThreadLayer);
       }
       if (item.background?.sectionPath) {
-        asyncPreloadLayers.add(externalsLoadingPluginOptions.backgroundLayer);
+        asyncPreloadLayers.add(this.options.backgroundLayer);
       }
     }
     // An extracted runtime has no entry layer to install the async startup wrapper.
@@ -431,6 +426,11 @@ export class ExternalsLoadingPlugin {
         'Async startupPreload requires optimization.runtimeChunk to be false.',
       );
     }
+
+    const { RuntimeModule } = compiler.webpack;
+
+    const externalsLoadingPluginOptions = this.options;
+    const externals = externalsLoadingPluginOptions.externals ?? {};
 
     class ExternalsLoadingRuntimeModule extends RuntimeModule {
       constructor(
