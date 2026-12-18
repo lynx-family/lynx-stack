@@ -96,8 +96,6 @@ const SCRIPT_THREAD_ATTR =
 // with optional ASCII whitespace before `>` as a closing tag for raw blocks.
 const WHITESPACE_CLOSING_SCRIPT = /<\/script[\t\n\f\r ]+>/u;
 const WHITESPACE_CLOSING_STYLE = /<\/style[\t\n\f\r ]+>/u;
-const NEXT_SECTION_OR_CLOSE =
-  /<\/(script|style)>|<(?:script|style|page)\b|<\/lynx>/u;
 
 // Formal parameter list from lynx::runtime::js::AddAppServiceWrapForJsContent
 // in core/runtime/js/js_bundle.cc.
@@ -713,10 +711,22 @@ function getEnvelopeErrorHint(
     return 'Remove `<![CDATA[...]]>` wrappers; `.lynxml` does not support CDATA sections.';
   }
   if (message === 'unexpected content outside a section') {
-    const nextToken = NEXT_SECTION_OR_CLOSE.exec(source.slice(offset));
-    const closedTag = nextToken?.[1];
-    if (closedTag === 'script' || closedTag === 'style') {
-      return `A \`<${closedTag}>\` block cannot contain a literal \`</${closedTag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`;
+    const before = trimASCIIWhitespace(source.slice(0, offset));
+    let closedTag: 'script' | 'style' | undefined;
+    if (before.endsWith('</script>')) {
+      closedTag = 'script';
+    } else if (before.endsWith('</style>')) {
+      closedTag = 'style';
+    }
+    if (closedTag !== undefined) {
+      const rest = source.slice(offset);
+      const nextSameClose = rest.indexOf(`</${closedTag}>`);
+      if (nextSameClose !== -1) {
+        const nextBoundary = rest.search(/<(?:script|style|page)\b|<\/lynx>/u);
+        if (nextBoundary === -1 || nextSameClose < nextBoundary) {
+          return `A \`<${closedTag}>\` block cannot contain a literal \`</${closedTag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`;
+        }
+      }
     }
   }
   if (message.includes('\'config\'')) {
