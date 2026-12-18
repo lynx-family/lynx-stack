@@ -18,6 +18,10 @@ on:
         required: false
         type: boolean
         default: false
+      fetch-depth:
+        required: false
+        type: number
+        default: 0
       upload-codecov:
         required: false
         type: boolean
@@ -66,8 +70,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Codecov requires fetch-depth: 0
-          fetch-depth: 0
+          # Default to full history for jobs that inspect git history or rely on
+          # full-history Codecov metadata; callers can opt into shallow checkouts.
+          fetch-depth: ${{ inputs.fetch-depth }}
           persist-credentials: false
       - name: TurboCache
         uses: lynx-infra/cache@5c6160a6a4c7fca80a2f3057bb9dfc9513fcb732

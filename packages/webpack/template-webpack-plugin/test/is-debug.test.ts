@@ -3,9 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 import { describe, expect, rstest, test } from '@rstest/core';
 
+import { isDebug as isTraceDebug } from '../src/encode.js';
 import { isDebug as isEncodeDebug } from '../src/LynxEncodePlugin.js';
 import { isDebug as isTemplateDebug } from '../src/LynxTemplatePlugin.js';
-import { isDebug as isTraceDebug } from '../src/worker/encode.js';
 
 function withDebug(value: string, fn: () => void) {
   rstest.stubEnv('DEBUG', value);

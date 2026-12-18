@@ -121,7 +121,10 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
 
   const shouldDispatch = isHydration || root.patch.length > 0
     || (page && (!isEmptyObject(globalCommitContext.flushOptions) || delayedRunOnMainThreadData.length > 0));
-  if (!shouldDispatch && !hasPendingRefs(root.refs)) return;
+  if (!shouldDispatch) {
+    root.timing?.clearPipeline();
+    if (!hasPendingRefs(root.refs)) return;
+  }
 
   const ops = root.takePatch();
   const removals = root.takeRemovals();

@@ -19,9 +19,32 @@ use swc_plugins_shared::{
 
 use super::attr_name::AttrName;
 use super::template_attribute::{
-  template_attribute_key, template_namespaced_attribute_descriptor_key, TemplateAttributeSlot,
+  template_attribute_descriptor_key, template_attribute_key,
+  template_namespaced_attribute_descriptor_key, TemplateAttributeSlot,
 };
 use super::template_slot::{is_slot_placeholder, slot_placeholder_node};
+
+pub(super) fn is_list_item_platform_attr_key(key: &str) -> bool {
+  matches!(
+    key,
+    "reuse-identifier"
+      | "full-span"
+      | "item-key"
+      | "sticky-top"
+      | "sticky-bottom"
+      | "estimated-height"
+      | "estimated-height-px"
+      | "estimated-main-axis-size-px"
+      | "recyclable"
+  )
+}
+
+#[derive(Debug)]
+pub(super) enum ListItemPlatformEntry {
+  StaticAttr { key: String, value: Box<Expr> },
+  DynamicAttr { key: String, slot_index: i32 },
+  Spread { slot_index: i32 },
+}
 
 static NO_FLATTEN_ATTRIBUTES: Lazy<HashSet<String>> = Lazy::new(|| {
   HashSet::from([
@@ -58,6 +81,8 @@ pub(super) struct ExtractedTemplateParts {
   pub dynamic_attrs: Vec<DynamicAttributePart>,
   pub dynamic_attr_slots: Vec<TemplateAttributeSlot>,
   pub dynamic_children: Vec<DynamicElementPart>,
+  pub has_static_timing_flag: bool,
+  pub list_item_platform_entries: Vec<ListItemPlatformEntry>,
 }
 
 fn bool_jsx_attr(value: bool) -> JSXAttrValue {
@@ -91,13 +116,20 @@ where
   attr_slot_counter: i32,
   child_slot_counter: i32,
   has_css_id_value: bool,
+  has_static_timing_flag: bool,
+  is_root_list_item: bool,
+  list_item_platform_entries: Vec<ListItemPlatformEntry>,
 }
 
 impl<'a, V> ElementTemplateExtractor<'a, V>
 where
   V: VisitMut,
 {
-  pub(super) fn new(dynamic_part_visitor: &'a mut V, has_css_id_value: bool) -> Self {
+  pub(super) fn new(
+    dynamic_part_visitor: &'a mut V,
+    has_css_id_value: bool,
+    is_root_list_item: bool,
+  ) -> Self {
     Self {
       parent_element: false,
       dynamic_attrs: vec![],
@@ -108,6 +140,9 @@ where
       attr_slot_counter: 0,
       child_slot_counter: 0,
       has_css_id_value,
+      has_static_timing_flag: false,
+      is_root_list_item,
+      list_item_platform_entries: vec![],
     }
   }
 
@@ -123,7 +158,7 @@ where
     idx
   }
 
-  fn push_dynamic_attr(&mut self, value: Expr, attr_name: AttrName, key: &str) {
+  fn push_dynamic_attr(&mut self, value: Expr, attr_name: AttrName, key: &str) -> i32 {
     let slot_index = self.next_attr_slot_index();
     self.dynamic_attr_slots.push(TemplateAttributeSlot::Attr {
       key: key.to_string(),
@@ -134,9 +169,10 @@ where
       attr_name,
       slot_index,
     });
+    slot_index
   }
 
-  fn push_dynamic_spread(&mut self, value: Expr) {
+  fn push_dynamic_spread(&mut self, value: Expr) -> i32 {
     let slot_index = self.next_attr_slot_index();
     self
       .dynamic_attr_slots
@@ -144,6 +180,7 @@ where
     self
       .dynamic_attrs
       .push(DynamicAttributePart::Spread { value, slot_index });
+    slot_index
   }
 
   fn normalize_inline_styles_if_static(&self, value: &mut Option<JSXAttrValue>) {
@@ -177,18 +214,36 @@ where
     key: &str,
     value: &mut Option<JSXAttrValue>,
     preserve_literal_expr: bool,
-  ) {
+  ) -> Option<i32> {
     match &attr_name {
-      AttrName::Attr | AttrName::Dataset | AttrName::Class | AttrName::ID => {
+      AttrName::Attr
+      | AttrName::Dataset
+      | AttrName::Class
+      | AttrName::ID
+      | AttrName::TimingFlag => {
+        let mut pushed = None;
         if let Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
           expr: JSXExpr::Expr(expr),
           ..
         })) = value
         {
           if !(preserve_literal_expr && is_static_attr_literal(expr)) {
-            self.push_dynamic_attr(*expr.clone(), attr_name, key);
+            pushed = Some(self.push_dynamic_attr(*expr.clone(), attr_name, key));
           }
         }
+        if pushed.is_none() && matches!(attr_name, AttrName::TimingFlag) {
+          let is_null_literal = matches!(
+            value,
+            Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
+              expr: JSXExpr::Expr(expr),
+              ..
+            })) if matches!(&**expr, Expr::Lit(Lit::Null(_)))
+          );
+          if !is_null_literal {
+            self.has_static_timing_flag = true;
+          }
+        }
+        pushed
       }
       AttrName::Style => {
         self.normalize_inline_styles_if_static(value);
@@ -197,17 +252,19 @@ where
           ..
         })) = value
         {
-          self.push_dynamic_attr(*expr.clone(), attr_name, key);
+          Some(self.push_dynamic_attr(*expr.clone(), attr_name, key))
+        } else {
+          None
         }
       }
       AttrName::Event | AttrName::Ref => {
-        self.push_dynamic_attr(*jsx_attr_value((*value).clone()), attr_name, key);
+        Some(self.push_dynamic_attr(*jsx_attr_value((*value).clone()), attr_name, key))
       }
       AttrName::WorkletEvent
       | AttrName::UnsupportedNamespacedRef
       | AttrName::MTRef
       | AttrName::Gesture => {
-        self.push_dynamic_attr(*jsx_attr_value((*value).clone()), attr_name, key);
+        Some(self.push_dynamic_attr(*jsx_attr_value((*value).clone()), attr_name, key))
       }
     }
   }
@@ -249,12 +306,12 @@ where
     &mut self,
     name: &JSXAttrName,
     value: &mut Option<JSXAttrValue>,
-  ) {
+  ) -> Option<i32> {
     match name {
       JSXAttrName::Ident(ident_name) => {
         let key = template_attribute_key(ident_name.sym.as_ref()).to_string();
         let attr_name = AttrName::from(<IdentName as Into<Ident>>::into(ident_name.clone()));
-        self.push_dynamic_jsx_attr(attr_name, &key, value, true);
+        self.push_dynamic_jsx_attr(attr_name, &key, value, true)
       }
       JSXAttrName::JSXNamespacedName(JSXNamespacedName { ns, name, .. }) => {
         let key = template_namespaced_attribute_descriptor_key(ns, name);
@@ -266,19 +323,57 @@ where
             | AttrName::MTRef
             | AttrName::Gesture
         );
-        self.push_dynamic_jsx_attr(attr_name, &key, value, preserve_literal_expr);
+        self.push_dynamic_jsx_attr(attr_name, &key, value, preserve_literal_expr)
       }
     }
   }
 
   fn push_dynamic_jsx_attr_or_spread(&mut self, attr_or_spread: &mut JSXAttrOrSpread) {
+    let record_list_item_platform = !self.parent_element && self.is_root_list_item;
     match attr_or_spread {
       JSXAttrOrSpread::SpreadElement(spread) => {
-        self.push_dynamic_spread(*spread.expr.clone());
+        if record_list_item_platform {
+          // Snapshot own enumerable properties once at the spread's source position so
+          // getters and later mutations cannot cause attributeSlots and
+          // __listItemPlatformInfo to diverge.
+          let snapshot_expr = Expr::Object(ObjectLit {
+            span: DUMMY_SP,
+            props: vec![PropOrSpread::Spread(SpreadElement {
+              dot3_token: spread.dot3_token,
+              expr: spread.expr.clone(),
+            })],
+          });
+          let slot_index = self.push_dynamic_spread(snapshot_expr);
+          self
+            .list_item_platform_entries
+            .push(ListItemPlatformEntry::Spread { slot_index });
+        } else {
+          self.push_dynamic_spread(*spread.expr.clone());
+        }
       }
       JSXAttrOrSpread::JSXAttr(JSXAttr { name, value, .. }) => {
         let name = name.clone();
-        self.push_dynamic_jsx_attr_by_name(&name, value);
+        let pushed = self.push_dynamic_jsx_attr_by_name(&name, value);
+        if record_list_item_platform {
+          let key = template_attribute_descriptor_key(&name);
+          if is_list_item_platform_attr_key(&key) {
+            match pushed {
+              Some(slot_index) => {
+                self
+                  .list_item_platform_entries
+                  .push(ListItemPlatformEntry::DynamicAttr { key, slot_index });
+              }
+              None => {
+                self
+                  .list_item_platform_entries
+                  .push(ListItemPlatformEntry::StaticAttr {
+                    key,
+                    value: jsx_attr_value(value.clone()),
+                  });
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -289,6 +384,8 @@ where
       dynamic_attrs: self.dynamic_attrs,
       dynamic_attr_slots: self.dynamic_attr_slots,
       dynamic_children: self.dynamic_children,
+      has_static_timing_flag: self.has_static_timing_flag,
+      list_item_platform_entries: self.list_item_platform_entries,
     }
   }
 }
@@ -385,8 +482,8 @@ where
 
     if !jsx_is_custom(n) {
       if jsx_has_dynamic_key(n) && self.parent_element {
-        n.visit_mut_with(self.dynamic_part_visitor);
-        let expr = Expr::JSXElement(Box::new(n.take()));
+        let mut expr = Expr::JSXElement(Box::new(n.take()));
+        expr.visit_mut_with(self.dynamic_part_visitor);
         let slot_index = self.next_children_slot_index();
 
         self

@@ -54,6 +54,9 @@ export const RuntimeGlobals = {
    */
   lynxProcessEvalResultByHost: 'globalThis.processEvalResultByHost',
 
+  /** Indicates that application startup can wait for external namespaces. */
+  lynxStartupPreload: '__webpack_require__.lynx_preload',
+
   /**
    * A list of functions to setup the cache layer.
    */

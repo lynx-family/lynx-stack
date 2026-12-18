@@ -495,38 +495,54 @@ describe('pluginExternalBundle', () => {
       })
   })
 
-  test('should forward a runtime async predicate to all reactlynx aliases', async () => {
-    const { pluginExternalBundle } = await import('../src/index.js')
-    let capturedPlugins: unknown[] = []
-    const rsbuild = await createRsbuild({
-      cwd: __dirname,
-      rsbuildConfig: {
-        source: { entry: { main: './fixtures/basic.tsx' } },
-        tools: {
-          rspack(config) {
-            capturedPlugins = config.plugins ?? []
-            return config
+  test.each([
+    { preset: {}, expected: false },
+    { preset: { startupPreload: false }, expected: false },
+    { preset: { startupPreload: true }, expected: true },
+    { preset: { startupPreload: true, async: false }, expected: false },
+    { preset: { startupPreload: true, async: true }, expected: true },
+    {
+      preset: { startupPreload: true, async: runtimeAsyncPredicate },
+      expected: runtimeAsyncPredicate,
+    },
+  ])(
+    'resolves the loading mode for all reactlynx aliases with $preset',
+    async ({ preset, expected }) => {
+      const { pluginExternalBundle } = await import('../src/index.js')
+      let capturedPlugins: unknown[] = []
+      const rsbuild = await createRsbuild({
+        cwd: __dirname,
+        rsbuildConfig: {
+          source: { entry: { main: './fixtures/basic.tsx' } },
+          tools: {
+            rspack(config) {
+              capturedPlugins = config.plugins ?? []
+              return config
+            },
           },
+          plugins: [
+            pluginStubLayers(),
+            pluginExternalBundle({
+              externalsPresets: {
+                reactlynx: preset,
+              },
+            }),
+          ],
         },
-        plugins: [
-          pluginStubLayers(),
-          pluginExternalBundle({
-            externalsPresets: { reactlynx: { async: runtimeAsyncPredicate } },
-          }),
-        ],
-      },
-    })
-    await rsbuild.inspectConfig()
-    const plugin = getExternalsLoadingPlugin(capturedPlugins)
-    expect(plugin).toBeDefined()
-    for (
-      const external of Object.values(
-        getExternalsLoadingPluginOptions(plugin).externals,
-      )
-    ) {
-      expect(external.async).toBe(runtimeAsyncPredicate)
-    }
-  })
+      })
+      await rsbuild.inspectConfig()
+      const plugin = getExternalsLoadingPlugin(capturedPlugins)
+      expect(plugin).toBeDefined()
+      for (
+        const external of Object.values(
+          getExternalsLoadingPluginOptions(plugin).externals,
+        )
+      ) {
+        expect(external.async).toBe(expected)
+        expect(external.startupPreload).toBe(preset.startupPreload)
+      }
+    },
+  )
 
   test('should emit the reactlynx bundle into build output by default', async () => {
     const { pluginExternalBundle } = await import('../src/index.js')

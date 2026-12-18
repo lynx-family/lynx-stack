@@ -39,8 +39,9 @@ describe('CLI - preview', () => {
 
     const distPath = await mkdtemp(path.join(tmpdir(), 'rspeedy-test'))
 
+    const mockedClose = rstest.fn(() => Promise.resolve())
     const mockedPreview = rstest.fn(() => {
-      return { urls: [] }
+      return { urls: [], server: { close: mockedClose } }
     })
     const mockedInitConfigs = rstest.fn()
 

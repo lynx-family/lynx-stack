@@ -401,22 +401,69 @@ describe('element template', () => {
               "class": "feed"
           },
           $0: [
-              /*#__PURE__*/ ReactLynxInternal.__etHost("_et_4f796f70cdd7", _et_bundle, "a", [
+              /*#__PURE__*/ ((_et_attrs)=>ReactLynxInternal.__etHost("_et_4f796f70cdd7", _et_bundle, "a", _et_attrs, void 0, {
+                      "item-key": _et_attrs[0],
+                      "full-span": true
+                  }))([
                   firstKey
-              ], void 0, {
-                  "item-key": firstKey,
-                  "full-span": true
-              }),
-              /*#__PURE__*/ ReactLynxInternal.__etHost("_et_b8da8bac988e", _et_bundle, "b", [
+              ]),
+              /*#__PURE__*/ ((_et_attrs)=>ReactLynxInternal.__etHost("_et_b8da8bac988e", _et_bundle, "b", _et_attrs, void 0, {
+                      "item-key": _et_attrs[0],
+                      "recyclable": true
+                  }))([
                   secondKey
-              ], void 0, {
-                  "item-key": secondKey,
-                  "recyclable": true
-              })
+              ])
           ]
       });
       "
     `);
+  });
+
+  it('should evaluate dynamic list-item platform attrs, spread, and multiple child slots once on JS target', async () => {
+    const result = await transformReactLynx(
+      `
+        const node = (
+          <list>
+            <list-item key={getKey()} item-key={getItemKey()} {...getProps()}>
+              <text>{getFirst()}</text>
+              <text>{getSecond()}</text>
+            </list-item>
+          </list>
+        );
+      `,
+      {
+        mode: 'test',
+        pluginName: '',
+        filename: 'test.js',
+        sourcemap: false,
+        cssScope: false,
+        elementTemplate: {
+          preserveJsx: false,
+          runtimePkg: '@lynx-js/react',
+          filename: 'test.js',
+          target: 'JS',
+        },
+        jsx: true,
+        directiveDCE: false,
+        defineDCE: false,
+        shake: false,
+        compat: true,
+        worklet: false,
+        refresh: false,
+      },
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.code.match(/getKey\(\)/g)).toHaveLength(1);
+    expect(result.code.match(/getItemKey\(\)/g)).toHaveLength(1);
+    expect(result.code.match(/getProps\(\)/g)).toHaveLength(1);
+    expect(result.code.match(/getFirst\(\)/g)).toHaveLength(1);
+    expect(result.code.match(/getSecond\(\)/g)).toHaveLength(1);
+    expect(result.code).toContain('(_et_key, _et_attrs, _et_child_0, _et_child_1)=>');
+    expect(result.code).toContain('"item-key": _et_attrs[0]');
+    expect(result.code).toContain('..._et_attrs[1]');
+    expect(result.code).toContain('$0: _et_child_0');
+    expect(result.code).toContain('$1: _et_child_1');
   });
 
   it('should keep deferred list items on the existing unsupported component path in element template mode', async () => {

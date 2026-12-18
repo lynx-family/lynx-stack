@@ -2,6 +2,7 @@ import { pageElementTemplateRoot } from '../../../../src/element-template/backgr
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  hasTimingFlagForCreate,
   prepareAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from '../../../../src/element-template/background/attr-slots.js';
@@ -17,6 +18,7 @@ import {
   getEtAttrPlan,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
+import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 import { isMTEventNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-event-ctx.js';
 import type { MTRefNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-ref-ctx.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
@@ -56,6 +58,36 @@ describe('ElementTemplate attr slot plan registry', () => {
   it('returns undefined for unregistered bundles and templates', () => {
     expect(getEtAttrPlan('_et_without_backend_attrs')).toBeUndefined();
     expect(getEtAttrPlan('__Card__:_et_without_backend_attrs')).toBeUndefined();
+    __etAttrPlanBundle('__Card__');
+    expect(getEtAttrPlan('other-bundle:_et_without_backend_attrs')).toBeUndefined();
+  });
+
+  it('preserves timing metadata when plans are first decoded on non-background threads', () => {
+    const envManager = new ElementTemplateEnvManager();
+    envManager.resetEnv('main');
+    try {
+      const plans = __etAttrPlanBundle('__Card__');
+      plans['et_mixed_static_timing'] = 'T';
+      plans['et_mixed_event_and_static_timing'] = 'e0,T';
+      plans['et_mixed_event_only'] = 'e0';
+      plans['et_mixed_dynamic_timing'] = 't0';
+      plans['et_mixed_spread_timing'] = 's0';
+      expect(getEtAttrPlan('__Card__:et_mixed_static_timing')).toBeUndefined();
+      expect(getEtAttrPlan('__Card__:et_mixed_event_and_static_timing')).toEqual([0, adaptEventAttrSlot]);
+      expect(getEtAttrPlan('__Card__:et_mixed_event_only')).toEqual([0, adaptEventAttrSlot]);
+      expect(getEtAttrPlan('__Card__:et_mixed_dynamic_timing')).toHaveLength(2);
+      expect(getEtAttrPlan('__Card__:et_mixed_spread_timing')).toEqual([0, adaptSpreadAttrSlot]);
+    } finally {
+      envManager.switchToBackground();
+    }
+
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_static_timing', [])).toBe(true);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_event_and_static_timing', [])).toBe(true);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_event_only', [])).toBe(false);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_dynamic_timing', ['flag'])).toBe(true);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_dynamic_timing', [null])).toBe(false);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_spread_timing', [{ __lynx_timing_flag: 'flag' }])).toBe(true);
+    expect(hasTimingFlagForCreate('__Card__:et_mixed_spread_timing', [{ a: 1 }])).toBe(false);
   });
 
   it('lazily decodes encoded bundle entries in place and clears them on reset', () => {

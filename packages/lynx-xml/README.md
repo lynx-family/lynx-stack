@@ -5,6 +5,32 @@ declarative `<page>` element tree, main-thread script (optional when `<page>`
 is present), optional background script, and optional stylesheet. Works in
 Node.js, browsers, and workers.
 
+## Validate a document
+
+Use `lynxml check` to validate `.lynxml` syntax and declarative `<page>` rules
+without executing scripts or emitting files:
+
+```sh
+# Validate a file on disk
+lynxml check card.lynxml
+
+# Validate stdin
+lynxml check - < card.lynxml
+```
+
+Programmatically, pair `parseLynxXML` with `validateLynxXMLPage`:
+
+```ts
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+
+const doc = parseLynxXML(source);
+if (!doc.success) throw new Error(doc.error.formattedMessage);
+if (doc.page) {
+  const checked = validateLynxXMLPage(doc.page);
+  if (!checked.success) throw new Error(checked.message);
+}
+```
+
 ## Build a page for Lynx
 
 Use `lynxml build --target lynx` when a runtime requires a main-thread script to
@@ -83,3 +109,9 @@ const {
   style,
 } = result;
 ```
+
+For documents with repeated blocks or external resources, use
+`parseLynxXMLResources(source)` from the same entry point. Its successful
+result includes `resources` in document order. Each entry has a `kind`
+(`main`, `background`, or `style`) and either inline `content` or a resolved
+`src` URL and an `async` flag. Parsing performs no network requests.

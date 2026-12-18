@@ -53,7 +53,8 @@ The `server` feature additionally exposes the HTTP adapter.
 Turn on the `server` feature to serve UI Judge over HTTP:
 
 ```bash
-LYNX_USE_HOST=127.0.0.1 LYNX_USE_PORT=8080 \
+UI_JUDGE_ALLOWED_ORIGINS=https://cdn.example.com \
+  LYNX_USE_HOST=127.0.0.1 LYNX_USE_PORT=8080 \
   cargo run -p ui_judge --features server --bin ui-judge-server
 ```
 
@@ -99,6 +100,34 @@ configuration comes from the caller's environment. Linux hosts must also provide
 `LYNX_USE_HOST` is unset, the process listens on both
 `0.0.0.0:{LYNX_USE_PORT}` and `[::]:{LYNX_USE_PORT}`. Set `LYNX_USE_HOST` to
 an IPv4 address, IPv6 address, or hostname to bind only its resolved address.
+
+### Remote screenshot sources
+
+Set `UI_JUDGE_ALLOWED_ORIGINS` before startup to enable downloads for
+`/screenshot/template`, `/screenshot/template/url`, and `/screenshot/zip/url`.
+If the variable is unset or blank, all three routes reject URLs with HTTP 400.
+LynXML source and ZIP uploads remain available.
+
+List the exact HTTP(S) origins you trust to serve templates and archives,
+separated by commas. For example, to allow the default GenUI bundle and a
+separate asset server, replace `cdn.example.com` with your asset hostname.
+
+```bash
+export UI_JUDGE_ALLOWED_ORIGINS="https://lynx-stack.dev,https://cdn.example.com"
+```
+
+The scheme, DNS name, and effective port must match. Each entry allows all
+paths on that origin. Use dedicated HTTPS origins. Wildcards, IP literals,
+localhost, credentials, non-root paths, queries, and fragments in the list
+cause startup to fail. Requests may include paths and query parameters.
+
+The downloader rejects the entire DNS answer if any address is non-public.
+It pins the validated addresses for the connection, ignores ambient proxies,
+and never follows redirects. The list applies to the submitted source URL.
+It does not control resources loaded by the native renderer or trusted Rust
+library captures. Restrict worker egress at the network boundary and put the
+HTTP service behind an authenticated gateway. The HTTP adapter does not
+authenticate callers.
 
 ### Screenshot storage
 
@@ -330,11 +359,8 @@ For large JSON objects, read the part from a file, for example
 `--form 'globalProps=</absolute/path/to/global-props.json;type=application/json'`.
 Let your HTTP client generate the multipart boundary and `Content-Type` header.
 
-The template and ZIP URL routes use the shared HTTP downloader. It accepts only
-HTTP(S) URLs without credentials, disables redirects and ambient proxies, resolves DNS
-before connecting, pins the resolved addresses for the request, and allows
-public, private, and loopback addresses, including domains resolving to internal
-networks. Remote responses are limited to 10 MiB; `url` parts are limited to 8 KiB.
+Template and ZIP URLs must match a [configured origin](#remote-screenshot-sources).
+Remote responses are limited to 10 MiB and `url` parts to 8 KiB.
 
 To run only the deterministic image alignment and pixel comparison, upload the
 two BMP images as `multipart/form-data`:
@@ -355,7 +381,9 @@ It decodes each BMP once and compares RGBA buffers on the bounded Rayon pool;
 `diffImageBase64` contains base64-encoded BMP bytes without a data-URL prefix.
 Clients that display the diff as a data URL must use `data:image/bmp;base64,`.
 
-Remote-source routes reject non-HTTP(S) URLs and URL credentials with `400`.
+Remote-source routes reject invalid URLs, credentials, and disallowed
+destinations with `400`. DNS failures, connection failures, and non-success
+upstream responses return a generic `502` without the upstream status or body.
 The source-specific screenshot routes return `422` with a JSON error when rendering cannot produce
 a frame. Uploads and remote responses return `413` when they exceed 10 MiB.
 Invalid upload media types return `415`. Body reading and isolated rendering
@@ -405,30 +433,15 @@ Recovered captures emit a server log with `outcome=recovered-sigsegv`, `signal=1
 the job identity, and output byte count. This preserves completed screenshots;
 it does not fix the native crash.
 
-If a started child fails and its capture cannot be recovered, its JSON error response includes separate `stdout`
-and `stderr` strings alongside `message`. Each stream retains its last 64 KiB
-of bytes; `stdoutTruncated` and `stderrTruncated` indicate discarded earlier
-output. Invalid UTF-8 bytes use replacement characters. Both pipes continue to
-drain after reaching the limit so verbose children cannot block on a full pipe.
-`exitCode` reports a normal process exit code; it is `null` for signal termination
-or when the status is unavailable. `signal` reports the Unix termination signal
-number; it is `null` for normal exits, unavailable status, or non-Unix platforms.
-Timeout responses include output collected before cleanup and the final reaped
-status. A signal in an HTTP 408 response can result from the supervisor killing
-the timed-out child; it does not by itself indicate an external kill or OOM.
-Successful requests return the uploaded screenshot's URL; errors before child
-startup retain the message-only response.
+If rendering fails, the HTTP response includes only a message. The server
+drains the child process's output but keeps native diagnostics and process
+status private, including on timeout. For example, a failed template render
+returns HTTP 422 with this body.
 
 ```json
 {
   "error": {
-    "message": "The LynXML source could not be rendered.",
-    "stdout": "runtime output\n",
-    "stderr": "render failure\n",
-    "stdoutTruncated": false,
-    "stderrTruncated": false,
-    "exitCode": 1,
-    "signal": null
+    "message": "The remote template could not be rendered."
   }
 }
 ```
@@ -486,6 +499,8 @@ free-form judging task.
 - `LYNX_USE_HOST`: optional HTTP server bind address or hostname; when unset,
   listens on both IPv4 and IPv6 unspecified addresses.
 - `LYNX_USE_PORT`: HTTP server port; defaults to `8080`.
+- `UI_JUDGE_ALLOWED_ORIGINS` controls [remote screenshot sources](#remote-screenshot-sources).
+  The default disables URL downloads.
 - `TOS_ACCESS_KEY`, `TOS_SECRET_KEY`, `TOS_BUCKET`, `TOS_REGION`, and the optional
   `TOS_ENDPOINT`, `TOS_SECURITY_TOKEN`, `TOS_OVERRIDE_REQUEST_HEADER`, and
   `TOS_SCREENSHOT_STORAGE_PREFIX`:

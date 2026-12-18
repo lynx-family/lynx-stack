@@ -11,6 +11,16 @@ import { debug } from '../debug.js'
 const start = Date.now()
 
 const exitPromises: Promise<void>[] = []
+const beforeExitCallbacks = new Set<() => Promise<void> | void>()
+
+export function registerBeforeExit(
+  callback: () => Promise<void> | void,
+): () => void {
+  beforeExitCallbacks.add(callback)
+  return () => {
+    beforeExitCallbacks.delete(callback)
+  }
+}
 
 const unsubscribe = asyncExitHook(onExit, { wait: 1000 })
 
@@ -65,10 +75,27 @@ export const exit = (signal: number | undefined = 0): void => {
   gracefulExit(signal)
 }
 
-async function onExit(signal: number) {
-  const duration = Date.now() - start
-  debug(`exit hook fired with signal: ${signal}, duration: ${duration}`)
+let inFlightExitPromise: Promise<void> | null = null
 
-  debug(`awaiting exit promises(length: ${exitPromises.length})...`)
-  await Promise.allSettled(exitPromises)
+function onExit(signal: number): Promise<void> {
+  if (inFlightExitPromise) {
+    return inFlightExitPromise
+  }
+
+  inFlightExitPromise = (async () => {
+    const duration = Date.now() - start
+    debug(`exit hook fired with signal: ${signal}, duration: ${duration}`)
+
+    const callbacks = [...beforeExitCallbacks]
+    beforeExitCallbacks.clear()
+    debug(
+      `awaiting exit promises(length: ${exitPromises.length}) and beforeExit callbacks(length: ${callbacks.length})...`,
+    )
+    await Promise.allSettled([
+      ...exitPromises,
+      ...callbacks.map(callback => callback()),
+    ])
+  })()
+
+  return inFlightExitPromise
 }

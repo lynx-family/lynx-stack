@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from '@rstest/core';
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import {
   compileLynxXMLPage,
   lowerLynxXMLPage,
@@ -18,6 +18,66 @@ function standalone(source: string) {
   if (doc.page) throw new Error('Unexpected declarative page in output');
   return doc;
 }
+
+describe('validateLynxXMLPage', () => {
+  it('validates static page rules and host attribute callbacks without generating code', () => {
+    const source = '<lynx engine-version="4.2">'
+      + '<page class="card"><text><raw-text text="Hi" custom /></text></page></lynx>';
+    const doc = parseLynxXML(source);
+    if (!doc.success || !doc.page) throw new Error('Expected a parsed page');
+
+    expect(validateLynxXMLPage(doc.page)).toEqual({ success: true });
+    expect(
+      validateLynxXMLPage(
+        doc.page,
+        (name, isPage) =>
+          !isPage && name === 'custom' ? 'unsupported attribute' : undefined,
+      ),
+    ).toEqual({
+      success: false,
+      message: 'invalid TemplateBundle XML at offset '
+        + source.indexOf('custom') + ': unsupported attribute',
+    });
+
+    for (
+      const [invalidSource, expected] of [
+        [
+          '<lynx engine-version="4.2"><page><view>bare</view></page></lynx>',
+          'must be wrapped in \'<text>\'',
+        ],
+        [
+          '<lynx engine-version="4.2"><page><list /></page></lynx>',
+          '\'<list>\' is not supported in static \'<page>\' markup',
+        ],
+        [
+          '<lynx engine-version="4.2"><page id="a" ID="b" /></lynx>',
+          'duplicate attribute \'ID\'',
+        ],
+        [
+          '<lynx engine-version="4.2"><page class /></lynx>',
+          'attribute \'class\' requires a value',
+        ],
+        [
+          '<lynx engine-version="4.2"><page onclick="run()" /></lynx>',
+          'attribute \'onclick\' is not supported',
+        ],
+        [
+          '<lynx engine-version="4.2"><page><text><raw-text text="a">b</raw-text></text></page></lynx>',
+          'cannot specify both \'text\' attribute and text content',
+        ],
+      ] as const
+    ) {
+      const invalidDoc = parseLynxXML(invalidSource);
+      if (!invalidDoc.success || !invalidDoc.page) {
+        throw new Error('Expected parsed page');
+      }
+      const result = validateLynxXMLPage(invalidDoc.page);
+      expect(result.success).toBe(false);
+      if (result.success) throw new Error('Expected validation failure');
+      expect(result.message).toContain(expected);
+    }
+  });
+});
 
 describe('lowerLynxXMLPage', () => {
   it('generates a one-time page listener and checks host attributes at their original offsets', () => {

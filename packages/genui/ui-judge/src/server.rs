@@ -36,7 +36,7 @@ use tokio::sync::{oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::capture::{shared_workers, CaptureError, CaptureWorkers, WorkerPanicked};
 use crate::headless::{PageLoadOptions, DEFAULT_SCREENSHOT_SETTLE_MS};
-use crate::ssrf::{fetch_http_resource, parse_http_url, HttpFetchError};
+use crate::ssrf::{fetch_http_resource, parse_http_url, AllowedOrigins, HttpFetchError};
 pub use crate::tos::TosConfigError;
 use crate::tos::{ScreenshotStore, TosUploadError};
 use crate::visual::{
@@ -278,6 +278,7 @@ impl From<WorkerPanicked> for ServerError {
 
 #[derive(Clone)]
 struct AppState {
+  allowed_origins: AllowedOrigins,
   headless: Arc<CaptureWorkers>,
   screenshot_store: ScreenshotStore,
   zip_capture_backend: ZipCaptureBackend,
@@ -524,7 +525,8 @@ struct ApiError {
   message: String,
   #[serde(skip)]
   status: StatusCode,
-  #[serde(flatten, skip_serializing_if = "Option::is_none")]
+  // Native diagnostics can include decoded source bytes and response lengths.
+  #[serde(skip)]
   child_output: Option<ChildOutput>,
 }
 
@@ -746,6 +748,7 @@ pub async fn serve(port: &str) -> Result<(), ServerError> {
 /// instead of failing every screenshot.
 pub async fn serve_on(host: Option<&str>, port: &str) -> Result<(), ServerError> {
   let port = parse_port(port)?;
+  let allowed_origins = AllowedOrigins::from_env()?;
   let screenshot_store = ScreenshotStore::from_env().inspect_err(|error| {
     // `main` reports errors with `Debug`; say what to fix in plain words too.
     eprintln!("[ui-judge-server] invalid TOS screenshot storage configuration: {error}");
@@ -763,6 +766,7 @@ pub async fn serve_on(host: Option<&str>, port: &str) -> Result<(), ServerError>
     .map_err(|error| ServerError::HeadlessWorkerUnavailable(error.to_string()))?;
   let zip_capture_processes = ZipCaptureProcesses::new();
   let state = AppState {
+    allowed_origins,
     headless: Arc::clone(&headless),
     screenshot_store,
     zip_capture_backend: ZipCaptureBackend::IsolatedProcess,
@@ -905,7 +909,7 @@ async fn screenshot_template(
     ));
   }
   let url = remote_url(&form.source)?;
-  form.source = fetch_remote_template(&url).await?;
+  form.source = fetch_remote_template(&state.allowed_origins, &url).await?;
   render_page_screenshot(&state, form, StagedSourceKind::Template).await
 }
 
@@ -1257,7 +1261,7 @@ async fn screenshot_template_url(
     ));
   }
   let url = remote_url(&source)?;
-  let source = fetch_remote_template(&url).await?;
+  let source = fetch_remote_template(&state.allowed_origins, &url).await?;
   render_staged_source(
     &state,
     entry,
@@ -1270,10 +1274,18 @@ async fn screenshot_template_url(
   .await
 }
 
-async fn fetch_remote_template(url: &str) -> Result<Vec<u8>, ApiError> {
-  let resource = fetch_http_resource(url, MAX_LYNXML_UPLOAD_BYTES, REMOTE_FETCH_TIMEOUT)
-    .await
-    .map_err(remote_fetch_api_error)?;
+async fn fetch_remote_template(
+  allowed_origins: &AllowedOrigins,
+  url: &str,
+) -> Result<Vec<u8>, ApiError> {
+  let resource = fetch_http_resource(
+    allowed_origins,
+    url,
+    MAX_LYNXML_UPLOAD_BYTES,
+    REMOTE_FETCH_TIMEOUT,
+  )
+  .await
+  .map_err(remote_fetch_api_error)?;
   if resource.bytes.is_empty() {
     return Err(ApiError::new(
       StatusCode::UNPROCESSABLE_ENTITY,
@@ -1322,9 +1334,14 @@ async fn screenshot_zip_url(
     ..
   } = read_screenshot_form(request, "url").await?;
   let url = remote_url(&source)?;
-  let resource = fetch_http_resource(&url, zip::MAX_ZIP_UPLOAD_BYTES, REMOTE_FETCH_TIMEOUT)
-    .await
-    .map_err(remote_fetch_api_error)?;
+  let resource = fetch_http_resource(
+    &state.allowed_origins,
+    &url,
+    zip::MAX_ZIP_UPLOAD_BYTES,
+    REMOTE_FETCH_TIMEOUT,
+  )
+  .await
+  .map_err(remote_fetch_api_error)?;
   render_zip(
     &state,
     entry,
@@ -1656,12 +1673,12 @@ fn remote_url_too_large() -> ApiError {
 
 fn remote_fetch_api_error(error: HttpFetchError) -> ApiError {
   let status = match error {
-    HttpFetchError::InvalidUrl | HttpFetchError::Credentials => StatusCode::BAD_REQUEST,
+    HttpFetchError::InvalidUrl
+    | HttpFetchError::Credentials
+    | HttpFetchError::ForbiddenDestination => StatusCode::BAD_REQUEST,
     HttpFetchError::TimedOut => StatusCode::GATEWAY_TIMEOUT,
     HttpFetchError::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
-    HttpFetchError::Resolution | HttpFetchError::Request | HttpFetchError::Status(_) => {
-      StatusCode::BAD_GATEWAY
-    }
+    HttpFetchError::Request => StatusCode::BAD_GATEWAY,
   };
   ApiError::new(status, error.to_string())
 }
@@ -2251,6 +2268,7 @@ mod tests {
       headless: scripted_workers(|_| panic!("upload tests must not capture")),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: store,
     }
   }
@@ -2402,6 +2420,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
     for xml in [false, true] {
@@ -2652,6 +2671,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
     for source_name in ["file", "url"] {
@@ -2730,6 +2750,7 @@ mod tests {
         headless: Arc::clone(&headless),
         zip_capture_backend: ZipCaptureBackend::SharedWorker,
         zip_capture_processes: ZipCaptureProcesses::new(),
+        allowed_origins: AllowedOrigins::default(),
         screenshot_store: ScreenshotStore::in_memory(),
       };
       let form = read_page_screenshot_form(
@@ -3050,6 +3071,7 @@ mod tests {
 
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
     for (entry, source) in [
@@ -3150,6 +3172,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
 
@@ -3197,6 +3220,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
 
@@ -3267,6 +3291,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
     let request = capture_request("https://example.com/template.js");
@@ -3368,6 +3393,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
 
@@ -3478,6 +3504,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     }))
     .await
@@ -3721,7 +3748,7 @@ mod tests {
 
   #[cfg(unix)]
   #[tokio::test]
-  async fn failed_child_drains_both_pipes_and_returns_separate_bounded_json_fields() {
+  async fn failed_child_drains_both_pipes_but_keeps_diagnostics_private() {
     let mut child = output_test_child(
       "i=0; while [ \"$i\" -lt 8192 ]; do printf 'stdout-entry\\n'; printf 'stderr-entry\\n' >&2; i=$((i+1)); done; printf 'stdout-tail'; printf 'stderr-tail' >&2; exit 7",
     );
@@ -3734,31 +3761,33 @@ mod tests {
     .await
     .unwrap_err();
     assert_eq!(child.try_wait().unwrap().unwrap().code(), Some(7));
-    let response = staged_source_render_api_error(StagedSourceKind::Lynxml, error).into_response();
+    let output = error.child_output.as_ref().unwrap();
+    assert_eq!(output.stdout.len(), MAX_CAPTURE_LOG_BYTES);
+    assert_eq!(output.stderr.len(), MAX_CAPTURE_LOG_BYTES);
+    assert!(output.stdout.ends_with("stdout-tail"));
+    assert!(output.stderr.ends_with("stderr-tail"));
+    assert!(!output.stdout.contains("stderr"));
+    assert!(!output.stderr.contains("stdout"));
+    assert!(output.stdout_truncated);
+    assert!(output.stderr_truncated);
+    assert_eq!(output.exit_code, Some(7));
+    assert_eq!(output.signal, None);
+
+    let response =
+      staged_source_render_api_error(StagedSourceKind::Template, error).into_response();
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let body = axum::body::to_bytes(response.into_body(), 4 * MAX_CAPTURE_LOG_BYTES)
+    let body = axum::body::to_bytes(response.into_body(), 1024)
       .await
       .unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    let error = &body["error"];
-    assert_eq!(error["message"], "The LynXML source could not be rendered.");
-    let stdout = error["stdout"].as_str().unwrap();
-    let stderr = error["stderr"].as_str().unwrap();
-    assert_eq!(stdout.len(), MAX_CAPTURE_LOG_BYTES);
-    assert_eq!(stderr.len(), MAX_CAPTURE_LOG_BYTES);
-    assert!(stdout.ends_with("stdout-tail"));
-    assert!(stderr.ends_with("stderr-tail"));
-    assert!(!stdout.contains("stderr"));
-    assert!(!stderr.contains("stdout"));
-    assert_eq!(error["stdoutTruncated"], true);
-    assert_eq!(error["stderrTruncated"], true);
-    assert_eq!(error["exitCode"], 7);
-    assert_eq!(error["signal"], Value::Null);
+    assert_eq!(
+      serde_json::from_slice::<Value>(&body).unwrap(),
+      json!({"error": {"message": "The remote template could not be rendered."}})
+    );
   }
 
   #[cfg(unix)]
   #[tokio::test]
-  async fn signalled_child_returns_signal_even_without_output() {
+  async fn signalled_child_keeps_termination_status_private() {
     let mut child = output_test_child("kill -TERM $$");
     let (mut reply, _response) = oneshot::channel();
     let error = wait_for_capture_child(
@@ -3768,6 +3797,7 @@ mod tests {
     )
     .await
     .unwrap_err();
+    assert_eq!(error.child_output.as_ref().unwrap().signal, Some(15));
     let response = staged_source_render_api_error(StagedSourceKind::Lynxml, error).into_response();
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let body = axum::body::to_bytes(response.into_body(), 1024)
@@ -3775,17 +3805,7 @@ mod tests {
       .unwrap();
     assert_eq!(
       serde_json::from_slice::<Value>(&body).unwrap(),
-      json!({
-        "error": {
-          "message": "The LynXML source could not be rendered.",
-          "stdout": "",
-          "stderr": "",
-          "stdoutTruncated": false,
-          "stderrTruncated": false,
-          "exitCode": null,
-          "signal": 15
-        }
-      })
+      json!({"error": {"message": "The LynXML source could not be rendered."}})
     );
   }
 
@@ -3812,7 +3832,7 @@ mod tests {
 
   #[cfg(unix)]
   #[tokio::test]
-  async fn timed_out_child_is_reaped_and_returns_partial_output() {
+  async fn timed_out_child_is_reaped_and_keeps_partial_output_private() {
     let mut child =
       output_test_child("printf 'before-timeout'; printf 'diagnostic' >&2; exec sleep 30");
     let (mut reply, _response) = oneshot::channel();
@@ -3824,12 +3844,17 @@ mod tests {
     .await
     .unwrap_err();
     assert_eq!(error.status, StatusCode::REQUEST_TIMEOUT);
-    let output = error.child_output.unwrap();
+    let output = error.child_output.as_ref().unwrap();
     assert_eq!(output.stdout, "before-timeout");
     assert_eq!(output.stderr, "diagnostic");
     assert_eq!(output.exit_code, None);
     assert_eq!(output.signal, Some(9));
     assert!(child.try_wait().unwrap().is_some());
+    let error = staged_source_render_api_error(StagedSourceKind::Template, error);
+    assert_eq!(
+      serde_json::to_value(error).unwrap(),
+      json!({"message": "The remote template render timed out."})
+    );
   }
 
   #[cfg(unix)]
@@ -3865,6 +3890,7 @@ mod tests {
         headless: Arc::clone(&headless),
         zip_capture_backend: ZipCaptureBackend::IsolatedProcess,
         zip_capture_processes: ZipCaptureProcesses::new(),
+        allowed_origins: AllowedOrigins::default(),
         screenshot_store: ScreenshotStore::in_memory(),
       }),
       zip_request(
@@ -4042,6 +4068,7 @@ mod tests {
           headless: Arc::clone(&headless),
           zip_capture_backend: ZipCaptureBackend::IsolatedProcess,
           zip_capture_processes: ZipCaptureProcesses::new(),
+          allowed_origins: AllowedOrigins::default(),
           screenshot_store: store.clone(),
         }),
         multipart_request(
@@ -4083,6 +4110,7 @@ mod tests {
 
           zip_capture_backend: ZipCaptureBackend::IsolatedProcess,
           zip_capture_processes: ZipCaptureProcesses::new(),
+          allowed_origins: AllowedOrigins::default(),
           screenshot_store: lynxml_store.clone(),
         }),
         multipart_request(
@@ -4154,6 +4182,7 @@ mod tests {
 
             zip_capture_backend: ZipCaptureBackend::IsolatedProcess,
             zip_capture_processes: ZipCaptureProcesses::new(),
+            allowed_origins: AllowedOrigins::default(),
             screenshot_store: store.clone(),
           }),
           // Image decode and presentation run after the first page frame.
@@ -4318,7 +4347,7 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn remote_screenshot_routes_reject_file_urls() {
+  async fn remote_screenshot_routes_reject_disallowed_urls_before_downloading() {
     let headless = Arc::new(
       CaptureWorkers::with_worker_main(0, |_jobs| unreachable!())
         .expect("create an idle headless pool"),
@@ -4327,6 +4356,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     };
 
@@ -4338,6 +4368,9 @@ mod tests {
       "file:tmp/private.lynx.bundle",
       "fi\nle:///tmp/private.lynx.bundle",
       "file://remote-host/share/private.lynx.bundle",
+      "http://127.0.0.1/template.js",
+      "https://[::1]/archive.zip",
+      "https://unlisted.example/template.js",
     ] {
       for route in [
         "/screenshot/template",
@@ -4354,9 +4387,14 @@ mod tests {
           "/screenshot/zip/url" => screenshot_zip_url(State(state.clone()), request).await,
           _ => unreachable!(),
         };
-        let error = result.expect_err("the server must reject direct file access");
+        let error = result.expect_err("the server must reject disallowed sources");
         assert_eq!(error.status, StatusCode::BAD_REQUEST, "{route}: {url:?}");
-        assert_eq!(error.message, "URL must be an absolute HTTP(S) URL.");
+        let expected = if url.starts_with("http") {
+          "Remote URL destination is not allowed."
+        } else {
+          "URL must be an absolute HTTP(S) URL."
+        };
+        assert_eq!(error.message, expected);
       }
     }
     headless.shutdown().expect("stop mock headless worker");
@@ -4435,6 +4473,7 @@ mod tests {
       headless: Arc::clone(&headless),
       zip_capture_backend: ZipCaptureBackend::SharedWorker,
       zip_capture_processes: ZipCaptureProcesses::new(),
+      allowed_origins: AllowedOrigins::default(),
       screenshot_store: ScreenshotStore::in_memory(),
     }))
     .await

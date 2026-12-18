@@ -42,7 +42,18 @@ const onLoaded = () => {
   }
 var next = ${RuntimeGlobals.startup};
 ${RuntimeGlobals.startup} = () => {
-  return next().finally(onLoaded);
+  let result;
+  try {
+    result = next();
+  } catch (error) {
+    // Release the cache as on rejection, preserving the startup error if replay throws.
+    try { onLoaded(); } finally { throw error; }
+  }
+  if (typeof result?.then === 'function') {
+    return Promise.resolve(result).finally(onLoaded);
+  }
+  onLoaded();
+  return result;
 }
 
 ${LynxRuntimeGlobals.lynxCacheEvents}.loaded = false;

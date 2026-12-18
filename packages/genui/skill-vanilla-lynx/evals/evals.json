@@ -110,8 +110,8 @@
       "expected_output": "A complete build-free `.lynxml` document with the Lynx envelope, style and main-thread source blocks, a local Element PAPI counter interaction, correct lifecycle cleanup, and no app build configuration. Background source remains optional and is omitted when it has no work or state.",
       "expectations": [
         "The answer produces one complete `.lynxml` document beginning with `<!doctype lynx>` and containing one lowercase `lynx` root with a non-empty quoted `engine-version`.",
-        "The document places CSS in a direct-child `style` block and Element PAPI code in a direct-child `<script thread=\"main\">` block, with all source blocks and the root closed.",
-        "The main script creates Page, View, Text, and RawText nodes with Element PAPI; each RawText is a direct child of Text and later text updates retain the Text parent.",
+        "The document places CSS in a direct-child `style` block and Element PAPI code in a direct-child `<script thread=\"main\">` block (with an optional declarative `<page>` for the initial tree), with all source blocks and the root closed.",
+        "The initial tree is created either with a declarative `<page>` (bound in the main script via `__GetPageElement()` / `__QuerySelector`) or with Element PAPI (`__CreatePage`, `__CreateView`, `__CreateText`, `__CreateRawText`); each RawText is a direct child of Text and later text updates mutate text in place or retain the Text parent.",
         "The local counter interaction uses the runtime event name `tap`, supplies all four listener arguments, and removes the same listener tuple during cleanup.",
         "The initial render relies on the SDK flush path, while the later counter mutation calls `__FlushElementTree()` after its final UI change.",
         "The answer does not introduce ReactLynx, JSX, an XML declaration, CDATA, a `config` block, `package.json`, `lynx.config.ts`, Rspeedy, or a build plugin.",

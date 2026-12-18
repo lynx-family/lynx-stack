@@ -1810,7 +1810,7 @@ importers:
         version: 3.0.6(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.4
-        version: 2.1.4(hono@5.0.1)
+        version: 2.1.4(hono@5.0.3)
       '@lynx-js/genui-html':
         specifier: workspace:*
         version: link:../html
@@ -1842,8 +1842,8 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       hono:
-        specifier: 5.0.1
-        version: 5.0.1
+        specifier: 5.0.3
+        version: 5.0.3
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -1933,8 +1933,8 @@ importers:
         specifier: workspace:*
         version: link:../rspeedy/plugin-react
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../webpack/template-webpack-plugin
@@ -2492,8 +2492,8 @@ importers:
         specifier: workspace:*
         version: link:../plugin-lynx
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/template-webpack-plugin':
         specifier: workspace:*
         version: link:../../webpack/template-webpack-plugin
@@ -3503,7 +3503,14 @@ importers:
         version: 17.0.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(sass-embedded@1.100.0)(sass@1.100.0)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
 
   packages/webpack/externals-loading-webpack-plugin:
+    dependencies:
+      '@lynx-js/webpack-runtime-globals':
+        specifier: workspace:^
+        version: link:../webpack-runtime-globals
     devDependencies:
+      '@lynx-js/cache-events-webpack-plugin':
+        specifier: workspace:*
+        version: link:../cache-events-webpack-plugin
       '@lynx-js/test-tools':
         specifier: workspace:*
         version: link:../test-tools
@@ -3652,8 +3659,8 @@ importers:
         specifier: workspace:*
         version: link:../../tools/css-serializer
       '@lynx-js/tasm':
-        specifier: 0.0.49
-        version: 0.0.49
+        specifier: 0.0.57
+        version: 0.0.57
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../../web-platform/web-core
@@ -3669,9 +3676,6 @@ importers:
       object.groupby:
         specifier: ^1.0.3
         version: 1.0.3
-      tinypool:
-        specifier: ^2.2.0
-        version: 2.2.0
     devDependencies:
       '@lynx-js/test-tools':
         specifier: workspace:*
@@ -5594,8 +5598,8 @@ packages:
     peerDependencies:
       '@lynx-js/react': workspace:*
 
-  '@lynx-js/tasm@0.0.49':
-    resolution: {integrity: sha512-sI+xmLXaMvXWFN5n47kYNHFEMIEpkrz/bVvU2GwvhB26lXfYPdSNedE3bh85vfW/vAmYsB/TbKwtiNhXgN3LDw==}
+  '@lynx-js/tasm@0.0.57':
+    resolution: {integrity: sha512-93x8zE0N8xqwfOFKghiK7KeslZDMIDsnJg/PmFq5ELl/NaDH1QU/DSGKZTD7WgDq/BTI/w2XvKlpdNfaQg/EHg==}
     hasBin: true
 
   '@lynx-js/trace-processor@0.0.1':
@@ -9722,8 +9726,8 @@ packages:
     resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.1:
-    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
     engines: {node: '>=22.12.0'}
 
   hookable@6.0.1:
@@ -12826,10 +12830,6 @@ packages:
     resolution: {integrity: sha512-Zba82s87IFq9A9XmjiX5uZA/ARWDrB03OHlq+Vw1fSdt0I+4/Kutwy8BP4Y/y/aORMo61FQ0vIb5j44vSo5Pkg==}
     engines: {node: ^18.0.0 || >=20.0.0}
 
-  tinypool@2.2.0:
-    resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
-    engines: {node: ^20.0.0 || >=22.0.0}
-
   tinyrainbow@2.0.0:
     resolution: {integrity: sha512-op4nsTR47R6p0vMUUoYl/a+ljLFVtlfaXkLQmqfLR1qHma1h/ysYk4hEXZ880bf2CYgTskvTa/e196Vd5dDQXw==}
     engines: {node: '>=14.0.0'}
@@ -14720,9 +14720,9 @@ snapshots:
       hono: 4.13.13
     optional: true
 
-  '@hono/node-server@2.1.4(hono@5.0.1)':
+  '@hono/node-server@2.1.4(hono@5.0.3)':
     dependencies:
-      hono: 5.0.1
+      hono: 5.0.3
 
   '@hono/standard-validator@0.4.0(@standard-schema/spec@1.1.0)(hono@4.13.13)':
     dependencies:
@@ -15800,7 +15800,7 @@ snapshots:
       - react
       - react-dom
 
-  '@lynx-js/tasm@0.0.49': {}
+  '@lynx-js/tasm@0.0.57': {}
 
   '@lynx-js/trace-processor@0.0.1':
     dependencies:
@@ -20188,7 +20188,7 @@ snapshots:
 
   hono@4.13.13: {}
 
-  hono@5.0.1: {}
+  hono@5.0.3: {}
 
   hookable@6.0.1: {}
 
@@ -23624,8 +23624,6 @@ snapshots:
       picomatch: 4.0.7
 
   tinypool@1.1.1: {}
-
-  tinypool@2.2.0: {}
 
   tinyrainbow@2.0.0: {}
 

@@ -1,89 +1,107 @@
-# Lynx XML Artifact
+# Delivering Vanilla Lynx as `.lynxml`
 
-Use this reference after build-free `.lynxml` is selected as the output format. It owns the single-file document envelope and source-block assembly. Runtime behavior remains owned by the focused references linked below; do not duplicate their Element PAPI, event, styling, or external-bundle rules here.
+Use this reference when delivering Vanilla Lynx application code as a single
+`.lynxml` file. The `.lynxml` container format itself (`<!doctype lynx>`,
+`<lynx engine-version="..." config='...'>`, `<page>`, `<style>`, `<script>`,
+and host compatibility) is owned by the `lynx-xml` skill
+(`@lynx-js/lynx-xml/skill`); read it when available for full format rules.
 
-## Minimal Document
+## Two Ways to Wire Vanilla Lynx into `.lynxml`
 
-```xml
-<!doctype lynx>
-<lynx engine-version="4.2">
-<style>
-.page {
-  background-color: #f5f5f5;
-}
-</style>
-<script thread="main">
-// Main-thread Element PAPI and lifecycle source.
-</script>
-</lynx>
-```
+1. **With a declarative `<page>` initial tree** (when `<page>` is used):
+   - Place the static initial tree in `<page>` directly inside `<lynx>`.
+   - In `<script thread="main">`, read the existing page inside the first
+     render callback with `const page = __GetPageElement()`, locate dynamic
+     nodes with `__QuerySelector(page, "#id", {})`, bind events, and mutate
+     nodes with Element PAPI (see [`element-papi.md`](element-papi.md) and
+     [`element-events.md`](element-events.md)). Do not call `__CreatePage` or
+     recreate the initial `<page>` tree.
+   - For hosts that do not yet natively support `<page>`, keep the declarative
+     document as the source of truth and save a separate disposable lowered
+     copy following the `lynx-xml` skill's `references/compatibility.md` before
+     serving it to that host.
+2. **Script-only `.lynxml` (no `<page>`)**:
+   - Place optional `<style>`, required `<script thread="main">`, and optional
+     `<script thread="background">` directly inside `<lynx engine-version="...">`.
+   - Create the page root with `__CreatePage("0", 0)` and build the Element PAPI
+     tree in `<script thread="main">` (see [`main-thread.md`](main-thread.md)).
 
-Use the engine version requested by the user or required by the target environment. When neither is known, identify `4.2` as an assumption rather than a discovered requirement.
-
-## Document Contract
-
-- Start with exactly `<!doctype lynx>` and use one lowercase `<lynx>` root.
-- Give the root exactly one non-empty, quoted `engine-version` attribute.
-- Put source blocks directly inside `<lynx>`. Use the canonical order: optional `<style>`, required `<script thread="main">`, then optional `<script thread="background">`.
-- Include at most one block of each kind. `<style>` accepts no attributes; each `<script>` accepts only its quoted `thread` attribute.
-- Keep JavaScript and CSS source text raw. Do not wrap it in CDATA or XML-escape it.
-- Write closing tags without internal whitespace (`</style>`, `</script>`, `</lynx>`) for Web preview compatibility, and do not place a literal `</script>` or `</style>` closing tag (including optional whitespace before `>`, such as `</script >`, which native LynxML treats as a closing tag) inside the matching source block, even inside a string or comment.
-- Do not put UI markup or other top-level elements inside the root. Element PAPI in the main-thread script creates the rendered tree.
-- Do not add an XML declaration or a `<config>` block.
-- Keep `.lynxml` source lean because the engine parses it on-device at load time: do not inline large Base64 fonts or images into `<style>` or `<script>`.
-
-## Optional Root Config
-
-Only when the target environment requires page configuration, add a single `config` attribute to the root, for example `<lynx engine-version="4.2" config='{"enableAsyncRequestImage":true}'>`. The checker requires a JSON object. Verify the keys and values against the target runtime.
+In both modes, keep CSS and JavaScript raw (no CDATA or XML escaping), close all
+blocks without internal whitespace (`</style>`, `</script>`, `</lynx>`), never
+include a literal closing tag inside its matching block, and keep `.lynxml`
+lean without large inlined Base64 assets.
 
 ## Assemble the Artifact
 
-1. Read [`main-thread.md`](main-thread.md) for Element PAPI rendering and lifecycle source, then place the result in `<script thread="main">`.
-2. Read [`style.md`](style.md) when styles are needed, then place the CSS in `<style>`.
-3. Read [`background.md`](background.md) and [`event.md`](event.md) only when heavier work or cross-thread communication is needed, then add `<script thread="background">`.
-4. Read [`external-build.md`](external-build.md) and [`external-runtime.md`](external-runtime.md) only when the artifact loads a separately built background bundle.
-5. Run the [Pre-delivery Check](#pre-delivery-check) on the complete `.lynxml` document before writing or returning it inline. Do not introduce an app build step merely to assemble the source blocks.
+1. Read [`element-papi.md`](element-papi.md) and [`main-thread.md`](main-thread.md)
+   for main-thread Element PAPI and lifecycle source, then place it in
+   `<script thread="main">`.
+2. Read [`style.md`](style.md) when styles are needed, then place the CSS in
+   `<style>`.
+3. Read [`event.md`](event.md) when wiring Engine/Native lifecycle channels,
+   cross-thread communication, or synthetic/propagation Event PAPIs, and
+   [`background.md`](background.md) when heavier work belongs in
+   `<script thread="background">`.
+4. Read [`external-build.md`](external-build.md) and
+   [`external-runtime.md`](external-runtime.md) only when loading a separately
+   built background bundle.
+5. Validate before delivering. Do not introduce an app build step merely to
+   assemble the source blocks.
 
-## Pre-delivery Check
+## Pre-delivery Validation
 
-Before delivering a complete `.lynxml` artifact (written to disk or returned inline) or concluding a `.lynxml` review, run the bundled static checker on the full document (`SKILL_DIR` is the directory containing `SKILL.md`):
+Choose the check matching the document form:
+
+- **Declarative `<page>` `.lynxml`**:
+  - Validate format and `<page>` semantics with `npx @lynx-js/lynx-xml check path/to/artifact.lynxml`
+    (or `-` via stdin), then perform the manual script checks below.
+  - Do not run the legacy script-only checker below on a `<page>` document (it
+    rejects `<page>` elements).
+- **Script-only `.lynxml` (no `<page>`)**:
+  - Run the bundled static checker (`SKILL_DIR` is the directory containing
+    `SKILL.md`) to check the script-only envelope, JS syntax, forbidden PAPI
+    APIs, and thread globals:
 
 ```bash
-# Validate a file on disk:
+# Validate a script-only file on disk:
 node "$SKILL_DIR/scripts/check-lynxml.mjs" path/to/artifact.lynxml
 
-# Validate an inline document via stdin before returning it:
+# Validate inline script-only XML via stdin:
 node "$SKILL_DIR/scripts/check-lynxml.mjs" - <<'EOF'
 <!doctype lynx>
 ...
 EOF
 ```
 
-Add `--json` when structured `{ ok, files }` output is needed. Interpret the result as follows:
+Add `--json` for structured `{ ok, files }` output. Exit `0` means static
+validation passed; exit `1` reports `<target>:<line>:<column> error [<code>[/<thread>]] <message>`
+(`envelope-error`, `syntax-error`, `unsupported-syntax`, `forbidden-api`,
+`wrong-thread-global`, `undeclared-global`).
 
-- **Exit `0`** (`OK <target>` on `stdout`, or `"ok": true`): static validation passed; proceed to the manual checks below.
-- **Exit `1`**: prints `<target>:<line>:<column> error [<code>[/<thread>]] <message>` and optional `Hint:` lines to `stderr` (or `"ok": false` with `issues[]` in `--json` mode), where `<code>` is:
-  - `envelope-error`: invalid `<!doctype lynx>` / `<lynx engine-version="...">` envelope including any [optional root config](#optional-root-config), block order or attributes, CDATA/XML declaration, literal closing tag inside a block, or unreadable input path.
-  - `syntax-error`: invalid JavaScript syntax, unbalanced `}` in `<script thread="background">`, or top-level lexical redeclaration of an `app-service.js` wrapper parameter.
-  - `unsupported-syntax`: ESM `import`/`export`, dynamic `import()`, or `with` inside raw `.lynxml` scripts.
-  - `forbidden-api`: compiler-only or legacy Element PAPI global (`__AddEvent`, `__CreateFor`, `__CreateIf`, `__SetStyleObject`, etc.).
-  - `wrong-thread-global`: main-thread Element PAPI or `lynx.SystemInfo` used on `background`, or background-only `NativeModules`/`fetch` used on `main`.
-  - `undeclared-global`: browser, Node, or unsupported JS/Lynx global, or an `app-service.js` wrapper parameter read via `globalThis` instead of as a bare identifier.
-- When authoring or modifying a `.lynxml` document, fix every reported issue using its `line:column` and `Hint`, then re-run `check-lynxml.mjs` until it exits `0` before delivering. When reviewing without modifying, report each emitted issue in your findings. If the host environment cannot execute `node`, perform the manual checks below directly and state that static CLI validation could not be run.
-
-Dynamic evaluation, computed property lookups, handler wiring, and runtime control flow remain outside static checks, so always apply the manual checks below to the complete document.
+- When authoring or modifying a document, fix reported issues and re-run the
+  applicable check until it exits `0`.
+- When performing a read-only review, do not modify source files; report each
+  emitted issue in your findings.
+- Always perform the [Manual Checks](#manual-checks) below after static checks
+  pass (and state reduced coverage if `node` or CLI validation is unavailable),
+  because dynamic handler wiring, listener pairing, and runtime flushes are
+  outside static validation.
 
 ## Manual Checks
 
 - The document closes every source block and ends with `</lynx>`.
-- Each script is syntactically complete and references only globals supported on its thread.
-- Every lifecycle and node-event handler referenced by name is declared on the expected thread.
-- Later UI mutation paths reuse existing nodes for incremental updates and call `__FlushElementTree()` once after their final mutation.
+- Each script is syntactically complete and references only globals supported on
+  its thread.
+- Every lifecycle and node-event handler referenced by name is declared on the
+  expected thread.
+- Later UI mutation paths reuse existing nodes for incremental updates and call
+  `__FlushElementTree()` once after their final mutation.
 - No source block contains the literal closing sequence for its own tag.
 
 ## Examples
 
-Read only the smallest matching complete artifact and adapt it; never return only its path:
+Read only the smallest matching complete script-only artifact and adapt it;
+never return only its path:
 
 | Scenario                                    | Example                                  |
 | ------------------------------------------- | ---------------------------------------- |
@@ -91,4 +109,5 @@ Read only the smallest matching complete artifact and adapt it; never return onl
 | Main/background cross-thread communication  | `assets/examples/ping-pong.lynxml`       |
 | Background external-bundle loading          | `assets/examples/external-bundle.lynxml` |
 
-Do not combine the examples by default. Canvas and WebGL examples are intentionally outside this public skill.
+Do not combine the examples by default. Canvas and WebGL examples are
+intentionally outside this public skill.
