@@ -35,7 +35,11 @@
     "api-extractor": "api-extractor run --verbose",
     "test": "rstest"
   },
+  "dependencies": {
+    "@lynx-js/webpack-runtime-globals": "workspace:^"
+  },
   "devDependencies": {
+    "@lynx-js/cache-events-webpack-plugin": "workspace:*",
     "@lynx-js/test-tools": "workspace:*",
     "@rspack/core": "catalog:rspack",
     "@rstest/core": "catalog:rstest",

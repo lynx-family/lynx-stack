@@ -3503,7 +3503,14 @@ importers:
         version: 17.0.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(sass-embedded@1.100.0)(sass@1.100.0)(webpack@5.109.2(@swc/core@1.15.47(@swc/helpers@0.5.24))(cssnano@7.1.2(postcss@8.5.25))(csso@5.0.5)(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
 
   packages/webpack/externals-loading-webpack-plugin:
+    dependencies:
+      '@lynx-js/webpack-runtime-globals':
+        specifier: workspace:^
+        version: link:../webpack-runtime-globals
     devDependencies:
+      '@lynx-js/cache-events-webpack-plugin':
+        specifier: workspace:*
+        version: link:../cache-events-webpack-plugin
       '@lynx-js/test-tools':
         specifier: workspace:*
         version: link:../test-tools

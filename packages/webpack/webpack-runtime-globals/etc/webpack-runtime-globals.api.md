@@ -14,6 +14,7 @@ export const RuntimeGlobals: {
     readonly lynxRuntimeConfig: "lynx.__runtime_configs__";
     readonly lynxProcessEvalResult: "globalThis.processEvalResult";
     readonly lynxProcessEvalResultByHost: "globalThis.processEvalResultByHost";
+    readonly lynxStartupPreload: "__webpack_require__.lynx_preload";
     readonly lynxCacheEventsSetupList: "__webpack_require__.lynx_ce.setupList";
     readonly lynxCacheEvents: "__webpack_require__.lynx_ce";
 };

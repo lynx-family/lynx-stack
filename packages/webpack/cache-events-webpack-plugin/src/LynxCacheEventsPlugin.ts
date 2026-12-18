@@ -199,7 +199,7 @@ export class LynxCacheEventsPluginImpl {
       );
       compilation.hooks.runtimeRequirementInTree.for(
         LynxRuntimeGlobals.lynxCacheEventsSetupList,
-      ).tap(this.name, (chunk) => {
+      ).tap(this.name, (chunk, set) => {
         // Only add the LynxCacheEventsSetupListRuntimeModule once
         if (
           onceForChunkSet[LynxRuntimeGlobals.lynxCacheEventsSetupList].has(
@@ -213,7 +213,10 @@ export class LynxCacheEventsPluginImpl {
         const isMainThread = isMainThreadChunk(chunk);
         // Background chunks always cache; main-thread only for async-external
         // entries (see `asyncMainThreadEntries`).
-        if (isMainThread && !asyncMainThreadEntries.has(chunk)) {
+        if (
+          isMainThread && !asyncMainThreadEntries.has(chunk)
+          && !set.has(LynxRuntimeGlobals.lynxStartupPreload)
+        ) {
           return;
         }
 
@@ -234,7 +237,10 @@ export class LynxCacheEventsPluginImpl {
         }
         onceForChunkSet[LynxRuntimeGlobals.lynxCacheEvents].add(chunk);
 
-        if (isMainThreadChunk(chunk) && !asyncMainThreadEntries.has(chunk)) {
+        if (
+          isMainThreadChunk(chunk) && !asyncMainThreadEntries.has(chunk)
+          && !set.has(LynxRuntimeGlobals.lynxStartupPreload)
+        ) {
           return;
         }
 
