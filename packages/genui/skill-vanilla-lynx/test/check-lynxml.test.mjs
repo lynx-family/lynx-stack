@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 
 import { test } from '@rstest/core';
 
+import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
+
 import { checkLynxmlSource } from '../scripts/check-lynxml.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -46,6 +48,8 @@ test('bundled script preserves shebang, node-only imports, and third-party licen
     scriptContent,
     /--- estraverse & esrecurse \(BSD-2-Clause\) ---/,
   );
+  assert.match(scriptContent, /--- htmlparser2 \(MIT\) ---/);
+  assert.match(scriptContent, /--- entities \(BSD-2-Clause\) ---/);
 
   const importSpecs = [
     ...scriptContent.matchAll(
@@ -61,7 +65,7 @@ test('bundled script preserves shebang, node-only imports, and third-party licen
   }
 });
 
-test('validates .lynxml document envelopes, block order, and closing tags', () => {
+test('validates .lynxml document envelopes, section ordering, and closing tags', () => {
   const validWithBomAndComments = [
     '\uFEFF<!doctype lynx>',
     '<!-- Header comment -->',
@@ -101,48 +105,59 @@ test('validates .lynxml document envelopes, block order, and closing tags', () =
     issues: [],
   });
 
+  const validWithoutDoctypeAndAnyOrder = [
+    '<lynx engine-version="4.2">',
+    '<script thread="main">void 0;</script>',
+    '<style>.page { display: flex; }</style>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(validWithoutDoctypeAndAnyOrder), {
+    ok: true,
+    issues: [],
+  });
+
   const invalidCases = [
     {
       name: 'malformed root config JSON',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" config=\'{\'><script thread="main">void 0;</script></lynx>',
-      pattern: /`config` attribute must be a valid JSON object/,
+      pattern: /invalid JSON in 'config' attribute/,
     },
     {
       name: 'non-object root config JSON array',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" config=\'[]\'><script thread="main">void 0;</script></lynx>',
-      pattern: /`config` attribute must be a valid JSON object/,
+      pattern: /'config' must be a JSON object/,
     },
     {
       name: 'non-object root config JSON null',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" config=\'null\'><script thread="main">void 0;</script></lynx>',
-      pattern: /`config` attribute must be a valid JSON object/,
+      pattern: /'config' must be a JSON object/,
     },
     {
       name: 'unsupported root attribute',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" mode="strict"><script thread="main">void 0;</script></lynx>',
-      pattern: /Unsupported `<lynx>` attribute `mode`/,
+      pattern: /invalid '<lynx>' attribute/,
     },
     {
       name: 'duplicate root config attribute',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" config=\'{}\' config=\'{}\'><script thread="main">void 0;</script></lynx>',
-      pattern: /Duplicate `config` attribute/,
+      pattern: /duplicate 'config' attribute/,
     },
     {
       name: 'duplicate root engine-version attribute',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0" engine-version="4.2"><script thread="main">void 0;</script></lynx>',
-      pattern: /Duplicate `engine-version` attribute/,
+      pattern: /engine-version/,
     },
     {
       name: 'missing whitespace between root attributes',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.0"config=\'{}\'><script thread="main">void 0;</script></lynx>',
-      pattern: /`<lynx>` attributes must be quoted/,
+      pattern: /invalid '<lynx>' attribute/,
     },
     {
       name: 'missing engine-version with config only',
@@ -154,13 +169,14 @@ test('validates .lynxml document envelopes, block order, and closing tags', () =
       name: 'XML declaration',
       source:
         '<?xml version="1.0"?>\n<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">void 0;</script></lynx>',
-      pattern: /XML declarations/,
+      pattern: /expected '<lynx engine-version="\.\.\.">' root element/,
+      hintPattern: /XML declarations/,
     },
     {
-      name: 'missing doctype',
+      name: 'non-Lynx doctype',
       source:
-        '<lynx engine-version="4.2"><script thread="main">void 0;</script></lynx>',
-      pattern: /<!doctype lynx>/,
+        '<!doctype html>\n<lynx engine-version="4.2"><script thread="main">void 0;</script></lynx>',
+      pattern: /expected '<!doctype lynx>'/,
     },
     {
       name: 'empty engine-version',
@@ -178,56 +194,227 @@ test('validates .lynxml document envelopes, block order, and closing tags', () =
       name: 'UI markup inside root',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><view></view><script thread="main">void 0;</script></lynx>',
-      pattern: /Unsupported top-level element `<view>`/,
+      pattern: /unsupported top-level tag '<view>'/,
     },
     {
-      name: 'out-of-order style after main script',
-      source:
-        '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">void 0;</script><style></style></lynx>',
-      pattern: /Out-of-order/,
-    },
-    {
-      name: 'missing main script',
+      name: 'missing main script without page',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><style></style></lynx>',
-      pattern: /Missing required `<script thread="main">`/,
+      pattern: /missing '<script thread="main">' section/,
     },
     {
-      name: 'empty main script',
+      name: 'empty main script without page',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">  \n </script></lynx>',
-      pattern: /`<script thread="main">` must not be empty/,
+      pattern:
+        /`<script thread="main">` must not be empty when `<page>` is omitted/,
     },
     {
       name: 'literal closing script tag inside string',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">const s = "</script>";</script></lynx>',
-      pattern: /Unexpected text content/,
+      pattern: /unexpected content outside a section/,
+      hintPattern: /literal `<\/script>`/,
     },
     {
       name: 'closing script tag with whitespace before >',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">void 0;</script ></lynx>',
-      pattern: /Closing tag `<\/script>` must not contain whitespace/,
+      pattern: /missing closing tag '<\/script>'/,
     },
     {
       name: 'closing lynx tag with whitespace before >',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main">void 0;</script></lynx >',
-      pattern: /Closing tag `<\/lynx>` must not contain whitespace/,
+      pattern: /unexpected closing tag/,
     },
     {
       name: 'self-closing script tag',
       source:
         '<!doctype lynx>\n<lynx engine-version="4.2"><script thread="main"/></lynx>',
-      pattern: /Self-closing tags/,
+      pattern: /self-closing resource requires src/,
     },
   ];
 
-  for (const { name, source, pattern } of invalidCases) {
+  for (const { name, source, pattern, hintPattern } of invalidCases) {
     const result = checkLynxmlSource(source);
     assert.equal(result.ok, false, `${name} must fail`);
     assert.equal(result.issues[0]?.code, 'envelope-error');
+    assert.match(result.issues[0]?.message ?? '', pattern);
+    if (hintPattern) {
+      assert.match(result.issues[0]?.hint ?? '', hintPattern);
+    }
+  }
+});
+
+test('validates declarative <page> documents and maps page and script errors to exact positions', () => {
+  const staticPage = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '  <page class="card">',
+    '    <text id="title">Hello &amp; welcome</text>',
+    '  </page>',
+    '  <style>.card { display: flex; }</style>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(staticPage), { ok: true, issues: [] });
+
+  const selfClosingPage =
+    '<lynx engine-version="4.2"><page data-tip="a > b /" /></lynx>';
+  assert.deepEqual(checkLynxmlSource(selfClosingPage), {
+    ok: true,
+    issues: [],
+  });
+
+  const loweredStaticPage = compileLynxXMLPage(staticPage);
+  assert.equal(loweredStaticPage.success, true);
+  assert.deepEqual(checkLynxmlSource(loweredStaticPage.xml), {
+    ok: true,
+    issues: [],
+  });
+
+  const interactivePage = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '  <page data-note="contains </page> and >">',
+    '    <!-- </page> inside comment -->',
+    '    <view class="box"><text id="count">0</text></view>',
+    '  </page>',
+    '  <script thread="main">',
+    '    const page = __GetPageElement();',
+    '    const title = __QuerySelector(page, "#count", {});',
+    '    void title;',
+    '  </script>',
+    '  <script thread="background">',
+    '    console.log(SystemInfo.pixelRatio);',
+    '  </script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(interactivePage), {
+    ok: true,
+    issues: [],
+  });
+
+  const pageWithScriptErrors = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '  <page data-note="contains </page> and >">',
+    '    <!-- </page> -->',
+    '    <text id="count">0</text>',
+    '  </page>',
+    '  <script thread="main">',
+    '    const el = document.getElementById("count");',
+    '    __AddEvent(el, "bindEvent", "tap", "onTap");',
+    '    fetch("https://example.com");',
+    '  </script>',
+    '  <script thread="background">',
+    '    performance.now();',
+    '  </script>',
+    '</lynx>',
+  ].join('\n');
+  const scriptErrorResult = checkLynxmlSource(pageWithScriptErrors);
+  assert.equal(scriptErrorResult.ok, false);
+  assert.deepEqual(
+    scriptErrorResult.issues.map(({ line, column, code, thread, symbol }) => ({
+      line,
+      column,
+      code,
+      thread,
+      symbol,
+    })),
+    [
+      {
+        line: 8,
+        column: 16,
+        code: 'undeclared-global',
+        thread: 'main',
+        symbol: 'document',
+      },
+      {
+        line: 9,
+        column: 5,
+        code: 'forbidden-api',
+        thread: 'main',
+        symbol: '__AddEvent',
+      },
+      {
+        line: 10,
+        column: 5,
+        code: 'wrong-thread-global',
+        thread: 'main',
+        symbol: 'fetch',
+      },
+      {
+        line: 13,
+        column: 5,
+        code: 'undeclared-global',
+        thread: 'background',
+        symbol: 'performance',
+      },
+    ],
+  );
+
+  const invalidPageCases = [
+    {
+      name: 'bare text inside view',
+      source: [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '  <page>',
+        '    <view>bare text</view>',
+        '  </page>',
+        '</lynx>',
+      ].join('\n'),
+      line: 4,
+      column: 11,
+      pattern: /must be wrapped in '<text>'/,
+    },
+    {
+      name: 'inline event handler attribute',
+      source: [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '  <page>',
+        '    <view onclick="tap()" />',
+        '  </page>',
+        '</lynx>',
+      ].join('\n'),
+      line: 4,
+      column: 11,
+      pattern: /attribute 'onclick' is not supported/,
+    },
+    {
+      name: 'unsupported list element in static page',
+      source: [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '  <page><list /></page>',
+        '</lynx>',
+      ].join('\n'),
+      line: 3,
+      column: 9,
+      pattern: /'<list>' is not supported in static '<page>' markup/,
+    },
+    {
+      name: 'nested page element',
+      source: [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '  <page><page /></page>',
+        '</lynx>',
+      ].join('\n'),
+      line: 3,
+      column: 9,
+      pattern: /nested '<page>' element is not supported/,
+    },
+  ];
+
+  for (const { name, source, line, column, pattern } of invalidPageCases) {
+    const result = checkLynxmlSource(source);
+    assert.equal(result.ok, false, `${name} must fail`);
+    assert.equal(result.issues[0]?.code, 'envelope-error');
+    assert.equal(result.issues[0]?.line, line, `${name} line`);
+    assert.equal(result.issues[0]?.column, column, `${name} column`);
     assert.match(result.issues[0]?.message ?? '', pattern);
   }
 });

@@ -23,6 +23,7 @@
     "test:type": "tsc --noEmit"
   },
   "devDependencies": {
+    "@lynx-js/lynx-xml": "workspace:*",
     "@rslib/core": "catalog:rslib",
     "@rstest/core": "catalog:rstest",
     "@types/node": "^26.6.11",
