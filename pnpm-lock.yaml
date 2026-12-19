@@ -2239,6 +2239,25 @@ importers:
 
   packages/react/transform/swc-plugin-reactlynx-compat: {}
 
+  packages/react/type-tests:
+    dependencies:
+      '@lynx-js/react':
+        specifier: workspace:*
+        version: link:..
+    devDependencies:
+      '@lynx-js/types':
+        specifier: 4.1.0
+        version: 4.1.0
+      '@rstest/core':
+        specifier: catalog:rstest
+        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   packages/repl:
     dependencies:
       '@radix-ui/react-select':

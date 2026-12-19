@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@lynx-js/react",
+    "noEmit": true,
+    "isolatedDeclarations": false,
+  },
+  "include": ["src", "test", "rstest.config.ts"],
+  "references": [
+    {
+      "path": "../tsconfig.json",
+    },
+  ],
+}
