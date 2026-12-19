@@ -12,7 +12,7 @@ import { clearPage, __page } from '../../../src/snapshot/snapshot/definition';
 import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
-import { inThread, installTransferHost } from '../utils/transferHost';
+import { inThread, installRootHost } from '../utils/rootHost';
 
 let packets;
 let updates;
@@ -67,7 +67,7 @@ beforeEach(() => {
   sequence++;
   packets = [];
   updates = {};
-  nativeHost = installTransferHost();
+  nativeHost = installRootHost();
   errors = nativeHost.errors;
   replaceCommitHook();
   for (const channel of [lynx.getJSContext(), lynx.getCoreContext()]) {

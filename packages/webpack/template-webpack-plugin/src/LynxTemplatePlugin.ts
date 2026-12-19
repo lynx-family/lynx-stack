@@ -685,6 +685,8 @@ export function buildCustomSections(
   return { sections, remainingManifest, sectionByAsset };
 }
 
+const embeddedSheets = new WeakMap<Compilation, Set<string>>();
+
 // A lazy bundle is a single component: the runtime resolves these three
 // sections by name, and any other background chunk stays in the manifest.
 const LAZY_BUNDLE_SECTION_NAMING: CustomSectionNaming = {
@@ -924,6 +926,12 @@ class LynxTemplatePluginImpl {
       // of them to finish before the phase unwinds — otherwise a single
       // rejection would let webpack move on while siblings still emit assets.
       const results = await Promise.allSettled(queue.splice(0));
+      // These intermediate assets have been embedded in every consuming
+      // template. No separate CSS download is needed.
+      for (const key of embeddedSheets.get(compilation) ?? []) {
+        compilation.deleteAsset(key);
+      }
+      embeddedSheets.delete(compilation);
       for (const result of results) {
         if (result.status === 'rejected') {
           compilation.errors.push(result.reason as Error);
@@ -1412,6 +1420,28 @@ class LynxTemplatePluginImpl {
       }
     }
 
+    // Collect only sheets reachable from this entry. The same content hash
+    // can be referenced by several pages or by both runtime layers.
+    const pageSheets: Record<string, CustomSectionEntry> = {};
+    for (const group of chunkGroups) {
+      for (const chunk of group.chunks) {
+        for (const key of chunk.auxiliaryFiles) {
+          if (!key.endsWith('.lynx-sheet') || pageSheets[key]) continue;
+          const asset = compilation.getAsset(key);
+          if (!asset) throw new Error(`Missing page stylesheet: ${key}`);
+          const ruleList = cssChunksToMap(
+            [asset.source.source().toString()],
+            cssPlugins,
+            enableCSSSelector,
+          ).cssMap[0] ?? [];
+          pageSheets[key] = { encoding: 'CSS', content: { ruleList } };
+          let embedded = embeddedSheets.get(compilation);
+          if (!embedded) embeddedSheets.set(compilation, embedded = new Set());
+          embedded.add(key);
+        }
+      }
+    }
+
     const resolvedEncodeOptions: EncodeOptions = {
       ...encodeData,
       css: {
@@ -1432,6 +1462,7 @@ class LynxTemplatePluginImpl {
         : encodeData.manifest,
       customSections: {
         ...encodeData.customSections,
+        ...pageSheets,
         ...(customSectionSplit ? customSectionSplit.sections : {}),
       },
     };

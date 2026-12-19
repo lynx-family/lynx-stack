@@ -18,7 +18,7 @@ import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functi
 import { initWorklet } from '../../../src/worklet-runtime/workletRuntime';
 import { globalEnvManager } from '../utils/envManager';
 import { waitSchedule } from '../utils/nativeMethod';
-import { inThread, installTransferHost } from '../utils/transferHost';
+import { inThread, installRootHost } from '../utils/rootHost';
 
 let host;
 let providers;
@@ -29,7 +29,7 @@ beforeEach(() => {
   SystemInfo.lynxSdkVersion = '2.16';
   clearConfigCacheForTesting();
   initWorklet();
-  host = installTransferHost();
+  host = installRootHost();
   updates = new Map();
   providers = new Map([[
     'Counter',

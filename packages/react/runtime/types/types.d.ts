@@ -38,7 +38,10 @@ declare global {
   declare const __LAZY_BUNDLE_FETCHER__: 'FetchBundle' | 'QueryComponent';
   declare const __RUNTIME_VERSION__: string | undefined;
   declare const __EXPERIMENTAL_RE_EVAL_JS_ON_RELOAD__: boolean | undefined;
-  declare function __CreatePage(componentId: string, cssId: number): FiberElement;
+  declare function __EnterPage(pageId: string): boolean;
+  declare function __LeavePage(pageId: string): boolean;
+  declare function __ReleasePage(pageId: string): boolean;
+  declare function __CreatePage(componentId: string, cssId: number, options?: { lynxSurfaceId: string }): FiberElement;
   declare function __CreateElement(
     tag: string,
     parentComponentUniqueId: number,
@@ -124,6 +127,9 @@ declare global {
     bundleUrl: string,
   ): StyleSheet | null;
   declare function __AdoptStyleSheet(styleSheet: StyleSheet): void;
+  declare function __AdoptStyleSheet(page: FiberElement, styleSheet: StyleSheet): void;
+  declare function __ReplaceStyleSheets(page: FiberElement, sheets: readonly (StyleSheet | string)[]): boolean;
+  declare function __RemoveStyleSheet(page: FiberElement, sheet: StyleSheet): boolean;
   declare interface StyleSheet {}
   declare function __UpdateListCallbacks(
     list: FiberElement,
@@ -171,7 +177,20 @@ declare global {
     sign: number,
   ) => void;
 
+  declare interface PageViewport {
+    /** Whether the native page currently has a display for UI commits. */
+    attached?: boolean;
+    /** Native view size in physical pixels, distinct from the parent measure specs. */
+    measuredWidth?: number;
+    measuredHeight?: number;
+    width: number;
+    height: number;
+    widthMode: 0 | 1 | 2;
+    heightMode: 0 | 1 | 2;
+  }
+
   declare interface FlushOptions {
+    lynxViewport?: PageViewport;
     triggerLayout?: boolean;
     operationID?: any;
     __lynx_timing_flag?: string;

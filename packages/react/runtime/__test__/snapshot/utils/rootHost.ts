@@ -42,7 +42,7 @@ function hostEvents() {
   };
 }
 
-export function installTransferHost() {
+export function installRootHost(idKey = 'transferId') {
   const native = hostEvents();
   const errors = vi.fn();
   // MTS binds its page lifecycle to the lynx object at initialization.
@@ -75,7 +75,7 @@ export function installTransferHost() {
     sent,
     errors,
     take(type: string, id: string, latest = false) {
-      const matches = packets.filter(packet => packet.type === type && packet.data.transferId === id);
+      const matches = packets.filter(packet => packet.type === type && packet.data[idKey] === id);
       const packet = latest ? matches.at(-1)! : matches[0]!;
       if (!packet) throw new Error(`Missing ${type} for ${id}`);
       packets.splice(packets.indexOf(packet), 1);
@@ -84,7 +84,7 @@ export function installTransferHost() {
     drain() {
       let count = 0;
       while (packets.length) {
-        if (++count > 100) throw new Error('Transfer transport did not settle');
+        if (++count > 100) throw new Error('Root transport did not settle');
         packets.shift()!.deliver();
       }
     },

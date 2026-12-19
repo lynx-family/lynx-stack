@@ -46,6 +46,18 @@ export function applyCSS(
     const { CssExtractRspackPlugin } = await import(
       '@lynx-js/css-extract-webpack-plugin'
     )
+    // A sheet import exports its binary section key on both threads.
+    // Keep it out of the normal document-wide CSS extraction path.
+    const sheetQuery = /^\?sheet$/
+    chain.module.rule('lynx-page-sheet')
+      .test(/\.css$/i)
+      .resourceQuery(sheetQuery)
+      .type('asset/resource')
+      .set('generator', {
+        filename: '[contenthash].lynx-sheet',
+        publicPath: '',
+      })
+
     const cssRules = [
       CHAIN_ID.RULE.CSS,
       CHAIN_ID.RULE.SASS,
@@ -102,6 +114,15 @@ export function applyCSS(
               .merge(ruleEntries)
               .issuerLayer(LAYERS.MAIN_THREAD)
 
+        if (ruleName === CHAIN_ID.RULE.CSS) {
+          for (const cssRule of [rule, mainThreadLayerRule]) {
+            const query = cssRule.get('resourceQuery')
+            cssRule.resourceQuery({
+              not: [sheetQuery],
+              ...(query ? { and: [query] } : {}),
+            })
+          }
+        }
         if (parentRuleEntries.dependency !== undefined) {
           mainThreadLayerRule.merge({
             dependency: parentRuleEntries.dependency,

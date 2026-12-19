@@ -1,0 +1,16 @@
+.card {
+  width: 25%;
+}
+.card.alternate {
+  width: 60%;
+}
+.card, .button {
+  background-color: #355de5;
+}
+.percent {
+  color: #355de5;
+}
+.track {
+  background-color: #edf1ff;
+  border-radius: 20rpx;
+}

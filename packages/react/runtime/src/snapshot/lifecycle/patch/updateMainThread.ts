@@ -29,6 +29,7 @@ function updateMainThread(
     patchOptions: PatchOptions;
   },
   partialHydration = false,
+  surface?: FiberElement,
 ): JsFnHandle[] | undefined {
   if (!partialHydration && (patchOptions.reloadVersion) < getReloadVersion()) {
     return;
@@ -104,7 +105,8 @@ function updateMainThread(
   if (patchOptions.pipelineOptions) {
     flushOptions.pipelineOptions = patchOptions.pipelineOptions;
   }
-  flushElementTree(flushOptions);
+  if (surface) __FlushElementTree(surface, flushOptions as FlushOptions);
+  else flushElementTree(flushOptions);
 
   if (flowIds) {
     lynx.performance.profileEnd();
@@ -117,10 +119,11 @@ function updateSnapshotRoot(
   payload: { data: string; patchOptions: PatchOptions },
   reloadVersion: number,
   scope?: WorkletRootScope,
+  surface?: FiberElement,
 ): void {
   if (scope?.disposed || payload.patchOptions.reloadVersion !== reloadVersion) return;
   withWorkletRoot(scope, () => {
-    const tasks = updateMainThread(payload, true);
+    const tasks = updateMainThread(payload, true, surface);
     for (const task of tasks ?? []) {
       retainWorkletRoot(task);
       void runOnBackground(task as unknown as () => void)();
