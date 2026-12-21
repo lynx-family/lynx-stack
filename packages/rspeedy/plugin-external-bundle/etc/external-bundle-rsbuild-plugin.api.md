@@ -62,6 +62,7 @@ export interface ReactLynxExternalsPresetOptions {
     async?: ExternalValue['async'];
     bundlePath?: string;
     reactUmdPackageName?: string;
+    startupPreload?: boolean;
     // @deprecated
     url?: NonNullable<ExternalValue['url']>;
 }

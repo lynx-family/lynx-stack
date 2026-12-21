@@ -1,5 +1,11 @@
 # @lynx-js/motion
 
+## 0.0.10
+
+### Patch Changes
+
+- Wait for main-thread Motion values before subscribing so tab indicators and other Motion listeners keep receiving updates when initialization is delayed. Ignore missing refs during teardown. ([#4549](https://github.com/lynx-family/lynx-stack/pull/4549))
+
 ## 0.0.9
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @lynx-js/rspeedy
 
+## 0.19.5
+
+### Patch Changes
+
+- Close the dev/preview server before exiting Rspeedy CLI and pause `process.stdin` in `@lynx-js/qrcode-rsbuild-plugin` CLI shortcuts so compiler `watchClose` hooks run cleanly on shutdown. ([#4596](https://github.com/lynx-family/lynx-stack/pull/4596))
+- Updated dependencies [[`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2)]:
+  - @lynx-js/rsbuild-plugin@0.3.3
+
 ## 0.19.4
 
 ### Patch Changes

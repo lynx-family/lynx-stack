@@ -11,6 +11,8 @@ export interface PageConfig {
   isLazy: 'true' | 'false';
   appType?: string;
   cardType: string;
+  /** Ordered Lynx XML scripts and styles, serialized by the markup encoder. */
+  lynxXMLResources?: string;
   /**
    * Internal flag set (via `fetchBundle`'s override config) for an external
    * bundle loaded with `lynx.fetchBundle`. It tells the decode worker to wrap

@@ -14,11 +14,14 @@
 import { compileFunction } from 'node:vm';
 
 import type {
+  Chunk,
   Compiler,
   ExternalItemFunctionData,
   ExternalItemValue,
   ExternalsType,
 } from '@rspack/core';
+
+import { RuntimeGlobals as LynxRuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
 /**
  * The options of the `ExternalsLoadingPlugin`.
@@ -232,12 +235,21 @@ export interface ExternalValue {
   libraryName?: string | string[] | { expr: string };
 
   /**
+   * Mount this external before application entry evaluation so imports stay synchronous.
+   * Use the same setting for every subpath of a namespace.
+   * @defaultValue false
+   * @example
+   * `{ startupPreload: true, async: true }`
+   */
+  startupPreload?: boolean;
+
+  /**
    * Whether the source should be loaded asynchronously.
    *
    * A callback is serialized into the bundle and evaluated at runtime with
    * `SystemInfo` (falling back to `lynx.SystemInfo`). It must be a standalone
    * arrow or function expression without closures, and must return a boolean
-   * synchronously. Callback externals always use promise module semantics,
+   * synchronously. Without startupPreload, callback externals use promise module semantics,
    * including when the callback selects synchronous loading.
    *
    * @example
@@ -329,7 +341,21 @@ function getLynxExternalGlobal(globalObject?: string) {
 }
 
 function validateExternals(externals: Record<string, ExternalValue>): void {
+  const namespaces = new Map<string, boolean>();
   for (const [request, external] of Object.entries(externals)) {
+    const name = external.libraryName ?? request;
+    if (isLibraryNameExpr(name)) {
+      if (external.startupPreload) {
+        throw new Error('startupPreload requires a static libraryName');
+      }
+    } else {
+      const root = typeof name === 'string' ? name : name[0]!;
+      const preload = external.startupPreload ?? false;
+      if (namespaces.has(root) && namespaces.get(root) !== preload) {
+        throw new Error(`Inconsistent startupPreload for namespace ${root}`);
+      }
+      namespaces.set(root, preload);
+    }
     if (isLibraryNameExpr(external.libraryName)) {
       const { expr } = external.libraryName;
       if (typeof expr !== 'string' || !expr.trim()) {
@@ -390,6 +416,25 @@ export class ExternalsLoadingPlugin {
   }
 
   apply(compiler: Compiler): void {
+    const asyncPreloadLayers = new Set<string>();
+    for (const item of Object.values(this.options.externals ?? {})) {
+      if (!item.startupPreload || item.async === false) continue;
+      if (item.mainThread?.sectionPath) {
+        asyncPreloadLayers.add(this.options.mainThreadLayer);
+      }
+      if (item.background?.sectionPath) {
+        asyncPreloadLayers.add(this.options.backgroundLayer);
+      }
+    }
+    // An extracted runtime has no entry layer to install the async startup wrapper.
+    if (
+      asyncPreloadLayers.size > 0 && compiler.options.optimization.runtimeChunk
+    ) {
+      throw new Error(
+        'Async startupPreload requires optimization.runtimeChunk to be false.',
+      );
+    }
+
     const { RuntimeModule } = compiler.webpack;
 
     const externalsLoadingPluginOptions = this.options;
@@ -415,7 +460,10 @@ export class ExternalsLoadingPlugin {
       ) {
         super(
           'externals-loading-runtime',
-          RuntimeModule.STAGE_TRIGGER,
+          // Install the preload wrapper inside the cache-events startup wrapper.
+          asyncPreloadLayers.has(options.layer)
+            ? RuntimeModule.STAGE_ATTACH + 1
+            : RuntimeModule.STAGE_TRIGGER,
         );
         this.runtimeRequirements = runtimeRequirements;
       }
@@ -432,6 +480,7 @@ export class ExternalsLoadingPlugin {
       ): string {
         const url2fetchCode: Map<string, string> = new Map();
         const url2retries: Map<string, number> = new Map();
+        const preloadNames = new Set<string>();
         const loadCode: Set<string> = new Set();
         // filter duplicate externals by libraryName or package name to avoid loading the same external multiple times. We keep the last one.
         const externalsMap = new Map<
@@ -670,6 +719,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
           const urlKey = typeof url === 'function'
             ? `resolver:${resolver}`
             : url ?? `bundlePath:${normalizedExternal.bundlePath}`;
+          if (external.startupPreload) preloadNames.add(externalName);
           const hash = `${urlKey}-${libraryNameStr}`;
           if (hasUrlLibraryNamePairInjected.has(hash)) {
             continue;
@@ -722,8 +772,9 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
               `(${async.toString()})({ systemInfo: typeof SystemInfo !== "undefined" ? SystemInfo : (lynx.SystemInfo ?? {}) })`;
             const loadAsync =
               `createLoadExternalAsync(handler${handlerIndex}, ${sectionPath})`;
-            const loadSync =
-              `new Promise(resolve => resolve(createLoadExternalSync(handler${handlerIndex}, ${sectionPath}, ${timeout})))`;
+            const loadSync = external.startupPreload
+              ? `createLoadExternalSync(handler${handlerIndex}, ${sectionPath}, ${timeout})`
+              : `new Promise(resolve => resolve(createLoadExternalSync(handler${handlerIndex}, ${sectionPath}, ${timeout})))`;
             const load =
               `deferExternal(${externalName}, () => ${predicate} ? ${loadAsync} : ${loadSync});`;
             loadCode.add(load);
@@ -738,7 +789,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
           loadCode.add(load);
         }
 
-        return [
+        const code = [
           runtimeGlobalsInit,
           loadExternalFunc,
           ...[...url2fetchCode.entries()].map(([urlKey, fetchCode], index) =>
@@ -747,7 +798,36 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             });`
           ),
           ...loadCode,
-        ].join('\n');
+        ];
+        if (preloadNames.size > 0 && this.chunk?.hasRuntime()) {
+          if (asyncPreloadLayers.has(chunkLayer)) {
+            code.push(`
+const startEntry = ${compiler.webpack.RuntimeGlobals.startup};
+${compiler.webpack.RuntimeGlobals.startup} = () => {
+  const globals = ${lynxExternalGlobal};
+  const pending = [];
+  try {
+    for (const name of [${[...preloadNames].join(', ')}]) {
+      const value = globals[name];
+      if (typeof value?.then === 'function') {
+        pending.push(value.then(namespace => { globals[name] = namespace; }));
+      }
+    }
+  } catch (error) {
+    // A synchronous load can throw after earlier async loads have started.
+    if (pending.length) Promise.all(pending).catch(() => {});
+    throw error;
+  }
+  return pending.length ? Promise.all(pending).then(() => startEntry()) : startEntry();
+};`);
+          } else {
+            // Read the deferred getters before entry without forcing startup and its cache.
+            for (const name of preloadNames) {
+              code.push(`void ${lynxExternalGlobal}[${name}];`);
+            }
+          }
+        }
+        return code.join('\n');
       }
     }
 
@@ -765,6 +845,17 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
     compiler.hooks.compilation.tap(
       ExternalsLoadingRuntimeModule.name,
       compilation => {
+        const asyncPreloadEntries = new WeakSet<Chunk>();
+        // Rspack only preserves built-in requirements across the native boundary.
+        // Publish the custom marker during JS runtime requirement resolution.
+        compilation.hooks.runtimeRequirementInTree.for(
+          compiler.webpack.RuntimeGlobals.startup,
+        )
+          .tap(ExternalsLoadingRuntimeModule.name, (chunk, requirements) => {
+            if (asyncPreloadEntries.has(chunk)) {
+              requirements.add(LynxRuntimeGlobals.lynxStartupPreload);
+            }
+          });
         compilation.hooks.additionalTreeRuntimeRequirements
           .tap(
             ExternalsLoadingRuntimeModule.name,
@@ -782,6 +873,12 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
               if (!layer) {
                 // Skip chunks without a layer
                 return;
+              }
+              if (chunk.hasRuntime() && asyncPreloadLayers.has(layer)) {
+                runtimeRequirements.add(
+                  compiler.webpack.RuntimeGlobals.startup,
+                );
+                asyncPreloadEntries.add(chunk);
               }
               runtimeRequirements.add(
                 compiler.webpack.RuntimeGlobals.publicPath,
@@ -826,7 +923,8 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         && currentLayer
         && externals[request]?.[currentLayer]
       ) {
-        const isAsync = externals[request]?.async ?? true;
+        const isAsync = !externals[request]?.startupPreload
+          && (externals[request]?.async ?? true);
         const libraryName = externals[request]?.libraryName ?? request;
         if (isLibraryNameExpr(libraryName)) {
           const globals = getLynxExternalGlobal(globalObject);
@@ -870,7 +968,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         return callback(
           undefined,
           [getLynxExternalGlobal(globalObject), ...names],
-          undefined,
+          externals[request]?.startupPreload ? 'var' : undefined,
         );
       }
       // Continue without externalizing the import

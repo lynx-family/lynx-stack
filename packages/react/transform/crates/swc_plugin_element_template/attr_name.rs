@@ -1,7 +1,7 @@
 use swc_core::ecma::ast::*;
 use swc_plugins_shared::lynx_event::is_lynx_event_attribute_name;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum AttrName {
   Attr,
   Dataset,
@@ -14,6 +14,7 @@ pub enum AttrName {
   UnsupportedNamespacedRef,
   MTRef,
   Gesture,
+  TimingFlag,
 }
 
 impl From<String> for AttrName {
@@ -28,6 +29,8 @@ impl From<String> for AttrName {
       AttrName::ID
     } else if name == "ref" {
       AttrName::Ref
+    } else if name == "__lynx_timing_flag" {
+      AttrName::TimingFlag
     } else if is_lynx_event_attribute_name(name.as_str()) {
       AttrName::Event
     } else {

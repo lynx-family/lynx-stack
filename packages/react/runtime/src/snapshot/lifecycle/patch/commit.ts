@@ -178,7 +178,7 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   }
 
   const snapshotPatch = root.takePatch();
-  if (!snapshotPatch || (root.status === 'disposed' && !snapshotPatch.length)) {
+  if (!snapshotPatch || (root.disposed && !snapshotPatch.length)) {
     root.commit.reset();
     applyQueuedRefs();
     return;

@@ -1,5 +1,11 @@
 # @lynx-js/webpack-runtime-globals
 
+## 0.0.10
+
+### Patch Changes
+
+- Opt into `externalsPresets.reactlynx.startupPreload` to load ReactLynx before application startup and keep imports synchronous. Early main-thread callbacks are replayed after startup. Preloading defaults to asynchronous loading on every platform unless `async` is explicitly set. ([#4597](https://github.com/lynx-family/lynx-stack/pull/4597))
+
 ## 0.0.9
 
 ### Patch Changes

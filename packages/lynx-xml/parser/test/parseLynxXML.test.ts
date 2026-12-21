@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from '@rstest/core';
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
 import type {
   LynxXMLParseResult,
   LynxXMLParseSuccess,
@@ -981,5 +981,61 @@ describe('parseLynxXML', () => {
         expect(parseLynxXML(truncated).success).toBe(false);
       }
     });
+  });
+});
+
+describe('parseLynxXMLResources', () => {
+  it('preserves block order and resolves URLs against the preceding base', () => {
+    const result = parseLynxXMLResources(`<lynx engine-version="4.2">
+      <script src="https://example.org/init.js" thread="main"/>
+      <style>.card {}</style>
+      <base href="https://cdn.example.org/app/index.xml" />
+      <script async="false" thread="background" src="../a.js?x=1&amp;y=2"> </script>
+      <style src="./a.css" />
+      <script async thread="main">if (a < b) run()</script>
+    </lynx>`);
+    expect(result).toEqual({
+      success: true,
+      engineVersion: '4.2',
+      resources: [
+        { kind: 'main', src: 'https://example.org/init.js', async: false },
+        { kind: 'style', content: '.card {}' },
+        {
+          kind: 'background',
+          src: 'https://cdn.example.org/a.js?x=1&y=2',
+          async: true,
+        },
+        {
+          kind: 'style',
+          src: 'https://cdn.example.org/app/a.css',
+          async: false,
+        },
+        { kind: 'main', content: 'if (a < b) run()' },
+      ],
+    });
+  });
+
+  it.each([
+    '<script thread="main" src="./a.js"/><base href="https://example.org/"/>',
+    '<style src="/a.css"/>',
+    '<base href="./app/"/>',
+    '<base href="data:text/plain,opaque"/>',
+    '<base href="https://example.org"></base>',
+    '<base href="https://example.org"/><base href="https://example.org"/>',
+    '<script thread="main" src=" "/>',
+    '<style src=""/>',
+    '<style src="https://example.org/a.css">body{}</style>',
+    '<script thread="main" src="https://example.org/a.js">run()</script>',
+    '<script thread="background" defer async src="https://example.org/a.js"/>',
+    '<script thread="main" defer="false"></script>',
+    '<script thread="style" src="https://example.org/a.js"/>',
+    '<script src="https://example.org/a.js"/>',
+    '<style src="https://example.org/a" src="https://example.org/b"/>',
+    '<style async src="https://example.org/a.css"/>',
+  ])('rejects %s', section => {
+    const result = parseLynxXMLResources(
+      `<lynx engine-version="4.2"><page/>${section}</lynx>`,
+    );
+    expect(result.success).toBe(false);
   });
 });

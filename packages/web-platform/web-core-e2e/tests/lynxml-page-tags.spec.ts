@@ -297,3 +297,121 @@ test.describe('Lynx XML <page> tags in browser', () => {
     await expect(page.locator('#count')).toHaveText('1');
   });
 });
+
+test('loads ordered Lynx XML scripts and styles through the view fetch event', async ({ page }) => {
+  const logs: string[] = [];
+  page.on('console', message => logs.push(message.text()));
+  await serveLynxXML(
+    page,
+    `<lynx engine-version="4.2">
+    <base href="https://example.org/assets/"/>
+    <style>.box { background-color: red; }</style>
+    <style src="missing.css"/>
+    <style src="./theme.css"/>
+    <style>.box { height: 36px; }</style>
+    <page><view class="box" id="box"/></page>
+    <script thread="background">globalThis.order = ['worker'];</script>
+    <script thread="background" src="worker.js"/>
+    <script thread="main">globalThis.order = ['inline'];</script>
+    <script thread="main" src="main.js"/>
+    <script thread="main" async="false" src="async.js"/>
+    <script thread="main" src="missing.js"/>
+    <script thread="main">console.log("main:" + globalThis.order.join(","));</script>
+    <script thread="background" src="missing.js"/>
+    <script thread="background" async src="async.js"/>
+    <script thread="background">console.log("background:" + globalThis.order.join(","));</script>
+  </lynx>`,
+  );
+  await page.addInitScript(() => {
+    const workerRequested = new Promise<void>(resolve => {
+      document.addEventListener('worker-requested', () => resolve());
+    });
+    const release = new Promise<void>(resolve => {
+      document.addEventListener('release-scripts', () => resolve());
+    });
+    document.addEventListener('fetch', event => {
+      const request = event as LynxFetchEvent;
+      const url = new URL(request.request.url);
+      if (url.origin !== 'https://example.org') return;
+      switch (url.pathname) {
+        case '/assets/theme.css':
+          request.respondWith(
+            new Response('.box { background-color: #123456; height: 10px; }'),
+          );
+          break;
+        case '/assets/main.js':
+          // The background request must proceed while the main script waits.
+          request.respondWith(
+            workerRequested.then(() =>
+              new Response('globalThis.order.push("external");')
+            ),
+          );
+          break;
+        case '/assets/worker.js':
+          document.dispatchEvent(new Event('worker-requested'));
+          request.respondWith(
+            new Response('globalThis.order.push("external");'),
+          );
+          break;
+        case '/assets/missing.css':
+        case '/assets/missing.js':
+          request.respondWith(new Response(null, { status: 404 }));
+          break;
+        case '/assets/async.js':
+          request.respondWith(
+            release.then(() =>
+              new Response(
+                'console.log("async:" + globalThis.order.join(","));',
+              )
+            ),
+          );
+          break;
+      }
+    });
+  });
+  await page.goto('/?resourceName=external.lynxml');
+  await expect(page.locator('#box')).toHaveCSS(
+    'background-color',
+    'rgb(18, 52, 86)',
+  );
+  await expect(page.locator('#box')).toHaveCSS('height', '36px');
+  await expect.poll(() => logs.join('\n')).toContain('main:inline,external');
+  await expect.poll(() => logs.join('\n')).toContain(
+    'background:worker,external',
+  );
+  expect(logs.join('\n')).not.toContain('async:');
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('release-scripts'))
+  );
+  await expect.poll(() => logs.join('\n')).toContain('async:inline,external');
+  await expect.poll(() => logs.join('\n')).toContain('async:worker,external');
+});
+
+test('a precompiled card can render from an external main script alone', async ({ page }) => {
+  const compiled = encodeLynxXML(`<lynx engine-version="4.2">
+    <script thread="main" src="https://example.org/render.js"/>
+    <style src="https://example.org/page.css"/>
+  </lynx>`);
+  if (!compiled.success) throw new Error(compiled.message);
+  await page.route(
+    '**/resources/external.web.bundle',
+    route => route.fulfill({ body: Buffer.from(compiled.buffer) }),
+  );
+  const headers = { 'Access-Control-Allow-Origin': '*' };
+  await page.route('https://example.org/render.js', route =>
+    route.fulfill({
+      headers,
+      body:
+        'globalThis.renderPage = () => __SetID(__CreatePage("0", 0), "external-page");',
+    }));
+  await page.route('https://example.org/page.css', route =>
+    route.fulfill({
+      headers,
+      body: '#external-page { background-color: #123456; }',
+    }));
+  await page.goto('/?resourceName=external.web.bundle');
+  await expect(page.locator('#external-page')).toHaveCSS(
+    'background-color',
+    'rgb(18, 52, 86)',
+  );
+});

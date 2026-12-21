@@ -193,17 +193,19 @@ it('discards an invalid first screen without losing a sibling’s registered han
   report.mockClear();
   expect(b.dispatchPatch).not.toHaveBeenCalled();
   expect(manager.get(-1)).toBe(a.container);
+  destroyBackgroundElementTemplateRoot(b.container);
   expect(manager.get(-2)).toBeUndefined();
 });
 
-it('keeps a dispatch failure local and drops delayed ref work', () => {
+it('propagates a dispatch failure without flushing delayed ref work', () => {
   const host = createHost(vi.fn(() => {
     throw new Error('send failed');
   }));
   const pending = vi.fn();
   host.container.ownerDocument.refs.delayedUiOps.push(pending);
   expect(() => hydrateBackgroundElementTemplateRoot(host.container, { uid: -4 })).toThrow('send failed');
+  expect(pending).not.toHaveBeenCalled();
+  destroyBackgroundElementTemplateRoot(host.container);
   expect(manager.get(-4)).toBeUndefined();
   expect(host.container.ownerDocument.refs.delayedUiOps).toEqual([]);
-  expect(pending).not.toHaveBeenCalled();
 });

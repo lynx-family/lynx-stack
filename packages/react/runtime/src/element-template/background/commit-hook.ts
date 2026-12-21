@@ -123,6 +123,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
     || !isEmptyObject(root.commit.flushOptions) || (page && delayedRunOnMainThreadData.length > 0);
   if (!shouldDispatch) {
     root.commit.reset();
+    root.timing?.clearPipeline();
     if (hasPendingRefs(root.refs)) flushPendingRefs(root.refs);
     return;
   }
@@ -144,15 +145,14 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
         }),
       );
     }
-    // Dispatch before attaching refs so queries observe the inserted nodes.
-    flushPendingRefs(root.refs);
   } catch (error) {
     root.refs.effects.clear();
-    root.refs.delayedUiOps.length = 0;
     throw error;
   } finally {
     scheduleElementTemplateRemovedSubtreeCleanup(removals);
   }
+  // Dispatch before attaching refs so queries observe the inserted nodes.
+  flushPendingRefs(root.refs);
 }
 
 export function installElementTemplateCommitHook(): void {

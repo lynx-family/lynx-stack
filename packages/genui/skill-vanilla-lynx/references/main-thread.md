@@ -1,8 +1,8 @@
 # Main Thread Rendering Reference
 
-Use this reference when writing main-thread source: `<script thread="main">` for `.lynxml` or `main-thread.ts` for Rspeedy. The main-thread source owns Element PAPI tree creation, node mutation, lifecycle rendering, and UI flushes.
+Use this reference when writing main-thread source (`<script thread="main">` for `.lynxml` or `main-thread.ts` for Rspeedy) that creates the page manually with `__CreatePage("0", 0)` and wires Engine/Native lifecycle hooks directly.
 
-Read [`event.md`](event.md) for communication contexts, Engine/Native event sources, and Event PAPI options and propagation. If the page needs a background thread, read [`background.md`](background.md).
+Read [`element-papi.md`](element-papi.md) for the main-thread JS environment, full Element PAPI surface, and text/image update rules. Read [`element-events.md`](element-events.md) for Element listener contracts and [`event.md`](event.md) for communication contexts and Engine/Native event sources. If the page needs a background thread, read [`background.md`](background.md).
 
 ## Responsibilities
 
@@ -23,43 +23,15 @@ Frameworks can add their own aliases: [ReactLynx initialization](https://github.
 
 ## Element PAPI Surface
 
-All Element PAPI APIs available on the main thread can be found in [`@lynx-js/type-element-api`](https://www.npmjs.com/package/@lynx-js/type-element-api).
+For the full main-thread Element PAPI surface, `ElementRef` handle rules, and forbidden compiler-only/legacy PAPIs, read [`element-papi.md`](element-papi.md).
 
-Treat `ElementRef` as an opaque main-thread handle. Never read or write its properties, enumerate it, clone or spread it, serialize it, or attach application state to it. Use Element PAPI APIs to inspect or mutate element state, and use `__ElementIsEqual` to compare node references.
-
-### Create and Tree APIs
-
-Create the page root with the fixed call `__CreatePage("0", 0)`. Obtain `pageId` from `__GetElementUniqueID(page)` and pass it as the first argument to `__CreateView`, `__CreateScrollView`, `__CreateText`, and `__CreateImage`. Do not inline `__CreatePage` inside `__GetElementUniqueID`; retain `page` so it owns every top-level UI node. `__CreateRawText` takes visible text instead.
-
-| API                                                                                                                                          | Contract & Use                                                                                                 |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `__CreatePage("0", 0)`                                                                                                                       | Always pass literal `"0"` and `0` to create the page root.                                                     |
-| `__CreateScrollView(pageId)` / `__CreateView(pageId)` / `__CreateImage(pageId)` / `__CreateText(pageId)`                                     | Create scrollable, container, image, or text nodes owned by `pageId`.                                          |
-| `__CreateRawText(text: string)`                                                                                                              | Create a text leaf to append directly under a Text node.                                                       |
-| `__AppendElement(parent: ElementRef, child: ElementRef)`                                                                                     | Attach `child` under `parent` (use for initial children when `parent` is empty).                               |
-| `__ReplaceElements(parent: ElementRef, inserted: ElementRef \| ElementRef[] \| undefined, removed: ElementRef \| ElementRef[] \| undefined)` | Replace `removed` children under `parent` with `inserted` (each accepts a single node, array, or `undefined`). |
-| `__GetChildren(parent: ElementRef)`                                                                                                          | Read direct children before subtree replacement or listener cleanup.                                           |
+When creating the page root manually (without a declarative `<page>`), always pass literal `"0"` and `0` to `__CreatePage("0", 0)`, retain `page` so it owns every top-level UI node, and obtain numeric `pageId` from `__GetElementUniqueID(page)` (never inline `__CreatePage` inside `__GetElementUniqueID`).
 
 For portable subtree replacement, pass node arrays and read current children from the parent:
 
 ```javascript
 __ReplaceElements(parent, [nextChild], __GetChildren(parent));
 ```
-
-### Node Property, Event, and Utility APIs
-
-| API                                                                                                                                         | Contract & Use                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `__SetID(node: ElementRef, id: string \| null)` / `__GetID(node: ElementRef)`                                                               | Set (`string` or `null`) or read a stable element id.                                                     |
-| `__SetClasses(node: ElementRef, classes: string)` / `__AddClass(node: ElementRef, className: string)` / `__GetClasses(node)`                | Replace classes (use `""` to clear), append one class, or read class names (`string[]`).                  |
-| `__SetInlineStyles(node: ElementRef, styles: unknown)` / `__GetInlineStyles(node: ElementRef)`                                              | Apply runtime-computed inline styles (typed as `unknown`) or read the inline style string.                |
-| `__SetAttribute(node: ElementRef, name: string, value: any)` / `__GetAttributeByName(node: ElementRef, name: string)`                       | Set or read a named element attribute.                                                                    |
-| `__SetDataset(node: ElementRef, dataset: Record<string, unknown> \| undefined)` / `__AddDataset(node, key, value)` / `__GetDataset(node)`   | Merge by key, set one entry, or read the dataset. Neither `{}` nor `undefined` clears existing keys.      |
-| `__AddEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)`    | Bind a main-thread UI event. All 4 arguments are required; pass `{}` when no listener options are needed. |
-| `__RemoveEventListener(node: ElementRef, eventName: string, handler: ElementEventCallback \| string, options: ElementEventListenerOptions)` | Remove a node listener during replacement or teardown using the matching 4-argument tuple.                |
-| `__GetElementUniqueID(node: ElementRef)` / `__ElementIsEqual(left: ElementRef, right: ElementRef)`                                          | Obtain numeric `pageId` or compare opaque `ElementRef` handles.                                           |
-
-Do not call compiler-only or legacy PAPIs (`__CreateFor`, `__CreateIf`, `__UpdateIfNodeIndex`, `__UpdateForChildCount`, `__SetLepusInitData`, `__CreateStyleObject`, `__SetStyleObject`, `__UpdateStyleObject`, or `__AddEvent`) in Vanilla Lynx main-thread code.
 
 ## Build the Tree
 
@@ -102,21 +74,9 @@ __SetAttribute(image, 'src', 'https://example.com/image.png');
 __AppendElement(container, image);
 ```
 
-## Text Updates
+## Text and Image Updates
 
-Create RawText nodes only as direct children of a Text node. For later text updates, retain the RawText handle and mutate its `"text"` attribute in place (`__SetAttribute(rawText, "text", nextText)`) to avoid allocating a new leaf on frequent updates (such as counters or countdowns), or retain the Text parent and replace its children when rebuilding inline text runs.
-
-## Image Updates
-
-When an existing image for the same logical item will switch sources, retain the `<image>` handle and set
-`defer-src-invalidation` before its initial `src`. This keeps the current
-resource visible until the replacement loads. Do not enable `defer-src-invalidation`
-on list slots that are recycled across different items — otherwise the newly bound
-item briefly displays the previous item's image. Track the last assigned `src` and
-skip a later assignment when the value is unchanged; static images do not need
-this attribute. Never destroy and recreate an `<image>` node during an unrelated
-state update — recreating the node re-triggers image loading and causes visible
-flicker.
+See [`element-papi.md#text-updates`](element-papi.md#text-updates) and [`element-papi.md#image-updates`](element-papi.md#image-updates) for the full contracts. For an image whose source will switch for the same logical item, set `defer-src-invalidation` before assigning its initial `src`:
 
 ```javascript
 const changingImage = __CreateImage(pageId);
@@ -128,9 +88,7 @@ __SetAttribute(changingImage, 'src', initialSource);
 
 Element PAPI node events must always be bound and removed on the main thread. Background-thread source never receives an `ElementRef` and never calls `__AddEventListener` or `__RemoveEventListener`.
 
-Pass runtime event names such as `"tap"` to `__AddEventListener`. Markup binding
-names such as `bindtap` and `catchtap` are not Element PAPI event names.
-See [`event.md#element-event-papi`](event.md#element-event-papi) for listener options, synthetic events, and propagation control through `event.ref`.
+See [`element-events.md`](element-events.md) for the portable 4-argument listener contract and common options, and [`event.md#element-event-papi`](event.md#element-event-papi) for synthetic events, compatibility options, and propagation control through `event.ref`.
 
 ### Main-Thread Node Events
 

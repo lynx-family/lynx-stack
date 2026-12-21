@@ -49,13 +49,6 @@ export function normalizeLynxXmlArtifact(value: string): string {
   if (!source.endsWith(LYNX_XML_ROOT_END)) {
     throw new Error('Lynx XML artifact is missing the closing </lynx> tag');
   }
-
-  const rootSource = source.slice(LYNX_XML_DOCTYPE.length).trimStart();
-  if (!/^<lynx engine-version="[^"]+">/u.test(rootSource)) {
-    throw new Error(
-      'Lynx XML artifact must use <lynx engine-version="..."> as its root',
-    );
-  }
   if (source.includes('<![CDATA[')) {
     throw new Error('Lynx XML artifacts must not use CDATA sections');
   }

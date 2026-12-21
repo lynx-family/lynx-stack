@@ -226,8 +226,8 @@ describe('XML markup document to web bundle', () => {
       isLazy: 'false',
       enableCSSSelector: 'true',
       enableRemoveCSSScope: 'true',
-      defaultDisplayLinear: 'false',
-      defaultOverflowVisible: 'false',
+      defaultDisplayLinear: 'true',
+      defaultOverflowVisible: 'true',
       enableJSDataProcessor: 'false',
     });
 
@@ -691,7 +691,7 @@ describe('XML markup document to web bundle', () => {
 
     test('merges config over fresh markup defaults for each document', () => {
       const first = xmlToTasmJSON(
-        `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true,"asyncRedirect":false}'>
+        `<lynx engine-version="4.2" config='{"defaultDisplayLinear":false,"asyncRedirect":false}'>
           <script thread="main"></script>
         </lynx>`,
       );
@@ -700,7 +700,8 @@ describe('XML markup document to web bundle', () => {
       }
       expect(first.tasmJSON.pageConfig).toMatchObject({
         enableCSSSelector: 'true',
-        defaultDisplayLinear: true,
+        defaultDisplayLinear: false,
+        defaultOverflowVisible: 'true',
         asyncRedirect: false,
       });
 
@@ -708,7 +709,8 @@ describe('XML markup document to web bundle', () => {
       if (!second.success) {
         throw new Error('unreachable');
       }
-      expect(second.tasmJSON.pageConfig['defaultDisplayLinear']).toBe('false');
+      expect(second.tasmJSON.pageConfig['defaultDisplayLinear']).toBe('true');
+      expect(second.tasmJSON.pageConfig['defaultOverflowVisible']).toBe('true');
       expect(second.tasmJSON.pageConfig).not.toHaveProperty('asyncRedirect');
     });
 

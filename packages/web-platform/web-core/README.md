@@ -45,6 +45,35 @@ within the current view and `lynx.getJSContext()` to communicate with the
 background thread. During SSR, both getters return `{}`; register listeners
 and dispatch events only on the client.
 
+### External Lynx XML resources
+
+The browser loads raw JavaScript and Lynx CSS for both XML documents and
+precompiled web bundles. The synchronous server renderer does not fetch them.
+
+```xml
+<lynx engine-version="4.2">
+  <base href="https://cdn.example.org/app/" />
+  <style src="theme.css" />
+  <style>.title { color: red; }</style>
+  <page><text class="title">Hello</text></page>
+  <script thread="main" src="init.js" />
+  <script thread="background" async src="metrics.js" />
+</lynx>
+```
+
+Absolute URLs work directly. Relative URLs require a single self-closing
+`<base>` with an absolute hierarchical URL before the first relative reference.
+Each block accepts either a nonempty `src` or inline content. HTTP(S) requests
+fire the view's `fetch` event.
+
+Default main scripts finish before the view starts later resources. Default
+background scripts execute in order on the card's worker without delaying
+rendering. An external script with `async` runs when ready, even when written
+as `async="false"`. Inline scripts ignore `async`. Scripts cannot use `defer`.
+Share state between scripts on one thread through `globalThis`.
+Styles apply in declaration order before first render. A failed request is
+logged and skipped.
+
 ### Lynx XML lifecycle events
 
 Listen for render and data updates on `lynx.getEngine()` during main-thread script execution. On either thread, listen for card destruction on `lynx.getNative()`:

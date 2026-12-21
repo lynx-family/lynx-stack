@@ -1,5 +1,20 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.9
+
+### Patch Changes
+
+- Updated dependencies [[`3c1e0fe`](https://github.com/lynx-family/lynx-stack/commit/3c1e0fe781e76fde8064abeb606495ad906b21eb), [`890be25`](https://github.com/lynx-family/lynx-stack/commit/890be25c4f0ecfde23cab5fe34fee414b708525a), [`00c691f`](https://github.com/lynx-family/lynx-stack/commit/00c691f07494554848aa12e9f5e2c7926b49e308), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb), [`8914de8`](https://github.com/lynx-family/lynx-stack/commit/8914de8f40549bae5587e8e1ed0095a3878c0995), [`de74310`](https://github.com/lynx-family/lynx-stack/commit/de743105278bf532b70c98be0983a566de4ccafe), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb)]:
+  - @lynx-js/react-webpack-plugin@0.15.6
+  - @lynx-js/template-webpack-plugin@0.17.0
+  - @lynx-js/rsbuild-plugin@0.3.3
+  - @lynx-js/css-extract-webpack-plugin@0.11.3
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.9
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/runtime-config-webpack-plugin@0.0.4
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.7
+  - @lynx-js/use-sync-external-store@1.5.0
+
 ## 0.22.8
 
 ### Patch Changes

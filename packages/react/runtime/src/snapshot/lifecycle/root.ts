@@ -45,68 +45,44 @@ function hydrateBackgroundSnapshotRoot(
   },
 ): SnapshotPatch | undefined {
   const root = container.ownerDocument;
-  if (root.status === 'disposed' || root.patch !== undefined) {
+  if (root.disposed || root.patch !== undefined) {
     return undefined;
   }
 
   // A failed pre-hydration render may skip the commit hook entirely.
   root.commit.reset();
-  try {
-    const snapshotPatch = hydrate(frame, container);
-    hooks?.afterHydrate?.(snapshotPatch);
-    hooks?.beforeDispatch?.(snapshotPatch);
-    if (!root.patch) return undefined;
+  const snapshotPatch = hydrate(frame, container);
+  hooks?.afterHydrate?.(snapshotPatch);
+  hooks?.beforeDispatch?.(snapshotPatch);
+  if (!root.patch) return undefined;
 
-    const commitTaskId = enqueueRemovalTask(root);
-    root.status = 'hydrated';
-    dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
-    return snapshotPatch;
-  } catch (error) {
-    // Hydration remaps ids in place. Never send deltas for a failed first frame.
-    root.patch = undefined;
-    if (root !== pageSnapshotRoot) destroyBackgroundSnapshotRoot(container);
-    throw error;
-  }
+  const commitTaskId = enqueueRemovalTask(root);
+  root.hydrated = true;
+  dispatchRootPatch(root, snapshotPatch, true, commitTaskId);
+  return snapshotPatch;
 }
 
 /** Unmounts a background Snapshot root and releases its pending buffers and commit tasks. */
 function destroyBackgroundSnapshotRoot(container: BackgroundSnapshotInstance): void {
   const root = container.ownerDocument;
-  if (root.status === 'disposed') return;
+  if (root.disposed) return;
   // Only a hydrated, independent root needs to remove nodes from a surviving host.
-  if (root === pageSnapshotRoot || root.status !== 'hydrated') root.patch = undefined;
-  if (root !== pageSnapshotRoot) root.status = 'disposed';
+  if (root === pageSnapshotRoot || !root.hydrated) root.patch = undefined;
+  if (root !== pageSnapshotRoot) root.disposed = true;
 
   try {
     withSyncEffectFlush(() => {
       render(null, container as unknown as ContainerNode);
     });
-  } catch (error) {
-    if (root !== pageSnapshotRoot) {
-      // A throwing unmount can skip later siblings, including portals outside
-      // the container tree. Scan the manager only on this exceptional path.
-      container.tearDown();
-      for (const node of backgroundSnapshotInstanceManager.values.values()) {
-        if (node.ownerDocument !== root) continue;
-        node.parentNode?.removeChild(node);
-        node.tearDown();
-      }
-      const patch = root.takePatch();
-      if (patch?.length) {
-        try {
-          dispatchRootPatch(root, patch, false, enqueueRemovalTask(root));
-        } catch (dispatchError) {
-          // Preserve the component's original unmount error.
-          lynx.reportError(dispatchError as Error);
-        }
-      }
-    }
-    throw error;
   } finally {
     root.commitTasks.forEach(task => task());
     if (root.removals.length) scheduleRemovalCleanup(root.takeRemovals());
     root.reset();
-    if (root !== pageSnapshotRoot) backgroundSnapshotInstanceManager.values.delete(container.__id);
+    if (root !== pageSnapshotRoot) {
+      for (const node of backgroundSnapshotInstanceManager.values.values()) {
+        if (node.ownerDocument === root) node.tearDown();
+      }
+    }
   }
 }
 

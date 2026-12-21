@@ -121,6 +121,26 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );
+      expect(prompt).toContain(
+        '### @lynx-js/lynx-xml/skill/references/source-blocks.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/lynx-xml/skill/references/page.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/element-papi.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/element-events.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/style.md',
+      );
+      expect(prompt).toContain('__CreateElement(tag: string, pageId: number)');
+      expect(prompt).toContain('__CreateElement(tag, pageId)');
+      expect(prompt).not.toMatch(
+        /__CreateEvent|__DispatchEvent|__StopPropagation|__StopImmediatePropagation/u,
+      );
     },
   );
 

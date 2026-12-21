@@ -1,13 +1,13 @@
-# Vanilla Lynx Style Reference
+# Lynx Style Reference
 
-Use this reference when writing or reviewing Vanilla Lynx styles, either a `.lynxml` `<style>` block or an Rspeedy `style.css`. Treat the rules below as a strict authoring surface, not as a catalog of everything the Lynx parser may accept: in `.lynxml`, an unknown property can make decoding fail rather than merely dropping the declaration.
+Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rules below as a strict authoring surface, not as a catalog of everything the Lynx parser may accept: an unknown property can make decoding fail rather than merely dropping the declaration.
 
 ## Runtime Style Application
 
 - Apply classes with `__SetClasses()` or `__AddClass()`. Reserve `__SetInlineStyles()` for runtime-computed values; browser DOM and CSSOM style APIs are unavailable.
 - Encode state, hierarchy, and item position in explicit class names so styles never depend on structural selectors.
-- For a build-free `.lynxml` targeting Lynx 3.5 or newer, use `pointer-events: none` for a passive overlay and `pointer-events: auto` to restore hit testing.
-- In Rspeedy main-thread code (or when targeting older Lynx versions without CSS `pointer-events` support), set `__SetAttribute(node, "user-interaction-enabled", false)` on the Element PAPI node instead. `user-interaction-enabled` is an Element attribute with a boolean value, never a CSS property.
+- When targeting Lynx 3.5 or newer, use `pointer-events: none` for a passive overlay and `pointer-events: auto` to restore hit testing.
+- When targeting older Lynx versions without CSS `pointer-events` support, set `__SetAttribute(node, "user-interaction-enabled", false)` on the Element PAPI node instead. `user-interaction-enabled` is an Element attribute with a boolean value, never a CSS property.
 
 ## Strict Authoring Rules
 
@@ -87,7 +87,3 @@ When that pattern does not fit the layout, use `vw` or `vh` directly, or calcula
 
 - Set explicit `width` and `height` on every image.
 - To crop an image, give its wrapper explicit dimensions and `overflow: hidden`. Do not use `object-fit` or `object-position`.
-
-## Source Documentation
-
-For standalone CSS property or compatibility lookups, prefer the companion `lynx-api-docs` and `lynx-check-css-support` skills when available; the authoritative CSS difference docs originate from `skills/using-lynx-api-docs/lynx-vs-web/css-differences.md` and `skills/using-lynx-api-docs/lynx-vs-web/unsupported-features.md` in [`@lynx-js/lynx-api-docs`](https://www.npmjs.com/package/@lynx-js/lynx-api-docs).

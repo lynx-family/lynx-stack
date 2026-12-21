@@ -10,7 +10,7 @@ import color from 'picocolors'
 
 import type { CommonOptions } from './commands.js'
 import { createRspeedy } from '../create-rspeedy.js'
-import { exit } from './exit.js'
+import { exit, registerBeforeExit } from './exit.js'
 import { init } from './init.js'
 import { getWatchedFiles, watchFiles } from './watch.js'
 
@@ -53,7 +53,11 @@ export async function dev(
 
     const { server: { close } } = await server.listen()
 
-    onBeforeRestart.push(close)
+    const unregisterBeforeExit = registerBeforeExit(close)
+    onBeforeRestart.push(() => {
+      unregisterBeforeExit()
+      return close()
+    })
   } catch (error) {
     logger.error(error)
     exit(1)

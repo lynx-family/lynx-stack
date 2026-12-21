@@ -11,6 +11,7 @@ use swc_core::ecma::codegen::{text_writer::JsWriter, Emitter};
 use swc_core::ecma::parser::{lexer::Lexer, EsSyntax, Parser, StringInput, Syntax};
 use swc_core::ecma::visit::VisitMutWith;
 use swc_plugin_element_template::{ElementTemplateAsset, JSXTransformer, JSXTransformerConfig};
+use swc_plugins_shared::target::TransformTarget;
 use swc_plugins_shared::transform_mode::TransformMode;
 
 const BUILTIN_RAW_TEXT_TEMPLATE_ID: &str = "_et_builtin_raw_text";
@@ -742,6 +743,35 @@ fn should_pass_timing_flags_to_native_as_plain_attributes() {
     without_whitespace(&code).contains(",[flag])"),
     "Expected the raw timing flag in the attribute slot, got: {code}"
   );
+  assert!(
+    !code.contains("__etAttrPlanBundle"),
+    "LEPUS timing flags must not emit attr plan entries, got: {code}"
+  );
+
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (js_static_code, _) = first_user_template_json_with_code(
+    r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
+    js_cfg.clone(),
+  );
+  assert!(
+    without_whitespace(&js_static_code).contains("=\"T\";"),
+    "JS target should mark static timing flag templates in attr plan, got: {js_static_code}"
+  );
+
+  let (js_null_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={null} />"#, js_cfg.clone());
+  assert!(
+    !js_null_code.contains("__etAttrPlanBundle"),
+    "JS target should not mark static null timing flags in attr plan, got: {js_null_code}"
+  );
+
+  let (js_dynamic_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={flag} />"#, js_cfg);
+  assert!(
+    without_whitespace(&js_dynamic_code).contains("=\"t0\";"),
+    "JS target should register dynamic timing flag slot adapter in attr plan, got: {js_dynamic_code}"
+  );
 }
 
 #[test]
@@ -773,13 +803,156 @@ fn should_not_consume_hidden_et_slots_for_list_item_platform_attrs() {
   assert_eq!(recyclable["value"].as_bool(), Some(true));
   let code = without_whitespace(&code);
   assert!(
-    code.contains(",void0,[itemKey],void0,"),
+    code.contains(",void0,_et_attrs,void0,") && code.contains(")([itemKey])"),
     "legacy list platform info must not consume ET attribute slots, got: {code}"
   );
   assert!(
-    code.contains(",{\"item-key\":itemKey,\"recyclable\":true})"),
-    "list item platform info should be available as an ET runtime-only carrier, got: {code}"
+    code.contains(",{\"item-key\":_et_attrs[0],\"recyclable\":true})"),
+    "list item platform info should share evaluated attributeSlots bindings, got: {code}"
   );
+  assert_eq!(
+    code.matches("itemKey").count(),
+    1,
+    "itemKey should only be read once, got: {code}"
+  );
+}
+
+#[test]
+fn should_evaluate_dynamic_list_item_platform_attrs_and_spread_once() {
+  for target in [TransformTarget::LEPUS, TransformTarget::JS] {
+    let mut cfg = element_template_config();
+    cfg.target = target;
+    let (_, code) = transform_fixture(
+      r#"
+        <list>
+          <list-item key={getKey()} className={getCls()} item-key={getItemKey()} {...getProps()} recyclable>
+            <text>{getText()}</text>
+          </list-item>
+        </list>
+      "#,
+      cfg,
+    );
+
+    assert_eq!(
+      code.matches("getKey()").count(),
+      1,
+      "key should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getCls()").count(),
+      1,
+      "non-platform attr should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getItemKey()").count(),
+      1,
+      "dynamic item-key should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getProps()").count(),
+      1,
+      "spread should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getText()").count(),
+      1,
+      "child should be evaluated once for {target:?}, got: {code}"
+    );
+    let compact = without_whitespace(&code);
+    assert!(
+      compact.contains("\"item-key\":_et_attrs[1]") && compact.contains("..._et_attrs[2]"),
+      "platform info should read shared attributeSlots bindings for {target:?}, got: {code}"
+    );
+    assert!(
+      compact.contains("(getKey(),[getCls(),getItemKey(),{...getProps()}],"),
+      "call arguments should preserve key -> attributeSlots -> children order and snapshot spread for {target:?}, got: {code}"
+    );
+  }
+
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (_, multi_child_code) = transform_fixture(
+    r#"
+      <list>
+        <list-item key={getKey()} item-key={getItemKey()} {...getProps()}>
+          <text>{getFirst()}</text>
+          <text>{getSecond()}</text>
+        </list-item>
+      </list>
+    "#,
+    js_cfg,
+  );
+  let multi_compact = without_whitespace(&multi_child_code);
+  assert!(
+    multi_compact.contains("(_et_key,_et_attrs,_et_child_0,_et_child_1)=>"),
+    "multiple JS dynamic child slots must use distinct IIFE parameter names, got: {multi_child_code}"
+  );
+}
+
+#[test]
+fn should_keep_await_and_yield_outside_single_eval_list_item_arrow() {
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (_, async_code) = transform_fixture(
+    r#"
+      async function renderItem() {
+        return (
+          <list-item key={await getKey()} item-key={await getItemKey()}>
+            <text>{await getText()}</text>
+          </list-item>
+        );
+      }
+    "#,
+    js_cfg.clone(),
+  );
+  let arrow_start = async_code.find("=>").expect("arrow body");
+  let call_args_start = async_code.rfind(")(").expect("IIFE call args");
+  assert!(
+    !async_code[arrow_start..call_args_start].contains("await"),
+    "await must stay in enclosing call args, not inside non-async arrow: {async_code}"
+  );
+  assert_eq!(async_code.matches("await ").count(), 3, "{async_code}");
+
+  let (_, gen_code) = transform_fixture(
+    r#"
+      function* renderItems() {
+        yield (
+          <list-item item-key={yield 1}>
+            <text>{yield 2}</text>
+          </list-item>
+        );
+      }
+    "#,
+    js_cfg.clone(),
+  );
+  let gen_arrow_start = gen_code.find("=>").expect("arrow body");
+  let gen_call_args_start = gen_code.rfind(")(").expect("IIFE call args");
+  assert!(
+    !gen_code[gen_arrow_start..gen_call_args_start].contains("yield"),
+    "yield must stay in enclosing call args, not inside arrow: {gen_code}"
+  );
+
+  for unbraced_key_src in [
+    r#"
+      async function renderWithElementKey() {
+        return <list-item key=<Key value={await loadKey()} /> item-key={await getItemKey()} />;
+      }
+    "#,
+    r#"
+      async function renderWithFragmentKey() {
+        return <list-item key=<>{await loadKey()}</> item-key={await getItemKey()} />;
+      }
+    "#,
+  ] {
+    let (_, key_code) = transform_fixture(unbraced_key_src, js_cfg.clone());
+    let key_arrow_start = key_code.find("=>").expect("arrow body");
+    let key_call_args_start = key_code.rfind(")(").expect("IIFE call args");
+    assert!(
+      !key_code[key_arrow_start..key_call_args_start].contains("await"),
+      "unbraced JSX key must be hoisted into IIFE call args: {key_code}"
+    );
+    assert_eq!(key_code.matches("await ").count(), 2, "{key_code}");
+  }
 }
 
 #[test]
@@ -819,9 +992,11 @@ fn should_lower_exact_list_as_typed_runtime_host() {
     "ET list output should expose exact list, attributes, and $0 logical children, got: {code}"
   );
   assert!(
-    code.contains(",{\"item-key\":firstKey,\"full-span\":true})")
-      && code.contains(",{\"item-key\":secondKey,\"recyclable\":true})"),
-    "list item roots should carry platform info beside compiled ET roots, got: {code}"
+    code.contains(",{\"item-key\":_et_attrs[0],\"full-span\":true})")
+      && code.contains(")([firstKey])")
+      && code.contains(",{\"item-key\":_et_attrs[0],\"recyclable\":true})")
+      && code.contains(")([secondKey])"),
+    "list item roots should carry platform info sharing evaluated attributeSlots, got: {code}"
   );
 }
 

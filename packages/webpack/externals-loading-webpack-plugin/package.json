@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/externals-loading-webpack-plugin",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A webpack plugin to load lynx external bundles.",
   "keywords": [
     "webpack",
@@ -35,7 +35,11 @@
     "api-extractor": "api-extractor run --verbose",
     "test": "rstest"
   },
+  "dependencies": {
+    "@lynx-js/webpack-runtime-globals": "workspace:^"
+  },
   "devDependencies": {
+    "@lynx-js/cache-events-webpack-plugin": "workspace:*",
     "@lynx-js/test-tools": "workspace:*",
     "@rspack/core": "catalog:rspack",
     "@rstest/core": "catalog:rstest",

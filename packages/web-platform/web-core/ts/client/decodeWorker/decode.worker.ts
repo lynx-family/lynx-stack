@@ -6,9 +6,10 @@ import {
 } from '../../constants.js';
 import { reviveResponse } from '../transferredResponse.js';
 import type {
-  HeartbreakMessage,
   InitMessage,
-  LoadTemplateMessage,
+  WorkerMessage,
+  MarkupStylesMessage,
+  MarkupSourceMessage,
   MainMessage,
 } from './types.js';
 
@@ -24,8 +25,7 @@ const wasmModuleLoadedPromise: Promise<void> = new Promise((resolve) => {
 import { loadStyleFromJSON } from './cssLoader.js';
 import { decodeBinaryMap } from '../../common/decodeUtils.js';
 
-const MTS_CODE_WRAPPER_PREFIX =
-  '//# allFunctionsCalledOnLoad\n(function(){ "use strict"; const navigator=void 0,postMessage=void 0; let window=void 0; ';
+import { MTS_CODE_WRAPPER_PREFIX } from '../../common/markupResource.js';
 
 /**
  * The bundle compiler, loaded only when a markup (buildless Lynx XML) card
@@ -188,10 +188,7 @@ function scheduleHeartbreak() {
 }
 
 self.onmessage = async (
-  event:
-    | MessageEvent<LoadTemplateMessage>
-    | MessageEvent<InitMessage>
-    | MessageEvent<HeartbreakMessage>,
+  event: MessageEvent<WorkerMessage | InitMessage>,
 ) => {
   const data = event.data;
   if (data.type === 'init') {
@@ -200,6 +197,8 @@ self.onmessage = async (
     wasmModuleLoadedResolve();
   } else if (data.type === 'heartbreak') {
     scheduleHeartbreak();
+  } else if (data.type === 'markupSource' || data.type === 'markupStyles') {
+    await handleMarkupRequest(data, event.ports[0]!);
   } else if (data.type === 'load') {
     const {
       url,
@@ -568,6 +567,46 @@ async function handleMarkup(
     transformSP,
     overrideConfig,
   );
+}
+
+async function handleMarkupRequest(
+  data: MarkupSourceMessage | MarkupStylesMessage,
+  port: MessagePort,
+) {
+  try {
+    if (data.type === 'markupSource') {
+      const controller = new AbortController();
+      port.onmessage = () => controller.abort();
+      const response = data.response
+        ? reviveResponse(data.response)
+        : await fetch(data.src, { signal: controller.signal });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} loading ${data.src}`);
+      }
+      // Blobs can cross threads without copying their contents.
+      port.postMessage(await response.blob());
+      return;
+    }
+    const { sources, enableCSSSelector, transforms } = data;
+    const { encodeMarkupStyles } = await loadMarkupEncoder();
+    const texts = await Promise.all(
+      sources.map(source =>
+        typeof source === 'string' ? source : source.text()
+      ),
+    );
+    await wasmModuleLoadedPromise;
+    const sheet = wasmInstance.decode_style_sheet(
+      encodeMarkupStyles(texts),
+      undefined,
+      enableCSSSelector,
+      ...transforms,
+    );
+    port.postMessage(sheet, sheet.cssOgMap ? [sheet.cssOgMap.buffer] : []);
+  } catch (error) {
+    port.postMessage(String(error));
+  } finally {
+    port.close();
+  }
 }
 
 async function handleJSON(

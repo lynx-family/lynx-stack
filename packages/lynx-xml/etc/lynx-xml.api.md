@@ -84,6 +84,26 @@ export interface LynxXMLParseSuccessBase {
 }
 
 // @public
+export type LynxXMLResource = {
+    kind: 'main' | 'background' | 'style';
+} & ({
+    content: string;
+    src?: undefined;
+} | {
+    src: string;
+    async: boolean;
+});
+
+// @public
+export interface LynxXMLResourceDocument {
+    config?: Record<string, unknown>;
+    engineVersion: string;
+    page?: LynxXMLElementNode;
+    resources: LynxXMLResource[];
+    success: true;
+}
+
+// @public
 export interface LynxXMLTextNode {
     offset: number;
     // (undocumented)
@@ -93,5 +113,19 @@ export interface LynxXMLTextNode {
 
 // @public
 export function parseLynxXML(source: string): LynxXMLParseResult;
+
+// @public
+export function parseLynxXMLResources(source: string): LynxXMLResourceDocument | LynxXMLParseFailure;
+
+// @public
+export function validateLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): ValidateLynxXMLPageResult;
+
+// @public
+export type ValidateLynxXMLPageResult = {
+    success: true;
+} | {
+    success: false;
+    message: string;
+};
 
 ```
