@@ -17,6 +17,21 @@ const dts = {
 const config: RslibConfig = defineConfig({
   lib: [
     {
+      id: 'shared',
+      format: 'esm',
+      syntax: 'es2022',
+      source: {
+        entry: {
+          '_lynx-xml': './src/_lynx-xml.ts',
+        },
+        tsconfigPath: './tsconfig.build.json',
+      },
+      output: {
+        autoExternal: false,
+      },
+      dts: false,
+    },
+    {
       id: 'index',
       format: 'esm',
       syntax: 'es2022',
@@ -28,8 +43,9 @@ const config: RslibConfig = defineConfig({
       },
       output: {
         autoExternal: false,
-        // Bundle CommonJS dependencies only in the consuming server executable.
-        externals: ['eslint-scope'],
+        // Keep CommonJS eslint-scope external for server bundling and share the
+        // bundled parser chunk with the lightweight ./output entry.
+        externals: ['eslint-scope', './_lynx-xml.js'],
       },
       dts,
     },
@@ -45,6 +61,7 @@ const config: RslibConfig = defineConfig({
       },
       output: {
         autoExternal: false,
+        externals: ['./_lynx-xml.js'],
       },
       dts,
     },

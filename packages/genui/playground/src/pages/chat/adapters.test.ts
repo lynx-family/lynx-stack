@@ -855,6 +855,8 @@ describe('chat protocol adapters', () => {
 
     const hydrated = LYNX_XML_CHAT_ADAPTER.hydrate({
       history: [{ role: 'assistant', content: withoutDoctype }],
+      previewMessages: [],
+      previewPayloadUrls: null,
     });
     expect(hydrated.output).toEqual({ source: VALID_LYNX_XML });
   });
