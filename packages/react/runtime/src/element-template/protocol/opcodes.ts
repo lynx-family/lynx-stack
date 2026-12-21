@@ -8,11 +8,10 @@ export const ElementTemplateUpdateOps = {
   insertNode: 3,
   removeNode: 4,
   createTypedElement: 5,
-  insertTypedListItem: 6,
-  removeTypedListItem: 7,
   updateTypedListItem: 8,
   setMainThreadEvent: 9,
   setMainThreadRef: 10,
+  setGesture: 11,
 } as const;
 
 export type ElementTemplateUpdateOp = typeof ElementTemplateUpdateOps[keyof typeof ElementTemplateUpdateOps];

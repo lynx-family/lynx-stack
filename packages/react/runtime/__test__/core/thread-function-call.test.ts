@@ -26,10 +26,13 @@ function createLynxMock() {
     dispatchEvent: vi.fn(),
   };
 
-  globalThis.lynx = {
+  const app = {};
+  vi.stubGlobal('tt', app);
+  vi.stubGlobal('lynx', {
+    getApp: () => app,
     getCoreContext: vi.fn(() => coreContext),
     getJSContext: vi.fn(() => jsContext),
-  } as unknown as typeof lynx;
+  });
 
   return { coreContext, jsContext };
 }
@@ -38,9 +41,7 @@ describe('thread-function-call main-thread primitives', () => {
   beforeEach(() => {
     vi.stubGlobal('__JS__', true);
     vi.stubGlobal('__LEPUS__', false);
-    globalThis.SystemInfo = {
-      lynxSdkVersion: '999.999',
-    } as SystemInfo;
+    vi.stubGlobal('SystemInfo', { lynxSdkVersion: '999.999' });
     clearMtsConfigCacheForTesting();
   });
 
@@ -88,6 +89,7 @@ describe('thread-function-call main-thread primitives', () => {
         worklet,
         params: ['hello'],
         resolveId: 1,
+        reloadVersion: 0,
       }),
     });
   });
@@ -166,6 +168,18 @@ describe('thread-function-call main-thread primitives', () => {
     expect(() => dropFunctionCallReturnIds([1])).not.toThrow();
   });
 
+  it('rejects main-thread invocations inside createRunOnMainThread', () => {
+    vi.stubGlobal('__JS__', false);
+    vi.stubGlobal('__LEPUS__', true);
+    const runOnMainThread = createRunOnMainThread({
+      shouldDispatchRunOnMainThreadDirectly: () => true,
+    });
+
+    expect(() => runOnMainThread({ _wkltId: 'lepus-call' } as unknown as () => void)).toThrowError(
+      'runOnMainThread can only be used on the background thread.',
+    );
+  });
+
   it('uses the shared SDK support gate', () => {
     createLynxMock();
     globalThis.SystemInfo = {
@@ -178,5 +192,20 @@ describe('thread-function-call main-thread primitives', () => {
     expect(() => runOnMainThread({ _wkltId: 'unsupported' } as unknown as () => void)).toThrowError(
       'runOnMainThread requires Lynx sdk version 2.14.',
     );
+  });
+
+  it('drops main-thread calls once the BTS page is destroyed', async () => {
+    const { bindPage } = await import('@lynx-js/lynx-runtime/bts');
+    const { coreContext } = createLynxMock();
+    bindPage();
+    (lynx.getApp() as { callDestroyLifetimeFun?: () => void }).callDestroyLifetimeFun?.();
+    const runOnMainThread = createRunOnMainThread({
+      shouldDispatchRunOnMainThreadDirectly: () => true,
+    });
+
+    void runOnMainThread({ _wkltId: 'after-destroy' } as unknown as () => void)();
+
+    expect(coreContext.addEventListener).not.toHaveBeenCalled();
+    expect(coreContext.dispatchEvent).not.toHaveBeenCalled();
   });
 });

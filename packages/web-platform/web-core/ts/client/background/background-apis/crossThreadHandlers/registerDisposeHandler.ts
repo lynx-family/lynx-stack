@@ -11,9 +11,12 @@ export function registerDisposeHandler(
   destroyCard: typeof import('@lynx-js/lynx-core/web')['destroyCard'],
   callDestroyLifetimeFun:
     typeof import('@lynx-js/lynx-core/web')['callDestroyLifetimeFun'],
+  disposeContexts: () => void,
 ): void {
   rpc.registerHandler(disposeEndpoint, () => {
     const id = nativeApp.id;
+    // Deliver locally while the card and its native APIs are still alive.
+    disposeContexts();
     // `callDestroyLifetimeFun` forwards to `tt.callDestroyLifetimeFun`, which is
     // injected by the ReactLynx background runtime (`injectTt`). Buildless
     // (vanilla / Lynx XML markup) cards run their own background script and
@@ -34,7 +37,13 @@ export function registerDisposeHandler(
         );
       }
     }
-    destroyCard(id);
+    try {
+      destroyCard(id);
+    } finally {
+      // The loader reaches the RPC handlers of this card, and through them the
+      // card itself. A group worker would keep every disposed card in memory.
+      delete (globalThis as any)['napiLoaderOnRT' + id];
+    }
   });
 }
 

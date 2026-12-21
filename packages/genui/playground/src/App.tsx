@@ -128,8 +128,13 @@ export function App() {
 
   const protocol = route.protocol;
   let tabs = GENUI_TABS;
-  if (protocol.name === 'html') {
+  if (
+    protocol.name === 'reactlynx' || protocol.name === 'html'
+    || protocol.name === 'reactweb'
+  ) {
     tabs = HTML_TABS;
+  } else if (protocol.name === 'a2ui-express') {
+    tabs = GENUI_TABS.filter(tab => tab.id !== 'examples');
   } else if (protocol.name === 'mcp-apps') {
     tabs = CREATE_EXAMPLES_TABS;
   } else if (protocol.name === 'lynx-xml') {
@@ -169,7 +174,11 @@ export function App() {
   }, []);
 
   const handleProtocolSelect = useCallback((name: ProtocolName) => {
-    if (name === 'html') {
+    if (name === 'a2ui-express' && route.tab === 'examples') {
+      window.location.hash = buildRouteHash(name, 'create');
+      return;
+    }
+    if (name === 'html' || name === 'reactlynx' || name === 'reactweb') {
       window.location.hash = buildRouteHash(name, 'create');
       return;
     }
@@ -206,8 +215,16 @@ export function App() {
       />
     );
 
-    if (protocol.name === 'html') return createPage;
+    if (
+      protocol.name === 'html' || protocol.name === 'reactlynx'
+      || protocol.name === 'reactweb'
+    ) {
+      return createPage;
+    }
 
+    if (protocol.name === 'a2ui-express' && route.tab === 'examples') {
+      return createPage;
+    }
     if (protocol.name === 'mcp-apps') {
       if (route.tab !== 'examples') return createPage;
       return route.demoId
@@ -347,13 +364,16 @@ export function App() {
         onChange={(e) => handleProtocolSelect(e.target.value as ProtocolName)}
       >
         <option value='a2ui'>A2UI v{PROTOCOLS.a2ui.version}</option>
+        <option value='a2ui-express'>A2UI Express</option>
         <option value='openui'>OpenUI v{PROTOCOLS.openui.version}</option>
         <option value='mcp-apps'>
           MCP Apps v{PROTOCOLS['mcp-apps'].version}
         </option>
+        <option value='reactlynx'>ReactLynx</option>
         <option value='lynx-xml'>
           Lynx XML v{PROTOCOLS['lynx-xml'].version}
         </option>
+        <option value='reactweb'>ReactWeb</option>
         <option value='html'>HTML v{PROTOCOLS.html.version}</option>
       </select>
     </div>

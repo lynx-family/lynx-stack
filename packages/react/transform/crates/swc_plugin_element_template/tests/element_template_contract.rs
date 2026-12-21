@@ -11,6 +11,7 @@ use swc_core::ecma::codegen::{text_writer::JsWriter, Emitter};
 use swc_core::ecma::parser::{lexer::Lexer, EsSyntax, Parser, StringInput, Syntax};
 use swc_core::ecma::visit::VisitMutWith;
 use swc_plugin_element_template::{ElementTemplateAsset, JSXTransformer, JSXTransformerConfig};
+use swc_plugins_shared::target::TransformTarget;
 use swc_plugins_shared::transform_mode::TransformMode;
 
 const BUILTIN_RAW_TEXT_TEMPLATE_ID: &str = "_et_builtin_raw_text";
@@ -158,19 +159,20 @@ fn assert_no_css_scope_attrs(template: &Value, message: &str) {
 }
 
 fn assert_attr_plan_assignment(code: &str, expected_entries: &str, message: &str) {
-  let marker = "ReactLynxInternal.__etAttrPlanMap[_et_";
+  let marker = "const_et_plans=ReactLynxInternal.__etAttrPlanBundle(_et_bundle);_et_plans._et_";
   let start = code
     .find(marker)
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let assignment = &code[start..];
-  let end = assignment
-    .find(';')
+  let rest = &code[start + marker.len()..];
+  let eq = rest
+    .find("=\"")
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let assignment = &assignment[..=end];
-  let hash_end = assignment[marker.len()..]
-    .find(']')
+  let hash = &rest[..eq];
+  let value_start = eq + 2;
+  let end = rest[value_start..]
+    .find("\";")
     .unwrap_or_else(|| panic!("{message}, got: {code}"));
-  let hash = &assignment[marker.len()..marker.len() + hash_end];
+  let entries = &rest[value_start..value_start + end];
 
   assert_eq!(hash.len(), 12, "{message}, got: {code}");
   assert!(
@@ -179,10 +181,7 @@ fn assert_attr_plan_assignment(code: &str, expected_entries: &str, message: &str
       .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()),
     "{message}, got: {code}"
   );
-  assert!(
-    assignment.ends_with(&format!("]=[{expected_entries}];")),
-    "{message}, got: {code}"
-  );
+  assert_eq!(entries, expected_entries, "{message}, got: {code}");
 }
 
 #[test]
@@ -200,7 +199,7 @@ fn should_emit_direct_event_attr_plan_for_js_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptEventAttrSlot,1,ReactLynxInternal.adaptEventAttrSlot",
+    "e0,e1",
     "direct event slots should register a sparse ET attr plan",
   );
   assert!(
@@ -228,11 +227,11 @@ fn should_emit_direct_event_attr_plan_for_lepus_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptEventAttrSlot,1,ReactLynxInternal.adaptEventAttrSlot",
+    "e0,e1",
     "direct event slots should register a sparse ET attr plan",
   );
   assert!(
-    code.contains(",void0,[1,1],void0,void0)"),
+    code.contains(",void0,[1,1])"),
     "LEPUS target should keep event markers in attributeSlots before runtime preparation, got: {code}"
   );
 }
@@ -252,7 +251,7 @@ fn should_emit_spread_attr_plan_with_ref_adapter() {
 
   assert_attr_plan_assignment(
     &code,
-    "1,ReactLynxInternal.adaptRefAttrSlot,2,ReactLynxInternal.adaptSpreadAttrSlot",
+    "r1,s2",
     "ref and spread slots should register ET attr adapters",
   );
   assert!(
@@ -276,7 +275,7 @@ fn should_emit_direct_main_thread_ref_attr_plan_for_js_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptMTRefAttrSlot",
+    "f0",
     "direct main-thread ref slots should register an ET MTRef attr plan",
   );
   assert!(
@@ -300,31 +299,125 @@ fn should_emit_direct_main_thread_ref_attr_plan_for_lepus_target() {
 
   assert_attr_plan_assignment(
     &code,
-    "0,ReactLynxInternal.adaptMTRefAttrSlot",
+    "f0",
     "direct main-thread ref slots should register an ET MTRef attr plan",
   );
   assert!(
-    code.contains(",void0,[mainThreadRef],void0,void0)"),
+    code.contains(",void0,[mainThreadRef])"),
     "LEPUS target should keep raw main-thread refs in attributeSlots before runtime preparation, got: {code}"
   );
 }
 
 #[test]
-fn should_disable_flatten_for_direct_main_thread_ref_targets() {
-  let template = first_user_template_json(
-    r#"
-      <view main-thread:ref={mainThreadRef} />
-    "#,
-  );
+fn should_emit_direct_gesture_attr_plan_for_both_targets() {
+  use swc_plugins_shared::target::TransformTarget;
 
-  let attrs = template["attributesArray"]
-    .as_array()
-    .expect("attributesArray");
+  for target in [TransformTarget::JS, TransformTarget::LEPUS] {
+    let (code, template) = first_user_template_json_with_code(
+      r#"<view main-thread:gesture={composedGesture} />"#,
+      JSXTransformerConfig {
+        target,
+        ..element_template_config()
+      },
+    );
+    let code = without_whitespace(&code);
+
+    assert_attr_plan_assignment(
+      &code,
+      "g0",
+      "direct Gesture should use the same ET adapter on both targets",
+    );
+    let raw_value_transport = if target == TransformTarget::JS {
+      "attributeSlots={[composedGesture]}"
+    } else {
+      ",void0,[composedGesture])"
+    };
+    assert!(
+      code.contains(raw_value_transport),
+      "Gesture composition must remain a raw runtime adapter input, got: {code}"
+    );
+    assert_eq!(
+      template["attributesArray"][0],
+      serde_json::json!({
+        "kind": "slot",
+        "key": "main-thread:gesture",
+        "attrSlotIndex": 0.0,
+      }),
+      "Native must receive the full Gesture namespace key"
+    );
+  }
+}
+
+#[test]
+fn should_keep_gesture_targets_inside_one_compiled_template() {
+  use swc_plugins_shared::target::TransformTarget;
+
+  for target in [TransformTarget::JS, TransformTarget::LEPUS] {
+    let (templates, code) = transform_fixture(
+      r#"
+        <view id={rootId} main-thread:gesture={rootGesture}>
+          <text main-thread:gesture={textGesture}>Drag</text>
+          <view id={childId} main-thread:gesture={childGesture} />
+        </view>
+      "#,
+      JSXTransformerConfig {
+        target,
+        ..element_template_config()
+      },
+    );
+    let user_templates = templates
+      .iter()
+      .filter(|template| template.template_id != BUILTIN_RAW_TEXT_TEMPLATE_ID)
+      .collect::<Vec<_>>();
+    assert_eq!(
+      user_templates.len(),
+      1,
+      "Gesture targets must not split the compiled tree or add wrappers"
+    );
+    let template = &user_templates[0].compiled_template;
+    let code = without_whitespace(&code);
+    assert_attr_plan_assignment(
+      &code,
+      "g1,g2,g4",
+      "Gesture adapters must retain the slot identity of each target",
+    );
+    assert!(
+      code.contains("[rootId,rootGesture,textGesture,childId,childGesture]"),
+      "runtime Gesture values must follow descriptor traversal order, got: {code}"
+    );
+    for (node, slot_index) in [
+      (template, 1.0),
+      (&template["children"][0], 2.0),
+      (&template["children"][1], 4.0),
+    ] {
+      assert!(
+        node["attributesArray"]
+          .as_array()
+          .expect("target attributes")
+          .iter()
+          .any(|attr| *attr
+            == serde_json::json!({
+              "kind": "slot",
+              "key": "main-thread:gesture",
+              "attrSlotIndex": slot_index,
+            })),
+        "Gesture slot {slot_index} must remain on its declared node: {template:?}"
+      );
+    }
+    assert_eq!(template["children"][0]["type"], "text");
+    assert_eq!(template["children"][1]["type"], "view");
+  }
+}
+
+#[test]
+fn should_only_adapt_direct_gesture_in_main_thread_namespace() {
+  let (code, _) = first_user_template_json_with_code(
+    r#"<view gesture={ordinaryValue} other:gesture={namespacedValue} />"#,
+    element_template_config(),
+  );
   assert!(
-    attrs.iter().any(|attr| {
-      attr["kind"] == "static" && attr["key"] == "flatten" && attr["value"] == false
-    }),
-    "main-thread:ref target should carry create-time flatten=false descriptor, got: {template:?}",
+    !code.contains("adaptGestureAttrSlot"),
+    "ordinary and unrelated namespaced attributes must not become Gesture bindings: {code}"
   );
 }
 
@@ -608,8 +701,76 @@ fn should_keep_static_attribute_values_out_of_et_attribute_slots() {
   assert_eq!(attr_by_key("class")["attrSlotIndex"].as_f64(), Some(1.0));
   let code = without_whitespace(&code);
   assert!(
-    code.contains(",void0,[1e400,cls],void0,void0,true)"),
+    code.contains("__etPlainHost(\"_et_"),
     "overflowed numeric literals should stay observable via ET attribute slots, got: {code}"
+  );
+  assert!(
+    code.contains(",_et_bundle,[1e400,cls])"),
+    "overflowed numeric literals should stay observable via ET attribute slots, got: {code}"
+  );
+}
+
+#[test]
+fn should_pass_timing_flags_to_native_as_plain_attributes() {
+  for input in [
+    r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
+    r#"<text __lynx_timing_flag={"__lynx_timing_actual_fmp"} />"#,
+  ] {
+    let template = first_user_template_json(input);
+    assert_eq!(
+      template["attributesArray"],
+      serde_json::json!([{
+        "kind": "static",
+        "key": "__lynx_timing_flag",
+        "value": "__lynx_timing_actual_fmp"
+      }]),
+    );
+  }
+
+  let (code, template) = first_user_template_json_with_code(
+    r#"<text __lynx_timing_flag={flag} />"#,
+    element_template_config(),
+  );
+  assert_eq!(
+    template["attributesArray"],
+    serde_json::json!([{
+      "kind": "slot",
+      "key": "__lynx_timing_flag",
+      "attrSlotIndex": 0.0
+    }]),
+  );
+  assert!(
+    without_whitespace(&code).contains(",[flag])"),
+    "Expected the raw timing flag in the attribute slot, got: {code}"
+  );
+  assert!(
+    !code.contains("__etAttrPlanBundle"),
+    "LEPUS timing flags must not emit attr plan entries, got: {code}"
+  );
+
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (js_static_code, _) = first_user_template_json_with_code(
+    r#"<text __lynx_timing_flag="__lynx_timing_actual_fmp" />"#,
+    js_cfg.clone(),
+  );
+  assert!(
+    without_whitespace(&js_static_code).contains("=\"T\";"),
+    "JS target should mark static timing flag templates in attr plan, got: {js_static_code}"
+  );
+
+  let (js_null_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={null} />"#, js_cfg.clone());
+  assert!(
+    !js_null_code.contains("__etAttrPlanBundle"),
+    "JS target should not mark static null timing flags in attr plan, got: {js_null_code}"
+  );
+
+  let (js_dynamic_code, _) =
+    first_user_template_json_with_code(r#"<text __lynx_timing_flag={flag} />"#, js_cfg);
+  assert!(
+    without_whitespace(&js_dynamic_code).contains("=\"t0\";"),
+    "JS target should register dynamic timing flag slot adapter in attr plan, got: {js_dynamic_code}"
   );
 }
 
@@ -642,13 +803,156 @@ fn should_not_consume_hidden_et_slots_for_list_item_platform_attrs() {
   assert_eq!(recyclable["value"].as_bool(), Some(true));
   let code = without_whitespace(&code);
   assert!(
-    code.contains(",void0,[itemKey],void0,"),
+    code.contains(",void0,_et_attrs,void0,") && code.contains(")([itemKey])"),
     "legacy list platform info must not consume ET attribute slots, got: {code}"
   );
   assert!(
-    code.contains(",{\"item-key\":itemKey,\"recyclable\":true})"),
-    "list item platform info should be available as an ET runtime-only carrier, got: {code}"
+    code.contains(",{\"item-key\":_et_attrs[0],\"recyclable\":true})"),
+    "list item platform info should share evaluated attributeSlots bindings, got: {code}"
   );
+  assert_eq!(
+    code.matches("itemKey").count(),
+    1,
+    "itemKey should only be read once, got: {code}"
+  );
+}
+
+#[test]
+fn should_evaluate_dynamic_list_item_platform_attrs_and_spread_once() {
+  for target in [TransformTarget::LEPUS, TransformTarget::JS] {
+    let mut cfg = element_template_config();
+    cfg.target = target;
+    let (_, code) = transform_fixture(
+      r#"
+        <list>
+          <list-item key={getKey()} className={getCls()} item-key={getItemKey()} {...getProps()} recyclable>
+            <text>{getText()}</text>
+          </list-item>
+        </list>
+      "#,
+      cfg,
+    );
+
+    assert_eq!(
+      code.matches("getKey()").count(),
+      1,
+      "key should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getCls()").count(),
+      1,
+      "non-platform attr should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getItemKey()").count(),
+      1,
+      "dynamic item-key should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getProps()").count(),
+      1,
+      "spread should be evaluated once for {target:?}, got: {code}"
+    );
+    assert_eq!(
+      code.matches("getText()").count(),
+      1,
+      "child should be evaluated once for {target:?}, got: {code}"
+    );
+    let compact = without_whitespace(&code);
+    assert!(
+      compact.contains("\"item-key\":_et_attrs[1]") && compact.contains("..._et_attrs[2]"),
+      "platform info should read shared attributeSlots bindings for {target:?}, got: {code}"
+    );
+    assert!(
+      compact.contains("(getKey(),[getCls(),getItemKey(),{...getProps()}],"),
+      "call arguments should preserve key -> attributeSlots -> children order and snapshot spread for {target:?}, got: {code}"
+    );
+  }
+
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (_, multi_child_code) = transform_fixture(
+    r#"
+      <list>
+        <list-item key={getKey()} item-key={getItemKey()} {...getProps()}>
+          <text>{getFirst()}</text>
+          <text>{getSecond()}</text>
+        </list-item>
+      </list>
+    "#,
+    js_cfg,
+  );
+  let multi_compact = without_whitespace(&multi_child_code);
+  assert!(
+    multi_compact.contains("(_et_key,_et_attrs,_et_child_0,_et_child_1)=>"),
+    "multiple JS dynamic child slots must use distinct IIFE parameter names, got: {multi_child_code}"
+  );
+}
+
+#[test]
+fn should_keep_await_and_yield_outside_single_eval_list_item_arrow() {
+  let mut js_cfg = element_template_config();
+  js_cfg.target = TransformTarget::JS;
+  let (_, async_code) = transform_fixture(
+    r#"
+      async function renderItem() {
+        return (
+          <list-item key={await getKey()} item-key={await getItemKey()}>
+            <text>{await getText()}</text>
+          </list-item>
+        );
+      }
+    "#,
+    js_cfg.clone(),
+  );
+  let arrow_start = async_code.find("=>").expect("arrow body");
+  let call_args_start = async_code.rfind(")(").expect("IIFE call args");
+  assert!(
+    !async_code[arrow_start..call_args_start].contains("await"),
+    "await must stay in enclosing call args, not inside non-async arrow: {async_code}"
+  );
+  assert_eq!(async_code.matches("await ").count(), 3, "{async_code}");
+
+  let (_, gen_code) = transform_fixture(
+    r#"
+      function* renderItems() {
+        yield (
+          <list-item item-key={yield 1}>
+            <text>{yield 2}</text>
+          </list-item>
+        );
+      }
+    "#,
+    js_cfg.clone(),
+  );
+  let gen_arrow_start = gen_code.find("=>").expect("arrow body");
+  let gen_call_args_start = gen_code.rfind(")(").expect("IIFE call args");
+  assert!(
+    !gen_code[gen_arrow_start..gen_call_args_start].contains("yield"),
+    "yield must stay in enclosing call args, not inside arrow: {gen_code}"
+  );
+
+  for unbraced_key_src in [
+    r#"
+      async function renderWithElementKey() {
+        return <list-item key=<Key value={await loadKey()} /> item-key={await getItemKey()} />;
+      }
+    "#,
+    r#"
+      async function renderWithFragmentKey() {
+        return <list-item key=<>{await loadKey()}</> item-key={await getItemKey()} />;
+      }
+    "#,
+  ] {
+    let (_, key_code) = transform_fixture(unbraced_key_src, js_cfg.clone());
+    let key_arrow_start = key_code.find("=>").expect("arrow body");
+    let key_call_args_start = key_code.rfind(")(").expect("IIFE call args");
+    assert!(
+      !key_code[key_arrow_start..key_call_args_start].contains("await"),
+      "unbraced JSX key must be hoisted into IIFE call args: {key_code}"
+    );
+    assert_eq!(key_code.matches("await ").count(), 2, "{key_code}");
+  }
 }
 
 #[test]
@@ -688,9 +992,11 @@ fn should_lower_exact_list_as_typed_runtime_host() {
     "ET list output should expose exact list, attributes, and $0 logical children, got: {code}"
   );
   assert!(
-    code.contains(",{\"item-key\":firstKey,\"full-span\":true})")
-      && code.contains(",{\"item-key\":secondKey,\"recyclable\":true})"),
-    "list item roots should carry platform info beside compiled ET roots, got: {code}"
+    code.contains(",{\"item-key\":_et_attrs[0],\"full-span\":true})")
+      && code.contains(")([firstKey])")
+      && code.contains(",{\"item-key\":_et_attrs[0],\"recyclable\":true})")
+      && code.contains(")([secondKey])"),
+    "list item roots should carry platform info sharing evaluated attributeSlots, got: {code}"
   );
 }
 
@@ -705,7 +1011,7 @@ fn should_keep_slot_descriptor_order_for_dynamic_attr_spread_event_and_ref() {
   let code = without_whitespace(&code);
   assert_attr_plan_assignment(
     &code,
-    "1,ReactLynxInternal.adaptSpreadAttrSlot,2,ReactLynxInternal.adaptEventAttrSlot,3,ReactLynxInternal.adaptRefAttrSlot",
+    "s1,e2,r3",
     "spread, direct event, and ref adapters should keep their descriptor slot order",
   );
 
@@ -739,24 +1045,13 @@ fn should_keep_main_thread_attr_descriptor_keys_for_namespaced_attrs() {
     element_template_config(),
   );
   let code = without_whitespace(&code);
-  assert!(
-    code.contains("adaptMTEventAttrSlot"),
-    "main-thread event must use the ET MTEvent adapter, got: {code}"
+  assert_attr_plan_assignment(
+    &code,
+    "m0,f1",
+    "main-thread event and ref must use the ET MTEvent/MTRef adapters",
   );
   assert!(
-    !code.contains("adaptEventAttrSlot"),
-    "main-thread event must not use the ordinary ET event adapter, got: {code}"
-  );
-  assert!(
-    !code.contains("adaptRefAttrSlot"),
-    "main-thread:ref must not be lowered as an ordinary ET ref adapter, got: {code}"
-  );
-  assert!(
-    code.contains("adaptMTRefAttrSlot"),
-    "main-thread:ref must use the ET MTRef adapter, got: {code}"
-  );
-  assert!(
-    code.contains(",void0,[handleTap,viewRef],void0,"),
+    code.contains(",void0,[handleTap,viewRef])"),
     "default LEPUS target should keep raw main-thread refs in attributeSlots before runtime preparation, got: {code}"
   );
 
@@ -1004,7 +1299,7 @@ fn should_specialize_only_adapter_free_lepus_hosts_without_list_item_metadata() 
         },
       );
       assert_eq!(
-        without_whitespace(&code).contains(",void0,true)"),
+        without_whitespace(&code).contains(".__etPlainHost("),
         plain && target == TransformTarget::LEPUS,
         "{input}: {code}"
       );

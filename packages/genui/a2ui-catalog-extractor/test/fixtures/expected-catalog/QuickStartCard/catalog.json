@@ -1,22 +1,25 @@
 {
   "QuickStartCard": {
     "properties": {
+      "component": {
+        "const": "QuickStartCard"
+      },
       "title": {
         "oneOf": [
           {
-            "type": "string"
-          },
-          {
             "type": "object",
             "properties": {
-              "path": {
+              "@path": {
                 "type": "string"
               }
             },
             "required": [
-              "path"
+              "@path"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "string"
           }
         ],
         "description": "Card title text or data binding."
@@ -24,8 +27,8 @@
       "tone": {
         "type": "string",
         "enum": [
-          "neutral",
-          "accent"
+          "accent",
+          "neutral"
         ],
         "description": "Visual tone used by the renderer."
       },
@@ -60,13 +63,13 @@
         "additionalProperties": {
           "oneOf": [
             {
-              "type": "string"
+              "type": "boolean"
             },
             {
               "type": "number"
             },
             {
-              "type": "boolean"
+              "type": "string"
             }
           ]
         },
@@ -75,9 +78,11 @@
       }
     },
     "required": [
+      "component",
       "title",
       "author"
     ],
-    "description": "Quick start card.\n\nUse this contract as a compact card example."
+    "description": "Quick start card.\n\nUse this contract as a compact card example.",
+    "type": "object"
   }
 }

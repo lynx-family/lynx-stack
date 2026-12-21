@@ -39,12 +39,14 @@ export default tseslint.config(
       // rspeedy/rsbuild build output for the genui-playground (lynx bundle
       // + the rsbuild static site that serves it).
       'packages/genui/playground/www/**',
+      'packages/genui/skill-vanilla-lynx/scripts/**',
       // rspeedy build output for the standalone examples (producer / consumer
       // dist; react-debug-metadata keeps it as a turbo cache output so its
       // error-remapping suite can read it — build artifacts, not source).
       'examples/*/dist-producer/**',
       'examples/*/dist-consumer/**',
       'website/doc_build/**',
+      'docs/doc_build/**',
       '.changeset/*',
       '**/CHANGELOG.md',
       '**/etc/*.md',
@@ -52,6 +54,8 @@ export default tseslint.config(
       'website/docs/zh/api/**',
       'website/docs/en/changelog/**',
       'website/docs/zh/changelog/**',
+      'docs/content/*/api/**',
+      'packages/react/docs/**',
 
       // Test snapshots
       '**/expected/**',
@@ -78,6 +82,8 @@ export default tseslint.config(
       'packages/{rspeedy,webpack}/*/test/**/hotCases/**',
       'packages/{rspeedy,webpack}/*/test/**/diagnostic/**',
       'packages/{rspeedy,webpack}/*/test/**/fixtures/**',
+      // These fixtures resolve imports against a temporary published package.
+      'packages/genui/openui/test/fixtures/chat-imports/**',
       'packages/webpack/**/runtime/**',
       'packages/webpack/css-extract-webpack-plugin/test/js/**',
       'packages/webpack/css-extract-webpack-plugin/test/rspack-js/**',
@@ -282,6 +288,16 @@ export default tseslint.config(
     files: ['packages/genui/index.ts'],
     rules: {
       'import/no-unresolved': 'off',
+    },
+  },
+  {
+    // The example runs in the reader's project with its own build dependencies.
+    files: [
+      'packages/genui/skill-vanilla-lynx/references/external-build.md/**',
+    ],
+    rules: {
+      'import/no-unresolved': 'off',
+      'n/no-extraneous-import': 'off',
     },
   },
   // TypeScript-related
@@ -489,6 +505,14 @@ export default tseslint.config(
     rules: {
       'n/file-extension-in-import': 'off',
       'n/no-unsupported-features/node-builtins': 'off',
+    },
+  },
+  {
+    files: [
+      'docs/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'n/file-extension-in-import': 'off',
     },
   },
 );

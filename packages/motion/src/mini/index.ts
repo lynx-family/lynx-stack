@@ -3,8 +3,6 @@
 // LICENSE file in the root directory of this source tree.
 import type { MainThreadRef } from '@lynx-js/react';
 
-import './polyfill.js';
-
 import { useMotionValueRefEvent as useMotionValueRefEvent_ } from '../hooks/useMotionEvent.js';
 import { useMotionValueRefCore } from '../hooks/useMotionValueRefCore.js';
 import { createMotionValue } from './core/MotionValue.js';
@@ -49,7 +47,7 @@ export function useMotionValueRefEvent<
   V,
   EventName extends keyof MotionValueEventCallbacks<V>,
 >(
-  valueRef: MainThreadRef<MotionValue<V>>,
+  valueRef: MainThreadRef<MotionValue<V> | null | undefined>,
   event: 'change',
   callback: MotionValueEventCallbacks<V>[EventName],
 ): void {

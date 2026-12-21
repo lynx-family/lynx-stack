@@ -19,7 +19,7 @@ impl napi::bindgen_prelude::FromNapiValue for CSSScope {
     env: napi::bindgen_prelude::sys::napi_env,
     napi_val: napi::bindgen_prelude::sys::napi_value,
   ) -> napi::bindgen_prelude::Result<Self> {
-    let val = <&str>::from_napi_value(env, napi_val).map_err(|e| {
+    let val = String::from_napi_value(env, napi_val).map_err(|e| {
       napi::bindgen_prelude::error!(
         e.status,
         "Failed to convert napi value into enum `{}`. {}",
@@ -27,7 +27,7 @@ impl napi::bindgen_prelude::FromNapiValue for CSSScope {
         e,
       )
     })?;
-    match val {
+    match val.as_str() {
       "all" => Ok(CSSScope::All),
       "none" => Ok(CSSScope::None),
       "modules" => Ok(CSSScope::Modules),

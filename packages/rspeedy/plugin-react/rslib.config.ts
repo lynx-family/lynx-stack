@@ -9,6 +9,8 @@ export default defineConfig({
   ],
   source: {
     entry: {
+      'loaders/cached-preprocessor-loader':
+        './src/loaders/cached-preprocessor-loader.ts',
       'loaders/ignore-css-loader': './src/loaders/ignore-css-loader.ts',
       'loaders/invalid-import-error-loader':
         './src/loaders/invalid-import-error-loader.ts',

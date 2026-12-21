@@ -1,5 +1,30 @@
 # @lynx-js/lynx-bundle-rslib-config
 
+## 0.9.2
+
+### Patch Changes
+
+- Export `@lynx-js/lynx-runtime/bts` (`LynxRuntimeBTS`) and `@lynx-js/lynx-runtime/mts` (`LynxRuntimeMTS`) from `@lynx-js/react-umd` and add them to the built-in `reactlynx` externals preset so external bundles share the same runtime module instance with ReactLynx. ([#4459](https://github.com/lynx-family/lynx-stack/pull/4459))
+
+## 0.9.1
+
+### Patch Changes
+
+- Support LynXML source entries in external bundles built with pluginLynx. ([#4447](https://github.com/lynx-family/lynx-stack/pull/4447))
+  Preserve the scope of minified main-thread external scripts when loading them into a host page.
+
+## 0.9.0
+
+### Minor Changes
+
+- Support content-hashed background section names via `encodeOptions.hashSectionNames` and `__sectionMap` resolution in external bundle loading to avoid stale `LynxGroup`-scoped `loadScript` cache hits after in-place bundle updates. ([#4409](https://github.com/lynx-family/lynx-stack/pull/4409))
+
+## 0.8.2
+
+### Patch Changes
+
+- Register main-thread snapshot definitions for background-only components in external libraries, including components reached through eager imports. ([#4348](https://github.com/lynx-family/lynx-stack/pull/4348))
+
 ## 0.8.1
 
 ### Patch Changes

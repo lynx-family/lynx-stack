@@ -80,7 +80,7 @@ export interface Config {
     environments?: RsbuildConfig['environments'] | undefined;
     mode?: 'development' | 'production' | 'none' | undefined;
     output?: Output | undefined;
-    performance?: Performance | undefined;
+    performance?: Performance_2 | undefined;
     plugins?: RsbuildPlugins | undefined;
     resolve?: Resolve | undefined;
     server?: Server | undefined;
@@ -257,11 +257,12 @@ export interface Output {
     inlineScripts?: InlineChunkConfig | undefined;
     legalComments?: 'none' | 'inline' | 'linked' | undefined;
     minify?: Minify | boolean | undefined;
+    polyfill?: 'off' | 'usage' | 'entry' | undefined;
     sourceMap?: boolean | SourceMap | undefined;
 }
 
 // @public
-export interface Performance {
+interface Performance_2 {
     // @beta
     buildCache?: BuildCache | boolean | undefined;
     // @deprecated
@@ -270,6 +271,7 @@ export interface Performance {
     profile?: boolean | undefined;
     removeConsole?: boolean | ConsoleType[] | undefined;
 }
+export { Performance_2 as Performance }
 
 // @public
 export interface Resolve {

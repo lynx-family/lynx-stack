@@ -1,5 +1,37 @@
 # @lynx-js/motion
 
+## 0.0.10
+
+### Patch Changes
+
+- Wait for main-thread Motion values before subscribing so tab indicators and other Motion listeners keep receiving updates when initialization is delayed. Ignore missing refs during teardown. ([#4549](https://github.com/lynx-family/lynx-stack/pull/4549))
+
+## 0.0.9
+
+### Patch Changes
+
+- Fix TypeScript resolution of `@lynx-js/motion/mini` for projects using `moduleResolution: "node"`, so consumers no longer need a local module declaration. ([#4263](https://github.com/lynx-family/lynx-stack/pull/4263))
+
+## 0.0.8
+
+### Patch Changes
+
+- Compile Motion dependencies against private Lynx runtime imports instead of installing DOM and microtask polyfills on host globals. ([#4243](https://github.com/lynx-family/lynx-stack/pull/4243))
+
+  Bundle upstream type declarations so upstream Motion packages are only needed as development dependencies.
+
+  Select private DOM and scheduling imports from a predefined Lynx runtime preset, including animation-frame scheduling with a timer fallback.
+
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependency `motion-dom` to `13.4.2`. ([#3853](https://github.com/lynx-family/lynx-stack/pull/3853))
+
+- Updated dependency `motion-utils` to `13.5.0`. ([#3982](https://github.com/lynx-family/lynx-stack/pull/3982))
+
+- Updated dependency `motion` to `13.4.3`. ([#3852](https://github.com/lynx-family/lynx-stack/pull/3852))
+
 ## 0.0.6
 
 ### Patch Changes

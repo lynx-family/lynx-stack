@@ -2,6 +2,7 @@ import type { Selector } from '../../encode/encodeCSS.js';
 import type { RawStyleInfo } from '../../server/wasm.js';
 import { LYNX_TAG_TO_HTML_TAG_MAP } from '../../constants.js';
 import { wasmInstance } from '../wasm.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 
 interface CSSRule {
   sel: string[][][];
@@ -22,8 +23,9 @@ export function loadStyleFromJSON(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   entryName?: string,
-): Uint8Array {
+): DecodedStyleSheet {
   const rawStyleInfo = new wasmInstance.RawStyleInfo();
 
   for (const [cssIdStr, info] of Object.entries(styleInfo)) {
@@ -101,13 +103,14 @@ export function loadStyleFromJSON(
     }
   }
 
-  return wasmInstance.encode_legacy_json_generated_raw_style_info(
+  return wasmInstance.decode_legacy_json_style_sheet(
     rawStyleInfo,
     configEnableCSSSelector,
     entryName,
     transformVW,
     transformVH,
     transformREM,
+    transformSP,
   );
 }
 

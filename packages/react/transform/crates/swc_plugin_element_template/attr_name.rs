@@ -1,7 +1,7 @@
 use swc_core::ecma::ast::*;
 use swc_plugins_shared::lynx_event::is_lynx_event_attribute_name;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum AttrName {
   Attr,
   Dataset,
@@ -11,10 +11,10 @@ pub enum AttrName {
   Class,
   ID,
   Ref,
-  TimingFlag,
   UnsupportedNamespacedRef,
   MTRef,
   Gesture,
+  TimingFlag,
 }
 
 impl From<String> for AttrName {

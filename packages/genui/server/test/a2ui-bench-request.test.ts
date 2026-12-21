@@ -26,86 +26,69 @@ function body(groups: unknown[]) {
 }
 
 describe('A2UI Bench request protocol groups', () => {
-  test.each([undefined, false, true, 'true'])(
-    'validates ScriptReuse: %s',
-    enableScriptReuse => {
-      const result = normalizeBenchJobRequest(body([{
-        id: 'xml',
-        protocol: 'lynx-xml',
-        enableScriptReuse,
-      }]));
-      if (typeof enableScriptReuse === 'string') {
-        expect(result).toMatchObject({ ok: false, status: 400 });
-      } else {
-        expect(result.ok).toBe(true);
-        if (result.ok) {
-          expect(result.request.groups[0]?.enableScriptReuse).toBe(
-            enableScriptReuse === true,
-          );
-        }
+  test.each([
+    undefined,
+    'default',
+    'none',
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+  ])(
+    'normalizes generation reasoning %s independently for every protocol',
+    reasoningEffort => {
+      const result = normalizeBenchJobRequest(body(
+        ['a2ui', 'openui', 'lynx-xml', 'html', 'reactweb', 'reactlynx'].map(
+          protocol => ({ id: protocol, protocol, reasoningEffort }),
+        ),
+      ));
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.request.groups.map(group => group.reasoningEffort))
+          .toEqual(Array(6).fill(reasoningEffort ?? 'default'));
       }
     },
   );
-  test.each([false, true])(
-    'validates the independent XML style preset (Template=%s)',
-    enableHtmlFragment => {
-      const group = { id: 'xml', protocol: 'lynx-xml', enableHtmlFragment };
-      for (const stylePreset of [undefined, false, 'default']) {
-        const result = normalizeBenchJobRequest(
-          body([{ ...group, stylePreset }]),
-        );
-        expect(result.ok).toBe(true);
-        if (result.ok) {
-          expect(result.request.groups[0]?.stylePreset).toBe(
-            stylePreset === 'default' ? 'default' : undefined,
-          );
-        }
-      }
-      for (
-        const invalid of [
-          { ...group, stylePreset: true },
-          { ...group, stylePreset: 'unknown' },
-        ]
-      ) {
-        expect(normalizeBenchJobRequest(body([invalid]))).toMatchObject({
-          ok: false,
-          status: 400,
-        });
-      }
+
+  test.each(['auto', '', null, 1, true])(
+    'rejects invalid generation reasoning %s',
+    reasoningEffort => {
+      expect(normalizeBenchJobRequest(body([{ id: 'group', reasoningEffort }])))
+        .toMatchObject({ ok: false, status: 400 });
     },
   );
-  test.each([undefined, false, true])(
-    'normalizes fragment conversion with default off: %s',
-    (enabled) => {
+
+  test('validates the XML style preset', () => {
+    const group = { id: 'xml', protocol: 'lynx-xml' };
+    for (const stylePreset of [undefined, false, 'default']) {
       const result = normalizeBenchJobRequest(
-        body([{
-          id: 'xml',
-          protocol: 'lynx-xml',
-          enableHtmlFragment: enabled,
-        }]),
+        body([{ ...group, stylePreset }]),
       );
       expect(result.ok).toBe(true);
       if (result.ok) {
-        expect(result.request.groups[0]?.enableHtmlFragment).toBe(
-          enabled === true,
+        expect(result.request.groups[0]?.stylePreset).toBe(
+          stylePreset === 'default' ? 'default' : undefined,
         );
       }
-    },
-  );
-  test('rejects non-boolean fragment selection', () => {
-    expect(
-      normalizeBenchJobRequest(
-        body([{
-          id: 'xml',
-          protocol: 'lynx-xml',
-          enableHtmlFragment: 'false',
-        }]),
-      ),
-    ).toMatchObject({ ok: false, status: 400 });
+    }
+    for (
+      const invalid of [
+        { ...group, stylePreset: true },
+        { ...group, stylePreset: 'unknown' },
+      ]
+    ) {
+      expect(normalizeBenchJobRequest(body([invalid]))).toMatchObject({
+        ok: false,
+        status: 400,
+      });
+    }
   });
   test('accepts Lynx XML native alongside both component protocols', () => {
     const normalized = normalizeBenchJobRequest(body(
-      ['a2ui', 'openui', 'lynx-xml', 'html'].map((protocol) => ({
+      ['a2ui', 'openui', 'lynx-xml', 'html', 'reactweb', 'reactlynx'].map((
+        protocol,
+      ) => ({
         id: protocol,
         protocol,
         catalog: 'Core Catalog',
@@ -121,6 +104,8 @@ describe('A2UI Bench request protocol groups', () => {
       ['openui', 'matched-core'],
       ['lynx-xml', 'native'],
       ['html', 'native'],
+      ['reactweb', 'native'],
+      ['reactlynx', 'native'],
     ]);
     expect(normalized.request.groups[2]).not.toHaveProperty('catalog');
     expect(normalized.request.groups[3]).not.toHaveProperty('catalog');
@@ -429,27 +414,28 @@ describe('A2UI Bench request protocol groups', () => {
   });
 });
 
-test('rejects matched-core for HTML and omits XML-only options', () => {
-  expect(
-    normalizeBenchJobRequest(
-      body([{ id: 'html', protocol: 'html', profile: 'matched-core' }]),
-    ),
-  ).toMatchObject({ ok: false });
-  const result = normalizeBenchJobRequest(
-    body([{
-      id: 'html',
-      protocol: 'html',
-      enableHtmlFragment: true,
-      catalog: 'Full Catalog',
-    }]),
-  );
-  expect(result.ok).toBe(true);
-  if (result.ok) {
-    expect(result.request.groups[0]).toMatchObject({
-      protocol: 'html',
-      profile: 'native',
-    });
-    expect(result.request.groups[0]).not.toHaveProperty('catalog');
-    expect(result.request.groups[0]).not.toHaveProperty('enableHtmlFragment');
-  }
-});
+test.each(['html', 'reactweb', 'reactlynx'])(
+  'rejects matched-core for %s and omits XML-only options',
+  (protocol) => {
+    expect(
+      normalizeBenchJobRequest(
+        body([{ id: 'html', protocol, profile: 'matched-core' }]),
+      ),
+    ).toMatchObject({ ok: false });
+    const result = normalizeBenchJobRequest(
+      body([{
+        id: 'html',
+        protocol,
+        catalog: 'Full Catalog',
+      }]),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.request.groups[0]).toMatchObject({
+        protocol,
+        profile: 'native',
+      });
+      expect(result.request.groups[0]).not.toHaveProperty('catalog');
+    }
+  },
+);

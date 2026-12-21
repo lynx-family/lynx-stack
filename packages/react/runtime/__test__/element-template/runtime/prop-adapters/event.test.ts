@@ -6,24 +6,24 @@ import { backgroundElementTemplateInstanceManager } from '../../../../src/elemen
 import {
   clearEventState,
   flushPendingEvents,
-  publicComponentEvent,
   publishEvent,
   resetEventStateForRuntime,
 } from '../../../../src/element-template/prop-adapters/event.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptSpreadAttrSlot,
   clearEtAttrPlanMap,
+  type EtAttrPlan,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 describe('ElementTemplate event bridge', () => {
   function createEventInstance(
     handleId: number,
-    attrPlan: typeof __etAttrPlanMap[string],
+    attrPlan: EtAttrPlan | undefined,
     rawSlots: unknown[],
   ): BackgroundElementTemplateInstance {
-    __etAttrPlanMap.view = attrPlan;
+    setEtAttrPlan('view', attrPlan);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
     instance.setAttribute('attributeSlots', rawSlots);
@@ -41,16 +41,6 @@ describe('ElementTemplate event bridge', () => {
 
   afterEach(() => {
     globalThis.__ALOG__ = true;
-  });
-
-  it('dispatches publishEvent to the current handler', () => {
-    const handler = vi.fn();
-    const eventData = { type: 'tap', detail: { x: 1 } };
-    createEventInstance(-1, [0, adaptEventAttrSlot], [handler]);
-
-    publishEvent('-1:0:', eventData);
-
-    expect(handler).toHaveBeenCalledWith(eventData);
   });
 
   it('logs dispatch metadata when alog is enabled', () => {
@@ -77,33 +67,13 @@ describe('ElementTemplate event bridge', () => {
     globalThis.__ALOG__ = false;
     const alog = console.alog as unknown as { mock: { calls: unknown[][] }; mockClear(): void };
     alog.mockClear();
-    const handler = vi.fn();
+    const handler = vi.fn(() => false);
     createEventInstance(-9, [0, adaptEventAttrSlot], [handler]);
 
-    publishEvent('-9:0:', { type: 'tap' });
+    expect(publishEvent('-9:0:', { type: 'tap' })).toBeUndefined();
 
     expect(handler).toHaveBeenCalledWith({ type: 'tap' });
     expect(alog.mock.calls).toHaveLength(0);
-  });
-
-  it('dispatches publicComponentEvent through the same handler lookup', () => {
-    const handler = vi.fn();
-    const eventData = { type: 'tap' };
-    createEventInstance(-2, [0, adaptEventAttrSlot], [handler]);
-
-    publicComponentEvent('component-id', '-2:0:', eventData);
-
-    expect(handler).toHaveBeenCalledWith(eventData);
-  });
-
-  it('dispatches spread event values through the same handler lookup', () => {
-    const handler = vi.fn();
-    const eventData = { type: 'tap', spread: true };
-    createEventInstance(-8, [0, adaptSpreadAttrSlot], [{ bindtap: handler }]);
-
-    publishEvent('-8:0:bindtap', eventData);
-
-    expect(handler).toHaveBeenCalledWith(eventData);
   });
 
   it('dispatches direct and spread event values from their owning raw slots', () => {

@@ -1,0 +1,339 @@
+<!doctype lynx>
+<lynx engine-version="4.2">
+  <style>
+    .postcard {
+      display: flex;
+      flex-direction: column;
+      padding: 0 28rpx;
+      background-color: #ffffff;
+      border-radius: 20px;
+    }
+    .row {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+    }
+    .header {
+      justify-content: space-between;
+      padding: 20px 5px;
+    }
+    .stripes {
+      margin: 0 12px 0 4px;
+      overflow: visible;
+    }
+    .stripe {
+      width: 6px;
+      height: 18px;
+      margin-right: 2px;
+      border-radius: 2px;
+      transform: rotate(18deg);
+    }
+    .cyan {
+      background-color: #36d9e4;
+    }
+    .blue {
+      background-color: #576aff;
+    }
+    .coral {
+      background-color: #ff7053;
+    }
+    .name {
+      font-size: 18px;
+      font-weight: 700;
+      color: #171a2a;
+    }
+    .number {
+      font-size: 14px;
+      font-weight: 600;
+      color: #171a2a;
+      letter-spacing: 1px;
+    }
+    .rule {
+      width: 35px;
+      height: 1px;
+      margin: 0 12px;
+      background-color: #c7cad8;
+    }
+    .total {
+      color: #717589;
+    }
+    .cover {
+      display: flex;
+      position: relative;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 360rpx;
+      min-height: 230px;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: #14172c;
+    }
+    .lynx {
+      background-image: linear-gradient(135deg, #106979, #101c38 38%, #18152f 65%, #763b69);
+    }
+    .react {
+      background-image: linear-gradient(135deg, #16539a, #141936 40%, #102a44 68%, #168b94);
+    }
+    .rspeedy {
+      background-image: linear-gradient(135deg, #794579, #271930 38%, #311928 68%, #b35232);
+    }
+    .orbit {
+      position: absolute;
+      overflow: visible;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 50%;
+    }
+    .outer {
+      width: 478rpx;
+      height: 478rpx;
+      min-width: 294px;
+      min-height: 294px;
+      transform: rotate(32deg);
+    }
+    .inner {
+      width: 292rpx;
+      height: 292rpx;
+      min-width: 184px;
+      min-height: 184px;
+      transform: rotate(150deg);
+    }
+    .dot {
+      position: absolute;
+      top: 50%;
+      left: -5px;
+      margin-top: -4px;
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+    }
+    .mark {
+      width: 60%;
+      height: 54%;
+    }
+    .hidden {
+      display: none;
+    }
+    .footer {
+      display: flex;
+      flex-direction: column;
+      padding: 20px 5px 26px;
+    }
+    .controls {
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: #14182a;
+    }
+    .description {
+      font-size: 16px;
+      line-height: 23px;
+      color: #555e73;
+    }
+    .button {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      border: 1px solid #cbd0dc;
+      align-items: center;
+      justify-content: center;
+    }
+    .next {
+      background-color: #171b30;
+      border-color: #171b30;
+      margin-left: 10px;
+    }
+    .button:active {
+      opacity: 0.7;
+    }
+    .arrow {
+      width: 11px;
+      height: 11px;
+      transform: rotate(45deg);
+    }
+    .left {
+      border-left: 2px solid #171b30;
+      border-bottom: 2px solid #171b30;
+      margin-left: 4px;
+    }
+    .right {
+      border-right: 2px solid #ffffff;
+      border-top: 2px solid #ffffff;
+      margin-right: 4px;
+    }
+  </style>
+
+  <script thread="main">
+    lynx.getEngine().addEventListener("__RenderPage", function () {
+      var __n0 = __CreatePage("0", 0);
+      var __pid = __GetElementUniqueID(__n0);
+      __SetClasses(__n0, "postcard");
+      var __n1 = __CreateView(__pid);
+      __SetClasses(__n1, "row header");
+      var __n2 = __CreateView(__pid);
+      __SetClasses(__n2, "row");
+      var __n3 = __CreateView(__pid);
+      __SetClasses(__n3, "row stripes");
+      var __n4 = __CreateView(__pid);
+      __SetClasses(__n4, "stripe cyan");
+      __AppendElement(__n3, __n4);
+      var __n5 = __CreateView(__pid);
+      __SetClasses(__n5, "stripe blue");
+      __AppendElement(__n3, __n5);
+      var __n6 = __CreateView(__pid);
+      __SetClasses(__n6, "stripe coral");
+      __AppendElement(__n3, __n6);
+      __AppendElement(__n2, __n3);
+      var __n7 = __CreateText(__pid);
+      __SetClasses(__n7, "name");
+      __AppendElement(__n7, __CreateRawText("Lynx Stack"));
+      __AppendElement(__n2, __n7);
+      __AppendElement(__n1, __n2);
+      var __n8 = __CreateView(__pid);
+      __SetClasses(__n8, "row");
+      var __n9 = __CreateText(__pid);
+      __SetClasses(__n9, "number");
+      __SetID(__n9, "number");
+      __AppendElement(__n9, __CreateRawText("01"));
+      __AppendElement(__n8, __n9);
+      var __n10 = __CreateView(__pid);
+      __SetClasses(__n10, "rule");
+      __AppendElement(__n8, __n10);
+      var __n11 = __CreateText(__pid);
+      __SetClasses(__n11, "number total");
+      __AppendElement(__n11, __CreateRawText("03"));
+      __AppendElement(__n8, __n11);
+      __AppendElement(__n1, __n8);
+      __AppendElement(__n0, __n1);
+      var __n12 = __CreateView(__pid);
+      __SetClasses(__n12, "cover lynx");
+      __SetID(__n12, "cover");
+      var __n13 = __CreateView(__pid);
+      __SetClasses(__n13, "orbit outer");
+      var __n14 = __CreateView(__pid);
+      __SetClasses(__n14, "dot coral");
+      __AppendElement(__n13, __n14);
+      __AppendElement(__n12, __n13);
+      var __n15 = __CreateView(__pid);
+      __SetClasses(__n15, "orbit inner");
+      var __n16 = __CreateView(__pid);
+      __SetClasses(__n16, "dot cyan");
+      __AppendElement(__n15, __n16);
+      __AppendElement(__n12, __n15);
+      var __n17 = __CreateImage(__pid);
+      __SetID(__n17, "lynx");
+      __SetClasses(__n17, "mark");
+      __SetAttribute(__n17, "src", "https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/examples/react/src/assets/lynx-logo.png");
+      __SetAttribute(__n17, "mode", "aspectFit");
+      __SetAttribute(__n17, "aria-label", "Lynx logo");
+      __AppendElement(__n12, __n17);
+      var __n18 = __CreateImage(__pid);
+      __SetID(__n18, "react");
+      __SetClasses(__n18, "mark hidden");
+      __SetAttribute(__n18, "src", "https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/examples/react/src/assets/react-logo.png");
+      __SetAttribute(__n18, "mode", "aspectFit");
+      __SetAttribute(__n18, "aria-label", "ReactLynx logo");
+      __AppendElement(__n12, __n18);
+      var __n19 = __CreateImage(__pid);
+      __SetID(__n19, "rspeedy");
+      __SetClasses(__n19, "mark hidden");
+      __SetAttribute(__n19, "src", "https://cdn.jsdelivr.net/gh/lynx-family/lynx-stack@7d364a0de22f342868bfce258c9779e91c5ae519/website/docs/public/rspeedy.png");
+      __SetAttribute(__n19, "mode", "aspectFit");
+      __SetAttribute(__n19, "aria-label", "Rspeedy mascot");
+      __AppendElement(__n12, __n19);
+      __AppendElement(__n0, __n12);
+      var __n20 = __CreateView(__pid);
+      __SetClasses(__n20, "footer");
+      var __n21 = __CreateView(__pid);
+      __SetClasses(__n21, "row controls");
+      var __n22 = __CreateText(__pid);
+      __SetClasses(__n22, "title");
+      __SetID(__n22, "title");
+      __AppendElement(__n22, __CreateRawText("Lynx"));
+      __AppendElement(__n21, __n22);
+      var __n23 = __CreateView(__pid);
+      __SetClasses(__n23, "row");
+      var __n24 = __CreateView(__pid);
+      __SetClasses(__n24, "button");
+      __SetID(__n24, "previous");
+      __SetAttribute(__n24, "role", "button");
+      __SetAttribute(__n24, "aria-label", "Previous card");
+      var __n25 = __CreateView(__pid);
+      __SetClasses(__n25, "arrow left");
+      __AppendElement(__n24, __n25);
+      __AppendElement(__n23, __n24);
+      var __n26 = __CreateView(__pid);
+      __SetClasses(__n26, "button next");
+      __SetID(__n26, "next");
+      __SetAttribute(__n26, "role", "button");
+      __SetAttribute(__n26, "aria-label", "Next card");
+      var __n27 = __CreateView(__pid);
+      __SetClasses(__n27, "arrow right");
+      __AppendElement(__n26, __n27);
+      __AppendElement(__n23, __n26);
+      __AppendElement(__n21, __n23);
+      __AppendElement(__n20, __n21);
+      var __n28 = __CreateText(__pid);
+      __SetClasses(__n28, "description");
+      __SetID(__n28, "description");
+      __AppendElement(__n28, __CreateRawText("Build native interfaces for iOS, Android, and the web with JavaScript and CSS."));
+      __AppendElement(__n20, __n28);
+      __AppendElement(__n0, __n20);
+    }, { once: true, capture: true });
+
+    const cards = [
+      {
+        id: 'lynx',
+        title: 'Lynx',
+        description: 'Build native interfaces for iOS, Android, and the web with JavaScript and CSS.',
+      },
+      {
+        id: 'react',
+        title: 'ReactLynx',
+        description: 'Use React components and hooks to build interactive Lynx screens.',
+      },
+      {
+        id: 'rspeedy',
+        title: 'Rspeedy',
+        description: 'Preview changes as you code and bundle your Lynx app with Rspack.',
+      },
+    ];
+    const engine = lynx.getEngine();
+    engine.addEventListener('__RenderPage', () => {
+      const page = __GetPageElement();
+      const find = id => __QuerySelector(page, '#' + id, {});
+      const cover = find('cover');
+      const number = __GetChildren(find('number'))[0];
+      const title = __GetChildren(find('title'))[0];
+      const description = __GetChildren(find('description'))[0];
+      let index = 0;
+
+      function turn(step) {
+        __SetClasses(find(cards[index].id), 'mark hidden');
+        index = (index + step + cards.length) % cards.length;
+        const card = cards[index];
+        __SetClasses(cover, 'cover ' + card.id);
+        __SetClasses(find(card.id), 'mark');
+        __SetAttribute(number, 'text', String(index + 1).padStart(2, '0'));
+        __SetAttribute(title, 'text', card.title);
+        __SetAttribute(description, 'text', card.description);
+        __FlushElementTree();
+      }
+
+      function bind(id, step) {
+        const button = find(id);
+        const options = {};
+        const onTap = () => turn(step);
+        __AddEventListener(button, 'tap', onTap, options);
+        lynx.getNative().addEventListener('__DestroyLifetime', () => {
+          __RemoveEventListener(button, 'tap', onTap, options);
+        }, { once: true });
+      }
+      bind('previous', -1);
+      bind('next', 1);
+    }, { once: true });
+  </script>
+</lynx>

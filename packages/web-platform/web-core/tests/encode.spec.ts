@@ -2,6 +2,7 @@ import './jsdom.js';
 import { describe, test, expect } from '@rstest/core';
 import {
   encodeCSS,
+  encodeCSSMap,
   RawStyleInfo,
   Rule,
   Selector,
@@ -16,7 +17,6 @@ import {
 import { encode, TasmJSONInfo } from '../ts/encode/webEncoder.js';
 import { TemplateSectionLabel } from '../ts/constants.js';
 import { loadStyleFromJSON } from '../ts/client/decodeWorker/cssLoader.js';
-import { wasmInstance as clientWasmInstance } from '../ts/client/wasm.js';
 
 const X_ELEMENT_ALIASES = [
   ['viewpager', 'x-viewpager-ng'],
@@ -101,8 +101,9 @@ describe('legacy JSON CSS', () => {
       false,
       false,
       false,
+      false,
     );
-    const css = clientWasmInstance.get_style_content(decodedStyleInfo);
+    const css = decodedStyleInfo.styleContent;
 
     for (const [, htmlTag] of X_ELEMENT_ALIASES) {
       expect(css).toContain(`${htmlTag}:not([l-e-name]){width:1px;}`);
@@ -484,6 +485,33 @@ describe('encodeCSS', () => {
     expect(decodedString.trim()).toMatchSnapshot();
   });
 
+  test.each(
+    [
+      [false, undefined],
+      [false, 'lazy-entry'],
+      [true, undefined],
+      [true, 'lazy-entry'],
+    ] as const,
+  )(
+    'imported scope and child rules, global=%s, entry=%s',
+    (global, entry) => {
+      const cssMap = {
+        [global ? '0' : '1']: CSS.parse('@import "20";').root,
+        '2': CSS.parse('@import "20";').root,
+        '20': CSS.parse(`
+          .foo, .parent > .bar:hover {
+            width: 100px;
+            linear-weight-sum: 2;
+          }
+        `).root,
+      };
+      const decodedString = get_style_content(
+        decode_style_info(encodeCSS(cssMap), entry, true),
+      );
+      expect(decodedString).toMatchSnapshot();
+    },
+  );
+
   test('scoped css, import non existing', () => {
     const cssMap = {
       '1': CSS.parse(`
@@ -604,5 +632,78 @@ describe('webEncoder', () => {
       }
       offset += length;
     }
+  });
+
+  function readSections(buffer: Uint8Array): Map<number, Uint8Array> {
+    const view = new DataView(buffer.buffer);
+    const sections = new Map<number, Uint8Array>();
+    let offset = 8 + 4; // Magic + Version
+    while (offset < buffer.byteLength) {
+      const label = view.getUint32(offset, true);
+      offset += 4;
+      const length = view.getUint32(offset, true);
+      offset += 4;
+      sections.set(label, buffer.subarray(offset, offset + length));
+      offset += length;
+    }
+    expect(offset).toBe(buffer.byteLength);
+    return sections;
+  }
+
+  function readCustomSections(
+    sections: Map<number, Uint8Array>,
+  ): Record<string, unknown> {
+    return JSON.parse(
+      new TextDecoder('utf-16le').decode(
+        sections.get(TemplateSectionLabel.CustomSections),
+      ),
+    );
+  }
+
+  test('should encode the CSS custom sections with the css encoder', () => {
+    const ruleListMap = {
+      foo: CSS.parse('.foo { background-color: red; }').root,
+      bar: CSS.parse('.bar { background-color: green; }').root,
+    };
+    const sections = readSections(encode({
+      styleInfo: {},
+      manifest: {},
+      cardType: 'card',
+      appType: 'card',
+      pageConfig: {},
+      lepusCode: {},
+      customSections: {
+        foo: { encoding: 'CSS', content: { ruleList: ruleListMap.foo } },
+        bar: { encoding: 'CSS', content: { ruleList: ruleListMap.bar } },
+        baz: { content: 'baz' },
+        qux: { encoding: 'JsBytecode', content: 'qux' },
+      },
+      elementTemplates: {},
+    }));
+
+    expect(readCustomSections(sections)).toEqual({
+      baz: { content: 'baz' },
+      qux: { encoding: 'JsBytecode', content: 'qux' },
+    });
+    expect(sections.get(TemplateSectionLabel.CustomSectionsStyleInfo))
+      .toEqual(encodeCSSMap(ruleListMap));
+  });
+
+  test('should skip the custom sections style info if there is no CSS custom section', () => {
+    const sections = readSections(encode({
+      styleInfo: {},
+      manifest: {},
+      cardType: 'card',
+      appType: 'card',
+      pageConfig: {},
+      lepusCode: {},
+      customSections: { baz: { content: 'baz' } },
+      elementTemplates: {},
+    }));
+
+    expect(readCustomSections(sections)).toEqual({ baz: { content: 'baz' } });
+    expect(sections.has(TemplateSectionLabel.CustomSectionsStyleInfo)).toBe(
+      false,
+    );
   });
 });

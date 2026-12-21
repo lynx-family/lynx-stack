@@ -2,6 +2,19 @@
 /* eslint-disable */
 
 /**
+ * A decoded `StyleInfo` section, in the shape the main thread consumes it: the
+ * style content as strings, which never enter the main thread's linear memory,
+ * and the CSS OG map (only without `enableCSSSelector`) as serialized bytes.
+ */
+export interface DecodedStyleSheet {
+    styleContent: string;
+    fontFaceContent: string;
+    cssOgMap?: Uint8Array;
+}
+
+
+
+/**
  *
  * * for return of __GetEvents
  *
@@ -47,6 +60,13 @@ export class MainThreadWasmContext {
     constructor(root_node: Node, mts_binding: any, config_enable_css_selector: boolean);
     push_style_sheet(style_info: StyleSheetResource, entry_name?: string | null): void;
     /**
+     * Replaces the style sheets of an entry (`None` for the card) with
+     * `style_info`, for CSS hot module replacement. Without CSS selectors
+     * (`enableCSSSelector: false`), the declarations of the entry's elements
+     * are recomputed from the new sheet.
+     */
+    replace_style_sheet(style_info: StyleSheetResource, entry_name?: string | null): void;
+    /**
      *
      *   * key: String
      *   * value: stringifyed js value
@@ -84,6 +104,27 @@ export class RawStyleInfo {
      *
      */
     push_rule(css_id: number, rule: Rule): void;
+}
+
+/**
+ *
+ * * The style sheets carried by the custom sections of a template.
+ * * Each custom section whose encoding is `CSS` is keyed by its section name.
+ *
+ */
+export class RawStyleInfoMap {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     *
+     *   * Sets the style info of the custom section identified by `name`.
+     *   * An existing style info with the same name is replaced.
+     *   * @param name - The name of the custom section.
+     *   * @param style_info - The style info of the custom section.
+     *
+     */
+    insert(name: string, style_info: RawStyleInfo): void;
+    constructor();
 }
 
 export class Rule {
@@ -160,6 +201,16 @@ export class Selector {
 export class StyleSheetResource {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Creates a resource from the parts of a `DecodedStyleSheet`.
+     *
+     * The style content stays a JS string from the decode worker to the
+     * `<style>` element, and only the CSS OG map is copied into linear memory.
+     */
+    static fromDecodedStyleSheet(style_content: string | null | undefined, font_face_content: string | null | undefined, css_og_map: Uint8Array | null | undefined, document: Document): StyleSheetResource;
+    /**
+     * Creates a resource from the output of `decode_style_info`.
+     */
     constructor(buffer: Uint8Array, _document: any);
 }
 
@@ -171,17 +222,27 @@ export class StyleSheetResource {
  */
 export function add_inline_style_raw_string_key(dom: HTMLElement, key: string, value?: string | null): void;
 
-export function decode_style_info(buffer: Uint8Array, entry_name: string | null | undefined, config_enable_css_selector: boolean, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean): Uint8Array;
+/**
+ * Decodes the style info of a JSON template, built in JS as a `RawStyleInfo`,
+ * in the shape `decode_style_sheet` returns.
+ */
+export function decode_legacy_json_style_sheet(raw_style_info: RawStyleInfo, config_enable_css_selector: boolean, entry_name: string | null | undefined, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): DecodedStyleSheet;
 
-export function encode_legacy_json_generated_raw_style_info(raw_style_info: RawStyleInfo, config_enable_css_selector: boolean, entry_name: string | null | undefined, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean): Uint8Array;
+export function decode_style_info(buffer: Uint8Array, entry_name: string | null | undefined, config_enable_css_selector: boolean, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): Uint8Array;
+
+/**
+ * Decodes the `StyleInfo` section of a bundle for the main thread's
+ * `StyleSheetResource.fromDecodedStyleSheet`.
+ */
+export function decode_style_sheet(buffer: Uint8Array, entry_name: string | null | undefined, config_enable_css_selector: boolean, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): DecodedStyleSheet;
 
 export function get_font_face_content(buffer: Uint8Array): string;
 
 export function get_style_content(buffer: Uint8Array): string;
 
-export function set_inline_styles_in_key_value_vec(dom: HTMLElement, k_v_vec: string[], transform_vw: boolean, transform_vh: boolean, transform_rem: boolean): void;
+export function set_inline_styles_in_key_value_vec(dom: HTMLElement, k_v_vec: string[], transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): void;
 
-export function set_inline_styles_in_str(dom: HTMLElement, styles: string, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean): boolean;
+export function set_inline_styles_in_str(dom: HTMLElement, styles: string, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): boolean;
 
 export function set_inline_styles_number_key(dom: HTMLElement, key: number, value?: string | null): void;
 
@@ -195,6 +256,7 @@ export interface InitOutput {
     readonly __wbg_get_eventinfo_event_type: (a: number, b: number) => void;
     readonly __wbg_mainthreadwasmcontext_free: (a: number, b: number) => void;
     readonly __wbg_rawstyleinfo_free: (a: number, b: number) => void;
+    readonly __wbg_rawstyleinfomap_free: (a: number, b: number) => void;
     readonly __wbg_rule_free: (a: number, b: number) => void;
     readonly __wbg_ruleprelude_free: (a: number, b: number) => void;
     readonly __wbg_selector_free: (a: number, b: number) => void;
@@ -203,8 +265,9 @@ export interface InitOutput {
     readonly __wbg_set_eventinfo_event_type: (a: number, b: number, c: number) => void;
     readonly __wbg_stylesheetresource_free: (a: number, b: number) => void;
     readonly add_inline_style_raw_string_key: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly decode_style_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly encode_legacy_json_generated_raw_style_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly decode_legacy_json_style_sheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly decode_style_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly decode_style_sheet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly get_font_face_content: (a: number, b: number) => void;
     readonly get_style_content: (a: number, b: number) => void;
     readonly mainthreadwasmcontext_add_closure_event: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
@@ -227,6 +290,7 @@ export interface InitOutput {
     readonly mainthreadwasmcontext_get_unique_id_by_component_id: (a: number, b: number, c: number) => number;
     readonly mainthreadwasmcontext_new: (a: number, b: number, c: number) => number;
     readonly mainthreadwasmcontext_push_style_sheet: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly mainthreadwasmcontext_replace_style_sheet: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly mainthreadwasmcontext_set_config: (a: number, b: number, c: number, d: number) => void;
     readonly mainthreadwasmcontext_set_css_id: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly mainthreadwasmcontext_set_dataset: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -238,6 +302,8 @@ export interface InitOutput {
     readonly rawstyleinfo_append_import: (a: number, b: number, c: number) => void;
     readonly rawstyleinfo_new: () => number;
     readonly rawstyleinfo_push_rule: (a: number, b: number, c: number) => void;
+    readonly rawstyleinfomap_insert: (a: number, b: number, c: number, d: number) => void;
+    readonly rawstyleinfomap_new: () => number;
     readonly rule_new: (a: number, b: number, c: number) => void;
     readonly rule_push_declaration: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly rule_push_rule_children: (a: number, b: number) => void;
@@ -245,9 +311,10 @@ export interface InitOutput {
     readonly ruleprelude_new: () => number;
     readonly ruleprelude_push_selector: (a: number, b: number) => void;
     readonly selector_push_one_selector_section: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly set_inline_styles_in_key_value_vec: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly set_inline_styles_in_str: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly set_inline_styles_in_key_value_vec: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly set_inline_styles_in_str: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly set_inline_styles_number_key: (a: number, b: number, c: number, d: number) => void;
+    readonly stylesheetresource_fromDecodedStyleSheet: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly stylesheetresource_new: (a: number, b: number, c: number) => void;
     readonly selector_new: () => number;
     readonly __wbindgen_export: (a: number, b: number) => number;

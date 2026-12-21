@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/react",
-  "version": "0.126.2",
+  "version": "0.130.1",
   "description": "ReactLynx is a framework for developing Lynx applications with familiar React.",
   "repository": {
     "type": "git",
@@ -33,10 +33,6 @@
       "lazy": "./runtime/lazy/internal.js",
       "default": "./runtime/lib/internal.js"
     },
-    "./internal/document": {
-      "types": "./runtime/lib/document.d.ts",
-      "default": "./runtime/lib/document.js"
-    },
     "./element-template": {
       "types": "./runtime/lib/element-template/index.d.ts",
       "lazy": "./runtime/lazy/element-template.js",
@@ -46,6 +42,10 @@
       "types": "./runtime/lib/element-template/internal.d.ts",
       "lazy": "./runtime/lazy/element-template-internal.js",
       "default": "./runtime/lib/element-template/internal.js"
+    },
+    "./element-template/experimental/lazy/import": {
+      "types": "./runtime/lazy/import.d.ts",
+      "default": "./runtime/lazy/element-template-import.js"
     },
     "./element-template/jsx-runtime": {
       "types": "./runtime/lib/element-template/jsx-runtime/index.d.ts",
@@ -72,8 +72,8 @@
       "default": "./runtime/jsx-dev-runtime/index.js"
     },
     "./lepus/jsx-dev-runtime": {
-      "types": "./runtime/jsx-runtime/index.d.ts",
-      "default": "./runtime/lepus/jsx-runtime/index.js"
+      "types": "./runtime/jsx-dev-runtime/index.d.ts",
+      "default": "./runtime/lepus/jsx-dev-runtime/index.js"
     },
     "./hooks": {
       "types": "./runtime/lib/core/hooks/react.d.ts",
@@ -97,19 +97,16 @@
       "default": "./components/lib/index.js"
     },
     "./transform": {
+      "browser": "./transform/cjs/browser.cjs",
       "require": "./transform/cjs/main.cjs",
       "import": {
         "types": "./transform/index.d.ts",
         "default": "./transform/main.js"
       }
     },
-    "./worklet-runtime": {
+    "./worklet-runtime/init": {
       "types": "./runtime/lib/worklet-runtime/index.d.ts",
-      "default": "./runtime/worklet-runtime/main.js"
-    },
-    "./worklet-dev-runtime": {
-      "types": "./runtime/lib/worklet-runtime/index.d.ts",
-      "default": "./runtime/worklet-runtime/dev.js"
+      "default": "./runtime/lib/worklet-runtime/index.js"
     },
     "./worklet-runtime/bindings": {
       "types": "./runtime/lib/worklet-runtime/bindings/index.d.ts",
@@ -160,14 +157,14 @@
       "internal": [
         "./runtime/lib/internal.d.ts"
       ],
-      "internal/document": [
-        "./runtime/lib/document.d.ts"
-      ],
       "element-template": [
         "./runtime/lib/element-template/index.d.ts"
       ],
       "element-template/internal": [
         "./runtime/lib/element-template/internal.d.ts"
+      ],
+      "element-template/experimental/lazy/import": [
+        "./runtime/lazy/import.d.ts"
       ],
       "element-template/jsx-runtime": [
         "./runtime/lib/element-template/jsx-runtime/index.d.ts"
@@ -196,10 +193,7 @@
       "runtime-components": [
         "./components/lib/index.d.ts"
       ],
-      "worklet-runtime": [
-        "./runtime/lib/worklet-runtime/index.d.ts"
-      ],
-      "worklet-dev-runtime": [
+      "worklet-runtime/init": [
         "./runtime/lib/worklet-runtime/index.d.ts"
       ],
       "worklet-runtime/bindings": [
@@ -218,16 +212,16 @@
     "types",
     "docs",
     "testing-library",
+    "!**/node_modules/**",
     "CHANGELOG.md",
-    "internal.js",
     "README.md",
     "README.zh.md"
   ],
   "scripts": {
-    "api-extractor": "api-extractor run --verbose",
-    "build": "rslib"
+    "api-extractor": "api-extractor run --verbose"
   },
   "dependencies": {
+    "@lynx-js/lynx-runtime": "workspace:*",
     "preact": "catalog:lynxjs"
   },
   "devDependencies": {

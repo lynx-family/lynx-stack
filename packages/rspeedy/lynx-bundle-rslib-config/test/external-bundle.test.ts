@@ -3,22 +3,44 @@
 // LICENSE file in the root directory of this source tree.
 
 import fs from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
 
 import { createRslib } from '@rslib/core'
 import type { RslibConfig, Rspack, rsbuild } from '@rslib/core'
-import { afterAll, beforeAll, describe, expect, it, rstest } from '@rstest/core'
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  rstest,
+} from '@rstest/core'
 
+import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin'
+import { pluginIslands } from '@lynx-js/islands/rsbuild'
 import { LAYERS, pluginReactLynx } from '@lynx-js/react-rsbuild-plugin'
 import { pluginLynx } from '@lynx-js/rsbuild-plugin'
-import { LynxEncodePlugin } from '@lynx-js/template-webpack-plugin'
+import {
+  LynxEncodePlugin,
+  LynxTemplatePlugin,
+} from '@lynx-js/template-webpack-plugin'
 
+import { createLynxmlHost } from './lynxml-host.js'
+import type { LabelModule } from './lynxml-host.js'
 import { decodeTemplate } from './utils.js'
 import {
   LAYERS as DEFAULT_LAYERS,
   defineExternalBundleRslibConfig,
 } from '../src/index.js'
+import {
+  ExternalBundleSectionMapPlugin,
+  sectionNaming,
+} from '../src/webpack/ExternalBundleSectionMapPlugin.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -38,11 +60,33 @@ async function inspectRspackConfig(
 }
 
 async function build(rslibConfig: RslibConfig) {
+  const cacheDirectory = await mkdtemp(
+    path.join(tmpdir(), 'external-bundle-cache-'),
+  )
+  onTestFinished(() => rm(cacheDirectory, { recursive: true, force: true }))
+  // Different compilers in this suite must not share a cache transaction.
+  rslibConfig = {
+    ...rslibConfig,
+    lib: rslibConfig.lib.map(lib => ({
+      ...lib,
+      performance: {
+        ...lib.performance,
+        buildCache: lib.performance?.buildCache === false ? false : {
+          ...(typeof lib.performance?.buildCache === 'object'
+            ? lib.performance.buildCache
+            : {}),
+          cacheDirectory,
+        },
+      },
+    })),
+  }
   const rslib = await createRslib({
     config: rslibConfig,
     cwd: __dirname,
   })
-  return await rslib.build()
+  const result = await rslib.build()
+  await result.close()
+  return result
 }
 
 function resolveExternal(
@@ -71,6 +115,70 @@ function resolveExternal(
     })
   })
 }
+
+describe('re-evaluation entry support', () => {
+  it('registers background-only eager view snapshots before returning exports', async () => {
+    const fixtureDir = path.join(__dirname, './fixtures/background-view')
+    const distRoot = path.join(fixtureDir, 'dist')
+    await build(defineExternalBundleRslibConfig({
+      id: 'background-view',
+      source: { entry: { component: path.join(fixtureDir, 'eager.ts') } },
+      output: {
+        distPath: { root: distRoot },
+        minify: false,
+        globalObject: 'lynx',
+        externalsPresets: { reactlynx: true },
+      },
+      plugins: [pluginReactLynx()],
+    }, { enableJsBytecode: false }))
+
+    const decoded = await decodeTemplate(
+      path.join(distRoot, 'background-view.lynx.bundle'),
+    )
+    const snapshots: string[] = []
+    const internal = {
+      snapshotCreatorMap: {} as Record<string, (id: string) => void>,
+      createSnapshot: (id: string) => snapshots.push(id),
+    }
+    const result = runInNewContext(
+      decoded['custom-sections']['component__main-thread']!,
+      {
+        lynx: {
+          [Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]: {
+            ReactLynx: { ReactInternal: internal },
+          },
+        },
+      },
+    ) as { marker: number }
+    expect(result.marker).toBe(42)
+    for (const [id, create] of Object.entries(internal.snapshotCreatorMap)) {
+      create(id)
+    }
+    expect(snapshots.length).toBeGreaterThan(0)
+  })
+
+  it('does not let external libraries mark the consumer entry', async () => {
+    const fixtureDir = path.join(__dirname, './fixtures/utils-lib')
+    const distRoot = path.join(fixtureDir, 'dist', 're-eval-entry-support')
+    await build(defineExternalBundleRslibConfig({
+      id: 'utils-re-eval',
+      source: { entry: { utils: path.join(fixtureDir, 'index.ts') } },
+      output: { distPath: { root: distRoot }, minify: false },
+      plugins: [pluginReactLynx({ experimental_reEvalJSOnReload: true })],
+    }, { enableJsBytecode: false }))
+
+    const decoded = await decodeTemplate(
+      path.join(distRoot, 'utils-re-eval.lynx.bundle'),
+    )
+    const entryMarker =
+      /Symbol\.for\(['"]__LYNX_ENTRY_SUPPORTS_RE_EVAL__['"]\)\]\s*=(?!=)/
+    for (const name of ['utils', 'utils__main-thread']) {
+      const source = decoded['custom-sections'][name]
+      expect(source).toBeTypeOf('string')
+      expect(source).not.toMatch(entryMarker)
+    }
+  })
+})
 
 describe('define config', () => {
   it('should return entry config', () => {
@@ -1148,6 +1256,7 @@ describe('pluginReactLynx', () => {
         "@lynx-js/react/legacy-react-runtime$": "<ROOT>/packages/react/runtime/lib/core/compat/legacy-react-runtime.js",
         "@lynx-js/react/runtime-components$": "<ROOT>/packages/react/components/lib/index.js",
         "@lynx-js/react/worklet-runtime/bindings$": "<ROOT>/packages/react/runtime/lib/worklet-runtime/bindings/index.js",
+        "@lynx-js/react/worklet-runtime/init$": "<ROOT>/packages/react/runtime/lib/worklet-runtime/index.js",
         "@swc/helpers": "<PNPM_INNER>/@swc/helpers",
         "preact$": "preact/dist/preact.mjs",
         "preact/compat$": "preact/compat/dist/compat.mjs",
@@ -1441,6 +1550,429 @@ describe('without a DSL plugin', () => {
       .toMatch(/^\(function\s*\(\)\s*\{/)
   })
 
+  it('compiles LynXML entries with optional background scripts and styles', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-external-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const minimal = path.join(root, 'minimal.lynxml')
+    await fs.promises.writeFile(
+      minimal,
+      `<lynx engine-version="3.9">
+      <script thread="main">export const marker = "minimal";</script>
+    </lynx>`,
+    )
+    const example = path.resolve(
+      __dirname,
+      '../../../../examples/lynxml-external/xml',
+    )
+    await build(defineExternalBundleRslibConfig({
+      source: {
+        entry: {
+          math: path.join(example, 'math.lynxml'),
+          label: path.join(example, 'label.lynxml'),
+          minimal,
+        },
+      },
+      id: 'resources',
+      plugins: [pluginLynx(), pluginIslands()],
+      output: { minify: true, distPath: { root: path.join(root, 'dist') } },
+    }, { engineVersion: '3.9', enableJsBytecode: false }))
+
+    const decoded = await decodeTemplate(
+      path.join(root, 'dist/resources.lynx.bundle'),
+    )
+    const sections = decoded['custom-sections']
+    expect(Object.keys(sections).sort()).toEqual([
+      'label',
+      'label:CSS',
+      'label__main-thread',
+      'math',
+      'math:CSS',
+      'math__main-thread',
+      'minimal',
+      'minimal__main-thread',
+    ])
+    expect(sections['math:CSS']).toEqual(
+      expect.arrayContaining([expect.any(Number)]),
+    )
+    expect(sections['label:CSS']).toEqual(
+      expect.arrayContaining([expect.any(Number)]),
+    )
+    const host = {
+      lynx: { getJSContext: () => ({}) },
+      __CreateText: () => ({}),
+      __CreateRawText: (title: string) => title,
+      __AppendElement: rstest.fn(),
+      __SetAttribute: rstest.fn(),
+      __RemoveElement: rstest.fn(),
+    }
+    const script = sections['math__main-thread']!
+    const math = runInNewContext(script, host) as {
+      add(a: number, b: number): number
+      create(): { render: unknown }
+    }
+    expect(math.add(6, 7)).toBe(13)
+    expect(math.create().render).toBeTypeOf('function')
+    const labelScript = sections['label__main-thread']!
+    expect(labelScript).not.toContain('[@lynx-js/lynx-runtime/mts]')
+    expect(labelScript).not.toMatch(
+      /__CreatePage|__RenderPage|__UpdatePage|__DestroyLifetime|Hello from standalone LynXML|preview-/,
+    )
+    expect(sections['label']).not.toContain('preview-')
+    for (const backgroundFirst of [false, true]) {
+      const labelHost = createLynxmlHost()
+      if (backgroundFirst) labelHost.runBackground(sections['label']!)
+      const label = labelHost.runMain(labelScript) as LabelModule
+      const first = label.create()
+      const second = label.create()
+      const firstContainer = labelHost.node()
+      const secondContainer = labelHost.node()
+      first.render({ pageId: 1, container: firstContainer }, { title: 'first' })
+      second.render({ pageId: 1, container: secondContainer }, {
+        title: 'second',
+      })
+      expect(labelHost.rows(firstContainer)).toEqual([
+        'first',
+        'Background thread: waiting',
+      ])
+      expect(labelHost.pending).toHaveLength(0)
+      first.update({ title: 'before readiness' })
+      if (!backgroundFirst) labelHost.runBackground(sections['label']!)
+      first.onBackgroundReady({ title: 'before readiness' })
+      second.onBackgroundReady({ title: 'second' })
+      labelHost.drain()
+      expect(labelHost.rows(firstContainer)).toEqual([
+        'before readiness',
+        'Background thread: BEFORE READINESS',
+      ])
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'second',
+        'Background thread: SECOND',
+      ])
+
+      second.update({ title: 'older' })
+      second.update({ title: 'latest' })
+      labelHost.pending.shift()!()
+      labelHost.pending.shift()!()
+      labelHost.pending.pop()!()
+      labelHost.pending.shift()!()
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'latest',
+        'Background thread: LATEST',
+      ])
+
+      first.update({ title: 'disposed before reply' })
+      labelHost.pending.shift()!()
+      first.dispose()
+      labelHost.flush.mockClear()
+      labelHost.drain()
+      expect(labelHost.rows(firstContainer)).toEqual([])
+      expect(labelHost.mainMessages.count()).toBe(1)
+      expect(labelHost.flush).not.toHaveBeenCalled()
+      second.update({ title: 'still mounted' })
+      labelHost.drain()
+      expect(labelHost.rows(secondContainer)).toEqual([
+        'still mounted',
+        'Background thread: STILL MOUNTED',
+      ])
+      second.dispose()
+      expect(labelHost.mainMessages.count()).toBe(0)
+      expect(labelHost.runMain('typeof registerIsland')).toBe('undefined')
+    }
+    // A second evaluation in the same host must not redeclare any globals.
+    expect(() => {
+      runInNewContext(script, host)
+    }).not.toThrow()
+    expect(runInNewContext(sections['minimal__main-thread']!, host))
+      .toMatchObject({
+        marker: 'minimal',
+      })
+  })
+
+  it('defines __ISLAND__ on both threads only in the opted-in Rslib environment', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'island-flag-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const entry = path.join(root, 'probe.lynxml')
+    await fs.promises.writeFile(
+      entry,
+      `<lynx engine-version="3.9">
+      <script thread="main">require('./probe.js');</script>
+      <script thread="background">require('./probe.js');</script>
+    </lynx>`,
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'probe.js'),
+      `if (typeof __ISLAND__ !== 'undefined' && __ISLAND__) {
+        recordMode(__ISLAND__);
+      } else {
+        recordStandaloneMode();
+      }`,
+    )
+
+    const environments = ['island', 'ordinary']
+    await build({
+      lib: environments.flatMap(id => {
+        const config = defineExternalBundleRslibConfig({
+          id,
+          source: { entry: { probe: entry } },
+          output: { minify: true, distPath: { root: path.join(root, id) } },
+          plugins: id === 'island'
+            ? [pluginLynx(), pluginIslands()]
+            : [pluginLynx()],
+        }, { engineVersion: '3.9', enableJsBytecode: false })
+        return config.lib!.map(lib => ({
+          ...lib,
+          id,
+          plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
+        }))
+      }),
+    })
+
+    for (const id of environments) {
+      const { 'custom-sections': sections } = await decodeTemplate(
+        path.join(root, id, `${id}.lynx.bundle`),
+      )
+      const recordMode = rstest.fn<(isIsland: boolean) => void>()
+      const host = {
+        recordMode,
+        recordStandaloneMode: () => recordMode(false),
+        tt: {
+          define(
+            _name: string,
+            factory: (require: undefined, module: object) => void,
+          ) {
+            factory(undefined, { exports: {} })
+          },
+          require: () => undefined,
+        },
+      }
+      runInNewContext(sections['probe__main-thread']!, host)
+      runInNewContext(sections['probe']!, host)
+      const isIsland = id === 'island'
+      expect(recordMode.mock.calls).toEqual([[isIsland], [isIsland]])
+      if (isIsland) {
+        expect(sections['probe__main-thread']).not.toContain(
+          'recordStandaloneMode',
+        )
+        expect(sections['probe']).not.toContain('recordStandaloneMode')
+      }
+      expect(host).not.toHaveProperty('__ISLAND__')
+    }
+  })
+
+  it('embeds inline Islands in external bundles with local modules, styles and lifecycles', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'island-nested-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const runtime = fileURLToPath(import.meta.resolve('@lynx-js/islands'))
+    const label = await fs.promises.readFile(
+      path.resolve(
+        __dirname,
+        '../../../../examples/lynxml-external/xml/label.lynxml',
+      ),
+      'utf8',
+    )
+    const configs: RslibConfig['lib'] = []
+    const owners = ['first', 'second']
+    for (const owner of owners) {
+      const badge = path.join(root, `${owner}-badge.lynxml`)
+      const badgeVersion = owner === 'first' ? '3.5' : '3.9'
+      // Identical resource IDs in different bundles must use their own code and CSS.
+      await fs.promises.writeFile(
+        badge,
+        label.replaceAll('label-title', `${owner}-badge`)
+          .replace(
+            'engine-version="3.9"',
+            `engine-version="${badgeVersion}" config='{"enableA11y":false}'`,
+          )
+          .replaceAll('\'uppercase\'', `'${owner}:uppercase'`)
+          .replace(
+            'row(context.pageId, props.title,',
+            `row(context.pageId, '${owner}:' + props.title,`,
+          )
+          .replace('title.toUpperCase()', `'${owner}:' + title.toUpperCase()`)
+          .replace(
+            /<script thread="(?:main|background)">/g,
+            `$&\nglobalThis.${owner}BadgeLoads = (globalThis.${owner}BadgeLoads || 0) + 1;`,
+          ),
+      )
+      const entry = path.join(root, `${owner}.lynxml`)
+      await fs.promises.writeFile(
+        entry,
+        `<lynx engine-version="3.9">
+<script thread="main">
+const { mountIsland } = require(${JSON.stringify(runtime)});
+module.exports.owner = ${JSON.stringify(owner)};
+registerIsland(() => {
+  let child;
+  return {
+    render(context, props) {
+      child = mountIsland('default', 'badge', context.container, props);
+    },
+    update(props) { child.update(props); },
+    onBackgroundReady(props) { child.onBackgroundReady(props); },
+    dispose() { child.dispose(); },
+  };
+});
+</script>
+<script thread="background">
+const { initializeIslandBackground } = require(${JSON.stringify(runtime)});
+module.exports.owner = ${JSON.stringify(owner)};
+module.exports.ready = initializeIslandBackground(undefined, 'badge');
+module.exports.initializeAgain = () => initializeIslandBackground('default', 'badge');
+</script>
+</lynx>`,
+      )
+      const config = defineExternalBundleRslibConfig({
+        id: owner,
+        source: {
+          entry: {
+            card: entry,
+            // Registration must be included in every entry without becoming its exports.
+            other: entry,
+          },
+        },
+        output: { minify: true, distPath: { root: path.join(root, owner) } },
+        plugins: [
+          pluginLynx(),
+          pluginLynxConfig({ enableNewGesture: owner === 'first' }),
+          pluginIslands({ inline: { badge } }),
+        ],
+      }, { engineVersion: '3.9', enableJsBytecode: false })
+      configs.push(...config.lib!.map(lib => ({
+        ...lib,
+        id: owner,
+        plugins: [...lib.plugins ?? [], ...config.plugins ?? []],
+      })))
+    }
+    const { stats } = await build({ lib: configs })
+    const warnings = stats?.toJson({ all: false, warnings: true }).warnings
+      ?.map(warning => warning.message)
+      .filter(message => message.includes('[pluginIslands] Ignoring'))
+    expect(warnings).toHaveLength(3)
+    const messages = warnings?.join('\n')
+    expect(messages).toMatch(
+      /"3\.5" from inline LynXML .*first-badge\.lynxml; first\.lynx\.bundle uses the host engineVersion "3\.9"/,
+    )
+    for (const owner of owners) {
+      expect(messages).toContain(
+        `${owner}-badge.lynxml. ${owner}.lynx.bundle uses the host pageConfig`,
+      )
+    }
+    const bundles = await Promise.all(owners.map(async owner => {
+      const decoded = await decodeTemplate(
+        path.join(root, owner, `${owner}.lynx.bundle`),
+      )
+      expect(decoded['engine-version']).toBe('3.9')
+      // Both entries share their bundle's build config and ignore the inline badge's.
+      expect(JSON.parse(decoded['page-config'])).toMatchObject({
+        enableNewGesture: owner === 'first',
+        enableA11y: true,
+      })
+      const sections = decoded['custom-sections']
+      expect(Object.keys(sections).sort()).toEqual([
+        'card',
+        'card:CSS',
+        'card__main-thread',
+        'other',
+        'other:CSS',
+        'other__main-thread',
+      ])
+      expect(JSON.stringify(decoded)).toContain(`${owner}-badge`)
+      expect(JSON.stringify(decoded)).not.toContain(
+        `${owner === 'first' ? 'second' : 'first'}-badge`,
+      )
+      expect(sections['card__main-thread']).not.toContain('preview-')
+      expect(sections['card']).not.toContain('preview-')
+      return sections
+    }))
+
+    async function initialize(
+      host: ReturnType<typeof createLynxmlHost>,
+      entryName: string,
+    ) {
+      for (const [index, sections] of bundles.entries()) {
+        const entry = host.runBackgroundModule(sections[entryName]!) as {
+          owner: string
+          ready: Promise<string>
+          initializeAgain(): Promise<string>
+        }
+        expect(entry.owner).toBe(owners[index])
+        expect(await entry.ready).toBe('default')
+        expect(await entry.initializeAgain()).toBe('default')
+      }
+    }
+
+    for (const entryName of ['card', 'other']) {
+      for (const backgroundFirst of [false, true]) {
+        const host = createLynxmlHost()
+        host.runMain('__CreatePage("0", 0)')
+        if (backgroundFirst) await initialize(host, entryName)
+        const modules = bundles.map((sections, index) => {
+          const entry = host.runMain(sections[`${entryName}__main-thread`]!) as
+            & LabelModule
+            & { owner: string }
+          expect(entry.owner).toBe(owners[index])
+          return entry
+        })
+        const renderers = [
+          modules[0]!.create(),
+          modules[0]!.create(),
+          modules[1]!.create(),
+        ]
+        for (const owner of owners) {
+          expect(host.runMain(`globalThis.${owner}BadgeLoads`)).toBeUndefined()
+        }
+        const containers = renderers.map(() => host.node())
+        const expectedOwners = ['first', 'first', 'second']
+        renderers.forEach((renderer, index) => {
+          renderer.render({
+            container: containers[index]!,
+            pageId: host.page!.id,
+          }, {
+            title: String(index),
+          })
+          expect(host.rows(containers[index]!)).toEqual([
+            `${expectedOwners[index]}:${index}`,
+            'Background thread: waiting',
+          ])
+          expect(containers[index]!.children[0]!.className).toBe(
+            `${expectedOwners[index]}-badge`,
+          )
+        })
+        for (const owner of owners) {
+          expect(host.runMain(`globalThis.${owner}BadgeLoads`)).toBe(1)
+        }
+        if (!backgroundFirst) await initialize(host, entryName)
+        for (const owner of owners) {
+          expect(host.runBackground(`globalThis.${owner}BadgeLoads`)).toBe(1)
+        }
+        renderers.forEach((renderer, index) =>
+          renderer.onBackgroundReady({ title: String(index) })
+        )
+        host.drain()
+        renderers.forEach((_renderer, index) => {
+          expect(host.rows(containers[index]!)[1]).toBe(
+            `Background thread: ${expectedOwners[index]}:${index}`,
+          )
+        })
+        renderers[0]!.dispose()
+        expect(host.rows(containers[0]!)).toEqual([])
+        expect(host.mainMessages.count()).toBe(2)
+        renderers[1]!.update({ title: 'active' })
+        renderers[2]!.update({ title: 'separate' })
+        host.drain()
+        expect(host.rows(containers[1]!)[1]).toBe(
+          'Background thread: first:ACTIVE',
+        )
+        expect(host.rows(containers[2]!)[1]).toBe(
+          'Background thread: second:SEPARATE',
+        )
+        renderers[1]!.dispose()
+        renderers[2]!.dispose()
+        expect(host.mainMessages.count()).toBe(0)
+      }
+    }
+  })
+
   it('builds a web bundle with `pluginLynx` alone', async () => {
     const distRoot = path.join(fixtureDir, 'dist', 'plain-engine-web')
 
@@ -1460,5 +1992,344 @@ describe('without a DSL plugin', () => {
 
     expect(fs.existsSync(path.join(distRoot, 'plain-engine-web.web.bundle')))
       .toBe(true)
+  })
+})
+
+describe('hashSectionNames', () => {
+  const fixtureDir = path.join(__dirname, './fixtures/utils-lib')
+
+  const readTasmSectionMap = (distRoot: string, bundleName: string) => {
+    const tasmJson = JSON.parse(
+      fs.readFileSync(
+        path.join(distRoot, '.lynx', bundleName, 'tasm.json'),
+        'utf-8',
+      ),
+    ) as {
+      customSections: Record<string, { content: unknown }>
+    }
+    return tasmJson.customSections['__sectionMap']?.content as
+      | Record<string, string>
+      | undefined
+  }
+
+  it('hashes background section names and emits __sectionMap while leaving main-thread and CSS sections unhashed', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-section-names')
+    rstest.stubEnv('DEBUG', 'rspeedy')
+    try {
+      await build(defineExternalBundleRslibConfig({
+        source: {
+          entry: {
+            utils: path.join(fixtureDir, 'index.ts'),
+          },
+        },
+        id: 'utils-hashed',
+        output: {
+          distPath: {
+            root: distRoot,
+          },
+        },
+        plugins: [pluginReactLynx()],
+      }, {
+        hashSectionNames: true,
+      }))
+    } finally {
+      rstest.unstubAllEnvs()
+    }
+
+    const sectionMap = readTasmSectionMap(distRoot, 'utils-hashed')
+    expect(sectionMap).toBeDefined()
+    expect(Object.keys(sectionMap!)).toStrictEqual(['utils'])
+    expect(sectionMap!['utils']).toMatch(/^utils\.[0-9a-f]{8}$/)
+
+    const hashedName = sectionMap!['utils']!
+    const bundlePath = path.join(distRoot, 'utils-hashed.lynx.bundle')
+    const bundleBuffer = await fs.promises.readFile(bundlePath)
+    // `decode_napi`'s `SerializeCustomSections` omits table-valued custom
+    // sections, so also verify the encoded binary carries `__sectionMap`.
+    expect(bundleBuffer.includes(Buffer.from('__sectionMap'))).toBe(true)
+
+    const decodedResult = await decodeTemplate(bundlePath)
+    expect(Object.keys(decodedResult['custom-sections']).sort()).toStrictEqual([
+      hashedName,
+      'utils__main-thread',
+    ].sort())
+    expect(decodedResult['custom-sections']['utils']).toBeUndefined()
+    expect(decodedResult['custom-sections'][hashedName]).toBeTypeOf('string')
+    expect(
+      Array.isArray(decodedResult['custom-sections']['utils__main-thread']),
+    )
+      .toBe(true)
+  })
+
+  it('produces a deterministic hash for identical input and a different hash when content changes', async () => {
+    const tempDir = await fs.promises.mkdtemp(
+      path.join(fixtureDir, 'dist-hash-change-'),
+    )
+    const entryFile = path.join(tempDir, 'entry.ts')
+    const distA = path.join(tempDir, 'dist-a')
+    const distB = path.join(tempDir, 'dist-b')
+    const distC = path.join(tempDir, 'dist-c')
+
+    rstest.stubEnv('DEBUG', 'rspeedy')
+    try {
+      await fs.promises.writeFile(entryFile, 'export const version = "0.7.2"\n')
+      const buildBundle = async (distRoot: string) => {
+        await build(defineExternalBundleRslibConfig({
+          source: { entry: { dil: entryFile } },
+          id: 'dil-bundle',
+          output: { distPath: { root: distRoot } },
+          performance: { buildCache: false },
+          plugins: [pluginLynx()],
+        }, { hashSectionNames: true }))
+        return readTasmSectionMap(distRoot, 'dil-bundle')!
+      }
+
+      const mapA = await buildBundle(distA)
+      const mapB = await buildBundle(distB)
+      expect(mapA['dil']).toBe(mapB['dil'])
+
+      await fs.promises.writeFile(entryFile, 'export const version = "0.7.6"\n')
+      const mapC = await buildBundle(distC)
+      expect(mapC['dil']).toMatch(/^dil\.[0-9a-f]{8}$/)
+      expect(mapC['dil']).not.toBe(mapA['dil'])
+    } finally {
+      rstest.unstubAllEnvs()
+      await fs.promises.rm(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('omits __sectionMap for main-thread-only bundles', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-mt-only')
+    rstest.stubEnv('DEBUG', 'rspeedy')
+    try {
+      await build(defineExternalBundleRslibConfig({
+        source: {
+          entry: {
+            utils: {
+              import: path.join(fixtureDir, 'index.ts'),
+              layer: LAYERS.MAIN_THREAD,
+            },
+          },
+        },
+        id: 'utils-mt-only',
+        output: { distPath: { root: distRoot } },
+        plugins: [pluginReactLynx()],
+      }, {
+        hashSectionNames: true,
+      }))
+    } finally {
+      rstest.unstubAllEnvs()
+    }
+
+    expect(readTasmSectionMap(distRoot, 'utils-mt-only')).toBeUndefined()
+    const decodedResult = await decodeTemplate(
+      path.join(distRoot, 'utils-mt-only.lynx.bundle'),
+    )
+    expect(Object.keys(decodedResult['custom-sections'])).toStrictEqual([
+      'utils',
+    ])
+  })
+
+  it('records the hashed background section name in debug-metadata.json', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-debug-metadata')
+    rstest.stubEnv('CI', '1')
+    rstest.stubEnv('DEBUG', 'rspeedy')
+    try {
+      await build(defineExternalBundleRslibConfig({
+        source: { entry: { utils: path.join(fixtureDir, 'index.ts') } },
+        id: 'utils-hashed-debug',
+        output: { distPath: { root: distRoot } },
+        plugins: [pluginReactLynx()],
+      }, {
+        hashSectionNames: true,
+      }))
+    } finally {
+      rstest.unstubAllEnvs()
+    }
+
+    const sectionMap = readTasmSectionMap(distRoot, 'utils-hashed-debug')!
+    const hashedName = sectionMap['utils']!
+
+    const metadata = JSON.parse(
+      await fs.promises.readFile(
+        path.join(
+          distRoot,
+          '.lynx',
+          'utils-hashed-debug',
+          'debug-metadata.json',
+        ),
+        'utf-8',
+      ),
+    ) as {
+      artifacts: {
+        kind: string
+        filename: string
+        tasmSection?: string[]
+      }[]
+    }
+    const bgArtifact = metadata.artifacts.find(a => a.kind === 'background')
+    expect(bgArtifact?.tasmSection).toEqual(['customSections', hashedName])
+  })
+
+  it('ignores hashSectionNames on the web target', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-web-target')
+
+    await build(defineExternalBundleRslibConfig({
+      source: { entry: { utils: path.join(fixtureDir, 'index.ts') } },
+      id: 'utils-hashed-web',
+      output: { distPath: { root: distRoot } },
+      plugins: [pluginReactLynx()],
+    }, {
+      target: 'web',
+      engineVersion: '3.5',
+      hashSectionNames: true,
+    }))
+
+    expect(fs.existsSync(path.join(distRoot, 'utils-hashed-web.web.bundle')))
+      .toBe(true)
+  })
+
+  it('rejects a main-thread entry named __sectionMap when hashSectionNames is enabled', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-reserved-mt')
+    const compilationErrors: string[] = []
+
+    await expect(
+      build(defineExternalBundleRslibConfig({
+        source: {
+          entry: {
+            __sectionMap: {
+              import: path.join(fixtureDir, 'index.ts'),
+              layer: LAYERS.MAIN_THREAD,
+            },
+            utils: {
+              import: path.join(fixtureDir, 'index.ts'),
+              layer: LAYERS.BACKGROUND,
+            },
+          },
+        },
+        id: 'utils-reserved-mt',
+        output: { distPath: { root: distRoot } },
+        plugins: [pluginReactLynx()],
+        tools: {
+          bundlerChain(chain) {
+            chain.plugin('test:collect-errors').use({
+              apply(compiler: Rspack.Compiler) {
+                compiler.hooks.done.tap('test:collect-errors', stats => {
+                  for (const err of stats.compilation.errors) {
+                    compilationErrors.push(err.message)
+                  }
+                })
+              },
+            })
+          },
+        },
+      }, {
+        hashSectionNames: true,
+      })),
+    ).rejects.toThrow()
+
+    expect(compilationErrors.join('\n')).toMatch(
+      /Entry name "__sectionMap" is reserved when `hashSectionNames` is enabled\./,
+    )
+  })
+
+  it('scopes hashed background section names per encode when multiple templates share a compilation', async () => {
+    const distRoot = path.join(fixtureDir, 'dist', 'hash-multi-template')
+    rstest.stubEnv('DEBUG', 'rspeedy')
+    try {
+      await build(defineExternalBundleRslibConfig({
+        source: {
+          entry: {
+            alpha: {
+              import: path.join(fixtureDir, 'index.ts'),
+              layer: LAYERS.BACKGROUND,
+            },
+            beta: {
+              import: path.join(fixtureDir, 'index.ts'),
+              layer: LAYERS.BACKGROUND,
+            },
+          },
+        },
+        id: 'multi-alpha',
+        output: { distPath: { root: distRoot } },
+        plugins: [pluginReactLynx()],
+        tools: {
+          bundlerChain(chain) {
+            // Restrict the primary template to `alpha` and attach a second
+            // template + section-map plugin for `beta` in the same compilation,
+            // plus an async `beforeEncode` tap so both encodes interleave.
+            chain
+              .plugin(LynxTemplatePlugin.name)
+              .tap(([options]: [Record<string, unknown>]) => [{
+                ...options,
+                chunks: ['alpha'],
+              }])
+            chain
+              .plugin('test:beta-section-map')
+              .use(ExternalBundleSectionMapPlugin, [
+                LynxTemplatePlugin,
+                'multi-beta.lynx.bundle',
+              ])
+            chain
+              .plugin('test:beta-template')
+              .use(LynxTemplatePlugin, [{
+                ...LynxTemplatePlugin.defaultOptions,
+                filename: 'multi-beta.lynx.bundle',
+                intermediate: '.lynx/multi-beta',
+                chunks: ['beta'],
+                customSectionNaming: compilation =>
+                  sectionNaming(compilation, { reserveSectionMap: true }),
+                appType: 'DynamicComponent',
+                enableSectionBytecode: false,
+                targetSdkVersion: '3.5',
+                debugInfoOutside: true,
+                enableCSSInvalidation: true,
+              }])
+            chain.plugin('test:interleave-before-encode').use({
+              apply(compiler: Rspack.Compiler) {
+                compiler.hooks.thisCompilation.tap(
+                  'test:interleave-before-encode',
+                  compilation => {
+                    LynxTemplatePlugin
+                      .getLynxTemplatePluginHooks(compilation)
+                      .beforeEncode
+                      .tapPromise(
+                        { name: 'test:interleave-before-encode', stage: 2000 },
+                        async args => {
+                          await new Promise(resolve => setTimeout(resolve, 20))
+                          return args
+                        },
+                      )
+                  },
+                )
+              },
+            })
+          },
+        },
+      }, {
+        hashSectionNames: true,
+        enableJsBytecode: false,
+      }))
+    } finally {
+      rstest.unstubAllEnvs()
+    }
+
+    const alphaMap = readTasmSectionMap(distRoot, 'multi-alpha')
+    const betaMap = readTasmSectionMap(distRoot, 'multi-beta')
+    expect(alphaMap?.['alpha']).toMatch(/^alpha\.[0-9a-f]{8}$/)
+    expect(betaMap?.['beta']).toMatch(/^beta\.[0-9a-f]{8}$/)
+
+    const alphaDecoded = await decodeTemplate(
+      path.join(distRoot, 'multi-alpha.lynx.bundle'),
+    )
+    const betaDecoded = await decodeTemplate(
+      path.join(distRoot, 'multi-beta.lynx.bundle'),
+    )
+    expect(Object.keys(alphaDecoded['custom-sections'])).toStrictEqual([
+      alphaMap!['alpha'],
+    ])
+    expect(Object.keys(betaDecoded['custom-sections'])).toStrictEqual([
+      betaMap!['beta'],
+    ])
   })
 })

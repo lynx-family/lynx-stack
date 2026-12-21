@@ -405,8 +405,8 @@ class ScrollViewMouseDrag
 const scrollViewTagName = 'scroll-view';
 const registeredClasses = new WeakSet<CustomElementConstructor>();
 
-function registerMouseDragPlugin(elementClass: CustomElementConstructor) {
-  if (registeredClasses.has(elementClass)) {
+function registerMouseDragPlugin(elementClass?: CustomElementConstructor) {
+  if (!elementClass || registeredClasses.has(elementClass)) {
     return;
   }
 
@@ -433,8 +433,8 @@ if (typeof customElements !== 'undefined') {
       }
       Reflect.apply(define, this, [name, elementClass, options]);
     };
-    void customElements.whenDefined(scrollViewTagName).then(
-      registerMouseDragPlugin,
-    );
+    void customElements.whenDefined(scrollViewTagName).then(() => {
+      registerMouseDragPlugin(customElements.get(scrollViewTagName));
+    });
   }
 }

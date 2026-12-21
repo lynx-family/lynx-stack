@@ -8,6 +8,7 @@ import {
 import { MagicHeader0, MagicHeader1 } from '../ts/constants.js';
 import type { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
 import type { HeartbreakMessage } from '../ts/client/decodeWorker/types.js';
+import type { LynxFetchEvent } from '../ts/client/mainthread/LynxFetchEvent.js';
 
 // Import the worker script to execute it and register the handler
 await import('../ts/client/decodeWorker/decode.worker.js');
@@ -43,6 +44,9 @@ const sampleTasm: TasmJSONInfo = {
   },
   elementTemplates: {},
 };
+
+/** The `<lynx-view>` whose `fetch` event no listener answers. */
+const mockLynxView = document.createElement('div');
 
 const mockLynxViewInstance = {
   onPageConfigReady: rstest.fn(),
@@ -121,6 +125,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -160,6 +166,8 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -205,6 +213,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       'http://example.com/template',
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -262,6 +272,8 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -296,6 +308,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -338,6 +352,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -358,6 +374,8 @@ describe('Template Manager', () => {
       await templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -400,6 +418,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -415,6 +435,8 @@ describe('Template Manager', () => {
       await templateManager.fetchBundle(
         templateUrl,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -456,6 +478,8 @@ describe('Template Manager', () => {
     const firstLoad = templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -465,6 +489,8 @@ describe('Template Manager', () => {
     const secondLoad = templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -541,6 +567,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -593,6 +621,8 @@ describe('Template Manager', () => {
     await templateManager.fetchBundle(
       templateUrl,
       Promise.resolve(mockLynxViewInstance),
+      mockLynxView,
+      false,
       false,
       false,
       false,
@@ -642,6 +672,8 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         'http://example.com/template_concurrent',
         Promise.resolve(instance1 as unknown as LynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -649,6 +681,8 @@ describe('Template Manager', () => {
       templateManager.fetchBundle(
         'http://example.com/template_concurrent',
         Promise.resolve(instance2 as unknown as LynxViewInstance),
+        mockLynxView,
+        false,
         false,
         false,
         false,
@@ -667,6 +701,161 @@ describe('Template Manager', () => {
     expect(instance1.onPageConfigReady).toHaveBeenCalled();
     expect(instance2.onPageConfigReady).toHaveBeenCalled();
   });
+  /**
+   * A `fetch` event listener on the view answers before the decode worker
+   * fetches, and the worker reads and decodes the body it is handed.
+   */
+  describe('fetch event', () => {
+    const decodeCustomSections = (url: string) =>
+      JSON.parse(
+        new TextDecoder('utf-16le').decode(
+          templateManager.getBundle(url)
+            ?.customSections as unknown as Uint8Array,
+        ),
+      );
+    const load = (url: string, view: EventTarget) =>
+      templateManager.fetchBundle(
+        url,
+        Promise.resolve(mockLynxViewInstance),
+        view,
+        false,
+        false,
+        false,
+        false,
+      );
+
+    test('decodes the response given to respondWith() without fetching', async () => {
+      const templateUrl = 'http://example.com/template_fetch_event';
+      const view = document.createElement('div');
+      const requests: Request[] = [];
+      view.addEventListener('fetch', (event) => {
+        const fetchEvent = event as LynxFetchEvent;
+        requests.push(fetchEvent.request);
+        fetchEvent.respondWith(
+          Promise.resolve(new Response(encode(sampleTasm))),
+        );
+      });
+
+      await load(templateUrl, view);
+
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.url).toBe(templateUrl);
+      expect(requests[0]!.headers.get('Accept')).toBe(
+        'application/octet-stream, application/json',
+      );
+      expect(decodeCustomSections(templateUrl)).toEqual(
+        sampleTasm.customSections,
+      );
+      expect(mockLynxViewInstance.onPageConfigReady).toHaveBeenCalled();
+    });
+
+    test('lets the worker fetch when no listener responds', async () => {
+      const templateUrl = 'http://example.com/template_fetch_event_unhandled';
+      const view = document.createElement('div');
+      const listener = rstest.fn();
+      view.addEventListener('fetch', listener);
+      (globalThis.fetch as any).mockResolvedValue(
+        new Response(encode(sampleTasm)),
+      );
+
+      await load(templateUrl, view);
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        templateUrl,
+        expect.anything(),
+      );
+      expect(decodeCustomSections(templateUrl)).toEqual(
+        sampleTasm.customSections,
+      );
+    });
+
+    test('rejects and forgets the bundle on a network error', async () => {
+      const templateUrl = 'http://example.com/template_fetch_event_error';
+      const view = document.createElement('div');
+      view.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(Response.error());
+      });
+
+      await expect(load(templateUrl, view)).rejects.toBeInstanceOf(TypeError);
+      expect(templateManager.getBundle(templateUrl)).toBeUndefined();
+
+      // The url is not stuck: the next load fires the event again.
+      const retry = document.createElement('div');
+      retry.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(
+          new Response(encode(sampleTasm)),
+        );
+      });
+      await load(templateUrl, retry);
+      expect(decodeCustomSections(templateUrl)).toEqual(
+        sampleTasm.customSections,
+      );
+    });
+
+    test('fails a request it cannot build without sticking the url', async () => {
+      // `Request` rejects a url with credentials, as `fetch()` does.
+      const templateUrl = 'http://user:secret@example.com/template_credentials';
+      const view = document.createElement('div');
+
+      const first = await load(templateUrl, view).catch((error) => error);
+      expect(first).toBeInstanceOf(TypeError);
+      expect(templateManager.getBundle(templateUrl)).toBeUndefined();
+
+      // A stuck url would hand back the rejection of the first load.
+      const second = await load(templateUrl, view).catch((error) => error);
+      expect(second).toBeInstanceOf(TypeError);
+      expect(second).not.toBe(first);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    test('fails a response it cannot post without sticking the url', async () => {
+      const firstUrl = 'http://example.com/template_shared_response_a';
+      const secondUrl = 'http://example.com/template_shared_response_b';
+      const view = document.createElement('div');
+      // One `Response` for two urls: its body can only be posted once.
+      const shared = new Response(encode(sampleTasm));
+      view.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(shared);
+      });
+
+      const [first, second] = await Promise.allSettled([
+        load(firstUrl, view),
+        load(secondUrl, view),
+      ]);
+      expect(first.status).toBe('fulfilled');
+      expect(second.status).toBe('rejected');
+      expect(templateManager.getBundle(secondUrl)).toBeUndefined();
+
+      // The url is not stuck: the next load fires the event again.
+      const retry = document.createElement('div');
+      retry.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(
+          new Response(encode(sampleTasm)),
+        );
+      });
+      await load(secondUrl, retry);
+      expect(decodeCustomSections(secondUrl)).toEqual(
+        sampleTasm.customSections,
+      );
+    });
+
+    test('rejects a response the worker cannot use', async () => {
+      const templateUrl = 'http://example.com/template_fetch_event_404';
+      const view = document.createElement('div');
+      view.addEventListener('fetch', (event) => {
+        (event as LynxFetchEvent).respondWith(
+          new Response('missing', { status: 404, statusText: 'Not Found' }),
+        );
+      });
+
+      await expect(load(templateUrl, view)).rejects.toThrow(
+        'Failed to fetch template: Not Found',
+      );
+    });
+  });
+
   /**
    * The markup path, end to end through the worker.
    *
@@ -687,12 +876,13 @@ describe('Template Manager', () => {
   describe('markup cards', () => {
     const markupSource = [
       '<!doctype lynx>',
-      '<lynx engine-version="4.2">',
-      // The viewport and root-relative units are load bearing, not decoration:
-      // they are what makes `transformVW` / `transformVH` / `transformREM`
-      // observable in the decoded bytes. Without them those flags are no-ops and
-      // any test comparing two loads would agree however they were propagated.
-      '<style>.a{color:red;display:linear;width:10vw;height:20vh;font-size:2rem}</style>',
+      `<lynx engine-version="4.2" config='{"defaultDisplayLinear":false,"asyncRedirect":false}'>`,
+      // The viewport, root-relative and font-scale units are load bearing, not
+      // decoration: they are what makes `transformVW` / `transformVH` /
+      // `transformREM` / `transformSP` observable in the decoded bytes. Without
+      // them those flags are no-ops and any test comparing two loads would agree
+      // however they were propagated.
+      '<style>.a{color:red;display:linear;width:10vw;height:20vh;font-size:2rem;margin:3sp}</style>',
       '<script thread="main">globalThis.__mts = 1;</script>',
       '<script thread="background">globalThis.__bts = 1;</script>',
       '</lynx>',
@@ -728,6 +918,8 @@ describe('Template Manager', () => {
       return templateManager.fetchBundle(
         url,
         Promise.resolve(mockLynxViewInstance),
+        mockLynxView,
+        transforms,
         transforms,
         transforms,
         transforms,
@@ -742,12 +934,12 @@ describe('Template Manager', () => {
 
       const bundle = templateManager.getBundle(url);
       expect(bundle).toBeDefined();
-      // The engine hard-codes a markup bundle's config, so these are the values
-      // a native XML bundle would carry too.
       expect(bundle!.config).toMatchObject({
         cardType: 'react',
         isLazy: 'false',
         enableCSSSelector: 'true',
+        defaultDisplayLinear: 'false',
+        asyncRedirect: 'false',
       });
       expect(bundle!.styleSheet).toBeDefined();
       expect(Object.keys(bundle!.lepusCode ?? {})).toStrictEqual(['root']);
@@ -791,9 +983,10 @@ describe('Template Manager', () => {
      * binary reader takes over. If it were reordered, adapted, or given the wrong
      * transform flags on the way through, these would diverge.
      *
-     * The `StyleInfo` payload is copied out of the message before it is posted:
-     * the worker transfers that `ArrayBuffer`, so reading it afterwards would
-     * find it detached.
+     * Binary payloads are copied out of the message before it is posted: the
+     * worker transfers their `ArrayBuffer`s, so reading them afterwards would
+     * find them detached. The `StyleInfo` payload is a decoded style sheet,
+     * recorded by its style content.
      */
     test('is indistinguishable from loading the bundle compiled from it', async () => {
       const compiled = encodeLynxXML(markupSource);
@@ -801,7 +994,8 @@ describe('Template Manager', () => {
       const bundleBytes = (compiled as { buffer: Uint8Array }).buffer;
 
       function recordSections() {
-        const seen: { label: number; bytes?: number[] }[] = [];
+        const seen: { label: number; bytes?: number[]; style?: string[] }[] =
+          [];
         const original = globalThis.postMessage;
         const spy = rstest.spyOn(globalThis, 'postMessage')
           .mockImplementation(
@@ -811,6 +1005,14 @@ describe('Template Manager', () => {
                   label: message.label,
                   ...(message.data instanceof ArrayBuffer
                     ? { bytes: Array.from(new Uint8Array(message.data)) }
+                    : {}),
+                  ...(typeof message.data?.styleContent === 'string'
+                    ? {
+                      style: [
+                        message.data.styleContent,
+                        message.data.fontFaceContent,
+                      ],
+                    }
                     : {}),
                 });
               }
@@ -832,9 +1034,9 @@ describe('Template Manager', () => {
         return recorder.seen;
       }
 
-      // Run under both flag settings. The card carries `vw`, `vh` and `rem`, so
-      // the transforms genuinely move the decoded style bytes - which is what
-      // makes this sensitive to the flags being carried into the recursive
+      // Run under both flag settings. The card carries `vw`, `vh`, `rem` and
+      // `sp`, so the transforms genuinely move the decoded style bytes - which is
+      // what makes this sensitive to the flags being carried into the recursive
       // `handleStream` call rather than defaulted or dropped along the way.
       for (const transforms of [false, true]) {
         const suffix = transforms ? 'transformed' : 'plain';

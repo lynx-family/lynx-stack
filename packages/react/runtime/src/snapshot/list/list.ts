@@ -1,13 +1,20 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { maybePromise } from '../../utils.js';
+import { cardLifetime } from '../../core/card-lifetime.js';
+import { maybePromise } from '../../shared/utils.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 import { applyRefQueue } from '../snapshot/workletRef.js';
 
-export const gSignMap: Record<number, Map<number, SnapshotInstance>> = {};
-export const gRecycleMap: Record<number, Map<string, Map<number, SnapshotInstance>>> = {};
+export const gSignMap: Record<number, Map<number, SnapshotInstance>> = /*#__PURE__*/ cardLifetime(
+  'listSignMap',
+  () => ({}),
+);
+export const gRecycleMap: Record<number, Map<string, Map<number, SnapshotInstance>>> = /*#__PURE__*/ cardLifetime(
+  'listRecycleMap',
+  () => ({}),
+);
 const gParentWeakMap: WeakMap<SnapshotInstance, unknown> = /*#__PURE__*/ new WeakMap();
 const resolvedPromise = /* @__PURE__ */ Promise.resolve();
 
@@ -59,7 +66,7 @@ export function componentAtIndexFactory(
       // Kept as a safeguard in case the callback is somehow invoked after list removal.
       throw new Error('componentAtIndex called on removed list');
     }
-    /* v8 ignore end */
+    /* v8 ignore stop */
 
     const platformInfo = childCtx.__listItemPlatformInfo ?? {};
 
@@ -142,7 +149,16 @@ export function componentAtIndexFactory(
         return sign;
       } else {
         const newCtx = childCtx.takeElements();
-        signMap.set(sign, newCtx);
+        for (const id in gSignMap) {
+          if (gSignMap[id]!.get(sign) === childCtx) {
+            gSignMap[id]!.set(sign, newCtx);
+          }
+          gRecycleMap[id]?.forEach((pool) => {
+            if (pool.get(sign) === childCtx) {
+              pool.set(sign, newCtx);
+            }
+          });
+        }
       }
     }
 

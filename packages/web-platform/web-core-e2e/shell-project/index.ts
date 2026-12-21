@@ -171,6 +171,10 @@ if (casename) {
   if (casename2) {
     lynxView.setAttribute('lynx-group-id', '2');
   }
+  for (const name of ['lynx-group-id', 'lynx-group-scope']) {
+    const value = searchParams.get(name);
+    if (value) lynxView.setAttribute(name, value);
+  }
   if (casename === 'api-nativemodules-call-delay') {
     setTimeout(() => {
       lynxView.onNativeModulesCall = (name, data, moduleName) => {

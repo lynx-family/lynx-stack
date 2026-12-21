@@ -15,7 +15,10 @@ use std::{cell::RefCell, collections::HashMap};
 
 use once_cell::sync::Lazy;
 use swc_core::{
-  common::{comments::Comments, util::take::Take, Mark, Span, Spanned, SyntaxContext, DUMMY_SP},
+  common::{
+    comments::Comments, errors::HANDLER, util::take::Take, Mark, Span, Spanned, SyntaxContext,
+    DUMMY_SP,
+  },
   ecma::{
     ast::{JSXExpr, *},
     utils::{is_literal, private_ident},
@@ -946,24 +949,35 @@ where
                     }
                   }
                 }
-                JSXAttrName::JSXNamespacedName(JSXNamespacedName { ns, name, .. }) => {
-                  let attr_name: AttrName = AttrName::from_ns(ns.clone().into(), name.clone().into());
-                  match attr_name {
-                    AttrName::WorkletEvent(..) | AttrName::WorkletRef(..) => {
+                JSXAttrName::JSXNamespacedName(ns_name) => {
+                  let span = ns_name.span();
+                  let ns_sym = ns_name.ns.sym.clone();
+                  let name_sym = ns_name.name.sym.clone();
+                  match AttrName::from_ns(ns_name.ns.clone().into(), ns_name.name.clone().into()) {
+                    Some(
+                      attr_name
+                      @ (AttrName::WorkletEvent(..)
+                      | AttrName::WorkletRef(..)
+                      | AttrName::Gesture(..)),
+                    ) => {
                       self.dynamic_parts.push(DynamicPart::Attr(
                         *jsx_attr_value((*value).clone()),
                         self.element_index,
-                        attr_name.clone(),
+                        attr_name,
                       ));
                     }
-                    AttrName::Gesture(..) => {
-                      self.dynamic_parts.push(DynamicPart::Attr(
-                        *jsx_attr_value((*value).clone()),
-                        self.element_index,
-                        attr_name.clone(),
-                      ));
+                    _ => {
+                      HANDLER.with(|handler| {
+                        handler
+                          .struct_span_err(
+                            span,
+                            &format!(
+                              "Unsupported namespaced attribute `{ns_sym}:{name_sym}` on built-in element",
+                            ),
+                          )
+                          .emit()
+                      });
                     }
-                    _ => todo!(),
                   }
                 }
                 #[cfg(swc_ast_unknown)]

@@ -21,6 +21,11 @@ export default {
           /@lynx-js/,
           /compiler-nodiff-runtime3/,
           path.dirname(require.resolve('@lynx-js/react/package.json')) + path.sep,
+          path.dirname(
+            createRequire(require.resolve('@lynx-js/react/package.json')).resolve(
+              '@lynx-js/lynx-runtime/package.json',
+            ),
+          ) + path.sep,
           path.resolve(__dirname, '../../../../runtime'),
           ReactRefreshRspackPlugin.loader,
         ],

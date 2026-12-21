@@ -1,13 +1,13 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-// import { createContext, createElement } from 'preact/compat';
-// import { useState } from 'preact/hooks';
 import type { ComponentChild, ContainerNode } from 'preact';
 import { render } from 'preact';
 import type { ReactNode } from 'react';
 
-import type { DataProcessorDefinition } from '../../lynx-api.js';
+import type { DataProcessorDefinition } from '../../core/lynx-data-processors.js';
+import { flushDelayedElementTemplateGlobalEvents } from '../background/hydration-listener.js';
+import type { BackgroundPageRootInstance } from '../background/instance.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
 import { __root } from '../runtime/page/root-instance.js';
 
@@ -59,9 +59,16 @@ export const root: Root = {
       if (__PROFILE__) {
         profileStart('ReactLynx::renderBackground');
       }
-      render(jsx as ComponentChild, __root as unknown as ContainerNode);
-      if (__PROFILE__) {
-        profileEnd();
+      try {
+        render(jsx as ComponentChild, __root as unknown as ContainerNode);
+        flushDelayedElementTemplateGlobalEvents();
+      } catch (error) {
+        (__root as BackgroundPageRootInstance).ownerDocument.timing?.clearPipeline();
+        throw error;
+      } finally {
+        if (__PROFILE__) {
+          profileEnd();
+        }
       }
     }
   },

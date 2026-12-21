@@ -8,35 +8,14 @@ import styleReference from '@lynx-js/skill-vanilla-lynx/references/style.md?raw'
 
 import {
   LYNX_XML_ENGINE_VERSION,
-  LYNX_XML_HTML_FRAGMENT_INSTRUCTIONS,
-  LYNX_XML_HTML_FRAGMENT_SYSTEM_PROMPT,
   LYNX_XML_SYSTEM_PROMPT,
   buildLynxXmlSystemPrompt,
 } from '../src/index.js';
 import type { BuildLynxXmlSystemPromptOptions } from '../src/index.js';
 
 const PROMPT_MODES: [string, BuildLynxXmlSystemPromptOptions][] = [
-  ['direct', {}],
-  ['template', { enableHtmlFragment: true }],
+  ['page', {}],
   ['style-preset', { stylePreset: 'default' }],
-  ['script-reuse', { enableScriptReuse: true }],
-  ['template-style-preset', {
-    enableHtmlFragment: true,
-    stylePreset: 'default',
-  }],
-  ['template-script-reuse', {
-    enableHtmlFragment: true,
-    enableScriptReuse: true,
-  }],
-  ['style-preset-script-reuse', {
-    stylePreset: 'default',
-    enableScriptReuse: true,
-  }],
-  ['template-style-preset-script-reuse', {
-    enableHtmlFragment: true,
-    stylePreset: 'default',
-    enableScriptReuse: true,
-  }],
 ];
 
 describe('buildLynxXmlSystemPrompt', () => {
@@ -75,21 +54,26 @@ describe('buildLynxXmlSystemPrompt', () => {
   test('keeps the exported prompts aligned with their generation modes', () => {
     expect(LYNX_XML_ENGINE_VERSION).toBe('4.2');
     expect(LYNX_XML_SYSTEM_PROMPT).toBe(buildLynxXmlSystemPrompt());
-    expect(LYNX_XML_HTML_FRAGMENT_SYSTEM_PROMPT).toBe(buildLynxXmlSystemPrompt({
-      enableHtmlFragment: true,
-    }));
-    expect(LYNX_XML_HTML_FRAGMENT_SYSTEM_PROMPT).toContain(
-      LYNX_XML_HTML_FRAGMENT_INSTRUCTIONS,
-    );
   });
 
   test('treats explicitly disabled features as the default mode', () => {
     expect(buildLynxXmlSystemPrompt({
-      enableHtmlFragment: false,
-      enableScriptReuse: false,
       stylePreset: false,
     })).toBe(LYNX_XML_SYSTEM_PROMPT);
   });
+
+  test.each(PROMPT_MODES)(
+    'keeps main-thread authoring rules without skill tooling in %s',
+    (_mode, options) => {
+      const prompt = buildLynxXmlSystemPrompt(options);
+      expect(prompt).toContain('`lynx.SystemInfo` on the main thread');
+      expect(prompt).toContain('`Intl` is not built in');
+      expect(prompt).not.toMatch(
+        /globalThis\.SystemInfo|NativeModules|thread="background"|getJSContext|cross-thread|Rspeedy|assets\/examples|SKILL_DIR|check-lynxml|--json/u,
+      );
+      expect(prompt).toContain('`event.ref`');
+    },
+  );
 
   test.each(PROMPT_MODES)(
     'preserves the upstream CSS property lists for %s',
@@ -113,48 +97,52 @@ describe('buildLynxXmlSystemPrompt', () => {
     },
   );
 
-  test('uses ctx helpers as the Template plus ScriptReuse mutation surface', () => {
-    const prompt = buildLynxXmlSystemPrompt({
-      enableHtmlFragment: true,
-      enableScriptReuse: true,
-    });
-    const helperSignatures = [
-      'ctx.createView()',
-      'ctx.createScrollView()',
-      'ctx.createText(value)',
-      'ctx.createImage()',
-      'ctx.append(parent, child)',
-      'ctx.replaceChildren(parent, children)',
-      'ctx.setText(textNode, value)',
-      'ctx.setClasses(node, classes)',
-      'ctx.setAttribute(node, name, value)',
-      'ctx.setInlineStyles(node, styles)',
-      'ctx.listen(eventName, handler)',
-      'ctx.emit(eventName, data)',
-      'ctx.flush()',
-    ];
-
-    for (const signature of helperSignatures) {
-      expect(prompt).toContain(signature);
-    }
-    expect(prompt).toContain('Treat ElementRef values as opaque handles');
-    expect(prompt).toContain('Do not call raw Element PAPI');
-    expect(prompt).not.toContain('ctx.pageId');
-    expect(prompt).not.toMatch(/__[A-Z]/u);
-    expect(prompt).not.toContain('lynx.getCoreContext()');
-    expect(prompt).not.toContain('localContext.dispatchEvent');
-    expect(prompt).toContain(
-      'ctx.replaceChildren removes listeners from discarded subtrees',
-    );
-  });
-
-  test('keeps raw Element PAPI guidance outside Template plus ScriptReuse', () => {
-    const prompt = buildLynxXmlSystemPrompt({ enableScriptReuse: true });
-
-    expect(prompt).toContain('`__CreateView(pageId: number)`');
-    expect(prompt).toContain('`__SetAttribute');
-    expect(prompt).toContain('`__AppendElement');
-  });
+  test.each(PROMPT_MODES)(
+    'selects compatible page and lifecycle APIs for %s',
+    (_mode, options) => {
+      const prompt = buildLynxXmlSystemPrompt(options);
+      expect(prompt).not.toMatch(
+        /<template>|createFragment|definePage|ctx\.|genui-page|var LynxRuntime/u,
+      );
+      expect(prompt).toContain('__AddEventListener');
+      expect(prompt).toContain('__RemoveEventListener');
+      expect(prompt).toContain('opaque main-thread handle');
+      expect(prompt).toContain('__SetAttribute');
+      expect(prompt).toContain('one <page class="..."> directly inside <lynx>');
+      expect(prompt).toContain('__GetPageElement()');
+      expect(prompt).toContain('__QuerySelector(page, "#count", {})');
+      expect(prompt).not.toMatch(
+        /__CreatePage|Do not put UI markup|create the initial Element PAPI tree/u,
+      );
+      expect(prompt).toContain('LynxRuntime.onRenderPage');
+      expect(prompt).toContain('LynxRuntime.onUpdateData');
+      expect(prompt).toContain('LynxRuntime.flushElementTree(options)');
+      expect(prompt).toContain('LynxRuntime.onDestroy');
+      expect(prompt).not.toMatch(
+        /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/lynx-xml/skill/references/source-blocks.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/lynx-xml/skill/references/page.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/element-papi.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/element-events.md',
+      );
+      expect(prompt).toContain(
+        '### @lynx-js/skill-vanilla-lynx/references/style.md',
+      );
+      expect(prompt).toContain('__CreateElement(tag: string, pageId: number)');
+      expect(prompt).toContain('__CreateElement(tag, pageId)');
+      expect(prompt).not.toMatch(
+        /__CreateEvent|__DispatchEvent|__StopPropagation|__StopImmediatePropagation/u,
+      );
+    },
+  );
 
   test('supports a validated engine version and caller appendix', () => {
     const prompt = buildLynxXmlSystemPrompt({

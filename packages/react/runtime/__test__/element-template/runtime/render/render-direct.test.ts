@@ -14,7 +14,6 @@ import { setRoot } from '../../../../src/element-template/runtime/page/root-inst
 import { renderMainThread } from '../../../../src/element-template/runtime/render/render-main-thread.js';
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -23,6 +22,7 @@ import { resetTemplateId } from '../../../../src/element-template/runtime/templa
 import { clearMainThreadDynamicAttrState } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 beforeEach(() => {
   globalThis.__MAIN_THREAD__ = true;
@@ -46,7 +46,10 @@ beforeEach(() => {
       compiledTemplate: {
         kind: 'element',
         type: 'view',
-        attributesArray: [{ kind: 'slot', key: 'id', attrSlotIndex: 0 }],
+        attributesArray: [
+          { kind: 'slot', key: 'id', attrSlotIndex: 0 },
+          { kind: 'slot', key: 'main-thread:ref', attrSlotIndex: 1 },
+        ],
       },
     },
   ]);
@@ -69,7 +72,7 @@ describe('direct first-screen materialization', () => {
       ...previousWorkletImpl,
       _refImpl: { updateWorkletRef: () => events.push('attach-ref') },
     } as typeof globalThis.lynxWorkletImpl;
-    __etAttrPlanMap['__Card__:_et_direct_leaf'] = [1, adaptMTRefAttrSlot];
+    setEtAttrPlan('__Card__:_et_direct_leaf', [1, adaptMTRefAttrSlot]);
     const create = globalThis.__CreateElementTemplate;
     vi.spyOn(globalThis, '__CreateElementTemplate').mockImplementation((...args) => {
       events.push(`create:${args[0]}`);
@@ -320,7 +323,7 @@ describe('direct first-screen materialization', () => {
   it('keeps a reused vnode attribute array raw while preparing handle-specific event markers', () => {
     const callback = vi.fn();
     const attributes = ['ready', callback];
-    __etAttrPlanMap['__Card__:_et_direct_leaf'] = [1, adaptEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_direct_leaf', [1, adaptEventAttrSlot]);
     const vnode = h('__Card__:_et_direct_leaf', { attributeSlots: attributes });
     const create = vi.spyOn(globalThis, '__CreateElementTemplate');
 
@@ -411,18 +414,19 @@ describe('direct first-screen materialization', () => {
     expect(create).toHaveBeenCalledWith(
       'list',
       expect.objectContaining({ id: 'feed', 'component-at-index': expect.any(Function) }),
-      null,
+      [[elementTemplateRegistry.get(-1), elementTemplateRegistry.get(-2)]],
       -3,
-      { listChildren: [elementTemplateRegistry.get(-1), elementTemplateRegistry.get(-2)] },
+      {},
     );
     expect(result.rootRefs).toEqual([elementTemplateRegistry.get(-3)]);
-    expect(result.rootSubtreeHandles).toEqual([[]]);
+    expect(result.rootSubtreeHandles).toEqual([[{ uid: -3, ref: elementTemplateRegistry.get(-3)! }]]);
   });
 
   it.each([undefined, true, false])('creates an empty typed list for a non-rendering slot (%s)', (children) => {
     const create = vi.spyOn(globalThis, '__CreateTypedElementTemplate');
     const result = renderToElementTemplate(h('list', { $0: children }));
-    expect(create.mock.calls[0]?.[4]).toEqual({ listChildren: [] });
+    expect(create.mock.calls[0]?.[2]).toBeNull();
+    expect(create.mock.calls[0]?.[4]).toEqual({});
     expect(result.rootRefs).toHaveLength(1);
   });
 

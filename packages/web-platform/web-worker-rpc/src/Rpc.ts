@@ -463,6 +463,8 @@ export class Rpc {
         });
         const retHandler = Rpc.createRetEndpoint(this.nextRetId);
         this.registerHandler(retHandler!, (returnValue, error) => {
+          // Every call registers its own handler, and only gets one reply.
+          this.#handlerMap.delete(retHandler.name);
           if (error) reject();
           resolve(returnValue);
         });

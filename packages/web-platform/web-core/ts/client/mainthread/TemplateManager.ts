@@ -4,15 +4,20 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { TemplateSectionLabel } from '../../constants.js';
+import { TemplateSectionLabel, templateAcceptHeader } from '../../constants.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import { toInterceptedUrl } from '../transferredResponse.js';
+import { dispatchFetchEvent } from './LynxFetchEvent.js';
 import type {
   MainMessage,
   LoadTemplateMessage,
+  MarkupStylesMessage,
+  MarkupSourceMessage,
   SectionMessage,
   InitMessage,
 } from '../decodeWorker/types.js';
 import type { PageConfig, DecodedTemplate } from '../../types/index.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 
 const wasm = import(
   /* webpackMode: "eager" */
@@ -44,12 +49,20 @@ export class TemplateManager {
     this.#ensureWorker();
   }
 
+  /**
+   * Loads and decodes the bundle at `url`, or reuses the one already loaded.
+   *
+   * @param fetchEventTarget the `<lynx-view>` that loads the bundle. Its
+   * `fetch` event is fired before the bundle is fetched.
+   */
   public fetchBundle(
     url: string,
     lynxViewInstancePromise: Promise<LynxViewInstance>,
+    fetchEventTarget: EventTarget,
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
+    transformSP: boolean,
     overrideConfig?: Record<string, string>,
   ): Promise<void> {
     if (this.#bundles.has(url)) {
@@ -79,9 +92,11 @@ export class TemplateManager {
       const promise = this.#load(
         url,
         lynxViewInstancePromise,
+        fetchEventTarget,
         transformVW,
         transformVH,
         transformREM,
+        transformSP,
         overrideConfig,
       );
       this.#loadingPromises.set(url, promise);
@@ -92,9 +107,11 @@ export class TemplateManager {
   async #load(
     url: string,
     lynxViewInstancePromise: Promise<LynxViewInstance>,
+    fetchEventTarget: EventTarget,
     transformVW: boolean,
     transformVH: boolean,
     transformREM: boolean,
+    transformSP: boolean,
     overrideConfig?: Partial<PageConfig>,
   ): Promise<void> {
     const currentTime = performance.now() + performance.timeOrigin;
@@ -107,21 +124,118 @@ export class TemplateManager {
     });
     this.#lynxViewInstancesMap.set(url, lynxViewInstancePromise);
 
-    await this.#ensureWorker();
-
-    const msg: LoadTemplateMessage = {
-      type: 'load',
-      url,
-      fetchUrl: (new URL(url, location.href)).toString(),
-      transformVW,
-      transformVH,
-      transformREM,
-      overrideConfig,
-    };
-    this.#worker!.postMessage(msg);
+    const fetchUrl = (new URL(url, location.href)).toString();
+    // The event is fired here rather than from the decode worker, so that an
+    // unanswered event costs no round trip. An answered one only hands the
+    // response body over; the worker still reads and decodes it.
+    let respondedResponse: ReturnType<typeof dispatchFetchEvent>;
+    try {
+      respondedResponse = dispatchFetchEvent(
+        fetchEventTarget,
+        new Request(fetchUrl, {
+          headers: { 'Accept': templateAcceptHeader },
+        }),
+      );
+    } catch (error) {
+      // Such as a url with credentials, which `fetch()` rejects as well. Fail
+      // after the first `await`, once `fetchBundle` has recorded this load.
+      respondedResponse = Promise.reject(error);
+    }
+    try {
+      const [, transferable] = await Promise.all([
+        this.#ensureWorker(),
+        respondedResponse,
+      ]);
+      const msg: LoadTemplateMessage = {
+        type: 'load',
+        url,
+        fetchUrl,
+        transformVW,
+        transformVH,
+        transformREM,
+        transformSP,
+        overrideConfig,
+        response: transferable?.response,
+      };
+      // Throws a `DataCloneError` when the body was already transferred, such
+      // as one `Response` given to the events of two urls.
+      this.#worker!.postMessage(msg, transferable?.transfer ?? []);
+    } catch (error) {
+      this.#fail(url, error as Error);
+      throw error;
+    }
     return new Promise<void>((resolve, reject) => {
       this.#pendingResolves.set(url, { resolve, reject });
     });
+  }
+
+  // Unlike the template, markup resources belong to the requesting view.
+  // A cached template may be reused with different fetch listeners.
+  #requestMarkup<T>(
+    request: MarkupSourceMessage | MarkupStylesMessage,
+    transfer: Transferable[] = [],
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
+      const { port1, port2 } = new MessageChannel();
+      const abort = () => {
+        port1.postMessage('abort');
+        port1.close();
+        reject(signal!.reason);
+      };
+      port1.onmessage = ({ data }: MessageEvent<T | string>) => {
+        signal?.removeEventListener('abort', abort);
+        port1.close();
+        if (typeof data === 'string') reject(new Error(data));
+        else resolve(data);
+      };
+      this.#worker!.postMessage(request, [port2, ...transfer]);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  async fetchMarkupSource(
+    target: EventTarget,
+    src: string,
+    signal: AbortSignal,
+  ) {
+    const intercepted = toInterceptedUrl(src)
+      ? await dispatchFetchEvent(target, new Request(src, { signal }))
+      : undefined;
+    return this.#requestMarkup<Blob>(
+      { type: 'markupSource', src, response: intercepted?.response },
+      intercepted?.transfer,
+      signal,
+    );
+  }
+
+  async compileMarkupStyles(
+    sources: MarkupStylesMessage['sources'],
+    enableCSSSelector: boolean,
+    transforms: MarkupStylesMessage['transforms'],
+  ) {
+    const sheet = await this.#requestMarkup<DecodedStyleSheet>({
+      type: 'markupStyles',
+      sources,
+      enableCSSSelector,
+      transforms,
+    });
+    const { wasmInstance } = await wasm;
+    return wasmInstance.StyleSheetResource.fromDecodedStyleSheet(
+      sheet.styleContent,
+      sheet.fontFaceContent,
+      sheet.cssOgMap,
+      document,
+    );
+  }
+
+  #fail(url: string, error: Error) {
+    console.error(`Error decoding bundle ${url}:`, error.message);
+    this.#cleanup(url);
+    this.#removeBundle(url);
+    this.#rejectPromise(url, error);
+    this.#loadingPromises.delete(url);
   }
 
   #resolvePromise(url: string) {
@@ -197,11 +311,7 @@ export class TemplateManager {
         this.#handleSection(msg, lynxViewInstancePromise);
         break;
       case 'error':
-        console.error(`Error decoding bundle ${url}:`, msg.error);
-        this.#cleanup(url);
-        this.#removeBundle(url);
-        this.#rejectPromise(url, new Error(msg.error));
-        this.#loadingPromises.delete(url);
+        this.#fail(url, new Error(msg.error));
         break;
       case 'done':
         this.#cleanup(url);
@@ -243,8 +353,11 @@ export class TemplateManager {
         break;
       }
       case TemplateSectionLabel.StyleInfo: {
-        const resource = new StyleSheetResource(
-          new Uint8Array(data as ArrayBuffer),
+        const styleSheet = data as DecodedStyleSheet;
+        const resource = StyleSheetResource.fromDecodedStyleSheet(
+          styleSheet.styleContent,
+          styleSheet.fontFaceContent,
+          styleSheet.cssOgMap,
           document,
         );
         const bundle = this.#loadingBundles.get(url);

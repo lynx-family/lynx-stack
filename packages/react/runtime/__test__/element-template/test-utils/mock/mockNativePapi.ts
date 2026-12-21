@@ -31,10 +31,12 @@ export interface MockNativePapi {
   mockSetAttribute: any;
   mockSerializeElementTemplate: any;
   mockSetElementTemplateAttributeSlot: any;
+  mockSetListItemInfoOfTemplate: any;
   mockInsertElementTemplateNodeIntoSlot: any;
   mockRemoveElementTemplateNodeFromSlot: any;
   mockReportError: any;
   mockFlushElementTree: any;
+  mockGetElementByAttrSlot: any;
   cleanup: () => void;
 }
 
@@ -81,18 +83,15 @@ export function installMockNativePapi(
     handleId: number,
     options?: unknown,
   ) => {
-    const createLog = [
+    nativeLog.push([
       '__CreateElementTemplate',
       templateKey,
       bundleUrl,
       attributeSlots,
       childSlots,
       handleId,
-    ];
-    if (options !== undefined) {
-      createLog.push(options);
-    }
-    nativeLog.push(createLog);
+      options,
+    ]);
 
     if (!templateRepo.has(templateKey)) {
       throw new Error(
@@ -333,6 +332,16 @@ export function installMockNativePapi(
     },
   );
 
+  const mockSetListItemInfoOfTemplate = vi.fn().mockImplementation(
+    (nativeRef: unknown, platformInfo: unknown) => {
+      nativeLog.push(['__SetListItemInfoOfTemplate', formatNode(nativeRef), platformInfo]);
+      if (isRecord(nativeRef)) {
+        const options = isRecord(nativeRef['__options']) ? nativeRef['__options'] : {};
+        nativeRef['__options'] = { ...options, __listItemPlatformInfo: platformInfo };
+      }
+    },
+  );
+
   const mockRemoveElementTemplateNodeFromSlot = vi.fn().mockImplementation(
     (nativeRef: unknown, childSlotIndex: number, node: unknown) => {
       nativeLog.push([
@@ -347,8 +356,44 @@ export function installMockNativePapi(
     },
   );
 
-  const mockFlushElementTree = vi.fn().mockImplementation((element: unknown, options: unknown) => {
-    nativeLog.push(['__FlushElementTree', formatNode(element), options]);
+  const mockFlushElementTree = vi.fn().mockImplementation((element: unknown, flushOptions?: FlushOptions) => {
+    nativeLog.push(['__FlushElementTree', formatNode(element), flushOptions]);
+  });
+
+  const rootTargets = new WeakMap<object, object>();
+  const getOrCreateRootTarget = (targetHandle: CompiledTemplateNode): object => {
+    let target = rootTargets.get(targetHandle);
+    if (!target) {
+      target = Object.create(targetHandle) as object;
+      attachMockNativeId(target);
+      rootTargets.set(targetHandle, target);
+    }
+    return target;
+  };
+  const mockGetElementByAttrSlot = vi.fn((handle: CompiledTemplateNode, slot: number) => {
+    if (typeof handle.__typedElementType === 'string') {
+      return slot === 0 ? getOrCreateRootTarget(handle) : null;
+    }
+    function findTarget(definition: unknown, element: unknown): object | null {
+      if (!isRecord(definition) || !isRecord(element)) return null;
+      const descriptors = definition['attributesArray'] as Array<{ kind: string; attrSlotIndex?: number }> | undefined;
+      if (descriptors?.some(descriptor => descriptor.kind !== 'static' && descriptor.attrSlotIndex === slot)) {
+        if (element !== handle) {
+          if (typeof element['__mockNativeId'] !== 'number') attachMockNativeId(element);
+          return element;
+        }
+        // Even a root target is an ElementRef distinct from the ET handle.
+        return getOrCreateRootTarget(handle);
+      }
+      const definitions = definition['children'] as unknown[] | undefined;
+      const elements = element['children'] as unknown[] | undefined;
+      for (const [index, child] of (definitions ?? []).entries()) {
+        const target = findTarget(child, elements?.[index]);
+        if (target) return target;
+      }
+      return null;
+    }
+    return findTarget(handle.__compiledTemplate, handle);
   });
 
   vi.stubGlobal('__CreateElementTemplate', mockCreateCompiledElementTemplate);
@@ -361,17 +406,18 @@ export function installMockNativePapi(
   vi.stubGlobal('__SetID', mockSetID);
   vi.stubGlobal('__GetElementUniqueID', vi.fn().mockImplementation(getElementUniqueID));
   vi.stubGlobal('__SetAttributeOfElementTemplate', mockSetElementTemplateAttributeSlot);
+  vi.stubGlobal('__SetListItemInfoOfTemplate', mockSetListItemInfoOfTemplate);
   vi.stubGlobal('__InsertNodeToElementTemplate', mockInsertElementTemplateNodeIntoSlot);
   vi.stubGlobal('__RemoveNodeFromElementTemplate', mockRemoveElementTemplateNodeFromSlot);
   vi.stubGlobal('__SerializeElementTemplate', mockSerializeElementTemplate);
   vi.stubGlobal('__FlushElementTree', mockFlushElementTree);
+  vi.stubGlobal('__GetElementByAttrSlot', mockGetElementByAttrSlot);
   const currentLynx = (globalThis as unknown as { lynx?: any }).lynx;
   const baseLynx = (currentLynx && typeof currentLynx === 'object') ? currentLynx : {};
   const baseGetNativeApp = typeof baseLynx.getNativeApp === 'function'
     ? baseLynx.getNativeApp
     : undefined;
-  vi.stubGlobal('lynx', {
-    ...baseLynx,
+  Object.assign(baseLynx, {
     getNativeApp: () => ({
       ...baseGetNativeApp?.call(baseLynx),
       createJSObjectDestructionObserver: mockCreateJSObjectDestructionObserver,
@@ -391,10 +437,12 @@ export function installMockNativePapi(
     mockSetAttribute: mockSetAttribute,
     mockSerializeElementTemplate: mockSerializeElementTemplate,
     mockSetElementTemplateAttributeSlot: mockSetElementTemplateAttributeSlot,
+    mockSetListItemInfoOfTemplate,
     mockInsertElementTemplateNodeIntoSlot: mockInsertElementTemplateNodeIntoSlot,
     mockRemoveElementTemplateNodeFromSlot: mockRemoveElementTemplateNodeFromSlot,
     mockReportError: mockReportError,
     mockFlushElementTree: mockFlushElementTree,
+    mockGetElementByAttrSlot,
     cleanup: (): void => {
       const errorCalls = mockReportError.mock.calls;
       if (clearTemplatesOnCleanup) {

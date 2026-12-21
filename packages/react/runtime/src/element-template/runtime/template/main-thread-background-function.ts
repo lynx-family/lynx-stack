@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { clearDelayedRunOnBackgroundFunctions, retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
+import { retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { createBackgroundFunctionHandle } from '../../../core/background-function/handle.js';
 import {
@@ -11,7 +11,8 @@ import {
   runOnBackground,
 } from '../../../core/background-function/run-on-background.js';
 import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
-import { isRunOnBackgroundEnabled } from '../../../worklet-runtime/jsFunctionLifecycle.js';
+import { isSdkVersionGt } from '../../../core/version.js';
+import { disposeWorkletRuntime, resetWorkletRuntimeForReload } from '../../../worklet-runtime/bindings/lifecycle.js';
 
 type BackgroundFunctionCtx = Parameters<typeof registerBackgroundFunctionCtx>[0];
 type RetainableMainThreadCtx = Parameters<typeof retainWorkletCtx>[0];
@@ -28,11 +29,13 @@ export const transformToWorklet = createBackgroundFunctionHandle;
 export { runOnBackground };
 
 export function registerMainThreadBackgroundFunctionCtx(ctx: MainThreadBackgroundFunctionCtx): void {
-  if (__JS__ && isRunOnBackgroundEnabled()) {
+  if (__JS__ && isSdkVersionGt(2, 15)) {
     registerBackgroundFunctionCtx(ctx as BackgroundFunctionCtx);
   }
 }
 
+// Track the input before Native takes ownership. If Native rejects it, collection
+// must still release its already-registered background execution; slot state commits later.
 export function retainMainThreadBackgroundFunctionCtx(ctx: MainThreadBackgroundFunctionCtx): void {
   retainWorkletCtx(ctx as RetainableMainThreadCtx);
 }
@@ -43,6 +46,11 @@ export function resetElementTemplateBackgroundFunctionRuntime(): void {
 }
 
 export function resetElementTemplateMainThreadBackgroundFunctionRuntime(): void {
-  clearDelayedRunOnBackgroundFunctions();
+  resetWorkletRuntimeForReload();
+  resetFunctionCallReturnListener();
+}
+
+export function disposeElementTemplateMainThreadBackgroundFunctionRuntime(): void {
+  disposeWorkletRuntime();
   resetFunctionCallReturnListener();
 }

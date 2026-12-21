@@ -73,6 +73,13 @@ function toolCalls() {
 }
 
 /** Exercise real Mastra multi-step execution without any model or network I/O. */
+function modelOutput(options: ModelCallOptions, enabled = false): string {
+  const text = enabled ? 'generated output' : 'generation disabled';
+  return JSON.stringify(options.prompt).includes('<!doctype lynx>')
+    ? lynxXmlTestText(text)
+    : text;
+}
+
 const model = {
   specificationVersion: 'v2' as const,
   provider: 'image-test',
@@ -83,7 +90,7 @@ const model = {
     return Promise.resolve({
       content: needsImage ? toolCalls() : [{
         type: 'text' as const,
-        text: enabled ? 'generated output' : 'generation disabled',
+        text: modelOutput(options, enabled),
       }],
       finishReason: needsImage ? 'tool-calls' as const : 'stop' as const,
       usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -92,10 +99,7 @@ const model = {
   },
   doStream: (options: ModelCallOptions) => {
     const { enabled, needsImage } = imageStep(options);
-    const text = enabled ? 'generated output' : 'generation disabled';
-    const output = JSON.stringify(options.prompt).includes('<!doctype lynx>')
-      ? lynxXmlTestText(text)
-      : text;
+    const output = modelOutput(options, enabled);
     return Promise.resolve({
       stream: readableStream([
         { type: 'stream-start' as const, warnings: [] },
@@ -304,7 +308,10 @@ describe('shared image generation capability', () => {
 
   test.each(services)(
     '%s executes image generation with a fresh budget on cached and uncached requests',
-    async (_name, create) => {
+    async (name, create) => {
+      const output = name === 'Lynx XML'
+        ? lynxXmlTestText
+        : (text: string) => text;
       const service = create();
       const messages = [{
         role: 'user' as const,
@@ -312,16 +319,16 @@ describe('shared image generation capability', () => {
       }];
       for (const opts of [{}, {}, {}, {}, {}, { disableAgentCache: true }]) {
         const result = await service.generateRaw(messages, opts);
-        expect(result.text).toBe('generated output');
+        expect(result.text).toBe(output('generated output'));
       }
       expect(imageCalls).toHaveLength(6);
       const disabled = await service.generateRaw(messages, {
         enableImageGeneration: false,
       });
-      expect(disabled.text).toBe('generation disabled');
+      expect(disabled.text).toBe(output('generation disabled'));
       expect(imageCalls).toHaveLength(6);
       const enabled = await service.generateRaw(messages);
-      expect(enabled.text).toBe('generated output');
+      expect(enabled.text).toBe(output('generated output'));
       expect(imageCalls).toHaveLength(7);
     },
   );

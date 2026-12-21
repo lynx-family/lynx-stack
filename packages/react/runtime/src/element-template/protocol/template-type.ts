@@ -44,7 +44,7 @@ export function elementTemplateIdentityKey(
 
 /**
  * The full `${globDynamicComponentEntry}:${templateKey}` tag the transform bakes
- * into compiled templates and uses as the `__etAttrPlanMap` key. It always keeps
+ * into compiled templates for attribute-plan lookup (`getEtAttrPlan`). It always keeps
  * the `__Card__` sentinel for the main card (unlike {@link elementTemplateIdentityKey},
  * which strips it). Inverse of {@link parseElementTemplateType}.
  */

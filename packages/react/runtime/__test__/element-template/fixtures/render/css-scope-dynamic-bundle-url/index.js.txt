@@ -1,7 +1,6 @@
 import * as ReactLynxInternal from "@lynx-js/react/element-template/internal";
 /*@jsxCSSId 1501958*/ import "./style.css?cssId=1501958";
-const _et_517e4a08d202_bundle = globDynamicComponentEntry;
-const _et_517e4a08d202 = `${_et_517e4a08d202_bundle}:${"_et_517e4a08d202"}`;
+const _et_bundle = globDynamicComponentEntry;
 export function App() {
-    return /*#__PURE__*/ ReactLynxInternal.__etHost(_et_517e4a08d202, "_et_517e4a08d202", _et_517e4a08d202_bundle, void 0, void 0, void 0, void 0, true);
+    return /*#__PURE__*/ ReactLynxInternal.__etPlainHost("_et_517e4a08d202", _et_bundle);
 }

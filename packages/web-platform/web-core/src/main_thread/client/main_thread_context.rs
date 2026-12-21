@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub struct MainThreadWasmContext {
-  pub(super) unique_id_to_element_map: Vec<Option<Rc<RefCell<Box<LynxElementData>>>>>,
+  pub(super) unique_id_to_element_map: Vec<Option<Rc<RefCell<LynxElementData>>>>,
   pub(super) unique_id_to_dom_map: FnvHashMap<usize, js_sys::WeakRef>,
   pub(super) timing_flags: RefCell<Vec<String>>,
 
@@ -32,7 +32,7 @@ impl MainThreadWasmContext {
   pub(crate) fn get_element_data_by_unique_id(
     &self,
     unique_id: usize,
-  ) -> Option<Rc<RefCell<Box<LynxElementData>>>> {
+  ) -> Option<Rc<RefCell<LynxElementData>>> {
     self
       .unique_id_to_element_map
       .get(unique_id)
@@ -68,6 +68,35 @@ impl MainThreadWasmContext {
     entry_name: Option<String>,
   ) -> Result<(), JsError> {
     self.style_manager.push_style_sheet(style_info, entry_name)
+  }
+
+  /// Replaces the style sheets of an entry (`None` for the card) with
+  /// `style_info`, for CSS hot module replacement. Without CSS selectors
+  /// (`enableCSSSelector: false`), the declarations of the entry's elements
+  /// are recomputed from the new sheet.
+  pub fn replace_style_sheet(
+    &mut self,
+    style_info: &StyleSheetResource,
+    entry_name: Option<String>,
+  ) -> Result<(), JsError> {
+    self
+      .style_manager
+      .replace_style_sheet(style_info, entry_name.clone())?;
+    if !self.config_enable_css_selector {
+      let unique_ids: Vec<usize> = self
+        .unique_id_to_dom_map
+        .iter()
+        .filter_map(|(unique_id, weak_ref)| {
+          let element = weak_ref.deref()?.unchecked_into::<web_sys::Element>();
+          (element.get_attribute(constants::LYNX_ENTRY_NAME_ATTRIBUTE) == entry_name)
+            .then_some(*unique_id)
+        })
+        .collect();
+      for unique_id in unique_ids {
+        self.update_css_og_style(unique_id, entry_name.clone())?;
+      }
+    }
+    Ok(())
   }
 
   pub fn set_page_element_unique_id(&mut self, unique_id: usize) {
@@ -111,7 +140,6 @@ impl MainThreadWasmContext {
       component_id,
     );
 
-    let element_data = Box::new(element_data);
     self
       .unique_id_to_element_map
       .push(Some(Rc::new(RefCell::new(element_data))));

@@ -10,7 +10,7 @@ import { PackageManagerTabs } from '@theme';
 
 External Bundle 用来把 Lynx 代码打成一份可复用的独立 bundle，并在多个 Lynx 应用里按需加载。它适合抽离 ReactLynx 组件库或跨应用共享的业务 bundle。
 
-和 [Chunk Splitting](../api/rspeedy.performance.chunksplit.md) 的区别可以简单理解为：External Bundle 解决跨应用复用，Chunk Splitting 解决单应用内拆包。
+和 [Chunk Splitting](../api/rspeedy.performance_2.chunksplit.md) 的区别可以简单理解为：External Bundle 解决跨应用复用，Chunk Splitting 解决单应用内拆包。
 
 整个流程分成两步：
 
@@ -115,6 +115,14 @@ export default defineConfig({
     }),
   ],
 });
+```
+
+如果应用启动时就需要 ReactLynx，可以将上面的 `reactlynx: true` 替换为以下配置。开启 `startupPreload` 后，应用入口会等待 ReactLynx 加载完成，业务模块仍按同步方式导入。预加载默认在所有平台使用 `.then()`。显式设置的 `async` 布尔值或回调优先，仅在支持 `.wait()` 的平台使用 `false`。预加载默认关闭，仅用于应用入口，请勿在懒加载包或库构建中开启。
+
+```ts
+reactlynx: {
+  startupPreload: true,
+},
 ```
 
 这里的简写，等价于下面这份展开后的配置：

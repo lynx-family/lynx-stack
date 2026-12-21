@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "lib": ["ESNext", "WebWorker"],
+    "outDir": "./lib",
+    "rootDir": ".",
+  },
+  "include": ["parser/*.ts", "transform/*.ts"],
+}

@@ -14,7 +14,6 @@ import {
   isValidElement,
   lazy,
   memo,
-  useSyncExternalStore,
 } from 'preact/compat';
 
 import { installComponentCompat } from './core/component.js';
@@ -29,6 +28,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from './core/hooks/react.js';
 import { Children } from './snapshot/lynx/children.js';
 import { cloneElement, createElement } from './snapshot/lynx/element.js';
@@ -38,7 +38,7 @@ import { Suspense } from './snapshot/lynx/suspense.js';
 export type { ReactLynxChildren } from './snapshot/lynx/children.js';
 export type { CloneElement, CreateElement } from './snapshot/lynx/element.js';
 
-installComponentCompat();
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';
@@ -88,7 +88,6 @@ export {
   lazy,
   createElement,
   cloneElement,
-  useSyncExternalStore,
   createPortal,
 };
 

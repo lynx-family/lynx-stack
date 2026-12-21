@@ -1,5 +1,64 @@
 # @lynx-js/external-bundle-rsbuild-plugin
 
+## 0.8.0
+
+### Minor Changes
+
+- Opt into `externalsPresets.reactlynx.startupPreload` to load ReactLynx before application startup and keep imports synchronous. Early main-thread callbacks are replayed after startup. Preloading defaults to asynchronous loading on every platform unless `async` is explicitly set. ([#4597](https://github.com/lynx-family/lynx-stack/pull/4597))
+
+### Patch Changes
+
+- Updated dependencies [[`3c1e0fe`](https://github.com/lynx-family/lynx-stack/commit/3c1e0fe781e76fde8064abeb606495ad906b21eb), [`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.7.0
+
+## 0.7.1
+
+### Patch Changes
+
+- Export `@lynx-js/lynx-runtime/bts` (`LynxRuntimeBTS`) and `@lynx-js/lynx-runtime/mts` (`LynxRuntimeMTS`) from `@lynx-js/react-umd` and add them to the built-in `reactlynx` externals preset so external bundles share the same runtime module instance with ReactLynx. ([#4459](https://github.com/lynx-family/lynx-stack/pull/4459))
+
+## 0.7.0
+
+### Minor Changes
+
+- Support `{ expr: string }` for `ExternalValue.libraryName` to select the library name or subpath array with a runtime JavaScript expression. ([#4473](https://github.com/lynx-family/lynx-stack/pull/4473))
+
+### Patch Changes
+
+- Increase the default synchronous external bundle loading timeout from 2 seconds to 5 seconds to match ReactLynx lazy bundle loading. Explicit `timeout` options continue to override the default. ([#4440](https://github.com/lynx-family/lynx-stack/pull/4440))
+- Updated dependencies [[`8cd5e72`](https://github.com/lynx-family/lynx-stack/commit/8cd5e72900faae92a961b099bb839c1e81b780a3), [`4e3572c`](https://github.com/lynx-family/lynx-stack/commit/4e3572cd6352fd57cf5863409025c45402d3a796)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.6.0
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`d385d8c`](https://github.com/lynx-family/lynx-stack/commit/d385d8c7b37232b0e8be188c626543a15f3f1595)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.5.0
+
+## 0.6.0
+
+### Minor Changes
+
+- Support standalone runtime URL resolvers evaluated on first import. String results preserve native synchronous loading, while Promise results support asynchronous URL delivery. Keep fixed URLs and bundlePath loading unchanged. ([#4370](https://github.com/lynx-family/lynx-stack/pull/4370))
+
+### Patch Changes
+
+- Add `@lynx-js/rspeedy` `^0.19.0` to the peer dependency range. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+- Updated dependencies [[`ccb1dea`](https://github.com/lynx-family/lynx-stack/commit/ccb1dea9dbf3b52c5bdc47e39ca48ac93cd2b5d5), [`d35c6ef`](https://github.com/lynx-family/lynx-stack/commit/d35c6effebdb71a82acbac6f4e92cfbc0b85d664)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.4.0
+
+## 0.5.0
+
+### Minor Changes
+
+- Support runtime `async` callbacks for external bundles, allowing applications to select asynchronous fetching on Harmony and synchronous fetching on other platforms in the same bundle. Callback externals use promise module semantics in both modes. ([#4277](https://github.com/lynx-family/lynx-stack/pull/4277))
+
+### Patch Changes
+
+- Updated dependencies [[`b919794`](https://github.com/lynx-family/lynx-stack/commit/b919794957b3cb6ec0dbd2a93a48c4d5b4168f2e), [`9a18b65`](https://github.com/lynx-family/lynx-stack/commit/9a18b657030172f9555048aab08bd5fae2bf3eb3)]:
+  - @lynx-js/externals-loading-webpack-plugin@0.3.0
+
 ## 0.4.3
 
 ### Patch Changes

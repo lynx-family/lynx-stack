@@ -1,22 +1,25 @@
 {
   "DemoCard": {
     "properties": {
+      "component": {
+        "const": "DemoCard"
+      },
       "title": {
         "oneOf": [
           {
-            "type": "string"
-          },
-          {
             "type": "object",
             "properties": {
-              "path": {
+              "@path": {
                 "type": "string"
               }
             },
             "required": [
-              "path"
+              "@path"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "string"
           }
         ],
         "description": "Main title."
@@ -24,8 +27,8 @@
       "tone": {
         "type": "string",
         "enum": [
-          "neutral",
-          "accent"
+          "accent",
+          "neutral"
         ],
         "description": "Visual tone."
       },
@@ -57,13 +60,13 @@
         "additionalProperties": {
           "oneOf": [
             {
-              "type": "string"
+              "type": "boolean"
             },
             {
               "type": "number"
             },
             {
-              "type": "boolean"
+              "type": "string"
             }
           ]
         },
@@ -100,9 +103,11 @@
       }
     },
     "required": [
+      "component",
       "title",
       "action"
     ],
-    "description": "Demo card fixture.\n\nGenerated from a TSX fixture."
+    "description": "Demo card fixture.\n\nGenerated from a TSX fixture.",
+    "type": "object"
   }
 }

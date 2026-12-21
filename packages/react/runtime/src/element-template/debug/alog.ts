@@ -15,6 +15,7 @@ export type FormattedElementTemplateUpdateCommand =
     bundleUrl: string | null | undefined;
     attributeSlots: unknown;
     childSlots: unknown;
+    options: unknown;
   }
   | {
     op: 'createTypedElement';
@@ -31,22 +32,10 @@ export type FormattedElementTemplateUpdateCommand =
     value: unknown;
   }
   | {
-    op: 'setMainThreadEvent' | 'setMainThreadRef';
+    op: 'setMainThreadEvent' | 'setMainThreadRef' | 'setGesture';
     targetId: number;
     attrSlotIndex: number;
     value: unknown;
-  }
-  | {
-    op: 'insertTypedListItem';
-    targetId: number;
-    item: unknown;
-    beforeId: number;
-  }
-  | {
-    op: 'removeTypedListItem';
-    targetId: number;
-    itemId: number;
-    removedSubtreeHandleIds: number[];
   }
   | {
     op: 'updateTypedListItem';
@@ -96,6 +85,7 @@ export function formatElementTemplateUpdateCommands(
           bundleUrl: stream[index++] as string | null | undefined,
           attributeSlots: stream[index++],
           childSlots: stream[index++],
+          options: stream[index++],
         });
         break;
       }
@@ -111,10 +101,13 @@ export function formatElementTemplateUpdateCommands(
 
       case ElementTemplateUpdateOps.setMainThreadEvent:
       case ElementTemplateUpdateOps.setMainThreadRef:
+      case ElementTemplateUpdateOps.setGesture:
         result.push({
           op: op === ElementTemplateUpdateOps.setMainThreadEvent
             ? 'setMainThreadEvent'
-            : 'setMainThreadRef',
+            : (op === ElementTemplateUpdateOps.setMainThreadRef
+              ? 'setMainThreadRef'
+              : 'setGesture'),
           targetId: stream[index++] as number,
           attrSlotIndex: stream[index++] as number,
           value: stream[index++],
@@ -129,24 +122,6 @@ export function formatElementTemplateUpdateCommands(
           attributes: stream[index++],
           childSlots: stream[index++],
           options: stream[index++],
-        });
-        break;
-
-      case ElementTemplateUpdateOps.insertTypedListItem:
-        result.push({
-          op: 'insertTypedListItem',
-          targetId: stream[index++] as number,
-          item: stream[index++],
-          beforeId: stream[index++] as number,
-        });
-        break;
-
-      case ElementTemplateUpdateOps.removeTypedListItem:
-        result.push({
-          op: 'removeTypedListItem',
-          targetId: stream[index++] as number,
-          itemId: stream[index++] as number,
-          removedSubtreeHandleIds: stream[index++] as number[],
         });
         break;
 

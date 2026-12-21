@@ -69,6 +69,10 @@ const config: UserConfigExport = defineConfig({
     dedupe: ['preact'],
     alias: {
       '@lynx-js/react/compat': path.resolve(__dirname, '../../compat/index.js'),
+      '@lynx-js/react/worklet-runtime/init': path.resolve(
+        __dirname,
+        '../../src/worklet-runtime/index.ts',
+      ),
       '@lynx-js/react/worklet-runtime/bindings': path.resolve(
         __dirname,
         '../../src/worklet-runtime/bindings/index.ts',
@@ -108,7 +112,8 @@ const config: UserConfigExport = defineConfig({
     root: path.resolve(__dirname, '../..'),
     include: ['**/__test__/element-template/**/*.{test,spec}.{js,ts,jsx,tsx}'],
     coverage: {
-      include: ['src/element-template/**', 'lazy/element-template*.js'],
+      reportsDirectory: 'coverage/element-template',
+      include: ['src/element-template/**', 'src/core/compat/componentIs.ts', 'lazy/element-template*.js'],
       exclude: [
         'src/element-template/**/*.d.ts',
         'src/element-template/protocol/types.ts',

@@ -6,6 +6,7 @@ import type {
   Cloneable,
   II18nResource,
   NativeApp,
+  NativeModulesInitData,
   NativeModulesMap,
 } from '../../../types/index.js';
 import {
@@ -30,7 +31,10 @@ import type { TimingSystem } from './createTimingSystem.js';
 import { registerUpdateGlobalPropsHandler } from './crossThreadHandlers/registerUpdateGlobalPropsHandler.js';
 import { registerUpdateI18nResource } from './crossThreadHandlers/registerUpdateI18nResource.js';
 import { createGetPathInfo } from './crossThreadHandlers/createGetPathInfo.js';
+import { createGetFields } from './crossThreadHandlers/createGetFields.js';
+import { createAnimationFrame } from './createAnimationFrame.js';
 import { createChunkLoading } from './createChunkLoading.js';
+import { createFetchWithEvent } from './createFetchWithEvent.js';
 import type { LynxCrossThreadContext } from '../../LynxCrossThreadContext.js';
 
 let nativeAppCount = 0;
@@ -50,9 +54,12 @@ export async function createNativeApp(
   nativeModulesMap: NativeModulesMap,
   entryTemplateUrl: string,
   cardType: string,
+  isProfiling = false,
+  nativeModulesInitData?: NativeModulesInitData,
 ): Promise<NativeApp> {
   const performanceApis = createPerformanceApis(
     timingSystem,
+    isProfiling,
   );
   const callLepusMethod = mainThreadRpc.createCallbackify(
     callLepusMethodEndpoint,
@@ -71,7 +78,11 @@ export async function createNativeApp(
   );
   const reportError = mainThreadRpc.createCall(reportErrorEndpoint);
   const { templateCache, loadScript, loadScriptAsync, readScript } =
-    createChunkLoading(entryTemplateUrl, cardType);
+    createChunkLoading(
+      entryTemplateUrl,
+      cardType,
+      createFetchWithEvent(mainThreadRpc),
+    );
 
   mainThreadRpc.registerHandler(
     updateBTSChunkEndpoint,
@@ -92,19 +103,16 @@ export async function createNativeApp(
       mainThreadRpc,
       mainThreadRpc,
       nativeModulesMap,
+      nativeModulesInitData,
     ),
     readScript,
     loadScriptAsync,
     loadScript,
-    requestAnimationFrame(cb: FrameRequestCallback) {
-      return requestAnimationFrame(cb);
-    },
-    cancelAnimationFrame(handler: number) {
-      return cancelAnimationFrame(handler);
-    },
+    ...createAnimationFrame(mainThreadRpc),
     callLepusMethod,
     setNativeProps,
     getPathInfo: createGetPathInfo(mainThreadRpc),
+    getFields: createGetFields(mainThreadRpc),
     invokeUIMethod: createInvokeUIMethod(mainThreadRpc),
     tt: null,
     setCard(tt) {
@@ -131,6 +139,12 @@ export async function createNativeApp(
         tt,
       );
       timingSystem.registerGlobalEmitter(tt.GlobalEventEmitter);
+      // Development runtimes read the entry of a chunk from
+      // `lynx.__chunk_entries__`, as the CSS hot update of
+      // `@lynx-js/css-extract-webpack-plugin` does. The runtime wrapper of a
+      // native bundle creates it; a web bundle has none, so the entry of every
+      // chunk is unknown here.
+      tt.lynx.__chunk_entries__ ??= {};
       (tt.lynx.getCoreContext() as LynxCrossThreadContext).__start();
       (tt.lynx.getDevtool() as LynxCrossThreadContext).__start();
       nativeApp.tt = tt;

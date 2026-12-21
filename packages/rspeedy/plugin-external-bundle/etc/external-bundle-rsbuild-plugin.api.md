@@ -54,16 +54,17 @@ export type PluginExternalConfig = PluginExternalValue | string;
 export interface PluginExternalValue extends Omit<ExternalValue, 'url'> {
     bundlePath?: string;
     // @deprecated
-    url?: string;
+    url?: NonNullable<ExternalValue['url']>;
 }
 
 // @public
 export interface ReactLynxExternalsPresetOptions {
-    async?: boolean;
+    async?: ExternalValue['async'];
     bundlePath?: string;
     reactUmdPackageName?: string;
+    startupPreload?: boolean;
     // @deprecated
-    url?: string;
+    url?: NonNullable<ExternalValue['url']>;
 }
 
 // (No @packageDocumentation comment for this package)

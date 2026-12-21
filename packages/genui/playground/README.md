@@ -16,14 +16,11 @@ entry selects the direct XML path through `protocol=lynx-xml`. Each example uses
 the same single-file format with Lynx CSS plus main-thread and, where needed,
 background-thread JavaScript.
 
-Lynx XML Create offers an **XML fragment** selector, disabled by default.
-With `enableHtmlFragment: true`, the model writes a template, styles, and
-interaction code in one response. The server compiles and assembles the final
-`.lynxml` without a conversion tool or a second model request. Shared search or
-image tools can still require their own model rounds. Bench exposes the same
-choice per comparison group. Preview receives only the compiled final document;
-the artifact viewer shows Original by default for the original model output and
-lets users switch to Transformed. Without conversion, it shows Source.
+Create and Bench use declarative `<page>` markup and automatically include
+LynxRuntime for interactive pages. StylePreset remains optional. The artifact
+viewer shows Original and Transformed when assembly changes the source.
+The Web preview keeps the page markup. Published native previews and screenshot
+requests use the shared Lynx XML page transform.
 
 All generation agents and UI Judge share model-step logging. To diagnose token usage, inspect the server's `agent.model.started`,
 `agent.model.step.completed`, and `agent.model.completed` events. They share an
@@ -35,15 +32,16 @@ messages, including failures missing from `toolResults`. Completion logs compare
 character counts, not token estimates. Unavailable provider details remain
 unknown. Prompts, XML, reasoning text, and tool result bodies are not logged.
 
-The bundled cases are Counter, Travel Plan, Product Card, Weather Card, and
-Todo List. Together they cover main-thread interaction, subtree re-rendering,
-background-thread computation, selection state, and dynamic-list updates
-without external media assets. Their cards use the same flow-grid arrangement
-and shared card styles as A2UI Playground Examples. The Element PAPI trees
-attach an explicitly styled business root directly to an unstyled `page`; each
-layout container enables Flex instead of relying on Lynx's default Linear
-layout. Examples that can exceed one viewport use that business root itself as
-a vertical scroll view.
+The five examples use `<page>` for the initial UI and `LynxRuntime` for
+interactions. Counter combines StylePreset with host updates. Travel Plan
+switches between daily itineraries, Product Card updates the order total,
+Weather Card computes forecasts on the background thread, and Todo List
+reuses task rows as filters change. Each example starts with a vertical
+scroll view directly inside the page and uses explicit Flex layouts.
+
+The editor shows the authored markup. The Web preview assembles the selected
+example by ID. The build also writes standalone `.lynxml` files under
+`demos/lynx-xml/` for native links. Edits stay local to the preview.
 
 The HTML protocol exposes a **Create** surface at `#/html`. It calls the GenUI
 server's `/html/stream` endpoint, shows the standalone document source while it
@@ -105,6 +103,7 @@ Create and Bench also retain their URL query overrides for local diagnosis:
 ?a2uiEndpoint=http://localhost:3060/a2ui/stream
 ?openuiEndpoint=http://localhost:3060/openui/stream
 ?mcp-appsEndpoint=http://localhost:3060/mcp-apps/stream
+?reactlynxEndpoint=http://localhost:3060/reactlynx/stream
 ?lynx-xmlEndpoint=http://localhost:3060/lynx-xml/stream
 ?htmlEndpoint=http://localhost:3060/html/stream
 ?a2uiBenchEndpoint=http://localhost:3060/a2ui/bench/jobs
@@ -132,6 +131,7 @@ Create and Bench also retain their URL query overrides for local diagnosis:
 | `SEARCH_INFINITY_REQUEST_TIMEOUT_MS`                           | Search timeout in ms (integer from 1 through 60000) | `10000`             |
 | `UI_JUDGE_BUNDLE_URL`                                          | `a2ui.lynx.js` bundle rendered by UI Judge          | hosted GenUI bundle |
 | `TOS_ACCESS_KEY`, `TOS_SECRET_KEY`, `TOS_BUCKET`, `TOS_REGION` | Short, shareable preview URLs via Volcengine TOS    | disabled            |
+| `TOS_REACTLYNX_STORAGE_PREFIX`                                 | ReactLynx artifact object prefix                    | `reactlynx`         |
 
 The Create tab and Bench runner load their model selectors from the server's `GET /models`
 endpoint. Server-owned provider credentials, upstream model ids, and upstream
@@ -196,7 +196,7 @@ exclude UI Judge. Comparison-group details use the same planned-run average as T
 Missing provider fields and unavailable historical breakdowns display `Not recorded`;
 cache and reasoning tokens are already included in input and output respectively.
 
-Bench supports A2UI, OpenUI, and Lynx XML comparison groups. Lynx XML uses
+Bench supports A2UI, OpenUI, Lynx XML, HTML, and ReactWeb comparison groups. Lynx XML uses
 the native profile without a component catalog, reuses the XML generation
 service, and submits the resulting source to UI Judge's `/screenshot/lynxml`
 endpoint for capture. Template and XML screenshot requests use multipart with
@@ -224,14 +224,26 @@ adopts site-wide localization; it has no page-local locale prop or translation
 layer and does not expose separate Runner, History, or language-switching
 views.
 
-Enter `UI_JUDGE_SERVER_URL` in Bench's inline run configuration when enabling UI
-Judge. A credential-free HTTP(S) URL is saved only in browser local storage;
+HTML and ReactWeb use the `native` profile without a catalog. ReactWeb compiles
+`App.tsx` and `App.css` into self-contained HTML and repairs compiler errors within
+the configured attempt budget. Both protocols use browser Element Capture of a
+sandboxed iframe for Judge screenshots. Start run asks you to share the current
+tab; keep it open until completion. These groups need no screenshot service, and
+ReactWeb Bench does not publish builds to TOS.
+
+Configure `UI_JUDGE_SERVER_URL` in Bench's inline run configuration when enabling UI
+Judge for A2UI, OpenUI, or Lynx XML groups. It defaults to
+`https://server-render.lynx-stack.dev/` when no value has been saved; saved values,
+including an explicitly cleared field, are preserved.
+A credential-free HTTP(S) URL is saved only in browser local storage;
 it is never sent to GenUI Server and has no server environment fallback. The
 Playground checks `/health`, requests each screenshot directly with multipart,
-and uploads the resulting BMP to GenUI Server for PNG conversion and model
-scoring. Keep the Bench page open during evaluation. The screenshot service or
-its gateway must permit the Playground origin through CORS, and its URL must
-be reachable under the browser's HTTPS and local-network policies. See
+downloads the BMP from the TOS URL the service returns, and uploads it to
+GenUI Server for PNG conversion and model scoring. Keep the Bench page open
+during evaluation. The screenshot service or its gateway must permit the
+Playground origin through CORS, the TOS bucket that stores the screenshots must
+allow CORS reads from it as well, and both URLs must be reachable under the
+browser's HTTPS and local-network policies. See
 [`../ui-judge/README.md`](../ui-judge/README.md#http-server) for service startup.
 
 Conversation **share** links and Web / Native Preview upload through the GenUI
@@ -247,3 +259,10 @@ for the server-side bucket setup and local toggles.
 | `pnpm build`   | Production build                                         |
 | `pnpm preview` | Serve the production build locally                       |
 | `pnpm test`    | Run the `rstest` suite                                   |
+
+Bench exposes **Screenshot delay (ms)** under UI Judge for all captures. It defaults
+to 100 ms and accepts non-negative integer values, including 0. Increase it for
+asynchronously rendered content. The value is saved with Bench history and shared
+parameters and sent as `screenshotSettleMs` to both ZIP screenshot routes. It does
+not guarantee that all application work has completed. HTML and ReactWeb wait
+after the iframe loads, then capture a frame. Cancelling the run interrupts this wait.

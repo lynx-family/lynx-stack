@@ -100,6 +100,9 @@ test.describe('reactlynx3 tests', () => {
       test(`config-css-inheritance-${setting}`, async ({ page }, { title }) => {
         await goto(page, title);
         const enabled = setting === 'true';
+        const hostFont = await page.locator('lynx-view').evaluate(
+          host => getComputedStyle(host).fontFamily,
+        );
         const pageElement = page.locator('[part="page"]');
         if (enabled) {
           await expect(pageElement).toHaveAttribute(
@@ -112,12 +115,22 @@ test.describe('reactlynx3 tests', () => {
           );
         }
         for (const id of ['solid-text', 'wrapped-text', 'nested-text']) {
+          const parentFont = id === 'nested-text' ? 'fantasy' : 'monospace';
+          await expect(page.locator(`#${id}`)).toHaveCSS(
+            'font-family',
+            enabled ? parentFont : hostFont,
+          );
           await expect(page.locator(`#${id}`)).toHaveCSS(
             'color',
             enabled ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 0)',
           );
         }
         const gradient = page.locator('#gradient-text');
+        await expect(gradient).toHaveCSS('font-family', hostFont);
+        await expect(page.locator('#override-text')).toHaveCSS(
+          'font-family',
+          'cursive',
+        );
         await expect(page.locator('#wrapped-gradient')).toHaveCSS(
           'background-image',
           enabled ? 'linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))' : 'none',
@@ -149,7 +162,6 @@ test.describe('reactlynx3 tests', () => {
           for (
             const [property, value] of Object.entries({
               direction: 'rtl',
-              'font-family': 'monospace',
               'font-size': '24px',
               'font-style': 'italic',
               'font-weight': '700',
@@ -640,6 +652,30 @@ test.describe('reactlynx3 tests', () => {
       await wait(100);
       const target = page.locator('#target');
       await expect(target).toHaveCSS('background-color', 'rgb(0, 128, 0)'); // green
+    });
+    test('basic-page-container-layout', async ({ page }, { title }) => {
+      await goto(page, title);
+      const target = page.locator('[part="page"]');
+      await expect(target).toHaveCSS('display', 'flex');
+      await expect(target).toHaveCSS('flex-direction', 'column');
+      await expect(target).toHaveCSS('flex-wrap', 'wrap');
+      const first = page.locator('#first');
+      const second = page.locator('#second');
+      await expect(first).toHaveCSS('flex-shrink', '0.5');
+      await expect(second).toHaveCSS('flex-shrink', '0.5');
+      const firstBox = await first.boundingBox();
+      const secondBox = await second.boundingBox();
+      expect(secondBox!.y).toBe(firstBox!.y + firstBox!.height);
+      expect(secondBox!.x).toBe(firstBox!.x);
+      await first.click();
+      await expect(target).toHaveCSS('flex-direction', 'row-reverse');
+      await expect(target).toHaveCSS('flex-wrap', 'nowrap');
+      await expect(target).toHaveCSS('justify-content', 'center');
+      for (const item of [first, second]) {
+        await expect(item).toHaveCSS('flex-shrink', '0');
+        await expect(item).toHaveCSS('flex-grow', '2');
+        await expect(item).toHaveCSS('align-self', 'start');
+      }
     });
     test('basic-useeffect-hydrate', async ({ page }, { title }) => {
       await goto(page, title);
@@ -1459,6 +1495,32 @@ test.describe('reactlynx3 tests', () => {
         page,
         'animationstart animationiteration animationend animationstart animationiteration animationend',
       );
+    });
+    test('api-get-fields', async ({ page }, { title }) => {
+      await goto(page, title);
+      await expect.poll(async () =>
+        JSON.parse(await page.locator('#results').innerText())
+      ).toEqual({
+        single: {
+          data: {
+            id: 'target',
+            dataset: {
+              hello: 'world',
+              count: 0,
+              enabled: false,
+              detail: { answer: 42 },
+            },
+            tag: 'text',
+          },
+          status: { code: 0, data: 'success' },
+        },
+        all: {
+          data: [{ id: 'target', tag: 'text' }, { id: 'second', tag: 'view' }],
+          status: { code: 0, data: 'success' },
+        },
+        missing: { data: null, status: { code: 2, data: 'node not found' } },
+        empty: { data: [], status: { code: 0, data: 'success' } },
+      });
     });
     test('api-get-path-info', async ({ page }, { title }) => {
       await goto(page, title);
@@ -2944,10 +3006,24 @@ test.describe('reactlynx3 tests', () => {
       );
 
       test('basic-element-text-bindlayout', async ({ page }, { title }) => {
-        test.skip(true, 'the text layout event should be improved'); // FIXME
         await goto(page, title);
-        await wait(100);
-        await diffScreenShot(page, 'text', 'bindlayout');
+        const result = page.locator('#detail');
+        await expect(result).toHaveText(/lineCount/);
+        const detail = JSON.parse((await result.textContent())!);
+        expect(Object.keys(detail).sort()).toEqual(['lineCount', 'lines']);
+        expect(detail.lineCount).toBeGreaterThan(1);
+        expect(detail.lines).toHaveLength(detail.lineCount);
+        for (const line of detail.lines) {
+          expect(line).toEqual({
+            start: expect.any(Number),
+            end: expect.any(Number),
+            ellipsisCount: 0,
+          });
+        }
+        expect(detail.lines[0].start).toBe(0);
+        expect(detail.lines.at(-1).end).toBe(
+          'bind-layout-a-long-long-string'.length,
+        );
       });
 
       test(
@@ -5756,6 +5832,58 @@ test.describe('reactlynx3 tests', () => {
   });
 
   test.describe('external-bundle', () => {
+    test('async-external-env', async ({ page }, testInfo) => {
+      const messages: string[] = [];
+      const errors: string[] = [];
+      page.on('console', message => messages.push(message.text()));
+      page.on('pageerror', error => errors.push(error.message));
+      let counterRequested = false;
+      page.on('request', request => {
+        if (request.url().endsWith('/greeting.web.bundle')) {
+          counterRequested = true;
+        }
+      });
+      let externalRequested = false;
+      let releaseExternal!: () => void;
+      const externalReady = new Promise<void>(resolve => {
+        releaseExternal = resolve;
+      });
+      await page.route('**/react.web.bundle', async route => {
+        externalRequested = true;
+        await externalReady;
+        await route.continue();
+      });
+      try {
+        await goto(page, testInfo.title);
+        await expect.poll(() => externalRequested).toBe(true);
+        // The ordinary module must evaluate successfully while ReactLynx's
+        // actual external bundle is still blocked by the network route.
+        await expect.poll(() =>
+          messages.some(message => message.includes('async-external-env:ready'))
+        ).toBe(true);
+      } finally {
+        releaseExternal();
+        await testInfo.attach('startup-log', {
+          body: JSON.stringify({ messages, errors }, null, 2),
+          contentType: 'application/json',
+        });
+      }
+      await expectHasText(page, 'Platform: web');
+      await expectHasText(page, 'Count: 0');
+      await page.locator('#counter').click();
+      await expectHasText(page, 'Count: 1');
+      // The counter belongs to a different entry in the same compilation.
+      expect(counterRequested).toBe(false);
+      expect(errors).toEqual([]);
+    });
+
+    test('external-empty-first-screen', async ({ page }, { title }) => {
+      await goto(page, title);
+      await expectHasText(page, 'External count: 0');
+      await page.locator('#external-counter').click();
+      await expectHasText(page, 'External count: 1');
+    });
+
     test('external-bundle', async ({ page }, { title }) => {
       await goto(page, title);
       // The external module is fetched + evaluated via lynx.fetchBundle +

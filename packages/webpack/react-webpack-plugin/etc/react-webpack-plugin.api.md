@@ -8,6 +8,7 @@ import type { CompatVisitorConfig } from '@lynx-js/react/transform';
 import type { Compiler } from '@rspack/core';
 import type { DefineDceVisitorConfig } from '@lynx-js/react/transform';
 import { ExtractStrConfig } from '@lynx-js/react/transform';
+import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin';
 import type { ShakeVisitorConfig } from '@lynx-js/react/transform';
 import type { TransformBuiltinAttributeNamesOptions } from '@lynx-js/react/transform';
 
@@ -20,6 +21,14 @@ export const LAYERS: {
     readonly BACKGROUND: "react:background";
     readonly MAIN_THREAD: "react:main-thread";
 };
+
+// @public
+export interface ReactCompileResult {
+    runtimeRequirements: {
+        mainThreadProgrammability: boolean;
+    };
+    version: 1;
+}
 
 // @public
 export interface ReactLoaderOptions {
@@ -53,16 +62,17 @@ export interface ReactWebpackPluginOptions {
     }>;
     // @alpha
     experimental_isLazyBundle?: boolean;
+    experimental_reEvalJSOnReload?: boolean;
     experimental_transformBuiltinAttributeNames?: boolean | TransformBuiltinAttributeNamesOptions;
     experimental_useElementTemplate?: boolean;
     extractStr?: Partial<ExtractStrConfig> | boolean;
     firstScreenSyncTiming?: 'immediately' | 'jsReady' | 'manual';
     globalPropsMode?: 'reactive' | 'event';
     lazyBundleFetcher?: 'FetchBundle' | 'QueryComponent';
+    LynxTemplatePlugin?: typeof LynxTemplatePlugin;
     mainThreadChunks?: string[] | undefined;
     profile?: boolean | undefined;
     runtimeVersion?: string | undefined;
-    workletRuntimePath: string;
 }
 
 ```

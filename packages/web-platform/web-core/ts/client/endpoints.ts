@@ -8,6 +8,7 @@ import type {
   CloneableObject,
   LynxCrossThreadEvent,
   InvokeCallbackRes,
+  FieldsCallbackRes,
   ElementAnimationOptions,
   ExternalBundleResponse,
   ContextCrossThreadEvent,
@@ -15,6 +16,7 @@ import type {
   LynxIntersectionObserverEntry,
   UpdateDataOptions,
   TimingEntry,
+  FetchEventResult,
 } from '../types/index.js';
 import type { IdentifierType } from '../constants.js';
 
@@ -73,6 +75,15 @@ export const BackgroundThreadStartEndpoint = createRpcEndpoint<[], void>(
 );
 
 /**
+ * Resolves in the next animation frame, with its time since the Unix epoch.
+ */
+export const requestAnimationFrameEndpoint = createRpcEndpoint<[], number>(
+  'requestAnimationFrame',
+  false,
+  true,
+);
+
+/**
  * Error message, info
  */
 export const reportErrorEndpoint = createRpcEndpoint<
@@ -119,6 +130,18 @@ export const getPathInfoEndpoint = createRpcEndpoint<
   ],
   InvokeCallbackRes
 >('__getPathInfo', false, true);
+
+export const getFieldsEndpoint = createRpcEndpoint<
+  [
+    type: IdentifierType,
+    identifier: string,
+    component_id: string,
+    first_only: boolean,
+    fields: string[],
+    root_unique_id: number | undefined,
+  ],
+  FieldsCallbackRes
+>('__getFields', false, true);
 
 export const nativeModulesCallEndpoint = createRpcEndpoint<
   [name: string, data: Cloneable, moduleName: string],
@@ -181,6 +204,11 @@ export const dispatchNapiModuleEndpoint = createRpcEndpoint<
   [data: Cloneable],
   void
 >('dispatchNapiModule', false, false);
+
+export const dispatchNativeModuleEventEndpoint = createRpcEndpoint<
+  [moduleName: string, data: unknown],
+  void
+>('dispatchNativeModuleEvent', false, false);
 export const dispatchCoreContextOnBackgroundEndpoint = createRpcEndpoint<
   [{
     type: string;
@@ -246,6 +274,22 @@ export const fetchExternalBundleEndpoint = createRpcEndpoint<
   [url: string],
   ExternalBundleResponse
 >('fetchExternalBundle', false, true);
+
+/**
+ * Fires the `fetch` event of the view for a resource the background thread is
+ * about to fetch. A response given to `respondWith()` comes back with its body
+ * transferred, so the background thread reads it; without one the background
+ * thread fetches the url itself.
+ */
+export const dispatchFetchEventEndpoint = createRpcEndpoint<
+  [url: string],
+  FetchEventResult
+>('dispatchFetchEvent', false, true, true);
+
+export const runMarkupScriptEndpoint = createRpcEndpoint<
+  [source: string, async: boolean],
+  void
+>('runMarkupScript', false, false);
 
 export const updateBTSChunkEndpoint = createRpcEndpoint<
   [/** url */ string, Record<string, string>],

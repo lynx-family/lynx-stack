@@ -4,25 +4,20 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../../src/element-template/background/destroy.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
   BackgroundPageRootInstance,
   BackgroundTypedElementTemplateInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { clearEventState, getEventHandlerForEventValue } from '../../../../src/element-template/prop-adapters/event.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
@@ -32,6 +27,7 @@ import {
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
 import { hydrateBackground } from '../../test-utils/debug/hydrate.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createTextNode(text: string): BackgroundElementTemplateInstance {
   return new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY, [text]);
@@ -63,11 +59,11 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it('does not emit create before hydration', () => {
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     new BackgroundElementTemplateInstance('image', ['logo.png']);
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('routes hydrated logical root child patches through the native page handle', () => {
@@ -77,18 +73,19 @@ describe('BackgroundElementTemplateInstance', () => {
     expect(root.instanceId).toBe(0);
     expect(backgroundElementTemplateInstanceManager.get(0)).toBe(root);
     const child = new BackgroundElementTemplateInstance('_et_child');
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     root.appendChild(child);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_child',
       null,
       [],
       [],
+      null,
       ElementTemplateUpdateOps.insertNode,
       0,
       0,
@@ -97,10 +94,10 @@ describe('BackgroundElementTemplateInstance', () => {
       null,
     ]);
 
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
     root.removeChild(child);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.removeNode,
       0,
       0,
@@ -121,12 +118,12 @@ describe('BackgroundElementTemplateInstance', () => {
     expect(root.getRawAttributeSlot(0)).toEqual({ id: 'replacement' });
     expect(root.getRawAttributeSlot(1)).toBeUndefined();
 
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
     root.clearAuthoredPageAttributes(replacementLifetime);
 
     expect(root.getRawAttributeSlot(0)).toBeNull();
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       0,
       0,
@@ -137,40 +134,40 @@ describe('BackgroundElementTemplateInstance', () => {
   it('reconciles authored page attrs after hydration', () => {
     const root = new BackgroundPageRootInstance();
     root.setAuthoredPageAttributes({}, { id: 'background' });
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     root.reconcileAuthoredPageAttributesOnHydration({ id: 'main-thread' });
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       0,
       0,
       { id: 'background' },
     ]);
 
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
     root.reconcileAuthoredPageAttributesOnHydration({ id: 'background' });
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('emits dedicated update commands for MTEvent and MTRef slots', () => {
     const instance = new BackgroundElementTemplateInstance('_et_mts_attrs');
     const event = { _wkltId: 'tap' };
     const ref = { _wvid: 7 };
-    __etAttrPlanMap._et_mts_attrs = [
+    setEtAttrPlan('_et_mts_attrs', [
       0,
       adaptMTEventAttrSlot,
       1,
       adaptMTRefAttrSlot,
-    ];
+    ]);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [event, ref, 'ordinary']);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setMainThreadEvent,
       instance.instanceId,
       0,
@@ -195,8 +192,7 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it('creates exact list hosts through the list-specific background instance', () => {
-    const doc = setupBackgroundElementTemplateDocument();
-
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     expect(doc.createElement('list')).toBeInstanceOf(BackgroundListElementTemplateInstance);
     expect(doc.createElement('list')).toBeInstanceOf(BackgroundTypedElementTemplateInstance);
     expect(doc.createElement('_et_item')).toBeInstanceOf(BackgroundElementTemplateInstance);
@@ -204,54 +200,59 @@ describe('BackgroundElementTemplateInstance', () => {
   });
 
   it.each([0, 1500, -3.5, '1500', ''])('hydrates document text %j without rewriting unchanged content', (value) => {
-    const doc = setupBackgroundElementTemplateDocument();
-    const text = doc.createTextNode(value);
+    const text = new BackgroundPageRootInstance().ownerDocument.createTextNode(value);
     const serialized = { templateKey: BUILTIN_RAW_TEXT_TEMPLATE_KEY, uid: -10, attributeSlots: [String(value)] };
     expect(hydrateBackground(serialized, text)).toEqual([]);
     expect(text.attributeSlots).toEqual([String(value)]);
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
     text.data = String(value);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     text.data = 'changed';
-    expect(globalCommitContext.ops).toEqual([ElementTemplateUpdateOps.setAttribute, -10, 0, 'changed']);
+    expect(pageElementTemplateRoot.patch).toEqual([ElementTemplateUpdateOps.setAttribute, -10, 0, 'changed']);
   });
 
-  it('emits exact list create as typed holder with logical children in command options', () => {
+  it('emits exact list create with logical child slots and ref candidates', () => {
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_list_item');
     list.setAttribute('attributes', { id: 'feed' });
     list.appendChild(item);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     list.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTypedElement,
       list.instanceId,
       'list',
       { id: 'feed' },
+      [[item.instanceId]],
       null,
+      ElementTemplateUpdateOps.updateTypedListItem,
+      list.instanceId,
       {
-        listChildren: [{
-          __etHandleRef: item.instanceId,
-          type: '_et_list_item',
-          platformInfo: {},
-          subtreeHandleIds: [],
-        }],
+        __etHandleRef: item.instanceId,
+        type: '_et_list_item',
+        platformInfo: null,
+        subtreeHandleIds: [],
       },
     ]);
+
+    pageElementTemplateRoot.patch = [];
+    list.emitCreate();
+
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('owns empty attributes in the generic typed attribute slot', () => {
     const typed = new BackgroundTypedElementTemplateInstance('x-host');
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     expect(typed.attributeSlots).toEqual([null]);
 
     typed.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTypedElement,
       typed.instanceId,
       'x-host',
@@ -271,7 +272,7 @@ describe('BackgroundElementTemplateInstance', () => {
       ref,
     });
     flushPendingRefs();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     typed.emitCreate();
 
@@ -286,7 +287,7 @@ describe('BackgroundElementTemplateInstance', () => {
     expect(ref).toHaveBeenCalledWith(expect.objectContaining({
       selector: `[ref=${typed.instanceId}-0]`,
     }));
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTypedElement,
       typed.instanceId,
       'x-host',
@@ -299,10 +300,10 @@ describe('BackgroundElementTemplateInstance', () => {
       null,
     ]);
 
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
     typed.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('retains inherited instance metadata on typed hosts', () => {
@@ -321,11 +322,11 @@ describe('BackgroundElementTemplateInstance', () => {
     try {
       const typed = new BackgroundTypedElementTemplateInstance('x-host');
       typed.instanceId = 0;
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       typed.emitCreate();
 
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(String(reportError.mock.calls[0]?.[0]?.message ?? '')).toContain('illegal handleId 0');
     } finally {
       lynx.reportError = oldReportError;
@@ -338,12 +339,12 @@ describe('BackgroundElementTemplateInstance', () => {
     const oldListId = list.instanceId;
     backgroundElementTemplateInstanceManager.updateId(oldListId, -10);
     list.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.setAttribute('attributes', { id: 'next' });
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       -10,
       0,
@@ -351,7 +352,7 @@ describe('BackgroundElementTemplateInstance', () => {
     ]);
   });
 
-  it('emits logical list insertions as incremental typed list item patches', () => {
+  it('emits logical list insertions through the shared child slot commands', () => {
     const list = new BackgroundListElementTemplateInstance();
     const oldListId = list.instanceId;
     backgroundElementTemplateInstanceManager.updateId(oldListId, -10);
@@ -364,27 +365,25 @@ describe('BackgroundElementTemplateInstance', () => {
     first.markMaterializedByHydration();
     const second = new BackgroundElementTemplateInstance('_et_item_b');
     second.setAttribute('__listItemPlatformInfo', { 'item-key': 'b' });
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.insertBefore(second, first);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       second.instanceId,
       '_et_item_b',
       null,
       [],
       [],
-      ElementTemplateUpdateOps.insertTypedListItem,
+      { __listItemPlatformInfo: { 'item-key': 'b' } },
+      ElementTemplateUpdateOps.insertNode,
       -10,
-      {
-        __etHandleRef: second.instanceId,
-        type: '_et_item_b',
-        platformInfo: { 'item-key': 'b' },
-        subtreeHandleIds: [],
-      },
+      0,
+      second.instanceId,
       -11,
+      null,
     ]);
   });
 
@@ -399,21 +398,195 @@ describe('BackgroundElementTemplateInstance', () => {
     const oldItemId = item.instanceId;
     backgroundElementTemplateInstanceManager.updateId(oldItemId, -11);
     item.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     item.setAttribute('__listItemPlatformInfo', { 'item-key': 'a', 'estimated-height': 42 });
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.updateTypedListItem,
       -10,
       {
         __etHandleRef: -11,
         type: '_et_item_a',
         platformInfo: { 'item-key': 'a', 'estimated-height': 42 },
-        subtreeHandleIds: [],
+        subtreeHandleIds: null,
       },
     ]);
+  });
+
+  it('filters list item metadata in background create commands without changing ordinary attributes', () => {
+    const platformInfo = {
+      'reuse-identifier': '',
+      'full-span': false,
+      'item-key': 'a',
+      'sticky-top': false,
+      'sticky-bottom': true,
+      'estimated-height': 0,
+      'estimated-height-px': null,
+      'estimated-main-axis-size-px': undefined,
+      recyclable: false,
+    };
+    const attributes = {
+      id: 'row',
+      className: 'row-before',
+      style: { height: 64 },
+    };
+    const handleTap = vi.fn();
+    const metadata = {
+      ...platformInfo,
+      ...attributes,
+      bindtap: handleTap,
+      __spread: true,
+      itemKey: 'camel-case',
+    };
+    const originalMetadata = { ...metadata };
+    const item = new BackgroundElementTemplateInstance('_et_item_a', [attributes]);
+
+    item.setAttribute('__listItemPlatformInfo', metadata);
+
+    expect(item.getListItemPlatformInfo()).toStrictEqual(platformInfo);
+    expect(item.getListItemPlatformInfo()).not.toBe(metadata);
+    expect(metadata).toStrictEqual(originalMetadata);
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
+
+    item.emitCreate();
+
+    expect(pageElementTemplateRoot.patch).toStrictEqual([
+      ElementTemplateUpdateOps.createTemplate,
+      item.instanceId,
+      '_et_item_a',
+      null,
+      [attributes],
+      [],
+      { __listItemPlatformInfo: platformInfo },
+    ]);
+    expect(item.attributeSlots[0]).toBe(attributes);
+    expect(handleTap).not.toHaveBeenCalled();
+  });
+
+  it('ignores inherited platform info and does not rename ordinary metadata keys', () => {
+    const metadata = Object.assign(
+      Object.create({ 'item-key': 'inherited', 'reuse-identifier': 'inherited' }) as Record<string, unknown>,
+      { 'estimated-height': 42, itemKey: 'camel-case', className: 'row' },
+    );
+    const item = new BackgroundElementTemplateInstance('_et_item_a');
+
+    item.setAttribute('__listItemPlatformInfo', metadata);
+
+    expect(item.getListItemPlatformInfo()).toEqual({ 'estimated-height': 42 });
+    expect(Object.hasOwn(metadata, 'item-key')).toBe(false);
+    expect(metadata['item-key']).toBe('inherited');
+  });
+
+  it('ignores ordinary prop changes but emits filtered list item platform info updates', () => {
+    const list = new BackgroundListElementTemplateInstance();
+    backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
+    list.markMaterializedByHydration();
+    const metadata = {
+      'item-key': 'a',
+      'estimated-height': 42,
+      className: 'row-before',
+      style: { height: 64 },
+      bindtap: vi.fn(),
+    };
+    const item = new BackgroundElementTemplateInstance('_et_item_a');
+    item.setAttribute('__listItemPlatformInfo', metadata);
+    list.appendChild(item);
+    backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
+    item.markMaterializedByHydration();
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
+    const changedProps = {
+      ...metadata,
+      id: 'next-row',
+      className: 'row-after',
+      style: { height: 80 },
+      bindtap: vi.fn(),
+      __spread: true,
+    };
+
+    item.setAttribute('__listItemPlatformInfo', changedProps);
+
+    expect(item.getListItemPlatformInfo()).toEqual({ 'item-key': 'a', 'estimated-height': 42 });
+    expect(pageElementTemplateRoot.patch).toEqual([]);
+
+    item.setAttribute('__listItemPlatformInfo', { ...changedProps, 'estimated-height': 84 });
+
+    expect(pageElementTemplateRoot.patch).toEqual([
+      ElementTemplateUpdateOps.updateTypedListItem,
+      -10,
+      {
+        __etHandleRef: -11,
+        type: '_et_item_a',
+        platformInfo: { 'item-key': 'a', 'estimated-height': 84 },
+        subtreeHandleIds: null,
+      },
+    ]);
+  });
+
+  it('copies list item metadata before comparing a reused input object', () => {
+    const list = new BackgroundListElementTemplateInstance();
+    backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
+    list.markMaterializedByHydration();
+    const metadata = { 'item-key': 'a', className: 'row' };
+    const item = new BackgroundElementTemplateInstance('_et_item_a');
+    item.setAttribute('__listItemPlatformInfo', metadata);
+    list.appendChild(item);
+    backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
+    item.markMaterializedByHydration();
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
+
+    metadata['item-key'] = 'b';
+
+    expect(item.getListItemPlatformInfo()).toEqual({ 'item-key': 'a' });
+
+    item.setAttribute('__listItemPlatformInfo', metadata);
+
+    expect(pageElementTemplateRoot.patch).toEqual([
+      ElementTemplateUpdateOps.updateTypedListItem,
+      -10,
+      {
+        __etHandleRef: -11,
+        type: '_et_item_a',
+        platformInfo: { 'item-key': 'b' },
+        subtreeHandleIds: null,
+      },
+    ]);
+  });
+
+  it.each([null, undefined, {}, { className: 'row' }])('clears list item platform info once when set to %s', value => {
+    const list = new BackgroundListElementTemplateInstance();
+    backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
+    list.markMaterializedByHydration();
+    const item = new BackgroundElementTemplateInstance('_et_item_a');
+    item.setAttribute('__listItemPlatformInfo', { 'item-key': 'a' });
+    list.appendChild(item);
+    backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
+    item.markMaterializedByHydration();
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
+
+    item.setAttribute('__listItemPlatformInfo', value);
+
+    expect(pageElementTemplateRoot.patch).toEqual([
+      ElementTemplateUpdateOps.updateTypedListItem,
+      -10,
+      {
+        __etHandleRef: -11,
+        type: '_et_item_a',
+        platformInfo: {},
+        subtreeHandleIds: null,
+      },
+    ]);
+
+    pageElementTemplateRoot.patch = [];
+
+    item.setAttribute('__listItemPlatformInfo', value);
+
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('does not refresh list membership when adding a subtree without MTRefs', () => {
@@ -426,18 +599,19 @@ describe('BackgroundElementTemplateInstance', () => {
     backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
     item.markMaterializedByHydration();
     const child = new BackgroundElementTemplateInstance('_et_ref_child');
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     item.appendChild(child);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       child.instanceId,
       '_et_ref_child',
       null,
       [],
       [],
+      null,
       ElementTemplateUpdateOps.insertNode,
       -11,
       0,
@@ -455,24 +629,24 @@ describe('BackgroundElementTemplateInstance', () => {
     list.appendChild(item);
     backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
     item.markMaterializedByHydration();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     item.setAttribute('__listItemPlatformInfo', { 'item-key': 'a' });
     list.removeChild(item);
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('keeps hydrated list removal silent while the list holder is not materialized', () => {
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item_a');
     list.appendChild(item);
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(item);
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(item.parent).toBeNull();
     expect(backgroundElementTemplateInstanceManager.get(item.instanceId)).toBeUndefined();
   });
@@ -482,12 +656,12 @@ describe('BackgroundElementTemplateInstance', () => {
     const destination = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item_a');
     source.appendChild(item);
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     destination.appendChild(item);
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(source.childNodes).toEqual([]);
     expect(destination.childNodes).toEqual([item]);
     expect(backgroundElementTemplateInstanceManager.get(item.instanceId)).toBe(item);
@@ -496,7 +670,7 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues lifetime cleanup when logically removing a hydrated list item', () => {
     const cleanup = vi.fn();
     const ref = vi.fn(() => cleanup);
-    __etAttrPlanMap._et_item_a = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_item_a', [0, adaptRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
     list.markMaterializedByHydration();
@@ -504,22 +678,23 @@ describe('BackgroundElementTemplateInstance', () => {
     list.appendChild(item);
     backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
     item.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     item.setAttribute('attributeSlots', [ref]);
     flushPendingRefs();
     ref.mockClear();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(item);
     flushPendingRefs();
 
-    expect(globalCommitContext.ops).toEqual([
-      ElementTemplateUpdateOps.removeTypedListItem,
+    expect(pageElementTemplateRoot.patch).toEqual([
+      ElementTemplateUpdateOps.removeNode,
       -10,
+      0,
       -11,
       [-11],
     ]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([item]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([item]);
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(ref).not.toHaveBeenCalled();
   });
@@ -532,13 +707,13 @@ describe('BackgroundElementTemplateInstance', () => {
     list.appendChild(item);
     backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
     item.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(item, true);
 
-    expect(globalCommitContext.ops).toEqual([]);
-    expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
+    expect([...pageElementTemplateRoot.removals]).toEqual([]);
   });
 
   it('emits logical updates for both lists when an item moves across typed lists', () => {
@@ -553,47 +728,45 @@ describe('BackgroundElementTemplateInstance', () => {
     oldList.appendChild(item);
     backgroundElementTemplateInstanceManager.updateId(item.instanceId, -11);
     item.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     newList.appendChild(item);
 
-    expect(globalCommitContext.ops).toEqual([
-      ElementTemplateUpdateOps.removeTypedListItem,
+    expect(pageElementTemplateRoot.patch).toEqual([
+      ElementTemplateUpdateOps.removeNode,
       -10,
+      0,
       -11,
       [],
-      ElementTemplateUpdateOps.insertTypedListItem,
+      ElementTemplateUpdateOps.insertNode,
       -20,
-      {
-        __etHandleRef: -11,
-        type: '_et_item_a',
-        platformInfo: { 'item-key': 'a' },
-        subtreeHandleIds: [],
-      },
       0,
+      -11,
+      0,
+      null,
     ]);
   });
 
   it('refreshes list item subtree membership when Suspense restores a descendant', () => {
-    __etAttrPlanMap._et_child = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_child', [0, adaptMTRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item');
     const detachedParent = new BackgroundElementTemplateInstance('div');
     const child = new BackgroundElementTemplateInstance('_et_child');
     list.appendChild(item);
     detachedParent.appendChild(child);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     list.markMaterializedByHydration();
     item.markMaterializedByHydration();
     detachedParent.markMaterializedByHydration();
     child.markMaterializedByHydration();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     item.appendChild(child);
 
     expect(detachedParent.childNodes).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.insertNode,
       item.instanceId,
       0,
@@ -605,28 +778,28 @@ describe('BackgroundElementTemplateInstance', () => {
       {
         __etHandleRef: item.instanceId,
         type: '_et_item',
-        platformInfo: {},
+        platformInfo: null,
         subtreeHandleIds: [child.instanceId],
       },
     ]);
   });
 
   it('refreshes list item subtree membership when a descendant is removed', () => {
-    __etAttrPlanMap._et_child = [0, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_child', [0, adaptMTRefAttrSlot]);
     const list = new BackgroundListElementTemplateInstance();
     const item = new BackgroundElementTemplateInstance('_et_item');
     const child = new BackgroundElementTemplateInstance('_et_child');
     list.appendChild(item);
     item.appendChild(child);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     list.markMaterializedByHydration();
     item.markMaterializedByHydration();
     child.markMaterializedByHydration();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     item.removeChild(child);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.removeNode,
       item.instanceId,
       0,
@@ -637,13 +810,13 @@ describe('BackgroundElementTemplateInstance', () => {
       {
         __etHandleRef: item.instanceId,
         type: '_et_item',
-        platformInfo: {},
+        platformInfo: null,
         subtreeHandleIds: [],
       },
     ]);
   });
 
-  it('emits incremental list mutations instead of full children snapshots during one render', () => {
+  it('emits structural and platform info updates for list mutations during one render', () => {
     const list = new BackgroundListElementTemplateInstance();
     backgroundElementTemplateInstanceManager.updateId(list.instanceId, -10);
     list.markMaterializedByHydration();
@@ -656,31 +829,30 @@ describe('BackgroundElementTemplateInstance', () => {
     backgroundElementTemplateInstanceManager.updateId(second.instanceId, -12);
     first.markMaterializedByHydration();
     second.markMaterializedByHydration();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.insertBefore(third, second);
     list.removeChild(first);
     second.setAttribute('__listItemPlatformInfo', { 'item-key': 'b', 'full-span': true });
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       third.instanceId,
       '_et_item_c',
       null,
       [],
       [],
-      ElementTemplateUpdateOps.insertTypedListItem,
+      null,
+      ElementTemplateUpdateOps.insertNode,
       -10,
-      {
-        __etHandleRef: third.instanceId,
-        type: '_et_item_c',
-        platformInfo: {},
-        subtreeHandleIds: [],
-      },
+      0,
+      third.instanceId,
       -12,
-      ElementTemplateUpdateOps.removeTypedListItem,
+      null,
+      ElementTemplateUpdateOps.removeNode,
       -10,
+      0,
       -11,
       [-11],
       ElementTemplateUpdateOps.updateTypedListItem,
@@ -689,7 +861,7 @@ describe('BackgroundElementTemplateInstance', () => {
         __etHandleRef: -12,
         type: '_et_item_b',
         platformInfo: { 'item-key': 'b', 'full-span': true },
-        subtreeHandleIds: [],
+        subtreeHandleIds: null,
       },
     ]);
   });
@@ -701,16 +873,16 @@ describe('BackgroundElementTemplateInstance', () => {
 
     expect(parent.childNodes).toEqual([child]);
 
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     parent.markMaterializedByHydration();
     child.markMaterializedByHydration();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
     child.parentNode?.removeChild(child);
 
     expect(parent.childNodes).toEqual([]);
     expect(child.parentNode).toBeNull();
     expect(parent.childSlots[0]).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       4,
       parent.instanceId,
       0,
@@ -784,38 +956,28 @@ describe('BackgroundElementTemplateInstance', () => {
       expect(parent.lastChild).toBe(child);
     });
 
-    it('supports silent append on regular parents', () => {
-      const parent = new BackgroundElementTemplateInstance('view');
-      const child = new BackgroundElementTemplateInstance('text');
-      globalCommitContext.ops = [];
-
-      parent.insertBefore(child, null, true);
-
-      expect(parent.firstChild).toBe(child);
-      expect(globalCommitContext.ops).toEqual([]);
-    });
-
     it('emits create with initialized attrs before inserting a post-hydration template', () => {
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const child = new BackgroundElementTemplateInstance('image');
       child.setAttribute('attributeSlots', ['logo.png']);
 
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
 
       parent.appendChild(child);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         1,
         child.instanceId,
         'image',
         null,
         ['logo.png'],
         [],
+        null,
         3,
         parent.instanceId,
         0,
@@ -827,25 +989,26 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('queues direct ref attach when inserting a post-hydration template', () => {
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const child = new BackgroundElementTemplateInstance('view');
       child.setAttribute('attributeSlots', [ref]);
       parent.appendChild(child);
       flushPendingRefs();
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         1,
         child.instanceId,
         'view',
         null,
         [`${child.instanceId}-0`],
         [],
+        null,
         3,
         parent.instanceId,
         0,
@@ -859,19 +1022,19 @@ describe('BackgroundElementTemplateInstance', () => {
     });
 
     it('sends only MTRef-capable handles with a structural insert', () => {
-      __etAttrPlanMap.child = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('child', [0, adaptMTRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('parent');
       parent.emitCreate();
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const child = new BackgroundElementTemplateInstance('child');
       const ordinaryDescendant = new BackgroundElementTemplateInstance('ordinary');
       child.appendChild(ordinaryDescendant);
       parent.appendChild(child);
 
-      expect(globalCommitContext.ops[12]).toBe(ElementTemplateUpdateOps.insertNode);
-      expect(globalCommitContext.ops.at(-1)).toEqual([child.instanceId]);
+      expect(pageElementTemplateRoot.patch[14]).toBe(ElementTemplateUpdateOps.insertNode);
+      expect(pageElementTemplateRoot.patch.at(-1)).toEqual([child.instanceId]);
     });
 
     it('does not detach refs that never attached on a post-hydration unmaterialized subtree', () => {
@@ -880,8 +1043,8 @@ describe('BackgroundElementTemplateInstance', () => {
       // to `emitCreate`). If `removeChild` unconditionally queues a cleanup,
       // the ref observes a spurious detach for an attach that never fired.
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
-      markElementTemplateHydrated();
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
+      pageElementTemplateRoot.hydrated = true;
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       child.setAttribute('attributeSlots', [ref]);
@@ -897,7 +1060,7 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('does not re-attach stable direct refs when moving an existing hydrated child', () => {
       const ref = vi.fn();
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const before = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
@@ -905,19 +1068,19 @@ describe('BackgroundElementTemplateInstance', () => {
       parent.appendChild(before);
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       before.markMaterializedByHydration();
       child.markMaterializedByHydration();
       child.prepareAttributeSlotsForNative();
       flushPendingRefs();
       ref.mockClear();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.insertBefore(child, before);
       flushPendingRefs();
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         3,
         parent.instanceId,
         0,
@@ -929,7 +1092,7 @@ describe('BackgroundElementTemplateInstance', () => {
     });
 
     it.each(['compiled', 'list'])('checks only the moved subtree root for creation under a %s parent', (parentKind) => {
-      __etAttrPlanMap._et_leaf = [0, adaptMTRefAttrSlot];
+      setEtAttrPlan('_et_leaf', [0, adaptMTRefAttrSlot]);
       const root = new BackgroundPageRootInstance();
       const parent = parentKind === 'list'
         ? new BackgroundListElementTemplateInstance()
@@ -940,11 +1103,11 @@ describe('BackgroundElementTemplateInstance', () => {
       const leaf = new BackgroundElementTemplateInstance('_et_leaf');
       nested.appendChild(leaf);
       owner.appendChild(nested);
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       root.appendChild(parent);
       parent.appendChild(anchor);
       parent.appendChild(owner);
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       const createCheck = vi.spyOn(BackgroundElementTemplateInstance.prototype, 'emitMainThreadCreateIfNeeded');
       try {
@@ -957,46 +1120,28 @@ describe('BackgroundElementTemplateInstance', () => {
       expect(parent.childNodes).toEqual([owner, anchor]);
       expect(owner.firstChild).toBe(nested);
       expect(nested.firstChild).toBe(leaf);
-      expect(globalCommitContext.ops).toEqual(
-        parentKind === 'list'
-          ? [
-            ElementTemplateUpdateOps.removeTypedListItem,
-            parent.instanceId,
-            owner.instanceId,
-            [],
-            ElementTemplateUpdateOps.insertTypedListItem,
-            parent.instanceId,
-            {
-              __etHandleRef: owner.instanceId,
-              type: '_et_owner',
-              platformInfo: {},
-              subtreeHandleIds: [leaf.instanceId],
-            },
-            anchor.instanceId,
-          ]
-          : [
-            ElementTemplateUpdateOps.insertNode,
-            parent.instanceId,
-            0,
-            owner.instanceId,
-            anchor.instanceId,
-            [leaf.instanceId],
-          ],
-      );
+      expect(pageElementTemplateRoot.patch).toEqual([
+        ElementTemplateUpdateOps.insertNode,
+        parent.instanceId,
+        0,
+        owner.instanceId,
+        anchor.instanceId,
+        parentKind === 'list' ? null : [leaf.instanceId],
+      ]);
     });
 
     it('creates new descendants once when moving their materialized owner', () => {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref_leaf = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref_leaf', [0, adaptRefAttrSlot]);
       const root = new BackgroundPageRootInstance();
       const parent = new BackgroundElementTemplateInstance('_et_parent');
       const anchor = new BackgroundElementTemplateInstance('_et_anchor');
       const owner = new BackgroundElementTemplateInstance('_et_owner');
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       root.appendChild(parent);
       parent.appendChild(anchor);
       parent.appendChild(owner);
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       const nested = new BackgroundElementTemplateInstance('_et_nested');
       const leaf = new BackgroundElementTemplateInstance('_et_ref_leaf');
@@ -1004,25 +1149,27 @@ describe('BackgroundElementTemplateInstance', () => {
       nested.appendChild(leaf);
       flushPendingRefs();
       expect(ref).not.toHaveBeenCalled();
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
 
       owner.appendChild(nested);
       parent.insertBefore(owner, anchor);
       flushPendingRefs();
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         leaf.instanceId,
         '_et_ref_leaf',
         null,
         [`${leaf.instanceId}-0`],
         [],
+        null,
         ElementTemplateUpdateOps.createTemplate,
         nested.instanceId,
         '_et_nested',
         null,
         [],
         [[leaf.instanceId]],
+        null,
         ElementTemplateUpdateOps.insertNode,
         owner.instanceId,
         0,
@@ -1049,30 +1196,32 @@ describe('BackgroundElementTemplateInstance', () => {
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const owner = new BackgroundElementTemplateInstance('view');
       const nested = createTextNode('nested');
       owner.appendChild(nested);
 
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
 
       parent.appendChild(owner);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         1,
         nested.instanceId,
         BUILTIN_RAW_TEXT_TEMPLATE_KEY,
         null,
         ['nested'],
         [],
+        null,
         1,
         owner.instanceId,
         'view',
         null,
         [],
         [[nested.instanceId]],
+        null,
         3,
         parent.instanceId,
         0,
@@ -1086,8 +1235,8 @@ describe('BackgroundElementTemplateInstance', () => {
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const grandchild = new BackgroundElementTemplateInstance('view');
       grandchild.__slotIndex = 1;
@@ -1096,14 +1245,14 @@ describe('BackgroundElementTemplateInstance', () => {
 
       parent.appendChild(child);
 
-      const serializedSlots = globalCommitContext.ops[11] as unknown[];
-      expect(globalCommitContext.ops[6]).toBe(1);
-      expect(globalCommitContext.ops[7]).toBe(child.instanceId);
+      const serializedSlots = pageElementTemplateRoot.patch[12] as unknown[];
+      expect(pageElementTemplateRoot.patch[7]).toBe(1);
+      expect(pageElementTemplateRoot.patch[8]).toBe(child.instanceId);
       expect(serializedSlots).toHaveLength(2);
       expect(0 in serializedSlots).toBe(false);
       expect(1 in serializedSlots).toBe(true);
       expect(serializedSlots[1]).toEqual([grandchild.instanceId]);
-      expect(globalCommitContext.ops.slice(12)).toEqual([
+      expect(pageElementTemplateRoot.patch.slice(14)).toEqual([
         3,
         parent.instanceId,
         0,
@@ -1117,8 +1266,8 @@ describe('BackgroundElementTemplateInstance', () => {
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
 
-      markElementTemplateHydrated();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      pageElementTemplateRoot.patch = [];
 
       const list = new BackgroundListElementTemplateInstance();
       const item = new BackgroundElementTemplateInstance('_et_item');
@@ -1128,38 +1277,41 @@ describe('BackgroundElementTemplateInstance', () => {
 
       parent.appendChild(list);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         nested.instanceId,
         '_et_nested',
         null,
         [],
         [],
+        null,
         ElementTemplateUpdateOps.createTemplate,
         item.instanceId,
         '_et_item',
         null,
         [],
         [[nested.instanceId]],
+        null,
         ElementTemplateUpdateOps.createTypedElement,
         list.instanceId,
         'list',
         null,
+        [[item.instanceId]],
         null,
+        ElementTemplateUpdateOps.updateTypedListItem,
+        list.instanceId,
         {
-          listChildren: [{
-            __etHandleRef: item.instanceId,
-            type: '_et_item',
-            platformInfo: {},
-            subtreeHandleIds: [],
-          }],
+          __etHandleRef: item.instanceId,
+          type: '_et_item',
+          platformInfo: null,
+          subtreeHandleIds: [],
         },
         ElementTemplateUpdateOps.insertNode,
         parent.instanceId,
         0,
         list.instanceId,
         0,
-        null,
+        [list.instanceId],
       ]);
     });
 
@@ -1253,23 +1405,24 @@ describe('BackgroundElementTemplateInstance', () => {
       slot0Anchor.__slotIndex = 0;
       parent.appendChild(slot0Anchor);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       slot0Anchor.markMaterializedByHydration();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       const newChild = new BackgroundElementTemplateInstance('text');
       newChild.__slotIndex = 1;
 
       parent.insertBefore(newChild, slot0Anchor);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         newChild.instanceId,
         'text',
         null,
         [],
         [],
+        null,
         ElementTemplateUpdateOps.insertNode,
         parent.instanceId,
         1,
@@ -1285,23 +1438,24 @@ describe('BackgroundElementTemplateInstance', () => {
       anchor.__slotIndex = 1;
       parent.appendChild(anchor);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       anchor.markMaterializedByHydration();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       const newChild = new BackgroundElementTemplateInstance('text');
       newChild.__slotIndex = 1;
 
       parent.insertBefore(newChild, anchor);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         newChild.instanceId,
         'text',
         null,
         [],
         [],
+        null,
         ElementTemplateUpdateOps.insertNode,
         parent.instanceId,
         1,
@@ -1316,15 +1470,15 @@ describe('BackgroundElementTemplateInstance', () => {
       const destination = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('text');
       source.appendChild(child);
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       source.markMaterializedByHydration();
       destination.markMaterializedByHydration();
       child.markMaterializedByHydration();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       destination.appendChild(child);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.insertNode,
         destination.instanceId,
         0,
@@ -1339,17 +1493,17 @@ describe('BackgroundElementTemplateInstance', () => {
     it('does not emit create for a root-handle child inserted after hydration', () => {
       const parent = new BackgroundElementTemplateInstance('view');
       parent.emitCreate();
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
 
       const child = new BackgroundElementTemplateInstance('root');
       backgroundElementTemplateInstanceManager.values.delete(child.instanceId);
       child.instanceId = 0;
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.appendChild(child);
 
-      expect(globalCommitContext.ops).toHaveLength(6);
-      expect(globalCommitContext.ops[0]).toBe(ElementTemplateUpdateOps.insertNode);
+      expect(pageElementTemplateRoot.patch).toHaveLength(6);
+      expect(pageElementTemplateRoot.patch[0]).toBe(ElementTemplateUpdateOps.insertNode);
       expect(backgroundElementTemplateInstanceManager.get(0)).toBeUndefined();
     });
 
@@ -1360,14 +1514,14 @@ describe('BackgroundElementTemplateInstance', () => {
       child.appendChild(grandchild);
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       grandchild.markMaterializedByHydration();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.removeChild(child);
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.removeNode,
         parent.instanceId,
         0,
@@ -1375,22 +1529,24 @@ describe('BackgroundElementTemplateInstance', () => {
         [child.instanceId, grandchild.instanceId],
       ]);
 
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
       parent.appendChild(child);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         grandchild.instanceId,
         BUILTIN_RAW_TEXT_TEMPLATE_KEY,
         null,
         ['inside'],
         [],
+        null,
         ElementTemplateUpdateOps.createTemplate,
         child.instanceId,
         'view',
         null,
         [],
         [[grandchild.instanceId]],
+        null,
         ElementTemplateUpdateOps.insertNode,
         parent.instanceId,
         0,
@@ -1409,28 +1565,30 @@ describe('BackgroundElementTemplateInstance', () => {
       backgroundElementTemplateInstanceManager.updateId(child.instanceId, -2);
       backgroundElementTemplateInstanceManager.updateId(grandchild.instanceId, -3);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       grandchild.markMaterializedByHydration();
 
       parent.removeChild(child);
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
       parent.appendChild(child);
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         ElementTemplateUpdateOps.createTemplate,
         -3,
         BUILTIN_RAW_TEXT_TEMPLATE_KEY,
         null,
         ['inside'],
         [],
+        null,
         ElementTemplateUpdateOps.createTemplate,
         -2,
         'view',
         null,
         [],
         [[-3]],
+        null,
         ElementTemplateUpdateOps.insertNode,
         parent.instanceId,
         0,
@@ -1514,44 +1672,44 @@ describe('BackgroundElementTemplateInstance', () => {
       child.appendChild(grandchild);
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       grandchild.markMaterializedByHydration();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
       parent.removeChild(child);
 
       expect(parent.childSlots[0]).toBeUndefined();
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         4,
         parent.instanceId,
         0,
         child.instanceId,
         [child.instanceId, grandchild.instanceId],
       ]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([child]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([child]);
     });
 
     it('queues direct ref cleanup when removing a hydrated subtree', () => {
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       child.setAttribute('attributeSlots', [ref]);
       flushPendingRefs();
       ref.mockClear();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.removeChild(child);
       flushPendingRefs();
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         4,
         parent.instanceId,
         0,
@@ -1564,18 +1722,18 @@ describe('BackgroundElementTemplateInstance', () => {
 
     it('queues direct object ref cleanup when removing a hydrated subtree', () => {
       const ref = { current: null };
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       child.setAttribute('attributeSlots', [ref]);
       flushPendingRefs();
       expect(ref.current).toMatchObject({ selector: `[ref=${child.instanceId}-0]` });
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.removeChild(child);
       flushPendingRefs();
@@ -1587,12 +1745,12 @@ describe('BackgroundElementTemplateInstance', () => {
       const directRef = vi.fn();
       const cleanup = vi.fn();
       const spreadRef = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       child.setAttribute('attributeSlots', [directRef, { ref: spreadRef }]);
@@ -1616,14 +1774,14 @@ describe('BackgroundElementTemplateInstance', () => {
       const directGrandchildRef = vi.fn();
       const grandchildCleanup = vi.fn();
       const grandchildSpreadRef = vi.fn(() => grandchildCleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       const grandchild = new BackgroundElementTemplateInstance('view');
       child.appendChild(grandchild);
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       grandchild.markMaterializedByHydration();
@@ -1639,12 +1797,12 @@ describe('BackgroundElementTemplateInstance', () => {
       childRef.mockClear();
       directGrandchildRef.mockClear();
       grandchildSpreadRef.mockClear();
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
 
       parent.removeChild(child);
       flushPendingRefs();
 
-      expect(globalCommitContext.ops).toEqual([
+      expect(pageElementTemplateRoot.patch).toEqual([
         4,
         parent.instanceId,
         0,
@@ -1661,12 +1819,12 @@ describe('BackgroundElementTemplateInstance', () => {
     it('does not repeat direct function ref cleanup for detached subtrees on destroy', () => {
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
 
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       parent.markMaterializedByHydration();
       child.markMaterializedByHydration();
       child.setAttribute('attributeSlots', [ref]);
@@ -1688,20 +1846,20 @@ describe('BackgroundElementTemplateInstance', () => {
       const child = new BackgroundElementTemplateInstance('text');
       const childId = child.instanceId;
 
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
       child.setAttribute('attributeSlots', ['pending']);
       parent.appendChild(child);
       parent.removeChild(child);
 
       expect(parent.childSlots[0]).toBeUndefined();
-      expect(globalCommitContext.ops).toEqual([]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(childId)).toBeUndefined();
     });
 
     it('cleans pre-hydration direct refs when removing a slot child before hydrate', () => {
       const ref = { current: null };
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       const childId = child.instanceId;
@@ -1711,13 +1869,13 @@ describe('BackgroundElementTemplateInstance', () => {
       flushPendingRefs();
       expect(ref.current).toMatchObject({ selector: `[ref=${child.instanceId}-0]` });
 
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.patch = [];
       parent.removeChild(child);
       flushPendingRefs();
 
       expect(ref.current).toBeNull();
       expect(parent.childSlots[0]).toBeUndefined();
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(childId)).toBeUndefined();
     });
 
@@ -1727,7 +1885,7 @@ describe('BackgroundElementTemplateInstance', () => {
       // emitted at the end of `removeChild`, so callback ref cleanups fired twice.
       const cleanup = vi.fn();
       const ref = vi.fn(() => cleanup);
-      __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('view');
       const child = new BackgroundElementTemplateInstance('view');
       parent.appendChild(child);
@@ -1747,18 +1905,18 @@ describe('BackgroundElementTemplateInstance', () => {
       const child = new BackgroundElementTemplateInstance('text');
       parent.appendChild(child);
 
-      globalCommitContext.ops = [];
+      pageElementTemplateRoot.hydrated = true;
+      parent.markMaterializedByHydration();
+      child.markMaterializedByHydration();
+
       parent.removeChild(child, true);
 
       expect(parent.childSlots[0]).toBeUndefined();
-      expect(globalCommitContext.ops).toEqual([]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+      expect(child.parent).toBeNull();
+      expect(pageElementTemplateRoot.patch).toEqual([]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([]);
+      expect(backgroundElementTemplateInstanceManager.get(child.instanceId)).toBe(child);
     });
-  });
-
-  it('should be registered with manager upon creation', () => {
-    const instance = new BackgroundElementTemplateInstance('view');
-    expect(backgroundElementTemplateInstanceManager.get(instance.instanceId)).toBe(instance);
   });
 
   it('should tear down correctly', () => {
@@ -1785,13 +1943,13 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('clears direct object refs when removing from the root container', () => {
     const ref = { current: null };
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const root = new BackgroundElementTemplateInstance('root');
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     root.appendChild(instance);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     instance.setAttribute('attributeSlots', [ref]);
     flushPendingRefs();
     expect(ref.current).toMatchObject({ selector: '[ref=-2-0]' });
@@ -1802,7 +1960,7 @@ describe('BackgroundElementTemplateInstance', () => {
     expect(ref.current).toBeNull();
   });
 
-  it('reports error for emitCreate with illegal handleId 0 in dev', () => {
+  it('reports errors for compiled and List emitCreate with illegal handleId 0 in dev', () => {
     const lynxObj = globalThis.lynx as typeof lynx & { reportError?: (error: Error) => void };
     const oldReportError = lynxObj.reportError;
     const reportErrorSpy = vi.fn();
@@ -1813,6 +1971,16 @@ describe('BackgroundElementTemplateInstance', () => {
     instance.emitCreate();
 
     expect(reportErrorSpy).toHaveBeenCalledTimes(1);
+
+    const list = new BackgroundListElementTemplateInstance();
+    list.appendChild(new BackgroundElementTemplateInstance('_et_list_item'));
+    list.instanceId = 0;
+    pageElementTemplateRoot.patch = [];
+
+    list.emitCreate();
+
+    expect(reportErrorSpy).toHaveBeenCalledTimes(2);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
 
     lynxObj.reportError = oldReportError;
   });
@@ -1832,23 +2000,24 @@ describe('BackgroundElementTemplateInstance', () => {
   it('normalizes undefined attributeSlots before emitting create', () => {
     const instance = new BackgroundElementTemplateInstance('view');
     instance.setAttribute('attributeSlots', [undefined]);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       1,
       instance.instanceId,
       'view',
       null,
       [null],
       [],
+      null,
     ]);
   });
 
   it('queues direct ref attach when preparing hydrated attribute slots', () => {
     const ref = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view', [ref]);
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
 
@@ -1864,21 +2033,21 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues direct ref changes without emitting native ops when marker is unchanged', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [oldRef]);
     flushPendingRefs();
     oldRef.mockClear();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [newRef]);
     flushPendingRefs();
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(oldRef).toHaveBeenCalledWith(null);
     expect(newRef).toHaveBeenCalledWith(expect.objectContaining({
       selector: '[ref=-2-0]',
@@ -1888,11 +2057,11 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues spread ref attach/update/detach from raw ref identity', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [{ id: 'cta', ref: oldRef }]);
     flushPendingRefs();
@@ -1901,24 +2070,24 @@ describe('BackgroundElementTemplateInstance', () => {
       selector: '[ref=-2-0]',
     }));
     oldRef.mockClear();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [{ id: 'cta-next', ref: oldRef }]);
     flushPendingRefs();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       -2,
       0,
       { id: 'cta-next', ref: '-2-0' },
     ]);
     expect(oldRef).not.toHaveBeenCalled();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [{ id: 'cta-next', ref: newRef }]);
     flushPendingRefs();
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
     expect(oldRef).toHaveBeenCalledWith(null);
     expect(newRef).toHaveBeenCalledWith(expect.objectContaining({
       selector: '[ref=-2-0]',
@@ -1934,11 +2103,11 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues direct and spread refs independently in descriptor order', () => {
     const directRef = vi.fn();
     const spreadRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [directRef, { ref: spreadRef }]);
     flushPendingRefs();
@@ -1971,7 +2140,7 @@ describe('BackgroundElementTemplateInstance', () => {
         .mockReturnValueOnce(cleanupB);
       const replacement = vi.fn(() => replacementCleanup);
       const slots = (value: unknown) => [kind === 'spread' ? { ref: value } : value];
-      __etAttrPlanMap.view = [0, kind === 'spread' ? adaptSpreadAttrSlot : adaptRefAttrSlot];
+      setEtAttrPlan('view', [0, kind === 'spread' ? adaptSpreadAttrSlot : adaptRefAttrSlot]);
       const parent = new BackgroundElementTemplateInstance('root');
       const childA = new BackgroundElementTemplateInstance('view');
       const childB = new BackgroundElementTemplateInstance('view');
@@ -2015,7 +2184,7 @@ describe('BackgroundElementTemplateInstance', () => {
           },
         ]],
       }, parent);
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
       flushPendingRefs();
 
       expect(childA.instanceId).toBe(-2);
@@ -2068,11 +2237,11 @@ describe('BackgroundElementTemplateInstance', () => {
     const ref = vi.fn()
       .mockReturnValueOnce(directCleanup)
       .mockReturnValueOnce(spreadCleanup);
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [ref, { ref }]);
     flushPendingRefs();
@@ -2100,11 +2269,11 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('does not let explicit undefined spread refs detach sibling direct refs', () => {
     const directRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [directRef, { ref: undefined }]);
     flushPendingRefs();
@@ -2117,11 +2286,11 @@ describe('BackgroundElementTemplateInstance', () => {
 
   it('keeps a stable direct ref attached while spread ref presence changes', () => {
     const ref = vi.fn();
-    __etAttrPlanMap.view = [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptRefAttrSlot, 1, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [ref, {}]);
     flushPendingRefs();
@@ -2145,11 +2314,11 @@ describe('BackgroundElementTemplateInstance', () => {
   it('queues spread and later direct refs independently', () => {
     const spreadRef = vi.fn();
     const directRef = vi.fn();
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot, 1, adaptRefAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot, 1, adaptRefAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     backgroundElementTemplateInstanceManager.updateId(instance.instanceId, -2);
     instance.markMaterializedByHydration();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     instance.setAttribute('attributeSlots', [{ ref: spreadRef }, directRef]);
     flushPendingRefs();
@@ -2170,68 +2339,71 @@ describe('BackgroundElementTemplateInstance', () => {
       entryName: 'lazy-entry',
       preserveMe: 'kept',
     });
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       1,
       instance.instanceId,
       'view',
       null,
       [],
       [],
+      null,
     ]);
   });
 
   it('does not emit duplicate create ops for the same instance', () => {
     const instance = new BackgroundElementTemplateInstance('view');
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.emitCreate();
     instance.emitCreate();
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       1,
       instance.instanceId,
       'view',
       null,
       [],
       [],
+      null,
     ]);
   });
 
   it('ignores text writes for non-raw-text instances', () => {
     const instance = new BackgroundElementTemplateInstance('view');
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.text = 'ignored';
 
     expect(instance.attributeSlots).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('defers raw-text patches until inserting a post-hydration text node', () => {
     const parent = new BackgroundElementTemplateInstance('view');
     parent.emitCreate();
 
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     const textNode = createTextNode('');
     textNode.text = 'deferred';
 
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
 
     parent.appendChild(textNode);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       1,
       textNode.instanceId,
       BUILTIN_RAW_TEXT_TEMPLATE_KEY,
       null,
       ['deferred'],
       [],
+      null,
       3,
       parent.instanceId,
       0,
@@ -2282,13 +2454,13 @@ describe('Background raw-text instance', () => {
   it('emits setAttribute when existing raw-text data changes after hydration', () => {
     const textNode = createTextNode('old');
     textNode.emitCreate();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     textNode.data = 'new';
 
     expect(textNode.attributeSlots).toEqual(['new']);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       textNode.instanceId,
       0,
@@ -2306,12 +2478,12 @@ describe('Background raw-text instance', () => {
 
   it('does not emit a patch when setting the same text value', () => {
     const textNode = createTextNode('same');
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     textNode.text = 'same';
 
     expect(textNode.attributeSlots).toEqual(['same']);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('should ignore non-slot attribute writes on raw-text nodes', () => {
@@ -2341,18 +2513,10 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
     expect(instance.attributeSlots).toEqual(slots);
   });
 
-  it('should update attributeSlots when setAttribute("attributeSlots", ...) is called', () => {
-    const instance = new BackgroundElementTemplateInstance('view');
-    const slots = [{ id: 'a' }, { class: 'foo' }] as const;
-    instance.setAttribute('attributeSlots', [...slots]);
-
-    expect(instance.attributeSlots).toEqual(slots);
-  });
-
   it.each([false, true])('does not serialize attributes before materialization (hydrated=%s)', (isHydrated) => {
     const instance = new BackgroundElementTemplateInstance('view', [{ id: 'before' }]);
     if (isHydrated) {
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
     }
     const nextSlots = [{ id: 'after' }];
     const stringify = vi.spyOn(JSON, 'stringify');
@@ -2364,19 +2528,20 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
       stringify.mockRestore();
     }
     expect(instance.attributeSlots).toEqual(nextSlots);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
 
     const root = new BackgroundPageRootInstance();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     root.appendChild(instance);
 
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       instance.instanceId,
       'view',
       null,
       nextSlots,
       [],
+      null,
       ElementTemplateUpdateOps.insertNode,
       root.instanceId,
       0,
@@ -2387,7 +2552,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('keeps raw initial planned attribute slots for later native prepare', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view', [true]);
     instance.instanceId = -10;
 
@@ -2399,13 +2564,13 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   it('emits null when an existing attribute slot is removed after hydration', () => {
     const instance = new BackgroundElementTemplateInstance('view', ['old']);
     instance.emitCreate();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', []);
 
     expect(instance.attributeSlots).toEqual([]);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       instance.instanceId,
       0,
@@ -2416,21 +2581,21 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   it('does not patch equivalent null and undefined attribute slots after hydration', () => {
     const instance = new BackgroundElementTemplateInstance('view', [null]);
     instance.emitCreate();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [undefined]);
 
     expect(instance.attributeSlots).toEqual([null]);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('prepares event attribute slots after hydration and resolves the handler by event value', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
@@ -2438,7 +2603,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
     const eventValue = `${instance.instanceId}:0:`;
     expect(instance.attributeSlots).toEqual([eventValue]);
     expect(getEventHandlerForEventValue(eventValue)).toBe(handler);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       instance.instanceId,
       0,
@@ -2447,58 +2612,58 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('uses the latest raw event handler without patching native when the event value is unchanged', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     const firstHandler = vi.fn();
     const secondHandler = vi.fn();
     instance.setAttribute('attributeSlots', [firstHandler]);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [secondHandler]);
 
     const eventValue = `${instance.instanceId}:0:`;
     expect(instance.attributeSlots).toEqual([eventValue]);
     expect(getEventHandlerForEventValue(eventValue)).toBe(secondHandler);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('drops a stale handler when an event slot becomes a non-function marker', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
     const eventValue = `${instance.instanceId}:0:`;
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [true]);
 
     expect(instance.attributeSlots).toEqual([eventValue]);
     expect(getEventHandlerForEventValue(eventValue)).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('removes the raw event handler and patches null when the event slot is cleared', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
     const eventValue = `${instance.instanceId}:0:`;
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [false]);
 
     expect(instance.attributeSlots).toEqual([null]);
     expect(getEventHandlerForEventValue(eventValue)).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       instance.instanceId,
       0,
@@ -2507,30 +2672,31 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('emits prepared event values instead of handler functions in create payloads', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.emitCreate();
 
     const eventValue = `${instance.instanceId}:0:`;
     expect(getEventHandlerForEventValue(eventValue)).toBe(handler);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       instance.instanceId,
       'view',
       null,
       [eventValue],
       [],
+      null,
     ]);
   });
 
   it('clears event handlers owned by an instance when it is torn down', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
@@ -2542,8 +2708,8 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears event handlers when the background runtime is destroyed', () => {
-    __etAttrPlanMap.view = [0, adaptEventAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptEventAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handler = vi.fn();
     instance.setAttribute('attributeSlots', [handler]);
@@ -2555,11 +2721,11 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('prepares spread event keys after hydration and registers handlers by event value', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     const handleTap = vi.fn();
     const handleTouch = vi.fn();
@@ -2579,7 +2745,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
     expect(instance.attributeSlots).toEqual([preparedSpread]);
     expect(getEventHandlerForEventValue(bindtapValue)).toBe(handleTap);
     expect(getEventHandlerForEventValue(catchTouchValue)).toBe(handleTouch);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       instance.instanceId,
       0,
@@ -2588,35 +2754,35 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('updates spread event handlers without patching native when the prepared spread value is unchanged', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     const firstHandler = vi.fn();
     const secondHandler = vi.fn();
     instance.setAttribute('attributeSlots', [{ id: 'cta', bindtap: firstHandler }]);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [{ id: 'cta', bindtap: secondHandler }]);
 
     const eventValue = `${instance.instanceId}:0:bindtap`;
     expect(instance.attributeSlots).toEqual([{ id: 'cta', bindtap: eventValue }]);
     expect(getEventHandlerForEventValue(eventValue)).toBe(secondHandler);
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('patches the whole spread slot when event keys change and cleans removed handlers', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
     const instance = new BackgroundElementTemplateInstance('view');
     instance.emitCreate();
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     const handleTap = vi.fn();
     const handleTouch = vi.fn();
     instance.setAttribute('attributeSlots', [{ id: 'cta', bindtap: handleTap }]);
     const removedEventValue = `${instance.instanceId}:0:bindtap`;
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.setAttribute('attributeSlots', [{ id: 'cta', catchtouchstart: handleTouch }]);
 
@@ -2625,7 +2791,7 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
     expect(instance.attributeSlots).toEqual([preparedSpread]);
     expect(getEventHandlerForEventValue(removedEventValue)).toBeUndefined();
     expect(getEventHandlerForEventValue(nextEventValue)).toBe(handleTouch);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.setAttribute,
       instance.instanceId,
       0,
@@ -2634,31 +2800,32 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('emits prepared spread values instead of handler functions in create payloads', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();
     instance.setAttribute('attributeSlots', [{ id: 'cta', bindtap: handleTap }]);
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.patch = [];
 
     instance.emitCreate();
 
     const eventValue = `${instance.instanceId}:0:bindtap`;
     const preparedSpread = { id: 'cta', bindtap: eventValue };
     expect(getEventHandlerForEventValue(eventValue)).toBe(handleTap);
-    expect(globalCommitContext.ops).toEqual([
+    expect(pageElementTemplateRoot.patch).toEqual([
       ElementTemplateUpdateOps.createTemplate,
       instance.instanceId,
       'view',
       null,
       [preparedSpread],
       [],
+      null,
     ]);
   });
 
   it('clears spread event handlers owned by an instance when it is torn down', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();
     instance.setAttribute('attributeSlots', [{ bindtap: handleTap }]);
@@ -2670,8 +2837,8 @@ describe('BackgroundElementTemplateInstance Shadow State', () => {
   });
 
   it('clears spread event handlers when the background runtime is destroyed', () => {
-    __etAttrPlanMap.view = [0, adaptSpreadAttrSlot];
-    markElementTemplateHydrated();
+    setEtAttrPlan('view', [0, adaptSpreadAttrSlot]);
+    pageElementTemplateRoot.hydrated = true;
     const instance = new BackgroundElementTemplateInstance('view');
     const handleTap = vi.fn();
     instance.setAttribute('attributeSlots', [{ bindtap: handleTap }]);
@@ -2696,36 +2863,14 @@ describe('BackgroundElementTemplateInstance slot-index children', () => {
     expect(root.childSlots[1]).toEqual([text]);
   });
 
-  it('should keep childSlots in sync when slot is attached after children exist', () => {
-    const root = new BackgroundElementTemplateInstance('element-template-view');
-    const text = createTextNode('late');
-
-    text.__slotIndex = 2;
-    root.appendChild(text);
-
-    expect(root.childSlots[2]).toEqual([text]);
-  });
-
-  it('should move slot children to the new slot index when partId changes', () => {
-    const root = new BackgroundElementTemplateInstance('element-template-view');
-    const text = createTextNode('move');
-
-    text.__slotIndex = 0;
-    root.appendChild(text);
-    text.__slotIndex = 3;
-
-    expect(root.childSlots[0]).toBeUndefined();
-    expect(root.childSlots[3]).toEqual([text]);
-  });
-
-  it('should detach a moved child from the old slot shadow state when silent reparenting', () => {
+  it('should detach a moved child from the old slot shadow state when reparenting', () => {
     const root = new BackgroundElementTemplateInstance('element-template-view');
     const text = createTextNode('move');
 
     root.appendChild(text);
 
     text.__slotIndex = 1;
-    root.insertBefore(text, null, true);
+    root.insertBefore(text, null);
 
     expect(root.childSlots[0]).toBeUndefined();
     expect(root.childSlots[1]).toEqual([text]);
@@ -2739,7 +2884,7 @@ describe('BackgroundElementTemplateInstance slot-index children', () => {
 
     rootA.appendChild(text);
 
-    rootB.insertBefore(text, null, true);
+    rootB.insertBefore(text, null);
 
     expect(rootA.childSlots).toEqual([]);
     expect(rootB.firstChild).toBe(text);

@@ -1,5 +1,25 @@
 # @lynx-js/qrcode-rsbuild-plugin
 
+## 0.7.6
+
+### Patch Changes
+
+- Restore the terminal cursor to the bottom row of Kitty QR code placements so subsequent output (such as the bundle URL and interactive shortcut prompt) renders below the QR code instead of behind it. ([#4595](https://github.com/lynx-family/lynx-stack/pull/4595))
+
+- Close the dev/preview server before exiting Rspeedy CLI and pause `process.stdin` in `@lynx-js/qrcode-rsbuild-plugin` CLI shortcuts so compiler `watchClose` hooks run cleanly on shutdown. ([#4596](https://github.com/lynx-family/lynx-stack/pull/4596))
+
+## 0.7.5
+
+### Patch Changes
+
+- Render QR codes as high-resolution inline PNG images with a solid white background on terminals that support the Kitty Graphics Protocol (Ghostty, Kitty, WezTerm, Warp, Rio, Konsole) or iTerm2 Inline Images Protocol (iTerm2, Mintty), falling back to `uqr` compact Unicode rendering on unsupported terminals (including VS Code's integrated terminal). ([#4338](https://github.com/lynx-family/lynx-stack/pull/4338))
+
+## 0.7.4
+
+### Patch Changes
+
+- Add `@lynx-js/rspeedy` `^0.19.0` to the peer dependency range. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+
 ## 0.7.3
 
 ### Patch Changes
@@ -46,7 +66,7 @@
 
 - Add `showQRCode` option to `registerConsoleShortcuts`. ([#2937](https://github.com/lynx-family/lynx-stack/pull/2937))
 
-  When passed `showQRCode: false`, the shortcut runtime still prints URL(s) and keeps the interactive schema/entry switching, but skips rendering the ASCII QR code. This lets embedders that always launch via a deep link (or wrap the plugin with their own connection flow — e.g. `@byted-lynx/hdt-rsbuild-plugin`) suppress the QR block without forking the shortcut loop. Default remains `true`, so existing behavior is unchanged.
+  When passed `showQRCode: false`, the shortcut runtime still prints URL(s) and keeps the interactive schema/entry switching, but skips rendering the ASCII QR code. This lets embedders that always launch via a deep link (or wrap the plugin with their own connection flow) suppress the QR block without forking the shortcut loop. Default remains `true`, so existing behavior is unchanged.
 
 - Support Rspeedy v0.16.x. ([#2931](https://github.com/lynx-family/lynx-stack/pull/2931))
 

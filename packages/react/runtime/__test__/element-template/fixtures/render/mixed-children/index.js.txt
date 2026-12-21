@@ -1,16 +1,15 @@
 import * as ReactLynxInternal from "@lynx-js/react/element-template/internal";
 import { Component } from '@lynx-js/react';
-const _et_5c988e5983da_bundle = globDynamicComponentEntry;
-const _et_5c988e5983da = `${_et_5c988e5983da_bundle}:${"_et_5c988e5983da"}`;
+const _et_bundle = globDynamicComponentEntry;
 export class App extends Component {
     render() {
         const leading = 'A';
         const innerText = 'B';
         const trailing = 'C';
-        return /*#__PURE__*/ ReactLynxInternal.__etHost(_et_5c988e5983da, "_et_5c988e5983da", _et_5c988e5983da_bundle, void 0, void 0, [
+        return /*#__PURE__*/ ReactLynxInternal.__etPlainHost("_et_5c988e5983da", _et_bundle, void 0, [
             leading,
             innerText,
             trailing
-        ], void 0, true);
+        ]);
     }
 }

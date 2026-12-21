@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { normalizeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+
 import {
   CHAT_PROVIDER_SETTINGS_ADAPTER,
   getChatEndpoint,
@@ -30,13 +32,13 @@ export interface LynxXmlOutput {
   modelOutput?: string;
 }
 
-export interface LynxXmlStreamState extends LynxXmlOutput {
+export interface LynxXmlStreamState {
   generatedText: string;
+  output?: LynxXmlOutput;
 }
 
 const DOCTYPE = '<!doctype lynx>';
 const ROOT_END = '</lynx>';
-const MAIN_THREAD_START = '<script thread="main">';
 const LOCAL_EXAMPLE_PROMPT_PREFIX = 'Load local Lynx XML example: ';
 
 const WELCOME_MESSAGE: ChatMessageModel = {
@@ -61,21 +63,21 @@ export function extractLynxXmlSource(value: string): string {
 }
 
 export function isCompleteLynxXmlSource(source: string): boolean {
-  const markup = source.replace(
-    /<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>|<!--[\s\S]*?-->/gu,
-    '',
-  );
-  return source.startsWith(DOCTYPE)
-    && !/<template\b/u.test(markup)
-    && source.includes('<lynx engine-version="')
-    && source.includes(MAIN_THREAD_START)
-    && source.trimEnd().endsWith(ROOT_END);
+  if (!source.startsWith(DOCTYPE) || !source.trimEnd().endsWith(ROOT_END)) {
+    return false;
+  }
+  try {
+    normalizeLynxXmlArtifact(source);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function readResponseText(value: unknown, fallback = ''): string {
+function readResponseText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (isRecord(value) && typeof value.text === 'string') return value.text;
-  return fallback;
+  return '';
 }
 
 function normalizeError(value: unknown): string {
@@ -93,8 +95,16 @@ function normalizeError(value: unknown): string {
       : 'Lynx XML generation failed');
 }
 
-function requireCompleteOutput(value: unknown, fallback = ''): LynxXmlOutput {
-  const source = extractLynxXmlSource(readResponseText(value, fallback));
+function readPreviewSourceUrl(value: unknown): string | undefined {
+  if (!isRecord(value) || !isRecord(value.preview)) return undefined;
+  return typeof value.preview.sourceUrl === 'string'
+      && value.preview.sourceUrl.trim()
+    ? value.preview.sourceUrl
+    : undefined;
+}
+
+function requireCompleteOutput(value: unknown): LynxXmlOutput {
+  const source = extractLynxXmlSource(readResponseText(value));
   if (!isCompleteLynxXmlSource(source)) {
     throw new Error('The agent returned an incomplete Lynx XML artifact');
   }
@@ -122,7 +132,7 @@ function streamStep(
 
 export const LYNX_XML_STREAM = {
   initial(): LynxXmlStreamState {
-    return { generatedText: '', source: '' };
+    return { generatedText: '' };
   },
   reduce(
     state: LynxXmlStreamState,
@@ -139,47 +149,37 @@ export const LYNX_XML_STREAM = {
       if (!delta) return streamStep(state);
       const generatedText = state.generatedText + delta;
       const source = extractLynxXmlSource(generatedText);
-      const nextState = { generatedText, source };
       const emissions: ChatStreamEmission<LynxXmlOutput>[] = [
         { type: 'progress', text: source || generatedText },
       ];
       if (source) emissions.push({ type: 'partial', output: { source } });
-      return streamStep(nextState, emissions);
+      return streamStep({ generatedText }, emissions);
     }
 
     if (frame.event !== 'done') return streamStep(state);
 
-    const output = requireCompleteOutput(frame.data, state.generatedText);
-    const emissions: ChatStreamEmission<LynxXmlOutput>[] = [];
-    const usage = isRecord(frame.data)
-      ? parseTokenUsage(frame.data.usage)
-      : null;
-    if (usage) emissions.push({ type: 'usage', usage });
-    emissions.push({ type: 'final', output });
-    return streamStep(
-      { generatedText: output.source, ...output },
-      emissions,
-    );
+    return LYNX_XML_STREAM.fromJson(frame.data);
   },
-  fromJson(payload: unknown) {
+  fromJson(
+    payload: unknown,
+  ): ChatStreamStep<LynxXmlStreamState, LynxXmlOutput> {
     const output = requireCompleteOutput(payload);
     const emissions: ChatStreamEmission<LynxXmlOutput>[] = [];
     const usage = isRecord(payload) ? parseTokenUsage(payload.usage) : null;
     if (usage) emissions.push({ type: 'usage', usage });
+    const sourceUrl = readPreviewSourceUrl(payload);
+    if (sourceUrl) {
+      emissions.push({ type: 'previewPayload', value: { sourceUrl } });
+    }
     emissions.push({ type: 'final', output });
     return streamStep(
-      { generatedText: output.source, ...output },
+      { generatedText: output.source, output },
       emissions,
     );
   },
   finish(state: LynxXmlStreamState): LynxXmlOutput | null {
-    return isCompleteLynxXmlSource(state.source)
-      ? {
-        source: state.source,
-        ...(state.xmlFragment ? { xmlFragment: state.xmlFragment } : {}),
-        ...(state.modelOutput ? { modelOutput: state.modelOutput } : {}),
-      }
-      : null;
+    // Even a fully streamed page still needs the server's runtime and styles.
+    return state.output ?? null;
   },
   error: normalizeError,
 };
@@ -300,20 +300,22 @@ function createArtifact(output: LynxXmlOutput): ChatArtifact {
   };
 }
 
-function persistOutput(output: LynxXmlOutput): ChatTurnPersistence {
+function persistOutput(
+  output: LynxXmlOutput,
+  previewPayloadUrls?: ChatTurnPersistence['previewPayloadUrls'],
+): ChatTurnPersistence {
   return {
     assistantContent: output.source,
     ...(output.xmlFragment ? { lynxXmlFragment: output.xmlFragment } : {}),
     ...(output.modelOutput ? { lynxXmlModelOutput: output.modelOutput } : {}),
     a2uiMessages: [],
     previewMessages: [],
+    previewPayloadUrls,
   };
 }
 
 const GENERATION_DEFAULTS = {
-  enableScriptReuse: true,
   enableDesignGuidance: true,
-  enableHtmlFragment: true,
   stylePreset: 'default' as const,
 };
 
@@ -348,8 +350,6 @@ export const LYNX_XML_CHAT_ADAPTER = {
     serialize(settings: ProviderSettings) {
       const stored = CHAT_PROVIDER_SETTINGS_ADAPTER.serialize(settings);
       delete stored.enableDesignGuidance;
-      delete stored.enableHtmlFragment;
-      delete stored.enableScriptReuse;
       delete stored.stylePreset;
       return stored;
     },
@@ -358,8 +358,6 @@ export const LYNX_XML_CHAT_ADAPTER = {
       snapshot(settings) {
         return {
           ...CHAT_PROVIDER_SETTINGS_ADAPTER.conversation.snapshot(settings),
-          enableHtmlFragment: settings.enableHtmlFragment !== false,
-          enableScriptReuse: settings.enableScriptReuse !== false,
           stylePreset: settings.stylePreset ?? GENERATION_DEFAULTS.stylePreset,
         };
       },
@@ -372,40 +370,20 @@ export const LYNX_XML_CHAT_ADAPTER = {
               enableDesignGuidance: saved.enableDesignGuidance ?? true,
             },
           ),
-          enableHtmlFragment: saved.enableHtmlFragment ?? true,
-          enableScriptReuse: saved.enableScriptReuse
-            ?? GENERATION_DEFAULTS.enableScriptReuse,
           stylePreset: saved.stylePreset ?? GENERATION_DEFAULTS.stylePreset,
         };
       },
     },
     controls(settings: ProviderSettings) {
       return [...CHAT_PROVIDER_SETTINGS_ADAPTER.controls(settings), {
-        id: 'enableHtmlFragment',
-        label: 'Template',
-        description: 'Convert <template> markup to Element PAPI at runtime.',
-        kind: 'checkbox' as const,
-        value: settings.enableHtmlFragment === false ? 'off' : 'on',
-      }, {
         id: 'stylePreset',
         label: 'StylePreset',
-        description:
-          'Reuse built-in utility styles with Template or Element PAPI.',
+        description: 'Reuse utility styles in page markup and scripts.',
         kind: 'checkbox' as const,
         value: settings.stylePreset === false ? 'off' : 'on',
-      }, {
-        id: 'enableScriptReuse',
-        label: 'ScriptReuse',
-        description:
-          'Reuse lifecycle and event helpers to reduce generated code.',
-        kind: 'checkbox' as const,
-        value: settings.enableScriptReuse === false ? 'off' : 'on',
       }];
     },
     update(settings: ProviderSettings, id: string, next: string) {
-      if (id === 'enableScriptReuse') {
-        return { ...settings, enableScriptReuse: next === 'on' };
-      }
       if (id === 'stylePreset') {
         return {
           ...settings,
@@ -414,12 +392,7 @@ export const LYNX_XML_CHAT_ADAPTER = {
             : false as const,
         };
       }
-      return id === 'enableHtmlFragment'
-        ? {
-          ...settings,
-          enableHtmlFragment: next === 'on',
-        }
-        : CHAT_PROVIDER_SETTINGS_ADAPTER.update(settings, id, next);
+      return CHAT_PROVIDER_SETTINGS_ADAPTER.update(settings, id, next);
     },
   },
   createRequest({ prompt, conversation, settings, host }) {
@@ -432,8 +405,6 @@ export const LYNX_XML_CHAT_ADAPTER = {
       },
       body: {
         resourceId: 'lynx-xml-create',
-        enableHtmlFragment: settings.enableHtmlFragment !== false,
-        enableScriptReuse: settings.enableScriptReuse !== false,
         ...(settings.stylePreset === false
           ? {}
           : { stylePreset: settings.stylePreset ?? 'default' }),
@@ -444,11 +415,10 @@ export const LYNX_XML_CHAT_ADAPTER = {
             { role, content, lynxXmlModelOutput },
           ) => ({
             role,
-            content:
-              settings.enableScriptReuse !== false && role === 'assistant'
+            content: role === 'assistant'
                 && lynxXmlModelOutput
-                ? lynxXmlModelOutput
-                : content,
+              ? lynxXmlModelOutput
+              : content,
           })),
         },
         ...toProviderRequestOptions(settings),
@@ -459,8 +429,8 @@ export const LYNX_XML_CHAT_ADAPTER = {
   hydrate({ history }) {
     return hydrate(history);
   },
-  persist(output) {
-    return persistOutput(output);
+  persist(output, context?) {
+    return persistOutput(output, context?.previewPayloadUrls);
   },
   transcript: {
     pending() {
@@ -501,7 +471,10 @@ export const LYNX_XML_CHAT_ADAPTER = {
       };
     },
     load(scenario: LynxXmlScenario) {
-      const output = { source: scenario.source };
+      const output = {
+        source: scenario.source,
+        modelOutput: scenario.authoredSource,
+      };
       const userText = `${LOCAL_EXAMPLE_PROMPT_PREFIX}${scenario.title}`;
       return {
         userText,
@@ -522,6 +495,9 @@ export const LYNX_XML_CHAT_ADAPTER = {
         ? {
           kind: 'lynx-xml',
           source: output.source,
+          ...(context.previewPayloadUrls?.sourceUrl
+            ? { sourcePath: context.previewPayloadUrls.sourceUrl }
+            : {}),
           theme: context.theme,
         }
         : undefined;

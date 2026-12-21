@@ -2,18 +2,18 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import type { ClosureValueType } from '@lynx-js/react/worklet-runtime/bindings';
 import { runRunOnMainThreadTask, setEomShouldFlushElementTree } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { PatchList, PatchOptions } from './commit.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
 import { snapshotPatchApply } from './snapshotPatchApply.js';
-import { markTiming, setPipeline } from '../../../core/performance.js';
+import { markMainThreadTiming } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import { prettyFormatSnapshotPatch } from '../../debug/formatPatch.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 import { __pendingListUpdates } from '../../list/pendingListUpdates.js';
-import { __page } from '../../snapshot/definition.js';
 import { applyRefQueue } from '../../snapshot/workletRef.js';
 import { isMtsEnabled } from '../../worklet/functionality.js';
 
@@ -35,9 +35,8 @@ function updateMainThread(
     });
   }
 
-  setPipeline(patchOptions.pipelineOptions);
-  markTiming('mtsRenderStart');
-  markTiming('parseChangesStart');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderStart');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'parseChangesStart');
   const parsedData = JSON.parse(data) as PatchList;
   const { patchList, flushOptions = {}, delayedRunOnMainThreadData } = parsedData;
 
@@ -60,26 +59,26 @@ function updateMainThread(
     );
   }
 
-  markTiming('parseChangesEnd');
-  markTiming('patchChangesStart');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'parseChangesEnd');
+  markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesStart');
   if (patchOptions.isHydration) {
     setMainThreadHydrating(true);
   }
   try {
-    for (const { snapshotPatch } of patchList) {
+    for (const { snapshotPatch, id } of patchList) {
       __pendingListUpdates.clearAttachedLists();
       if (snapshotPatch) {
-        snapshotPatchApply(snapshotPatch);
+        snapshotPatchApply(snapshotPatch, id, patchOptions.isHydration === true);
       }
       __pendingListUpdates.flush();
       // console.debug('********** Lepus updatePatch:');
       // printSnapshotInstance(snapshotInstanceManager.values.get(-1)!);
     }
   } finally {
-    markTiming('patchChangesEnd');
-    markTiming('mtsRenderEnd');
+    markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesEnd');
+    markMainThreadTiming(patchOptions.pipelineOptions, 'mtsRenderEnd');
     if (patchOptions.isHydration) {
-      setMainThreadHydrating(false);
+      setMainThreadHydrating(false, patchOptions.partialHydration);
     }
   }
   applyRefQueue();
@@ -98,7 +97,7 @@ function updateMainThread(
   if (patchOptions.pipelineOptions) {
     flushOptions.pipelineOptions = patchOptions.pipelineOptions;
   }
-  __FlushElementTree(__page, flushOptions);
+  flushElementTree(flushOptions);
 
   if (flowIds) {
     lynx.performance.profileEnd();

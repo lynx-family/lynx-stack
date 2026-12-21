@@ -1,11 +1,18 @@
-import { options } from 'preact';
+import { Component, options } from 'preact';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
+import { MainThreadRef } from '../../../../src/core/main-thread-ref.js';
+import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
+import {
+  installElementTemplateCommitHook,
+  resetElementTemplateCommitState,
+} from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundPageRootInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import {
@@ -13,16 +20,17 @@ import {
   isElementTemplateRendering,
 } from '../../../../src/element-template/background/render-scope.js';
 import { callDestroyLifetimeFun } from '../../../../src/element-template/native/callDestroyLifetimeFun.js';
+import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import { root, useEffect, useState } from '../../../../src/element-template/index.js';
 import { clearRefState, flushPendingRefs } from '../../../../src/element-template/prop-adapters/ref.js';
 import { __root } from '../../../../src/element-template/runtime/page/root-instance.js';
 import { __ElementTemplatePage } from '../../../../src/element-template/runtime/page/authored-page.js';
 import {
-  __etAttrPlanMap,
   adaptRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function waitSchedule(): Promise<void> {
   return new Promise((resolve) => {
@@ -45,13 +53,15 @@ describe('ElementTemplate root render timing', () => {
 
   it('does not eagerly render on main thread and only caches jsx on root', () => {
     envManager.switchToMainThread();
-    const oldJsx = (__root as { __jsx?: unknown }).__jsx;
+    const App = vi.fn(() => null);
+    const jsx = <App />;
 
-    root.render(<view id='main-thread' />);
+    root.render(jsx);
 
+    expect(App).not.toHaveBeenCalled();
+    expect(__root.__jsx).toBe(jsx);
     expect(lynx.performance.profileStart).not.toHaveBeenCalledWith('ReactLynx::renderBackground');
     expect(lynx.performance.profileEnd).not.toHaveBeenCalled();
-    expect((__root as { __jsx?: unknown }).__jsx ?? oldJsx).toBeDefined();
   });
 
   it('wraps background render with profile timing', () => {
@@ -114,6 +124,48 @@ describe('ElementTemplate root render timing', () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
+  it('finishes host destruction without sending refs created by unmount or passive cleanup', async () => {
+    installElementTemplateCommitHook();
+    const page = bindPage();
+    page.onDestroy(callDestroyLifetimeFun);
+    const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
+    const cleaned: string[] = [];
+    class Child extends Component {
+      override componentWillUnmount() {
+        new MainThreadRef('unmount');
+        cleaned.push('unmount');
+      }
+      override render() {
+        return null;
+      }
+    }
+    function App() {
+      useEffect(() => () => {
+        new MainThreadRef('effect');
+        cleaned.push('effect');
+      }, []);
+      return <Child />;
+    }
+
+    new MainThreadRef('live');
+    root.render(<App />);
+    await Promise.resolve();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: ElementTemplateLifecycleConstant.updateMTRefInitValue,
+      data: JSON.stringify([[1, 'live']]),
+    });
+    dispatch.mockClear();
+
+    lynx.getApp().callDestroyLifetimeFun();
+
+    expect(page.isDestroyed()).toBe(true);
+    expect(cleaned.sort()).toEqual(['effect', 'unmount']);
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({
+      type: ElementTemplateLifecycleConstant.updateMTRefInitValue,
+    }));
+    expect(takeMainThreadRefInitValuePatch()).toEqual([]);
+  });
+
   it('keeps render scope hook installation idempotent', () => {
     expect(() => {
       installElementTemplateRenderScopeHooks();
@@ -129,7 +181,7 @@ describe('ElementTemplate root render timing', () => {
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0')).toBeNull();
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:1')).toBeUndefined();
     expect((__root as BackgroundPageRootInstance).getRawAttributeSlot(1)).toBeUndefined();
-    expect(globalCommitContext.ops).toEqual([]);
+    expect(pageElementTemplateRoot.patch).toEqual([]);
   });
 
   it('keeps the keyed replacement attrs when the old helper cleanup runs', async () => {
@@ -240,7 +292,7 @@ describe('ElementTemplate root render timing', () => {
     const { options: preactOptions } = await import('preact');
     // Fire the renderComponent hook without a following commit (a render that
     // throws or suspends): the generation microtask must clear the flag.
-    preactOptions!['renderComponent']!(<view />, null);
+    preactOptions!['renderComponent']!(<view />, { __P: __root } as Component);
     expect(isElementTemplateRendering()).toBe(true);
     await Promise.resolve();
     expect(isElementTemplateRendering()).toBe(false);
@@ -252,7 +304,7 @@ describe('ElementTemplate root render timing', () => {
     root.render(<view />);
     const instance = (__root as BackgroundElementTemplateInstance).firstChild;
     expect(instance).toBeInstanceOf(BackgroundElementTemplateInstance);
-    __etAttrPlanMap[instance!.type] = [0, adaptRefAttrSlot];
+    setEtAttrPlan(instance!.type, [0, adaptRefAttrSlot]);
     instance?.setAttribute('attributeSlots', [ref]);
     expect(instance?.attributeSlots).toEqual([`${instance?.instanceId}-0`]);
     flushPendingRefs();

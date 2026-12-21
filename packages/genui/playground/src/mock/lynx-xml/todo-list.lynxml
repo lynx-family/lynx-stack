@@ -1,6 +1,11 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
 <style>
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
 .scroll {
   width: 100%;
   height: 100vh;
@@ -46,6 +51,7 @@
 .add-button {
   height: 46px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   margin-top: 18px;
@@ -71,6 +77,7 @@
 .filter-button {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 10px 6px;
@@ -116,6 +123,7 @@
   width: 24px;
   height: 24px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   border: 2px solid #b6b9c5;
@@ -189,6 +197,7 @@
 
 .clear-button {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 9px 12px;
@@ -209,253 +218,168 @@
   opacity: 0.72;
 }
 </style>
+<page class="root">
+  <scroll-view class="scroll" scroll-orientation="vertical">
+    <view class="content">
+      <view class="header">
+        <text class="eyebrow">TODAY · PERSONAL BOARD</text>
+        <text class="title">Make room for progress</text>
+        <text id="summary" class="summary">2 open · 1 completed</text>
+        <view id="add" class="add-button" aria-label="Add a suggested task">
+          <text class="add-button-text">+ Add suggested task</text>
+        </view>
+      </view>
+      <view class="filter-row">
+        <view id="all" class="filter-button selected" aria-label="Show all tasks">
+          <text class="filter-text selected">All</text>
+        </view>
+        <view id="active" class="filter-button" aria-label="Show active tasks">
+          <text class="filter-text">Active</text>
+        </view>
+        <view id="done" class="filter-button" aria-label="Show completed tasks">
+          <text class="filter-text">Done</text>
+        </view>
+      </view>
+      <view id="list" class="list">
+        <view class="todo-row" aria-label="Toggle Prepare design handoff">
+          <view class="checkbox">
+            <text class="checkmark">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title">Prepare design handoff</text>
+            <text class="todo-tag">WORK</text>
+          </view>
+        </view>
+        <view class="todo-row done" aria-label="Toggle Pick up groceries">
+          <view class="checkbox done">
+            <text class="checkmark done">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title done">Pick up groceries</text>
+            <text class="todo-tag">PERSONAL</text>
+          </view>
+        </view>
+        <view class="todo-row" aria-label="Toggle Read 20 pages">
+          <view class="checkbox">
+            <text class="checkmark">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title">Read 20 pages</text>
+            <text class="todo-tag">FOCUS</text>
+          </view>
+        </view>
+      </view>
+      <view class="footer">
+        <text id="shown" class="footer-note">3 items shown</text>
+        <view id="clear" class="clear-button" aria-label="Clear completed tasks">
+          <text class="clear-button-text">Clear completed</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
-const engine = lynx.getEngine();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
-const tapOptions = {};
-const renderPageEventName = "__RenderPage";
-const destroyLifetimeEventName = "__DestroyLifetime";
+const stopRender = LynxRuntime.onRenderPage(() => {
+  stopRender();
+  const page = __GetPageElement();
+  const find = id => __QuerySelector(page, "#" + id, {});
+  const pageId = __GetElementUniqueID(page);
+  const list = find("list");
+  const summary = __GetChildren(find("summary"))[0];
+  const shown = __GetChildren(find("shown"))[0];
+  const filters = ["all", "active", "done"].map(find);
+  const suggestions = [
+    ["Review launch checklist", "WORK"],
+    ["Book dentist appointment", "PERSONAL"],
+    ["Send weekend photos", "SOCIAL"],
+  ];
+  let nextSuggestion = 0;
+  let filter = 0;
 
-const quickAdds = [
-  ["Review launch checklist", "WORK"],
-  ["Book dentist appointment", "PERSONAL"],
-  ["Send weekend photos", "SOCIAL"],
-];
-const todos = [
-  { id: 1, title: "Prepare design handoff", tag: "WORK", done: false },
-  { id: 2, title: "Pick up groceries", tag: "PERSONAL", done: true },
-  { id: 3, title: "Read 20 pages", tag: "FOCUS", done: false },
-];
-
-let nextId = 4;
-let nextQuickAdd = 0;
-let selectedFilter = "all";
-let rendered = false;
-let summaryText;
-let listHost;
-let footerNote;
-const filterButtons = [];
-const filterTexts = [];
-const persistentListeners = [];
-const rowListeners = [];
-
-
-function createText(className, value) {
-  const text = __CreateText(pageId);
-  __SetClasses(text, className);
-  __AppendElement(text, __CreateRawText(value));
-  return text;
-}
-
-function replaceText(text, value) {
-  __ReplaceElements(text, [__CreateRawText(value)], __GetChildren(text));
-}
-
-function bindTap(node, handler, listeners) {
-  __AddEventListener(node, "tap", handler, tapOptions);
-  listeners.push({ node, handler });
-}
-
-function clearListeners(listeners) {
-  for (const { node, handler } of listeners.splice(0)) {
-    __RemoveEventListener(node, "tap", handler, tapOptions);
+  function bind(node, tap) {
+    const options = {};
+    __AddEventListener(node, "tap", tap, options);
+    return () => __RemoveEventListener(node, "tap", tap, options);
   }
-}
 
-function getVisibleTodos() {
-  if (selectedFilter === "active") {
-    return todos.filter((todo) => !todo.done);
+  function track(row) {
+    const task = { row, done: __GetClasses(row).includes("done") };
+    task.dispose = bind(row, () => {
+      task.done = !task.done;
+      const [checkbox, copy] = __GetChildren(row);
+      const suffix = task.done ? " done" : "";
+      __SetClasses(row, "todo-row" + suffix);
+      __SetClasses(checkbox, "checkbox" + suffix);
+      __SetClasses(__GetChildren(checkbox)[0], "checkmark" + suffix);
+      __SetClasses(__GetChildren(copy)[0], "todo-title" + suffix);
+      updateList();
+    });
+    return task;
   }
-  if (selectedFilter === "done") {
-    return todos.filter((todo) => todo.done);
+
+  const tasks = __GetChildren(list).map(track);
+  LynxRuntime.onDestroy(() => tasks.forEach(task => task.dispose()));
+
+  function createText(classes, value) {
+    const node = __CreateText(pageId);
+    __SetClasses(node, classes);
+    __AppendElement(node, __CreateRawText(value));
+    return node;
   }
-  return todos;
-}
 
-function createTodoRow(todo) {
-  const row = __CreateView(pageId);
-  __SetClasses(row, todo.done ? "todo-row done" : "todo-row");
-  __SetAttribute(
-    row,
-    "aria-label",
-    `${todo.done ? "Mark active" : "Complete"}: ${todo.title}`,
-  );
-
-  const checkbox = __CreateView(pageId);
-  __SetClasses(checkbox, todo.done ? "checkbox done" : "checkbox");
-  __AppendElement(
-    checkbox,
-    createText(todo.done ? "checkmark done" : "checkmark", "✓"),
-  );
-  __AppendElement(row, checkbox);
-
-  const copy = __CreateView(pageId);
-  __SetClasses(copy, "todo-copy");
-  __AppendElement(
-    copy,
-    createText(todo.done ? "todo-title done" : "todo-title", todo.title),
-  );
-  __AppendElement(copy, createText("todo-tag", todo.tag));
-  __AppendElement(row, copy);
-  bindTap(row, () => toggleTodo(todo.id), rowListeners);
-  return row;
-}
-
-function syncFilterButtons() {
-  const names = ["all", "active", "done"];
-  for (let index = 0; index < names.length; index += 1) {
-    const selected = names[index] === selectedFilter;
-    __SetClasses(
-      filterButtons[index],
-      selected ? "filter-button selected" : "filter-button",
-    );
-    __SetClasses(
-      filterTexts[index],
-      selected ? "filter-text selected" : "filter-text",
-    );
+  function updateList() {
+    const visible = tasks.filter(task => filter === 0 || task.done === (filter === 2));
+    for (const child of __GetChildren(list)) __RemoveElement(list, child);
+    for (const task of visible) __AppendElement(list, task.row);
+    if (!visible.length) {
+      __AppendElement(list, createText("empty", "Nothing here — enjoy the open space."));
+    }
+    const done = tasks.filter(task => task.done).length;
+    __SetAttribute(summary, "text", `${tasks.length - done} open · ${done} completed`);
+    __SetAttribute(shown, "text", `${visible.length} item${visible.length === 1 ? "" : "s"} shown`);
+    filters.forEach((button, index) => {
+      const suffix = index === filter ? " selected" : "";
+      __SetClasses(button, "filter-button" + suffix);
+      __SetClasses(__GetChildren(button)[0], "filter-text" + suffix);
+    });
+    LynxRuntime.flushElementTree();
   }
-}
 
-function renderTodos() {
-  clearListeners(rowListeners);
-  const visible = getVisibleTodos();
-  const rows = visible.length > 0
-    ? visible.map(createTodoRow)
-    : [createText("empty", "Nothing here — enjoy the open space.")];
-  __ReplaceElements(listHost, rows, __GetChildren(listHost));
-
-  const remaining = todos.filter((todo) => !todo.done).length;
-  replaceText(
-    summaryText,
-    `${remaining} open · ${todos.length - remaining} completed`,
-  );
-  replaceText(
-    footerNote,
-    `${visible.length} item${visible.length === 1 ? "" : "s"} shown`,
-  );
-  syncFilterButtons();
-  __FlushElementTree();
-}
-
-function toggleTodo(id) {
-  const todo = todos.find((item) => item.id === id);
-  if (!todo) return;
-  todo.done = !todo.done;
-  renderTodos();
-}
-
-function selectFilter(filter) {
-  selectedFilter = filter;
-  renderTodos();
-}
-
-function addQuickTodo() {
-  const quickAdd = quickAdds[nextQuickAdd % quickAdds.length];
-  todos.unshift({
-    id: nextId,
-    title: quickAdd[0],
-    tag: quickAdd[1],
-    done: false,
+  filters.forEach((button, index) => {
+    LynxRuntime.onDestroy(bind(button, () => {
+      filter = index;
+      updateList();
+    }));
   });
-  nextId += 1;
-  nextQuickAdd += 1;
-  selectedFilter = "all";
-  renderTodos();
-}
 
-function clearCompleted() {
-  for (let index = todos.length - 1; index >= 0; index -= 1) {
-    if (todos[index].done) todos.splice(index, 1);
-  }
-  renderTodos();
-}
+  LynxRuntime.onDestroy(bind(find("add"), () => {
+    const [title, tag] = suggestions[nextSuggestion++ % suggestions.length];
+    const row = __CreateView(pageId);
+    __SetClasses(row, "todo-row");
+    __SetAttribute(row, "aria-label", "Toggle " + title);
+    const checkbox = __CreateView(pageId);
+    __SetClasses(checkbox, "checkbox");
+    __AppendElement(checkbox, createText("checkmark", "✓"));
+    __AppendElement(row, checkbox);
+    const copy = __CreateView(pageId);
+    __SetClasses(copy, "todo-copy");
+    __AppendElement(copy, createText("todo-title", title));
+    __AppendElement(copy, createText("todo-tag", tag));
+    __AppendElement(row, copy);
+    tasks.unshift(track(row));
+    filter = 0;
+    updateList();
+  }));
 
-function createFilter(label, filter) {
-  const button = __CreateView(pageId);
-  __SetClasses(
-    button,
-    selectedFilter === filter ? "filter-button selected" : "filter-button",
-  );
-  __SetAttribute(button, "aria-label", `Show ${filter} tasks`);
-  const text = createText(
-    selectedFilter === filter ? "filter-text selected" : "filter-text",
-    label,
-  );
-  __AppendElement(button, text);
-  filterButtons.push(button);
-  filterTexts.push(text);
-  bindTap(button, () => selectFilter(filter), persistentListeners);
-  return button;
-}
-
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  const scroll = __CreateScrollView(pageId);
-  __SetClasses(scroll, "scroll");
-  __SetAttribute(scroll, "scroll-orientation", "vertical");
-  const content = __CreateView(pageId);
-  __SetClasses(content, "content");
-
-  const header = __CreateView(pageId);
-  __SetClasses(header, "header");
-  __AppendElement(header, createText("eyebrow", "TODAY · PERSONAL BOARD"));
-  __AppendElement(header, createText("title", "Make room for progress"));
-  summaryText = createText("summary", "2 open · 1 completed");
-  __AppendElement(header, summaryText);
-  const addButton = __CreateView(pageId);
-  __SetClasses(addButton, "add-button");
-  __SetAttribute(addButton, "aria-label", "Add a suggested task");
-  __AppendElement(addButton, createText("add-button-text", "+ Add suggested task"));
-  bindTap(addButton, addQuickTodo, persistentListeners);
-  __AppendElement(header, addButton);
-  __AppendElement(content, header);
-
-  const filters = __CreateView(pageId);
-  __SetClasses(filters, "filter-row");
-  __AppendElement(filters, createFilter("All", "all"));
-  __AppendElement(filters, createFilter("Active", "active"));
-  __AppendElement(filters, createFilter("Done", "done"));
-  __AppendElement(content, filters);
-
-  listHost = __CreateView(pageId);
-  __SetClasses(listHost, "list");
-  for (const todo of getVisibleTodos()) {
-    __AppendElement(listHost, createTodoRow(todo));
-  }
-  __AppendElement(content, listHost);
-
-  const footer = __CreateView(pageId);
-  __SetClasses(footer, "footer");
-  footerNote = createText("footer-note", "3 items shown");
-  __AppendElement(footer, footerNote);
-  const clearButton = __CreateView(pageId);
-  __SetClasses(clearButton, "clear-button");
-  __SetAttribute(clearButton, "aria-label", "Clear completed tasks");
-  __AppendElement(clearButton, createText("clear-button-text", "Clear completed"));
-  bindTap(clearButton, clearCompleted, persistentListeners);
-  __AppendElement(footer, clearButton);
-  __AppendElement(content, footer);
-
-  __AppendElement(scroll, content);
-  __AppendElement(page, scroll);
-}
-
-function cleanup() {
-  clearListeners(rowListeners);
-  clearListeners(persistentListeners);
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener(destroyLifetimeEventName, cleanup);
-  filterButtons.length = 0;
-  filterTexts.length = 0;
-  summaryText = undefined;
-  listHost = undefined;
-  footerNote = undefined;
-}
-
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener(destroyLifetimeEventName, cleanup);
+  LynxRuntime.onDestroy(bind(find("clear"), () => {
+    for (let i = tasks.length - 1; i >= 0; i -= 1) {
+      if (tasks[i].done) {
+        tasks[i].dispose();
+        tasks.splice(i, 1);
+      }
+    }
+    updateList();
+  }));
+});
 </script>
 </lynx>

@@ -1,0 +1,107 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <style>.positive { color: green; }</style>
+  <script thread="main">
+    function add(a, b) { return a + b; }
+    module.exports.add = add;
+
+    module.exports.create = function () {
+      const background = lynx.getJSContext();
+      let container, sum, product, hostReplyRow, reply, emit;
+      let revision = 0;
+      let ready = false;
+      let disposed = false;
+
+      function row(pageId, initialText) {
+        const text = __CreateText(pageId);
+        __SetClasses(text, 'result positive');
+        const raw = __CreateRawText(initialText || '');
+        __AppendElement(text, raw);
+        __AppendElement(container, text);
+        return { text, raw };
+      }
+
+      function showProduct({ data }) {
+        if (disposed || data.revision !== revision) return;
+        const currentRevision = data.revision;
+        __SetAttribute(
+          product.raw,
+          'text',
+          `Background thread: multiply(${data.a}, ${data.b}) = ${data.product}`,
+        );
+        __FlushElementTree();
+        void emit?.({
+          type: 'product',
+          a: data.a,
+          b: data.b,
+          product: data.product,
+        }).then(hostReply => {
+          if (disposed || currentRevision !== revision) return;
+          if (hostReply && typeof hostReply.label === 'string') {
+            __SetAttribute(
+              hostReplyRow.raw,
+              'text',
+              `Host return value: ${hostReply.label}`,
+            );
+            __FlushElementTree();
+          }
+        });
+      }
+
+      function showSum({ a, b }) {
+        __SetAttribute(sum.raw, 'text', `Main thread: add(${a}, ${b}) = ${add(a, b)}`);
+      }
+
+      function requestProduct({ a, b }) {
+        background.dispatchEvent({
+          type: 'math:multiply',
+          data: { a, b, reply, revision: ++revision },
+        });
+      }
+
+      return {
+        render({ container: hostContainer, pageId, emit: hostEmit }, props) {
+          container = hostContainer;
+          emit = hostEmit;
+          sum = row(pageId);
+          product = row(pageId);
+          hostReplyRow = row(pageId, 'Host return value: waiting');
+          reply = 'math:product:' + __GetElementUniqueID(sum.text);
+          showSum(props);
+        },
+        onBackgroundReady(props) {
+          ready = true;
+          background.addEventListener(reply, showProduct);
+          requestProduct(props);
+        },
+        update(props) {
+          showSum(props);
+          __SetAttribute(hostReplyRow.raw, 'text', 'Host return value: waiting');
+          if (ready) requestProduct(props);
+        },
+        dispose() {
+          disposed = true;
+          if (ready) background.removeEventListener(reply, showProduct);
+          if (sum) __RemoveElement(container, sum.text);
+          if (product) __RemoveElement(container, product.text);
+          if (hostReplyRow) __RemoveElement(container, hostReplyRow.text);
+          emit = undefined;
+          __FlushElementTree();
+        },
+      };
+    };
+  </script>
+  <script thread="background">
+    function multiply(a, b) { return a * b; }
+    module.exports.multiply = multiply;
+
+    const main = lynx.getCoreContext();
+    main.addEventListener('math:multiply', ({ data }) => {
+      const { a, b, revision, reply } = data;
+      main.dispatchEvent({
+        type: reply,
+        data: { a, b, revision, product: multiply(a, b) },
+      });
+    });
+  </script>
+</lynx>

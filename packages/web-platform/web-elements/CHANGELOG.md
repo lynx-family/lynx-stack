@@ -1,5 +1,77 @@
 # @lynx-js/web-elements
 
+## 0.12.22
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.5.1`. ([#4423](https://github.com/lynx-family/lynx-stack/pull/4423))
+
+- Implement `getScrollInfo()` on `<scroll-view>` so `SelectorQuery.invoke({ method: 'getScrollInfo' })` works on Web. ([#4543](https://github.com/lynx-family/lynx-stack/pull/4543))
+
+- Guard disposed and unready main-thread lifecycle paths (`LynxViewInstance`, `createIFrameRealm`) and read `customElements.get` in `ScrollViewMouseDrag` for legacy browsers where `whenDefined` resolves to `undefined`. ([#4534](https://github.com/lynx-family/lynx-stack/pull/4534))
+
+- Apply Lynx flex and linear container layout to the page root, including during server rendering. ([#4523](https://github.com/lynx-family/lynx-stack/pull/4523))
+
+## 0.12.21
+
+### Patch Changes
+
+- Send a plain JSON object as the `detail` of the `x-text` `layout` event. ([#4453](https://github.com/lynx-family/lynx-stack/pull/4453))
+
+  The `detail` used to be a `Proxy` measuring the text on demand, which cannot be posted to the background thread. Now all the displayed lines are measured before the event is dispatched, and `detail` is `{ lineCount, lines: { start, end, ellipsisCount }[] }`. The lines exceeding `text-maxline` or hidden by the truncation are not included. The measurement only happens when the `layout` event is bound.
+
+  Also fix the wrong line count for texts starting with a multi-line text node and for texts with padding.
+
+## 0.12.20
+
+### Patch Changes
+
+- Avoid mutating light DOM in `RawTextAttributes` while disconnected so `cloneNode(false)` on `<raw-text>` and `<x-text>` does not append duplicate text nodes. ([#4403](https://github.com/lynx-family/lynx-stack/pull/4403))
+
+## 0.12.19
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.4.18`. ([#4373](https://github.com/lynx-family/lynx-stack/pull/4373))
+
+- Updated dependency `markdown-it` to `^15.0.3`. ([#4203](https://github.com/lynx-family/lynx-stack/pull/4203))
+
+## 0.12.18
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.4.17`. ([#4181](https://github.com/lynx-family/lynx-stack/pull/4181))
+
+## 0.12.17
+
+### Patch Changes
+
+- Fix `x-image` ignoring `object-fit` and the `aspectFit`/`aspectFill` modes when `auto-size` is enabled. ([#4288](https://github.com/lynx-family/lynx-stack/pull/4288))
+
+## 0.12.16
+
+### Patch Changes
+
+- Add the optional `lynx-view.resolveResource` hook to resolve image sources and placeholders before loading, including placeholder preloads, error fallbacks, and reconnection. Keep the original image attributes unchanged and prevent repeated fallback loads for relative placeholder URLs. ([#4240](https://github.com/lynx-family/lynx-stack/pull/4240))
+
+## 0.12.15
+
+### Patch Changes
+
+- Support `![](blockview://id)` in `x-markdown` by rendering a named slot at the image position, including in typewriter mode. Set `slot="id"` on the child element to project it into the slot. ([#4220](https://github.com/lynx-family/lynx-stack/pull/4220))
+
+## 0.12.14
+
+### Patch Changes
+
+- Fix x-markdown rendering when content is appended rapidly. Preserve Markdown context across updates, show appended text without waiting for input to stop, and retain typewriter progress while continuing playback as new content arrives. ([#4162](https://github.com/lynx-family/lynx-stack/pull/4162))
+
+## 0.12.13
+
+### Patch Changes
+
+- Updated dependency `dompurify` to `^3.4.16`. ([#3832](https://github.com/lynx-family/lynx-stack/pull/3832))
+
 ## 0.12.12
 
 ### Patch Changes

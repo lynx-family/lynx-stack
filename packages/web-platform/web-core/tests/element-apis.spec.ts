@@ -80,6 +80,7 @@ describe('Element APIs', () => {
         false,
         false,
         false,
+        false,
         enabled,
       );
       const page = api.__CreatePage('0', 0);
@@ -322,26 +323,47 @@ describe('Element APIs', () => {
     expect((lynxEvent as any).pageY).toBe(300);
   });
 
-  test('createCrossThreadEvent emits lynx-view-relative x/y for mouse events with preserved viewport coords', async () => {
-    const { createCrossThreadEvent } = await import(
-      '../ts/client/mainthread/elementAPIs/createCrossThreadEvent.js'
-    );
-    const mousedown = makeMouseLikeEvent('mousedown', {
-      clientX: 280,
-      clientY: 260,
-      pageX: 280,
-      pageY: 260,
-      button: 0,
-      buttons: 1,
-    });
-    const lynxEvent = createCrossThreadEvent(mousedown, 200, 200);
-    expect((lynxEvent as any).x).toBe(80);
-    expect((lynxEvent as any).y).toBe(60);
-    expect((lynxEvent as any).clientX).toBe(280);
-    expect((lynxEvent as any).clientY).toBe(260);
-    expect((lynxEvent as any).pageX).toBe(280);
-    expect((lynxEvent as any).pageY).toBe(260);
-  });
+  test.each([
+    'mousedown',
+    'mouseup',
+    'mousemove',
+    'mouseenter',
+    'mouseleave',
+    'mouseover',
+    'mouseout',
+  ])(
+    'createCrossThreadEvent subtracts the lynx-view offset from %s client coordinates',
+    async (type) => {
+      const { createCrossThreadEvent } = await import(
+        '../ts/client/mainthread/elementAPIs/createCrossThreadEvent.js'
+      );
+      const mouseEvent = makeMouseLikeEvent(type, {
+        clientX: 280,
+        clientY: 260,
+        pageX: 310,
+        pageY: 320,
+        button: 0,
+        buttons: 1,
+      });
+      const lynxEvent = createCrossThreadEvent(mouseEvent, 200, 150);
+      expect(lynxEvent).toMatchObject({
+        type,
+        x: 80,
+        y: 110,
+        clientX: 80,
+        clientY: 110,
+        pageX: 310,
+        pageY: 320,
+        button: 0,
+        buttons: 1,
+      });
+      // Normalization must not mutate the browser event.
+      expect(mouseEvent.clientX).toBe(280);
+      expect(mouseEvent.clientY).toBe(260);
+      expect(mouseEvent.pageX).toBe(310);
+      expect(mouseEvent.pageY).toBe(320);
+    },
+  );
 
   test('BoundingClientRectService caches the parent rect and invalidates on lynx-view transitionend', async () => {
     const { BoundingClientRectService } = await import(
@@ -986,6 +1008,55 @@ describe('Element APIs', () => {
     expect(targetStyle).toBe(
       'width: 50vw; height: 100vh; margin: 10rpx; padding: 5ppx;',
     );
+  });
+
+  test('__SetInlineStyles with sp when enabled', () => {
+    const mtsGlobalThisUnits = createElementAPI(
+      rootDom,
+      mtsBinding,
+      true,
+      true,
+      true,
+      false, // transformVW
+      false, // transformVH
+      false, // transformREM
+      true, // transformSP
+    );
+    const root = mtsGlobalThisUnits.__CreatePage('page', 0);
+    const stringTarget = mtsGlobalThisUnits.__CreateView(0);
+    mtsGlobalThisUnits.__SetID(stringTarget, 'string-target');
+    mtsGlobalThisUnits.__SetInlineStyles(
+      stringTarget,
+      'font-size: 16sp; width: 50vw;',
+    );
+    mtsGlobalThisUnits.__AppendElement(root, stringTarget);
+    const objectTarget = mtsGlobalThisUnits.__CreateView(0);
+    mtsGlobalThisUnits.__SetID(objectTarget, 'object-target');
+    mtsGlobalThisUnits.__SetInlineStyles(objectTarget, {
+      fontSize: '16sp',
+      lineHeight: '20.5sp',
+    });
+    mtsGlobalThisUnits.__AppendElement(root, objectTarget);
+    mtsGlobalThisUnits.__FlushElementTree();
+    expect(
+      rootDom.querySelector('#string-target')!.getAttribute('style'),
+    ).toBe('font-size:calc(16 * var(--sp-unit));width:50vw;');
+    expect(
+      rootDom.querySelector('#object-target')!.getAttribute('style'),
+    ).toBe(
+      'font-size:calc(16 * var(--sp-unit));line-height:calc(20.5 * var(--sp-unit));',
+    );
+  });
+
+  test('__SetInlineStyles keeps sp when disabled', () => {
+    const root = mtsGlobalThis.__CreatePage('page', 0);
+    const target = mtsGlobalThis.__CreateView(0);
+    mtsGlobalThis.__SetID(target, 'target');
+    mtsGlobalThis.__SetInlineStyles(target, { fontSize: '16sp' });
+    mtsGlobalThis.__AppendElement(root, target);
+    mtsGlobalThis.__FlushElementTree();
+    expect(rootDom.querySelector('#target')!.getAttribute('style'))
+      .toBe('font-size:16sp;');
   });
 
   test('__GetConfig__AddConfig', () => {
@@ -2229,6 +2300,7 @@ describe('Element APIs', () => {
         transformVW: false,
         transformVH: false,
         transformREM: false,
+        transformSP: false,
       };
       const { globalThisAPIs: api } = createServerElementAPI(
         binding,
@@ -2317,6 +2389,42 @@ describe('Element APIs', () => {
       expect(html4).toContain('calc(50 * var(--vw-unit))');
       expect(html4).toContain('calc(100 * var(--vh-unit))');
       expect(html4).toContain('calc(10 * var(--rpx-unit))');
+    });
+
+    test('ssr inline styles transform sp when enabled', () => {
+      const binding: SSRBinding = { ssrResult: '' };
+      const config = {
+        enableCSSSelector: true,
+        defaultOverflowVisible: false,
+        defaultDisplayLinear: true,
+        transformVW: false,
+        transformVH: false,
+        transformREM: false,
+        transformSP: true,
+      };
+      const { globalThisAPIs: api, wasmContext: wasmCtx } =
+        createServerElementAPI(binding, undefined, '', config);
+
+      const root = api.__CreatePage('page', 0);
+
+      const view1 = api.__CreateElement('view', api.__GetElementUniqueID(root));
+      api.__SetAttribute(view1, 'style', 'font-size: 16sp;');
+      api.__AppendElement(root, view1);
+
+      const view2 = api.__CreateElement('view', api.__GetElementUniqueID(root));
+      api.__SetInlineStyles(view2, 'font-size: 16sp;');
+      api.__AppendElement(root, view2);
+
+      const view3 = api.__CreateElement('view', api.__GetElementUniqueID(root));
+      api.__SetInlineStyles(view3, { fontSize: '16sp' });
+      api.__AppendElement(root, view3);
+
+      api.__FlushElementTree();
+
+      for (const view of [view1, view2, view3]) {
+        expect(wasmCtx.generate_html(api.__GetElementUniqueID(view)))
+          .toContain('font-size:calc(16 * var(--sp-unit));');
+      }
     });
 
     test('ssr __GetComputedStyleByKey returns an empty string', () => {
@@ -2445,6 +2553,172 @@ describe('Element APIs', () => {
     expect(styleElement).not.toBeNull();
     expect(styleElement!.textContent).toContain('.test');
     expect(styleElement!.textContent).toContain('color:red');
+  });
+
+  test('push_style_sheet from a decoded style sheet', () => {
+    const { StyleSheetResource } = wasmInstance;
+    const styleSheet = wasmInstance.decode_style_sheet(
+      encodeCSS(
+        {
+          '0': [
+            {
+              type: 'FontFaceRule',
+              style: [{ name: 'font-family', value: 'demo' }],
+            },
+            {
+              type: 'StyleRule',
+              selectorText: { value: '.test' },
+              style: [{ name: 'color', value: 'red' }],
+              variables: {},
+            },
+          ],
+        } as Parameters<typeof encodeCSS>[0],
+      ),
+      undefined,
+      true,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(styleSheet.cssOgMap).toBeUndefined();
+    const resource = StyleSheetResource.fromDecodedStyleSheet(
+      styleSheet.styleContent,
+      styleSheet.fontFaceContent,
+      styleSheet.cssOgMap,
+      document,
+    );
+    mtsBinding.wasmContext!.push_style_sheet(resource);
+
+    const styleText = Array.from(
+      rootDom.querySelectorAll('style'),
+      style => style.textContent,
+    );
+    expect(styleText).toContain(styleSheet.styleContent);
+    expect(styleSheet.styleContent).toContain('.test');
+    expect(styleSheet.styleContent).toContain('color:red');
+    const fontFace = rootDom.host.querySelector('style');
+    expect(fontFace!.textContent).toBe(styleSheet.fontFaceContent);
+    expect(styleSheet.fontFaceContent).toContain('@font-face');
+  });
+
+  test('decode_style_sheet keeps the CSS OG map without CSS selectors', () => {
+    const styleSheet = wasmInstance.decode_style_sheet(
+      encodeCSS({
+        '0': [
+          {
+            type: 'StyleRule',
+            selectorText: { value: '.test' },
+            style: [{ name: 'color', value: 'red' }],
+            variables: {},
+          },
+        ],
+      }),
+      undefined,
+      false,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(styleSheet.cssOgMap).toBeInstanceOf(Uint8Array);
+    expect(styleSheet.cssOgMap!.byteLength).toBeGreaterThan(0);
+    // The single class selector goes to the map instead of the style content.
+    expect(styleSheet.styleContent).not.toContain('.test');
+  });
+
+  describe('replace_style_sheet', () => {
+    const lazyEntry = 'https://example.com/lazy.web.bundle';
+    const createStyleSheet = (
+      backgroundColor: string,
+      enableCSSSelector: boolean,
+      entryName?: string,
+    ) =>
+      new wasmInstance.StyleSheetResource(
+        wasmInstance.decode_style_info(
+          encodeCSS({
+            '0': [
+              {
+                type: 'StyleRule',
+                selectorText: { value: '.test' },
+                style: [{ name: 'background-color', value: backgroundColor }],
+                variables: {},
+              },
+            ],
+          }),
+          entryName,
+          enableCSSSelector,
+        ),
+        document,
+      );
+    const testStyles = (root: ShadowRoot) =>
+      Array.from(root.querySelectorAll('style'), style => ({
+        name: style.getAttribute('name'),
+        text: style.textContent ?? '',
+      })).filter(style => style.text.includes('.test'));
+
+    test('replaces the card style sheet', () => {
+      mtsBinding.wasmContext!.push_style_sheet(createStyleSheet('red', true));
+      mtsBinding.wasmContext!.replace_style_sheet(
+        createStyleSheet('blue', true),
+      );
+
+      const styles = testStyles(rootDom);
+      expect(styles).toHaveLength(1);
+      expect(styles[0]!.text).toContain('background-color:blue');
+      expect(styles[0]!.text).not.toContain('red');
+    });
+
+    test('only replaces the style sheet of the given entry', () => {
+      mtsBinding.wasmContext!.push_style_sheet(createStyleSheet('red', true));
+      mtsBinding.wasmContext!.push_style_sheet(
+        createStyleSheet('green', true, lazyEntry),
+        lazyEntry,
+      );
+      mtsBinding.wasmContext!.replace_style_sheet(
+        createStyleSheet('blue', true, lazyEntry),
+        lazyEntry,
+      );
+
+      const styles = testStyles(rootDom);
+      expect(styles).toHaveLength(2);
+      expect(styles.find(style => style.name === null)!.text).toContain(
+        'background-color:red',
+      );
+      const lazyStyle = styles.find(style => style.name === lazyEntry)!;
+      expect(lazyStyle.text).toContain('background-color:blue');
+      expect(lazyStyle.text).toContain(`[l-e-name="${lazyEntry}"]`);
+      expect(lazyStyle.text).not.toContain('green');
+    });
+
+    test('recomputes the entry\'s elements without CSS selectors', () => {
+      // jsdom has no `sheet` for a `<style>` in a shadow root, so the
+      // per-element rules cannot be read here. `update_css_og_style` reads
+      // the classes of each element it recomputes, which shows the elements
+      // it visited.
+      const binding = new WASMJSBinding(createTestLynxViewInstance(rootDom));
+      const api = createElementAPI(rootDom, binding, false, true, true);
+      binding.wasmContext!.push_style_sheet(createStyleSheet('red', false));
+      const page = api.__CreatePage('page', 0);
+      const view = api.__CreateView(0);
+      api.__AddClass(view, 'test');
+      api.__AppendElement(page, view);
+      api.__FlushElementTree();
+      const getClassList = rstest.spyOn(binding, 'getClassList');
+      const visited = () =>
+        getClassList.mock.calls.map(([element]) =>
+          (element as WeakRef<HTMLElement>).deref()
+        );
+
+      binding.wasmContext!.replace_style_sheet(
+        createStyleSheet('blue', false, lazyEntry),
+        lazyEntry,
+      );
+      expect(visited()).not.toContain(view);
+
+      binding.wasmContext!.replace_style_sheet(createStyleSheet('blue', false));
+      expect(visited()).toContain(view);
+    });
   });
 
   test('__LoadLepusChunk with dynamicComponentEntry', () => {

@@ -22,16 +22,36 @@ function createMainThreadLynx(
   const setIntervalBrowserImpl = setInterval;
   const clearIntervalBrowserImpl = clearInterval;
   return {
+    module(name) {
+      return lynxViewInstance.parentDom.mainThreadModules?.[name];
+    },
     performance: createMainThreadLynxPerformance(
       lynxViewInstance.backgroundThread.markTiming.bind(
         lynxViewInstance.backgroundThread,
       ),
+      lynxViewInstance.isProfiling,
     ),
     getJSContext() {
       return lynxViewInstance.backgroundThread.jsContext;
     },
+    getCoreContext() {
+      return lynxViewInstance.coreContext;
+    },
     getEngine() {
-      return lynxViewInstance.engineContext;
+      return lynxViewInstance.engineContext.source;
+    },
+    getNative() {
+      return lynxViewInstance.nativeContext.source;
+    },
+    getDevtool() {
+      return {
+        // A web bundle keeps one style sheet per entry, and the CSS hot
+        // update bundle holds all the CSS of its template, so the whole
+        // entry is replaced whatever `cssId` is.
+        replaceStyleSheetByIdWithBase64(_cssId, base64Bundle, entry) {
+          lynxViewInstance.replaceStyleSheetWithBase64(base64Bundle, entry);
+        },
+      };
     },
     requestAnimationFrame(cb: FrameRequestCallback) {
       return requestAnimationFrameBrowserImpl(cb);

@@ -3,17 +3,16 @@
 // LICENSE file in the root directory of this source tree.
 import type { RefObject } from 'react';
 
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
 import { useMemo } from './hooks/react.js';
+import { allocateMainThreadRefId, clearMainThreadRefIdsForTesting } from './main-thread-ref-id.js';
 import { addMainThreadRefInitValue } from './main-thread-ref-init-value.js';
 import { WorkletEvents } from '../worklet-runtime/bindings/events.js';
 import type { WorkletRefImpl } from '../worklet-runtime/bindings/types.js';
 
-// Split into two variables for testing purposes.
-let lastIdBG = 0;
-let lastIdMT = 0;
-
 export function clearMainThreadRefLastIdForTesting(): void {
-  lastIdBG = lastIdMT = 0;
+  clearMainThreadRefIdsForTesting();
 }
 
 export function isMainThreadRef(value: unknown): value is WorkletRefImpl<unknown> {
@@ -28,6 +27,8 @@ export function isMainThreadRef(value: unknown): value is WorkletRefImpl<unknown
  * The data saved in `current` property of the `MainThreadRef` can be read and written in
  * multiple main thread functions.
  * @public
+ *
+ * @group Types
  */
 export class MainThreadRef<T> {
   /**
@@ -50,20 +51,19 @@ export class MainThreadRef<T> {
   constructor(initValue: T) {
     this._initValue = initValue;
     this._type = 'main-thread';
+    this._wvid = allocateMainThreadRefId();
     if (__JS__) {
-      this._wvid = ++lastIdBG;
       addMainThreadRefInitValue(this._wvid, initValue);
       const id = this._wvid;
+      const page = bindPage();
+      let released = false;
       this._lifecycleObserver = lynx.getNativeApp().createJSObjectDestructionObserver?.(() => {
-        lynx.getCoreContext().dispatchEvent({
-          type: WorkletEvents.releaseWorkletRef,
-          data: {
-            id,
-          },
+        if (released || page.isDestroyed()) return;
+        released = true;
+        page.sendMessage(WorkletEvents.releaseWorkletRef, {
+          id,
         });
       });
-    } else {
-      this._wvid = --lastIdMT;
     }
   }
 
@@ -134,6 +134,8 @@ export class MainThreadRef<T> {
  * ```
  *
  * @public
+ *
+ * @group Hooks
  */
 export function useMainThreadRef<T>(initValue: T): MainThreadRef<T>;
 

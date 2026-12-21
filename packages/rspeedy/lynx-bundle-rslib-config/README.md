@@ -80,3 +80,42 @@ export default defineExternalBundleRslibConfig({
 ```
 
 Explicit `output.externals` still override preset-provided mappings.
+
+### LynXML resources
+
+Use a `.lynxml` file as a logical entry with `pluginLynx()`. For an entry named
+`math`, the main and background scripts become the `math__main-thread` and
+`math` modules. A missing background script yields an empty module. A
+`<style>` block is compiled into the `math:CSS` section. Scripts can export
+values and functions for callers of `lynx.loadScript`.
+
+For a single-entry external bundle, use the root `config` attribute to
+override page defaults on Native and Web.
+
+```xml
+<lynx engine-version="3.9" config='{"enableNewGesture":true}'>
+  <script thread="main">module.exports = {};</script>
+</lynx>
+```
+
+Multiple entries in one bundle share a single `pageConfig`. Remove `config`
+from each LynXML entry and set the shared options in `rslib.config.ts` with
+`pluginLynxConfig`.
+
+```ts
+import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin'
+import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-config'
+import { pluginLynx } from '@lynx-js/rsbuild-plugin'
+
+export default defineExternalBundleRslibConfig({
+  source: { entry: { math: './math.lynxml', label: './label.lynxml' } },
+  plugins: [pluginLynx(), pluginLynxConfig({ enableNewGesture: true })],
+})
+```
+
+Inline and imported documents leave the bundle's page settings unchanged.
+To give each page independent settings,
+[build a separate bundle per page](../../../examples/lynxml-external/rslib.config.js).
+
+See the [LynXML external bundle example](../../../examples/lynxml-external/README.md)
+for a native build and an Android check that calls both modules.

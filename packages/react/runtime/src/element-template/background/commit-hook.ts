@@ -4,44 +4,32 @@
 
 import { options } from 'preact';
 
-import {
-  globalCommitContext,
-  resetGlobalCommitContext,
-  takeRemovedSubtreesForPostDispatchTeardown,
-} from './commit-context.js';
-import type { BackgroundElementTemplateInstance } from './instance.js';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
+import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
+import { pageElementTemplateRoot } from './instance.js';
+import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
-import type { MainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
-import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
-import { globalPipelineOptions, markTiming, markTimingLegacy, setPipeline } from '../../core/performance.js';
+import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
+import { getCommitRoot } from '../../core/commit-root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../core/thread-function-call/main-thread.js';
-import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import { COMMIT } from '../../shared/render-constants.js';
-import { hook, isEmptyObject } from '../../utils.js';
-import { formatElementTemplateUpdateCommands } from '../debug/alog.js';
+import { hook, isEmptyObject } from '../../shared/utils.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
-import { clearPendingRefs, flushPendingRefs, hasPendingRefs } from '../prop-adapters/ref.js';
+import { sendMTRefInitValueToMainThread } from '../main-thread-ref-init-value.js';
+import { flushPendingRefs, hasPendingRefs } from '../prop-adapters/ref.js';
+import type { ElementTemplateUpdateCommandStream } from '../protocol/types.js';
 import { createElementTemplateUpdateEvent } from '../protocol/update-event.js';
 
 let installed = false;
 let previousCommit: typeof options[typeof COMMIT];
-let hasHydrated = false;
-const scheduledRemovedSubtreeCleanupTimers = /*#__PURE__*/ new Set<ReturnType<typeof setTimeout>>();
-
-export function markElementTemplateHydrated(): void {
-  hasHydrated = true;
-}
-
-export function isElementTemplateHydrated(): boolean {
-  return hasHydrated;
-}
 
 export function resetElementTemplateCommitState(): void {
-  hasHydrated = false;
+  pageElementTemplateRoot.reset();
   resetElementTemplateRenderScope();
   resetGlobalCommitContext();
 }
@@ -52,107 +40,118 @@ export function scheduleElementTemplateRemovedSubtreeCleanup(
   if (removedSubtreesAwaitingTeardown.length === 0) {
     return;
   }
+  const { cleanupTimers } = removedSubtreesAwaitingTeardown[0]!.ownerDocument;
   const timer = setTimeout(() => {
-    scheduledRemovedSubtreeCleanupTimers.delete(timer);
+    cleanupTimers.delete(timer);
     for (const root of removedSubtreesAwaitingTeardown) {
       root.releaseDetachedSubtreeFromManager();
     }
   }, 10000);
-  scheduledRemovedSubtreeCleanupTimers.add(timer);
+  cleanupTimers.add(timer);
 }
 
-export function cancelElementTemplateRemovedSubtreeCleanup(): void {
-  for (const timer of scheduledRemovedSubtreeCleanupTimers) {
+export function cancelElementTemplateRemovedSubtreeCleanup(
+  root: BackgroundElementTemplateRoot = pageElementTemplateRoot,
+): void {
+  const { cleanupTimers } = root;
+  for (const timer of cleanupTimers) {
     clearTimeout(timer);
   }
-  scheduledRemovedSubtreeCleanupTimers.clear();
+  cleanupTimers.clear();
 }
 
-function flushElementTemplateCommitChanges(mainThreadRefInitValuePatch: MainThreadRefInitValuePatch): void {
-  const hasNativeOps = globalCommitContext.ops.length > 0;
+function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
+  const hasNativeOps = ops.length > 0;
   const hasDelayedRunOnMainThread = delayedRunOnMainThreadData.length > 0;
-  const hasMainThreadRefInitValuePatch = mainThreadRefInitValuePatch.length > 0;
-  const hasUpdatePayload = hasNativeOps
-    || !isEmptyObject(globalCommitContext.flushOptions)
-    || hasDelayedRunOnMainThread
-    || hasMainThreadRefInitValuePatch;
-  const removedSubtreesAwaitingTeardown = hasNativeOps ? takeRemovedSubtreesForPostDispatchTeardown() : [];
-  if (hasUpdatePayload) {
-    markTimingLegacy('updateDiffVdomEnd');
-    markTiming('diffVdomEnd');
+  const pageTiming = pageElementTemplateRoot.timing!;
+  pageTiming.markDiffVdomEnd();
 
-    if (__PROFILE__) {
-      profileStart('ReactLynx::commitChanges');
-    }
-    markTiming('packChangesStart');
-    if (globalPipelineOptions) {
-      globalCommitContext.flushOptions.pipelineOptions = globalPipelineOptions;
-    }
-    markTiming('packChangesEnd');
-    if (globalPipelineOptions) {
-      setPipeline(undefined);
-    }
-    if (__PROFILE__) {
-      profileEnd();
-    }
+  if (__PROFILE__) {
+    profileStart('ReactLynx::commitChanges');
+  }
+  pageTiming.markTiming('packChangesStart');
+  if (pageTiming.pipeline) {
+    globalCommitContext.flushOptions.pipelineOptions = pageTiming.pipeline;
+  }
+  pageTiming.markTiming('packChangesEnd');
+  pageTiming.clearPipeline();
+  if (__PROFILE__) {
+    profileEnd();
+  }
 
-    if (!hasNativeOps && !hasDelayedRunOnMainThread) {
-      globalCommitContext.flushOptions.emptyPatch = true;
-    }
+  if (!hasNativeOps && !hasDelayedRunOnMainThread) {
+    globalCommitContext.flushOptions.emptyPatch = true;
+  }
 
-    const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
-      ? takeDelayedRunOnMainThreadData()
-      : undefined;
+  const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
+    ? takeDelayedRunOnMainThreadData()
+    : undefined;
 
-    let updateEvent: ReturnType<typeof createElementTemplateUpdateEvent>;
+  try {
+    const event = packElementTemplateCommitUpdateEvent(ops, delayedRunOnMainThreadPayload);
+    bindPage().sendMessage(event.type, event.data);
+  } catch (error) {
+    dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
+    throw error;
+  }
+}
+
+export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, isHydration: boolean): void {
+  const page = root === pageElementTemplateRoot;
+  if (page) {
     try {
-      if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
-        console.alog?.(
-          '[ReactLynxDebug] ElementTemplate BTS -> MTS update:\n'
-            + JSON.stringify(
-              {
-                ops: formatElementTemplateUpdateCommands(globalCommitContext.ops),
-                flushOptions: globalCommitContext.flushOptions,
-                flowIds: globalCommitContext.flowIds,
-                delayedRunOnMainThreadDataCount: delayedRunOnMainThreadPayload?.length,
-                mainThreadRefInitValuePatchCount: mainThreadRefInitValuePatch.length,
-              },
-              null,
-              2,
-            ),
-        );
-      }
-
-      updateEvent = createElementTemplateUpdateEvent({
-        ops: globalCommitContext.ops,
-        flushOptions: globalCommitContext.flushOptions,
-        reloadVersion: getReloadVersion(),
-        flowIds: globalCommitContext.flowIds,
-        delayedRunOnMainThreadData: delayedRunOnMainThreadPayload,
-        mainThreadRefInitValuePatch: hasMainThreadRefInitValuePatch
-          ? mainThreadRefInitValuePatch
-          : undefined,
-      });
+      sendMTRefInitValueToMainThread();
     } catch (error) {
-      if (delayedRunOnMainThreadPayload) {
-        dropFunctionCallReturnIds(delayedRunOnMainThreadPayload.map(data => data.resolveId));
-      }
-      clearPendingRefs();
+      dropDelayedRunOnMainThreadReturnIds(takeDelayedRunOnMainThreadData());
+      root.refs.effects.clear();
+      root.takePatch();
+      scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
       resetGlobalCommitContext();
-      scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
+      root.timing!.clearPipeline();
       throw error;
     }
-
-    lynx.getCoreContext().dispatchEvent(updateEvent);
   }
-  // When native ops exist, patch first so a newly attached ref observes the
-  // committed native state. Ref-only commits still flush through this path.
-  flushPendingRefs();
-  resetGlobalCommitContext();
-  // Match Snapshot's cleanup boundary: start the delayed teardown only
-  // after the bridge dispatch, so background JS objects are not torn down
-  // before main-thread detach observes the same commit.
-  scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
+
+  // Effects can use refs before hydration, but their selector operations must
+  // wait until this root's first screen has provided stable native handles.
+  if (!root.hydrated) {
+    if (hasPendingRefs(root.refs)) flushPendingRefs(root.refs);
+    return;
+  }
+
+  const shouldDispatch = isHydration || root.patch.length > 0
+    || (page && (!isEmptyObject(globalCommitContext.flushOptions) || delayedRunOnMainThreadData.length > 0));
+  if (!shouldDispatch) {
+    root.timing?.clearPipeline();
+    if (!hasPendingRefs(root.refs)) return;
+  }
+
+  const ops = root.takePatch();
+  const removals = root.takeRemovals();
+  try {
+    if (shouldDispatch) {
+      if (page) dispatchPagePatch(ops);
+      else {
+        sendMTRefInitValueToMainThread();
+        root.dispatchPatch!(
+          createElementTemplateUpdateEvent({
+            ops,
+            flushOptions: {},
+            reloadVersion: getReloadVersion(),
+            isRootHydration: isHydration || undefined,
+          }),
+        );
+      }
+    }
+  } catch (error) {
+    root.refs.effects.clear();
+    throw error;
+  } finally {
+    if (page) resetGlobalCommitContext();
+    scheduleElementTemplateRemovedSubtreeCleanup(removals);
+  }
+  // Dispatch before attaching refs so queries observe the inserted nodes.
+  flushPendingRefs(root.refs);
 }
 
 export function installElementTemplateCommitHook(): void {
@@ -166,25 +165,8 @@ export function installElementTemplateCommitHook(): void {
   hook(options, COMMIT, (originalCommit, vnode, commitQueue) => {
     if (__BACKGROUND__) {
       clearElementTemplateRenderScope();
+      flushElementTemplateRoot(getCommitRoot<BackgroundElementTemplateRoot>(vnode), false);
     }
-
-    if (__BACKGROUND__ && !hasHydrated && hasPendingRefs()) {
-      // User effects can run before ET hydrate arrives, so ordinary refs must be
-      // attached on the background commit even though native UI ops are delayed.
-      flushPendingRefs();
-    } else if (__BACKGROUND__ && hasHydrated) {
-      const mainThreadRefInitValuePatch = takeMainThreadRefInitValuePatch();
-      if (
-        globalCommitContext.ops.length > 0
-        || !isEmptyObject(globalCommitContext.flushOptions)
-        || hasPendingRefs()
-        || delayedRunOnMainThreadData.length > 0
-        || mainThreadRefInitValuePatch.length > 0
-      ) {
-        flushElementTemplateCommitChanges(mainThreadRefInitValuePatch);
-      }
-    }
-
     originalCommit?.(vnode, commitQueue);
   });
 }

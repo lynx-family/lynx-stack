@@ -1059,7 +1059,7 @@ exports[`executeTemplate should run lepusCode.root from basic-element-x-swiper-a
           ><x-swiper-item
             style="background-color: yellow"
           ></x-swiper-item></x-swiper
-        ><x-view class="btn"></x-view
+        ><x-view class="btn" data-testid="autoplay"></x-view
       ></x-view></div></template
 ></lynx-view>
 "
@@ -1143,7 +1143,7 @@ exports[`executeTemplate should run lepusCode.root from basic-element-x-viewpage
     </style>
     <div part="page" lynx-default-overflow-visible="true">
       <x-view class="page"
-        ><x-viewpager-ng class="viewpager-content"
+        ><x-viewpager-ng class="viewpager-content" data-testid="bindchange"
           ><template shadowrootmode="open"
             ><style>
               #bounce-padding {
@@ -1319,21 +1319,21 @@ exports[`executeTemplate should run lepusCode.root from config-css-remove-scope-
 "<lynx-view ssr
   ><template shadowrootmode="open"
     ><style>
-      .linear:where([l-css-id="1"]):not([l-e-name]),
-      .linear:where([l-css-id="1865610"]):not([l-e-name]),
-      .linear:where([l-css-id="1853379"]):not([l-e-name]) {
+      .linear:where(
+          [l-css-id="1"],
+          [l-css-id="1853379"],
+          [l-css-id="1865610"]
+        ):not([l-e-name]) {
         --lynx-display-toggle: var(--lynx-display-linear);
         --lynx-display: linear;
         display: flex;
       }
-      .basic:where([l-css-id="1865610"]):not([l-e-name]),
-      .basic:where([l-css-id="3"]):not([l-e-name]) {
+      .basic:where([l-css-id="3"], [l-css-id="1865610"]):not([l-e-name]) {
         height: 100px;
         width: 100px;
         background-color: green;
       }
-      .basic:where([l-css-id="2"]):not([l-e-name]),
-      .basic:where([l-css-id="1853379"]):not([l-e-name]) {
+      .basic:where([l-css-id="2"], [l-css-id="1853379"]):not([l-e-name]) {
         height: 100px;
         width: 100px;
         background-color: red;

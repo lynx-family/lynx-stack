@@ -19,6 +19,7 @@ import webpack from 'webpack';
 import { LynxEncodePlugin, LynxTemplatePlugin } from '../src/index.js';
 
 const FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/entry.js';
+const BG_ONLY_FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/bg-only.js';
 const CONTEXT = dirname(fileURLToPath(import.meta.url));
 
 interface CapturedEncode {
@@ -49,6 +50,7 @@ function captureBeforeEmit() {
 function buildConfig(
   capturePlugin: (compiler: webpack.Compiler) => void,
   mode: 'development' | 'production',
+  entry = FIXTURE_ENTRY,
 ): webpack.Configuration {
   // Each build gets its own temp output dir so parallel/serial test runs
   // don't clobber each other (or the package's `dist/`).
@@ -57,7 +59,7 @@ function buildConfig(
     context: CONTEXT,
     mode,
     devtool: false,
-    entry: FIXTURE_ENTRY,
+    entry,
     output: { iife: false, path: dist },
     plugins: [
       capturePlugin,
@@ -154,5 +156,26 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
   test('DEBUG=other → JsBytecode encoding still on', async () => {
     process.env['DEBUG'] = 'unrelated';
     expect(await runAndGetMtEncoding('production')).toBe('JsBytecode');
+  });
+
+  test('background-only lazy bundle emits no-op main-thread section in production', async () => {
+    const { captured, plugin } = captureBeforeEmit();
+    await runWebpack(buildConfig(plugin, 'production', BG_ONLY_FIXTURE_ENTRY));
+    const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
+    expect(lazy?.customSections['background']).toBeDefined();
+    expect(lazy?.customSections['main-thread']).toEqual({
+      encoding: 'JsBytecode',
+      content: '(function () {})',
+    });
+  });
+
+  test('background-only lazy bundle emits plain no-op main-thread section in development', async () => {
+    const { captured, plugin } = captureBeforeEmit();
+    await runWebpack(buildConfig(plugin, 'development', BG_ONLY_FIXTURE_ENTRY));
+    const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
+    expect(lazy?.customSections['background']).toBeDefined();
+    expect(lazy?.customSections['main-thread']).toEqual({
+      content: '(function () {})',
+    });
   });
 });

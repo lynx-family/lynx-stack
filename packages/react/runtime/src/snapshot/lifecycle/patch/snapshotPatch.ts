@@ -18,7 +18,6 @@ export const SnapshotOperation = {
   nodesRefRemoveChild: 6,
 
   DEV_ONLY_AddSnapshot: 100,
-  DEV_ONLY_RegisterWorklet: 101,
   DEV_ONLY_SetSnapshotEntryName: 102,
 } as const;
 
@@ -64,10 +63,6 @@ export const SnapshotOperationParams: Record<number, { name: string; params: str
       'snapshotCreator', /* string */
     ],
   },
-  [SnapshotOperation.DEV_ONLY_RegisterWorklet]: {
-    name: 'DEV_ONLY_RegisterWorklet',
-    params: ['hash', /* string */ 'fnStr' /* string */],
-  },
   [SnapshotOperation.DEV_ONLY_SetSnapshotEntryName]: {
     name: 'DEV_ONLY_SetSnapshotEntryName',
     params: ['uniqID', /* string */ 'entryName' /* string */],
@@ -75,23 +70,3 @@ export const SnapshotOperationParams: Record<number, { name: string; params: str
 } as const;
 
 export type SnapshotPatch = unknown[];
-
-export let __globalSnapshotPatch: SnapshotPatch | undefined;
-
-export function takeGlobalSnapshotPatch(): SnapshotPatch | undefined {
-  if (__globalSnapshotPatch) {
-    const list = __globalSnapshotPatch;
-    __globalSnapshotPatch = [];
-    return list;
-  } else {
-    return undefined;
-  }
-}
-
-export function initGlobalSnapshotPatch(): void {
-  __globalSnapshotPatch = [];
-}
-
-export function deinitGlobalSnapshotPatch(): void {
-  __globalSnapshotPatch = undefined;
-}

@@ -1,5 +1,213 @@
 # @lynx-js/react-rsbuild-plugin
 
+## 0.22.9
+
+### Patch Changes
+
+- Updated dependencies [[`3c1e0fe`](https://github.com/lynx-family/lynx-stack/commit/3c1e0fe781e76fde8064abeb606495ad906b21eb), [`890be25`](https://github.com/lynx-family/lynx-stack/commit/890be25c4f0ecfde23cab5fe34fee414b708525a), [`00c691f`](https://github.com/lynx-family/lynx-stack/commit/00c691f07494554848aa12e9f5e2c7926b49e308), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb), [`8914de8`](https://github.com/lynx-family/lynx-stack/commit/8914de8f40549bae5587e8e1ed0095a3878c0995), [`de74310`](https://github.com/lynx-family/lynx-stack/commit/de743105278bf532b70c98be0983a566de4ccafe), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb)]:
+  - @lynx-js/react-webpack-plugin@0.15.6
+  - @lynx-js/template-webpack-plugin@0.17.0
+  - @lynx-js/rsbuild-plugin@0.3.3
+  - @lynx-js/css-extract-webpack-plugin@0.11.3
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.9
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/runtime-config-webpack-plugin@0.0.4
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.7
+  - @lynx-js/use-sync-external-store@1.5.0
+
+## 0.22.8
+
+### Patch Changes
+
+- Updated dependencies [[`d3dc35d`](https://github.com/lynx-family/lynx-stack/commit/d3dc35d3d0f63a457206d8f3e8b1debce2562110), [`461c02a`](https://github.com/lynx-family/lynx-stack/commit/461c02ad31db029fa9387f865cba39e5a2ef5aeb), [`122a95a`](https://github.com/lynx-family/lynx-stack/commit/122a95aeb763df3eed48da4eff0f0f3334ed6374)]:
+  - @lynx-js/rsbuild-plugin@0.3.2
+  - @lynx-js/template-webpack-plugin@0.16.13
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/react-webpack-plugin@0.15.5
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.8
+
+## 0.22.7
+
+### Patch Changes
+
+- Allow ReactLynx 0.130 in peer dependency ranges while retaining support for previously accepted releases. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+- Updated dependencies [[`dfde278`](https://github.com/lynx-family/lynx-stack/commit/dfde278d567c2f7752b46cf3fcc227c9c007bd08), [`9628b4e`](https://github.com/lynx-family/lynx-stack/commit/9628b4e0930f129ed813fcfbf1462d70fe9b9e90)]:
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.7
+  - @lynx-js/react-webpack-plugin@0.15.5
+  - @lynx-js/rsbuild-plugin@0.3.1
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.12
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.6
+
+### Patch Changes
+
+- Support the normalized `{ enable, format }` object form of `output.filenameHash` in `getHash()` for compatibility with `@rsbuild/core` >= 2.3.8. ([#4497](https://github.com/lynx-family/lynx-stack/pull/4497))
+
+- Reuse CSS preprocessor (`sass-loader`, `less-loader`, `stylus-loader`) results across the main-thread and background layers within each compilation, replaying `@use`, `@import`, and resolver dependencies so HMR updates both layers when shared variables change. ([#4477](https://github.com/lynx-family/lynx-stack/pull/4477))
+- Updated dependencies [[`7db23a2`](https://github.com/lynx-family/lynx-stack/commit/7db23a281cd18a2d1f7e91527bd6b1cacf9c02bd), [`740646d`](https://github.com/lynx-family/lynx-stack/commit/740646df22493f9a78c0929ff4113c176274098f), [`b97866d`](https://github.com/lynx-family/lynx-stack/commit/b97866d3bc9874360f8a557d5a86f28c5507c2db), [`3676a2b`](https://github.com/lynx-family/lynx-stack/commit/3676a2bce22baca2c4860930a6cbf52398aa9ddd), [`ebb0529`](https://github.com/lynx-family/lynx-stack/commit/ebb05295d7300e9e22b7338d406a3262c20acf12), [`26b1129`](https://github.com/lynx-family/lynx-stack/commit/26b1129d76e4da997473a03665c1b6532032c284)]:
+  - @lynx-js/react-webpack-plugin@0.15.4
+  - @lynx-js/rsbuild-plugin@0.3.0
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.6
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.11
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.5
+
+### Patch Changes
+
+- Align Element Template runtime aliases and compiler-injected entry specifiers across `@lynx-js/react`, `@lynx-js/react-alias-rsbuild-plugin`, `@lynx-js/react-rsbuild-plugin`, and `@lynx-js/react-webpack-plugin`: ([#4419](https://github.com/lynx-family/lynx-stack/pull/4419))
+
+  - Export `./element-template/experimental/lazy/import` from `@lynx-js/react` (with fallback to `runtime/lazy/element-template-import.js` on older peers).
+  - Alias `@lynx-js/react/lepus$` and `@lynx-js/react/element-template/jsx-(dev-)runtime$` consistently across layers and read `lazy`/`elementTemplate` options lazily during `modifyBundlerChain`.
+  - Route Element Template `compat`, `worklet`, `dynamicImport`, `Defines`, and testing-loader `jsxImportSource` to explicit Element Template runtime entries.
+- Keep `loadScript` exports reuse disabled when opting into entry re-evaluation on reload. This prevents older hosts from using another template's cached exports on the initial load. ([#4424](https://github.com/lynx-family/lynx-stack/pull/4424))
+- Updated dependencies [[`0bc72b7`](https://github.com/lynx-family/lynx-stack/commit/0bc72b732eb417d747010b48193d51736ffbae8f), [`13b405d`](https://github.com/lynx-family/lynx-stack/commit/13b405d9ff13d01171879f55d9a757ae99dcee56), [`04df63c`](https://github.com/lynx-family/lynx-stack/commit/04df63cde670db0399e8628fa58438855b36d628)]:
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.5
+  - @lynx-js/react-webpack-plugin@0.15.3
+  - @lynx-js/template-webpack-plugin@0.16.10
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/rsbuild-plugin@0.2.1
+
+## 0.22.4
+
+### Patch Changes
+
+- Add `@lynx-js/rspeedy` `^0.19.0` to the peer dependency range. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+- Updated dependencies [[`48baa42`](https://github.com/lynx-family/lynx-stack/commit/48baa42d6483b4e2877e607301d8be51484aaf61), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`9eda4ad`](https://github.com/lynx-family/lynx-stack/commit/9eda4ade2617354a659f43aa0490d8bc9fd526c5), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`a15eef3`](https://github.com/lynx-family/lynx-stack/commit/a15eef3aafec495999f65f95d27c55a545bd44c1)]:
+  - @lynx-js/react-refresh-webpack-plugin@0.4.7
+  - @lynx-js/template-webpack-plugin@0.16.9
+  - @lynx-js/react-webpack-plugin@0.15.2
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.4
+  - @lynx-js/rsbuild-plugin@0.2.0
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.3
+
+### Patch Changes
+
+- Support opt-in Rsbuild polyfills for Lynx builds. Install `core-js` in the application and set `output.polyfill` to `usage` or `entry` to enable them. ([#4257](https://github.com/lynx-family/lynx-stack/pull/4257))
+- Updated dependencies [[`3ff5a02`](https://github.com/lynx-family/lynx-stack/commit/3ff5a0282f904f44fb1425e051a1251feeb87255)]:
+  - @lynx-js/rsbuild-plugin@0.1.9
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.3
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.6
+  - @lynx-js/react-webpack-plugin@0.15.1
+  - @lynx-js/template-webpack-plugin@0.16.8
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+
+## 0.22.2
+
+### Patch Changes
+
+- Read GlobalProps mode from the host page's runtime configuration so lazy and external bundles use the host's mode. Preserve the `__GLOBAL_PROPS_MODE__` definition for historical consumers and retain the existing `globalPropsMode` build option. Hosts must inject the runtime mode to enable event mode in the new runtime. ([#4300](https://github.com/lynx-family/lynx-stack/pull/4300))
+- Updated dependencies [[`7813f88`](https://github.com/lynx-family/lynx-stack/commit/7813f88fa2699abd239fb699e9500ae530c6e44e), [`a5159b3`](https://github.com/lynx-family/lynx-stack/commit/a5159b333471d821daf2c1707a0cffd4411bc301), [`018ad6c`](https://github.com/lynx-family/lynx-stack/commit/018ad6c894b8eaf450db40b2b4c08157a4a0a902)]:
+  - @lynx-js/react-webpack-plugin@0.15.1
+  - @lynx-js/css-extract-webpack-plugin@0.11.2
+  - @lynx-js/template-webpack-plugin@0.16.7
+  - @lynx-js/runtime-config-webpack-plugin@0.0.3
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.2
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.6
+  - @lynx-js/rsbuild-plugin@0.1.8
+
+## 0.22.1
+
+### Patch Changes
+
+- Support Main Thread Function HMR in native ReactLynx development builds. Apply main-thread updates through native bundle loading before releasing background Fast Refresh, and refresh worklet owners when their main-thread dependencies change. Reload once if either runtime fails or times out, and preserve runtime version coordination when the development connection reconnects. ([#4179](https://github.com/lynx-family/lynx-stack/pull/4179))
+
+  Accept ordinary Snapshot component and helper updates at their actual main-thread entry roots, preserving explicit HMR handlers and declines. Keep a stable main-thread registration module so the first background-only worklet added during development is registered before Fast Refresh resumes.
+
+  Allow up to ten seconds for matching main-thread completion before timeout recovery.
+
+  Load background HMR updates through the same Native bundle adapter, preserve the SDK runtime wrapper in per-chunk sections, and retain the original background loader on hosts without Native app-scope initialization.
+- Add the `LynxTemplatePlugin` option to `ReactWebpackPlugin` so React compilation and Native HMR hooks use the template plugin supplied by the build engine. `pluginReactLynx` passes the implementation exposed by `pluginLynx`; direct Rspack integrations keep using the one exported by `@lynx-js/template-webpack-plugin` by default. ([#4279](https://github.com/lynx-family/lynx-stack/pull/4279))
+- Updated dependencies [[`7d498ae`](https://github.com/lynx-family/lynx-stack/commit/7d498aece52a20e77abc19e2a4579333861c11da), [`7d498ae`](https://github.com/lynx-family/lynx-stack/commit/7d498aece52a20e77abc19e2a4579333861c11da), [`7336d1e`](https://github.com/lynx-family/lynx-stack/commit/7336d1e5459ef3e46feafd597848e40a02d9a98d), [`7336d1e`](https://github.com/lynx-family/lynx-stack/commit/7336d1e5459ef3e46feafd597848e40a02d9a98d)]:
+  - @lynx-js/react-webpack-plugin@0.15.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.6
+  - @lynx-js/template-webpack-plugin@0.16.6
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.1
+  - @lynx-js/runtime-config-webpack-plugin@0.0.2
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.6
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.1
+  - @lynx-js/rsbuild-plugin@0.1.7
+
+## 0.22.0
+
+### Minor Changes
+
+- Add the experimental `experimental_reEvalJSOnReload` option. When it is enabled, `reloadTemplate` evaluates the main-thread and background entries again, so module-level state starts over while the native element tree is reused. It is disabled by default. ([#4026](https://github.com/lynx-family/lynx-stack/pull/4026))
+
+  Re-evaluating the background entry requires `reloadCard` from the Lynx client. Without it, the background keeps the existing reload behavior.
+
+### Patch Changes
+
+- Updated dependencies [[`f3a9192`](https://github.com/lynx-family/lynx-stack/commit/f3a91921e53784b8255e5eda230ee8602648499e), [`f3a9192`](https://github.com/lynx-family/lynx-stack/commit/f3a91921e53784b8255e5eda230ee8602648499e), [`90bc7ca`](https://github.com/lynx-family/lynx-stack/commit/90bc7cafae16ace990d013e7eaf0faf45349076a)]:
+  - @lynx-js/react-webpack-plugin@0.14.0
+  - @lynx-js/react-alias-rsbuild-plugin@0.22.0
+  - @lynx-js/template-webpack-plugin@0.16.5
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.5
+  - @lynx-js/react-refresh-webpack-plugin@0.4.5
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.1
+  - @lynx-js/rsbuild-plugin@0.1.6
+
+## 0.21.0
+
+### Minor Changes
+
+- Deliver the main-thread runtime through named imports from its init entry, including background-only definitions that carry their registration dependencies into the main-thread graph. Runtime code participates in business defines and release processing. Every supported transform supplies semantic runtime requirements, including for definitions injected from background-only modules; watch rebuilds refresh their dependencies and metadata. ([#4066](https://github.com/lynx-family/lynx-stack/pull/4066))
+
+  Upgrade the build plugins and `@lynx-js/react` together. This release requires `@lynx-js/react@^0.128.0`; its runtime and bundled transform use the same module-delivery protocol. The refresh plugin adds support for `@lynx-js/react-webpack-plugin@^0.13.0` while retaining its existing supported versions. Older compiler output is unsupported. The prebuilt worklet-runtime chunk, its package entries, and `loadWorkletRuntime` are removed. Combined lazy chunks share their paired main runtime, and standalone lazy bundles bootstrap themselves.
+
+  The worklet init entry follows `worklet.runtimePkg`: remove a trailing `/internal`, if present, and append `/worklet-runtime/init`. Its `registerWorklet` export uses the existing host registration function when the runtime is already initialized. Default worklet options use `@lynx-js/react/internal` for helpers.
+
+  Testing-library initializes module-delivered worklets on its emulated main thread in Vitest and Rstest.
+
+### Patch Changes
+
+- Add the `@lynx-js/react/worklet-runtime/init` entry and resolve it to the published, unbundled runtime module in normal and lazy builds. The entry uses the existing runtime initialization guard, so loading it again preserves the runtime and its registrations. ([#4065](https://github.com/lynx-family/lynx-stack/pull/4065))
+
+  Existing compiler output continues to use the legacy runtime-loading path.
+- Aggregate semantic runtime requirements over final emitted chunk modules, excluding tree-shaken candidates and including concatenated and injected definitions. Expose versioned semantic React compilation results through `Symbol.for('@lynx-js/react/internal:compile-result')`. Consumers can read main-thread programmability requirements from Stats or MultiStats without inspecting filenames. Missing or incompatible compilation results remain unknown rather than becoming an explicit false result. ([#4067](https://github.com/lynx-family/lynx-stack/pull/4067))
+
+  Export the shared `ReactCompileResult` type from both plugin packages and `ReactCompileResultExposureV1` from the Rsbuild plugin. Document how to consume original Stats objects and select a single environment in mixed builds.
+- Updated dependencies [[`bdb7471`](https://github.com/lynx-family/lynx-stack/commit/bdb7471ce6e98461b062d1572df766ecccf6bca4), [`89b828a`](https://github.com/lynx-family/lynx-stack/commit/89b828aba5e4eff14d8d2b5c44baecc121856c7d), [`1625472`](https://github.com/lynx-family/lynx-stack/commit/16254726bc1da310e828c7aac796de6edc8ffa3a), [`8efa510`](https://github.com/lynx-family/lynx-stack/commit/8efa51010e03579c9c2d4a9e762aec828436e3e3), [`16b45de`](https://github.com/lynx-family/lynx-stack/commit/16b45defdc76e822086b5207c0c290d51224da0e)]:
+  - @lynx-js/react-webpack-plugin@0.13.0
+  - @lynx-js/react-alias-rsbuild-plugin@0.21.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.4
+  - @lynx-js/template-webpack-plugin@0.16.4
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/css-extract-webpack-plugin@0.11.1
+  - @lynx-js/rsbuild-plugin@0.1.5
+
+## 0.20.4
+
+### Patch Changes
+
+- Add typed `MainThreadObject` handles whose target factory is defined by a Main Thread Function, with identity-preserving capture and hydration, runtime-owned reference release, and exact-type handle downcasting for readonly creation-payload access. V1 intentionally exposes no user-land disposal API. Applications import the APIs from `@lynx-js/react`. ([#3788](https://github.com/lynx-family/lynx-stack/pull/3788))
+
+- Preserve MainThreadObject identity in member and nested captures, and support Main Thread object methods with receiver-bound captures. ([#3789](https://github.com/lynx-family/lynx-stack/pull/3789))
+
+- Keep the main-thread chunks of lazy bundles out of `splitChunks`. They no longer carry `__main-thread` in their name since `webpackChunkName` stopped being injected, so they are now detected by their runtime. ([#4104](https://github.com/lynx-family/lynx-stack/pull/4104))
+- Updated dependencies [[`9fd8712`](https://github.com/lynx-family/lynx-stack/commit/9fd8712e14c02099b26f04260e8f0487eeb12df9), [`18327c5`](https://github.com/lynx-family/lynx-stack/commit/18327c5af18578b1fb17f92418f8b3f8b5a2c983), [`9484386`](https://github.com/lynx-family/lynx-stack/commit/94843864c1cba3b2408bca45905a1daddc31d49f)]:
+  - @lynx-js/css-extract-webpack-plugin@0.11.1
+  - @lynx-js/react-webpack-plugin@0.12.1
+  - @lynx-js/react-alias-rsbuild-plugin@0.20.4
+  - @lynx-js/use-sync-external-store@1.5.0
+  - @lynx-js/react-refresh-webpack-plugin@0.4.3
+  - @lynx-js/template-webpack-plugin@0.16.3
+  - @lynx-js/rsbuild-plugin@0.1.4
+
 ## 0.20.3
 
 ### Patch Changes

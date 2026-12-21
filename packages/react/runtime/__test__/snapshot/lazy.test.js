@@ -8,7 +8,13 @@ import * as ReactInternalExports from '../../lazy/internal.js';
 import * as ReactJSXRuntimeExports from '../../lazy/jsx-runtime.js';
 import * as ReactJSXDevRuntimeExports from '../../lazy/jsx-dev-runtime.js';
 import * as ReactLegacyReactRuntimeExports from '../../lazy/legacy-react-runtime.js';
-import { sRuntimeBackend, target } from '../../lazy/target.js';
+import {
+  sExportsReact,
+  sExportsReactCompat,
+  sExportsReactInternal,
+  sRuntimeBackend,
+  target,
+} from '../../lazy/target.js';
 const {
   RUNTIME_BACKEND_ELEMENT_TEMPLATE,
   RUNTIME_BACKEND_SNAPSHOT,
@@ -147,6 +153,60 @@ describe('Lazy Exports', () => {
     );
   });
 
+  test('forwards MainThreadObject lazy exports from the host runtime', () => {
+    expect(ReactExports.defineMainThreadObjectType).toBe(
+      target[sExportsReact].defineMainThreadObjectType,
+    );
+    expect(ReactExports.useMainThreadObject).toBe(target[sExportsReact].useMainThreadObject);
+    expect(ReactCompatExports.defineMainThreadObjectType).toBe(
+      target[sExportsReactCompat].defineMainThreadObjectType,
+    );
+    expect(ReactCompatExports.useMainThreadObject).toBe(
+      target[sExportsReactCompat].useMainThreadObject,
+    );
+    expect(ReactInternalExports.captureMainThreadObject).toBe(
+      target[sExportsReactInternal].captureMainThreadObject,
+    );
+  });
+
+  test('registers a MainThreadObject type while evaluating a lazy MTS module', () => {
+    const originalJS = globalThis.__JS__;
+    const originalLepus = globalThis.__LEPUS__;
+    const originalMainThread = globalThis.__MAIN_THREAD__;
+    const originalBackground = globalThis.__BACKGROUND__;
+    const originalWorkletImpl = globalThis.lynxWorkletImpl;
+    const registerMainThreadObjectType = vi.fn();
+    const create = value => ({ value });
+
+    globalThis.__JS__ = false;
+    globalThis.__LEPUS__ = true;
+    globalThis.__MAIN_THREAD__ = true;
+    globalThis.__BACKGROUND__ = false;
+    globalThis.lynxWorkletImpl = {
+      _refImpl: {
+        registerMainThreadObjectType,
+      },
+    };
+
+    try {
+      ReactExports.defineMainThreadObjectType({
+        type: '@test/lazy-module-evaluation',
+        create,
+      });
+
+      expect(registerMainThreadObjectType).toHaveBeenCalledWith(
+        '@test/lazy-module-evaluation',
+        create,
+      );
+    } finally {
+      globalThis.__JS__ = originalJS;
+      globalThis.__LEPUS__ = originalLepus;
+      globalThis.__MAIN_THREAD__ = originalMainThread;
+      globalThis.__BACKGROUND__ = originalBackground;
+      globalThis.lynxWorkletImpl = originalWorkletImpl;
+    }
+  });
+
   test('target background', async () => {
     vi.resetModules();
 
@@ -193,6 +253,18 @@ describe('Lazy Exports', () => {
       await import('../../lazy/internal.js');
 
       expect(ReactInternalExports.getRuntimeVersion()).toBe('1.2.0');
+    });
+  });
+
+  test('allows a standalone lazy import without a stamped runtime version', async () => {
+    await withoutRecordedRuntimeVersion(async () => {
+      vi.stubGlobal('__RUNTIME_VERSION__', undefined);
+      onTestFinished(() => vi.unstubAllGlobals());
+      vi.resetModules();
+
+      await import('../../lazy/internal.js');
+
+      expect(ReactInternalExports.getRuntimeVersion()).toBeUndefined();
     });
   });
 

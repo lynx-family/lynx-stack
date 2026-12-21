@@ -139,11 +139,20 @@ fn first_attribute_slots_len(code: &str) -> Option<usize> {
     fn visit_call_expr(&mut self, call: &CallExpr) {
       if let Callee::Expr(callee) = &call.callee {
         if let Expr::Member(member) = &**callee {
-          if matches!(&member.prop, MemberProp::Ident(name) if name.sym == "__etHost")
-            && self.0.is_none()
-          {
-            if let Expr::Array(array) = &*call.args[4].expr {
-              self.0 = Some(array.elems.len());
+          if let MemberProp::Ident(name) = &member.prop {
+            let slot_arg_index = match name.sym.as_ref() {
+              "__etHost" => Some(3),
+              "__etPlainHost" => Some(2),
+              _ => None,
+            };
+            if let Some(arg_index) = slot_arg_index {
+              if self.0.is_none() {
+                if let Some(arg) = call.args.get(arg_index) {
+                  if let Expr::Array(array) = &*arg.expr {
+                    self.0 = Some(array.elems.len());
+                  }
+                }
+              }
             }
           }
         }
@@ -203,16 +212,6 @@ macro_rules! et_snapshot_test {
     }
   };
 }
-
-et_snapshot_test!(
-  should_output_element_template_simple_lepus,
-  element_template_config_for_target(TransformTarget::LEPUS),
-  r#"
-    <view class="container">
-      <text>Hello</text>
-    </view>
-    "#
-);
 
 et_snapshot_test!(
   should_output_template_with_static_attributes,
@@ -668,14 +667,15 @@ fn verify_code_and_template_json_with_config(
 }
 
 #[test]
-fn should_not_emit_element_template_map_in_element_template_mode() {
-  let (code, templates) = transform_to_code_and_templates(
+fn should_output_element_template_simple_lepus() {
+  let (code, templates) = verify_code_and_template_json_with_config(
     r#"
       <view class="container">
         <text>Hello</text>
       </view>
     "#,
-    element_template_config(),
+    "should_output_element_template_simple_lepus",
+    element_template_config_for_target(TransformTarget::LEPUS),
   );
 
   assert_has_single_builtin_raw_text_template(&templates);
@@ -705,7 +705,9 @@ fn should_not_use_snapshot_ref_transform_in_element_template_mode() {
   );
 
   assert!(code.contains(r#"import * as ReactLynxInternal from "@custom/react/internal""#));
-  assert!(code.contains("ReactLynxInternal.adaptRefAttrSlot"));
+  assert!(code.contains("const _et_plans = ReactLynxInternal.__etAttrPlanBundle(_et_bundle);"));
+  assert!(code.contains("_et_plans._et_"));
+  assert!(code.contains("= \"r0\";"));
   assert!(code.contains("viewRef"));
   assert!(!code.contains("transformRef"));
   assert!(!code.contains("@lynx-js/react/internal"));
@@ -729,10 +731,9 @@ fn should_collect_element_templates_for_dynamic_component_in_element_template_mo
   assert!(!code.contains("templateKey"));
   assert!(!code.contains("bundleUrl"));
 
-  for template in templates {
-    assert!(template.template_id.starts_with("_et_"));
-    assert!(!template.template_id.contains(':'));
-  }
+  let user_templates = user_templates(&templates);
+  assert_eq!(user_templates.len(), 1);
+  assert_content_addressed_template_id(&user_templates[0].template_id);
 }
 
 #[test]
@@ -762,12 +763,18 @@ fn should_reuse_same_content_template_id_and_asset_in_one_module() {
   let template_id = &user_templates[0].template_id;
   assert_content_addressed_template_id(template_id);
   assert_eq!(
-    code.matches(&format!("const {template_id} =")).count(),
+    code.matches("const _et_bundle =").count(),
     1,
-    "same content should emit one template id const:\n{code}"
+    "module should emit one shared bundle const:\n{code}"
+  );
+  assert!(
+    !code.contains(&format!("const {template_id} =")),
+    "LEPUS target should not emit per-template id const:\n{code}"
   );
   assert_eq!(
-    code.matches(&format!("__etHost({template_id},")).count(),
+    code
+      .matches(&format!("__etPlainHost(\"{template_id}\","))
+      .count(),
     2,
     "both host calls should reference the reused template id exactly once each:\n{code}"
   );
@@ -810,38 +817,21 @@ fn should_emit_one_attr_plan_for_interned_event_ref_and_spread_template() {
     1,
     "same event/ref/spread Template Definition should intern to one asset: {templates:#?}"
   );
-  assert_content_addressed_template_id(&user_templates[0].template_id);
+  let template_id = &user_templates[0].template_id;
+  assert_content_addressed_template_id(template_id);
   assert_eq!(
-    code.matches("__etAttrPlanMap[").count(),
+    code.matches("__etAttrPlanBundle(").count(),
     1,
-    "interned template should emit one attr-plan assignment:\n{code}"
+    "module should fetch the bundle attr-plan table once:\n{code}"
   );
-  assert!(code.contains("adaptEventAttrSlot"), "{code}");
-  assert!(code.contains("adaptRefAttrSlot"), "{code}");
-  assert!(code.contains("adaptSpreadAttrSlot"), "{code}");
+  assert_eq!(
+    code
+      .matches(&format!("_et_plans.{template_id} = \"e0,r1,s2\";"))
+      .count(),
+    1,
+    "interned template should register one encoded attr plan entry:\n{code}"
+  );
   assert_attribute_slots_match_template(&code, &templates);
-}
-
-#[test]
-fn should_keep_dynamic_component_asset_id_content_addressed_without_entry_prefix() {
-  let (code, templates) = transform_to_code_and_templates(
-    r#"
-      <view class="container">
-        <text>Hello</text>
-      </view>
-    "#,
-    dynamic_component_element_template_config(),
-  );
-
-  assert!(code.contains("globDynamicComponentEntry"), "{code}");
-  for template in user_templates(&templates) {
-    assert_content_addressed_template_id(&template.template_id);
-    assert!(
-      !template.template_id.contains(':'),
-      "asset id must not include dynamic entry prefix: {}",
-      template.template_id
-    );
-  }
 }
 
 #[test]
@@ -1150,12 +1140,15 @@ fn should_warn_and_override_dynamic_user_css_id_attr_without_reserving_slot() {
   );
 
   assert_css_id_override_diagnostic(&diagnostics, "expected direct css-id override diagnostic");
-  assert!(
-    !code.contains("attributeSlots"),
-    "overridden dynamic css-id should not reserve an ET attribute slot, got: {code}"
+  assert_eq!(
+    first_attribute_slots_len(&code).unwrap_or_default(),
+    0,
+    "overridden css-id should not reserve an ET attribute slot, got: {code}"
   );
+  assert!(!code.contains("userCssId"), "{code}");
 
   let template = first_user_template_json_from_templates(&templates);
+  assert_eq!(max_attr_slot_index(&template), None, "{template}");
   assert_single_framework_css_id_attr(
     &template,
     100.0,
@@ -1181,12 +1174,15 @@ fn should_warn_and_override_nested_dynamic_user_css_id_attr_without_reserving_sl
     &diagnostics,
     "expected nested dynamic css-id override diagnostic",
   );
-  assert!(
-    !code.contains("attributeSlots"),
-    "overridden nested dynamic css-id should not reserve an ET attribute slot, got: {code}"
+  assert_eq!(
+    first_attribute_slots_len(&code).unwrap_or_default(),
+    0,
+    "overridden css-id should not reserve an ET attribute slot, got: {code}"
   );
+  assert!(!code.contains("userCssId"), "{code}");
 
   let template = first_user_template_json_from_templates(&templates);
+  assert_eq!(max_attr_slot_index(&template), None, "{template}");
   assert_single_framework_css_id_attr(
     &template["children"][0],
     100.0,
@@ -1201,7 +1197,13 @@ fn should_lower_lepus_hosts_in_component_children_and_jsx_valued_props() {
     element_template_config(),
   );
   assert_eq!(user_templates(&templates).len(), 1, "{code}");
-  assert_eq!(code.matches(".__etHost(").count(), 3, "{code}");
+  assert_eq!(
+    code.matches(".__etPlainHost(").count() + code.matches(".__etHost(").count(),
+    3,
+    "{code}"
+  );
+  assert_eq!(code.matches(".__etPlainHost(").count(), 2, "{code}");
+  assert_eq!(code.matches(".__etHost(").count(), 1, "{code}");
   assert!(!code.contains("<_et_"), "{code}");
   assert!(!code.contains("attributeSlots="), "{code}");
   assert!(

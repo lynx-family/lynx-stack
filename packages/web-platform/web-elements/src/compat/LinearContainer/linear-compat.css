@@ -60,15 +60,9 @@
     flex-wrap: var(--flex-wrap);
   }
 
-  [lynx-computed-display="flex"] > *,
-  [lynx-computed-display="flex"] > lynx-wrapper > * {
-    flex: var(--flex, var(--flex-grow) var(--flex-shrink) var(--flex-basis));
-  }
-
-  [lynx-computed-display="linear"] > *,
-  [lynx-computed-display="linear"] > lynx-wrapper > * {
-    flex-shrink: 0 !important;
-    flex-grow: calc(
+  :where([part="page"], [lynx-computed-display="linear"]) > *,
+  :where([part="page"], [lynx-computed-display="linear"]) > lynx-wrapper > * {
+    --lynx-linear-item: calc(
       var(--lynx-linear-weight) /
         calc(
         var(--lynx-linear-weight-sum) +
@@ -76,8 +70,42 @@
           1 - clamp(0, var(--lynx-linear-weight-sum) * 999999, 1)
         )
       )
-    ) !important;
-    flex-basis: var(--lynx-linear-weight-basis) !important;
+    ) 0 var(--lynx-linear-weight-basis);
+  }
+
+  [lynx-computed-display="flex"] > *,
+  [lynx-computed-display="flex"] > lynx-wrapper > * {
+    flex: var(--flex, var(--flex-grow) var(--flex-shrink) var(--flex-basis));
+  }
+
+  [lynx-computed-display="linear"] > *,
+  [lynx-computed-display="linear"] > lynx-wrapper > * {
+    flex: var(--lynx-linear-item) !important;
+  }
+
+  :where([part="page"]) {
+    --lynx-page-flex: var(--lynx-display-flex);
+    --lynx-page-linear: var(--lynx-display-linear);
+    --lynx-page-horizontal: var(--lynx-linear-orientation-horizontal) var(
+      --lynx-linear-orientation-horizontal-reverse
+    );
+    --lynx-page-vertical: var(--lynx-linear-orientation-vertical) var(
+      --lynx-linear-orientation-vertical-reverse
+    );
+  }
+
+  :where([part="page"] > *, [part="page"] > lynx-wrapper > *) {
+    flex: var(
+      --lynx-page-flex,
+      var(--flex, var(--flex-grow) var(--flex-shrink) var(--flex-basis))
+    ) var(--lynx-page-linear, var(--lynx-linear-item));
+    align-self: var(
+      --lynx-page-linear,
+      var(--lynx-page-horizontal, var(--align-self-row)) var(
+        --lynx-page-vertical,
+        var(--align-self-column)
+      )
+    );
   }
 
   [lynx-computed-display="linear"][lynx-linear-orientation="vertical"] {

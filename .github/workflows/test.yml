@@ -69,6 +69,8 @@ jobs:
         run: node .github/scripts/check-new-packages-published.cjs origin/main
       - name: Preact Dedupe Check
         run: node .github/scripts/check-single-preact-instance.cjs
+      - name: Internal Keyword Check
+        run: node .github/scripts/check-no-internal-keywords.cjs
       - name: API Check
         run: pnpm turbo api-extractor
       - name: Changeset Check
@@ -97,6 +99,8 @@ jobs:
     permissions: {}
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: pnpm eslint . --flag v10_config_lookup_from_file
 
   sherif:
@@ -198,6 +202,8 @@ jobs:
 
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: |
         pnpm turbo api-extractor -- --local
         if test "$(git diff -- './packages/**/*.api.md' --name-only | wc -l)" -gt 0 ; then
@@ -215,6 +221,22 @@ jobs:
           git diff -- './packages/**/*.api.md' --name-only
           echo "::error::Please run 'turbo api-extractor -- --local' to update them."
           echo ""
+          exit 1;
+        fi
+  test-docs:
+    needs: build
+    uses: ./.github/workflows/workflow-test.yml
+    with:
+      runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
+      run: |
+        pnpm --filter @lynx-js/lynx-stack-docs check:dependencies
+        pnpm turbo build --filter @lynx-js/lynx-stack-docs
+        if test "$(git status --porcelain -- docs/i18n | wc -l)" -gt 0 ; then
+          echo "::error::API Docs Translations Changed"
+          git diff -- docs/i18n
+          echo "::error::Please run 'pnpm turbo build --filter @lynx-js/lynx-stack-docs' and commit docs/i18n."
           exit 1;
         fi
   test-publish:
@@ -249,6 +271,9 @@ jobs:
         fi
         node packages/tools/canary-release/snapshot.js
         pnpm --recursive publish --batch --force --no-git-checks --access public --registry=http://localhost:4873
+
+        # Generated projects must use the workspace's pnpm version outside it.
+        publish_package_manager=$(node -p "require('./package.json').packageManager")
 
         # `npm run <script> <args>` swallows the args unless they follow `--`,
         # while Yarn 4 would forward the `--` itself to the script.
@@ -298,6 +323,9 @@ jobs:
           cd `mktemp -d`
           npx --registry http://localhost:4873 @lynx-js/create-lynx-canary@latest --template "$template" --dir "$dir" --tools "$tools" "$@"
           cd "$dir"
+          if [ "$pm" = pnpm ]; then
+            npm pkg set "packageManager=$publish_package_manager"
+          fi
           # `upgrade-rspeedy` bumps the Rspeedy dependencies of a project, so it
           # has nothing to do in an Rsbuild one.
           case "$template" in
@@ -363,21 +391,22 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-ubuntu-26.04-medium
-      run: >
-        pnpm
-        --filter @lynx-js/react-runtime
-        --filter @lynx-js/react-transform
-        run test
-        --reporter=github-actions
-        --reporter=dot
-        --reporter=junit
-        --outputFile=test-report.junit.xml
-        --coverage.reporter='json'
-        --coverage.reporter='text'
-        --testTimeout=50000
-        --no-cache
-        --logHeapUsage
-        --silent
+      run: |
+        test_args=(
+          --reporter=github-actions
+          --reporter=dot
+          --reporter=junit
+          --outputFile=test-report.junit.xml
+          --coverage.reporter=json
+          --coverage.reporter=text
+          --testTimeout=50000
+          --no-cache
+          --logHeapUsage
+          --silent
+        )
+        pnpm --filter @lynx-js/react-runtime run test:snapshot "${test_args[@]}"
+        pnpm --filter @lynx-js/react-runtime run test:et "${test_args[@]}"
+        pnpm --filter @lynx-js/react-transform run test "${test_args[@]}"
   test-rust:
     needs: build
     uses: ./.github/workflows/rust.yml
@@ -386,10 +415,10 @@ jobs:
   test-type:
     needs: build
     uses: ./.github/workflows/workflow-test.yml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-ubuntu-26.04-medium
+      fetch-depth: 1
+      upload-codecov: false
       run: pnpm -r run test:type
   test-rstest:
     needs: build
@@ -404,6 +433,18 @@ jobs:
         --coverage
         --testTimeout=50000
         --hookTimeout=50000
+        && pnpm --filter @lynx-js/genui-a2ui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/genui-openui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
   test-rstest-windows:
     needs: build-windows
     uses: ./.github/workflows/workflow-test.yml
@@ -411,9 +452,22 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-windows-2022-large
+      fetch-depth: 1
       run: >
         pnpm exec rstest run
         -c rstest.config.ts
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/genui-a2ui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/genui-openui exec rstest run
+        --coverage
+        --testTimeout=50000
+        --hookTimeout=50000
+        && pnpm --filter @lynx-js/islands exec rstest run
         --coverage
         --testTimeout=50000
         --hookTimeout=50000
@@ -512,6 +566,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       runs-on: lynx-windows-2022-large
+      fetch-depth: 1
       run: >
         pnpm run test
         --reporter=github-actions
@@ -539,6 +594,7 @@ jobs:
       - playwright-web-elements
       - sherif
       - test-api
+      - test-docs
       - test-publish
       - test-react
       - test-rust

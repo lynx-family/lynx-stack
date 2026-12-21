@@ -55,13 +55,35 @@ interface TextStreamingService {
 }
 
 export interface TextStreamRouteOptions {
+  createMessageStream?: (
+    messages: ChatMessage[],
+    conversation?: ConversationContext,
+  ) => {
+    feed: (chunk: string) => unknown[];
+    close: () => unknown[];
+  };
+  /** Emit complete text lines, preserving the final unterminated line. */
+  deltaFraming?: 'line';
   parseOptions?: (body: Record<string, unknown>) =>
     | { ok: true; options: ChatOptions }
     | { ok: false; error: string };
+  publishFinalText?: (value: string) => Promise<unknown>;
   scope: string;
   path: string;
   getService: () => TextStreamingService;
   normalizeFinalText?: (value: string) => string;
+  postprocess?: (
+    text: string,
+    context: {
+      signal: AbortSignal;
+      requestUrl: string;
+      messages: ChatMessage[];
+      conversation?: ConversationContext;
+      emit: (event: string, data: unknown) => boolean;
+      recordArtifactBuild: (durationMs: number) => void;
+      recordArtifactUpload: (durationMs: number) => void;
+    },
+  ) => Promise<Record<string, unknown>>;
 }
 
 async function postTextStream(req: Request, config: TextStreamRouteOptions) {
@@ -222,9 +244,17 @@ async function postTextStream(req: Request, config: TextStreamRouteOptions) {
             durationMs: performance.now() - connectStartedAt,
           });
 
+          const messageStream = config.createMessageStream?.(
+            validated.messages,
+            validatedConversation.conversation,
+          );
+          const emitMessages = (messages: unknown[] = []) => {
+            if (messages.length > 0) enqueue('message', { messages });
+          };
           let streamedText = '';
           let chunkCount = 0;
           let firstChunkLogged = false;
+          let pendingDelta = '';
           log('upstream.stream.started');
 
           for await (const chunk of textStream) {
@@ -238,8 +268,21 @@ async function postTextStream(req: Request, config: TextStreamRouteOptions) {
               });
             }
             streamedText += chunk;
-            if (!enqueue('delta', { text: chunk })) break;
+            if (config.deltaFraming === 'line') {
+              pendingDelta += chunk;
+              let newline: number;
+              while ((newline = pendingDelta.indexOf('\n')) !== -1) {
+                const text = pendingDelta.slice(0, newline + 1);
+                pendingDelta = pendingDelta.slice(newline + 1);
+                if (!enqueue('delta', { text })) break;
+              }
+              if (closed) break;
+            } else if (!enqueue('delta', { text: chunk })) break;
+            emitMessages(messageStream?.feed(chunk));
           }
+
+          emitMessages(messageStream?.close());
+          if (pendingDelta) enqueue('delta', { text: pendingDelta });
 
           generationController.signal.throwIfAborted();
           log('upstream.stream.ended', {
@@ -277,20 +320,55 @@ async function postTextStream(req: Request, config: TextStreamRouteOptions) {
             }
             throw error;
           }
+          const metrics = timing.finish();
+          if (config.publishFinalText) enqueue('metrics', { metrics });
+          let preview: unknown;
+          if (config.publishFinalText) {
+            const publishStartedAt = performance.now();
+            try {
+              preview = await config.publishFinalText(finalText);
+            } finally {
+              const artifactUploadMs = performance.now() - publishStartedAt;
+              timing.recordArtifactUpload(artifactUploadMs);
+              log('artifact.publish.completed', {
+                durationMs: artifactUploadMs,
+                published: preview !== undefined,
+              });
+            }
+          }
+          generationController.signal.throwIfAborted();
+          const postprocessMetadata = await config.postprocess?.(finalText, {
+            signal: generationController.signal,
+            requestUrl: req.url,
+            messages: validated.messages,
+            conversation: validatedConversation.conversation,
+            emit: enqueue,
+            recordArtifactBuild: durationMs => {
+              timing.recordArtifactBuild(durationMs);
+            },
+            recordArtifactUpload: durationMs => {
+              timing.recordArtifactUpload(durationMs);
+            },
+          });
+          generationController.signal.throwIfAborted();
           log('done.enqueued', {
             finalTextLength: finalText.length,
             finishReason,
             hasUsage: usage !== undefined,
+            hasPreviewUrl: preview !== undefined,
             requestId,
           });
           enqueue('done', {
-            metrics: timing.finish(),
+            metrics,
             ok: true,
             text: finalText,
-            ...(metadata ? { metadata } : {}),
+            ...(metadata || postprocessMetadata
+              ? { metadata: { ...metadata, ...postprocessMetadata } }
+              : {}),
             usage,
             tokenUsage: extractTokenUsage(usage),
             finishReason,
+            preview,
           });
         } catch (error: unknown) {
           if (
@@ -338,9 +416,16 @@ async function postTextStream(req: Request, config: TextStreamRouteOptions) {
 }
 
 export function createTextStreamRoute(
-  config: TextStreamRouteOptions,
+  config: TextStreamRouteOptions | (() => TextStreamRouteOptions),
 ): Hono {
   const route = new Hono();
-  route.post('/', (context) => postTextStream(context.req.raw, config));
+  route.post(
+    '/',
+    (context) =>
+      postTextStream(
+        context.req.raw,
+        typeof config === 'function' ? config() : config,
+      ),
+  );
   return route;
 }

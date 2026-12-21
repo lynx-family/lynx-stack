@@ -102,6 +102,7 @@ function request(
 function artifact(protocol: BenchProtocol): ProtocolBenchRunArtifact {
   const judgePayloads = {
     a2ui: { kind: 'a2ui-messages', messages: [] },
+    'a2ui-express': { kind: 'a2ui-messages', messages: [] },
     openui: { kind: 'openui-text', rawText: 'root = Text("Ready")' },
     'lynx-xml': {
       kind: 'lynx-xml-source',
@@ -109,6 +110,15 @@ function artifact(protocol: BenchProtocol): ProtocolBenchRunArtifact {
     },
     html: {
       kind: 'html-source',
+      rawText: '<!doctype html><html><body>Ready</body></html>',
+    },
+    reactlynx: {
+      kind: 'reactlynx-bundle',
+      rawText: '{}',
+      zipUrl: 'https://cdn.test/reactlynx-bench/preview/id/bundle.zip',
+    },
+    reactweb: {
+      kind: 'reactweb-html',
       rawText: '<!doctype html><html><body>Ready</body></html>',
     },
   } satisfies Record<BenchProtocol, ProtocolBenchRunArtifact['judgePayload']>;
@@ -202,6 +212,7 @@ describe('Bench generation, capture and scoring pipeline', () => {
       ['openui', 'matched-core'],
       ['lynx-xml', 'native'],
       ['html', 'native'],
+      ['reactlynx', 'native'],
     ] as const,
   )(
     'overlaps stages and waits for all scores for %s/%s',
@@ -225,14 +236,14 @@ describe('Bench generation, capture and scoring pipeline', () => {
           return Promise.resolve({
             text: JSON.stringify([
               {
-                version: 'v0.9',
+                version: '1.0',
                 createSurface: {
                   surfaceId: 'main',
                   catalogId: options.catalog?.id,
                 },
               },
               {
-                version: 'v0.9',
+                version: '1.0',
                 updateComponents: {
                   surfaceId: 'main',
                   components: [

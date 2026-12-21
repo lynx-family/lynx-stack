@@ -2,32 +2,34 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { flushElementTree, onMessage } from '@lynx-js/lynx-runtime/mts';
+import type { Unsubscribe } from '@lynx-js/lynx-runtime/mts';
 import type { ClosureValueType } from '@lynx-js/react/worklet-runtime/bindings';
 import {
   clearFirstScreenMainThreadRefs,
   flushDelayedRunOnBackgroundFunctions,
   runRunOnMainThreadTask,
-  setEomShouldFlushElementTree,
-  updateWorkletRefInitValueChanges,
 } from '@lynx-js/react/worklet-runtime/bindings';
 
-import { markTiming, setPipeline } from '../../core/performance.js';
+import { markMainThreadTiming } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { formatElementTemplateUpdateCommands } from '../debug/alog.js';
 import { ElementTemplateLifecycleConstant } from '../protocol/lifecycle-constant.js';
 import type { ElementTemplateUpdateCommitContext } from '../protocol/types.js';
-import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
+import type { ElementTemplateUpdateEventData } from '../protocol/update-event.js';
 import { applyElementTemplateUpdateCommands } from '../runtime/patch.js';
+import {
+  applyPendingMainThreadRefAttachments,
+  runWithEomFlushSuppressed,
+} from '../runtime/template/main-thread-dynamic-attr-state.js';
 
-let listener:
-  | ((event: Pick<ElementTemplateUpdateEvent, 'data'>) => void)
-  | undefined;
+let unsubscribe: Unsubscribe | undefined;
 
 export function installElementTemplatePatchListener(): void {
   resetElementTemplatePatchListener();
 
-  listener = (event: Pick<ElementTemplateUpdateEvent, 'data'>) => {
-    const { patchOptions } = event.data;
+  unsubscribe = onMessage<ElementTemplateUpdateEventData>(ElementTemplateLifecycleConstant.update, (data) => {
+    const { patchOptions } = data;
     const { flowIds, pipelineOptions } = patchOptions;
     const shouldProfilePatch = !!flowIds
       && typeof lynx.performance?.profileStart === 'function'
@@ -38,22 +40,18 @@ export function installElementTemplatePatchListener(): void {
         flowIds,
       });
     }
-    setPipeline(pipelineOptions);
-    markTiming('mtsRenderStart');
-    markTiming('parseChangesStart');
 
-    const payload = JSON.parse(event.data.payload) as ElementTemplateUpdateCommitContext;
-    markTiming('parseChangesEnd');
+    markMainThreadTiming(pipelineOptions, 'mtsRenderStart');
+    markMainThreadTiming(pipelineOptions, 'parseChangesStart');
 
-    if (payload.mainThreadRefInitValuePatch?.length) {
-      updateWorkletRefInitValueChanges(payload.mainThreadRefInitValuePatch);
-    }
+    const payload = JSON.parse(data.payload) as ElementTemplateUpdateCommitContext;
+    markMainThreadTiming(pipelineOptions, 'parseChangesEnd');
 
     if (
       typeof patchOptions.reloadVersion === 'number'
       && patchOptions.reloadVersion < getReloadVersion()
     ) {
-      markTiming('mtsRenderEnd');
+      markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
       if (shouldProfilePatch) {
         lynx.performance.profileEnd();
       }
@@ -62,44 +60,43 @@ export function installElementTemplatePatchListener(): void {
 
     const hasOps = payload.ops.length > 0;
     const flushOptions = payload.flushOptions;
-    const isHydration = payload.isHydration === true;
+    const isPageHydration = payload.isHydration === true;
     const delayedRunOnMainThreadData = payload.delayedRunOnMainThreadData;
-    if (hasOps) {
-      if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
-        console.alog?.(
-          '[ReactLynxDebug] ElementTemplate main-thread patch:\n'
-            + JSON.stringify(
-              {
-                ops: formatElementTemplateUpdateCommands(payload.ops),
-                flushOptions,
-                flowIds,
-              },
-              null,
-              2,
-            ),
-        );
-      }
-      markTiming('patchChangesStart');
-      try {
-        applyElementTemplateUpdateCommands(payload.ops, isHydration);
-      } finally {
-        markTiming('patchChangesEnd');
-        markTiming('mtsRenderEnd');
-        if (isHydration) {
-          flushDelayedRunOnBackgroundFunctions();
-          clearFirstScreenMainThreadRefs();
+    try {
+      if (hasOps) {
+        if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
+          console.alog?.(
+            '[ReactLynxDebug] ElementTemplate main-thread patch:\n'
+              + JSON.stringify(
+                {
+                  ops: formatElementTemplateUpdateCommands(payload.ops),
+                  flushOptions,
+                  flowIds,
+                },
+                null,
+                2,
+              ),
+          );
         }
+        markMainThreadTiming(pipelineOptions, 'patchChangesStart');
+        try {
+          applyElementTemplateUpdateCommands(payload.ops, isPageHydration || payload.isRootHydration);
+        } finally {
+          markMainThreadTiming(pipelineOptions, 'patchChangesEnd');
+          markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
+        }
+      } else {
+        markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
       }
-    } else {
-      markTiming('mtsRenderEnd');
-      if (isHydration) {
+      applyPendingMainThreadRefAttachments(isPageHydration);
+    } finally {
+      if (isPageHydration) {
         flushDelayedRunOnBackgroundFunctions();
         clearFirstScreenMainThreadRefs();
       }
     }
     if (delayedRunOnMainThreadData?.length) {
-      setEomShouldFlushElementTree(false);
-      try {
+      runWithEomFlushSuppressed(() => {
         for (const data of delayedRunOnMainThreadData) {
           try {
             runRunOnMainThreadTask(data.worklet, data.params as ClosureValueType[], data.resolveId);
@@ -107,30 +104,18 @@ export function installElementTemplatePatchListener(): void {
             lynx.reportError(error as Error);
           }
         }
-      } finally {
-        setEomShouldFlushElementTree(true);
-      }
+      });
     }
 
-    __FlushElementTree(undefined, flushOptions);
+    flushElementTree(flushOptions);
 
     if (shouldProfilePatch) {
       lynx.performance.profileEnd();
     }
-  };
-
-  lynx.getJSContext().addEventListener(
-    ElementTemplateLifecycleConstant.update,
-    listener,
-  );
+  });
 }
 
 export function resetElementTemplatePatchListener(): void {
-  if (listener) {
-    lynx.getJSContext().removeEventListener(
-      ElementTemplateLifecycleConstant.update,
-      listener,
-    );
-  }
-  listener = undefined;
+  unsubscribe?.();
+  unsubscribe = undefined;
 }

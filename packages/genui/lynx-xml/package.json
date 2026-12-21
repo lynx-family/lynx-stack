@@ -2,7 +2,7 @@
   "name": "@lynx-js/genui-lynx-xml",
   "version": "0.0.0",
   "private": true,
-  "description": "Headless Lynx XML prompt and fragment conversion utilities for GenUI.",
+  "description": "Headless Lynx XML prompt and artifact assembly utilities for GenUI.",
   "repository": {
     "type": "git",
     "url": "https://github.com/lynx-family/lynx-stack.git",
@@ -19,24 +19,26 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README*.md",
+    "docs/*.md"
   ],
   "scripts": {
     "build": "rslib",
     "test": "rstest"
   },
   "dependencies": {
-    "@lynx-js/skill-vanilla-lynx": "0.2.0",
-    "acorn": "^8.17.0",
+    "@lynx-js/lynx-runtime": "workspace:*",
+    "@lynx-js/lynx-xml": "workspace:*",
+    "@lynx-js/skill-vanilla-lynx": "workspace:*",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
-    "eslint-scope": "^8.4.0",
-    "fast-xml-parser": "^5.11.1"
+    "eslint-scope": "^8.4.0"
   },
   "devDependencies": {
     "@rslib/core": "catalog:rslib",
     "@rstest/core": "catalog:rstest",
     "@types/eslint-scope": "^3.7.7",
-    "@types/node": "^24.13.3"
+    "@types/node": "^26.6.11"
   },
   "engines": {
     "node": ">=22"

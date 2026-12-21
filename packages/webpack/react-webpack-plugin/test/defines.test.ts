@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -84,6 +84,31 @@ describe('collectDefines', () => {
     expect(defines.map(({ id }) => id)).toEqual(['shared', 'a']);
   });
 
+  it.each([
+    [false, false, false],
+    [false, true, true],
+    [true, false, true],
+    [true, true, true],
+  ])(
+    'preserves semantic evidence when deduplicating %s and %s',
+    (first, second, expected) => {
+      const copies = [first, second].map(value => ({
+        ...define('shared'),
+        imports: [],
+        runtimeRequirements: { mainThreadProgrammability: value },
+      }));
+      const [result] = collect(
+        copies.map((copy, i) => asModule({ id: String(i), defines: [copy] })),
+      );
+      expect(result!.runtimeRequirements).toEqual(
+        { mainThreadProgrammability: expected },
+      );
+      expect(
+        copies.map(copy => copy.runtimeRequirements?.mainThreadProgrammability),
+      ).toEqual([first, second]);
+    },
+  );
+
   it('fails the build when an id no longer identifies its content', () => {
     expect(() =>
       collect([
@@ -92,6 +117,47 @@ describe('collectDefines', () => {
       ])
     ).toThrowError(/share the id x/);
   });
+
+  it.each([
+    undefined,
+    [],
+    [{
+      source: 'other-runtime',
+      imported: 'registerWorklet',
+      local: 'register',
+    }],
+    [{ source: 'custom-runtime', imported: 'otherExport', local: 'register' }],
+    [{
+      source: 'custom-runtime',
+      imported: 'registerWorklet',
+      local: 'otherLocal',
+    }],
+  ])(
+    'rejects definitions with the same code but different imports: %j',
+    imports => {
+      const code = 'register();';
+      expect(() =>
+        collect([
+          asModule({
+            id: 'a',
+            defines: [{
+              id: 'w',
+              code,
+              imports: [{
+                source: 'custom-runtime',
+                imported: 'registerWorklet',
+                local: 'register',
+              }],
+            }],
+          }),
+          asModule({
+            id: 'b',
+            defines: [{ id: 'w', code, ...(imports ? { imports } : {}) }],
+          }),
+        ])
+      ).toThrowError(/share the id w/);
+    },
+  );
 
   it('reads only the requested kind', () => {
     const defines = collectDefines(
@@ -132,7 +198,7 @@ describe('selectMissingDefines', () => {
   it('keeps only the definitions the other side lacks', () => {
     const missing = selectMissingDefines(
       [define('a'), define('b')],
-      [define('b'), define('c')],
+      new Set(['b', 'c']),
     );
 
     expect(missing.map(({ id }) => id)).toEqual(['a']);
@@ -140,6 +206,26 @@ describe('selectMissingDefines', () => {
 });
 
 describe('renderDefinesModule', () => {
+  it('renders default and namespace definition imports', () => {
+    const code = renderDefinesModule([], [{
+      id: 'imports',
+      code: 'use(defaultValue, namespaceValue);',
+      imports: [
+        { source: './values.js', imported: 'default', local: 'defaultValue' },
+        {
+          source: './values.js',
+          imported: '*',
+          local: 'namespaceValue',
+          namespace: true,
+        },
+      ],
+    }]);
+    expect(code).toContain('import { "default" as __lynxDefineImport0 }');
+    expect(code).toContain('import * as __lynxDefineImport1');
+    expect(code).toContain('const defaultValue = __lynxDefineImport0;');
+    expect(code).toContain('const namespaceValue = __lynxDefineImport1;');
+  });
+
   it('references the runtime through namespace member accesses', () => {
     const code = renderDefinesModule(
       [define('a', 'ReactLynx.createSnapshot(ReactLynx.__pageId);')],
@@ -154,14 +240,73 @@ describe('renderDefinesModule', () => {
     expect(code).not.toContain('loadWorkletRuntime');
   });
 
-  it('binds the worklet runtime loader only for worklet definitions', () => {
+  it('transports named imports from their producer source and scopes each local binding', () => {
     const code = renderDefinesModule([], [
-      define('w', 'loadWorkletRuntime();'),
+      {
+        id: 'a',
+        code: 'register("a");',
+        imports: [{
+          source: 'custom-runtime/init',
+          imported: 'registerWorklet',
+          local: 'register',
+        }],
+      },
+      {
+        id: 'b',
+        code: '__lynxDefineImport0("b");',
+        imports: [{
+          source: 'custom-runtime/init',
+          imported: 'registerWorklet',
+          local: '__lynxDefineImport0',
+        }],
+      },
+      {
+        id: 'c',
+        code: 'register("c");',
+        imports: [{
+          source: 'other-runtime/init',
+          imported: 'registerWorklet',
+          local: 'register',
+        }],
+      },
     ]);
+    expect(code.match(/from "custom-runtime\/init"/g)).toHaveLength(1);
+    expect(code).toContain(
+      'import { "registerWorklet" as __lynxDefineImport1 } from "custom-runtime/init";',
+    );
+    expect(code).toContain(
+      '// a\n{\nconst register = __lynxDefineImport1;\nregister("a");\n}',
+    );
+    expect(code).toContain(
+      '// b\n{\nconst __lynxDefineImport0 = __lynxDefineImport1;',
+    );
+    expect(code).toContain('// c\n{\nconst register = __lynxDefineImport2;');
+    expect(code).not.toContain('@lynx-js/react/worklet-runtime/init');
+    expect(code).not.toContain('loadWorkletRuntime');
+  });
+
+  it('does not reconstruct executable dependencies from semantic requirements', () => {
+    const code = renderDefinesModule([], [{
+      id: 'w',
+      code: 'doSomething();',
+      imports: [],
+      runtimeRequirements: { mainThreadProgrammability: true },
+    }]);
+    expect(code).not.toContain('worklet-runtime/init');
+    expect(code).not.toContain('loadWorkletRuntime');
+  });
+
+  it('allows overriding the runtime internal package for ET defines modules', () => {
+    const code = renderDefinesModule(
+      [],
+      [define('w', 'register("w");')],
+      '@lynx-js/react/element-template/internal',
+    );
 
     expect(code).toContain(
-      'var loadWorkletRuntime = ReactLynx.loadWorkletRuntime;',
+      'import * as ReactLynx from \'@lynx-js/react/element-template/internal\';',
     );
+    expect(code).not.toContain('\'@lynx-js/react/internal\'');
   });
 
   it('emits the `require` fallback only for definitions that call it', () => {
@@ -193,6 +338,88 @@ describe('missing definitions injection', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const require = createRequire(import.meta.url);
 
+  it('executes imported runOnBackground calls from background-only definitions', async () => {
+    const fixture = path.join(__dirname, 'fixtures/worklet-imports');
+    const outputPath = mkdtempSync(path.join(tmpdir(), 'worklet-imports-'));
+    const compiler = rspack({
+      context: fixture,
+      mode: 'none',
+      entry: {
+        'main__main-thread': {
+          import: './index.jsx',
+          layer: LAYERS.MAIN_THREAD,
+        },
+        main: { import: './index.jsx', layer: LAYERS.BACKGROUND },
+      },
+      module: {
+        rules: [
+          {
+            test: /\.jsx$/,
+            issuerLayer: LAYERS.MAIN_THREAD,
+            use: ReactWebpackPlugin.loaders.MAIN_THREAD,
+          },
+          {
+            test: /\.jsx$/,
+            issuerLayer: LAYERS.BACKGROUND,
+            use: ReactWebpackPlugin.loaders.BACKGROUND,
+          },
+        ],
+      },
+      resolve: {
+        alias: {
+          '@lynx-js/react$': path.join(fixture, 'runtime.js'),
+          '@lynx-js/react/internal$': path.join(fixture, 'runtime.js'),
+          '@lynx-js/react/worklet-runtime/init$': path.join(
+            fixture,
+            'init-runtime.js',
+          ),
+        },
+      },
+      output: {
+        path: outputPath,
+        filename: '[name].cjs',
+        library: { type: 'commonjs2' },
+      },
+      plugins: [
+        new ReactWebpackPlugin({
+          mainThreadChunks: ['main__main-thread.cjs'],
+          entryPairs: [{ mainThread: 'main__main-thread', background: 'main' }],
+        }),
+      ],
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        compiler.run((err, stats) => {
+          if (err || stats?.hasErrors()) {
+            reject(err ?? new Error(stats!.toString()));
+          } else {
+            resolve(undefined);
+          }
+        });
+      });
+      const exported = require(
+        path.join(outputPath, 'main__main-thread.cjs'),
+      ) as {
+        components: unknown;
+        worklets: Array<
+          (this: { _jsFn: { _jsFn1: (value: string) => void } }) => void
+        >;
+      };
+      expect(exported.components).toBeNull();
+      expect(exported.worklets).toHaveLength(2);
+      const calls: string[] = [];
+      for (const worklet of exported.worklets) {
+        worklet.call({ _jsFn: { _jsFn1: value => calls.push(value) } });
+      }
+      expect(calls.sort()).toEqual(['other', 'react']);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        compiler.close(err => err ? reject(err) : resolve())
+      );
+      await fs.rm(outputPath, { recursive: true, force: true });
+    }
+  });
+
   function compile(
     definesByResource: Record<
       string,
@@ -217,9 +444,6 @@ describe('missing definitions injection', () => {
             `${mainThread}.js`
           ),
           entryPairs,
-          workletRuntimePath: require.resolve(
-            '@lynx-js/react/worklet-dev-runtime',
-          ),
         }),
         (compiler: import('@rspack/core').Compiler) => {
           compiler.hooks.thisCompilation.tap('test', (compilation) => {
@@ -267,7 +491,11 @@ describe('missing definitions injection', () => {
       {
         'empty.js': {
           snapshot: [define('bg-only', 'registerBackgroundOnly;')],
-          worklet: [define('bg-worklet', 'registerBackgroundWorklet;')],
+          worklet: [{
+            ...define('bg-worklet', 'registerBackgroundWorklet;'),
+            imports: [],
+            runtimeRequirements: { mainThreadProgrammability: true },
+          }],
         },
       },
       {
@@ -340,9 +568,6 @@ describe('missing definitions injection', () => {
         new ReactWebpackPlugin({
           mainThreadChunks: ['main__main-thread.cjs'],
           entryPairs: [{ mainThread: 'main__main-thread', background: 'main' }],
-          workletRuntimePath: require.resolve(
-            '@lynx-js/react/worklet-dev-runtime',
-          ),
         }),
         (compiler: import('@rspack/core').Compiler) => {
           compiler.hooks.thisCompilation.tap('test', (compilation) => {
@@ -530,5 +755,144 @@ describe('missing definitions injection', () => {
     expect(a).not.toContain('registerEntryB;');
     expect(b).toContain('registerEntryB;');
     expect(b).not.toContain('registerEntryA;');
+  });
+
+  it('reuses shared subgraphs and handles cycles across multiple entries', async () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'defines-scc-')));
+    try {
+      await fs.writeFile(
+        path.join(dir, 'cycle-a.js'),
+        'import { b } from "./cycle-b.js"; export const a = b + 1;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'cycle-b.js'),
+        'import { a } from "./cycle-a.js"; export const b = () => a;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'entry-1.js'),
+        'import { a } from "./cycle-a.js"; export const e1 = a;\n',
+      );
+      await fs.writeFile(
+        path.join(dir, 'entry-2.js'),
+        'import { a } from "./cycle-a.js"; export const e2 = a;\n',
+      );
+
+      let getOutgoingConnectionsCalls = 0;
+      const seenModules = new Set<unknown>();
+      let duplicateModuleQueries = 0;
+
+      const compiler = rspack({
+        context: dir,
+        mode: 'none',
+        entry: {
+          'e1__main-thread': {
+            import: './entry-1.js',
+            layer: LAYERS.MAIN_THREAD,
+          },
+          e1: { import: './entry-1.js', layer: LAYERS.BACKGROUND },
+          'e2__main-thread': {
+            import: './entry-2.js',
+            layer: LAYERS.MAIN_THREAD,
+          },
+          e2: { import: './entry-2.js', layer: LAYERS.BACKGROUND },
+        },
+        experiments: { layers: true },
+        resolve: {
+          alias: {
+            '@lynx-js/react/internal': path.join(
+              __dirname,
+              'fixtures/internal-stub.js',
+            ),
+          },
+        },
+        output: {
+          path: path.join(dir, 'dist'),
+          filename: '[name].js',
+        },
+        plugins: [
+          (compiler: import('@rspack/core').Compiler) => {
+            compiler.hooks.finishMake.tap('spy', (compilation) => {
+              const orig = compilation.moduleGraph.getOutgoingConnections.bind(
+                compilation.moduleGraph,
+              );
+              compilation.moduleGraph.getOutgoingConnections = (module) => {
+                getOutgoingConnectionsCalls++;
+                if (seenModules.has(module)) {
+                  duplicateModuleQueries++;
+                } else {
+                  seenModules.add(module);
+                }
+                return orig(module);
+              };
+            });
+          },
+          new ReactWebpackPlugin({
+            mainThreadChunks: ['e1__main-thread.js', 'e2__main-thread.js'],
+            entryPairs: [
+              { mainThread: 'e1__main-thread', background: 'e1' },
+              { mainThread: 'e2__main-thread', background: 'e2' },
+            ],
+          }),
+          (compiler: import('@rspack/core').Compiler) => {
+            compiler.hooks.thisCompilation.tap('test', (compilation) => {
+              compilation.hooks.succeedModule.tap('test', (module) => {
+                if (module.layer !== LAYERS.BACKGROUND) {
+                  return;
+                }
+                if (module.identifier().includes('cycle-b.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('shared-cycle', 'registerSharedCycle;'),
+                  ];
+                } else if (module.identifier().includes('entry-1.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('entry-1-only', 'registerEntry1Only;'),
+                  ];
+                } else if (module.identifier().includes('entry-2.js')) {
+                  module.buildInfo![DEFINES_FOR_SNAPSHOT_BUILD_INFO] = [
+                    define('entry-2-only', 'registerEntry2Only;'),
+                  ];
+                }
+              });
+            });
+          },
+        ],
+      });
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          compiler.run((err, stats) => {
+            if (err || stats?.hasErrors()) {
+              reject(err ?? new Error(stats!.toString()));
+              return;
+            }
+            resolve();
+          });
+        });
+
+        const e1 = await fs.readFile(
+          path.join(dir, 'dist/e1__main-thread.js'),
+          'utf-8',
+        );
+        const e2 = await fs.readFile(
+          path.join(dir, 'dist/e2__main-thread.js'),
+          'utf-8',
+        );
+
+        expect(e1).toContain('registerSharedCycle;');
+        expect(e1).toContain('registerEntry1Only;');
+        expect(e1).not.toContain('registerEntry2Only;');
+        expect(e2).toContain('registerSharedCycle;');
+        expect(e2).toContain('registerEntry2Only;');
+        expect(e2).not.toContain('registerEntry1Only;');
+        expect(getOutgoingConnectionsCalls).toBeGreaterThan(0);
+        expect(duplicateModuleQueries).toBe(0);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          compiler.close(err => err ? reject(err) : resolve())
+        );
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

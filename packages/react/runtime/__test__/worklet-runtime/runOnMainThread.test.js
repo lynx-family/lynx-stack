@@ -3,24 +3,35 @@
 // LICENSE file in the root directory of this source tree.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getSystemInfo } from '@lynx-js/lynx-runtime/mts';
+
 import { runRunOnMainThreadTask } from '../../src/worklet-runtime/runOnMainThread';
 import { initWorklet } from '../../src/worklet-runtime/workletRuntime';
+
+let nativeListeners;
 
 beforeEach(() => {
   globalThis.SystemInfo = {
     lynxSdkVersion: '2.16',
   };
-  initWorklet();
-  const dispatchEvent = vi.fn();
-  globalThis.lynx = {
-    getJSContext: vi.fn(() => ({
-      dispatchEvent,
-    })),
+  nativeListeners = new Map();
+  const native = {
+    addEventListener: (type, listener) => nativeListeners.set(type, listener),
+    removeEventListener: type => nativeListeners.delete(type),
+    dispatchEvent: vi.fn(),
   };
+  const dispatchEvent = vi.fn();
+  const context = { dispatchEvent, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('lynx', { getJSContext: () => context, getNative: () => native });
+  initWorklet();
+  getSystemInfo();
+  dispatchEvent.mockClear();
 });
 
 afterEach(() => {
+  nativeListeners.get('__DestroyLifetime')?.({ type: '__DestroyLifetime', data: undefined });
   delete globalThis.lynxWorkletImpl;
+  vi.unstubAllGlobals();
 });
 
 describe('runOnMainThread', () => {
@@ -37,7 +48,7 @@ describe('runOnMainThread', () => {
       [
         [
           {
-            "data": "{"resolveId":10,"returnValue":"ret"}",
+            "data": "{"resolveId":10,"returnValue":"ret","reloadVersion":0}",
             "type": "Lynx.Worklet.FunctionCallRet",
           },
         ],
@@ -45,7 +56,7 @@ describe('runOnMainThread', () => {
     `);
   });
 
-  it('dispatches the legacy return event when the worklet throws', () => {
+  it('sends a scoped return event when the worklet throws', () => {
     const error = new Error('main-thread worklet failed');
     globalThis.registerWorklet('main-thread', '1', () => {
       throw error;
@@ -56,11 +67,22 @@ describe('runOnMainThread', () => {
       [
         [
           {
-            "data": "{"resolveId":10}",
+            "data": "{"resolveId":10,"reloadVersion":0}",
             "type": "Lynx.Worklet.FunctionCallRet",
           },
         ],
       ]
     `);
+  });
+
+  it('preserves the worklet error without sending a return event if MTS is destroyed during execution', () => {
+    const error = new Error('main-thread worklet failed');
+    globalThis.registerWorklet('main-thread', '2', () => {
+      nativeListeners.get('__DestroyLifetime')?.({ type: '__DestroyLifetime', data: undefined });
+      throw error;
+    });
+
+    expect(() => runRunOnMainThreadTask({ _wkltId: '2' }, [], 11)).toThrow(error);
+    expect(globalThis.lynx.getJSContext().dispatchEvent).not.toHaveBeenCalled();
   });
 });

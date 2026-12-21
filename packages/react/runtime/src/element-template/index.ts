@@ -17,7 +17,6 @@ import {
   isValidElement,
   lazy,
   memo,
-  useSyncExternalStore,
 } from 'preact/compat';
 import type { Consumer, FC, ReactNode } from 'react';
 
@@ -32,6 +31,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from '@lynx-js/react/hooks';
 
 import { installComponentCompat } from '../core/component.js';
@@ -39,10 +39,10 @@ import { createGlobalProps } from '../core/globalProps.js';
 import type { GlobalProps } from '../core/globalProps.js';
 import { useLynxGlobalEventListener } from '../core/hooks/useLynxGlobalEventListener.js';
 import { factory, withInitDataInState } from '../core/initData.js';
-import type { InitData } from '../lynx-api.js';
+import type { InitData } from '../core/lynx-data-processors.js';
 import './native/index.js';
 
-installComponentCompat();
+if (__JS__) installComponentCompat();
 
 export { Component, createContext } from 'preact';
 export { PureComponent } from 'preact/compat';
@@ -79,19 +79,7 @@ export default {
   createElement,
 };
 
-export {
-  Children,
-  createRef,
-  Fragment,
-  isValidElement,
-  memo,
-  forwardRef,
-  Suspense,
-  lazy,
-  createElement,
-  cloneElement,
-  useSyncExternalStore,
-};
+export { Children, createRef, Fragment, isValidElement, memo, forwardRef, Suspense, lazy, createElement, cloneElement };
 
 const _InitData = /* @__PURE__ */ factory<InitData>(
   {
@@ -131,8 +119,14 @@ export { useLynxGlobalEventListener };
 
 export * from './client/root.js';
 export { runOnBackground } from './runtime/template/main-thread-background-function.js';
-export { runOnMainThread } from './runtime/template/main-thread-function.js';
+export { runOnMainThread } from './background/main-thread-function.js';
 export { MainThreadRef, useMainThreadRef } from '../core/main-thread-ref.js';
+export { defineMainThreadObjectType, useMainThreadObject } from '../core/main-thread-object.js';
 
 export type { GlobalProps } from '../core/globalProps.js';
-export type { DataProcessorDefinition, DataProcessors, InitData, InitDataRaw } from '../lynx-api.js';
+export type {
+  MainThreadObjectHandle,
+  MainThreadObjectType,
+  MainThreadObjectTypeDefinition,
+} from '../core/main-thread-object.js';
+export type { DataProcessorDefinition, DataProcessors, InitData, InitDataRaw } from '../core/lynx-data-processors.js';

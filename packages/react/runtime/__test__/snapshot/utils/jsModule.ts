@@ -47,3 +47,17 @@ const jsModules: {
 export function getJSModule<T extends keyof typeof jsModules>(moduleName: T): typeof jsModules[T] {
   return jsModules[moduleName];
 }
+
+let defaultLynxApp: Record<string, any> = {
+  GlobalEventEmitter: jsModules.GlobalEventEmitter,
+};
+
+export function getDefaultLynxApp(): Record<string, any> {
+  return defaultLynxApp;
+}
+
+export function resetDefaultLynxApp(): void {
+  defaultLynxApp = {
+    GlobalEventEmitter: jsModules.GlobalEventEmitter,
+  };
+}

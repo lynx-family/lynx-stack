@@ -1,5 +1,269 @@
 # @lynx-js/web-core
 
+## 0.31.0
+
+### Minor Changes
+
+- Load external Lynx XML scripts and styles in Web Core. Mix inline blocks with `<script thread="main" src="..."/>`, `<script thread="background" src="..."/>`, and `<style src="..."/>`. Declare a `<base href="..."/>` before relative URLs. Use `parseLynxXMLResources` to inspect these declarations without fetching them. ([#4621](https://github.com/lynx-family/lynx-stack/pull/4621))
+
+- Use `lynxml build --target lynx card.page.lynxml` to generate a standalone `card.lynxml`. The new `@lynx-js/lynx-xml/transform` entry point exports `compileLynxXMLPage` for complete documents and `lowerLynxXMLPage` for parsed page trees. Web Core reuses the shared transform and exposes its Web-specific version of `lowerLynxXMLPage` through `@lynx-js/web-core/encode`. ([#4598](https://github.com/lynx-family/lynx-stack/pull/4598))
+
+- Lower declarative `<page>` markup tags in single-file Lynx XML (`.lynxml`) into `lepusCode.root` (wrapped in a `{ once: true, capture: true }` `__RenderPage` listener on `lynx.getEngine()`), loading an optional `<script thread="main">` verbatim from the sibling `lepusCode["main-thread"]` chunk via `__LoadLepusChunk("main-thread")`, with static Element PAPI code generation and compile-time validation of reserved Web attributes and loader config keys. ([#4560](https://github.com/lynx-family/lynx-stack/pull/4560))
+
+### Patch Changes
+
+- Align Lynx XML default `defaultDisplayLinear` and `defaultOverflowVisible` page configs with native `LynxBinaryConfigDecoder::DecodePageConfig` (`'true'` by default), while keeping root `config` overrides supported. ([#4624](https://github.com/lynx-family/lynx-stack/pull/4624))
+
+- Support `__LoadLepusChunk` for sibling chunks in SSR (`executeTemplate`), align SSR page Element PAPIs (`__GetPageElement`, idempotent `__CreatePage`, `__AddDataset`), and forward the CSP `nonce` to inline scripts created by `loadScriptSync`. ([#4563](https://github.com/lynx-family/lynx-stack/pull/4563))
+- Updated dependencies [[`63e6e56`](https://github.com/lynx-family/lynx-stack/commit/63e6e56cdd0fc34ce5cef9327939fd9a1f4f1197), [`9ede30e`](https://github.com/lynx-family/lynx-stack/commit/9ede30ecd55259f7e5212366c363f8c3e329d747), [`4032d6b`](https://github.com/lynx-family/lynx-stack/commit/4032d6bf53b525d44693e2d4a06285a3005e2ea4), [`31dca31`](https://github.com/lynx-family/lynx-stack/commit/31dca31c8ca0d02bd07f0e970ddf177880e02265), [`b9aa6ca`](https://github.com/lynx-family/lynx-stack/commit/b9aa6ca026640647b8955bfc711e7d9306b066ef), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2)]:
+  - @lynx-js/css-serializer@0.1.10
+  - @lynx-js/lynx-xml@0.4.0
+  - @lynx-js/web-worker-rpc@0.31.0
+
+## 0.30.0
+
+### Minor Changes
+
+- Expose the JSON object in the LynXML root `config` attribute as `result.config` on a successful parse. For example, `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true}'>` overrides the Web page's default layout setting. ([#4551](https://github.com/lynx-family/lynx-stack/pull/4551))
+
+### Patch Changes
+
+- Reduce the memory of Lynx for Web. WebAssembly memory never shrinks, so the first three lower what the page keeps after loading a card: ([#4570](https://github.com/lynx-family/lynx-stack/pull/4570))
+
+  - The style content of a card no longer passes through the main thread's WebAssembly memory: the decode worker hands it over as strings, and the main thread keeps only the CSS OG map (without `enableCSSSelector`), as its serialized bytes.
+  - The decode worker reads the `StyleInfo` section in place and decodes one rule at a time, writing the style content out in 64 KiB chunks, instead of deserializing the whole section and building the style content in one string.
+  - Each WebAssembly instance reserves a 64 KiB stack instead of 1 MiB.
+  - The client build no longer emits CSS source maps. They were appended, with the original CSS, to the shadow-root CSS that the runtime keeps as a string and links into every `<lynx-view>`, which took 0.39 MiB of the main thread's JS heap.
+- Updated dependencies [[`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30)]:
+  - @lynx-js/lynx-xml@0.3.0
+  - @lynx-js/web-worker-rpc@0.30.0
+
+## 0.29.0
+
+### Minor Changes
+
+- Add a `fetch` event to `<lynx-view>`, modeled on the service worker `FetchEvent`. It fires before the view fetches a template bundle (the card, lazy components and external bundles) or a background script loaded asynchronously over http(s). Call `event.respondWith(response)` synchronously to provide the response; otherwise the view fetches the request as before. The event bubbles, so one listener on an ancestor can answer for several views. ([#4526](https://github.com/lynx-family/lynx-stack/pull/4526))
+
+  ```ts
+  view.addEventListener('fetch', (event) => {
+    const fetchEvent = event as LynxFetchEvent;
+    const { request } = fetchEvent;
+    if (request.url.endsWith('.web.bundle')) {
+      fetchEvent.respondWith(
+        caches.match(request).then((cached) => cached ?? fetch(request)),
+      );
+    }
+  });
+  ```
+
+  The response body is transferred to the thread that needs it, so template bundles are still read and decoded in the decode worker, and scripts in the background thread.
+
+### Patch Changes
+
+- Move `__DestroyLifetime` listeners from `lynx.getEngine()` to `lynx.getNative()` on both threads. Render and data updates remain on `lynx.getEngine()`; both sources are listener-only and scoped to the card. ([#4513](https://github.com/lynx-family/lynx-stack/pull/4513))
+
+- Combine imported stylesheet scopes into a single `:where()` guard, omit redundant scopes for global imports, and preserve scope guards on generated child rules. ([#4512](https://github.com/lynx-family/lynx-stack/pull/4512))
+
+- Use the host page’s font family for unstyled text by default. Set `enableCSSInheritance` to inherit the font family from parent Lynx views and text elements. For server-rendered pages without JavaScript, set `--lynx-host-font-family` on the host to supply the default inside styled ancestors. ([#4504](https://github.com/lynx-family/lynx-stack/pull/4504))
+
+- Report a failed asynchronous background script load to the `loadScriptAsync` callback, so a lazily loaded chunk whose script cannot be fetched or parsed rejects instead of never settling. ([#4526](https://github.com/lynx-family/lynx-stack/pull/4526))
+
+- Support `lynx.getJSContext()` on the background thread and `lynx.getCoreContext()` on the main thread for synchronous events within the same card. During SSR, `getCoreContext()` returns an empty object like `getJSContext()`. Cross-thread routing is unchanged. ([#4532](https://github.com/lynx-family/lynx-stack/pull/4532))
+
+- Guard disposed and unready main-thread lifecycle paths (`LynxViewInstance`, `createIFrameRealm`) and read `customElements.get` in `ScrollViewMouseDrag` for legacy browsers where `whenDefined` resolves to `undefined`. ([#4534](https://github.com/lynx-family/lynx-stack/pull/4534))
+
+- Attach main-thread first-layout `timing` snapshot to the existing `<lynx-view>` `load` event detail without altering `timing` event semantics. ([#4537](https://github.com/lynx-family/lynx-stack/pull/4537))
+
+- Apply Lynx flex and linear container layout to the page root, including during server rendering. ([#4523](https://github.com/lynx-family/lynx-stack/pull/4523))
+- Updated dependencies [[`42cfe4d`](https://github.com/lynx-family/lynx-stack/commit/42cfe4d41adc9ffc72089f1be6f3f217fc8a0124), [`869b7a6`](https://github.com/lynx-family/lynx-stack/commit/869b7a61c2ec2f44d013d767de05a54c24f0c248), [`199981b`](https://github.com/lynx-family/lynx-stack/commit/199981b31419d6c2eef574f87829e9edc813d9cf), [`79c9cf3`](https://github.com/lynx-family/lynx-stack/commit/79c9cf36b65e4d4b9462d7b392d10245b8e14827), [`8f1e112`](https://github.com/lynx-family/lynx-stack/commit/8f1e112d22a2211c95337d5e3f1fd22d34dc16ca)]:
+  - @lynx-js/lynx-xml@0.2.0
+  - @lynx-js/web-elements@0.12.22
+  - @lynx-js/web-worker-rpc@0.29.0
+
+## 0.28.0
+
+### Minor Changes
+
+- Add `lynx-group-scope` to `<lynx-view>`. With `lynx-group-scope="page"`, views with the same `lynx-group-id` also share a background worker between the same-origin frames of a top-level page, but never with other tabs. The default, `"document"`, still only shares it within one document. ([#4469](https://github.com/lynx-family/lynx-stack/pull/4469))
+
+  ```html
+  <lynx-view lynx-group-id="1" lynx-group-scope="page" url="..."></lynx-view>
+  ```
+
+  If all frames up to the page are same-origin, the page owns a dedicated worker. Otherwise, such as when another site embeds several frames of your site, the frames use a `SharedWorker`. `lynx.requestAnimationFrame` then uses the frames of the card's page, and the worker's console is not part of the page's console. If the frame cannot share a worker, the view logs a warning and uses `"document"`.
+
+  The following tables describe how background workers are created and stopped. Modes 1 and 2 already existed, and modes 3 and 4 are new.
+
+  **Creation**
+
+  A card, which is the content of one `<lynx-view>`, creates or joins its worker after its main-thread script has run and before its first `renderPage`. The "first card" is the one that starts while its group has no worker. Cards in different modes never share a worker, even with the same group id.
+
+  | Mode                             | Conditions                                                                                                                                                                                                                                                                        | How the worker is created                                                                                      | Shared between                                                                                                                                                |
+  | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 1. Exclusive                     | No `lynx-group-id`                                                                                                                                                                                                                                                                | Each card creates its own dedicated worker                                                                     | Not shared                                                                                                                                                    |
+  | 2. Document group                | `lynx-group-id` is set, and the scope is `"document"` (default) or falls back to it                                                                                                                                                                                               | The first card creates a dedicated worker                                                                      | Cards in the same document with the same group id                                                                                                             |
+  | 3. Page group, owned by the page | `lynx-group-id` is set and the scope is `"page"`. Every frame from the card's frame up to the top-level page is same-origin, and the card's frame is not `credentialless`. This includes cards directly in the top-level page                                                     | The first card creates a dedicated worker with the `Worker` constructor of the top-level window                | Cards in the same top-level page with the same group id and worker script URL                                                                                 |
+  | 4. Page group, `SharedWorker`    | `lynx-group-id` is set and the scope is `"page"`, but mode 3 is not possible, because the page or a frame in between is cross-origin, or the card's frame is `credentialless`. The card's frame can be found through `window.top.frames`, and `new SharedWorker()` does not throw | The first card creates a `SharedWorker` with a random name. The other cards look up the name and connect to it | The same cards as in mode 3, if their frames are also same-origin with each other, can access each other synchronously, and are in the same storage partition |
+
+  **Fallback**
+
+  Every fallback logs a warning. Errors that happen after the worker is created, such as a script that fails to load, do not cause a fallback.
+
+  | Condition                                                                                | Falls back to                             |
+  | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
+  | The scope is `"page"`, but there is no `lynx-group-id`                                   | Mode 1                                    |
+  | The scope is unknown                                                                     | Mode 2, or mode 1 without `lynx-group-id` |
+  | Mode 3 is not possible, and the card's frame or a frame above it is inside a shadow root | Mode 2                                    |
+  | Mode 3 is not possible, and `SharedWorker` is missing or its constructor throws          | Mode 2                                    |
+
+  **Destruction**
+
+  These events make a card leave its worker or stop the worker directly:
+
+  | Trigger                                                                                       | Modes   | What happens                                                                                                                                                                                                                                                  |
+  | --------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | The card is destroyed, because its view is removed, `reload()` is called or its `url` changes | All     | If its background script was started, the card waits until the script is ready and the worker has destroyed the card, and then leaves. Otherwise, it leaves immediately. A card that has not joined a worker does not change the number of cards in the group |
+  | `pagehide`, because the frame is removed or navigates, or the page is closed                  | 3 and 4 | If its background script was started, the card asks the worker to destroy it but does not wait. It then leaves synchronously. Nothing happens if the page enters the back/forward cache                                                                       |
+  | The browser stops the worker                                                                  | All     | Modes 1 and 2: when the document of the cards is gone. Mode 3: when the top-level page is gone. Mode 4: when all documents connected to the worker are gone                                                                                                   |
+
+  After a card leaves, the worker stops under these conditions:
+
+  | Mode | The worker stops when                                                        | How it stops                                                    |
+  | ---- | ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
+  | 1    | Its card leaves                                                              | `terminate()`                                                   |
+  | 2    | The last card of the group in the document leaves                            | `terminate()`                                                   |
+  | 3    | The last card of the group in all frames leaves                              | `terminate()`                                                   |
+  | 4    | A card leaves, and no frame of the page stores the name of the group anymore | That card posts a close message, and the worker calls `close()` |
+
+  Reloading the only card of a group creates a new worker. If the group has other cards, the reloaded card joins their worker again. When the last card leaves on `pagehide`, the worker stops immediately, so the card's destroy callbacks may not finish.
+
+  **When the first card is destroyed before the others**
+
+  The first card creates the worker but does not own it. While the worker keeps running, the other cards are not affected, and new cards join the same worker.
+
+  | Mode                             | Only the view of the first card is removed | Its frame is also removed                  | Reason                                                                                                                                         |
+  | -------------------------------- | ------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 2. Document group                | The worker keeps running                   | All cards of the group and the worker stop | The cards and the worker belong to the same document                                                                                           |
+  | 3. Page group, owned by the page | The worker keeps running                   | The worker keeps running                   | The top-level page owns the worker and the number of cards                                                                                     |
+  | 4. Page group, `SharedWorker`    | The worker keeps running                   | The worker keeps running                   | A shared worker runs while a document is connected to it. Every frame with a card of the group stores the name, so new cards can still find it |
+
+  **What stays in the worker**
+
+  The following stays until the worker stops. The first three rows apply to every destroyed card, and the last row only to the first card. Document groups already worked this way, but `"page"` can share a worker between more cards, so this affects more of them.
+
+  | What stays                                                                 | Effect                                                                                                                                                                                                               |
+  | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Timers and shared data observers that the card did not remove              | Timers keep running and observers are still called, which uses CPU and memory. `@lynx-js/lynx-core` does not cancel them when it destroys a card                                                                     |
+  | Data from `lynx.setSharedData()`                                           | Later cards can still read it, which is the purpose of shared data                                                                                                                                                   |
+  | Cached code of non-entry chunks (`_$factoryCache` in `@lynx-js/lynx-core`) | The cache only uses the path as its key, so another card that loads a chunk with the same path may run the code of the destroyed card                                                                                |
+  | `SystemInfo`                                                               | Only the first card to start in the worker sets it. The background scripts of all later cards read its values, such as `pixelRatio`, the screen size and `browserConfig`, even while the first card is still running |
+
+### Patch Changes
+
+- Skip posting timing flags in `__FlushElementTree` before the page element is mounted so empty startup flushes (e.g. with async external bundles) do not prematurely consume first-paint `onSetup`, and merge pipeline timings into `setupTiming` when the first mount carries a `pipelineId`. ([#4451](https://github.com/lynx-family/lynx-stack/pull/4451))
+
+- Apply CSS hot updates on web. The main-thread `lynx.getDevtool().replaceStyleSheetByIdWithBase64`, which the CSS hot update runtime of `@lynx-js/css-extract-webpack-plugin` calls, now replaces the style sheets of the card or of a lazy bundle with the CSS of the update. Without `enableCSSSelector`, it also recomputes the styles of the entry's elements. Before, the main-thread `lynx` had no `getDevtool`, so a CSS change on web needed a reload. ([#4433](https://github.com/lynx-family/lynx-stack/pull/4433))
+
+- Fix two problems with background workers shared through `lynx-group-id`. Removing a card no longer leaves its NAPI loader, and through it the card's state, in memory until the worker stops. Removing a card before it has started no longer stops the worker that other cards in the group still use. ([#4469](https://github.com/lynx-family/lynx-stack/pull/4469))
+
+- Fix a memory leak in asynchronous calls between threads. Every call with a return value, such as a native module call, kept its return handler in memory after the reply arrived. ([#4469](https://github.com/lynx-family/lynx-stack/pull/4469))
+- Updated dependencies [[`681e6b7`](https://github.com/lynx-family/lynx-stack/commit/681e6b76bb99badafe1513a651d1f0c2fe46e9e8), [`36ffc0a`](https://github.com/lynx-family/lynx-stack/commit/36ffc0a83abcee18e78c7ef914bdc99ab3b1a63c)]:
+  - @lynx-js/web-worker-rpc@0.28.0
+  - @lynx-js/web-elements@0.12.21
+
+## 0.27.0
+
+### Minor Changes
+
+- Add `lynxView.sendNativeModuleEvent(moduleName, data)` and `context.setEventHandler(handler)` on `NativeModuleContext` to push per-view, per-module structured-cloneable events from the main thread to background native modules. ([#4411](https://github.com/lynx-family/lynx-stack/pull/4411))
+
+- Add an optional `nativeModulesInitData` property on `lynx-view` to pass per-module structured-cloneable initial data via the 3rd context argument (`{ initData }`) to background native module factories without changing `nativeModulesMap`. ([#4405](https://github.com/lynx-family/lynx-stack/pull/4405))
+
+### Patch Changes
+
+- Resolve `@lynx-js/web-core/encode` to the unbundled encoder under the `browser` condition. A browser bundle now loads its wasm through the bundler instead of `node:fs`, so `WebEncodePlugin` can encode web bundles in the browser through `@rspack/browser`. Node.js keeps using the prebuilt `dist/encode_prod`. ([#4426](https://github.com/lynx-family/lynx-stack/pull/4426))
+
+- Add an opt-in `sp` unit transform. Set the `transform-sp` attribute or the `transformSP` property on `<lynx-view>` to rewrite `sp` lengths in stylesheets and inline styles to `calc(N * var(--sp-unit))`. `--sp-unit` defaults to `1px`; set it on the `<lynx-view>` to follow the system font scale. ([#4395](https://github.com/lynx-family/lynx-stack/pull/4395))
+
+  ```html
+  <lynx-view url="https://example.com/template.js" transform-sp="true" style="--sp-unit: 1.3px"></lynx-view>
+  ```
+- Updated dependencies [[`113c47d`](https://github.com/lynx-family/lynx-stack/commit/113c47de28f42569fc2ae8491b4b7ad58d9086e7)]:
+  - @lynx-js/web-elements@0.12.20
+  - @lynx-js/web-worker-rpc@0.27.0
+
+## 0.26.9
+
+### Patch Changes
+
+- Extract the single-file Lynx XML parser into the `@lynx-js/lynx-xml/parser` entry point and use it in the Web encoder. ([#4394](https://github.com/lynx-family/lynx-stack/pull/4394))
+
+  Add `@lynx-js/lynx-xml` to the packages supported by `upgrade-rspeedy`.
+- Preserve outer CommonJS exports when a main-thread script synchronously loads another external bundle chunk. ([#4354](https://github.com/lynx-family/lynx-stack/pull/4354))
+- Updated dependencies [[`a7bd55e`](https://github.com/lynx-family/lynx-stack/commit/a7bd55eb0265bb8e9ec72e0e904ae73d5b6804f7), [`12bd999`](https://github.com/lynx-family/lynx-stack/commit/12bd999852d7594a7dca98513ab8d7adbbb4bd38), [`84b0e5b`](https://github.com/lynx-family/lynx-stack/commit/84b0e5b14bac15de0728b3c93f7540ff5ea3178c)]:
+  - @lynx-js/lynx-xml@0.1.0
+  - @lynx-js/web-elements@0.12.19
+  - @lynx-js/web-worker-rpc@0.26.9
+
+## 0.26.8
+
+### Patch Changes
+
+- Support querying `id`, `dataset`, and `tag` with `NodesRef.fields()` from background-thread code, including ReactLynx `useEffect` callbacks. ([#4336](https://github.com/lynx-family/lynx-stack/pull/4336))
+
+- Support synchronous main-thread `lynx.module(name)` calls through host-provided `lynx-view.mainThreadModules`. ([#4343](https://github.com/lynx-family/lynx-stack/pull/4343))
+
+- Add the `is-profiling` attribute and `isProfiling` property to `<lynx-view>`. `lynx.performance.isProfileRecording()` now returns `true` only when profiling is explicitly enabled for the view and browser User Timing is available. Profiling is off by default. Configure it before loading the view; changes require reloading the view. ([#4330](https://github.com/lynx-family/lynx-stack/pull/4330))
+- Updated dependencies [[`a619bb3`](https://github.com/lynx-family/lynx-stack/commit/a619bb3344a4cdf0f145a34f3dca44ef71ee05d2)]:
+  - @lynx-js/web-elements@0.12.18
+  - @lynx-js/web-worker-rpc@0.26.8
+
+## 0.26.7
+
+### Patch Changes
+
+- Subtract the lynx-view top-left offset from mouse event clientX/clientY, matching the normalization already applied to x/y. Preserve pageX/pageY as document coordinates. ([#4273](https://github.com/lynx-family/lynx-stack/pull/4273))
+- Updated dependencies [[`27d5db9`](https://github.com/lynx-family/lynx-stack/commit/27d5db9e179f4d782f4aa96136dcf51446a9b17a)]:
+  - @lynx-js/web-elements@0.12.17
+  - @lynx-js/web-worker-rpc@0.26.7
+
+## 0.26.6
+
+### Patch Changes
+
+- Add the optional `lynx-view.resolveResource` hook to resolve image sources and placeholders before loading, including placeholder preloads, error fallbacks, and reconnection. Keep the original image attributes unchanged and prevent repeated fallback loads for relative placeholder URLs. ([#4240](https://github.com/lynx-family/lynx-stack/pull/4240))
+
+- Wait for the entry bundle's background scripts to be registered before starting the background runtime. This prevents external or lazy bundles that load first from triggering premature requests for unregistered entry modules. ([#4239](https://github.com/lynx-family/lynx-stack/pull/4239))
+- Updated dependencies [[`208ef02`](https://github.com/lynx-family/lynx-stack/commit/208ef02c932bbd5a804c4ff8753739b6ec68401c)]:
+  - @lynx-js/web-elements@0.12.16
+  - @lynx-js/web-worker-rpc@0.26.6
+
+## 0.26.5
+
+### Patch Changes
+
+- Convert `text-stroke-width` and `text-stroke-color` to their `-webkit-` prefixed CSS properties. ([#4208](https://github.com/lynx-family/lynx-stack/pull/4208))
+- Updated dependencies [[`3790ba3`](https://github.com/lynx-family/lynx-stack/commit/3790ba38abae8fbfc3613875b390a3f2906cfb52)]:
+  - @lynx-js/web-elements@0.12.15
+  - @lynx-js/web-worker-rpc@0.26.5
+
+## 0.26.4
+
+### Patch Changes
+
+- Encode the custom sections whose `encoding` is `CSS` with the CSS encoder. They are written as a name-keyed map into the new `CustomSectionsStyleInfo` section instead of being kept as JSON in `CustomSections`. ([#4138](https://github.com/lynx-family/lynx-stack/pull/4138))
+- Updated dependencies [[`2616520`](https://github.com/lynx-family/lynx-stack/commit/2616520b975adce55b79b408742a47a3f59dd78c)]:
+  - @lynx-js/web-elements@0.12.14
+  - @lynx-js/web-worker-rpc@0.26.4
+
+## 0.26.3
+
+### Patch Changes
+
+- Updated dependencies [[`45199d2`](https://github.com/lynx-family/lynx-stack/commit/45199d2e72b4dd1da9b8175b0776f690c418196c)]:
+  - @lynx-js/web-elements@0.12.13
+  - @lynx-js/web-worker-rpc@0.26.3
+
 ## 0.26.2
 
 ### Patch Changes

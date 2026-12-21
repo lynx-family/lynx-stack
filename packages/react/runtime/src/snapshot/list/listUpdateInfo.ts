@@ -1,6 +1,8 @@
 // Copyright 2025 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import { getSystemInfo } from '@lynx-js/lynx-runtime/mts';
+
 import { componentAtIndexFactory, enqueueComponentFactory } from './list.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
 import { hydrate } from '../renderToOpcodes/hydrate.js';
@@ -16,26 +18,6 @@ export interface ListUpdateInfo {
   onRemoveChild(child: SnapshotInstance): void;
   onSetAttribute(child: SnapshotInstance, attr: any, oldAttr: any): void;
 }
-
-// class ListUpdateInfoDiffing implements ListUpdateInfo {
-//   private oldChildNodes: SnapshotInstance[];
-//   constructor(private list: SnapshotInstance) {
-//     this.oldChildNodes = list.childNodes;
-//   }
-//   flush(): void {
-//     Object.defineProperty(SnapshotInstance.prototype, "key", {
-//       get: function () {
-//         return this.values[0]["item-key"];
-//       },
-//     });
-
-//   }
-//   onInsertBefore(newNode: SnapshotInstance, existingNode?: SnapshotInstance | undefined): void {}
-//   onRemoveChild(child: SnapshotInstance): void {}
-//   onSetAttribute(child: SnapshotInstance, attr: any): void {
-//     throw new Error("Method not implemented.");
-//   }
-// }
 
 interface InsertAction {
   position: number;
@@ -58,19 +40,7 @@ interface ListOperations {
 export class ListUpdateInfoRecording implements ListUpdateInfo {
   constructor(private list: SnapshotInstance) {
     this.oldChildNodes = list.childNodes;
-    // this.oldChildNodesSet = new Set(this.oldChildNodes);
   }
-
-  // private __commitAndReset() {
-  //   (this.__pendingAttributes ??= []).push(this.__toAttribute());
-  //   this.oldChildNodes = this.list.childNodes;
-  //   this.oldChildNodesSet = new Set(this.oldChildNodes);
-  //   this.removeChild1.clear();
-  //   this.removeChild2.clear();
-  //   this.insertBefore.clear();
-  //   this.appendChild.length = 0;
-  //   this.platformInfoUpdate.clear();
-  // }
 
   flush(): undefined | number {
     if (!this.list.__elements) {
@@ -78,10 +48,6 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
     }
     const elementIndex = this.list.__snapshot_def.slot[0]![1];
     const listElement = this.list.__elements[elementIndex]!;
-    // this.__pendingAttributes?.forEach(pendingAttribute => {
-    //   __SetAttribute(listElement, "update-list-info", pendingAttribute);
-    //   __FlushElementTree(listElement);
-    // });
     const updateListInfo = this.__toAttribute();
 
     if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
@@ -132,7 +98,6 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
   }
 
   private oldChildNodes: SnapshotInstance[];
-  // private oldChildNodesSet: Set<SnapshotInstance>;
   private removeChild = new Set<SnapshotInstance>();
   private insertBefore = new Map<SnapshotInstance, SnapshotInstance[]>(); // insert V before K
   private appendChild = [] as SnapshotInstance[];
@@ -140,15 +105,9 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
 
   onInsertBefore(newNode: SnapshotInstance, existingNode?: SnapshotInstance): void {
     if (newNode.parentNode) {
-      // if (!this.oldChildNodesSet.has(newNode)) {
-      //   this.__commitAndReset();
-      // }
       this.removeChild.add(newNode);
     }
     if (existingNode) {
-      // if (!this.oldChildNodesSet.has(existingNode)) {
-      //   this.__commitAndReset();
-      // }
       const newChildren = this.insertBefore.get(existingNode) ?? [];
       newChildren.push(newNode);
       this.insertBefore.set(existingNode, newChildren);
@@ -158,9 +117,6 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
   }
 
   onRemoveChild(child: SnapshotInstance): void {
-    // if (!this.oldChildNodesSet.has(child)) {
-    //   this.__commitAndReset();
-    // }
     this.removeChild.add(child);
   }
 
@@ -218,12 +174,14 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
     insertions.sort((a, b) => a.position - b.position);
     removals.sort((a, b) => a - b);
 
+    /* v8 ignore next */
+    const lynxSdkVersion = __LEPUS__ ? getSystemInfo().lynxSdkVersion : undefined;
     if (
-      SystemInfo.lynxSdkVersion === '2.14'
-      || SystemInfo.lynxSdkVersion === '2.15'
-      || SystemInfo.lynxSdkVersion === '2.16'
-      || SystemInfo.lynxSdkVersion === '2.17'
-      || SystemInfo.lynxSdkVersion === '2.18'
+      lynxSdkVersion === '2.14'
+      || lynxSdkVersion === '2.15'
+      || lynxSdkVersion === '2.16'
+      || lynxSdkVersion === '2.17'
+      || lynxSdkVersion === '2.18'
     ) {
       const elementIndex = this.list.__snapshot_def.slot[0]![1];
       const listElement = this.list.__elements![elementIndex]!;
@@ -254,12 +212,6 @@ export class ListUpdateInfoRecording implements ListUpdateInfo {
   }
 
   toJSON(): [ListOperations] {
-    // if (this.__pendingAttributes) {
-    //   return [...this.__pendingAttributes, this.__toAttribute()];
-    // } else {
-    //   return [this.__toAttribute()];
-    // }
-
     return [this.__toAttribute()] as const;
   }
 }

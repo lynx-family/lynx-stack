@@ -1,5 +1,182 @@
 # @lynx-js/react
 
+## 0.130.1
+
+### Patch Changes
+
+- Scope Snapshot and Element Template timing pipelines and background profile diff tracking to each component's `ownerDocument` instead of the singleton page root. Legacy `setState` timing flags are ignored until Preact attaches the component to its parent container, including during construction and `componentWillMount`. ([#4541](https://github.com/lynx-family/lynx-stack/pull/4541))
+- Updated dependencies [[`b49af4d`](https://github.com/lynx-family/lynx-stack/commit/b49af4d4f8be3abd9059641804baa1c2ff14d193), [`04e99bb`](https://github.com/lynx-family/lynx-stack/commit/04e99bbfc86efd1f20d5bf66741f3446ae6e31a8), [`cb7e95e`](https://github.com/lynx-family/lynx-stack/commit/cb7e95e211bc3ac2d49cbf065b3bf37a78836959)]:
+  - @lynx-js/lynx-runtime@0.0.4
+
+## 0.130.0
+
+### Minor Changes
+
+- Support React 18 and React 19 type definitions in ReactLynx. This release also updates the directives documentation and improves Snapshot diagnostics for namespaced attributes. ([#4511](https://github.com/lynx-family/lynx-stack/pull/4511))
+
+  - Remove 14 legacy `@types/react` type re-exports dropped in React 19 (`CFactory`, `ChildContextProvider`, `ClassicFactory`, `ComponentFactory`, `ComponentSpec`, `Factory`, `FunctionComponentFactory`, `Mixin`, `ReducerAction`, `ReducerStateWithoutAction`, `SFCFactory`, `SVGFactory`, `VFC`, `VoidFunctionComponent`) from `types/react.d.ts`. Consumers on `@types/react@18` who imported these deprecated aliases from `@lynx-js/react` should import them directly from `react` or migrate to the non-deprecated replacements.
+  - Narrow the `@lynx-js/react/compat` default export type to match the actual runtime object (removing non-default named exports such as `root` from the default type) and align the `useDeferredValue` JSDoc with Preact's current synchronous identity behavior.
+  - Remove the outdated TTI restriction on main-thread functions from `packages/react/docs/directives.md`.
+  - Emit a compile-time span diagnostic instead of panicking on unsupported namespaced attributes on built-in elements in `swc_plugin_snapshot`.
+- Adopt `@lynx-js/lynx-runtime` in `@lynx-js/react` for host lifecycle, cross-thread messaging, page data/globalProps access, timing, and event listeners across Snapshot, Element Template, and worklet runtimes. ([#4459](https://github.com/lynx-family/lynx-stack/pull/4459))
+
+- **BREAKING CHANGE:** Remove the `@lynx-js/react/internal/document` entry point. Custom host integrations must create Snapshot and ElementTemplate nodes through the parent container's `ownerDocument` instead of the global document adapter. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+
+  Upgrade the bundled Preact fork from `@lynx-js/internal-preact@11.0.0-rc.1-20261117064723-40db422` to `@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3` with ownerDocument-based host node creation ([changes](https://github.com/lynx-family/internal-preact/compare/40db422...0223bd3)).
+
+  Initialize the main-thread Snapshot document lazily so unused main-thread rendering code can be removed from background bundles.
+
+### Patch Changes
+
+- Call `onFirstScreenTreeReady()` at the end of `ssrHydrate()` and stop resetting `firstScreenSync.isMarkedReady` during SSR hydration, fixing a deadlock where `rLynxFirstScreenSyncReady` never dispatched `LifecycleConstant.firstScreen` after SSR hydration. ([#4518](https://github.com/lynx-family/lynx-stack/pull/4518))
+
+- Fix `useSyncExternalStore` reading `getServerSnapshot` instead of `getSnapshot` during main-thread first-screen rendering. ([#4540](https://github.com/lynx-family/lynx-stack/pull/4540))
+
+  Main-thread first-screen rendering sets Preact's `options[SKIP_EFFECTS] = true` (`options.__s = true`) to skip effects, which Preact 11's `useSyncExternalStore` interprets as SSR and routes to `getServerSnapshot`. Libraries such as Zustand pass `getInitialState` as `getServerSnapshot`, causing synchronous store updates made before or during first-screen rendering to be ignored on the main thread. `@lynx-js/react` now reads `getSnapshot()` directly on the main thread while delegating to `preact/compat` on the background thread.
+- Store background operations on the default page's owner document in the Snapshot and Element Template runtimes. ([#4521](https://github.com/lynx-family/lynx-stack/pull/4521))
+
+- Remove `@lynx-js/react/experimental/transfer`, the `TransferRegistry` re-export from `@lynx-js/react/internal`, and the associated runtime and examples. The transfer protocol is no longer part of the core ReactLynx runtime. ([#4488](https://github.com/lynx-family/lynx-stack/pull/4488))
+
+- Bind background `ownerDocument` per instance and consolidate remaining page-scoped background state (`removals`, `portalInserts`, `commitTasks`, and Element Template `hydrated`) onto `BackgroundSnapshotRoot` and `BackgroundElementTemplateRoot`. ([#4528](https://github.com/lynx-family/lynx-stack/pull/4528))
+- Updated dependencies [[`2d1b42b`](https://github.com/lynx-family/lynx-stack/commit/2d1b42b459118d341a82592ecf4540a2e59f350f), [`335abd1`](https://github.com/lynx-family/lynx-stack/commit/335abd156f19bfd983ac35ca9a2aa4b15b019634)]:
+  - @lynx-js/lynx-runtime@0.0.3
+
+## 0.129.6
+
+### Patch Changes
+
+- Import `TransferRegistry` from the new opt-in `@lynx-js/react/experimental/transfer` entrypoint. It is no longer exported from `@lynx-js/react/internal`. ([#4421](https://github.com/lynx-family/lynx-stack/pull/4421))
+
+- Run ref queries after the owning transfer's commit is applied instead of waiting for ordinary page hydration. ([#4456](https://github.com/lynx-family/lynx-stack/pull/4456))
+
+- Replay native events received before a transfer's first frame hydrates on the background thread. ([#4455](https://github.com/lynx-family/lynx-stack/pull/4455))
+
+## 0.129.5
+
+### Patch Changes
+
+- Align Element Template runtime aliases and compiler-injected entry specifiers across `@lynx-js/react`, `@lynx-js/react-alias-rsbuild-plugin`, `@lynx-js/react-rsbuild-plugin`, and `@lynx-js/react-webpack-plugin`: ([#4419](https://github.com/lynx-family/lynx-stack/pull/4419))
+
+  - Export `./element-template/experimental/lazy/import` from `@lynx-js/react` (with fallback to `runtime/lazy/element-template-import.js` on older peers).
+  - Alias `@lynx-js/react/lepus$` and `@lynx-js/react/element-template/jsx-(dev-)runtime$` consistently across layers and read `lazy`/`elementTemplate` options lazily during `modifyBundlerChain`.
+  - Route Element Template `compat`, `worklet`, `dynamicImport`, `Defines`, and testing-loader `jsxImportSource` to explicit Element Template runtime entries.
+- Keep Snapshot state-update traces independent of application state. The existing events retain component names, Hook indices, and flow IDs, but no longer include state values, property lists, or shallow diffs. Trace failures no longer interrupt pending Hook updates. ([#4321](https://github.com/lynx-family/lynx-stack/pull/4321))
+
+  Worklet timing slices now follow the React profiling build option in both development and production.
+- Resolve bare `react` imports to the Element Template runtime when Element Template is enabled. Compile `__lynx_timing_flag` as a plain native attribute in Element Template so that string literals compile and dynamic string values reach the engine. ([#4413](https://github.com/lynx-family/lynx-stack/pull/4413))
+
+- Resolve `@lynx-js/react/transform` to its wasm build under the `browser` condition. The default entry also requires the napi build, which is not published, so a bundler targeting the browser (for a build through `@rspack/browser`) could not resolve it. ([#4428](https://github.com/lynx-family/lynx-stack/pull/4428))
+
+- Send delayed main-thread worklet calls with the first-frame hydration patch for their transfer instance. ([#4398](https://github.com/lynx-family/lynx-stack/pull/4398))
+
+- Run first-screen `runOnBackground` calls of a transfer instance when that instance hydrates, instead of dropping them once another instance hydrates first. ([#4398](https://github.com/lynx-family/lynx-stack/pull/4398))
+
+- Replace `__SetTransferProps` with `__UpdateTransfer`, which re-renders a transfer component with new props and keeps its state, and `__ReloadTransfer`, which reloads it and resets its state. ([#4412](https://github.com/lynx-family/lynx-stack/pull/4412))
+
+## 0.129.4
+
+### Patch Changes
+
+- Detect repeated state updates from `useEffect` in development when `@lynx-js/react/debug` is imported. After more than 50 consecutive passive-effect batches each enqueue an update within the same render root, ReactLynx logs a `Maximum update depth exceeded` error with the triggering component stack while allowing updates to continue. ([#4368](https://github.com/lynx-family/lynx-stack/pull/4368))
+
+- Keep first-screen `runOnBackground` handles usable across hydration, rerenders, and main-thread garbage collection by transitioning queued handles out of first-screen mode and retaining their background execution lifecycle until collected. ([#4369](https://github.com/lynx-family/lynx-stack/pull/4369))
+
+- Isolate Fast Refresh component registries per template bundle while scoping VNode tracking to each `@lynx-js/react/refresh` runtime instance so multiple templates sharing a JS context (`shareJsContext`) update independently. ([#4353](https://github.com/lynx-family/lynx-stack/pull/4353))
+
+- Fix nested `<list>` items showing another item's content after the outer `<list>` reuses a `<list-item>` across items, for example horizontal cells appearing out of order after scrolling up and down. ([#4283](https://github.com/lynx-family/lynx-stack/pull/4283))
+
+- Enrich React `ref.invoke()` selector lookup failures (`NODE_NOT_FOUND` and `NO_UI_FOR_NODE`) with the invoked method, snapshot/template identifier, and development `exec()` call stack (including development warnings when `options.fail` is omitted). ([#4364](https://github.com/lynx-family/lynx-stack/pull/4364))
+
+- Add experimental `TransferRegistry` to `@lynx-js/react/internal`. Native hosts can render registered components as independent transfer instances; each instance renders its first frame on the main thread, hydrates on the background thread and sends ordered, acknowledged commits. ([#4311](https://github.com/lynx-family/lynx-stack/pull/4311))
+
+## 0.129.3
+
+### Patch Changes
+
+- Export `useDeferredValue` from `@lynx-js/react/compat`. It is Preact's implementation, so it has no concurrent rendering. ([#4327](https://github.com/lynx-family/lynx-stack/pull/4327))
+
+- Allow the worklet runtime to read the SDK version from `lynx.SystemInfo` when it initializes before the global `SystemInfo` alias is available. ([#4342](https://github.com/lynx-family/lynx-stack/pull/4342))
+
+## 0.129.2
+
+### Patch Changes
+
+- Clear pre-hydration delayed ref UI operations on Snapshot background destroy and reset Element Template commit state before unmounting on background teardown. ([#4251](https://github.com/lynx-family/lynx-stack/pull/4251))
+
+- Read GlobalProps mode from the host page's runtime configuration so lazy and external bundles use the host's mode. Preserve the `__GLOBAL_PROPS_MODE__` definition for historical consumers and retain the existing `globalPropsMode` build option. Hosts must inject the runtime mode to enable event mode in the new runtime. ([#4300](https://github.com/lynx-family/lynx-stack/pull/4300))
+
+- Keep ordinary Main Thread Function member captures working with older externalized ReactLynx runtimes that do not export `captureMainThreadObject`. MainThreadObject usage still requires a runtime that supports it. ([#4302](https://github.com/lynx-family/lynx-stack/pull/4302))
+
+## 0.129.1
+
+### Patch Changes
+
+- Preserve nullish bases (`null` and `undefined`) when narrowing worklet optional-chain member captures so creating a worklet does not eagerly dereference properties on nullish objects before guards inside the worklet body run. ([#4259](https://github.com/lynx-family/lynx-stack/pull/4259))
+
+- Reset main-thread patch pipeline state on exit and clear leaked component-stack render entries across root renders. ([#4254](https://github.com/lynx-family/lynx-stack/pull/4254))
+
+- Remove the disabled background-to-main-thread worklet HMR transport and its unused function copies from development bundles. ([#4205](https://github.com/lynx-family/lynx-stack/pull/4205))
+
+- Restore the lightweight `loadWorkletRuntime` compatibility export from the internal, lazy internal, and worklet runtime bindings entries for precompiled consumers. ([#4253](https://github.com/lynx-family/lynx-stack/pull/4253))
+
+- Correct the Lepus development JSX runtime export and use explicit JavaScript extensions in lazy runtime entries so they resolve under native ESM. ([#4237](https://github.com/lynx-family/lynx-stack/pull/4237))
+
+## 0.129.0
+
+### Minor Changes
+
+- Add the experimental `experimental_reEvalJSOnReload` option. When it is enabled, `reloadTemplate` evaluates the main-thread and background entries again, so module-level state starts over while the native element tree is reused. It is disabled by default. ([#4026](https://github.com/lynx-family/lynx-stack/pull/4026))
+
+  Re-evaluating the background entry requires `reloadCard` from the Lynx client. Without it, the background keeps the existing reload behavior.
+
+### Patch Changes
+
+- Drop stale cross-thread function calls and return values after `reloadTemplate`. This prevents delayed calls from looking up cleared Element Template function contexts or resolving a newer call with an old result. Calls queued by old main-thread ref cleanup retain the old reload version. ([#4214](https://github.com/lynx-family/lynx-stack/pull/4214))
+
+- Keep synchronous lazy import chains from changing unrelated Promise callbacks to run synchronously when the Lynx Promise polyfill caches fulfilled primitive values. This prevents a lazy component's mount effect from re-entering when it updates a parent component. ([#4204](https://github.com/lynx-family/lynx-stack/pull/4204))
+
+- Keep failed background-function handle registrations retryable and release consumed delayed callback queues so completed callbacks can be garbage collected. ([#4222](https://github.com/lynx-family/lynx-stack/pull/4222))
+
+- Send Element Template main-thread ref initialization in a separate event, independently of UI patch serialization and reload filtering. Add alog messages for initialization sends and receives in both Snapshot and Element Template. ([#4213](https://github.com/lynx-family/lynx-stack/pull/4213))
+
+- Preserve imports such as `runOnBackground` when injecting background-only worklet definitions into the main thread. Keep imported bindings isolated between definitions and resolve relative imports from their original module. ([#4221](https://github.com/lynx-family/lynx-stack/pull/4221))
+
+## 0.128.0
+
+### Minor Changes
+
+- Deliver the main-thread runtime through named imports from its init entry, including background-only definitions that carry their registration dependencies into the main-thread graph. Runtime code participates in business defines and release processing. Every supported transform supplies semantic runtime requirements, including for definitions injected from background-only modules; watch rebuilds refresh their dependencies and metadata. ([#4066](https://github.com/lynx-family/lynx-stack/pull/4066))
+
+  Upgrade the build plugins and `@lynx-js/react` together. This release requires `@lynx-js/react@^0.128.0`; its runtime and bundled transform use the same module-delivery protocol. The refresh plugin adds support for `@lynx-js/react-webpack-plugin@^0.13.0` while retaining its existing supported versions. Older compiler output is unsupported. The prebuilt worklet-runtime chunk, its package entries, and `loadWorkletRuntime` are removed. Combined lazy chunks share their paired main runtime, and standalone lazy bundles bootstrap themselves.
+
+  The worklet init entry follows `worklet.runtimePkg`: remove a trailing `/internal`, if present, and append `/worklet-runtime/init`. Its `registerWorklet` export uses the existing host registration function when the runtime is already initialized. Default worklet options use `@lynx-js/react/internal` for helpers.
+
+  Testing-library initializes module-delivered worklets on its emulated main thread in Vitest and Rstest.
+
+### Patch Changes
+
+- Add the `@lynx-js/react/worklet-runtime/init` entry and resolve it to the published, unbundled runtime module in normal and lazy builds. The entry uses the existing runtime initialization guard, so loading it again preserves the runtime and its registrations. ([#4065](https://github.com/lynx-family/lynx-stack/pull/4065))
+
+  Existing compiler output continues to use the legacy runtime-loading path.
+
+## 0.127.0
+
+### Minor Changes
+
+- Add typed `MainThreadObject` handles whose target factory is defined by a Main Thread Function, with identity-preserving capture and hydration, runtime-owned reference release, and exact-type handle downcasting for readonly creation-payload access. V1 intentionally exposes no user-land disposal API. Applications import the APIs from `@lynx-js/react`. ([#3788](https://github.com/lynx-family/lynx-stack/pull/3788))
+
+### Patch Changes
+
+- Exclude nested `node_modules` symlinks from published packages. ([#4117](https://github.com/lynx-family/lynx-stack/pull/4117))
+
+- Preserve MainThreadObject identity in member and nested captures, and support Main Thread object methods with receiver-bound captures. ([#3789](https://github.com/lynx-family/lynx-stack/pull/3789))
+
+- Forward MainThreadObject APIs directly from the host runtime in standalone lazy bundles without feature-specific mismatch assertions. ([#4064](https://github.com/lynx-family/lynx-stack/pull/4064))
+
+- Support MainThreadObject APIs and captures when using Element Template. ([#3788](https://github.com/lynx-family/lynx-stack/pull/3788))
+
+- Include operation type and commit ID in the ctx-not-found diagnostic message. ([#4111](https://github.com/lynx-family/lynx-stack/pull/4111))
+
 ## 0.126.2
 
 ### Patch Changes

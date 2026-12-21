@@ -1,9 +1,6 @@
 import { vi } from 'vitest';
 
-import {
-  globalCommitContext,
-  resetGlobalCommitContext,
-} from '../../../../../src/element-template/background/commit-context.js';
+import { resetGlobalCommitContext } from '../../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -12,6 +9,7 @@ import '../../../../../src/element-template/native/index.js';
 import {
   BackgroundElementTemplateInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
+  pageElementTemplateRoot,
 } from '../../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../../src/element-template/background/manager.js';
 import { root } from '../../../../../src/element-template/index.js';
@@ -437,7 +435,7 @@ export function runCaseByName(name: string): unknown {
 }
 
 {
-  defineCase('coverage.raw-text-key-branches', () => {
+  defineCase('children.reconciles-raw-text-slots', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
 
@@ -449,16 +447,20 @@ export function runCaseByName(name: string): unknown {
     rootInstance.appendChild(rawTextInstance);
 
     const beforeExistingString = createHydrationRawTextChild(rawTextText.instanceId, 'bg');
-    const beforeExistingNonString = createHydrationRawTextChild(rawTextInstance.instanceId, 123);
+    const beforeExistingNumber = createHydrationChild(rawTextInstance.instanceId, BUILTIN_RAW_TEXT_TEMPLATE_KEY, {
+      attributeSlots: [123],
+    });
     const beforeMissingString = createHydrationRawTextChild(-2, 'missing');
-    const beforeMissingNonString = createHydrationRawTextChild(-3, 456);
+    const beforeMissingNumber = createHydrationChild(-3, BUILTIN_RAW_TEXT_TEMPLATE_KEY, {
+      attributeSlots: [456],
+    });
 
     const before = createHydrationTemplate(rootInstance.instanceId, 'root', {
       childSlots: [[
         beforeExistingString,
-        beforeExistingNonString,
+        beforeExistingNumber,
         beforeMissingString,
-        beforeMissingNonString,
+        beforeMissingNumber,
       ]],
     });
 
@@ -492,35 +494,12 @@ export function runCaseByName(name: string): unknown {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
 
-    const rootInstance = new BackgroundElementTemplateInstance('root');
-
-    const before = createHydrationTemplate(-1, 'root', { childSlots: [[]] });
-    const stream = hydrateBackground(before, rootInstance);
-    return { stream };
-  });
-}
-
-{
-  defineCase('coverage.move-before-child', () => {
-    backgroundElementTemplateInstanceManager.clear();
-    backgroundElementTemplateInstanceManager.nextId = 0;
-
-    const rootInstance = new BackgroundElementTemplateInstance('root');
-
-    const childA = new BackgroundElementTemplateInstance('a');
-    const childB = new BackgroundElementTemplateInstance('b');
-    const childC = new BackgroundElementTemplateInstance('c');
-    rootInstance.appendChild(childB);
-    rootInstance.appendChild(childA);
-    rootInstance.appendChild(childC);
-
-    const beforeChildA = createHydrationChild(childA.instanceId, 'a');
-    const beforeChildB = createHydrationChild(childB.instanceId, 'b');
-    const beforeChildC = createHydrationChild(childC.instanceId, 'c');
-    const before = createHydrationTemplate(rootInstance.instanceId, 'root', {
-      childSlots: [[beforeChildA, beforeChildB, beforeChildC]],
-    });
-
+    const rootInstance = new BackgroundElementTemplateInstance('root', ['background']);
+    const before: SerializedCompiledNode = {
+      templateKey: 'root',
+      childSlots: [[]],
+      uid: -1,
+    };
     const stream = hydrateBackground(before, rootInstance);
     return { stream };
   });
@@ -530,11 +509,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = createTextNode('raw');
     rawText.emitCreate();
-    const ops = [...globalCommitContext.ops];
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };
@@ -545,11 +525,12 @@ export function runCaseByName(name: string): unknown {
   defineCase('coverage.emit-create-raw-text-non-text', () => {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
+    pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     const rawText = new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY);
     rawText.emitCreate();
-    const ops = [...globalCommitContext.ops];
+    const ops = pageElementTemplateRoot.takePatch();
     resetGlobalCommitContext();
 
     return { ops };

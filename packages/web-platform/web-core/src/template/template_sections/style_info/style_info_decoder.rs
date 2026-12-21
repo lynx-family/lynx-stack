@@ -5,7 +5,7 @@
 */
 
 use super::flattened_style_info::FlattenedStyleInfo;
-use super::raw_style_info::RuleType;
+use super::raw_style_info::{ArchivedRawStyleInfo, RuleType};
 use crate::style_transformer::{Generator, StyleTransformer};
 use crate::template::template_sections::style_info::raw_style_info::{
   DeclarationBlock, OneSimpleSelector, OneSimpleSelectorType,
@@ -29,9 +29,31 @@ pub struct StyleInfoDecoder {
   transform_vw: bool,
   transform_vh: bool,
   transform_rem: bool,
+  transform_sp: bool,
   entry_name: Option<String>,
   css_og_current_processing_css_ids: Option<Vec<i32>>,
   css_og_current_processing_class_selector_names: Option<Vec<String>>,
+  /// The style content flushed out to JS so far, when it is generated in
+  /// chunks: see `DecodeOptions::chunk_style_content`.
+  style_content_chunks: Option<js_sys::Array>,
+}
+
+/// Once the style content reaches this size it is flushed out to JS.
+const STYLE_CONTENT_CHUNK_SIZE: usize = 64 * 1024;
+
+/// How `StyleInfoDecoder` decodes a style info.
+pub(crate) struct DecodeOptions {
+  pub(crate) entry_name: Option<String>,
+  pub(crate) config_enable_css_selector: bool,
+  pub(crate) transform_vw: bool,
+  pub(crate) transform_vh: bool,
+  pub(crate) transform_rem: bool,
+  pub(crate) transform_sp: bool,
+  /// Generates the style content in chunks of `STYLE_CONTENT_CHUNK_SIZE`,
+  /// moving each one out to a JS string, instead of in one `String` of the
+  /// size of the whole style content. Linear memory never shrinks, and one
+  /// large allocation is also hard to reuse for the next style info.
+  pub(crate) chunk_style_content: bool,
 }
 
 impl StyleInfoDecoder {
@@ -42,10 +64,60 @@ impl StyleInfoDecoder {
     transform_vw: bool,
     transform_vh: bool,
     transform_rem: bool,
+    transform_sp: bool,
   ) -> Result<Self, wasm_bindgen::JsError> {
-    let flattened_style_info: FlattenedStyleInfo = raw_style_info.into();
+    Self::from_raw_style_info(
+      raw_style_info,
+      DecodeOptions {
+        entry_name,
+        config_enable_css_selector,
+        transform_vw,
+        transform_vh,
+        transform_rem,
+        transform_sp,
+        chunk_style_content: false,
+      },
+    )
+  }
+
+  pub(crate) fn from_raw_style_info(
+    raw_style_info: RawStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    Self::from_flattened(raw_style_info.into(), options)
+  }
+
+  /// Decodes an archived `RawStyleInfo` in place, deserializing one rule at a
+  /// time instead of the whole style info up front.
+  pub(crate) fn from_archived(
+    raw_style_info: &ArchivedRawStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    Self::from_flattened(raw_style_info.into(), options)
+  }
+
+  fn from_flattened(
+    flattened_style_info: FlattenedStyleInfo,
+    options: DecodeOptions,
+  ) -> Result<Self, wasm_bindgen::JsError> {
+    let DecodeOptions {
+      entry_name,
+      config_enable_css_selector,
+      transform_vw,
+      transform_vh,
+      transform_rem,
+      transform_sp,
+      chunk_style_content,
+    } = options;
+    let style_content_capacity = if chunk_style_content {
+      flattened_style_info
+        .style_content_str_size_hint
+        .min(STYLE_CONTENT_CHUNK_SIZE)
+    } else {
+      flattened_style_info.style_content_str_size_hint
+    } + 64;
     let mut decoded_style_info = StyleInfoDecoder {
-      style_content: String::with_capacity(flattened_style_info.style_content_str_size_hint + 64),
+      style_content: String::with_capacity(style_content_capacity),
       font_face_content: String::with_capacity(256),
       temp_child_rules_buffer: String::new(),
       css_og_css_id_to_class_selector_name_to_declarations_map: if !config_enable_css_selector {
@@ -58,12 +130,37 @@ impl StyleInfoDecoder {
       transform_vw,
       transform_vh,
       transform_rem,
+      transform_sp,
       is_processing_font_face: false,
       css_og_current_processing_css_ids: None,
       css_og_current_processing_class_selector_names: None,
+      style_content_chunks: chunk_style_content.then(js_sys::Array::new),
     };
     decoded_style_info.decode(flattened_style_info)?;
     Ok(decoded_style_info)
+  }
+
+  /// Moves the style content generated so far out to JS, when it is generated
+  /// in chunks and has reached `STYLE_CONTENT_CHUNK_SIZE` (or `force`).
+  fn flush_style_content(&mut self, force: bool) {
+    if let Some(chunks) = &self.style_content_chunks {
+      if !self.style_content.is_empty()
+        && (force || self.style_content.len() >= STYLE_CONTENT_CHUNK_SIZE)
+      {
+        chunks.push(&js_sys::JsString::from(self.style_content.as_str()));
+        self.style_content.clear();
+      }
+    }
+  }
+
+  /// Takes the whole style content as a JS string.
+  pub(crate) fn take_style_content(&mut self) -> js_sys::JsString {
+    self.flush_style_content(true);
+    let style_content = std::mem::take(&mut self.style_content);
+    match self.style_content_chunks.take() {
+      Some(chunks) => chunks.join(""),
+      None => js_sys::JsString::from(style_content.as_str()),
+    }
   }
 
   fn decode(
@@ -71,15 +168,31 @@ impl StyleInfoDecoder {
     flattened_style_info: FlattenedStyleInfo,
   ) -> Result<(), wasm_bindgen::JsError> {
     for (_, style_sheet) in flattened_style_info.css_id_to_style_sheet.into_iter() {
-      for mut style_rule in style_sheet.rules.into_iter() {
+      let css_scope_guard =
+        if style_sheet.imported_by.contains(&0) || style_sheet.imported_by.is_empty() {
+          None
+        } else {
+          let mut imported_by = style_sheet.imported_by.clone();
+          imported_by.sort_unstable();
+          Some(format!(
+            "where({})",
+            imported_by
+              .iter()
+              .map(|css_id| format!("[{}=\"{}\"]", crate::constants::CSS_ID_ATTRIBUTE, css_id))
+              .collect::<Vec<_>>()
+              .join(",")
+          ))
+        };
+      for style_rule in style_sheet.rules {
+        self.flush_style_content(false);
+        let mut style_rule = style_rule?;
         match style_rule.rule_type {
           RuleType::Declaration => {
             if !self.config_enable_css_selector {
               self.css_og_current_processing_css_ids = Some(style_sheet.imported_by.clone());
               self.css_og_current_processing_class_selector_names = Some(Vec::new());
             }
-            let mut new_selectors_to_add = Vec::new(); // selectors will be added for removeCSSScope false
-                                                       // handle selectors
+            // handle selectors
             for (selector_index, selector) in
               style_rule.prelude.selector_list.iter_mut().enumerate()
             {
@@ -93,7 +206,7 @@ impl StyleInfoDecoder {
                      the current selector should be skipped in following phases.
                5 if the self.entryName is Some, we should add a [{constants::LYNX_CSS_ENTRY_NAME_ATTRIBUTE}="{entry_name}"] to the last compound selector just before the first pseudo class or pseudo element
                    otherwise, we should add a :not({constants::LYNX_CSS_ENTRY_NAME_ATTRIBUTE}) just before the first pseudo class or pseudo element in the current compound selector
-               6 if imported_by_css_id != 0, we should add a :where([{constants::LYNX_CSS_ID_ATTRIBUTE}="{imported_by_css_id}"]) to the last compound selector just before the first pseudo class or pseudo element
+               6 if imported_by is nonempty and does not contain 0, add one :where() containing all css id attribute selectors to the last compound selector
               */
               // process rule 4
               if !self.config_enable_css_selector
@@ -190,40 +303,21 @@ impl StyleInfoDecoder {
                 );
               }
 
-              // for rule 6, we should copy selectors and add the css id attribute selector
-              for (imported_by_index, imported_by_css_id) in
-                style_sheet.imported_by.iter().enumerate()
-              {
-                // add a comma separator if not the last selector
-                if selector_index != 0 || imported_by_index != 0 {
-                  self.style_content.push(',');
-                }
-
-                if *imported_by_css_id == 0 {
-                  selector.generate_to_string_buf(&mut self.style_content);
-                } else {
-                  let mut new_selector = selector.clone();
-                  // for the first imported_by_css_id, we can reuse the current selector
-                  new_selector.simple_selectors.insert(
-                    the_index_of_last_compound_selector,
-                    OneSimpleSelector {
-                      selector_type: OneSimpleSelectorType::PseudoClassSelector,
-                      value: format!(
-                        "where([{}=\"{}\"])",
-                        crate::constants::CSS_ID_ATTRIBUTE,
-                        imported_by_css_id
-                      ),
-                    },
-                  );
-                  new_selector.generate_to_string_buf(&mut self.style_content);
-                  new_selectors_to_add.push(new_selector);
-                };
+              // Rule 6 mutates the selector so child rules reuse the same scope guard.
+              if let Some(css_scope_guard) = &css_scope_guard {
+                selector.simple_selectors.insert(
+                  the_index_of_last_compound_selector,
+                  OneSimpleSelector {
+                    selector_type: OneSimpleSelectorType::PseudoClassSelector,
+                    value: css_scope_guard.clone(),
+                  },
+                );
               }
+              if selector_index != 0 {
+                self.style_content.push(',');
+              }
+              selector.generate_to_string_buf(&mut self.style_content);
             }
-            style_rule
-              .prelude
-              .selector_list
-              .extend(new_selectors_to_add);
             self.temp_child_rules_buffer.clear();
             self.generate_one_declaration_block(style_rule.declaration_block);
             if !self.temp_child_rules_buffer.is_empty() {
@@ -292,6 +386,7 @@ impl StyleInfoDecoder {
         transform_vw: self.transform_vw,
         transform_vh: self.transform_vh,
         transform_rem: self.transform_rem,
+        transform_sp: self.transform_sp,
       },
     );
 
@@ -388,6 +483,7 @@ mod test {
       false,
       false,
       false,
+      false,
     )
     .unwrap()
   }
@@ -397,6 +493,114 @@ mod test {
     let raw_style_info = RawStyleInfo::new();
     let result = generate_string_buf(raw_style_info, true, None);
     assert_eq!(result.style_content, "");
+  }
+
+  fn imported_style_info(importers: &[i32], complex_selector: bool) -> RawStyleInfo {
+    let mut raw = RawStyleInfo::new();
+    for css_id in importers {
+      raw.append_import(*css_id, 20);
+    }
+    let mut rule = Rule::new("StyleRule".to_string()).unwrap();
+    let mut prelude = RulePrelude::new();
+    for name in ["foo", "bar"] {
+      let mut selector = Selector::new();
+      selector
+        .push_one_selector_section("ClassSelector".to_string(), name.to_string())
+        .unwrap();
+      if complex_selector {
+        for (selector_type, value) in [
+          ("Combinator", ">"),
+          ("TypeSelector", "view"),
+          ("PseudoClassSelector", "hover"),
+          ("PseudoElementSelector", "before"),
+        ] {
+          selector
+            .push_one_selector_section(selector_type.to_string(), value.to_string())
+            .unwrap();
+        }
+      }
+      prelude.push_selector(selector);
+    }
+    rule.set_prelude(prelude);
+    rule.push_declaration("width".to_string(), "100px".to_string());
+    rule.push_declaration("linear-weight-sum".to_string(), "2".to_string());
+    raw.push_rule(20, rule);
+    raw
+  }
+
+  #[test]
+  fn test_imported_scope_guards_and_child_rules() {
+    for (importers, scope) in [
+      (vec![], ":where([l-css-id=\"20\"])"),
+      (
+        vec![2, 1],
+        ":where([l-css-id=\"1\"],[l-css-id=\"2\"],[l-css-id=\"20\"])",
+      ),
+      (
+        vec![1, 2],
+        ":where([l-css-id=\"1\"],[l-css-id=\"2\"],[l-css-id=\"20\"])",
+      ),
+      (vec![2, 0, 1], ""),
+    ] {
+      for (entry_name, entry_guard) in [
+        (None, ":not([l-e-name])"),
+        (Some("lazy-entry".to_string()), "[l-e-name=\"lazy-entry\"]"),
+      ] {
+        for complex_selector in [false, true] {
+          let result = generate_string_buf(
+            imported_style_info(&importers, complex_selector),
+            true,
+            entry_name.clone(),
+          );
+          let selectors: Vec<_> = ["foo", "bar"]
+            .iter()
+            .map(|name| {
+              if complex_selector {
+                format!(".{name} > x-view:hover{scope}{entry_guard}::before")
+              } else {
+                format!(".{name}{scope}{entry_guard}")
+              }
+            })
+            .collect();
+          let child_selectors = selectors
+            .iter()
+            .map(|selector| format!("{selector} > *"))
+            .collect::<Vec<_>>()
+            .join(",");
+          assert_eq!(
+            result.style_content,
+            format!(
+              "{}{{width:100px;linear-weight-sum:2;}}{child_selectors}{{--lynx-linear-weight-sum:2;}}",
+              selectors.join(",")
+            )
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn test_imported_css_og_declarations() {
+    for importers in [vec![2, 1], vec![2, 0, 1]] {
+      let result = generate_string_buf(imported_style_info(&importers, false), false, None);
+      assert_eq!(
+        result.style_content,
+        "{width:100px;linear-weight-sum:2;}.foo > *,.bar > *{--lynx-linear-weight-sum:2;}"
+      );
+      let declarations = result
+        .css_og_css_id_to_class_selector_name_to_declarations_map
+        .unwrap();
+      assert_eq!(declarations.len(), importers.len() + 1);
+      for css_id in importers.iter().chain([20].iter()) {
+        assert_eq!(declarations[css_id].len(), 2);
+        for name in ["foo", "bar"] {
+          assert_eq!(
+            declarations[css_id][name],
+            "width:100px;--lynx-linear-weight-sum:2;linear-weight-sum:2;"
+          );
+        }
+      }
+    }
   }
 
   #[test]
@@ -992,7 +1196,7 @@ mod tests_roundtrip {
       let decoded_raw = unsafe { rkyv::from_bytes_unchecked::<RawStyleInfo>(&buf) }
         .expect("RawStyleInfo decode should succeed");
 
-      let decoder = StyleInfoDecoder::new(decoded_raw, None, true, false, false, false)
+      let decoder = StyleInfoDecoder::new(decoded_raw, None, true, false, false, false, false)
         .expect("StyleInfoDecoder should succeed");
       let decoded_string = decoder.style_content;
 
@@ -1043,7 +1247,7 @@ mod tests_roundtrip {
       let decoded_raw = unsafe { rkyv::from_bytes_unchecked::<RawStyleInfo>(&buf) }
         .expect("RawStyleInfo decode should succeed");
 
-      let decoder = StyleInfoDecoder::new(decoded_raw, None, true, false, false, false)
+      let decoder = StyleInfoDecoder::new(decoded_raw, None, true, false, false, false, false)
         .expect("StyleInfoDecoder should succeed");
       let decoded_string = decoder.style_content;
 

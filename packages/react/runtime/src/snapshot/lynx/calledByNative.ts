@@ -1,16 +1,25 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+import {
+  flushElementTree,
+  onGlobalPropsChanged,
+  onReload,
+  onRenderPage,
+  onUpdateData,
+  setPageDataGetter,
+} from '@lynx-js/lynx-runtime/mts';
+import type { MTSFlushContext, MTSFlushOptions, MTSUpdateOptions } from '@lynx-js/lynx-runtime/mts';
+
 import { applyUpdatePageData } from '../../core/lynx-page-data.js';
-import { markTiming, setPipeline } from '../../core/performance.js';
+import { markMainThreadTiming } from '../../core/performance.js';
+import { registerDestroyTask } from '../../core/runtime-destroy.js';
 import { __root, setRoot } from '../../root.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
 import {
-  firstScreenEventIdSwap,
-  isFirstScreenSynced,
+  firstScreenSync,
   onFirstScreenSyncReady,
   onFirstScreenTreeReady,
-  resetFirstScreenSyncState,
   resetFirstScreenTreeReady,
   syncFirstScreen,
 } from '../lifecycle/event/firstScreenSync.js';
@@ -19,7 +28,7 @@ import { renderMainThread } from '../lifecycle/render.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 import { hydrate } from '../renderToOpcodes/hydrate.js';
 import { ssrHydrateByOpcodes } from '../renderToOpcodes/opcodes.js';
-import { __page, setupPage } from '../snapshot/definition.js';
+import { setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance } from '../snapshot/snapshot.js';
 import { applyRefQueue } from '../snapshot/workletRef.js';
 
@@ -56,7 +65,6 @@ function ssrHydrate(info: string) {
     throw new Error('SSR Hydration Failed! Please check if the SSR content loaded successfully!');
   }
 
-  resetFirstScreenSyncState();
   setupPage(nativePage);
   const refsMap = __GetTemplateParts(nativePage);
 
@@ -71,6 +79,8 @@ function ssrHydrate(info: string) {
 
   (__root as SnapshotInstance).__elements = [nativePage];
   (__root as SnapshotInstance).__element_root = nativePage;
+
+  onFirstScreenTreeReady();
 }
 
 function injectCalledByNative(): void {
@@ -78,25 +88,27 @@ function injectCalledByNative(): void {
     throw new Error('`firstScreenSyncTiming` must be `jsReady` when SSR is enabled');
   }
 
-  const calledByNative: LynxCallByNative = {
-    renderPage,
-    updatePage,
-    updateGlobalProps,
-    getPageData: function() {
-      return null;
-    },
-    removeComponents: function(): void {},
-    ...(__ENABLE_SSR__ ? { ssrEncode, ssrHydrate } : {}),
-  };
+  const unsubRenderPage = onRenderPage(renderPage);
+  const unsubUpdateData = onUpdateData(updatePage);
+  const unsubReload = onReload(reloadMainThread);
+  const unsubGlobalProps = onGlobalPropsChanged(updateGlobalProps);
+  const unsubPageDataGetter = setPageDataGetter(() => null);
+  registerDestroyTask(() => {
+    unsubRenderPage();
+    unsubUpdateData();
+    unsubReload();
+    unsubGlobalProps();
+    unsubPageDataGetter();
+  });
 
-  Object.assign(globalThis, calledByNative);
   Object.assign(globalThis, {
+    ...(__ENABLE_SSR__ ? { ssrEncode, ssrHydrate } : {}),
     [LifecycleConstant.firstScreenSyncReady]: onFirstScreenSyncReady,
   });
 }
 
-function renderPage(data: Record<string, unknown> | undefined): void {
-  lynx.__initData = data ?? {};
+function renderPage(data: Readonly<Record<string, unknown>> | undefined): void {
+  lynx.__initData = { ...data };
 
   setupPage(__CreatePage('0', 0));
   (__root as SnapshotInstance).ensureElements();
@@ -117,16 +129,14 @@ function renderPage(data: Record<string, unknown> | undefined): void {
   }
 }
 
-function updatePage(data: Record<string, unknown> | undefined, options?: UpdatePageOption): void {
-  if (options?.reloadTemplate) {
-    reloadMainThread(data, options);
-    return;
-  }
-
+function updatePage(
+  data: Readonly<Record<string, unknown>> | undefined,
+  options: Readonly<MTSUpdateOptions>,
+): void {
   applyUpdatePageData(data, options);
 
-  const flushOptions = options ?? {};
-  if (!isFirstScreenSynced) {
+  let flushOptions: Readonly<MTSFlushOptions> = options;
+  if (!firstScreenSync.isSynced) {
     if (__FIRST_SCREEN_SYNC_TIMING__ === 'manual') {
       // a `markFirstScreenSyncReady` call during the re-render below must not
       // sync the half-rendered tree; it is deferred to `onFirstScreenTreeReady`
@@ -137,45 +147,39 @@ function updatePage(data: Record<string, unknown> | undefined, options?: UpdateP
     setRoot(new SnapshotInstance('root'));
     __root.__jsx = oldRoot.__jsx;
 
-    setPipeline(options?.pipelineOptions);
-    markTiming('updateDiffVdomStart');
-    {
-      __pendingListUpdates.clearAttachedLists();
-      renderMainThread();
-      // As said by codename `firstScreenEventIdSwap`, this swap will only be used for event remap,
-      // because ref & unref cause by previous render will be ignored
-      hydrate(
-        oldRoot as SnapshotInstance,
-        __root as SnapshotInstance,
-        { skipUnRef: true, swap: firstScreenEventIdSwap },
-      );
+    markMainThreadTiming(options?.pipelineOptions, 'updateDiffVdomStart');
 
-      // always call this before `__FlushElementTree`
-      __pendingListUpdates.flush();
-      applyRefQueue();
-    }
+    __pendingListUpdates.clearAttachedLists();
+    renderMainThread();
+    // As said by codename `firstScreenEventIdSwap`, this swap will only be used for event remap,
+    // because ref & unref cause by previous render will be ignored
+    hydrate(
+      oldRoot as SnapshotInstance,
+      __root as SnapshotInstance,
+      { skipUnRef: true, swap: firstScreenSync.eventIdSwap },
+    );
+
+    // always call this before `__FlushElementTree`
+    __pendingListUpdates.flush();
+    applyRefQueue();
 
     if (__FIRST_SCREEN_SYNC_TIMING__ === 'manual') {
       onFirstScreenTreeReady();
     }
 
-    flushOptions.triggerDataUpdated = true;
-    markTiming('updateDiffVdomEnd');
+    flushOptions = { ...options, triggerDataUpdated: true };
+    markMainThreadTiming(options?.pipelineOptions, 'updateDiffVdomEnd');
 
     if (typeof lepusng_gc === 'function') {
       lepusng_gc();
     }
   }
 
-  __FlushElementTree(__page, flushOptions);
+  flushElementTree(flushOptions);
 }
 
-function updateGlobalProps(_data: any, options?: UpdatePageOption): void {
-  if (options) {
-    __FlushElementTree(__page, options);
-  } else {
-    __FlushElementTree();
-  }
+function updateGlobalProps(_data: unknown, options?: Readonly<MTSFlushContext>): void {
+  flushElementTree(options);
 }
 
 /**

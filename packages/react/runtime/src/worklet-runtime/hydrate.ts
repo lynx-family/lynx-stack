@@ -2,8 +2,17 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { ClosureValueType, JsFnHandle, Worklet, WorkletRefId, WorkletRefImpl } from './bindings/index.js';
+import type {
+  ClosureValueType,
+  JsFnHandle,
+  Worklet,
+  WorkletRef,
+  WorkletRefId,
+  WorkletRefImpl,
+} from './bindings/index.js';
+import { hydrateJsFnHandles } from './run-on-background/index.js';
 import { profile } from './utils/profile.js';
+import { hydrateWorkletValue, isHydratedWorkletValue } from './workletRef.js';
 
 /**
  * Hydrates a Worklet context with data from a first-screen Worklet context.
@@ -37,7 +46,13 @@ function hydrateCtxImpl(
     return;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-for-in-array
+  // Typed handles (including `_type: 'main-thread'` mutable cells) hydrate
+  // atomically without walking their initialization payload. Untyped legacy
+  // refs continue through the existing `_wvid` path below.
+  if (isTypedWorkletRefDescriptor(ctxObj)) {
+    hydrateWorkletValueHandle(ctxObj, firstScreenCtxObj);
+    return;
+  }
   for (const key in ctx) {
     if (key === '_wvid') {
       hydrateMainThreadRef(
@@ -45,7 +60,7 @@ function hydrateCtxImpl(
         firstScreenCtxObj as unknown as WorkletRefImpl<unknown>,
       );
     } else if (key === '_jsFn') {
-      hydrateDelayRunOnBackgroundTasks(
+      hydrateJsFnHandles(
         ctxObj[key] as Record<string, JsFnHandle>,
         firstScreenCtxObj[key] as Record<string, JsFnHandle>,
         execId,
@@ -59,55 +74,40 @@ function hydrateCtxImpl(
   }
 }
 
+function isTypedWorkletRefDescriptor(
+  value: object,
+): value is WorkletRefImpl<unknown> {
+  const descriptor = value as Partial<WorkletRefImpl<unknown>>;
+  return typeof descriptor._wvid === 'number'
+    && typeof descriptor._type === 'string';
+}
+
 /**
  * Hydrates a WorkletRef on the main thread.
- * This is used to update the WorkletRef's background initial value based on changes
- * that occurred in the first-screen Worklet context before hydration.
- *
- * @param refId The ID of the WorkletRef to hydrate.
- * @param value The new value for the WorkletRef.
+ * This maps the positive-ID background handle to the target realized during
+ * first-screen rendering, while leaving an unused first-screen handle alone.
  */
 function hydrateMainThreadRef(
   refId: WorkletRefId,
   value: WorkletRefImpl<unknown>,
-) {
+): void {
   if ('_initValue' in value) {
-    // The ref has not been accessed yet.
     return;
   }
-  lynxWorkletImpl!._refImpl._workletRefMap[refId] = value;
+  lynxWorkletImpl!._refImpl._workletRefMap[refId] = value as WorkletRef<unknown>;
 }
 
 /**
- * Hydrates delayed `runOnBackground` tasks.
- * This function ensures that any `runOnBackground` calls that were delayed
- * during the first-screen rendering are correctly associated with their
- * respective JavaScript function handles in the hydrated Worklet context.
+ * Hydrates a typed worklet handle on the main thread.
+ * The target is the object or mutable cell realized from the matching first-screen handle.
  */
-function hydrateDelayRunOnBackgroundTasks(
-  fnObjs: Record<string, JsFnHandle>, // example: {"_jsFn1":{"_jsFnId":1}}
-  firstScreenFnObjs: Record<string, JsFnHandle>, // example: {"_jsFn1":{"_isFirstScreen":true,"_delayIndices":[0]}}
-  execId: number,
-) {
-  for (const fnName in fnObjs) {
-    const fnObj = fnObjs[fnName]!;
-    const firstScreenFnObj: JsFnHandle | undefined = firstScreenFnObjs[fnName];
-    if (!firstScreenFnObj?._delayIndices) {
-      if (firstScreenFnObj) {
-        firstScreenFnObj._isFirstScreen = false;
-        firstScreenFnObj._execId = execId;
-        Object.assign(firstScreenFnObj, fnObj);
-      }
-      continue;
-    }
-    for (const index of firstScreenFnObj._delayIndices) {
-      const details = lynxWorkletImpl!._runOnBackgroundDelayImpl
-        .delayedBackgroundFunctionArray[index];
-      if (!details) {
-        continue;
-      }
-      fnObj._execId = execId;
-      details.jsFnHandle = fnObj;
-    }
+function hydrateWorkletValueHandle(
+  handle: WorkletRefImpl<unknown>,
+  value: ClosureValueType,
+): void {
+  if (!isHydratedWorkletValue(value)) {
+    // The handle was not accessed during first-screen rendering.
+    return;
   }
+  hydrateWorkletValue(handle, value);
 }

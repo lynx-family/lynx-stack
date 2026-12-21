@@ -7,9 +7,8 @@ import { Suspense } from 'preact/compat';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  createElementTemplateListState,
   destroyAllElementTemplateListStates,
-  flushInitialElementTemplateListUpdates,
+  updateElementTemplateListAttributes,
 } from '../../../../src/element-template/runtime/list/list.js';
 import { __ElementTemplatePage } from '../../../../src/element-template/runtime/page/authored-page.js';
 import { createElementTemplatePage, setupPage } from '../../../../src/element-template/runtime/page/page.js';
@@ -17,7 +16,6 @@ import { setRoot } from '../../../../src/element-template/runtime/page/root-inst
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import { renderMainThread } from '../../../../src/element-template/runtime/render/render-main-thread.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
@@ -29,6 +27,7 @@ import {
 } from '../../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function Pending(): never {
   throw Promise.resolve();
@@ -61,7 +60,10 @@ beforeEach(() => {
       compiledTemplate: {
         kind: 'element',
         type: 'view',
-        attributesArray: [{ kind: 'slot', key: 'id', attrSlotIndex: 0 }],
+        attributesArray: [
+          { kind: 'slot', key: 'id', attrSlotIndex: 0 },
+          { kind: 'slot', key: 'main-thread:ref', attrSlotIndex: 1 },
+        ],
       },
     },
   ]);
@@ -114,7 +116,7 @@ describe('direct renderer Suspense', () => {
   it.each([false, true])('attaches only surviving MTRefs with an enclosing host: %s', (enclosed) => {
     const abandoned = { _wvid: 101 };
     const surviving = { _wvid: 102 };
-    __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
     const create = vi.spyOn(globalThis, '__CreateElementTemplate');
     const attached: unknown[] = [];
     const previousWorkletImpl = globalThis.lynxWorkletImpl;
@@ -160,18 +162,16 @@ describe('direct renderer Suspense', () => {
     }));
 
     const abandonedUid = __SerializeElementTemplate(createItem.mock.results[0]!.value).uid;
-    expect(() => createElementTemplateListState([abandonedUid])).toThrow('non-list-item root');
+    expect(elementTemplateRegistry.has(abandonedUid)).toBe(false);
     expect(createList).toHaveBeenCalledTimes(1);
-    const children = createList.mock.calls[0]![4]!.listChildren!;
+    const children = createList.mock.calls[0]![2]![0]!;
     expect(children.map(ref => __SerializeElementTemplate(ref).attributeSlots)).toEqual([['fallback']]);
-    const updates = flushInitialElementTemplateListUpdates();
-    expect(updates).toHaveLength(1);
-    expect(updates[0]!.attributes['update-list-info']).toMatchObject({
-      insertAction: [{ 'item-key': 'fallback' }],
+    expect(__SerializeElementTemplate(children[0]!).options).toEqual({
+      __listItemPlatformInfo: { 'item-key': 'fallback' },
     });
   });
 
-  it('discards pending list items when a later child fails before its list is created', () => {
+  it('releases list items when a later child fails before its list is created', () => {
     function Failure(): never {
       throw new Error('list child failed');
     }
@@ -189,21 +189,21 @@ describe('direct renderer Suspense', () => {
     ).toThrow('list child failed');
 
     const abandonedUid = __SerializeElementTemplate(createItem.mock.results[0]!.value).uid;
-    expect(() => createElementTemplateListState([abandonedUid])).toThrow('non-list-item root');
-    expect(flushInitialElementTemplateListUpdates()).toEqual([]);
+    expect(elementTemplateRegistry.has(abandonedUid)).toBe(false);
   });
 
-  it('does not flush a completed list discarded by Suspense', () => {
+  it('releases a completed list discarded by Suspense', () => {
     const createList = vi.spyOn(globalThis, '__CreateTypedElementTemplate');
     renderToElementTemplate(
       h(Suspense, { fallback: 'loading' }, h('list', { attributes: { id: 'abandoned-list' } }), h(Pending, null)),
     );
 
     expect(createList).toHaveBeenCalledTimes(1);
-    expect(flushInitialElementTemplateListUpdates()).toEqual([]);
+    expect(elementTemplateRegistry.has(createList.mock.calls[0]![3])).toBe(false);
+    expect(updateElementTemplateListAttributes(createList.mock.calls[0]![3], {})).toBeNull();
   });
 
-  it('does not flush a completed list after an unhandled render failure', () => {
+  it('releases a completed list after an unhandled render failure', () => {
     function Failure(): never {
       throw new Error('later sibling failed');
     }
@@ -215,9 +215,10 @@ describe('direct renderer Suspense', () => {
     renderMainThread();
 
     expect(createList).toHaveBeenCalledTimes(1);
+    expect(elementTemplateRegistry.has(createList.mock.calls[0]![3])).toBe(false);
+    expect(updateElementTemplateListAttributes(createList.mock.calls[0]![3], {})).toBeNull();
     expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'later sibling failed' }));
     expect(setAttribute.mock.calls.some(call => call[0] === createList.mock.results[0]!.value)).toBe(false);
-    expect(flushInitialElementTemplateListUpdates()).toEqual([]);
   });
 
   it('replaces abandoned authored page metadata with the fallback page', () => {
@@ -252,7 +253,7 @@ describe('direct renderer Suspense', () => {
   it.each(['component', 'parent native create', 'parent adapter', 'fallback'])(
     'releases the failed render allocations after %s failure and preserves an earlier render',
     (failure) => {
-      __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+      setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
       const statefulLeaf = (id: string, ref: { _wvid: number } | { _wkltId: string }) =>
         h('__Card__:_et_suspense_leaf', { attributeSlots: [id, ref, { _wkltId: `${id}-event` }] });
       const previous = renderToElementTemplate([
@@ -261,6 +262,8 @@ describe('direct renderer Suspense', () => {
       ]);
       const previousUid = __SerializeElementTemplate(previous.rootRefs[0]!).uid;
       const liveListUid = __SerializeElementTemplate(previous.rootRefs[1]!).uid;
+      const liveListAttributes = updateElementTemplateListAttributes(liveListUid, { id: 'live-list' });
+      expect(liveListAttributes).toMatchObject({ id: 'live-list' });
       expect(getMainThreadDynamicAttrState(previousUid, 1)).toMatchObject({ kind: 'mt-ref' });
       expect(getMainThreadDynamicAttrState(previousUid, 2)).toMatchObject({ kind: 'mt-event' });
       const createNative = globalThis.__CreateElementTemplate;
@@ -275,7 +278,7 @@ describe('direct renderer Suspense', () => {
         throw new Error('render failed');
       });
       if (failure === 'parent adapter') {
-        __etAttrPlanMap['_et_suspense_root'] = [0, failParentAdapter];
+        setEtAttrPlan('_et_suspense_root', [0, failParentAdapter]);
       }
       function Failure(): never {
         throw new Error('render failed');
@@ -316,14 +319,15 @@ describe('direct renderer Suspense', () => {
         ];
         for (const uid of abandonedUids) {
           expect(elementTemplateRegistry.has(uid)).toBe(false);
+          expect(updateElementTemplateListAttributes(uid, {})).toBeNull();
           expect(getMainThreadDynamicAttrState(uid, 1)).toBeUndefined();
           expect(getMainThreadDynamicAttrState(uid, 2)).toBeUndefined();
         }
         expect(elementTemplateRegistry.get(previousUid)).toBe(previous.rootRefs[0]);
         expect(elementTemplateRegistry.get(liveListUid)).toBe(previous.rootRefs[1]);
+        expect(updateElementTemplateListAttributes(liveListUid, { id: 'live-list' })).toEqual(liveListAttributes);
         expect(getMainThreadDynamicAttrState(previousUid, 1)).toMatchObject({ kind: 'mt-ref' });
         expect(getMainThreadDynamicAttrState(previousUid, 2)).toMatchObject({ kind: 'mt-event' });
-        expect(flushInitialElementTemplateListUpdates().map(update => update.uid)).toEqual([liveListUid]);
         const retry = renderToElementTemplate(leaf('retry'));
         expect(__SerializeElementTemplate(retry.rootRefs[0]!).uid).toBeLessThan(Math.min(...abandonedUids));
       } finally {
@@ -334,7 +338,7 @@ describe('direct renderer Suspense', () => {
   );
 
   it('releases both abandoned content and a suspending inner fallback while preserving outer siblings', () => {
-    __etAttrPlanMap['__Card__:_et_suspense_leaf'] = [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot];
+    setEtAttrPlan('__Card__:_et_suspense_leaf', [1, adaptMTRefAttrSlot, 2, adaptMTEventAttrSlot]);
     const statefulLeaf = (id: string) =>
       h('__Card__:_et_suspense_leaf', { attributeSlots: [id, { _wkltId: `${id}-ref` }, { _wkltId: `${id}-event` }] });
     const create = vi.spyOn(globalThis, '__CreateElementTemplate');
@@ -373,6 +377,6 @@ describe('direct renderer Suspense', () => {
       }
     }
     expect(new Set(create.mock.calls.map(call => call[4])).size).toBe(create.mock.calls.length);
-    expect(flushInitialElementTemplateListUpdates().map(update => update.uid)).toEqual([liveIds[1]]);
+    expect(elementTemplateRegistry.get(liveIds[1]!)).toBe(result.rootRefs[1]);
   });
 });

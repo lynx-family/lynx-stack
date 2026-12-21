@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
-import { BackgroundElementTemplateInstance } from '../../../../src/element-template/background/instance.js';
+import {
+  BackgroundElementTemplateInstance,
+  pageElementTemplateRoot,
+} from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { root, Suspense, lazy } from '../../../../src/element-template/index.js';
 import { loadLazyBundle } from '../../../../src/core/lynx/lazy-bundle.js';
@@ -42,6 +44,7 @@ interface ParsedCreateTemplateOp {
   bundleUrl: string | null | undefined;
   attributeSlots: SerializableValue[] | null | undefined;
   childSlots: number[][] | null | undefined;
+  options: Record<string, SerializableValue> | null;
 }
 
 interface ParsedInsertNodeOp {
@@ -197,7 +200,7 @@ function markTreeMaterializedByHydration(instance: BackgroundElementTemplateInst
 
 function markRenderedTreeHydrated(): void {
   markTreeMaterializedByHydration(getBackgroundRoot());
-  markElementTemplateHydrated();
+  pageElementTemplateRoot.hydrated = true;
 }
 
 function parseUpdateOps(stream: ElementTemplateUpdateCommandStream): ParsedOp[] {
@@ -214,6 +217,7 @@ function parseUpdateOps(stream: ElementTemplateUpdateCommandStream): ParsedOp[] 
           bundleUrl: stream[i++] as string | null | undefined,
           attributeSlots: stream[i++] as SerializableValue[] | null | undefined,
           childSlots: stream[i++] as number[][] | null | undefined,
+          options: stream[i++] as Record<string, SerializableValue> | null,
         });
         break;
       }

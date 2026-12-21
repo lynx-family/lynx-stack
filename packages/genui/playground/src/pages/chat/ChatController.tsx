@@ -1,7 +1,14 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { ChatAgentInteraction } from './ChatAgentInteraction.js';
@@ -54,6 +61,7 @@ import { SourceTokenCount } from '../../components/SourceTokenCount.js';
 import { useConversation } from '../../hooks/useConversation.js';
 import type { ModelChatMessage } from '../../hooks/useConversation.js';
 import { useResizablePanels } from '../../hooks/useResizablePanels.js';
+import { receiveOpenUIQueryDefaults } from '../../openui/inspector.js';
 import {
   loadConversation,
   saveConversationSharePayload,
@@ -74,6 +82,7 @@ import {
 } from '../../utils/modelPricing.js';
 import type { GenerationUsageRecord } from '../../utils/modelPricing.js';
 import type { Protocol } from '../../utils/protocol.js';
+import { isLocalPayloadUrl } from '../../utils/publishPayload.js';
 import {
   buildConversationShareUrl,
   clearImportConversationParam,
@@ -313,6 +322,21 @@ function MessageMetrics(props: { metrics: PreviewPerformanceMetrics }) {
       value: props.metrics.generationMs,
     },
     {
+      key: 'artifactTransformMs',
+      label: 'Transform',
+      value: props.metrics.artifactTransformMs,
+    },
+    {
+      key: 'artifactBuildMs',
+      label: 'Build',
+      value: props.metrics.artifactBuildMs,
+    },
+    {
+      key: 'artifactUploadMs',
+      label: 'Upload',
+      value: props.metrics.artifactUploadMs,
+    },
+    {
       key: 'firstReasoningTokenMs',
       label: '1st Reasoning',
       value: props.metrics.firstReasoningTokenMs,
@@ -457,6 +481,11 @@ function MessageList(props: {
   );
 }
 
+const unsubscribeStaticArtifact = () => {
+  // Static views have no external store to unsubscribe from.
+};
+const subscribeStaticArtifact = () => unsubscribeStaticArtifact;
+
 function ArtifactViewer(props: {
   artifact: ChatArtifact;
   onCopy: (text: string) => void;
@@ -468,6 +497,10 @@ function ArtifactViewer(props: {
   );
   const activeView = artifact.views.find((view) => view.id === activeViewId)
     ?? artifact.views[0];
+  const liveText = useSyncExternalStore(
+    activeView?.liveText?.subscribe ?? subscribeStaticArtifact,
+    activeView?.liveText?.getSnapshot ?? (() => activeView?.text ?? ''),
+  );
 
   useEffect(() => {
     if (artifact.views.some((view) => view.id === activeViewId)) return;
@@ -476,8 +509,8 @@ function ArtifactViewer(props: {
 
   if (!activeView) return null;
   const displayedText = showFormatted
-    ? activeView.formattedText ?? activeView.text
-    : activeView.text;
+    ? activeView.formattedText ?? liveText
+    : liveText;
   return (
     <div className='chatGeneratedJson chatArtifact'>
       <div className='chatGeneratedJsonTitle chatArtifactHeader'>
@@ -571,6 +604,9 @@ function mergeMetrics(
       'fmpMs',
       'ttiMs',
       'generationMs',
+      'artifactTransformMs',
+      'artifactBuildMs',
+      'artifactUploadMs',
       'firstReasoningTokenMs',
       'firstTextTokenMs',
       'modelMs',
@@ -1522,16 +1558,19 @@ export function ChatController<
       }
       const cached = record.snapshot?.sharePayload;
       let conversationUrl = cached?.updatedAt === record.meta.updatedAt
+          && !isLocalPayloadUrl(cached.url)
         ? cached.url
         : undefined;
       if (!conversationUrl) {
         const doc = serializeConversation(record, protocol.name);
         conversationUrl = await publishConversation(doc);
-        await saveConversationSharePayload(
-          id,
-          conversationUrl,
-          record.meta.updatedAt,
-        );
+        if (!isLocalPayloadUrl(conversationUrl)) {
+          await saveConversationSharePayload(
+            id,
+            conversationUrl,
+            record.meta.updatedAt,
+          );
+        }
       }
       const link = buildConversationShareUrl(
         conversationUrl,
@@ -1539,8 +1578,11 @@ export function ChatController<
         protocol.name,
       );
       showCopyToast(await copyToClipboard(link));
-    } catch {
-      showCopyToast(false);
+    } catch (error) {
+      showCopyToast(
+        false,
+        `Unable to share conversation: ${getErrorMessage(error)}`,
+      );
     }
   }, [host.baseUrl, protocol.name, showCopyToast]);
 
@@ -1626,6 +1668,9 @@ export function ChatController<
     metricsRef.current = {
       ...metricsRef.current,
       generationMs: undefined,
+      artifactTransformMs: undefined,
+      artifactBuildMs: undefined,
+      artifactUploadMs: undefined,
       firstReasoningTokenMs: undefined,
       firstTextTokenMs: undefined,
       modelMs: undefined,
@@ -1837,12 +1882,19 @@ export function ChatController<
       const frame = previewFrameRef.current;
       if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
       if (event.origin !== targetOriginForUrl(frame.src, host)) return;
+      if (
+        adapter.id === 'openui' && event.data && typeof event.data === 'object'
+        && 'navigationToken' in event.data
+        && event.data.navigationToken
+          === readLivePreviewNavigationToken(frame.src)
+        && receiveOpenUIQueryDefaults(event.data)
+      ) return;
       const action = actionAdapter.parseWindowMessage(event.data);
       if (action !== null) handleAction(action);
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [adapter.action, handleAction, host]);
+  }, [adapter.id, adapter.action, handleAction, host]);
 
   const lastUserMessage = persistedMessages[persistedMessages.length - 2];
   const retryMessage = !busy && messages[messages.length - 1]?.tone === 'error'
@@ -1905,6 +1957,9 @@ export function ChatController<
       busy
         || output !== null
         || typeof metrics.generationMs === 'number'
+        || typeof metrics.artifactTransformMs === 'number'
+        || typeof metrics.artifactBuildMs === 'number'
+        || typeof metrics.artifactUploadMs === 'number'
         || typeof metrics.firstReasoningTokenMs === 'number'
         || typeof metrics.firstTextTokenMs === 'number'
         || typeof metrics.modelMs === 'number'
@@ -1920,6 +1975,36 @@ export function ChatController<
               description:
                 'Server generation time, including tools and validation; excludes artifact upload, client transport and rendering.',
               value: metrics.generationMs,
+            }]
+            : []),
+          ...(typeof metrics.artifactTransformMs === 'number'
+            ? [{
+              key: 'artifactTransformMs',
+              label: 'Transform',
+              title: 'Artifact transform duration',
+              description:
+                'Server time spent transforming generated source into the final Lynx artifact.',
+              value: metrics.artifactTransformMs,
+            }]
+            : []),
+          ...(typeof metrics.artifactBuildMs === 'number'
+            ? [{
+              key: 'artifactBuildMs',
+              label: 'Build',
+              title: 'Artifact build duration',
+              description:
+                'Server time spent compiling generated source into runnable artifacts.',
+              value: metrics.artifactBuildMs,
+            }]
+            : []),
+          ...(typeof metrics.artifactUploadMs === 'number'
+            ? [{
+              key: 'artifactUploadMs',
+              label: 'Upload',
+              title: 'Artifact upload duration',
+              description:
+                'Server time spent publishing the finalized preview artifact.',
+              value: metrics.artifactUploadMs,
             }]
             : []),
           ...(busy || typeof metrics.firstReasoningTokenMs === 'number'
@@ -1986,6 +2071,9 @@ export function ChatController<
       busy,
       metrics.firstReasoningTokenMs,
       metrics.firstTextTokenMs,
+      metrics.artifactTransformMs,
+      metrics.artifactBuildMs,
+      metrics.artifactUploadMs,
       metrics.generationMs,
       metrics.imageGenerationMs,
       metrics.modelMs,
@@ -2034,7 +2122,7 @@ export function ChatController<
             >
               {adapter.copy.agentLabel}
             </span>
-            {protocol.name === 'mcp-apps'
+            {protocol.name === 'mcp-apps' || protocol.name === 'a2ui-express'
               ? null
               : (
                 <button
@@ -2305,6 +2393,8 @@ export function ChatController<
       preview={{
         title: protocol.name === 'html' ? 'Web Preview' : 'Lynx Preview',
         showPreviewModeSwitch: true,
+        showImagePreview: protocol.name !== 'html'
+          && protocol.name !== 'reactweb',
         showSimulationBar: false,
         previewSource,
         previewInfoHint,

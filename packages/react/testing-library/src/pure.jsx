@@ -7,6 +7,7 @@ import { useEffect } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 
 import { __root } from '@lynx-js/react/internal';
+import { clearDelayedRunOnBackgroundFunctions } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { flushDelayedLifecycleEvents } from '../../runtime/lib/snapshot/lynx/tt.js';
 import { clearPage } from '../../runtime/lib/snapshot/index.js';
@@ -116,13 +117,16 @@ export function cleanup() {
   act(() => {
     preactRender(null, __root);
   });
+  __root.ownerDocument.reset();
 
+  globalThis.lynxTestingEnv.switchToMainThread();
   lynxTestingEnv.mainThread.elementTree.root = undefined;
   clearPage();
+  clearDelayedRunOnBackgroundFunctions();
   lynxTestingEnv.env.window.document.body.innerHTML = '';
 
-  if (isMainThread) {
-    globalThis.lynxTestingEnv.switchToMainThread();
+  if (!isMainThread) {
+    globalThis.lynxTestingEnv.switchToBackgroundThread();
   }
 }
 

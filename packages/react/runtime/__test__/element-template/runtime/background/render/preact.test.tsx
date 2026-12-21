@@ -3,12 +3,12 @@ import { createElement } from 'preact';
 
 import {
   installElementTemplateCommitHook,
-  markElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../../src/element-template/background/manager.js';
 import { formatElementTemplateUpdateCommands } from '../../../../../src/element-template/debug/alog.js';
@@ -100,7 +100,7 @@ describe('Background Preact render', () => {
 
   it('keeps keyed children order stable when moving the previous head', () => {
     root.render(<App items={['1', '2', '3', '4']} />);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     root.render(<App items={['2', '1', '3', '4']} />);
 
@@ -111,7 +111,7 @@ describe('Background Preact render', () => {
     const initial = Array.from({ length: 20 }, (_, i) => String(i));
 
     root.render(<App items={initial} />);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
 
     for (let i = 0; i < 100; i += 1) {
       const next = shuffle(initial);
@@ -125,7 +125,7 @@ describe('Background Preact render', () => {
     }
   });
 
-  it('emits incremental typed list ops for Preact multi-mutation renders', () => {
+  it('emits structural list ops for Preact multi-mutation renders', () => {
     const updateEvents: ElementTemplateUpdateCommitContext[] = [];
     const onUpdate = (event: { data: unknown }) => {
       updateEvents.push(parseElementTemplateUpdateEventPayload(event.data));
@@ -153,7 +153,7 @@ describe('Background Preact render', () => {
     const aId = list.firstChild!.instanceId;
     const bId = list.firstChild!.nextSibling!.instanceId;
     const cId = list.lastChild!.instanceId;
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     updateEvents.length = 0;
 
     try {
@@ -178,7 +178,7 @@ describe('Background Preact render', () => {
     // Preact 11's LIS-based children diff moves `c` in front of the kept `a`
     // (v10 moved `a` behind `c`); the resulting list state is identical.
     expect(formatted).toEqual([
-      { op: 'removeTypedListItem', targetId: listId, itemId: bId, removedSubtreeHandleIds: [bId] },
+      { op: 'removeNode', targetId: listId, childSlotIndex: 0, childId: bId, removedSubtreeHandleIds: [bId] },
       {
         op: 'createTemplate',
         handleId: expect.any(Number),
@@ -186,17 +186,15 @@ describe('Background Preact render', () => {
         bundleUrl: null,
         attributeSlots: [],
         childSlots: [],
+        options: { __listItemPlatformInfo: { 'item-key': 'd', 'full-span': true } },
       },
       {
-        op: 'insertTypedListItem',
+        op: 'insertNode',
         targetId: listId,
-        item: {
-          __etHandleRef: expect.any(Number),
-          type: '_et_list_item',
-          platformInfo: { 'item-key': 'd', 'full-span': true },
-          subtreeHandleIds: [],
-        },
-        beforeId: aId,
+        childSlotIndex: 0,
+        childId: expect.any(Number),
+        referenceId: aId,
+        attachedSubtreeHandleIds: null,
       },
       {
         op: 'updateTypedListItem',
@@ -205,20 +203,16 @@ describe('Background Preact render', () => {
           __etHandleRef: cId,
           type: '_et_list_item',
           platformInfo: { 'item-key': 'c', 'full-span': true },
-          subtreeHandleIds: [],
+          subtreeHandleIds: null,
         },
       },
-      { op: 'removeTypedListItem', targetId: listId, itemId: cId, removedSubtreeHandleIds: [] },
       {
-        op: 'insertTypedListItem',
+        op: 'insertNode',
         targetId: listId,
-        item: {
-          __etHandleRef: cId,
-          type: '_et_list_item',
-          platformInfo: { 'item-key': 'c', 'full-span': true },
-          subtreeHandleIds: [],
-        },
-        beforeId: aId,
+        childSlotIndex: 0,
+        childId: cId,
+        referenceId: aId,
+        attachedSubtreeHandleIds: null,
       },
       {
         op: 'updateTypedListItem',
@@ -227,12 +221,12 @@ describe('Background Preact render', () => {
           __etHandleRef: aId,
           type: '_et_list_item',
           platformInfo: { 'item-key': 'a', 'full-span': true },
-          subtreeHandleIds: [],
+          subtreeHandleIds: null,
         },
       },
     ]);
     expect(
-      (formatted[2] as { item: { __etHandleRef: number } }).item.__etHandleRef,
+      (formatted[2] as { childId: number }).childId,
     ).toBe((formatted[1] as { handleId: number }).handleId);
   });
 
@@ -250,7 +244,7 @@ describe('Background Preact render', () => {
     it(`unmounts the old child when a same-key host child moves from $${from} to $${to}`, () => {
       const moved = createElement('_et_child', { key: 'moved' });
       root.render(createElement('_et_host', { [`$${from}`]: moved }));
-      markElementTemplateHydrated();
+      pageElementTemplateRoot.hydrated = true;
 
       const initialHost = (__root as BackgroundElementTemplateInstance).firstChild!;
       const initialChild = initialHost.childSlots[from]?.[0];

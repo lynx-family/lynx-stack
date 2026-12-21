@@ -42,8 +42,9 @@ function findUnsafeResourceMarker(rawText: string): string | null {
 export type GenuiBenchProtocol = BenchProtocol;
 
 export type GenuiBenchJudgeArtifact =
-  | { messages: A2UIMessage[]; protocol: 'a2ui' }
-  | { protocol: 'openui' | 'lynx-xml' | 'html'; rawText: string };
+  | { protocol: 'reactlynx'; rawText: string; zipUrl: string }
+  | { messages: A2UIMessage[]; protocol: 'a2ui' | 'a2ui-express' }
+  | { protocol: 'openui' | 'lynx-xml' | 'html' | 'reactweb'; rawText: string };
 
 export interface RunGenuiBenchUiJudgeOptions {
   onPhase?: (phase: BenchJudgePhase) => void;
@@ -163,11 +164,17 @@ export async function resolveGenuiBenchUiJudge(
     env?: NodeJS.ProcessEnv;
   } = {},
 ): Promise<BenchUiJudgeCapability> {
-  if (protocol === 'html') {
+  if (protocol === 'html' || protocol === 'reactweb') {
     return { enabled: true, session: { screenshotPath: 'browser/html' } };
   }
+  if (protocol === 'reactlynx') {
+    return {
+      enabled: true,
+      session: { screenshotPath: 'screenshot/zip/url' },
+    };
+  }
   const env = options.env ?? process.env;
-  const zipUrl = protocol === 'a2ui'
+  const zipUrl = protocol === 'a2ui' || protocol === 'a2ui-express'
     ? env.UI_JUDGE_A2UI_ZIP_URL?.trim()
       ?? env.UI_JUDGE_ZIP_URL?.trim()
     : env.UI_JUDGE_OPENUI_ZIP_URL?.trim()
@@ -183,7 +190,7 @@ export async function runGenuiBenchUiJudge(
   options: RunGenuiBenchUiJudgeOptions,
   captureScreenshot: BenchScreenshotCapture,
 ): Promise<BenchUiJudgeResult> {
-  if (options.artifact.protocol === 'a2ui') {
+  if ('messages' in options.artifact) {
     const messages = options.artifact.messages;
     return await runWithBoundedRetry(
       options,
@@ -207,7 +214,10 @@ export async function runGenuiBenchUiJudge(
   }
 
   const rawText = options.artifact.rawText;
-  if (options.artifact.protocol !== 'html') {
+  if (
+    options.artifact.protocol !== 'html'
+    && options.artifact.protocol !== 'reactweb'
+  ) {
     const unsafeResourceMarker = findUnsafeResourceMarker(rawText);
     const hasOpenUrlCall = UNSAFE_OPENUI_HOST_CALL.test(rawText);
     const rejectionReason = unsafeResourceMarker
@@ -219,7 +229,11 @@ export async function runGenuiBenchUiJudge(
       return {
         errors: [
           `ui-judge rejected ${
-            options.artifact.protocol === 'lynx-xml' ? 'Lynx XML' : 'OpenUI'
+            options.artifact.protocol === 'reactlynx'
+              ? 'ReactLynx'
+              : (options.artifact.protocol === 'lynx-xml'
+                ? 'Lynx XML'
+                : 'OpenUI')
           } output containing ${rejectionReason}.`,
         ],
         score: 0,
@@ -235,10 +249,14 @@ export async function runGenuiBenchUiJudge(
       runBenchUiJudgeRequest(
         {
           model: options.model,
+          ...(options.artifact.protocol === 'reactlynx'
+            ? { reactLynxZipUrl: options.artifact.zipUrl }
+            : {}),
           ...(options.artifact.protocol === 'lynx-xml'
             ? { lynxXmlSource: rawText }
             : {}),
-          ...(options.artifact.protocol === 'html'
+          ...((options.artifact.protocol === 'html'
+              || options.artifact.protocol === 'reactweb')
             ? { htmlSource: rawText }
             : {}),
           globalProps: {

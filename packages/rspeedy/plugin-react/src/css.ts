@@ -12,7 +12,11 @@ import type {
 } from '@lynx-js/css-extract-webpack-plugin'
 import { LAYERS } from '@lynx-js/react-webpack-plugin'
 
+import type { CachedPreprocessorLoaderOptions } from './loaders/cached-preprocessor-loader.js'
 import type { PluginReactLynxOptions } from './pluginReactLynx.js'
+
+const CSS_PREPROCESSOR_LOADER_REGEX =
+  /(?:^|[\\/])(?:sass|less|stylus)-loader(?:[\\/]|$)/
 
 export function applyCSS(
   api: RsbuildPluginAPI,
@@ -201,6 +205,79 @@ export function applyCSS(
             .sideEffects(false),
       )
   })
+
+  const cachedPreprocessorLoaderPath = path.resolve(
+    __dirname,
+    import.meta.url.endsWith('.ts')
+      ? './loaders/cached-preprocessor-loader.ts'
+      : './loaders/cached-preprocessor-loader.js',
+  )
+
+  api.modifyRspackConfig({
+    order: 'post',
+    handler(config) {
+      if (config.module?.rules) {
+        wrapPreprocessorLoaders(
+          config.module.rules,
+          cachedPreprocessorLoaderPath,
+        )
+      }
+    },
+  })
+}
+
+function isWrappablePreprocessorLoader(loader: string): boolean {
+  return (
+    path.isAbsolute(loader)
+    && !loader.includes('?')
+    && CSS_PREPROCESSOR_LOADER_REGEX.test(loader)
+  )
+}
+
+function wrapPreprocessorLoaders(
+  rules: Rspack.RuleSetRules,
+  cachedLoader: string,
+): void {
+  for (const rule of rules) {
+    if (!rule || typeof rule !== 'object') {
+      continue
+    }
+
+    if (Array.isArray(rule.use)) {
+      rule.use = rule.use.map((item) => {
+        if (typeof item === 'string') {
+          return isWrappablePreprocessorLoader(item)
+            ? { loader: cachedLoader, options: { loader: item } }
+            : item
+        }
+        if (
+          !item
+          || typeof item !== 'object'
+          || ('parallel' in item && item.parallel)
+          || typeof item.loader !== 'string'
+          || !isWrappablePreprocessorLoader(item.loader)
+          || typeof item.options === 'string'
+        ) {
+          return item
+        }
+        return {
+          ...item,
+          loader: cachedLoader,
+          options: {
+            loader: item.loader,
+            options: item.options,
+          } satisfies CachedPreprocessorLoaderOptions,
+        }
+      })
+    }
+
+    if (Array.isArray(rule.oneOf)) {
+      wrapPreprocessorLoaders(rule.oneOf, cachedLoader)
+    }
+    if (Array.isArray(rule.rules)) {
+      wrapPreprocessorLoaders(rule.rules, cachedLoader)
+    }
+  }
 }
 
 // This is copied from https://github.com/web-infra-dev/rsbuild/blob/9f8be2d71ffeb7da969cda36fd9755db2cadaff5/packages/core/src/plugins/css.ts#L42

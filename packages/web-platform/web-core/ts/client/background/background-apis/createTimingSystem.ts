@@ -66,6 +66,12 @@ export function createTimingSystem(
           commonTimingFlags = commonTimingFlags.concat(timingFlags);
         } else timingFlags = timingFlags.concat(commonTimingFlags);
         if (isFp) {
+          const pipelineTiming = pipelineId
+            ? pipelineIdToTiming.get(pipelineId)
+            : undefined;
+          if (pipelineTiming) {
+            Object.assign(setupTiming, pipelineTiming);
+          }
           const timingInfo: TimingInfo = {
             extra_timing: {},
             setup_timing: setupTiming,

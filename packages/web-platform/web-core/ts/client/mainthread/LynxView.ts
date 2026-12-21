@@ -6,14 +6,18 @@ import type {
   Cloneable,
   I18nResourceTranslationOptions,
   InitI18nResources,
+  LynxGroupScope,
+  MainThreadModule,
   NapiModulesCall,
   NapiModulesMap,
   NativeModulesCall,
+  NativeModulesInitData,
   NativeModulesMap,
 } from '../../types/index.js';
 import { lynxDisposedAttribute } from '../../constants.js';
 import { createIFrameRealm } from './createIFrameRealm.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import type { LynxFetchEvent } from './LynxFetchEvent.js';
 import { templateManager } from './TemplateManager.js';
 export type { NapiModulesCall };
 import(
@@ -39,6 +43,7 @@ export interface BrowserConfig {
  * @property {NativeModulesMap} nativeModulesMap [optional] use to customize NativeModules. key is module-name, value is esm url.
  * A `LynxConsoleModule` whose factory returns a Console-like object provides
  * the lexical `console` for this view's background bundles.
+ * @property {NativeModulesInitData} nativeModulesInitData [optional] per-module structured-cloneable initial data passed via the 3rd context argument (`{ initData }`) to background NativeModules factories.
  * @property {NativeModulesCall} onNativeModulesCall [optional] the NativeModules value handler. Arguments will be cached before this property is assigned.
  * @property {"auto" | null} height [optional] (attribute: "height") set it to "auto" for height auto-sizing
  * @property {"auto" | null} width [optional] (attribute: "width") set it to "auto" for width auto-sizing
@@ -46,11 +51,13 @@ export interface BrowserConfig {
  * @property {NapiModulesCall} onNapiModulesCall [optional] the NapiModule value handler.
  * @property {string[]} injectStyleRules [optional] the css rules which will be injected into shadowroot. Each items will be inserted by `insertRule` method. @see https://developer.mozilla.org/docs/Web/API/CSSStyleSheet/insertRule
  * @property {number} lynxGroupId [optional] (attribute: "lynx-group-id") the background shared context id, which is used to share webworker between different lynx cards
+ * @property {"document" | "page"} lynxGroupScope [optional] (attribute: "lynx-group-scope") how far views with the same lynxGroupId share a webworker. "document" (default) shares it within one document, "page" also shares it between the same-origin frames of the top-level page
  * @property {InitI18nResources} initI18nResources [optional] the complete set of i18nResources that on the container side, which can be obtained synchronously by _I18nResourceTranslation
  *
  * @event error lynx card fired an error
  * @event i18nResourceMissed i18n resource cache miss
  * @event devtoolMessage a devtool event dispatched by the background thread
+ * @event fetch a {@link LynxFetchEvent} fired before the view fetches a template bundle or an asynchronously loaded background script over http(s); call `respondWith()` to provide the response
  *
  * @example
  * HTML Example
@@ -81,6 +88,7 @@ export class LynxViewElement extends HTMLElement {
     'transform-vw',
     'transform-vh',
     'transform-rem',
+    'transform-sp',
   ];
   /**
    * @private
@@ -94,6 +102,48 @@ export class LynxViewElement extends HTMLElement {
   #url?: string;
 
   /**
+   * Enables profiling for this view when browser User Timing is available.
+   *
+   * Reflects the `is-profiling` attribute. An absent attribute or the value
+   * `"false"` disables profiling. Set this before loading the view. The value
+   * is read once per view instance; changes require reloading the view.
+   *
+   * @defaultValue false
+   * @example
+   * ```html
+   * <lynx-view is-profiling url="https://example.com/main.web.bundle"></lynx-view>
+   * ```
+   */
+  get isProfiling(): boolean {
+    const value = this.getAttribute('is-profiling');
+    return value !== null && value !== 'false';
+  }
+  set isProfiling(value: boolean) {
+    if (value) {
+      this.setAttribute('is-profiling', '');
+    } else {
+      this.removeAttribute('is-profiling');
+    }
+  }
+
+  /**
+   * Resolves image source and placeholder URLs before loading them.
+   *
+   * Set this synchronous hook before loading the view. It receives the original
+   * attribute value for images in this view's shadow root, including placeholder
+   * preloads and error fallbacks. Image attributes retain their original values.
+   * Images resolve their URLs again when connected or moved to another view.
+   * Changing the hook does not reload images that are already connected.
+   *
+   * @defaultValue undefined; image URLs are used unchanged.
+   * @example
+   * ```ts
+   * view.resolveResource = (src) => new URL(src, 'https://example.com/assets/').href;
+   * ```
+   */
+  declare resolveResource?: (src: string) => string;
+
+  /**
    * @public
    * @property nativeModulesMap
    * @default {}
@@ -101,6 +151,41 @@ export class LynxViewElement extends HTMLElement {
    * the lexical `console` for this view's background bundles.
    */
   nativeModulesMap: NativeModulesMap | undefined;
+
+  /**
+   * Per-module structured-cloneable initial data passed synchronously via the
+   * 3rd context argument (`{ initData }`) to background native module
+   * factories (`nativeModulesMap`).
+   *
+   * Set this property before loading the view. The value is read once per view
+   * instance; changes require reloading the view.
+   *
+   * @defaultValue undefined
+   */
+  nativeModulesInitData: NativeModulesInitData | undefined;
+
+  /**
+   * Host-provided modules exposed synchronously through main-thread `lynx.module(name)`.
+   *
+   * Set this property before loading the view for first-frame calls. Each lookup
+   * reads the current map, so replacing or removing modules takes effect on the
+   * next lookup. The host controls which methods are available and keeps any
+   * shared data in sync with the background thread.
+   *
+   * @defaultValue undefined
+   * @example
+   * ```ts
+   * view.mainThreadModules = {
+   *   DeviceInfo: {
+   *     invoke(method) {
+   *       if (method === 'getPlatform') return 'web';
+   *       throw new Error(`Unknown method: ${method}`);
+   *     },
+   *   },
+   * };
+   * ```
+   */
+  mainThreadModules: Record<string, MainThreadModule> | undefined;
 
   /**
    * @param
@@ -186,6 +271,24 @@ export class LynxViewElement extends HTMLElement {
       this.setAttribute('transform-rem', '');
     } else {
       this.removeAttribute('transform-rem');
+    }
+  }
+
+  #transformSP: boolean = false;
+  /**
+   * @public
+   * @property transformSP
+   * Enable evaluating sp unit to the current CSS var(--sp-unit)
+   */
+  get transformSP(): boolean {
+    return this.#transformSP;
+  }
+  set transformSP(val: boolean) {
+    this.#transformSP = val;
+    if (val) {
+      this.setAttribute('transform-sp', '');
+    } else {
+      this.removeAttribute('transform-sp');
     }
   }
 
@@ -344,6 +447,44 @@ export class LynxViewElement extends HTMLElement {
   }
 
   /**
+   * Selects how far views with the same `lynx-group-id` share a background
+   * worker.
+   *
+   * - `"document"` shares it between the views in this document.
+   * - `"page"` also shares it between the same-origin frames of a top-level
+   *   page. Other tabs never share it. Frames whose builds load different
+   *   worker scripts do not share it either.
+   *
+   * If all frames from this view up to the page are same-origin, the page owns
+   * a dedicated worker. Otherwise, such as when another site embeds several
+   * frames of this site, they use a shared worker. Its console is not part of
+   * the page's, and it needs `SharedWorker` support. If that is missing, or
+   * this frame is inside a shadow root of its parent, the view logs a warning
+   * and uses `"document"`.
+   *
+   * Reflects the `lynx-group-scope` attribute, and has no effect without
+   * `lynx-group-id`. The value is read once per view instance; changes require
+   * reloading the view.
+   *
+   * @defaultValue `"document"`
+   * @example
+   * ```html
+   * <lynx-view lynx-group-id="1" lynx-group-scope="page" url="https://example.com/main.web.bundle"></lynx-view>
+   * ```
+   */
+  get lynxGroupScope(): LynxGroupScope {
+    return (this.getAttribute('lynx-group-scope')
+      || 'document') as LynxGroupScope;
+  }
+  set lynxGroupScope(val: LynxGroupScope | undefined) {
+    if (val) {
+      this.setAttribute('lynx-group-scope', val);
+    } else {
+      this.removeAttribute('lynx-group-scope');
+    }
+  }
+
+  /**
    * @public
    * @method
    * update the `__initData` and trigger essential flow
@@ -388,6 +529,17 @@ export class LynxViewElement extends HTMLElement {
       type: eventName,
       data,
     });
+  }
+
+  /**
+   * @public
+   * @method
+   * send a structured-cloneable event to a background native module registered
+   * in `nativeModulesMap`, which can be received via `context.setEventHandler(handler)`
+   * in the module factory.
+   */
+  sendNativeModuleEvent(moduleName: string, data: unknown) {
+    this.#instance?.backgroundThread.sendNativeModuleEvent(moduleName, data);
   }
 
   /**
@@ -446,6 +598,9 @@ export class LynxViewElement extends HTMLElement {
           break;
         case 'transform-rem':
           this.transformREM = newValue !== 'false' && newValue !== null;
+          break;
+        case 'transform-sp':
+          this.transformSP = newValue !== 'false' && newValue !== null;
           break;
       }
     }
@@ -518,6 +673,10 @@ export class LynxViewElement extends HTMLElement {
             .adoptedStyleSheets.concat(styleSheet);
         }
         const mtsRealm = await mtsRealmPromise;
+        if (!this.#connected) {
+          this.#rendering = false;
+          return;
+        }
         if (this.#url) {
           const lynxViewInstance = import(
             /* webpackChunkName: "web-core-main-chunk" */
@@ -544,20 +703,29 @@ export class LynxViewElement extends HTMLElement {
               this.transformVW,
               this.transformVH,
               this.transformREM,
+              this.transformSP,
               this.browserConfig,
             );
           });
           templateManager.fetchBundle(
             this.#url,
             lynxViewInstance,
+            this,
             this.transformVW,
             this.transformVH,
             this.transformREM,
+            this.transformSP,
             undefined, // overrideConfig
           );
 
           const lynxGroupId = this.lynxGroupId;
-          this.#instance = await lynxViewInstance;
+          const instance = await lynxViewInstance;
+          if (!this.#connected) {
+            this.#rendering = false;
+            void instance[Symbol.asyncDispose]();
+            return;
+          }
+          this.#instance = instance;
           this.#rendering = false;
         }
       });
@@ -587,6 +755,9 @@ export class LynxViewElement extends HTMLElement {
     this.#upgradeProperty('transformVW');
     this.#upgradeProperty('transformVH');
     this.#upgradeProperty('transformREM');
+    this.#upgradeProperty('transformSP');
+    this.#upgradeProperty('isProfiling');
+    this.#upgradeProperty('lynxGroupScope');
     if (this.url) {
       this.#url = this.url;
     }

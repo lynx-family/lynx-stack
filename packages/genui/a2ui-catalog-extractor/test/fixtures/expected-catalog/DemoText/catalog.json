@@ -1,22 +1,25 @@
 {
   "DemoText": {
     "properties": {
+      "component": {
+        "const": "DemoText"
+      },
       "text": {
         "oneOf": [
           {
-            "type": "string"
-          },
-          {
             "type": "object",
             "properties": {
-              "path": {
+              "@path": {
                 "type": "string"
               }
             },
             "required": [
-              "path"
+              "@path"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "string"
           }
         ],
         "description": "Literal text or data path binding."
@@ -31,8 +34,10 @@
       }
     },
     "required": [
+      "component",
       "text"
     ],
-    "description": "Demo text fixture."
+    "description": "Demo text fixture.",
+    "type": "object"
   }
 }

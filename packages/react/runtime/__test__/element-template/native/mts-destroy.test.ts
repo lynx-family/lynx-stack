@@ -1,25 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { installOnMtsDestruction, onMtsDestruction } from '../../../src/element-template/native/mts-destroy.js';
+import { JsFunctionLifecycleManager } from '../../../src/worklet-runtime/run-on-background/lifecycle.js';
+import {
+  installOnMtsDestruction,
+  onMtsDestruction,
+  retireElementTemplateMainThreadForReload,
+} from '../../../src/element-template/native/mts-destroy.js';
 import {
   composeElementTemplateListAttributes,
   createElementTemplateListState,
-  registerElementTemplateListItem,
   registerElementTemplateListState,
 } from '../../../src/element-template/runtime/list/list.js';
 import {
+  getNextElementTemplateId,
+  reserveElementTemplateId,
+} from '../../../src/element-template/runtime/template/handle.js';
+import {
   attachMainThreadDynamicAttrRefsForSubtree,
+  applyPendingMainThreadRefAttachments,
   clearMainThreadDynamicAttrState,
   getMainThreadDynamicAttrState,
   initializeMainThreadDynamicAttrSlots,
 } from '../../../src/element-template/runtime/template/main-thread-dynamic-attr-state.js';
 import {
-  __etAttrPlanMap,
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
   clearEtAttrPlanMap,
 } from '../../../src/element-template/runtime/template/attr-slot-plan.js';
 import { elementTemplateRegistry } from '../../../src/element-template/runtime/template/registry.js';
+import { setEtAttrPlan } from '../test-utils/attr-slot-plan.js';
 
 type LynxWithNative = typeof globalThis & {
   lynx: {
@@ -42,26 +51,23 @@ describe('mts-destroy', () => {
 
   it('registers and unregisters destruction listener when native exists', () => {
     const g = globalThis as LynxWithNative;
-    const originalGetNative = g.lynx.getNative;
     const addEventListener = vi.fn();
     const removeEventListener = vi.fn();
 
-    g.lynx.getNative = () => ({ addEventListener, removeEventListener });
+    const native = { addEventListener, removeEventListener };
+    vi.stubGlobal('lynx', { ...g.lynx, getNative: () => native });
 
     installOnMtsDestruction();
-    expect(addEventListener).toHaveBeenCalledWith('__DestroyLifetime', onMtsDestruction);
-
-    onMtsDestruction();
-    expect(removeEventListener).toHaveBeenCalledWith('__DestroyLifetime', onMtsDestruction);
-
-    g.lynx.getNative = originalGetNative;
+    const listener = addEventListener.mock.calls.find(([type]) => type === '__DestroyLifetime')![1];
+    listener();
+    expect(removeEventListener).toHaveBeenCalledWith('__DestroyLifetime', listener);
   });
 
-  it('does not throw when native is missing', () => {
+  it('degrades to a no-op when Native destruction is unavailable', () => {
     const g = globalThis as LynxWithNative;
     const originalGetNative = g.lynx.getNative;
 
-    // Simulate missing native bridge
+    // Simulate legacy SDK (< 3.4) without lynx.getNative()
     g.lynx.getNative = undefined;
 
     expect(() => installOnMtsDestruction()).not.toThrow();
@@ -76,19 +82,101 @@ describe('mts-destroy', () => {
         performance: Partial<typeof lynx.performance>;
       };
     };
-    const originalGetNative = g.lynx.getNative;
     const originalPerformance = g.lynx.performance;
-    const removeEventListener = vi.fn();
 
     try {
-      g.lynx.getNative = () => ({ addEventListener: vi.fn(), removeEventListener });
       g.lynx.performance = {};
 
       expect(() => onMtsDestruction()).not.toThrow();
-      expect(removeEventListener).toHaveBeenCalledWith('__DestroyLifetime', onMtsDestruction);
     } finally {
-      g.lynx.getNative = originalGetNative;
       g.lynx.performance = originalPerformance;
+    }
+  });
+
+  it('disposes callback owners without allocating a replacement manager on terminal destruction', () => {
+    const previousWorkletImpl = globalThis.lynxWorkletImpl;
+    const previous = new JsFunctionLifecycleManager();
+    const clearFirstScreenWorkletRefMap = vi.fn();
+    const clearDelayedWorklets = vi.fn();
+    const oldCtx = { _wkltId: 'tap', _execId: 3 };
+    previous.addRef(3, oldCtx);
+    globalThis.lynxWorkletImpl = {
+      ...previousWorkletImpl,
+      _jsFunctionLifecycleManager: previous,
+      _refImpl: {
+        clearFirstScreenWorkletRefMap,
+      },
+      _eventDelayImpl: {
+        clearDelayedWorklets,
+      },
+    } as typeof globalThis.lynxWorkletImpl;
+    const dispatch = vi.spyOn(lynx.getJSContext(), 'dispatchEvent');
+    try {
+      onMtsDestruction();
+      expect(globalThis.lynxWorkletImpl._jsFunctionLifecycleManager).toBeUndefined();
+      expect(clearFirstScreenWorkletRefMap).toHaveBeenCalledTimes(1);
+      expect(clearDelayedWorklets).toHaveBeenCalledTimes(1);
+      previous.removeRef(3);
+      previous.fire();
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      dispatch.mockRestore();
+      globalThis.lynxWorkletImpl = previousWorkletImpl;
+    }
+  });
+
+  it('retires callback owners and recreates a fresh manager when retiring for entry reload', () => {
+    const g = globalThis as LynxWithNative;
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    const native = { addEventListener, removeEventListener };
+    vi.stubGlobal('lynx', { ...g.lynx, getNative: () => native });
+
+    installOnMtsDestruction();
+    const destroyListener = addEventListener.mock.calls.find(([type]) => type === '__DestroyLifetime')![1];
+
+    const previousWorkletImpl = globalThis.lynxWorkletImpl;
+    const previous = new JsFunctionLifecycleManager();
+    const clearFirstScreenWorkletRefMap = vi.fn();
+    const clearDelayedWorklets = vi.fn();
+    const oldCtx = { _wkltId: 'tap', _execId: 3 };
+    previous.addRef(3, oldCtx);
+    globalThis.lynxWorkletImpl = {
+      ...previousWorkletImpl,
+      _jsFunctionLifecycleManager: previous,
+      _refImpl: {
+        clearFirstScreenWorkletRefMap,
+      },
+      _eventDelayImpl: {
+        clearDelayedWorklets,
+      },
+    } as typeof globalThis.lynxWorkletImpl;
+    const dispatch = vi.spyOn(lynx.getJSContext(), 'dispatchEvent');
+    try {
+      retireElementTemplateMainThreadForReload();
+      expect(clearFirstScreenWorkletRefMap).toHaveBeenCalledTimes(1);
+      expect(clearDelayedWorklets).toHaveBeenCalledTimes(1);
+      const current = globalThis.lynxWorkletImpl._jsFunctionLifecycleManager!;
+      const next = { _wkltId: 'tap', _execId: 3 };
+      current.addRef(3, next);
+      expect(current).not.toBe(previous);
+      previous.removeRef(3);
+      previous.fire();
+      expect(dispatch).not.toHaveBeenCalled();
+      current.removeRef(3);
+      current.fire();
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+        type: 'Lynx.Worklet.releaseBackgroundWorkletCtx',
+        data: [3],
+      });
+
+      // The retired entry's destruction subscription must no longer fire on later host teardown.
+      destroyListener();
+      expect(clearFirstScreenWorkletRefMap).toHaveBeenCalledTimes(1);
+      expect(clearDelayedWorklets).toHaveBeenCalledTimes(1);
+    } finally {
+      dispatch.mockRestore();
+      globalThis.lynxWorkletImpl = previousWorkletImpl;
     }
   });
 
@@ -104,7 +192,7 @@ describe('mts-destroy', () => {
       },
     } as typeof globalThis.lynxWorkletImpl;
     elementTemplateRegistry.set(-1, registryRef);
-    __etAttrPlanMap._et_destroy = [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot];
+    setEtAttrPlan('_et_destroy', [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot]);
     initializeMainThreadDynamicAttrSlots(
       -1,
       '_et_destroy',
@@ -120,6 +208,8 @@ describe('mts-destroy', () => {
       ],
     );
     attachMainThreadDynamicAttrRefsForSubtree([{ uid: -1, ref: registryRef }]);
+    vi.mocked(__GetElementByAttrSlot).mockReturnValue({ id: 'actual-element' } as unknown as ElementRef);
+    applyPendingMainThreadRefAttachments();
 
     try {
       expect(elementTemplateRegistry.get(-1)).toBe(registryRef);
@@ -157,10 +247,57 @@ describe('mts-destroy', () => {
     expect(delayedBackgroundFunctionArray).toHaveLength(0);
   });
 
+  it('resets main-thread template id counter on destruction', () => {
+    expect(reserveElementTemplateId()).toBe(-1);
+    expect(reserveElementTemplateId()).toBe(-2);
+    expect(getNextElementTemplateId()).toBe(-3);
+
+    onMtsDestruction();
+
+    expect(getNextElementTemplateId()).toBe(-1);
+  });
+
+  it('still clears dynamic attr state and resets template id when a materialized main-thread ref cleanup throws', () => {
+    const registryRef = {} as ElementTemplateHandle;
+    const cleanupError = new Error('mt-ref cleanup failed');
+    const throwingRef: { _wkltId: string; _unmount?: () => void } = {
+      _wkltId: 'ref-cleanup',
+    };
+    expect(reserveElementTemplateId()).toBe(-1);
+    elementTemplateRegistry.set(-1, registryRef);
+    setEtAttrPlan('_et_throwing_destroy', [0, adaptMTEventAttrSlot, 1, adaptMTRefAttrSlot]);
+    initializeMainThreadDynamicAttrSlots(
+      -1,
+      '_et_throwing_destroy',
+      [
+        {
+          type: 'worklet',
+          value: { _wkltId: 'tap' },
+        },
+        {
+          type: 'main-thread-ref',
+          value: throwingRef,
+        },
+      ],
+    );
+    vi.stubGlobal(
+      'runWorklet',
+      vi.fn(() => () => {
+        throw cleanupError;
+      }),
+    );
+    attachMainThreadDynamicAttrRefsForSubtree([{ uid: -1, ref: registryRef }]);
+    vi.mocked(__GetElementByAttrSlot).mockReturnValue({ id: 'actual-element' } as unknown as ElementRef);
+    applyPendingMainThreadRefAttachments();
+
+    expect(() => onMtsDestruction()).toThrow(cleanupError);
+    expect(getMainThreadDynamicAttrState(-1, 0)).toBeUndefined();
+    expect(getMainThreadDynamicAttrState(-1, 1)).toBeUndefined();
+    expect(getNextElementTemplateId()).toBe(-1);
+  });
+
   it('marks list callbacks destroyed on main-thread runtime destruction', () => {
     const listRef = { __isNativeRef: true, id: 'list', __mockNativeId: 100 } as unknown as ElementTemplateHandle;
-    const itemRef = { __isNativeRef: true, id: 'item', __mockNativeId: 101 } as unknown as ElementTemplateHandle;
-    const listElement = { __isNativeRef: true, id: 'list-element' } as unknown as FiberElement;
     const insertNode = vi.fn();
     const removeNode = vi.fn();
     const flush = vi.fn();
@@ -168,21 +305,19 @@ describe('mts-destroy', () => {
     vi.stubGlobal('__RemoveNodeFromElementTemplate', removeNode);
     vi.stubGlobal('__FlushElementTree', flush);
     elementTemplateRegistry.set(100, listRef);
-    elementTemplateRegistry.set(101, itemRef);
-    registerElementTemplateListItem(101, itemRef, {
-      templateKey: '_et_item',
-      platformInfo: { 'item-key': 'a' },
-    });
-    const state = createElementTemplateListState([101]);
-    registerElementTemplateListState(100, state, false, listRef);
+    const state = createElementTemplateListState();
+    registerElementTemplateListState(100, state, listRef);
     const attrs = composeElementTemplateListAttributes(null, state);
-    const componentAtIndex = attrs['component-at-index'] as ComponentAtIndexCallback;
-    const enqueueComponent = attrs['enqueue-component'] as EnqueueComponentCallback;
+    const componentAtIndex = attrs['component-at-index'] as (listUid: number, itemUid: number) => void;
+    const enqueueComponent = attrs['enqueue-component'] as (listUid: number, itemUid: number) => void;
 
     onMtsDestruction();
 
-    expect(componentAtIndex(listElement, 7, 0, 91, false)).toBe(-1);
-    enqueueComponent(listElement, 7, 101);
+    expect(state.destroyed).toBe(true);
+    expect(state.holderRef).toBeNull();
+    expect(state.callbacks).not.toHaveProperty('componentAtIndexes');
+    expect(componentAtIndex(100, 101)).toBeUndefined();
+    enqueueComponent(100, 101);
     expect(insertNode).not.toHaveBeenCalled();
     expect(removeNode).not.toHaveBeenCalled();
     expect(flush).not.toHaveBeenCalled();
@@ -192,9 +327,9 @@ describe('mts-destroy', () => {
     vi.resetModules();
     const resetError = new Error('patch listener reset failed');
     const clear = vi.fn();
+    const addEventListener = vi.fn();
     const removeEventListener = vi.fn();
     const g = globalThis as LynxWithNative;
-    const originalGetNative = g.lynx.getNative;
 
     vi.doMock('../../../src/element-template/native/patch-listener.js', () => ({
       resetElementTemplatePatchListener: vi.fn(() => {
@@ -207,20 +342,19 @@ describe('mts-destroy', () => {
       },
     }));
 
-    try {
-      g.lynx.getNative = () => ({ addEventListener: vi.fn(), removeEventListener });
-      const { onMtsDestruction: onMtsDestructionWithThrowingReset } = await import(
-        '../../../src/element-template/native/mts-destroy.js'
-      );
+    const native = { addEventListener, removeEventListener };
+    vi.stubGlobal('lynx', { ...g.lynx, getNative: () => native });
+    const { installOnMtsDestruction: installWithThrowingReset } = await import(
+      '../../../src/element-template/native/mts-destroy.js'
+    );
 
-      expect(() => onMtsDestructionWithThrowingReset()).toThrow(resetError);
-      expect(clear).toHaveBeenCalledTimes(1);
-      expect(removeEventListener).toHaveBeenCalledWith(
-        '__DestroyLifetime',
-        onMtsDestructionWithThrowingReset,
-      );
-    } finally {
-      g.lynx.getNative = originalGetNative;
-    }
+    installWithThrowingReset();
+    const listener = addEventListener.mock.calls.find(([type]) => type === '__DestroyLifetime')![1];
+    expect(() => listener()).toThrow(resetError);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(removeEventListener).toHaveBeenCalledWith(
+      '__DestroyLifetime',
+      listener,
+    );
   });
 });

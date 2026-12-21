@@ -5,27 +5,29 @@ import '@lynx-js/react/hooks';
 import type { ComponentChild, ContainerNode, VNode } from 'preact';
 import { options, render } from 'preact';
 
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+
 import { callDestroyLifetimeFun } from './callDestroyLifetimeFun.js';
 import { injectCalledByNative } from './main-thread-api.js';
 import { installOnMtsDestruction } from './mts-destroy.js';
 import { installElementTemplatePatchListener } from './patch-listener.js';
 import { reloadBackground } from './reload-background.js';
+import { setupComponentStack } from '../../core/component-stack.js';
 import { runWithForceRootRender } from '../../core/forceRootRender.js';
 import { updateGlobalProps as updateGlobalPropsCore } from '../../core/globalProps.js';
 import { installMainThreadHooks } from '../../core/hooks/mainThreadImpl.js';
+import { setupSharedLynxEnv } from '../../core/lynx/env.js';
 import { updateCardData } from '../../core/lynx-update-data.js';
-import { setupComponentStack } from '../../shared/component-stack.js';
-import { lynxQueueMicrotask } from '../../utils.js';
+import { installTimingHooks } from '../../core/performance.js';
+import { lynxQueueMicrotask } from '../../shared/microtask.js';
 import { installElementTemplateCommitHook } from '../background/commit-hook.js';
-import { setupBackgroundElementTemplateDocument } from '../background/document.js';
 import { installElementTemplateHydrationListener } from '../background/hydration-listener.js';
 import { BackgroundPageRootInstance } from '../background/instance.js';
 import { installElementTemplateRenderScopeHooks } from '../background/render-scope.js';
 import { initElementTemplatePAPICallAlog } from '../debug/elementPAPICall.js';
 import { initProfileHook } from '../debug/profile.js';
-import { setupLynxEnv } from '../lynx/env.js';
-import { initTimingAPI } from '../lynx/performance.js';
-import { publicComponentEvent, publishEvent, resetEventStateForRuntime } from '../prop-adapters/event.js';
+import { installElementTemplateRefInitValueListener } from '../main-thread-ref-init-value.js';
+import { publishEvent, resetEventStateForRuntime } from '../prop-adapters/event.js';
 import { __root, setRoot } from '../runtime/page/root-instance.js';
 
 function forceRootRender(): void {
@@ -57,6 +59,7 @@ function init(): void {
   if (__MAIN_THREAD__) {
     installMainThreadHooks();
     injectCalledByNative();
+    installElementTemplateRefInitValueListener();
     installElementTemplatePatchListener();
     installOnMtsDestruction();
     if (__PROFILE__) {
@@ -71,26 +74,25 @@ function init(): void {
     options.requestAnimationFrame = lynxQueueMicrotask;
     console.log('experimental_useElementTemplate:', __USE_ELEMENT_TEMPLATE__);
     setRoot(new BackgroundPageRootInstance());
-    setupBackgroundElementTemplateDocument();
     installElementTemplateHydrationListener();
     resetEventStateForRuntime();
-    lynx.getApp().callDestroyLifetimeFun = callDestroyLifetimeFun;
-    lynx.getApp().publishEvent = publishEvent;
-    lynx.getApp().publicComponentEvent = publicComponentEvent;
-    lynx.getApp().updateGlobalProps = updateGlobalProps;
-    lynx.getApp().updateCardData = updateCardData;
-    lynx.getApp().onAppReload = reloadBackground;
+    const page = bindPage();
+    page.onDestroy(callDestroyLifetimeFun);
+    page.setEventHandler(publishEvent);
+    page.onGlobalPropsChanged(updateGlobalProps);
+    page.onUpdateData(updateCardData);
+    page.onReload(reloadBackground);
     installElementTemplateRenderScopeHooks();
     installElementTemplateCommitHook();
     if (process.env['NODE_ENV'] !== 'test') {
-      initTimingAPI();
+      installTimingHooks();
       if (lynx.performance?.isProfileRecording?.()) {
         initProfileHook();
       }
     }
   }
 
-  setupLynxEnv();
+  setupSharedLynxEnv();
 }
 
 init();

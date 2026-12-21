@@ -1,4 +1,5 @@
 import type { PageConfig } from '../../types/PageConfig.js';
+import type { TransferredResponse } from '../../types/FetchEvent.js';
 
 export interface DecodeWorkerMessage {
   type: string;
@@ -16,7 +17,26 @@ export interface LoadTemplateMessage extends DecodeWorkerMessage {
   transformVW: boolean;
   transformVH: boolean;
   transformREM: boolean;
+  transformSP: boolean;
   overrideConfig?: Record<string, string>;
+  /**
+   * The response a `fetch` event listener gave for `fetchUrl`. Without it the
+   * worker fetches `fetchUrl` itself.
+   */
+  response?: TransferredResponse;
+}
+
+export interface MarkupSourceMessage {
+  type: 'markupSource';
+  src: string;
+  response?: TransferredResponse;
+}
+
+export interface MarkupStylesMessage {
+  type: 'markupStyles';
+  sources: (string | Blob)[];
+  enableCSSSelector: boolean;
+  transforms: [boolean, boolean, boolean, boolean];
 }
 
 export interface SectionMessage extends DecodeWorkerMessage {
@@ -43,7 +63,11 @@ export interface ReadyMessage {
   type: 'ready';
 }
 
-export type WorkerMessage = LoadTemplateMessage | HeartbreakMessage;
+export type WorkerMessage =
+  | LoadTemplateMessage
+  | HeartbreakMessage
+  | MarkupSourceMessage
+  | MarkupStylesMessage;
 export type MainMessage =
   | SectionMessage
   | ErrorMessage

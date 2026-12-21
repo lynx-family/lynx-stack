@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '..';
 import { prettyFormatSnapshotPatch } from '../../../runtime/lib/snapshot/debug/formatPatch';
-import {
-  __globalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-} from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../../runtime/lib/snapshot/lifecycle/patch/snapshotPatch';
 
 describe('lynx global API', () => {
   it('getJSModule should work', () => {
@@ -53,7 +49,7 @@ describe('lynx global API', () => {
     const reportErrorCalls = lynxTestingEnv.backgroundThread.lynx.reportError.mock.calls;
 
     expect(() => render(<view />)).toThrowErrorMatchingInlineSnapshot(
-      `[Error: snapshotPatchApply failed: ctx not found, snapshot type: 'null'. You can set environment variable \`REACT_ALOG=true\` and restart your dev server for troubleshooting.]`,
+      `[Error: snapshotPatchApply failed: ctx not found, snapshot type: 'null', parent: { id: 10000000000, snapshot type: 'null', missing: true }, child: { id: 10000000000, snapshot type: 'null', missing: true }, operation: 'InsertBefore', commitId: 2, isHydration: true. You can set environment variable \`REACT_ALOG=true\` and restart your dev server for troubleshooting.]`,
     );
 
     const snapshotPatch = JSON.parse(callLepusMethodCalls[0][1]['data']).patchList[0].snapshotPatch;

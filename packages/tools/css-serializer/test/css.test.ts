@@ -46,6 +46,49 @@ describe('CSS', () => {
       `);
     });
 
+    test('flattens nested rules without cycling the css-tree list', () => {
+      const plugins = [
+        CSSPlugins.parserPlugins.removeFunctionWhiteSpace(),
+      ];
+      const trailingParent = cssChunksToMap(
+        [
+          `\
+.parent {
+  color: red;
+  .a { color: blue; }
+  .b { color: green; }
+}`,
+        ],
+        plugins,
+        true,
+      );
+      const followingSibling = cssChunksToMap(
+        [
+          `\
+.parent {
+  color: red;
+  .a { color: blue; }
+  .b { color: green; }
+}
+.next { color: black; }`,
+        ],
+        plugins,
+        true,
+      );
+
+      expect(getAllSelectors(trailingParent.cssMap[0])).toEqual([
+        '.parent',
+        '.parent .b',
+        '.parent .a',
+      ]);
+      expect(getAllSelectors(followingSibling.cssMap[0])).toEqual([
+        '.parent',
+        '.parent .b',
+        '.parent .a',
+        '.next',
+      ]);
+    });
+
     test('scoped styles only', () => {
       const { cssSource, cssMap } = cssChunksToMap(
         [

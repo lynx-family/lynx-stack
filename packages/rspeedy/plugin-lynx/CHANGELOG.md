@@ -1,5 +1,151 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.3.3
+
+### Patch Changes
+
+- Parse an optional top-level `<page>` element tree in `@lynx-js/lynx-xml`: ([#4562](https://github.com/lynx-family/lynx-stack/pull/4562))
+
+  - `@lynx-js/lynx-xml`: Tokenize `<page>` subtrees with `htmlparser2` (XML mode) and decode entities with `entities/decode`, exposing the parsed AST as `result.page` with UTF-16 `offset` on every node and attribute. Allow omitting `<script thread="main">` when `<page>` is present.
+    - **Type change (0.x breaking for existing TypeScript callers)**: `LynxXMLParseSuccess` is now a discriminated union (`type` instead of `interface`, so `interface X extends LynxXMLParseSuccess` no longer compiles and `result.mainThreadScript` is `string | undefined` unless narrowed). Callers that do not handle `<page>` should guard with `if (result.page !== undefined) { ... return; }` (or narrow on `if (result.page === undefined)`) to recover `result.mainThreadScript: string`.
+  - `@lynx-js/rsbuild-plugin`: Explicitly reject `<page>` until lowering support lands.
+- Updated dependencies [[`b49af4d`](https://github.com/lynx-family/lynx-stack/commit/b49af4d4f8be3abd9059641804baa1c2ff14d193), [`689bb01`](https://github.com/lynx-family/lynx-stack/commit/689bb01a2cba539b8492f0a020da14f79051fdd8), [`890be25`](https://github.com/lynx-family/lynx-stack/commit/890be25c4f0ecfde23cab5fe34fee414b708525a), [`9ede30e`](https://github.com/lynx-family/lynx-stack/commit/9ede30ecd55259f7e5212366c363f8c3e329d747), [`00c691f`](https://github.com/lynx-family/lynx-stack/commit/00c691f07494554848aa12e9f5e2c7926b49e308), [`4032d6b`](https://github.com/lynx-family/lynx-stack/commit/4032d6bf53b525d44693e2d4a06285a3005e2ea4), [`31dca31`](https://github.com/lynx-family/lynx-stack/commit/31dca31c8ca0d02bd07f0e970ddf177880e02265), [`b9aa6ca`](https://github.com/lynx-family/lynx-stack/commit/b9aa6ca026640647b8955bfc711e7d9306b066ef), [`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2), [`640115d`](https://github.com/lynx-family/lynx-stack/commit/640115deb3db9508f4f1dd0b7955d9282292cdcb), [`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794), [`de74310`](https://github.com/lynx-family/lynx-stack/commit/de743105278bf532b70c98be0983a566de4ccafe)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.7
+  - @lynx-js/template-webpack-plugin@0.17.0
+  - @lynx-js/lynx-xml@0.4.0
+  - @lynx-js/web-rsbuild-server-middleware@0.31.0
+  - @lynx-js/chunk-loading-webpack-plugin@0.4.4
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.7
+
+## 0.3.2
+
+### Patch Changes
+
+- Use the engine version declared by direct LynXML entries when encoding an external bundle. Fail the build if entries in the same bundle declare different versions. ([#4547](https://github.com/lynx-family/lynx-stack/pull/4547))
+
+- Apply the LynXML root `config` to single-entry Native and Web external bundles. For multi-entry bundles, move page options to `pluginLynxConfig` in the Rslib configuration. ([#4561](https://github.com/lynx-family/lynx-stack/pull/4561))
+- Updated dependencies [[`757cdee`](https://github.com/lynx-family/lynx-stack/commit/757cdeef3251b84949b1dc428e6eb7732392e36e), [`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30), [`122a95a`](https://github.com/lynx-family/lynx-stack/commit/122a95aeb763df3eed48da4eff0f0f3334ed6374)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.6
+  - @lynx-js/lynx-xml@0.3.0
+  - @lynx-js/template-webpack-plugin@0.16.13
+  - @lynx-js/web-rsbuild-server-middleware@0.30.0
+
+## 0.3.1
+
+### Patch Changes
+
+- Warn when an inline LynXML resource declares a different engine version from its host. Hosts using an older `@lynx-js/rsbuild-plugin` without LynXML document lookup skip this check. All hosts compile inline resources with the host bundle’s configured engine version. ([#4544](https://github.com/lynx-family/lynx-stack/pull/4544))
+- Updated dependencies [[`bd35c07`](https://github.com/lynx-family/lynx-stack/commit/bd35c073c86a06d48b4f805449e524217e34a4a7), [`d228380`](https://github.com/lynx-family/lynx-stack/commit/d22838033a9be749f03958e099d81ceea7f5e437), [`42cfe4d`](https://github.com/lynx-family/lynx-stack/commit/42cfe4d41adc9ffc72089f1be6f3f217fc8a0124)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.5
+  - @lynx-js/debug-metadata-rsbuild-plugin@0.2.5
+  - @lynx-js/lynx-xml@0.2.0
+  - @lynx-js/web-rsbuild-server-middleware@0.29.0
+  - @lynx-js/template-webpack-plugin@0.16.12
+
+## 0.3.0
+
+### Minor Changes
+
+- Support LynXML source entries in external bundles built with pluginLynx. ([#4447](https://github.com/lynx-family/lynx-stack/pull/4447))
+  Preserve the scope of minified main-thread external scripts when loading them into a host page.
+
+### Patch Changes
+
+- Support inline Island entries compiled into the current host or external Rslib bundle. Configure LynXML ([#4481](https://github.com/lynx-family/lynx-stack/pull/4481))
+  resources through `pluginIslands({ inline })` and reference them by ID, without
+  importing XML as JavaScript or fetching a separate bundle. Preserve first-frame
+  rendering, background readiness and independent instance lifecycles. External
+  entries retain their exports and include the inline resources' styles. Registries
+  stay local to each bundled Island runtime so independent bundles can reuse names.
+- Updated dependencies [[`b97866d`](https://github.com/lynx-family/lynx-stack/commit/b97866d3bc9874360f8a557d5a86f28c5507c2db)]:
+  - @lynx-js/debug-metadata-rsbuild-plugin@0.2.4
+  - @lynx-js/web-rsbuild-server-middleware@0.28.0
+  - @lynx-js/template-webpack-plugin@0.16.11
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`04df63c`](https://github.com/lynx-family/lynx-stack/commit/04df63cde670db0399e8628fa58438855b36d628)]:
+  - @lynx-js/template-webpack-plugin@0.16.10
+  - @lynx-js/web-rsbuild-server-middleware@0.27.0
+
+## 0.2.0
+
+### Minor Changes
+
+- Upgrade Rspack, Rsbuild, Rslib, and Rstest as one compatible toolchain. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+
+- Build Element PAPI applications directly from Rsbuild `source.entry` with `pluginLynx()` when the environment has no DSL template entries. A single page entry compiles for both threads with the `__MAIN_THREAD__` and `__BACKGROUND__` macros. Vanilla entries keep hot updates disabled and support native and Web encoding. ([#4374](https://github.com/lynx-family/lynx-stack/pull/4374))
+
+  Direct entries use the template encoder and runtime wrapper's existing default engine version, `3.2`. DSL plugins retain their own version configuration.
+
+  Remove the Vanilla plugin from the workspace and upgrade list. Declare the page through `source.entry` and use thread macros to select its setup functions.
+
+  Keep Vanilla fallback and DSL template assembly independent per environment. Report a conflict when an environment contains both layered and unlayered entries. Reject unsupported runtime, shared, or async chunk layouts instead of emitting incomplete thread bundles.
+
+### Patch Changes
+
+- Updated dependencies [[`ad2fdda`](https://github.com/lynx-family/lynx-stack/commit/ad2fdda99c1e18576736c7b4e138cc41f087d45a), [`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.4
+  - @lynx-js/template-webpack-plugin@0.16.9
+  - @lynx-js/web-rsbuild-server-middleware@0.26.9
+
+## 0.1.9
+
+### Patch Changes
+
+- Support opt-in Rsbuild polyfills for Lynx builds. Install `core-js` in the application and set `output.polyfill` to `usage` or `entry` to enable them. ([#4257](https://github.com/lynx-family/lynx-stack/pull/4257))
+- Updated dependencies [[`3119da7`](https://github.com/lynx-family/lynx-stack/commit/3119da7fd238c3df7d9df0f24909255b1c556008)]:
+  - @lynx-js/cache-events-webpack-plugin@0.2.3
+  - @lynx-js/web-rsbuild-server-middleware@0.26.8
+  - @lynx-js/template-webpack-plugin@0.16.8
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [[`a5159b3`](https://github.com/lynx-family/lynx-stack/commit/a5159b333471d821daf2c1707a0cffd4411bc301)]:
+  - @lynx-js/template-webpack-plugin@0.16.7
+  - @lynx-js/web-rsbuild-server-middleware@0.26.7
+
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies [[`70bcdf5`](https://github.com/lynx-family/lynx-stack/commit/70bcdf519a83fb2792fcc65ff739d893e96ecdc6), [`7d498ae`](https://github.com/lynx-family/lynx-stack/commit/7d498aece52a20e77abc19e2a4579333861c11da)]:
+  - @lynx-js/chunk-loading-webpack-plugin@0.4.3
+  - @lynx-js/webpack-dev-transport@0.4.1
+  - @lynx-js/web-rsbuild-server-middleware@0.26.6
+  - @lynx-js/template-webpack-plugin@0.16.6
+  - @lynx-js/cache-events-webpack-plugin@0.2.2
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.6
+
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [[`f3a9192`](https://github.com/lynx-family/lynx-stack/commit/f3a91921e53784b8255e5eda230ee8602648499e)]:
+  - @lynx-js/template-webpack-plugin@0.16.5
+  - @lynx-js/runtime-wrapper-webpack-plugin@0.2.5
+  - @lynx-js/web-rsbuild-server-middleware@0.26.5
+
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies [[`16b45de`](https://github.com/lynx-family/lynx-stack/commit/16b45defdc76e822086b5207c0c290d51224da0e)]:
+  - @lynx-js/template-webpack-plugin@0.16.4
+  - @lynx-js/web-rsbuild-server-middleware@0.26.4
+
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/web-rsbuild-server-middleware@0.26.3
+  - @lynx-js/template-webpack-plugin@0.16.3
+
 ## 0.1.3
 
 ### Patch Changes

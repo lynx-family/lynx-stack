@@ -36,35 +36,103 @@ export function createLynxCacheEventsSetupListRuntimeModule(
     override generate(): string {
       const { Template } = this.compilation!.compiler.webpack;
 
-      // Main thread: native calls `renderPage` before ReactLynx loads; cache
-      // it and replay against the real one from `onLoaded`.
+      // Share one setup item so both callbacks replay in arrival order.
       const setupList = this.isMainThread
         ? [
           `{
       name: 'renderPage',
       setup: () => {
-        const oldRenderPage = globalThis.renderPage;
-        const mockRenderPage = (...args) => {
-          if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
-            return oldRenderPage && oldRenderPage(...args);
-          }
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
-            type: 'renderPage',
-            data: { args },
+        const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
+        const engine = lynx.getEngine?.();
+        const gate = (name, type) => {
+          let callback = globalThis[name];
+          const invoke = (...args) => {
+            if (cache.loaded) return callback?.(...args);
+            if (name === 'updateGlobalProps') callback?.__lynxRebindHost?.();
+            cache.cachedActions.push({ type: name, data: { args } });
+          };
+          Object.defineProperty(globalThis, name, {
+            configurable: true,
+            get: () => invoke,
+            set: value => { callback = value; },
           });
+
+          // Native switches to Engine dispatch once a listener is registered.
+          const listeners = new Set();
+          const dispatch = event => {
+            for (const listener of listeners) listener(event);
+          };
+          const receive = event => {
+            if (cache.loaded) return dispatch(event);
+            cache.cachedActions.push({ type: name, data: { event } });
+          };
+          return {
+            type, listeners, receive,
+            restore() {
+              Object.defineProperty(globalThis, name, {
+                configurable: true, writable: true, value: callback,
+              });
+            },
+            replay({ args, event }) {
+              if (!event && typeof globalThis[name] === 'function') {
+                globalThis[name](...args);
+              } else if (listeners.size) {
+                dispatch(event ?? { type, data: args, origin: 'Engine' });
+              } else {
+                return;
+              }
+              // Only a replayed first screen needs the implicit native flush.
+              if (name === 'renderPage' && typeof __FlushElementTree === 'function') {
+                __FlushElementTree();
+              }
+            },
+          };
         };
-        globalThis.renderPage = mockRenderPage;
+        const render = gate('renderPage', '__RenderPage');
+        const props = gate('updateGlobalProps', '__UpdateGlobalProps');
+        let restoreEngine;
+        if (engine) {
+          const lookup = name => name === render.type ? render : name === props.type ? props : undefined;
+          const add = engine.addEventListener;
+          const remove = engine.removeEventListener;
+          const ownAdd = Object.getOwnPropertyDescriptor(engine, 'addEventListener');
+          const ownRemove = Object.getOwnPropertyDescriptor(engine, 'removeEventListener');
+          engine.addEventListener = function(name, listener) {
+            const target = restoreEngine && lookup(name);
+            if (!target) return add.apply(this, arguments);
+            if (!target.listeners.size) add.call(engine, name, target.receive);
+            target.listeners.add(listener);
+          };
+          engine.removeEventListener = function(name, listener) {
+            const target = lookup(name);
+            if (!target?.listeners.delete(listener)) return remove.apply(this, arguments);
+            if (!target.listeners.size) remove.call(engine, name, target.receive);
+          };
+          restoreEngine = () => {
+            if (ownAdd) engine.addEventListener = add;
+            else delete engine.addEventListener;
+            if (ownRemove) engine.removeEventListener = remove;
+            else delete engine.removeEventListener;
+            for (const { type, listeners, receive } of [render, props]) {
+              if (!listeners.size) continue;
+              remove.call(engine, type, receive);
+              for (const listener of listeners) add.call(engine, type, listener);
+              listeners.clear();
+            }
+            restoreEngine = undefined;
+          };
+        }
 
         return () => {
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'renderPage') {
-              // now the real renderPage installed by ReactLynx
-              globalThis.renderPage(...action.data.args);
+          render.restore();
+          props.restore();
+          try {
+            for (const action of cache.cachedActions) {
+              if (action.type === 'renderPage') render.replay(action.data);
+              if (action.type === 'updateGlobalProps') props.replay(action.data);
             }
-          });
-          // don't clobber ReactLynx's real renderPage
-          if (globalThis.renderPage === mockRenderPage) {
-            globalThis.renderPage = oldRenderPage;
+          } finally {
+            restoreEngine?.();
           }
         }
       },
@@ -80,56 +148,61 @@ export function createLynxCacheEventsSetupListRuntimeModule(
     }`,
         ]
         : [
-          `{
-      name: 'ttMethod',
-      setup: () => {
-        const tt = lynx.getApp();
-        const methodsToMock = [
-          'OnLifecycleEvent',
-          'publishEvent',
-          'publicComponentEvent',
-          'callDestroyLifetimeFun',
-          'updateGlobalProps',
-          'updateCardData',
-          'onAppReload',
-          'processCardConfig',
-        ];
-        const methodsToOldFn = {};
-        const methodsToMockFn = {};
-
-        methodsToMock.forEach(methodName => {
-          methodsToOldFn[methodName] = tt[methodName] && tt[methodName].bind(tt);
-          tt[methodName] = methodsToMockFn[methodName] = (...args) => {
-            if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
-              return methodsToOldFn[methodName]
-                && methodsToOldFn[methodName](...args);
-            }
-
-            ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
-              type: 'ttMethod',
-              data: {
-                type: methodName,
-                args,
+          `(() => {
+      // A wrapper may retain the previous method before installing itself.
+      // Once loaded, that reference must call its own predecessor without
+      // retaining setup()'s restore list or sibling slot closures.
+      const createGate = (cache, tt, methodName, fn) => (...args) => {
+        if (cache.loaded) return fn?.apply(tt, args);
+        cache.cachedActions.push({ type: 'ttMethod', data: { type: methodName, args } });
+      };
+      return {
+        name: 'ttMethod',
+        setup: () => {
+          const tt = lynx.getApp();
+          const methodsToMock = [
+            'OnLifecycleEvent',
+            'publishEvent',
+            'publicComponentEvent',
+            'callDestroyLifetimeFun',
+            'updateGlobalProps',
+            'updateCardData',
+            'onAppReload',
+            'processCardConfig',
+          ];
+          const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
+          const restore = [];
+          methodsToMock.forEach(methodName => {
+            const descriptor = Object.getOwnPropertyDescriptor(tt, methodName);
+            let current = tt[methodName];
+            let entry = createGate(cache, tt, methodName, current);
+            let assigned = false;
+            Object.defineProperty(tt, methodName, {
+              configurable: true,
+              enumerable: descriptor?.enumerable ?? true,
+              get: () => entry,
+              set: fn => {
+                assigned = true;
+                current = fn;
+                entry = createGate(cache, tt, methodName, fn);
               },
             });
+            restore.push(() => {
+              if (descriptor) Object.defineProperty(tt, methodName, descriptor);
+              else delete tt[methodName];
+              if (assigned) tt[methodName] = current;
+            });
+          });
+
+          return () => {
+            while (restore.length) restore.shift()();
+            for (const action of cache.cachedActions) {
+              if (action.type === 'ttMethod') tt[action.data.type]?.(...action.data.args);
+            }
           };
-        });
-        
-        return () => {
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'ttMethod') {
-              tt[action.data.type](...action.data.args);
-            }
-          });
-          // uninstall mocks so the closures over tt can be released
-          methodsToMock.forEach(methodName => {
-            if (tt[methodName] === methodsToMockFn[methodName]) {
-              tt[methodName] = methodsToOldFn[methodName];
-            }
-          });
-        }
-      },
-    }`,
+        },
+      };
+    })()`,
           `{
       name: 'performanceEvent',
       setup: () => {
@@ -177,53 +250,181 @@ export function createLynxCacheEventsSetupListRuntimeModule(
         }
       }
     }`,
-          `{
-      name: 'globalThis',
-      setup: () => {
-        const g = globalThis;
-        const methodsToMock = [
-          'loadDynamicComponent',
-        ];
-        const methodsToOldFn = {};
-        const methodsToMockFn = {};
-
-        methodsToMock.forEach(methodName => {
-          methodsToOldFn[methodName] = g[methodName] && g[methodName].bind(g);
-          g[methodName] = methodsToMockFn[methodName] = (...args) => {
-            if (${LynxRuntimeGlobals.lynxCacheEvents}.loaded) {
-              return methodsToOldFn[methodName]
-                && methodsToOldFn[methodName](...args);
+          `(() => {
+      // Keep the callback wrapper outside setup() and indirect through a
+      // clearable ref so a long-lived pending QueryComponent request never
+      // retains setup()'s closures after startup settles.
+      const wrapQueryCallback = (cache, flushRef, source, callback) =>
+        function(...args) {
+          if (!cache.loaded && flushRef.flush) {
+            const result = args[0];
+            const schema = result && result.detail && result.detail.schema;
+            let ret;
+            try {
+              flushRef.flush(source, schema);
+            } finally {
+              ret = callback.apply(this, args);
             }
+            return ret;
+          }
+          return callback.apply(this, args);
+        };
+      return {
+        name: 'globalThis',
+        setup: () => {
+          const g = globalThis;
+          const cache = ${LynxRuntimeGlobals.lynxCacheEvents};
+          const methodsToMock = [
+            'loadDynamicComponent',
+          ];
+          const methodsToOldFn = {};
+          const methodsToMockFn = {};
 
-            ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.push({
-              type: 'globalThisMethod',
-              data: {
-                type: methodName,
-                args,
-              },
-            });
-          };
-        });
-
-        return () => {
-          ${LynxRuntimeGlobals.lynxCacheEvents}.cachedActions.forEach(action => {
-            if (action.type === 'globalThisMethod') {
-              g[action.data.type](...action.data.args);
-            }
-          });
-          // uninstall mocks so the closures over globalThis can be released
           methodsToMock.forEach(methodName => {
-            if (g[methodName] === methodsToMockFn[methodName]) {
-              g[methodName] = methodsToOldFn[methodName];
-            }
+            methodsToOldFn[methodName] = g[methodName] && g[methodName].bind(g);
+            g[methodName] = methodsToMockFn[methodName] = (...args) => {
+              if (cache.loaded) {
+                return methodsToOldFn[methodName]
+                  && methodsToOldFn[methodName](...args);
+              }
+
+              cache.cachedActions.push({
+                type: 'globalThisMethod',
+                data: {
+                  type: methodName,
+                  args,
+                },
+              });
+            };
           });
-        }
-      },
-    }`,
+
+          // Pair with loadDynamicComponent caching: if BTS itself initiates a
+          // QueryComponent before startup settles (for example during initial
+          // render or a top-level await component import) and native resolves
+          // before onLoaded(), flush any buffered loadDynamicComponent call for
+          // that component right before invoking the callback so exports are
+          // populated without blocking startup on onLoaded().
+          const flushRef = {
+            flush: (source, schema) => {
+              const actions = cache.cachedActions;
+              if (!actions || !actions.length) {
+                return;
+              }
+              const toRun = [];
+              for (let i = 0; i < actions.length;) {
+                const action = actions[i];
+                const url = action
+                  && action.type === 'globalThisMethod'
+                  && action.data
+                  && action.data.type === 'loadDynamicComponent'
+                  ? action.data.args[1]
+                  : undefined;
+                if (
+                  url !== undefined
+                  && (url === source || (schema && url === schema))
+                ) {
+                  toRun.push(action.data.args);
+                  actions.splice(i, 1);
+                } else {
+                  i++;
+                }
+              }
+              if (!toRun.length) {
+                return;
+              }
+              const fn =
+                g.loadDynamicComponent === methodsToMockFn.loadDynamicComponent
+                  ? methodsToOldFn.loadDynamicComponent
+                  : g.loadDynamicComponent;
+              if (typeof fn === 'function') {
+                for (const args of toRun) {
+                  fn(...args);
+                }
+              }
+            },
+          };
+
+          let queryTarget;
+          let origQueryComponent;
+          let mockQueryComponent;
+          if (typeof lynx !== 'undefined' && lynx) {
+            if (typeof lynx.QueryComponent === 'function') {
+              queryTarget = lynx;
+            } else if (typeof lynx.getNativeLynx === 'function') {
+              const nativeLynx = lynx.getNativeLynx();
+              if (
+                nativeLynx && typeof nativeLynx.QueryComponent === 'function'
+              ) {
+                queryTarget = nativeLynx;
+              }
+            }
+          }
+          if (queryTarget) {
+            const target = queryTarget;
+            const original = target.QueryComponent;
+            const wrapped = function(source, callback) {
+              if (cache.loaded || typeof callback !== 'function') {
+                return original.apply(this || target, arguments);
+              }
+              const nextArgs = Array.prototype.slice.call(arguments);
+              nextArgs[1] = wrapQueryCallback(cache, flushRef, source, callback);
+              return original.apply(this || target, nextArgs);
+            };
+            try {
+              target.QueryComponent = wrapped;
+              origQueryComponent = original;
+              mockQueryComponent = wrapped;
+            } catch {
+              queryTarget = undefined;
+            }
+          }
+
+          return () => {
+            // Uninstall mocks and release flushRef before replaying so
+            // replayed calls observe real globals and closures can be GC'd.
+            flushRef.flush = undefined;
+            methodsToMock.forEach(methodName => {
+              if (g[methodName] === methodsToMockFn[methodName]) {
+                g[methodName] = methodsToOldFn[methodName];
+              }
+            });
+            if (
+              queryTarget && queryTarget.QueryComponent === mockQueryComponent
+            ) {
+              queryTarget.QueryComponent = origQueryComponent;
+            }
+
+            try {
+              cache.cachedActions.forEach(action => {
+                if (action.type === 'globalThisMethod') {
+                  const fn = g[action.data.type];
+                  if (typeof fn === 'function') {
+                    fn(...action.data.args);
+                  }
+                }
+              });
+            } finally {
+              queryTarget = undefined;
+              origQueryComponent = undefined;
+              mockQueryComponent = undefined;
+            }
+          };
+        },
+      };
+    })()`,
         ];
 
       return `// lynx cache events setup list
-${LynxRuntimeGlobals.lynxCacheEvents} = {};
+${
+        this.isMainThread
+          ? `// Establish compatibility globals before async entry dependencies run.
+globalThis.SystemInfo = lynx.SystemInfo ?? {};
+if (!('NativeModules' in globalThis)) {
+  globalThis.NativeModules = undefined;
+}
+`
+          : ''
+      }${LynxRuntimeGlobals.lynxCacheEvents} = {};
 ${LynxRuntimeGlobals.lynxCacheEventsSetupList} = ${
         Template.asString(
           '['

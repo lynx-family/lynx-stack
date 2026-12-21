@@ -19,9 +19,9 @@ import type { RuntimeConfigWebpackPluginOptions } from '@lynx-js/runtime-config-
 import { RuntimeWrapperWebpackPlugin } from '@lynx-js/runtime-wrapper-webpack-plugin'
 import {
   LynxEncodePlugin,
-  LynxTemplatePlugin,
   WebEncodePlugin,
 } from '@lynx-js/template-webpack-plugin'
+import type { LynxTemplatePlugin as LynxTemplatePluginClass } from '@lynx-js/template-webpack-plugin'
 
 import type { PluginReactLynxOptions } from './pluginReactLynx.js'
 import { resolveLazyBundleFetcher } from './resolveLazyBundleFetcher.js'
@@ -62,10 +62,13 @@ export function applyEntry(
 
     experimental_isLazyBundle,
     experimental_transformBuiltinAttributeNames,
+    experimental_reEvalJSOnReload,
   } = options
 
   const lazyBundleFetcher = resolveLazyBundleFetcher(targetSdkVersion)
   const runtimeConfig: RuntimeConfigWebpackPluginOptions = {}
+
+  runtimeConfig['globalPropsMode'] = globalPropsMode ?? 'reactive'
 
   if (experimental_transformBuiltinAttributeNames) {
     runtimeConfig['transformBuiltinAttributeNames'] =
@@ -73,6 +76,14 @@ export function applyEntry(
   }
 
   api.modifyBundlerChain(async (chain, { environment, isDev, isProd }) => {
+    // Rstest has no template engine. Application and library builds read the
+    // engine implementation after all user plugin setup hooks have run.
+    const { LynxTemplatePlugin } = api.context.callerName === 'rstest'
+      ? ReactWebpackPlugin.defaultOptions
+      // biome-ignore lint/correctness/useHookAtTopLevel: This is not a React hook.
+      : api.useExposed<{
+        LynxTemplatePlugin: typeof LynxTemplatePluginClass
+      }>(Symbol.for('LynxTemplatePlugin'))!
     const mainThreadChunks: string[] = []
     const entryPairs: Array<{ mainThread: string, background: string }> = []
 
@@ -276,6 +287,10 @@ export function applyEntry(
           },
           targetSdkVersion,
           experimental_isLazyBundle,
+          // External libraries share the host Lynx object and must not mark
+          // a legacy application entry as supporting re-evaluation.
+          experimental_reEvalJSOnReload: experimental_reEvalJSOnReload
+            && isApplication,
         }])
         .end()
         .plugin(`${LynxEncodePlugin.name}`)
@@ -298,9 +313,8 @@ export function applyEntry(
       extractStr = false
     }
 
-    const { resolve, version: runtimeVersion } = api.useExposed<
+    const { version: runtimeVersion } = api.useExposed<
       {
-        resolve: (request: string) => Promise<string>
         version: string
       }
     >(Symbol.for('@lynx-js/react/internal:resolve'))!
@@ -309,6 +323,7 @@ export function applyEntry(
       .plugin(PLUGIN_NAME_REACT)
       .after(PLUGIN_NAME_TEMPLATE)
       .use(ReactWebpackPlugin, [{
+        LynxTemplatePlugin,
         disableCreateSelectorQueryIncompatibleWarning: compat
           ?.disableCreateSelectorQueryIncompatibleWarning ?? false,
         firstScreenSyncTiming,
@@ -321,11 +336,9 @@ export function applyEntry(
         experimental_useElementTemplate:
           options.experimental_useElementTemplate,
         profile: getDefaultProfile(),
-        workletRuntimePath: await resolve(
-          `@lynx-js/react/${isDev ? 'worklet-dev-runtime' : 'worklet-runtime'}`,
-        ),
         lazyBundleFetcher,
         runtimeVersion,
+        experimental_reEvalJSOnReload,
       }])
 
     // Runtime config belongs to the page host. Standalone lazy bundles and
@@ -416,18 +429,41 @@ function getBackgroundFilename(
   }
 }
 
-function getHash(
+type FilenameHashConfig =
+  | boolean
+  | string
+  | {
+    enable?: boolean | 'always'
+    format?: string
+  }
+
+export function getHash(
   config: NormalizedEnvironmentConfig,
   isProd: boolean,
   experimental_isLazyBundle: boolean,
 ): string {
-  if (typeof config.output?.filenameHash === 'string') {
-    return config.output.filenameHash
-      ? `.[${config.output.filenameHash}]`
+  const filenameHash = config.output?.filenameHash as
+    | FilenameHashConfig
+    | undefined
+
+  if (typeof filenameHash === 'string') {
+    return filenameHash
+      ? `.[${filenameHash}]`
       : EMPTY_HASH
-  } else if (config.output?.filenameHash === false) {
+  } else if (filenameHash === false) {
     return EMPTY_HASH
-  } else if (isProd || experimental_isLazyBundle) {
+  } else if (typeof filenameHash === 'object' && filenameHash !== null) {
+    if (filenameHash.enable === false) {
+      return EMPTY_HASH
+    }
+    if (filenameHash.enable === true || filenameHash.enable === 'always') {
+      return filenameHash.format
+        ? `.[${filenameHash.format}]`
+        : DEFAULT_FILENAME_HASH
+    }
+  }
+
+  if (isProd || experimental_isLazyBundle) {
     // In standalone lazy bundle mode, due to an internal bug of `lynx.requireModule`,
     // it will cache module with same path (eg. `/.lynx/main/background.js`)
     // even they have different entryName (eg. `__Card__` and `http://[ip]:[port]/main/template.js`)

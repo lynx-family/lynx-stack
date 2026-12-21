@@ -1,6 +1,11 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
 <style>
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
 .weather-card {
   width: 100%;
   height: 100vh;
@@ -49,6 +54,7 @@
   width: 58px;
   height: 58px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   border-radius: 29px;
@@ -204,6 +210,7 @@
 .refresh-button {
   height: 46px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   margin-top: 14px;
@@ -222,250 +229,128 @@
   font-weight: 800;
 }
 </style>
+<page class="root">
+  <scroll-view class="weather-card" scroll-orientation="vertical">
+    <view class="hero">
+      <view class="top-row">
+        <view class="location-block">
+          <text class="location-label">CURRENT LOCATION</text>
+          <text id="location" class="location">Tokyo</text>
+        </view>
+        <text class="condition-icon">☀</text>
+      </view>
+      <view class="temperature-row">
+        <text id="temperature" class="temperature">--°</text>
+        <view class="condition-copy">
+          <text id="condition" class="condition">Loading forecast</text>
+          <text id="range" class="range">H --° · L --°</text>
+        </view>
+      </view>
+      <view id="cities" class="city-tabs">
+        <view class="city-tab selected" aria-label="Load Tokyo forecast">
+          <text class="city-tab-text selected">Tokyo</text>
+        </view>
+        <view class="city-tab second" aria-label="Load Singapore forecast">
+          <text class="city-tab-text">Singapore</text>
+        </view>
+        <view class="city-tab third" aria-label="Load Paris forecast">
+          <text class="city-tab-text">Paris</text>
+        </view>
+      </view>
+    </view>
+    <view class="details">
+      <text id="status" class="background-status">BACKGROUND THREAD · CALCULATING…</text>
+      <view class="metrics">
+        <view class="metric">
+          <text class="metric-label">HUMIDITY</text>
+          <text id="humidity" class="metric-value">--%</text>
+          <view class="bar-track"><view id="humidity-bar" class="bar-fill"/></view>
+        </view>
+        <view class="metric second">
+          <text class="metric-label">WIND</text>
+          <text id="wind" class="metric-value">-- km/h</text>
+          <view class="bar-track"><view id="wind-bar" class="bar-fill wind"/></view>
+        </view>
+      </view>
+      <text id="advisory" class="advisory">Preparing a local recommendation from the hourly sample.</text>
+      <view id="refresh" class="refresh-button" aria-label="Refresh weather in background thread">
+        <text class="refresh-button-text">Refresh forecast</text>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
-const engine = lynx.getEngine();
-const backgroundThread = lynx.getJSContext();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
-const tapOptions = {};
-const forecastRequestEventName = "WeatherForecastRequest";
-const forecastResultEventName = "WeatherForecastResult";
-const renderPageEventName = "__RenderPage";
-const destroyLifetimeEventName = "__DestroyLifetime";
-
-const cities = ["Tokyo", "Singapore", "Paris"];
-let selectedCity = 0;
-let activeRequestId = 0;
-let rendered = false;
-let locationText;
-let temperatureText;
-let conditionText;
-let rangeText;
-let statusText;
-let humidityText;
-let windText;
-let humidityBar;
-let windBar;
-let advisoryText;
-const cityTabs = [];
-const cityTabTexts = [];
-const buttonListeners = [];
-
-function createText(className, value) {
-  const text = __CreateText(pageId);
-  __SetClasses(text, className);
-  __AppendElement(text, __CreateRawText(value));
-  return text;
-}
-
-function replaceText(text, value) {
-  __ReplaceElements(text, [__CreateRawText(value)], __GetChildren(text));
-}
-
-function bindTap(node, handler) {
-  __AddEventListener(node, "tap", handler, tapOptions);
-  buttonListeners.push({ node, handler });
-}
-
-function updateCityTabs() {
-  for (let index = 0; index < cityTabs.length; index += 1) {
-    const position = index === 1 ? "second" : index === 2 ? "third" : "";
-    const selected = index === selectedCity;
-    __SetClasses(
-      cityTabs[index],
-      `city-tab ${position}${selected ? " selected" : ""}`,
-    );
-    __SetClasses(
-      cityTabTexts[index],
-      selected ? "city-tab-text selected" : "city-tab-text",
-    );
+const stopRender = LynxRuntime.onRenderPage(() => {
+  stopRender();
+  const page = __GetPageElement();
+  const find = id => __QuerySelector(page, "#" + id, {});
+  const cities = ["Tokyo", "Singapore", "Paris"];
+  const tabs = __GetChildren(find("cities"));
+  const humidityBar = find("humidity-bar");
+  const windBar = find("wind-bar");
+  const fields = {};
+  for (const id of ["location", "temperature", "condition", "range", "status", "humidity", "wind", "advisory"]) {
+    fields[id] = __GetChildren(find(id))[0];
   }
-}
+  let selectedCity = 0;
+  let activeRequestId = 0;
 
-function requestForecast(cityIndex) {
-  selectedCity = cityIndex;
-  activeRequestId += 1;
-  updateCityTabs();
-  replaceText(locationText, cities[selectedCity]);
-  replaceText(statusText, "BACKGROUND THREAD · CALCULATING…");
-  replaceText(advisoryText, "Refreshing the hourly sample in the background.");
-  __FlushElementTree();
+  function setText(id, text) {
+    __SetAttribute(fields[id], "text", text);
+  }
 
-  backgroundThread.dispatchEvent({
-    type: forecastRequestEventName,
-    data: {
+  function requestForecast() {
+    LynxRuntime.sendMessage("WeatherForecastRequest", {
       city: cities[selectedCity],
-      requestId: activeRequestId,
-    },
+      requestId: ++activeRequestId,
+    });
+  }
+
+  LynxRuntime.onMessage("WeatherForecastResult", result => {
+    if (!result || result.requestId !== activeRequestId) return;
+    setText("temperature", `${result.temperature}°`);
+    setText("condition", result.condition);
+    setText("range", `H ${result.high}° · L ${result.low}°`);
+    setText("humidity", `${result.humidity}%`);
+    setText("wind", `${result.wind} km/h`);
+    setText("advisory", result.advisory);
+    setText("status", "BACKGROUND THREAD · UPDATED NOW");
+    __SetInlineStyles(humidityBar, `width: ${result.humidity}%;`);
+    __SetInlineStyles(windBar, `width: ${Math.min(result.wind * 3, 100)}%;`);
+    LynxRuntime.flushElementTree();
   });
-}
 
-function onForecastResult(event) {
-  const result = event.data;
-  if (!result || result.requestId !== activeRequestId) return;
-  replaceText(temperatureText, `${result.temperature}°`);
-  replaceText(conditionText, result.condition);
-  replaceText(rangeText, `H ${result.high}° · L ${result.low}°`);
-  replaceText(statusText, "BACKGROUND THREAD · UPDATED NOW");
-  replaceText(humidityText, `${result.humidity}%`);
-  replaceText(windText, `${result.wind} km/h`);
-  replaceText(advisoryText, result.advisory);
-  __SetInlineStyles(humidityBar, `width: ${result.humidity}%;`);
-  __SetInlineStyles(windBar, `width: ${Math.min(result.wind * 3, 100)}%;`);
-  __FlushElementTree();
-}
-
-function createCityTab(city, index) {
-  const tab = __CreateView(pageId);
-  const position = index === 1 ? "second" : index === 2 ? "third" : "";
-  __SetClasses(
-    tab,
-    `city-tab ${position}${index === selectedCity ? " selected" : ""}`,
-  );
-  __SetAttribute(tab, "aria-label", `Load ${city} forecast`);
-  const label = createText(
-    index === selectedCity ? "city-tab-text selected" : "city-tab-text",
-    city,
-  );
-  __AppendElement(tab, label);
-  cityTabs.push(tab);
-  cityTabTexts.push(label);
-  bindTap(tab, () => requestForecast(index));
-  return tab;
-}
-
-function createMetric(className, label, value, barClass) {
-  const metric = __CreateView(pageId);
-  __SetClasses(metric, className);
-  __AppendElement(metric, createText("metric-label", label));
-  const valueNode = createText("metric-value", value);
-  __AppendElement(metric, valueNode);
-  const track = __CreateView(pageId);
-  __SetClasses(track, "bar-track");
-  const fill = __CreateView(pageId);
-  __SetClasses(fill, barClass);
-  __AppendElement(track, fill);
-  __AppendElement(metric, track);
-  return { metric, valueNode, fill };
-}
-
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  const card = __CreateScrollView(pageId);
-  __SetClasses(card, "weather-card");
-  __SetAttribute(card, "scroll-orientation", "vertical");
-  const hero = __CreateView(pageId);
-  __SetClasses(hero, "hero");
-
-  const top = __CreateView(pageId);
-  __SetClasses(top, "top-row");
-  const locationBlock = __CreateView(pageId);
-  __SetClasses(locationBlock, "location-block");
-  __AppendElement(locationBlock, createText("location-label", "CURRENT LOCATION"));
-  locationText = createText("location", "Tokyo");
-  __AppendElement(locationBlock, locationText);
-  __AppendElement(top, locationBlock);
-  __AppendElement(top, createText("condition-icon", "☀"));
-  __AppendElement(hero, top);
-
-  const temperatureRow = __CreateView(pageId);
-  __SetClasses(temperatureRow, "temperature-row");
-  temperatureText = createText("temperature", "--°");
-  __AppendElement(temperatureRow, temperatureText);
-  const conditionCopy = __CreateView(pageId);
-  __SetClasses(conditionCopy, "condition-copy");
-  conditionText = createText("condition", "Loading forecast");
-  rangeText = createText("range", "H --° · L --°");
-  __AppendElement(conditionCopy, conditionText);
-  __AppendElement(conditionCopy, rangeText);
-  __AppendElement(temperatureRow, conditionCopy);
-  __AppendElement(hero, temperatureRow);
-
-  const cityTabsView = __CreateView(pageId);
-  __SetClasses(cityTabsView, "city-tabs");
-  for (let index = 0; index < cities.length; index += 1) {
-    __AppendElement(cityTabsView, createCityTab(cities[index], index));
+  function bind(node, tap) {
+    const options = {};
+    __AddEventListener(node, "tap", tap, options);
+    LynxRuntime.onDestroy(() => __RemoveEventListener(node, "tap", tap, options));
   }
-  __AppendElement(hero, cityTabsView);
-  __AppendElement(card, hero);
 
-  const details = __CreateView(pageId);
-  __SetClasses(details, "details");
-  statusText = createText("background-status", "BACKGROUND THREAD · WAITING");
-  __AppendElement(details, statusText);
-
-  const metrics = __CreateView(pageId);
-  __SetClasses(metrics, "metrics");
-  const humidity = createMetric("metric", "HUMIDITY", "--%", "bar-fill");
-  humidityText = humidity.valueNode;
-  humidityBar = humidity.fill;
-  __AppendElement(metrics, humidity.metric);
-  const wind = createMetric(
-    "metric second",
-    "WIND",
-    "-- km/h",
-    "bar-fill wind",
-  );
-  windText = wind.valueNode;
-  windBar = wind.fill;
-  __AppendElement(metrics, wind.metric);
-  __AppendElement(details, metrics);
-
-  advisoryText = createText(
-    "advisory",
-    "Preparing a local recommendation from the hourly sample.",
-  );
-  __AppendElement(details, advisoryText);
-
-  const refresh = __CreateView(pageId);
-  __SetClasses(refresh, "refresh-button");
-  __SetAttribute(refresh, "aria-label", "Refresh weather in background thread");
-  __AppendElement(refresh, createText("refresh-button-text", "Refresh forecast"));
-  bindTap(refresh, () => requestForecast(selectedCity));
-  __AppendElement(details, refresh);
-  __AppendElement(card, details);
-  __AppendElement(page, card);
-
-  requestForecast(0);
-}
-
-function cleanup() {
-  backgroundThread.dispatchEvent({ type: destroyLifetimeEventName });
-  backgroundThread.removeEventListener(
-    forecastResultEventName,
-    onForecastResult,
-  );
-  for (const { node, handler } of buttonListeners.splice(0)) {
-    __RemoveEventListener(node, "tap", handler, tapOptions);
+  function refresh() {
+    setText("status", "BACKGROUND THREAD · CALCULATING…");
+    setText("advisory", "Refreshing the hourly sample in the background.");
+    LynxRuntime.flushElementTree();
+    requestForecast();
   }
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener(destroyLifetimeEventName, cleanup);
-  cityTabs.length = 0;
-  cityTabTexts.length = 0;
-  locationText = undefined;
-  temperatureText = undefined;
-  conditionText = undefined;
-  rangeText = undefined;
-  statusText = undefined;
-  humidityText = undefined;
-  windText = undefined;
-  humidityBar = undefined;
-  windBar = undefined;
-  advisoryText = undefined;
-}
 
-backgroundThread.addEventListener(forecastResultEventName, onForecastResult);
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener(destroyLifetimeEventName, cleanup);
+  tabs.forEach((tab, index) => {
+    bind(tab, () => {
+      selectedCity = index;
+      setText("location", cities[index]);
+      tabs.forEach((button, i) => {
+        const suffix = i === index ? " selected" : "";
+        __SetClasses(button, ["city-tab", "city-tab second", "city-tab third"][i] + suffix);
+        __SetClasses(__GetChildren(button)[0], "city-tab-text" + suffix);
+      });
+      refresh();
+    });
+  });
+  bind(find("refresh"), refresh);
+  requestForecast();
+});
 </script>
 <script thread="background">
-const mainThread = lynx.getCoreContext();
-const forecastRequestEventName = "WeatherForecastRequest";
-const forecastResultEventName = "WeatherForecastResult";
-const destroyLifetimeEventName = "__DestroyLifetime";
-
+const background = LynxRuntime.bindPage();
 const samples = {
   Tokyo: {
     hourly: [21, 23, 25, 24, 22],
@@ -495,53 +380,31 @@ const samples = {
     advisory: "Breezy on exposed streets. The clearest window starts around 15:00.",
   },
 };
-
 let forecastTimer;
 
-function onForecastRequest(event) {
-  const request = event.data;
-  if (
-    !request
-    || typeof request.city !== "string"
-    || typeof request.requestId !== "number"
-  ) return;
+background.onMessage("WeatherForecastRequest", request => {
+  if (!request || typeof request.requestId !== "number") return;
   const sample = samples[request.city];
-  if (!sample) return;
-
+  if (!sample || !Array.isArray(sample.hourly)) return;
   if (forecastTimer !== undefined) clearTimeout(forecastTimer);
   forecastTimer = setTimeout(() => {
     forecastTimer = undefined;
+    if (background.isDestroyed()) return;
     const total = sample.hourly.reduce((sum, value) => sum + value, 0);
-    const temperature = Math.round(total / sample.hourly.length);
-    mainThread.dispatchEvent({
-      type: forecastResultEventName,
-      data: {
-        requestId: request.requestId,
-        temperature,
-        condition: sample.condition,
-        high: sample.high,
-        low: sample.low,
-        humidity: sample.humidity,
-        wind: sample.wind,
-        advisory: sample.advisory,
-      },
+    background.sendMessage("WeatherForecastResult", {
+      requestId: request.requestId,
+      temperature: Math.round(total / sample.hourly.length),
+      condition: sample.condition,
+      high: sample.high,
+      low: sample.low,
+      humidity: sample.humidity,
+      wind: sample.wind,
+      advisory: sample.advisory,
     });
   }, 260);
-}
-
-function cleanup() {
-  mainThread.removeEventListener(
-    forecastRequestEventName,
-    onForecastRequest,
-  );
-  mainThread.removeEventListener(destroyLifetimeEventName, cleanup);
-  if (forecastTimer !== undefined) {
-    clearTimeout(forecastTimer);
-    forecastTimer = undefined;
-  }
-}
-
-mainThread.addEventListener(forecastRequestEventName, onForecastRequest);
-mainThread.addEventListener(destroyLifetimeEventName, cleanup);
+});
+background.onDestroy(() => {
+  if (forecastTimer !== undefined) clearTimeout(forecastTimer);
+});
 </script>
 </lynx>

@@ -2,15 +2,15 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { createRunOnMainThread } from '../../../core/thread-function-call/main-thread.js';
+import {
+  createRunOnMainThread,
+  takeDelayedRunOnMainThreadData,
+} from '../../../core/thread-function-call/main-thread.js';
+import { resetFunctionCallReturnListener } from '../../../core/thread-function-call/return-value.js';
 import { isRendering } from '../../lifecycle/isRendering.js';
-import { __globalSnapshotPatch } from '../../lifecycle/patch/snapshotPatch.js';
+import { pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 
-const runOnMainThreadImpl = createRunOnMainThread({
-  shouldDispatchRunOnMainThreadDirectly() {
-    return __globalSnapshotPatch !== undefined && !isRendering.value;
-  },
-});
+let runOnMainThreadImpl: ReturnType<typeof createRunOnMainThread> | undefined;
 
 /**
  * `runOnMainThread` allows triggering main thread functions on the main thread asynchronously.
@@ -29,9 +29,23 @@ const runOnMainThreadImpl = createRunOnMainThread({
  * }
  * ```
  * @public
+ *
+ * @group Functions
  */
 export function runOnMainThread<R, Fn extends (...args: any[]) => R>(
   fn: Fn,
 ): (...args: Parameters<Fn>) => Promise<R> {
-  return runOnMainThreadImpl(fn);
+  if (__LEPUS__) {
+    throw new Error('runOnMainThread can only be used on the background thread.');
+  }
+  return (runOnMainThreadImpl ??= createRunOnMainThread({
+    shouldDispatchRunOnMainThreadDirectly() {
+      return pageSnapshotRoot.patch !== undefined && !isRendering.value;
+    },
+  }))(fn);
+}
+
+export function resetSnapshotMainThreadFunctionRuntime(): void {
+  takeDelayedRunOnMainThreadData();
+  resetFunctionCallReturnListener();
 }

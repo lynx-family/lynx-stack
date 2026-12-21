@@ -1,4 +1,4 @@
-import { afterAll, describe, test, expect } from '@rstest/core';
+import { afterAll, describe, test, expect, rstest } from '@rstest/core';
 import { MessageChannel, Worker } from 'node:worker_threads';
 
 import { Rpc } from '../src/index.js';
@@ -164,5 +164,28 @@ describe('rpc tests', () => {
     const rpc = new Rpc(undefined, 'test');
     rpc.registerHandler(addAsync, async (a, b) => a + b);
     rpc.removeHandler(addAsync);
+  });
+
+  test.each([
+    ['succeeds', false],
+    ['fails', true],
+  ])('removes the return handler after a call %s', async (_, failed) => {
+    const port = { postMessage: rstest.fn() } as unknown as MessagePort;
+    const rpc = new Rpc(port, 'test');
+    const call = rpc.invoke(addAsync, [2, 3]);
+    const { retId } = rstest.mocked(port.postMessage).mock.calls[0]![0];
+    const reply = new MessageEvent('message', {
+      data: { name: retId, data: [5, failed], sync: false },
+    });
+
+    port.onmessage!(reply);
+    await expect(call.then(() => false, () => true)).resolves.toBe(failed);
+
+    // Messages without a handler are kept for the next one. If the old handler
+    // were still there, it would take this message instead.
+    port.onmessage!(reply);
+    const nextHandler = rstest.fn();
+    rpc.registerHandler({ ...addAsync, name: retId }, nextHandler);
+    expect(nextHandler).toHaveBeenCalledExactlyOnceWith(5, failed);
   });
 });

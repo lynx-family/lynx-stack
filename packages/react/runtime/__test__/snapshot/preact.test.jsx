@@ -1,15 +1,9 @@
+import { pageSnapshotRoot } from '../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { cloneElement, Component, render } from 'preact';
 import { Suspense, lazy } from 'preact/compat';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setupBackgroundDocument, setupDocument } from '../../src/document';
-import { globalBackgroundSnapshotInstancesToRemove } from '../../src/snapshot/lifecycle/patch/commit';
-import {
-  deinitGlobalSnapshotPatch,
-  initGlobalSnapshotPatch,
-  SnapshotOperation,
-  takeGlobalSnapshotPatch,
-} from '../../src/snapshot/lifecycle/patch/snapshotPatch';
+import { SnapshotOperation } from '../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { runWithForce } from '../../src/snapshot/lynx/tt';
 import {
   SnapshotInstance,
@@ -93,9 +87,6 @@ function collectSnapshotPatchOps(patch) {
       case SnapshotOperation.DEV_ONLY_AddSnapshot:
         i += 2;
         break;
-      case SnapshotOperation.DEV_ONLY_RegisterWorklet:
-        i += 2;
-        break;
       case SnapshotOperation.DEV_ONLY_SetSnapshotEntryName:
         i += 2;
         break;
@@ -113,7 +104,6 @@ describe('document', () => {
   let preToJSON;
   beforeAll(() => {
     globalEnvManager.switchToMainThread();
-    setupDocument();
     setupPage(__CreatePage('0', 0));
 
     preToJSON = SnapshotInstance.prototype.toJSON;
@@ -126,7 +116,7 @@ describe('document', () => {
 
   beforeEach(() => {
     snapshotInstanceManager.clear();
-    scratch = document.createElement('root');
+    scratch = new SnapshotInstance('root');
   });
 
   afterEach(() => {
@@ -350,12 +340,11 @@ describe('document', () => {
 });
 
 describe('document - background', () => {
-  /** @type {SnapshotInstance} */
+  /** @type {BackgroundSnapshotInstance} */
   let scratch;
 
   beforeAll(() => {
     globalEnvManager.switchToMainThread();
-    setupBackgroundDocument();
     setupPage(__CreatePage('0', 0));
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -366,7 +355,7 @@ describe('document - background', () => {
   });
 
   beforeEach(() => {
-    scratch = document.createElement('root');
+    scratch = new BackgroundSnapshotInstance('root');
   });
 
   afterEach(() => {
@@ -428,7 +417,7 @@ describe('document - background', () => {
           6,
         ]
       `);
-    expect(globalBackgroundSnapshotInstancesToRemove).toMatchInlineSnapshot(`
+    expect(pageSnapshotRoot.removals).toMatchInlineSnapshot(`
       [
         2,
       ]
@@ -537,7 +526,7 @@ describe('document - background', () => {
       </root>
     `);
 
-    initGlobalSnapshotPatch();
+    pageSnapshotRoot.patch = [];
     render(jsx(vi.fn()), scratch);
     expect(scratch).toMatchInlineSnapshot(`
       <root>
@@ -546,8 +535,8 @@ describe('document - background', () => {
         />
       </root>
     `);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`);
-    deinitGlobalSnapshotPatch();
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`[]`);
+    pageSnapshotRoot.patch = undefined;
 
     delete BackgroundSnapshotInstance.prototype.toJSON;
   });
@@ -779,13 +768,17 @@ describe('document - dual-runtime', () => {
       </view>
     );
 
-    setupDocument();
-    const root = document.createElement('root');
-    render(jsx('World'), root);
+    const root = new SnapshotInstance('root');
+    const backgroundRoot = new BackgroundSnapshotInstance('root');
+    const mainDocument = root.ownerDocument;
+    expect(mainDocument).not.toBe(backgroundRoot.ownerDocument);
 
-    setupBackgroundDocument();
-    const backgroundRoot = document.createElement('root');
+    render(jsx('World'), root);
+    expect(root.childNodes[0]).toBeInstanceOf(SnapshotInstance);
+    expect(root.ownerDocument).toBe(mainDocument);
+    expect(root.childNodes[0].ownerDocument).toBe(mainDocument);
     render(jsx('World'), backgroundRoot);
+    expect(backgroundRoot.childNodes[0]).toBeInstanceOf(BackgroundSnapshotInstance);
     render(jsx('W0rld_'), backgroundRoot);
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;
@@ -853,10 +846,10 @@ describe('document - dual-runtime', () => {
       ]
     `);
 
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`[]`); // empty before init
-    initGlobalSnapshotPatch();
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`[]`); // empty before init
+    pageSnapshotRoot.patch = [];
     render(jsx('W1rld'), backgroundRoot);
-    expect(takeGlobalSnapshotPatch()).toMatchInlineSnapshot(`
+    expect(pageSnapshotRoot.takePatch()).toMatchInlineSnapshot(`
       [
         2,
         -61,
@@ -909,12 +902,10 @@ describe('document - dual-runtime', () => {
       </view>
     );
 
-    setupDocument();
-    const root = document.createElement('root');
+    const root = new SnapshotInstance('root');
     render(jsx(undefined), root);
 
-    setupBackgroundDocument();
-    const backgroundRoot = document.createElement('root');
+    const backgroundRoot = new BackgroundSnapshotInstance('root');
     render(jsx(undefined), backgroundRoot);
 
     BackgroundSnapshotInstance.prototype.toJSON = backgroundSnapshotInstanceToJSON;

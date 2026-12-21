@@ -2,51 +2,72 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import {
+  onGlobalPropsChanged,
+  onReload,
+  onRenderPage,
+  onUpdateData,
+  sendMessage,
+  setPageDataGetter,
+} from '@lynx-js/lynx-runtime/mts';
+import type { MTSFlushContext, MTSReloadOptions, MTSUpdateOptions } from '@lynx-js/lynx-runtime/mts';
+
+import { flushElementTemplate } from './flush.js';
 import { reloadMainThread } from './reload-main-thread.js';
 import { applyUpdatePageData } from '../../core/lynx-page-data.js';
+import { isRuntimeDestroyed, registerDestroyTask } from '../../core/runtime-destroy.js';
+import { ElementTemplateLifecycleConstant } from '../protocol/lifecycle-constant.js';
 import { createElementTemplatePage, setupPage } from '../runtime/page/page.js';
 import { renderMainThread } from '../runtime/render/render-main-thread.js';
 
-function injectCalledByNative(): void {
-  const calledByNative: LynxCallByNative = {
-    renderPage,
-    updatePage,
-    updateGlobalProps,
-    getPageData: function() {
-      return null;
-    },
-    removeComponents: function(): void {},
-  };
-
-  Object.assign(globalThis, calledByNative);
+function triggerGlobalEventFromLepus(eventName: string, params: unknown): void {
+  if (isRuntimeDestroyed()) {
+    return;
+  }
+  sendMessage(ElementTemplateLifecycleConstant.globalEventFromLepus, [eventName, params]);
 }
 
-function renderPage(data: Record<string, unknown> | undefined): void {
-  lynx.__initData = data ?? {};
+function injectCalledByNative(): void {
+  lynx.triggerGlobalEventFromLepus = triggerGlobalEventFromLepus;
+  const unsubRender = onRenderPage(renderPage);
+  const unsubUpdate = onUpdateData(updatePage);
+  const unsubReload = onReload(reloadPage);
+  const unsubGlobalProps = onGlobalPropsChanged(updateGlobalProps);
+  const unsubPageData = setPageDataGetter(() => null);
+  registerDestroyTask(() => {
+    unsubRender();
+    unsubUpdate();
+    unsubReload();
+    unsubGlobalProps();
+    unsubPageData();
+  });
+}
+
+function renderPage(data: Readonly<Record<string, unknown>>): void {
+  lynx.__initData = { ...data };
   setupPage(createElementTemplatePage());
   renderMainThread();
 }
 
-function updatePage(data: Record<string, unknown> | undefined, options?: UpdatePageOption): void {
+function updatePage(data: Readonly<Record<string, unknown>>, options: Readonly<MTSUpdateOptions>): void {
   if (__FIRST_SCREEN_SYNC_TIMING__ !== 'immediately') {
     return;
   }
 
-  if (options?.reloadTemplate) {
-    reloadMainThread(data, options);
+  applyUpdatePageData(data, options);
+  flushElementTemplate(options);
+}
+
+function reloadPage(data: Readonly<Record<string, unknown>>, options: Readonly<MTSReloadOptions>): void {
+  if (__FIRST_SCREEN_SYNC_TIMING__ !== 'immediately') {
     return;
   }
 
-  applyUpdatePageData(data, options);
-  __FlushElementTree(undefined, options ?? {});
+  reloadMainThread(data, options);
 }
 
-function updateGlobalProps(_data: unknown, options?: UpdatePageOption): void {
-  if (options) {
-    __FlushElementTree(undefined, options);
-  } else {
-    __FlushElementTree();
-  }
+function updateGlobalProps(_data: unknown, options?: Readonly<MTSFlushContext>): void {
+  flushElementTemplate(options);
 }
 
 /**

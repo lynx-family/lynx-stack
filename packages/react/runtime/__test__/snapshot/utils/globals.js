@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
-import { getJSModule } from './jsModule.ts';
+import { getDefaultLynxApp, getJSModule, resetDefaultLynxApp } from './jsModule.ts';
 
 const app = {
   callLepusMethod: vi.fn(),
@@ -140,7 +140,8 @@ class SelectorQuery {
 
 function injectGlobals() {
   globalThis.__DEV__ = true;
-  globalThis.__PROFILE__ = true;
+  // setup.js installs profiling separately for each simulated thread.
+  globalThis.__PROFILE__ = false;
   globalThis.__ALOG__ = true;
   globalThis.__JS__ = true;
   globalThis.__LEPUS__ = true;
@@ -151,12 +152,10 @@ function injectGlobals() {
   globalThis.__FIRST_SCREEN_SYNC_TIMING__ = 'immediately';
   globalThis.__GLOBAL_PROPS_MODE__ = 'reactive';
   globalThis.globDynamicComponentEntry = '__Card__';
-  const lynxApp = {
-    GlobalEventEmitter: getJSModule('GlobalEventEmitter'),
-  };
+  resetDefaultLynxApp();
   globalThis.lynx = {
     queueMicrotask: Promise.prototype.then.bind(Promise.resolve()),
-    getApp: () => lynxApp,
+    getApp: () => getDefaultLynxApp(),
     getNativeApp: () => app,
     getNative: () => native,
     performance,
@@ -200,6 +199,7 @@ function injectGlobals() {
 }
 
 beforeEach(() => {
+  globalThis.lynx.getJSContext?.().dispatchEvent?.mockClear?.();
   performance.profileStart.mockClear();
   performance.profileEnd.mockClear();
   native._clear();

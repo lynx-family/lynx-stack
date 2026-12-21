@@ -2,7 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { createHash } from 'node:crypto';
+/// <reference types="node" preserve="true" />
+
 import path from 'node:path';
 
 import type {
@@ -17,12 +18,12 @@ import {
   AsyncSeriesWaterfallHook,
   SyncWaterfallHook,
 } from '@rspack/lite-tapable';
-import groupBy from 'object.groupby';
 
 import type * as CSS from '@lynx-js/css-serializer';
 import { cssChunksToMap } from '@lynx-js/css-serializer';
 import { RuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
+import { LazyBundleGraph } from './LazyBundleGraph.js';
 import { createLynxAsyncChunksRuntimeModule } from './LynxAsyncChunksRuntimeModule.js';
 
 export type OriginManifest = Record<string, {
@@ -352,6 +353,8 @@ export interface LynxTemplatePluginOptions {
    * plugins passed to parser
    */
   cssPlugins: CSS.Plugin[];
+
+  enableReuseLoadScriptExports?: boolean | undefined;
 }
 
 interface EncodeRawData {
@@ -423,7 +426,8 @@ export class LynxTemplatePlugin {
     compilation: Compilation,
     chunkId: string | number,
   ): string | undefined {
-    return LynxTemplatePluginImpl.getAsyncChunkLayoutName(compilation, chunkId);
+    const layout = getAsyncChunkLayout(compilation, chunkId);
+    return layout && `${layout.name}/${shortLayerName(layout.layer)}`;
   }
 
   /**
@@ -477,6 +481,7 @@ export class LynxTemplatePlugin {
       experimental_isLazyBundle: false,
       lazyBundleFetcher: 'QueryComponent',
       cssPlugins: [],
+      enableReuseLoadScriptExports: false,
     });
 
   /**
@@ -535,11 +540,6 @@ export class LynxTemplatePlugin {
 
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
-
-interface AsyncChunkLayout {
-  name: string;
-  layer: string;
-}
 
 function shortLayerName(layer: string): string {
   return layer.split(':').pop()!;
@@ -692,6 +692,38 @@ const LAZY_BUNDLE_SECTION_NAMING: CustomSectionNaming = {
   css: (_assetName, index) => index === 0 ? SECTION_CSS : undefined,
 };
 
+const lazyBundleGraphs = new WeakMap<Compilation, LazyBundleGraph>();
+
+function getAsyncChunkLayout(
+  compilation: Compilation,
+  chunkId: string | number,
+) {
+  // Other plugins can query the layout during optimization. Avoid caching
+  // a partial graph before Rspack has assigned all chunk ids.
+  if (!lazyBundleGraphs.has(compilation)) {
+    const chunks = compilation.chunks;
+    if (chunks.size === 0) return undefined;
+    for (const chunk of chunks) {
+      if (chunk.id == null) return undefined;
+    }
+  }
+  return getLazyBundleGraph(compilation).getChunkLayout(chunkId);
+}
+
+// Build lazily once Rspack has assigned chunk ids, across all entry plugins.
+function getLazyBundleGraph(compilation: Compilation): LazyBundleGraph {
+  let graph = lazyBundleGraphs.get(compilation);
+  if (!graph) {
+    const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
+    graph = new LazyBundleGraph(
+      compilation,
+      name => hooks.asyncChunkName.call(name),
+    );
+    lazyBundleGraphs.set(compilation, graph);
+  }
+  return graph;
+}
+
 class LynxTemplatePluginImpl {
   name = 'LynxTemplatePlugin';
 
@@ -733,10 +765,7 @@ class LynxTemplatePluginImpl {
       compiler.options.output.chunkFilename = (pathData, assetInfo) => {
         const id = pathData.chunk?.id;
         if (compilation !== undefined && id !== undefined && id !== null) {
-          const layout = LynxTemplatePluginImpl.#getAsyncChunkLayout(
-            compilation,
-            id,
-          );
+          const layout = getAsyncChunkLayout(compilation, id);
           if (layout !== undefined) {
             const { name, layer } = layout;
             // A lazy bundle's chunk in a layer mirrors the entry of that layer:
@@ -836,8 +865,6 @@ class LynxTemplatePluginImpl {
         compiler.webpack,
       );
 
-      const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
-
       compilation.hooks.runtimeRequirementInTree.for(
         RuntimeGlobals.lynxAsyncChunkIds,
       ).tap(this.name, (chunk, set) => {
@@ -852,14 +879,12 @@ class LynxTemplatePluginImpl {
         compilation.addRuntimeModule(
           chunk,
           new LynxAsyncChunksRuntimeModule((asyncChunk) => {
-            const filename =
-              LynxTemplatePluginImpl.#getLazyBundleNameByChunkId(compilation)
-                .get(asyncChunk.id!)
-                ?? (asyncChunk.name !== null && asyncChunk.name !== undefined
-                  ? hooks.asyncChunkName.call(asyncChunk.name)
-                  : undefined);
+            const filename = getLazyBundleGraph(compilation).getBundleName(
+              chunk,
+              asyncChunk,
+            );
 
-            if (filename === undefined || filename === '') {
+            if (filename === undefined) {
               return undefined;
             }
 
@@ -967,166 +992,6 @@ class LynxTemplatePluginImpl {
     );
   }
 
-  static #asyncChunkGroups = new WeakMap<
-    Compilation,
-    Record<string, ChunkGroup[]>
-  >();
-
-  static #getAsyncChunkGroups(compilation: Compilation) {
-    let asyncChunkGroups = LynxTemplatePluginImpl.#asyncChunkGroups.get(
-      compilation,
-    );
-
-    if (asyncChunkGroups) {
-      return asyncChunkGroups;
-    }
-
-    const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
-
-    const resources = collectChunkGroupResources(compilation);
-    const context = compilation.compiler.context;
-
-    asyncChunkGroups = groupBy(
-      // A statically imported module goes to the initial chunk, leaving its
-      // async chunk empty; `RemoveEmptyChunksPlugin` drops that chunk but
-      // keeps the group, which would otherwise emit an empty lazy bundle.
-      compilation.chunkGroups.filter(cg =>
-        !cg.isInitial() && cg.chunks.length > 0
-      ),
-      cg => {
-        // A `webpackChunkName` is user-provided (the react transform no longer
-        // injects one) — group by it, after the `asyncChunkName` hook. Unnamed
-        // chunk groups are grouped by the resolved modules of their dynamic
-        // imports so that the same file imported via different paths (relative
-        // or alias) produces a single lazy bundle.
-        // See https://github.com/lynx-family/lynx-stack/issues/455
-        if (cg.name !== null && cg.name !== undefined) {
-          return hooks.asyncChunkName.call(cg.name);
-        }
-        const chunkGroupResources = resources.get(cg);
-        if (chunkGroupResources) {
-          return resourcesToLazyBundleName(chunkGroupResources, context);
-        }
-        return '';
-      },
-    );
-
-    LynxTemplatePluginImpl.#asyncChunkGroups.set(compilation, asyncChunkGroups);
-
-    return asyncChunkGroups;
-  }
-
-  static #lazyBundleNames = new WeakMap<
-    Compilation,
-    Map<string | number, string>
-  >();
-
-  static #getLazyBundleNameByChunkId(compilation: Compilation) {
-    let lazyBundleNames = LynxTemplatePluginImpl.#lazyBundleNames.get(
-      compilation,
-    );
-
-    if (lazyBundleNames) {
-      return lazyBundleNames;
-    }
-
-    lazyBundleNames = new Map<string | number, string>();
-
-    for (
-      const [filename, chunkGroups] of Object.entries(
-        LynxTemplatePluginImpl.#getAsyncChunkGroups(compilation),
-      )
-    ) {
-      const derived = chunkGroups.every(cg =>
-        cg.name === null || cg.name === undefined
-      );
-      for (const chunk of chunkGroups.flatMap(cg => cg.chunks)) {
-        if (chunk.id === null || chunk.id === undefined) {
-          continue;
-        }
-        if (derived || !lazyBundleNames.has(chunk.id)) {
-          lazyBundleNames.set(chunk.id, filename);
-        }
-      }
-    }
-
-    LynxTemplatePluginImpl.#lazyBundleNames.set(compilation, lazyBundleNames);
-
-    return lazyBundleNames;
-  }
-
-  static #asyncChunkLayouts = new WeakMap<
-    Compilation,
-    Map<string | number, AsyncChunkLayout>
-  >();
-
-  /**
-   * Map an async chunk id to `<lazy bundle name>/<layer>` (e.g.
-   * `src/Foo.tsx/main-thread`), so intermediate js/css/hmr outputs can be
-   * co-located per lazy bundle. Returns undefined for non-lazy chunks.
-   */
-  static getAsyncChunkLayoutName(
-    compilation: Compilation,
-    chunkId: string | number,
-  ): string | undefined {
-    const layout = LynxTemplatePluginImpl.#getAsyncChunkLayout(
-      compilation,
-      chunkId,
-    );
-    if (layout === undefined) {
-      return undefined;
-    }
-    const { name, layer } = layout;
-    return `${name}/${shortLayerName(layer)}`;
-  }
-
-  static #getAsyncChunkLayout(
-    compilation: Compilation,
-    chunkId: string | number,
-  ): AsyncChunkLayout | undefined {
-    let layouts = LynxTemplatePluginImpl.#asyncChunkLayouts.get(compilation);
-
-    if (!layouts) {
-      layouts = new Map<string | number, AsyncChunkLayout>();
-      const { chunkGraph } = compilation;
-      for (
-        const [name, chunkGroups] of Object.entries(
-          LynxTemplatePluginImpl.#getAsyncChunkGroups(compilation),
-        )
-      ) {
-        // Context imports (`import(`./x/${y}`)`) group under an empty name
-        // and are not lazy bundles — leave them on the default template. A
-        // named group is a lazy bundle like any other: its name went through
-        // the `asyncChunkName` hook, so both layers share it here.
-        if (name === '') {
-          continue;
-        }
-        for (const chunk of chunkGroups.flatMap(cg => cg.chunks)) {
-          if (chunk.id === null || chunk.id === undefined) {
-            continue;
-          }
-          let layer: string | undefined;
-          for (const module of chunkGraph.getChunkModulesIterable(chunk)) {
-            if (module.layer) {
-              layer = String(module.layer);
-              break;
-            }
-          }
-          // Every Lynx DSL compiles its two threads as Rspack layers. Without
-          // one there is nothing to tell the chunks of a lazy bundle apart, so
-          // they keep the default `[name]` placement.
-          if (layer === undefined) {
-            continue;
-          }
-          layouts.set(chunk.id, { name, layer });
-        }
-      }
-      LynxTemplatePluginImpl.#asyncChunkLayouts.set(compilation, layouts);
-    }
-
-    return layouts.get(chunkId);
-  }
-
   #getAsyncFilenameTemplate(filename: string) {
     return this.#options.lazyBundleFilename.replace(
       /\[name\]/g,
@@ -1137,11 +1002,20 @@ class LynxTemplatePluginImpl {
   static #encodedTemplate = new WeakMap<Compilation, Set<string>>();
 
   async #generateAsyncTemplate(compilation: Compilation) {
-    const asyncChunkGroups = LynxTemplatePluginImpl.#getAsyncChunkGroups(
-      compilation,
-    );
-
+    const graph = getLazyBundleGraph(compilation);
     const intermediateRoot = path.dirname(this.#options.intermediate);
+
+    // Validate before any async encode starts. A fixed path works only
+    // for a single bundle. The unnamed context group emits no template.
+    const pattern = this.#options.lazyBundleFilename;
+    if (
+      !pattern.includes('[name]')
+      && [...graph.bundles.keys()].filter(Boolean).length > 1
+    ) {
+      throw new Error(
+        `lazyBundleFilename "${pattern}" maps multiple bundles to the same file. Include [name] in the pattern.`,
+      );
+    }
 
     // We cache the encoded template so that it will not be encoded twice
     if (!LynxTemplatePluginImpl.#encodedTemplate.has(compilation)) {
@@ -1153,7 +1027,7 @@ class LynxTemplatePluginImpl {
     )!;
 
     await Promise.all(
-      Object.entries(asyncChunkGroups).map(
+      [...graph.bundles].map(
         ([filename, chunkGroups]): Promise<void> => {
           // If no filename is found, avoid generating async template
           if (!filename) {
@@ -1171,11 +1045,21 @@ class LynxTemplatePluginImpl {
 
           const asyncAssetsInfoByGroups = this.#getAssetsInformationByFilenames(
             compilation,
-            // Merged chunk groups may share chunks, so dedupe the files.
-            Array.from(new Set(chunkGroups.flatMap(cg => cg.getFiles())))
-              .filter(chunkFile =>
-                predicateNonHotModuleReplacementAsset(chunkFile, compilation)
+            // Shared JS loads separately; shared CSS is needed by each template.
+            Array.from(
+              new Set(
+                chunkGroups.flatMap(group =>
+                  group.chunks.flatMap(chunk => {
+                    const owned = graph.owns(filename, chunk);
+                    return [...chunk.files].filter(file =>
+                      owned || file.endsWith('.css')
+                    );
+                  })
+                ),
               ),
+            ).filter(chunkFile =>
+              predicateNonHotModuleReplacementAsset(chunkFile, compilation)
+            ),
           );
 
           return this.#encodeByAssetsInformation(
@@ -1217,6 +1101,7 @@ class LynxTemplatePluginImpl {
       defaultOverflowVisible,
       dsl,
       cssPlugins,
+      enableReuseLoadScriptExports,
     } = this.#options;
 
     const isDev = process.env['NODE_ENV'] === 'development'
@@ -1272,6 +1157,12 @@ class LynxTemplatePluginImpl {
           removeDescendantSelectorScope,
           // Will be filled later in `@lynx-js/debug-metadata-rsbuild-plugin`
           debugMetadataUrl: '',
+          ...(enableReuseLoadScriptExports
+            ? {
+              // Avoid extra loadScript; reuse the `init` function.
+              enableReuseLoadScriptExports: true,
+            }
+            : {}),
         },
       },
       css: {
@@ -1338,6 +1229,23 @@ class LynxTemplatePluginImpl {
         enableCSSSelector: this.#options.enableCSSSelector,
       })
       : null;
+
+    if (
+      isFetchBundleLazy
+      && customSectionSplit
+      && !encodeData.customSections[SECTION_MAIN_THREAD]
+      && !customSectionSplit.sections[SECTION_MAIN_THREAD]
+    ) {
+      // Background-only dynamic `import()` emits no main-thread chunk, so
+      // `lynx.loadScript('main-thread', ...)` in FetchBundle's MTS prepare
+      // would otherwise call `RenderFatal(111101)` (which aborts when DevTool
+      // is enabled without LogBox). Emit a no-op factory matching the
+      // `(entry) => unknown` contract expected by `prepareLazyBundleMTS`.
+      customSectionSplit.sections[SECTION_MAIN_THREAD] = {
+        ...(enableSectionBytecode ? { encoding: 'JsBytecode' as const } : {}),
+        content: '(function () {})',
+      };
+    }
 
     // `LynxEncodePlugin` records where each asset sits in `tasm.json` before
     // the split runs, so the ones that move into a section are restamped here.
@@ -1571,92 +1479,6 @@ export function isDebug(): boolean {
 
 export function isRsdoctor(): boolean {
   return process.env['RSDOCTOR'] === 'true';
-}
-
-/**
- * Collect the resolved module paths of the dynamic imports that create each
- * chunk group, by traversing the `AsyncDependenciesBlock`s of all modules.
- */
-function collectChunkGroupResources(
-  compilation: Compilation,
-): Map<ChunkGroup, string[]> {
-  const { chunkGraph, moduleGraph } = compilation;
-  const resources = new Map<ChunkGroup, Set<string>>();
-
-  for (const module of compilation.modules) {
-    for (const block of module.blocks) {
-      const chunkGroup = chunkGraph.getBlockChunkGroup(block);
-      if (!chunkGroup) {
-        continue;
-      }
-      for (const dependency of block.dependencies) {
-        // `nameForCondition()` is the resource path of a `NormalModule`. It is
-        // `undefined` for `ContextModule`(e.g. `import(`./locales/${lang}`)`),
-        // which keeps context imports on the default chunk loading.
-        const resource = moduleGraph.getResolvedModule(dependency)
-          ?.nameForCondition();
-        if (!resource) {
-          continue;
-        }
-        let chunkGroupResources = resources.get(chunkGroup);
-        if (!chunkGroupResources) {
-          chunkGroupResources = new Set();
-          resources.set(chunkGroup, chunkGroupResources);
-        }
-        chunkGroupResources.add(resource);
-      }
-    }
-  }
-
-  return new Map(
-    Array.from(
-      resources,
-      ([chunkGroup, chunkGroupResources]) => [
-        chunkGroup,
-        Array.from(chunkGroupResources).sort(),
-      ],
-    ),
-  );
-}
-
-const LAZY_BUNDLE_NAME_LIMIT = 100;
-
-function shortenLazyBundleName(name: string): string {
-  const digest = createHash('sha256').update(name).digest('hex').slice(0, 16);
-  const budget = LAZY_BUNDLE_NAME_LIMIT - digest.length - 1;
-  const segments = name.split('/');
-  let tail = segments.at(-1)!;
-  for (let index = segments.length - 2; index >= 0; index--) {
-    const longerTail = `${segments[index]!}/${tail}`;
-    if (longerTail.length > budget) {
-      break;
-    }
-    tail = longerTail;
-  }
-  return `${tail.replace(/\//g, '_')}-${digest}`;
-}
-
-/**
- * Derive a lazy bundle name from the resolved module paths. The name is
- * relative to the compiler context with `..` segments replaced, so the
- * bundle never escapes the `lazy-bundle/` output directory.
- */
-export function resourcesToLazyBundleName(
-  resources: string[],
-  context: string,
-): string {
-  const name = resources
-    .map(resource =>
-      path.relative(context, resource)
-        .split(path.sep)
-        .map(segment => segment === '..' ? '__' : segment)
-        .join('/')
-    )
-    .join('_');
-
-  return name.length > LAZY_BUNDLE_NAME_LIMIT
-    ? shortenLazyBundleName(name)
-    : name.replace(/\//g, '_');
 }
 
 export function predicateNonHotModuleReplacementAsset(

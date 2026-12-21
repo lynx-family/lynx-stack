@@ -11,7 +11,11 @@ mod swc_plugin_refresh;
 mod swc_plugin_transform_builtin_attribute_names;
 mod swc_plugin_worklet_post_process;
 
-use std::{cell::RefCell, rc::Rc, vec};
+use std::{
+  cell::{Cell, RefCell},
+  rc::Rc,
+  vec,
+};
 
 use napi::{bindgen_prelude::AsyncTask, Either, Env, Task};
 
@@ -108,7 +112,7 @@ impl napi::bindgen_prelude::FromNapiValue for SyntaxConfig {
     napi_val: napi::sys::napi_value,
   ) -> napi::Result<Self> {
     Ok(SyntaxConfig(
-      serde_json::from_str(<&str>::from_napi_value(env, napi_val)?).map_err(|err| {
+      serde_json::from_str(&String::from_napi_value(env, napi_val)?).map_err(|err| {
         napi::bindgen_prelude::error!(
           napi::bindgen_prelude::Status::InvalidArg,
           "SyntaxConfig: {}",
@@ -156,10 +160,10 @@ impl napi::bindgen_prelude::FromNapiValue for IsModuleConfig {
       return Ok(IsModuleConfig(IsModule::Bool(bool_val)));
     }
 
-    let str_val = <&str>::from_napi_value(env, napi_val);
+    let str_val = String::from_napi_value(env, napi_val);
 
     if let Ok(val) = str_val {
-      match val {
+      match val.as_str() {
         "unknown" => return Ok(IsModuleConfig(IsModule::Unknown)),
         "commonjs" => return Ok(IsModuleConfig(IsModule::CommonJS)),
         _ => {
@@ -272,7 +276,7 @@ impl Default for TransformNodiffOptions {
       define_dce: Either::A(false),
       directive_dce: Either::A(false),
       worklet: Either::A(false),
-      dynamic_import: Some(Either::B(Default::default())),
+      dynamic_import: Some(Either::A(true)),
       experimental_transform_builtin_attribute_names: None,
       inject: Some(Either::A(false)),
       input_source_map: None,
@@ -299,6 +303,31 @@ pub struct Define {
   pub code: String,
   /// @internal
   pub unmergeable: Option<bool>,
+  /// @internal
+  pub runtime_requirements: Option<TransformRuntimeRequirements>,
+  /// Imports needed when this definition moves to another module.
+  /// @internal
+  pub imports: Option<Vec<DefineImport>>,
+}
+
+/// @internal
+#[napi(object)]
+pub struct DefineImport {
+  /// @internal
+  pub source: String,
+  /// @internal
+  pub imported: String,
+  /// @internal
+  pub local: String,
+  /// @internal
+  pub namespace: Option<bool>,
+}
+
+#[napi(object)]
+pub struct TransformRuntimeRequirements {
+  /// @internal
+  #[napi(js_name = "mainThreadProgrammability")]
+  pub main_thread_programmability: bool,
 }
 
 #[napi(object)]
@@ -315,6 +344,9 @@ pub struct TransformNodiffOutput {
   #[napi(js_name = "elementTemplates")]
   pub element_templates: Option<Vec<ElementTemplateAsset>>,
   /// @internal
+  #[napi(js_name = "runtimeRequirements")]
+  pub runtime_requirements: TransformRuntimeRequirements,
+  /// @internal
   #[napi(js_name = "definesForSnapshot")]
   pub defines_for_snapshot: Option<Vec<Define>>,
   /// @internal
@@ -322,13 +354,22 @@ pub struct TransformNodiffOutput {
   pub defines_for_worklet: Option<Vec<Define>>,
 }
 
+fn transform_runtime_requirements(
+  main_thread_programmability: bool,
+) -> TransformRuntimeRequirements {
+  TransformRuntimeRequirements {
+    main_thread_programmability,
+  }
+}
+
 fn print_define(
   c: &Compiler,
   items: Vec<ModuleItem>,
   top_level_mark: Mark,
   comments: &SingleThreadedComments,
-) -> Result<String, String> {
-  let module = match Program::Module(Module {
+  filename: &str,
+) -> Result<(String, Vec<DefineImport>), String> {
+  let mut module = match Program::Module(Module {
     span: DUMMY_SP,
     body: items,
     shebang: None,
@@ -343,6 +384,50 @@ fn print_define(
     Program::Module(m) => m,
     _ => return Err("hygiene produced a non-module program".into()),
   };
+
+  // Print imports and statements through the same hygiene pass before
+  // separating them. The consumer must not guess bindings from generated code.
+  let filename = filename.replace('\\', "/");
+  let mut imports = vec![];
+  let mut statements = vec![];
+  for item in module.body {
+    if let ModuleItem::ModuleDecl(ModuleDecl::Import(import)) = item {
+      let mut source = import.src.value.to_string_lossy().into_owned();
+      // std::path's absolute-path checks are unsupported on wasm.
+      if source == "." || source == ".." || source.starts_with("./") || source.starts_with("../") {
+        if let Some((directory, _)) = filename.rsplit_once('/') {
+          source = format!("{directory}/{source}");
+          if !source.starts_with('/') && source.as_bytes().get(1) != Some(&b':') {
+            source = format!("./{source}");
+          }
+        }
+      }
+      for specifier in import.specifiers {
+        let local = specifier.local().sym.to_string();
+        let namespace = matches!(specifier, ImportSpecifier::Namespace(_)).then_some(true);
+        let imported = match specifier {
+          ImportSpecifier::Default(_) => "default".into(),
+          ImportSpecifier::Namespace(_) => "*".into(),
+          ImportSpecifier::Named(named) => match named.imported {
+            Some(ModuleExportName::Ident(ident)) => ident.sym.to_string(),
+            Some(ModuleExportName::Str(value)) => value.value.to_string_lossy().into_owned(),
+            None => named.local.sym.to_string(),
+          },
+          #[allow(unreachable_patterns)]
+          _ => return Err("unknown definition import specifier".into()),
+        };
+        imports.push(DefineImport {
+          source: source.clone(),
+          imported,
+          local,
+          namespace,
+        });
+      }
+    } else {
+      statements.push(item);
+    }
+  }
+  module.body = statements;
 
   c.print(
     &Program::Module(module),
@@ -367,7 +452,7 @@ fn print_define(
         .with_ascii_only(false),
     },
   )
-  .map(|r| r.code)
+  .map(|r| (r.code, imports))
   .map_err(|err| err.to_string())
 }
 
@@ -449,6 +534,7 @@ fn transform_react_lynx_inner(
 
   let snapshot_ui_source_map_records: Rc<RefCell<Vec<SnapshotCoreUISourceMapRecord>>> =
     Rc::new(RefCell::new(vec![]));
+  let main_thread_programmability = Rc::new(Cell::new(false));
 
   let result = GLOBALS.set(&Default::default(), || {
     let program = c.parse_js(
@@ -469,6 +555,7 @@ fn transform_react_lynx_inner(
           warnings: warnings.read().unwrap().clone(),
           ui_source_map_records: vec![],
           element_templates: None,
+          runtime_requirements: transform_runtime_requirements(main_thread_programmability.get()),
           defines_for_snapshot: None,
           defines_for_worklet: None,
         };
@@ -561,7 +648,7 @@ fn transform_react_lynx_inner(
         true,
       ),
     };
-    let (element_template_plugin_config, element_template_enabled) =
+    let (mut element_template_plugin_config, element_template_enabled) =
       match options.element_template.as_ref() {
         Some(Either::A(config)) => (
           ElementTemplateTransformerConfig {
@@ -598,6 +685,25 @@ fn transform_react_lynx_inner(
       });
     }
     let use_element_template_plugin = element_template_enabled;
+    const BUILTIN_ET_RUNTIME_PKG: &str = "@lynx-js/react/element-template";
+    const BUILTIN_ET_INTERNAL_PKG: &str = "@lynx-js/react/element-template/internal";
+    const BUILTIN_ET_LAZY_IMPORT_PKG: &str =
+      "@lynx-js/react/element-template/experimental/lazy/import";
+    if use_element_template_plugin && element_template_plugin_config.runtime_pkg == "@lynx-js/react"
+    {
+      element_template_plugin_config.runtime_pkg = BUILTIN_ET_RUNTIME_PKG.into();
+    }
+    let et_runtime_entries = (use_element_template_plugin
+      && matches!(
+        element_template_plugin_config.runtime_pkg.as_str(),
+        BUILTIN_ET_RUNTIME_PKG | BUILTIN_ET_INTERNAL_PKG
+      ))
+    .then(|| {
+      (
+        BUILTIN_ET_INTERNAL_PKG.to_string(),
+        BUILTIN_ET_LAZY_IMPORT_PKG.to_string(),
+      )
+    });
     let use_snapshot_plugin = snapshot_enabled && !use_element_template_plugin;
     let jsx_backend_enabled = use_snapshot_plugin || use_element_template_plugin;
     let active_jsx_import_source = if use_element_template_plugin {
@@ -732,19 +838,20 @@ fn transform_react_lynx_inner(
       },
     );
 
-    let compat_plugin = match options.compat.clone() {
-      Either::A(config) => Optional::new(
-        visit_mut_pass(CompatVisitor::new(
-          CompatVisitorConfig::default(),
-          Some(&comments),
-        )),
-        config,
-      ),
-      Either::B(config) => Optional::new(
-        visit_mut_pass(CompatVisitor::new(config, Some(&comments))),
-        true,
-      ),
+    let (compat_config, compat_enabled) = match options.compat.clone() {
+      Either::A(enabled) => (CompatVisitorConfig::default(), enabled),
+      Either::B(config) => (config, true),
     };
+    let use_et_compat_entry =
+      use_element_template_plugin && compat_config.new_runtime_pkg == "@lynx-js/react";
+    let mut compat_visitor = CompatVisitor::new(compat_config, Some(&comments));
+    if use_et_compat_entry {
+      if let Some((internal_pkg, lazy_import_pkg)) = &et_runtime_entries {
+        compat_visitor =
+          compat_visitor.with_runtime_entries(internal_pkg.clone(), lazy_import_pkg.clone());
+      }
+    }
+    let compat_plugin = Optional::new(visit_mut_pass(compat_visitor), compat_enabled);
 
     let transform_builtin_attribute_names = options
       .experimental_transform_builtin_attribute_names
@@ -797,33 +904,62 @@ fn transform_react_lynx_inner(
 
     let worklet_plugin = match options.worklet {
       Either::A(config) => {
-        let visitor = WorkletVisitor::default().with_content_hash(content_hash);
+        let visitor_config = match &et_runtime_entries {
+          Some((internal_pkg, _)) => WorkletVisitorConfig {
+            runtime_pkg: internal_pkg.clone(),
+            ..Default::default()
+          },
+          None => WorkletVisitorConfig::default(),
+        };
+        let visitor = WorkletVisitor::new(visitor_config).with_content_hash(content_hash);
         let visitor =
-          visitor.with_defines_collector(defines_collector.clone());
+          visitor
+            .with_defines_collector(defines_collector.clone())
+            .with_main_thread_programmability(Rc::clone(&main_thread_programmability));
         Optional::new(visit_mut_pass(visitor), config)
       }
-      Either::B(config) => {
+      Either::B(mut config) => {
+        if let Some((internal_pkg, _)) = &et_runtime_entries {
+          if config.runtime_pkg == "@lynx-js/react/internal" {
+            config.runtime_pkg = internal_pkg.clone();
+          }
+        }
         let visitor =
-          WorkletVisitor::new(options.mode.unwrap_or(TransformMode::Production), config)
+          WorkletVisitor::new(config)
             .with_content_hash(content_hash);
         let visitor =
-          visitor.with_defines_collector(defines_collector.clone());
+          visitor
+            .with_defines_collector(defines_collector.clone())
+            .with_main_thread_programmability(Rc::clone(&main_thread_programmability));
         Optional::new(visit_mut_pass(visitor), true)
       }
     };
 
     let dynamic_import_plugin = match options.dynamic_import.unwrap_or(Either::A(true)) {
-      Either::A(config) => Optional::new(
-        visit_mut_pass(DynamicImportVisitor::new(
-          Default::default(),
-          Some(&comments),
-        )),
-        config,
-      ),
-      Either::B(config) => Optional::new(
-        visit_mut_pass(DynamicImportVisitor::new(config, Some(&comments))),
-        true,
-      ),
+      Either::A(config) => {
+        let visitor_config = match &et_runtime_entries {
+          Some((internal_pkg, _)) => DynamicImportVisitorConfig {
+            runtime_pkg: internal_pkg.clone(),
+            ..Default::default()
+          },
+          None => DynamicImportVisitorConfig::default(),
+        };
+        Optional::new(
+          visit_mut_pass(DynamicImportVisitor::new(visitor_config, Some(&comments))),
+          config,
+        )
+      }
+      Either::B(mut config) => {
+        if let Some((internal_pkg, _)) = &et_runtime_entries {
+          if config.runtime_pkg == "@lynx-js/react/internal" {
+            config.runtime_pkg = internal_pkg.clone();
+          }
+        }
+        Optional::new(
+          visit_mut_pass(DynamicImportVisitor::new(config, Some(&comments))),
+          true,
+        )
+      }
     };
 
     let inject_plugin = match options.inject.unwrap_or(Either::A(false)) {
@@ -933,26 +1069,27 @@ fn transform_react_lynx_inner(
         let mut defines_for_worklet: Vec<Define> = vec![];
         helpers::HELPERS.set(&helpers::Helpers::new(false), || {
           for define in defines_collector.borrow().iter() {
+            let (code, imports) = match print_define(&c, define.items.clone(), top_level_mark, &comments, &options.filename) {
+              Ok(printed) => printed,
+              Err(err) => {
+                define_errors.push(esbuild::PartialMessage {
+                  id: None,
+                  plugin_name: Some(options.plugin_name.clone()),
+                  text: Some(format!("failed to print the collected definition `{}`: {}", define.id, err)),
+                  location: None,
+                  notes: None,
+                  detail: None,
+                });
+                (String::new(), vec![])
+              }
+            };
             let printed = Define {
               id: define.id.clone(),
               unmergeable: define.unmergeable.then_some(true),
-              code: match print_define(&c, define.items.clone(), top_level_mark, &comments) {
-                Ok(code) => code,
-                Err(err) => {
-                  define_errors.push(esbuild::PartialMessage {
-                    id: None,
-                    plugin_name: Some(options.plugin_name.clone()),
-                    text: Some(format!(
-                      "failed to print the collected definition `{}`: {}",
-                      define.id, err
-                    )),
-                    location: None,
-                    notes: None,
-                    detail: None,
-                  });
-                  "".into()
-                }
-              },
+              runtime_requirements: (define.kind == DefineKind::Worklet)
+                .then(|| transform_runtime_requirements(true)),
+              imports: (define.kind == DefineKind::Worklet).then_some(imports),
+              code,
             };
             match define.kind {
               DefineKind::Snapshot => defines_for_snapshot.push(printed),
@@ -972,6 +1109,7 @@ fn transform_react_lynx_inner(
             clone_snapshot_ui_source_map_records(&snapshot_ui_source_map_records, &options.filename)
           },
           element_templates,
+          runtime_requirements: transform_runtime_requirements(main_thread_programmability.get()),
           defines_for_snapshot: Some(defines_for_snapshot),
           defines_for_worklet: Some(defines_for_worklet),
         }
@@ -989,6 +1127,7 @@ fn transform_react_lynx_inner(
             clone_snapshot_ui_source_map_records(&snapshot_ui_source_map_records, &options.filename)
           },
           element_templates,
+          runtime_requirements: transform_runtime_requirements(main_thread_programmability.get()),
           defines_for_snapshot: None,
           defines_for_worklet: None,
         };
@@ -1008,6 +1147,7 @@ fn transform_react_lynx_inner(
     // Preserve the element-template assets collected in the successful transform
     // path instead of dropping them in the final wrapper object.
     element_templates: result.element_templates,
+    runtime_requirements: result.runtime_requirements,
     defines_for_snapshot: result.defines_for_snapshot,
     defines_for_worklet: result.defines_for_worklet,
   };
@@ -1150,6 +1290,469 @@ mod wasm {
 mod tests {
   use super::*;
 
+  fn assert_no_legacy_et_entries(code: &str) {
+    assert!(
+      code.contains("\"@lynx-js/react/element-template/internal\""),
+      "{code}"
+    );
+    assert!(
+      code.contains("import \"@lynx-js/react/element-template/experimental/lazy/import\""),
+      "{code}"
+    );
+    assert!(
+      code.contains(
+        "import { loadLazyBundle } from \\\"@lynx-js/react/element-template/internal\\\";"
+      ) || code
+        .contains("import { loadLazyBundle } from \"@lynx-js/react/element-template/internal\";"),
+      "{code}"
+    );
+    assert!(!code.contains("\"@lynx-js/react/internal\""), "{code}");
+    assert!(
+      !code.contains("\"@lynx-js/react/experimental/lazy/import\""),
+      "{code}"
+    );
+  }
+
+  #[test]
+  fn should_route_et_entries_across_bool_default_and_object_configs() {
+    use swc_plugins_shared::target_napi::TransformTarget;
+
+    let full_fixture = r#"
+      export function App(Comp, props, url) {
+        const onTap = () => {
+          'main thread';
+          return props.value;
+        };
+        const loadRemote = () => import(url, { with: { type: 'component' } });
+        const loadLocal = () =>
+          import(/* webpackChunkName: "lazy" */ './lazy.tsx', { with: { type: 'component' } });
+        return (
+          <view main-thread:bindtap={onTap}>
+            <Comp {...props} />
+            <component is={url} />
+            {loadRemote}
+            {loadLocal}
+          </view>
+        );
+      }
+    "#;
+
+    let cases = [
+      // Explicit ET runtimePkg on both JS and LEPUS targets.
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        worklet: Either::A(true),
+        dynamic_import: Some(Either::A(true)),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: TransformTarget::JS,
+          filename: "test.jsx".into(),
+          runtime_pkg: "@lynx-js/react/element-template".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        worklet: Either::A(true),
+        dynamic_import: Some(Either::A(true)),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: TransformTarget::LEPUS,
+          filename: "test.jsx".into(),
+          runtime_pkg: "@lynx-js/react/element-template".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+      // Default `elementTemplate: true` with omitted `dynamic_import`.
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        element_template: Some(Either::A(true)),
+        ..Default::default()
+      },
+      // Explicit legacy `@lynx-js/react` ET runtimePkg with omitted `dynamic_import`.
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: TransformTarget::LEPUS,
+          filename: "test.jsx".into(),
+          runtime_pkg: "@lynx-js/react".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+    ];
+
+    for options in cases {
+      let result = transform_react_lynx_inner(full_fixture.into(), options);
+      assert!(result.errors.is_empty(), "{:?}", result.errors);
+      assert_no_legacy_et_entries(&result.code);
+    }
+
+    // Object configs with the legacy built-in `@lynx-js/react/internal` runtimePkg
+    // normalize to ET (including worklet helper imports) while preserving `layer` and `target`.
+    let obj_result = transform_react_lynx_inner(
+      full_fixture.into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        worklet: Either::B(WorkletVisitorConfig {
+          target: TransformTarget::JS,
+          runtime_pkg: "@lynx-js/react/internal".into(),
+          ..Default::default()
+        }),
+        dynamic_import: Some(Either::B(DynamicImportVisitorConfig {
+          layer: "react__background".into(),
+          runtime_pkg: "@lynx-js/react/internal".into(),
+          ..Default::default()
+        })),
+        element_template: Some(Either::A(true)),
+        ..Default::default()
+      },
+    );
+    assert!(obj_result.errors.is_empty(), "{:?}", obj_result.errors);
+    assert_no_legacy_et_entries(&obj_result.code);
+    assert!(
+      obj_result.code.lines().any(|line| {
+        line.contains("import ")
+          && line.contains("captureMainThreadObject")
+          && line.contains("\"@lynx-js/react/element-template/internal\"")
+      }),
+      "{}",
+      obj_result.code
+    );
+    assert!(
+      obj_result.code.contains("lazy-react__background"),
+      "{}",
+      obj_result.code
+    );
+  }
+
+  #[test]
+  fn should_preserve_worklet_init_and_custom_runtime_pkgs_in_et_builds() {
+    use swc_plugins_shared::target_napi::TransformTarget;
+
+    let worklet_src = "export function App() { const onTap = () => { 'main thread'; return 1; }; return <view main-thread:bindtap={onTap} />; }";
+    for (runtime_pkg, expected_init, enable_et) in [
+      (
+        "@lynx-js/react/element-template/internal",
+        "@lynx-js/react/worklet-runtime/init",
+        true,
+      ),
+      (
+        "@acme/element-template/internal",
+        "@acme/element-template/worklet-runtime/init",
+        false,
+      ),
+      (
+        "@my-org/react/element-template/internal",
+        "@my-org/react/element-template/worklet-runtime/init",
+        false,
+      ),
+    ] {
+      let result = transform_react_lynx_inner(
+        worklet_src.into(),
+        TransformNodiffOptions {
+          filename: "test.jsx".into(),
+          css_scope: Either::A(false),
+          worklet: Either::B(WorkletVisitorConfig {
+            target: TransformTarget::JS,
+            runtime_pkg: runtime_pkg.into(),
+            ..Default::default()
+          }),
+          element_template: enable_et.then(|| {
+            Either::B(ElementTemplateTransformerConfig {
+              target: TransformTarget::JS,
+              filename: "test.jsx".into(),
+              runtime_pkg: "@lynx-js/react/element-template".into(),
+              ..Default::default()
+            })
+          }),
+          ..Default::default()
+        },
+      );
+      assert!(result.errors.is_empty(), "{:?}", result.errors);
+      if enable_et {
+        assert!(
+          result
+            .code
+            .contains("\"@lynx-js/react/element-template/internal\""),
+          "{}",
+          result.code
+        );
+      }
+      let defines = result.defines_for_worklet.unwrap();
+      assert_eq!(defines.len(), 1);
+      let imports = defines[0].imports.as_ref().unwrap();
+      assert!(
+        imports.iter().any(|imp| imp.source == expected_init),
+        "expected {expected_init}, got {:?}",
+        imports
+          .iter()
+          .map(|imp| imp.source.as_str())
+          .collect::<Vec<_>>()
+      );
+    }
+
+    // Custom compat runtimePkg is preserved in ET builds.
+    let custom_compat = transform_react_lynx_inner(
+      "export function App(Comp, props, url) { return [<Comp {...props} />, <component is={url} />]; }"
+        .into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          new_runtime_pkg: "@my-org/react".into(),
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        element_template: Some(Either::A(true)),
+        ..Default::default()
+      },
+    );
+    assert!(
+      custom_compat.errors.is_empty(),
+      "{:?}",
+      custom_compat.errors
+    );
+    assert!(
+      custom_compat
+        .code
+        .contains("import * as ReactLynx from \"@my-org/react/internal\""),
+      "{}",
+      custom_compat.code
+    );
+    assert!(
+      custom_compat
+        .code
+        .contains("import \"@my-org/react/experimental/lazy/import\""),
+      "{}",
+      custom_compat.code
+    );
+
+    // Custom dynamicImport runtimePkg strips only trailing `/internal` and keeps
+    // synthetic `data:` bootstrap on `@lynx-js/react/internal`.
+    let custom_di = transform_react_lynx_inner(
+      "export function load(url) { return [import(url, { with: { type: 'component' } }), import('./lazy.tsx', { with: { type: 'component' } })]; }"
+        .into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        dynamic_import: Some(Either::B(DynamicImportVisitorConfig {
+          runtime_pkg: "@acme/internal-react/internal".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+    );
+    assert!(custom_di.errors.is_empty(), "{:?}", custom_di.errors);
+    assert!(
+      custom_di
+        .code
+        .contains("import \"@acme/internal-react/experimental/lazy/import\""),
+      "{}",
+      custom_di.code
+    );
+    assert!(
+      custom_di
+        .code
+        .contains("import { loadLazyBundle } from \\\"@lynx-js/react/internal\\\";")
+        || custom_di
+          .code
+          .contains("import { loadLazyBundle } from \"@lynx-js/react/internal\";"),
+      "{}",
+      custom_di.code
+    );
+
+    // Relative file-path ET runtimePkg does not synthesize invalid helper subpaths.
+    let custom_et = transform_react_lynx_inner(
+      "export function App(url) { return <component is={url} />; }".into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        compat: Either::B(CompatVisitorConfig {
+          add_component_element: Either::A(true),
+          ..Default::default()
+        }),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: TransformTarget::JS,
+          filename: "test.jsx".into(),
+          runtime_pkg: "./runtime/internal.ts".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+    );
+    assert!(custom_et.errors.is_empty(), "{:?}", custom_et.errors);
+    assert!(
+      !custom_et
+        .code
+        .contains("./runtime/internal.ts/experimental/lazy/import"),
+      "{}",
+      custom_et.code
+    );
+  }
+
+  fn worklet_definition(source: &str, filename: &str) -> Define {
+    let result = transform_react_lynx_inner(
+      source.into(),
+      TransformNodiffOptions {
+        filename: filename.into(),
+        worklet: Either::B(WorkletVisitorConfig {
+          target: swc_plugins_shared::target_napi::TransformTarget::JS,
+          custom_global_ident_names: Some(vec!["call".into(), "api".into(), "named".into()]),
+          ..Default::default()
+        }),
+        css_scope: Either::A(false),
+        ..Default::default()
+      },
+    );
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let mut definitions = result.defines_for_worklet.unwrap();
+    assert_eq!(definitions.len(), 1);
+    definitions.remove(0)
+  }
+
+  #[test]
+  fn should_collect_business_imports_for_background_only_worklets() {
+    let definition = worklet_definition(
+      r#"
+import { runOnBackground, useState } from '@lynx-js/react';
+export const handler = () => {
+  'main thread';
+  runOnBackground(() => {})();
+};
+"#,
+      "test.js",
+    );
+    let imports = definition.imports.unwrap();
+    let dependency = imports
+      .iter()
+      .find(|item| item.imported == "runOnBackground")
+      .unwrap();
+    assert_eq!(dependency.source, "@lynx-js/react");
+    assert!(definition
+      .code
+      .contains(&format!("{}(_jsFn1)()", dependency.local)));
+    assert!(!imports.iter().any(|item| item.imported == "useState"));
+    assert_eq!(imports.len(), 2);
+  }
+
+  #[test]
+  fn should_preserve_import_forms_and_rebase_relative_definition_dependencies() {
+    for (filename, expected) in [
+      ("/project/src/test.js", "/project/src/./bridge.js"),
+      ("C:\\project\\src\\test.js", "C:/project/src/./bridge.js"),
+      ("src/test.js", "./src/./bridge.js"),
+      ("test.js", "./bridge.js"),
+    ] {
+      let definition = worklet_definition(
+        r#"
+import call, * as api from './bridge.js';
+import { original as named } from './bridge.js';
+export const handler = () => {
+  'main thread';
+  return [call(), api.value, { named }];
+};
+"#,
+        filename,
+      );
+      let imports = definition.imports.unwrap();
+      let default = imports
+        .iter()
+        .find(|item| item.imported == "default")
+        .unwrap();
+      assert_eq!(default.source, expected);
+      assert_eq!(default.local, "call");
+      assert_eq!(default.namespace, None);
+      let namespace = imports
+        .iter()
+        .find(|item| item.namespace == Some(true))
+        .unwrap();
+      assert_eq!(namespace.imported, "*");
+      assert_eq!(namespace.source, expected);
+      let named = imports
+        .iter()
+        .find(|item| item.imported == "original")
+        .unwrap();
+      assert_eq!(named.source, expected);
+      assert!(definition.code.contains(&named.local));
+    }
+  }
+
+  #[test]
+  fn should_rebase_only_relative_definition_imports() {
+    for (source, expected) in [
+      (".", "/project/src/."),
+      ("..", "/project/src/.."),
+      ("./bridge.js", "/project/src/./bridge.js"),
+      ("../bridge.js", "/project/src/../bridge.js"),
+      (".hidden/x", ".hidden/x"),
+      ("..hidden/x", "..hidden/x"),
+      ("bridge", "bridge"),
+    ] {
+      let definition = worklet_definition(
+        &format!(
+          "import call from '{source}'; export const handler = () => {{ 'main thread'; return call(); }};"
+        ),
+        "/project/src/test.js",
+      );
+      let imports = definition.imports.unwrap();
+      let dependency = imports
+        .iter()
+        .find(|item| item.imported == "default")
+        .unwrap();
+      assert_eq!(dependency.source, expected);
+    }
+  }
+
+  #[test]
+  fn should_exclude_captured_and_shadowed_imports_from_worklet_dependencies() {
+    for source in [
+      "import { value } from './values.js'; export const handler = () => { 'main thread'; return value; };",
+      "import { runOnBackground } from './bridge.js'; export const handler = (runOnBackground) => { 'main thread'; runOnBackground(() => {})(); };",
+    ] {
+      let definition = worklet_definition(source, "test.js");
+      let imports = definition.imports.unwrap();
+      assert_eq!(imports.len(), 1);
+      assert_eq!(imports[0].imported, "registerWorklet");
+    }
+  }
+
+  #[test]
+  fn should_preserve_string_named_definition_imports() {
+    let definition = worklet_definition(
+      "import { 'string-name' as call } from 'bridge'; export const handler = () => { 'main thread'; return call(); };",
+      "test.js",
+    );
+    let imports = definition.imports.unwrap();
+    let dependency = imports
+      .iter()
+      .find(|item| item.imported == "string-name")
+      .unwrap();
+    assert_eq!(dependency.source, "bridge");
+    assert!(definition.code.contains(&format!("{}()", dependency.local)));
+  }
+
   #[test]
   fn test_syntax_serialize_and_deserialize() {
     use serde_json::json;
@@ -1164,6 +1767,101 @@ mod tests {
 
     assert!(s.typescript());
     assert!(!s.decorators()); // default to false
+  }
+
+  #[test]
+  fn should_report_runtime_requirements_from_each_transformed_module() {
+    let options = TransformNodiffOptions {
+      worklet: Either::A(true),
+      css_scope: Either::A(false),
+      ..Default::default()
+    };
+    let worklet = transform_react_lynx_inner(
+      r#"
+import '@lynx-js/react/worklet-runtime/init';
+export function handler() { 'main thread'; return 42; }
+"#
+      .into(),
+      options.clone(),
+    );
+
+    assert!(worklet.errors.is_empty());
+    assert!(worklet.runtime_requirements.main_thread_programmability);
+    assert!(worklet.code.contains("@lynx-js/react/worklet-runtime/init"));
+    assert_eq!(worklet.code.matches("__registerWorklet(").count(), 1);
+    assert!(!worklet.code.contains("loadWorkletRuntime"));
+
+    let plain =
+      transform_react_lynx_inner("export function handler() { return 42; }".into(), options);
+    assert!(plain.errors.is_empty());
+    assert!(!plain.runtime_requirements.main_thread_programmability);
+    assert!(!plain.code.contains("worklet-runtime/init"));
+    assert!(!plain.code.contains("registerWorkletInternal"));
+  }
+
+  #[test]
+  fn should_preserve_injected_worklet_requirements_without_retransforming_its_body() {
+    let result = transform_react_lynx_inner(
+      "export const handler = () => { 'main thread'; return 42; };".into(),
+      TransformNodiffOptions {
+        worklet: Either::B(WorkletVisitorConfig {
+          target: swc_plugins_shared::target_napi::TransformTarget::JS,
+          ..Default::default()
+        }),
+        css_scope: Either::A(false),
+        ..Default::default()
+      },
+    );
+
+    assert!(result.errors.is_empty());
+    assert!(!result.runtime_requirements.main_thread_programmability);
+    assert!(!result.code.contains("worklet-runtime/init"));
+    let definitions = result.defines_for_worklet.unwrap();
+    assert_eq!(definitions.len(), 1);
+    let definition = &definitions[0];
+    assert!(
+      definition
+        .runtime_requirements
+        .as_ref()
+        .unwrap()
+        .main_thread_programmability
+    );
+    assert!(!definition.code.contains("loadWorkletRuntime"));
+
+    let injected = transform_react_lynx_inner(
+      format!(
+        "import {{ {} as {} }} from {:?};\n{}",
+        definition.imports.as_ref().unwrap()[0].imported,
+        definition.imports.as_ref().unwrap()[0].local,
+        definition.imports.as_ref().unwrap()[0].source,
+        definition.code
+      ),
+      TransformNodiffOptions {
+        worklet: Either::A(true),
+        css_scope: Either::A(false),
+        ..Default::default()
+      },
+    );
+    assert!(injected.errors.is_empty());
+    assert!(injected.defines_for_worklet.unwrap().is_empty());
+    assert_eq!(injected.code.matches("__registerWorklet(").count(), 1);
+    assert!(injected.code.contains("return 42"));
+  }
+
+  #[test]
+  fn should_return_no_runtime_requirement_when_parsing_fails() {
+    let result = transform_react_lynx_inner(
+      "export function handler( {".into(),
+      TransformNodiffOptions {
+        worklet: Either::A(true),
+        ..Default::default()
+      },
+    );
+
+    assert!(!result.errors.is_empty());
+    assert!(result.code.is_empty());
+    assert!(!result.runtime_requirements.main_thread_programmability);
+    assert!(result.defines_for_worklet.is_none());
   }
 
   #[test]
@@ -1193,5 +1891,65 @@ mod tests {
       collector.borrow().is_empty(),
       "collector should be drained exactly once"
     );
+  }
+
+  #[test]
+  fn should_shake_element_template_class_component_on_lepus() {
+    let result = transform_react_lynx_inner(
+      r#"
+import { Component } from '@lynx-js/react';
+
+export class Card extends Component {
+  componentDidMount() {
+    console.log('mount');
+  }
+  handleTap() {
+    console.log('tap');
+  }
+  getTitle() {
+    return 'hello';
+  }
+  render() {
+    return <view bindtap={this.handleTap}><text>{this.getTitle()}</text></view>;
+  }
+}
+
+export class PlainCard extends Component {
+  componentDidMount() {
+    console.log('plain mount');
+  }
+  unusedMethod() {
+    console.log('unused');
+  }
+  getLabel() {
+    return 'plain';
+  }
+  render() {
+    return <view><text>{this.getLabel()}</text></view>;
+  }
+}
+"#
+      .into(),
+      TransformNodiffOptions {
+        filename: "test.jsx".into(),
+        css_scope: Either::A(false),
+        shake: Either::A(true),
+        element_template: Some(Either::B(ElementTemplateTransformerConfig {
+          target: swc_plugins_shared::target_napi::TransformTarget::LEPUS,
+          filename: "test.jsx".into(),
+          ..Default::default()
+        })),
+        ..Default::default()
+      },
+    );
+
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.code.contains(".__etHost("));
+    assert!(result.code.contains(".__etPlainHost("));
+    assert!(result.code.contains("getTitle("));
+    assert!(result.code.contains("getLabel("));
+    assert!(!result.code.contains("componentDidMount"));
+    assert!(!result.code.contains("handleTap"));
+    assert!(!result.code.contains("unusedMethod"));
   }
 }

@@ -8,9 +8,14 @@ import type {
   BundleInitReturnObj,
 } from '../../../types/index.js';
 
+/**
+ * @param fetchResource fetches a script for `loadScriptAsync`; the background
+ * thread passes one that fires the view's `fetch` event first.
+ */
 export function createChunkLoading(
   entryTemplateUrl: string,
   cardType: string,
+  fetchResource: (url: string) => Promise<Response> = (url) => fetch(url),
 ): {
   readScript: NativeApp['readScript'];
   loadScript: NativeApp['loadScript'];
@@ -46,7 +51,7 @@ export function createChunkLoading(
     const finalSourceURL = templateCache.get(templateUrl!)
       ?.[`/${sourceURL}`] ?? sourceURL;
     return new Promise((resolve, reject) => {
-      fetch(finalSourceURL).then((response) => {
+      fetchResource(finalSourceURL).then((response) => {
         if (response.ok) {
           response.text().then((text) => resolve(text), reject);
         } else {
@@ -167,14 +172,15 @@ export function createChunkLoading(
       );
     },
     loadScriptAsync: async (sourceURL, callback, templateUrl: string) => {
-      readScriptAsync(sourceURL, templateUrl).then((jsContent) => {
-        callback(
-          null,
-          createBundleInitReturnObj(
-            jsContent,
-          ),
+      // A failed load is reported to the callback too, so a chunk loader that
+      // waits for it can reject instead of waiting forever.
+      readScriptAsync(sourceURL, templateUrl)
+        .then(createBundleInitReturnObj)
+        .then(
+          (exports) => callback(null, exports),
+          (error: unknown) =>
+            callback(error instanceof Error ? error.message : String(error)),
         );
-      });
     },
     templateCache,
   };

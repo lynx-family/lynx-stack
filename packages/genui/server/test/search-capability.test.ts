@@ -76,6 +76,13 @@ function toolCalls() {
 }
 
 /** Exercise real Mastra multi-step execution without any model or network I/O. */
+function modelOutput(options: ModelCallOptions, enabled = false): string {
+  const text = enabled ? 'searched output' : 'search disabled';
+  return JSON.stringify(options.prompt).includes('<!doctype lynx>')
+    ? lynxXmlTestText(text)
+    : text;
+}
+
 const model = {
   specificationVersion: 'v2' as const,
   provider: 'search-test',
@@ -86,7 +93,7 @@ const model = {
     return Promise.resolve({
       content: needsSearch ? toolCalls() : [{
         type: 'text' as const,
-        text: enabled ? 'searched output' : 'search disabled',
+        text: modelOutput(options, enabled),
       }],
       finishReason: needsSearch ? 'tool-calls' as const : 'stop' as const,
       usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
@@ -95,10 +102,7 @@ const model = {
   },
   doStream: (options: ModelCallOptions) => {
     const { enabled, needsSearch } = searchStep(options);
-    const text = enabled ? 'searched output' : 'search disabled';
-    const output = JSON.stringify(options.prompt).includes('<!doctype lynx>')
-      ? lynxXmlTestText(text)
-      : text;
+    const output = modelOutput(options, enabled);
     return Promise.resolve({
       stream: readableStream([
         { type: 'stream-start' as const, warnings: [] },
@@ -232,10 +236,10 @@ describe('shared search capability', () => {
     }
   });
 
-  test('toggles Lynx XML fragment conversion without changing shared tools', async () => {
+  test('always requests Lynx XML page markup without changing shared tools', async () => {
     for (const enabled of [undefined, false, true]) {
       const { agent } = createLynxXmlAgent({
-        enableHtmlFragment: enabled,
+        stylePreset: enabled ? 'default' : false,
       }) as unknown as { agent: Agent };
       const tools = Object.keys(await agent.listTools());
       expect(tools).toEqual(
@@ -251,8 +255,10 @@ describe('shared search capability', () => {
         throw new Error('Expected string instructions');
       }
       expect(
-        instructions.includes('Template mode'),
+        instructions.includes('Lynx StylePreset'),
       ).toBe(enabled === true);
+      expect(instructions).toContain('LynxRuntime.onRenderPage');
+      expect(instructions).toContain('<page class="...">');
       expect(instructions).toContain('Element PAPI');
     }
   });
@@ -294,7 +300,10 @@ describe('shared search capability', () => {
 
   test.each(services)(
     '%s executes both tools with a fresh budget on cached and uncached requests',
-    async (_name, create) => {
+    async (name, create) => {
+      const output = name === 'Lynx XML'
+        ? lynxXmlTestText
+        : (text: string) => text;
       const service = create();
       const messages = [{
         role: 'user' as const,
@@ -302,17 +311,17 @@ describe('shared search capability', () => {
       }];
       for (const opts of [{}, {}, { disableAgentCache: true }]) {
         const result = await service.generateRaw(messages, opts);
-        expect(result.text).toBe('searched output');
+        expect(result.text).toBe(output('searched output'));
       }
       expect(searchCalls.filter((type) => type === 'web')).toHaveLength(3);
       expect(searchCalls.filter((type) => type === 'image')).toHaveLength(3);
       const disabled = await service.generateRaw(messages, {
         enableWebSearch: false,
       });
-      expect(disabled.text).toBe('search disabled');
+      expect(disabled.text).toBe(output('search disabled'));
       expect(searchCalls).toHaveLength(6);
       const enabled = await service.generateRaw(messages);
-      expect(enabled.text).toBe('searched output');
+      expect(enabled.text).toBe(output('searched output'));
       expect(searchCalls).toHaveLength(8);
     },
   );

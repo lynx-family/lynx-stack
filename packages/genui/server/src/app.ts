@@ -15,6 +15,7 @@ import a2uiChatRoute from '../app/a2ui/chat/route.js';
 import a2uiHealthRoute from '../app/a2ui/health/route.js';
 import a2uiPayloadRoute from '../app/a2ui/payload/route.js';
 import a2uiStreamRoute from '../app/a2ui/stream/route.js';
+import expressStreamRoute from '../app/a2ui-express/stream/route.js';
 import { corsPreflight, jsonWithCors } from '../app/common/cors.js';
 import { errorMessage } from '../app/common/errors.js';
 import htmlStreamRoute from '../app/html/stream/route.js';
@@ -24,6 +25,8 @@ import mcpAppsStreamRoute from '../app/mcp-apps/stream/route.js';
 import modelsRoute from '../app/models/route.js';
 import openuiPayloadRoute from '../app/openui/payload/route.js';
 import openuiStreamRoute from '../app/openui/stream/route.js';
+import reactLynxStreamRoute from '../app/reactlynx/stream/route.js';
+import reactWebStreamRoute from '../app/reactweb/stream/route.js';
 
 const app = new Hono({ strict: false });
 
@@ -38,6 +41,7 @@ app.route('/a2ui/chat', a2uiChatRoute);
 app.route('/a2ui/health', a2uiHealthRoute);
 app.route('/a2ui/payload', a2uiPayloadRoute);
 app.route('/a2ui/stream', a2uiStreamRoute);
+app.route('/a2ui-express/stream', expressStreamRoute);
 app.route('/html/stream', htmlStreamRoute);
 app.route('/lynx-xml/stream', lynxXmlStreamRoute);
 app.route('/mcp-apps/metadata', mcpAppsMetadataRoute);
@@ -45,6 +49,8 @@ app.route('/mcp-apps/stream', mcpAppsStreamRoute);
 app.route('/models', modelsRoute);
 app.route('/openui/payload', openuiPayloadRoute);
 app.route('/openui/stream', openuiStreamRoute);
+app.route('/reactlynx/stream', reactLynxStreamRoute);
+app.route('/reactweb/stream', reactWebStreamRoute);
 
 const allowedMethodsByPath = new Map<string, Set<string>>();
 for (const { method, path } of app.routes) {

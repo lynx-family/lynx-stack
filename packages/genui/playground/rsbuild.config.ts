@@ -5,13 +5,18 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@rsbuild/core';
 import type { RsbuildPlugin } from '@rsbuild/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 
+import { toNativeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+
 import { resolveGenuiServerUrl } from './genui-server-url.js';
+import { assembleLynxXmlExample } from './src/mock/lynx-xml.js';
+import { OPENUI_CANVAS_RELATIVITY_RAW } from './src/mock/openui-canvas.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const GENUI_SERVER_URL = resolveGenuiServerUrl(process.env.GENUI_SERVER_URL);
@@ -248,7 +253,7 @@ export default defineConfig({
     },
     entry: {
       index: './src/entry.tsx',
-      render: './src/render.tsx',
+      render: './src/render/index.tsx',
     },
   },
   html: {
@@ -269,6 +274,16 @@ export default defineConfig({
     assetPrefix: process.env.ASSET_PREFIX,
     copy: [
       {
+        from: 'src/mock/openui-canvas.ts',
+        to: 'demos/openui/canvas-relativity.txt',
+        transform: () => OPENUI_CANVAS_RELATIVITY_RAW,
+      },
+      {
+        from: 'src/mock/openui/chat',
+        to: 'demos/openui/chat',
+        globOptions: { ignore: ['**/README.md'] },
+      },
+      {
         from: 'src/mock/basic/*.json',
         to: 'demos/[name][ext]',
       },
@@ -279,6 +294,13 @@ export default defineConfig({
       {
         from: 'src/mock/lynx-xml/*.lynxml',
         to: 'demos/lynx-xml/[name][ext]',
+        transform(content, path) {
+          const source = assembleLynxXmlExample(
+            basename(path, '.lynxml'),
+            content.toString(),
+          );
+          return toNativeLynxXmlArtifact(source);
+        },
       },
       ...(HAS_PHASE_TWO_SCREENSHOTS
         ? [{
@@ -293,7 +315,7 @@ export default defineConfig({
       module: {
         rules: [
           {
-            test: /\.lynxml$/,
+            test: /\.(lynxml|openui)$/,
             resourceQuery: /raw/,
             type: 'asset/source',
           },
@@ -307,9 +329,15 @@ export default defineConfig({
     cors: {
       origin: '*',
     },
+    // Rspeedy also copies public assets into www; authored files take precedence.
     publicDir: [
       {
         name: 'www',
+        copyOnBuild: true,
+        watch: true,
+      },
+      {
+        name: 'public',
         copyOnBuild: true,
         watch: true,
       },

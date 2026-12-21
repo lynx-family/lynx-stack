@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { sendMessage } from '@lynx-js/lynx-runtime/mts';
 /**
  * Implements the IFR (Instant First-Frame Rendering) on main thread.
  */
@@ -12,11 +13,10 @@ import { profileEnd, profileStart } from '../../debug/profile.js';
 import { ElementTemplateLifecycleConstant } from '../../protocol/lifecycle-constant.js';
 import { ELEMENT_TEMPLATE_PAGE_ROOT_SLOT_INDEX } from '../../protocol/page.js';
 import type { ElementTemplateHydrateCommitContext, SerializedPageRoot } from '../../protocol/types.js';
-import { flushInitialElementTemplateListUpdates } from '../list/list.js';
 import { __page } from '../page/page.js';
 import { __root } from '../page/root-instance.js';
 import { insertElementTemplateSubtree } from '../template/handle.js';
-import { getElementTemplateNativeRef } from '../template/registry.js';
+import { applyPendingMainThreadRefAttachments } from '../template/main-thread-dynamic-attr-state.js';
 import { TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX } from '../template/typed-attributes.js';
 
 function renderMainThread(): void {
@@ -47,7 +47,7 @@ function renderMainThread(): void {
         rootSubtreeHandles[index]!,
       );
     }
-    flushInitialListUpdates();
+    applyPendingMainThreadRefAttachments();
   } finally {
     profileEnd();
   }
@@ -59,23 +59,9 @@ function renderMainThread(): void {
       reloadVersion: getReloadVersion(),
     };
 
-    lynx.getJSContext().dispatchEvent({
-      type: ElementTemplateLifecycleConstant.hydrate,
-      data: payload,
-    });
+    sendMessage(ElementTemplateLifecycleConstant.hydrate, payload);
   } finally {
     profileEnd();
-  }
-}
-
-function flushInitialListUpdates(): void {
-  const results = flushInitialElementTemplateListUpdates();
-  for (let index = 0; index < results.length; index += 1) {
-    const result = results[index]!;
-    const listRef = getElementTemplateNativeRef(result.uid);
-    if (listRef) {
-      __SetAttributeOfElementTemplate(listRef, TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX, result.attributes);
-    }
   }
 }
 

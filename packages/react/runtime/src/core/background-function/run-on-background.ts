@@ -2,14 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { BTSPageRuntime } from '@lynx-js/lynx-runtime';
+import { bindPage } from '@lynx-js/lynx-runtime/bts';
+import { sendMessage as sendMtsMessage } from '@lynx-js/lynx-runtime/mts';
+
 import { BackgroundFunctionExecMap } from './exec-map.js';
-import { isSdkVersionGt } from '../../utils.js';
-import { delayRunOnBackground } from '../../worklet-runtime/bindings/bindings.js';
+import { delayRunOnBackground, shouldDelayRunOnBackground } from '../../worklet-runtime/bindings/bindings.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxRetData } from '../../worklet-runtime/bindings/events.js';
 import type { ClosureValueType, JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
-import { registerDestroyTask } from '../runtime-destroy.js';
+import { onReloadScopedMessage, sendReloadScopedMessage } from '../reload-scoped-event.js';
+import { isRuntimeDestroyed, registerDestroyTask } from '../runtime-destroy.js';
 import { onFunctionCall } from '../thread-function-call/return-value.js';
+import { isSdkVersionGt } from '../version.js';
 
 /**
  * @internal
@@ -21,24 +26,30 @@ interface RunOnBackgroundData {
 }
 
 let execIdMap: BackgroundFunctionExecMap | undefined;
+let boundPage: BTSPageRuntime | undefined;
 let cleanupBackgroundFunctionRuntime: (() => void) | undefined;
 let unregisterBackgroundFunctionCleanup: (() => void) | undefined;
 
 function initBackgroundFunctionRuntime(): void {
   'background only';
-  if (execIdMap) {
+  if (cleanupBackgroundFunctionRuntime) {
     return;
   }
 
-  execIdMap = new BackgroundFunctionExecMap();
-  const context = lynx.getCoreContext();
-  context.addEventListener(WorkletEvents.runOnBackground, runBackgroundFunction);
-  context.addEventListener(WorkletEvents.releaseBackgroundWorkletCtx, releaseBackgroundFunctionCtx);
+  execIdMap ??= new BackgroundFunctionExecMap();
+  const page = bindPage();
+  boundPage = page;
+  const unsubRun = onReloadScopedMessage(page.onMessage, WorkletEvents.runOnBackground, runBackgroundFunction);
+  const unsubRelease = page.onMessage<number[]>(
+    WorkletEvents.releaseBackgroundWorkletCtx,
+    releaseBackgroundFunctionCtx,
+  );
 
   cleanupBackgroundFunctionRuntime = () => {
-    context.removeEventListener(WorkletEvents.runOnBackground, runBackgroundFunction);
-    context.removeEventListener(WorkletEvents.releaseBackgroundWorkletCtx, releaseBackgroundFunctionCtx);
-    execIdMap = undefined;
+    unsubRun();
+    unsubRelease();
+    execIdMap!.clear();
+    boundPage = undefined;
     cleanupBackgroundFunctionRuntime = undefined;
   };
 }
@@ -46,28 +57,32 @@ function initBackgroundFunctionRuntime(): void {
 /**
  * @internal
  */
-export function runBackgroundFunction(event: RuntimeProxy.Event): void {
+export function runBackgroundFunction(data: RunOnBackgroundData): void {
   'background only';
-  const data = JSON.parse(event.data as string) as RunOnBackgroundData;
   const obj = execIdMap!.findJsFnHandle(data.obj._execId!, data.obj._jsFnId!);
   const f = obj?._fn;
   if (!f) {
     throw new Error('runOnBackground: JS function not found: ' + JSON.stringify(data.obj));
   }
+  const page = boundPage;
   const returnValue = f(...data.params);
-  lynx.getCoreContext().dispatchEvent({
-    type: WorkletEvents.FunctionCallRet,
-    data: JSON.stringify({
+  if (!page || boundPage !== page || isRuntimeDestroyed(page)) {
+    return;
+  }
+  sendReloadScopedMessage(
+    page.sendMessage,
+    WorkletEvents.FunctionCallRet,
+    {
       resolveId: data.resolveId,
       returnValue,
-    } as RunWorkletCtxRetData),
-  });
+    } satisfies RunWorkletCtxRetData,
+  );
 }
 
-function releaseBackgroundFunctionCtx(event: RuntimeProxy.Event): void {
+function releaseBackgroundFunctionCtx(ids: number[]): void {
   'background only';
-  for (const id of event.data) {
-    execIdMap!.remove(id as number);
+  for (const id of ids) {
+    execIdMap!.remove(id);
   }
 }
 
@@ -101,6 +116,22 @@ export function resetBackgroundFunctionRuntime(): void {
  * @param f - The js function to be called.
  * @returns A function. Calling which with the arguments to be passed to the js function to trigger it on the background thread. This function returns a promise that resolves to the return value of the js function.
  * @public
+ *
+ * @example
+ *
+ * ```ts
+ * import { runOnBackground } from '@lynx-js/react';
+ *
+ * async function someMainthreadFunction() {
+ *   'main thread';
+ *   const fn = runOnBackground(() => {
+ *     return 'hello';
+ *   });
+ *   const result = await fn();
+ * }
+ * ```
+ *
+ * @group Functions
  */
 export function runOnBackground<R, Fn extends (...args: any[]) => R>(
   f: Fn,
@@ -117,16 +148,16 @@ export function runOnBackground<R, Fn extends (...args: any[]) => R>(
   }
   return async (...params: ClosureValueType[]): Promise<R> => {
     return new Promise((resolve) => {
-      const resolveId = onFunctionCall(resolve);
+      if (isRuntimeDestroyed()) return;
 
-      if (obj._isFirstScreen) {
+      if (shouldDelayRunOnBackground(obj)) {
         delayRunOnBackground(obj, (fnId: number, execId: number) => {
-          dispatchRunBackgroundFunctionEvent(fnId, params, execId, resolveId);
+          dispatchRunBackgroundFunctionEvent(fnId, params, execId, resolve);
         });
         return;
       }
 
-      dispatchRunBackgroundFunctionEvent(obj._jsFnId!, params, obj._execId!, resolveId);
+      dispatchRunBackgroundFunctionEvent(obj._jsFnId!, params, obj._execId!, resolve);
     });
   };
 }
@@ -135,17 +166,25 @@ function dispatchRunBackgroundFunctionEvent(
   fnId: number,
   params: ClosureValueType[],
   execId: number,
-  resolveId: number,
+  resolve: (value: any) => void,
 ): void {
-  lynx.getJSContext().dispatchEvent({
-    type: WorkletEvents.runOnBackground,
-    data: JSON.stringify({
-      obj: {
-        _jsFnId: fnId,
-        _execId: execId,
-      },
-      params,
-      resolveId,
-    } as RunOnBackgroundData),
-  });
+  if (isRuntimeDestroyed()) {
+    return;
+  }
+  const resolveId = onFunctionCall(resolve);
+  /* v8 ignore next */
+  if (__LEPUS__) {
+    sendReloadScopedMessage(
+      sendMtsMessage,
+      WorkletEvents.runOnBackground,
+      {
+        obj: {
+          _jsFnId: fnId,
+          _execId: execId,
+        },
+        params,
+        resolveId,
+      } satisfies RunOnBackgroundData,
+    );
+  }
 }

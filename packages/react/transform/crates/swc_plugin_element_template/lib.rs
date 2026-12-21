@@ -29,7 +29,9 @@ mod template_slot;
 
 pub use self::asset::ElementTemplateAsset;
 use self::attr_name::AttrName;
-use self::extractor::{DynamicAttributePart, ElementTemplateExtractor, ExtractedTemplateParts};
+use self::extractor::{
+  DynamicAttributePart, ElementTemplateExtractor, ExtractedTemplateParts, ListItemPlatformEntry,
+};
 use self::lowering::LoweredRuntimeJsx;
 use self::template_attribute::template_attribute_descriptor_key;
 use self::template_identity::{
@@ -92,13 +94,6 @@ fn empty_array_expr() -> Expr {
   })
 }
 
-fn empty_object_expr() -> Expr {
-  Expr::Object(ObjectLit {
-    span: DUMMY_SP,
-    props: vec![],
-  })
-}
-
 fn typed_host_attributes_expr(attrs: Vec<JSXAttrOrSpread>) -> (Vec<JSXAttrOrSpread>, Expr) {
   let mut passthrough_attrs = vec![];
   let mut object_props = vec![];
@@ -125,44 +120,137 @@ fn typed_host_attributes_expr(attrs: Vec<JSXAttrOrSpread>) -> (Vec<JSXAttrOrSpre
   )
 }
 
-fn is_list_item_platform_attr_key(key: &str) -> bool {
-  matches!(
-    key,
-    "reuse-identifier"
-      | "full-span"
-      | "item-key"
-      | "sticky-top"
-      | "sticky-bottom"
-      | "estimated-height"
-      | "estimated-height-px"
-      | "estimated-main-axis-size-px"
-      | "recyclable"
-  )
+fn computed_member_index_expr(obj: Ident, slot_index: i32) -> Expr {
+  Expr::Member(MemberExpr {
+    span: DUMMY_SP,
+    obj: Box::new(Expr::Ident(obj)),
+    prop: MemberProp::Computed(ComputedPropName {
+      span: DUMMY_SP,
+      expr: Box::new(i32_to_expr(&slot_index)),
+    }),
+  })
 }
 
-fn list_item_platform_info_expr(attrs: &[JSXAttrOrSpread]) -> Option<Expr> {
-  let mut props = vec![];
-
-  for attr in attrs {
-    match attr {
-      JSXAttrOrSpread::JSXAttr(attr) => {
-        let key = template_attribute_descriptor_key(&attr.name);
-        if is_list_item_platform_attr_key(&key) {
-          props.push(jsx_attr_to_template_object_prop(attr));
-        }
+fn list_item_platform_info_expr_from_entries(
+  entries: Vec<ListItemPlatformEntry>,
+  shared_attrs_ident: Option<&Ident>,
+) -> Expr {
+  let props = entries
+    .into_iter()
+    .map(|entry| match entry {
+      ListItemPlatformEntry::StaticAttr { key, value } => {
+        PropOrSpread::Prop(Box::new(Prop::KeyValue(KeyValueProp {
+          key: PropName::Str(Str {
+            span: DUMMY_SP,
+            raw: None,
+            value: key.into(),
+          }),
+          value,
+        })))
       }
-      JSXAttrOrSpread::SpreadElement(spread) => {
-        props.push(PropOrSpread::Spread(spread.clone()));
+      ListItemPlatformEntry::DynamicAttr { key, slot_index } => {
+        let attrs_ident = shared_attrs_ident
+          .expect("dynamic list-item platform attr must share attributeSlots binding");
+        PropOrSpread::Prop(Box::new(Prop::KeyValue(KeyValueProp {
+          key: PropName::Str(Str {
+            span: DUMMY_SP,
+            raw: None,
+            value: key.into(),
+          }),
+          value: Box::new(computed_member_index_expr(attrs_ident.clone(), slot_index)),
+        })))
       }
-      #[cfg(swc_ast_unknown)]
-      _ => panic!("unknown node"),
-    }
-  }
+      ListItemPlatformEntry::Spread { slot_index } => {
+        let attrs_ident = shared_attrs_ident
+          .expect("list-item spread platform info must share attributeSlots binding");
+        PropOrSpread::Spread(SpreadElement {
+          dot3_token: DUMMY_SP,
+          expr: Box::new(computed_member_index_expr(attrs_ident.clone(), slot_index)),
+        })
+      }
+    })
+    .collect();
 
-  (!props.is_empty()).then_some(Expr::Object(ObjectLit {
+  Expr::Object(ObjectLit {
     span: DUMMY_SP,
     props,
-  }))
+  })
+}
+
+fn wrap_single_eval_list_item(span: Span, mut jsx_element: JSXElement, attrs_ident: Ident) -> Expr {
+  let mut params: Vec<Pat> = vec![];
+  let mut args: Vec<Expr> = vec![];
+
+  for attr_or_spread in &mut jsx_element.opening.attrs {
+    let JSXAttrOrSpread::JSXAttr(attr) = attr_or_spread else {
+      continue;
+    };
+    let JSXAttrName::Ident(name) = &attr.name else {
+      continue;
+    };
+    let attr_name = name.sym.as_ref();
+    if attr_name == "__listItemPlatformInfo" {
+      continue;
+    }
+    if matches!(
+      attr.value,
+      Some(JSXAttrValue::JSXElement(_) | JSXAttrValue::JSXFragment(_))
+    ) {
+      let value = attr.value.take();
+      attr.value = Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
+        span: DUMMY_SP,
+        expr: JSXExpr::Expr(jsx_attr_value(value)),
+      }));
+    }
+    let Some(JSXAttrValue::JSXExprContainer(JSXExprContainer {
+      expr: JSXExpr::Expr(expr),
+      ..
+    })) = &mut attr.value
+    else {
+      continue;
+    };
+
+    let param_ident = if attr_name == "attributeSlots" {
+      attrs_ident.clone()
+    } else if attr_name == "key" {
+      private_ident!("_et_key")
+    } else if attr_name == "slotChildren" {
+      private_ident!("_et_children")
+    } else {
+      private_ident!(format!("_et_child_{}", attr_name.trim_start_matches('$')))
+    };
+    let original_expr = std::mem::replace(&mut **expr, Expr::Ident(param_ident.clone()));
+    params.push(Pat::Ident(param_ident.into()));
+    args.push(original_expr);
+  }
+
+  Expr::Call(CallExpr {
+    span,
+    ctxt: Default::default(),
+    callee: Callee::Expr(Box::new(Expr::Paren(ParenExpr {
+      span: DUMMY_SP,
+      expr: Box::new(Expr::Arrow(ArrowExpr {
+        span: DUMMY_SP,
+        ctxt: Default::default(),
+        params,
+        body: Box::new(ArrowFunctionBody::Expr(Box::new(Expr::JSXElement(
+          Box::new(jsx_element),
+        )))),
+        is_async: false,
+        is_generator: false,
+        type_params: None,
+        return_type: None,
+      })),
+    }))),
+    args: args
+      .into_iter()
+      .map(|expr| ExprOrSpread {
+        spread: None,
+        expr: Box::new(expr),
+      })
+      .collect(),
+    type_args: None,
+  })
 }
 
 fn internal_runtime_pkg(runtime_pkg: &str) -> String {
@@ -233,7 +321,9 @@ where
   attr_plan_signatures_by_canonical_content: HashMap<String, String>,
   template_identity_collision_guard: TemplateIdentityCollisionGuard,
   current_template_defs: Vec<ModuleItem>,
-  host_identities: HashMap<Id, (String, Ident, bool)>,
+  bundle_ident: Option<Ident>,
+  attr_plan_entries: Vec<(String, String)>,
+  host_identities: HashMap<Id, (String, bool)>,
   comments: Option<C>,
   css_id_value: Option<f64>,
 }
@@ -275,10 +365,21 @@ where
       attr_plan_signatures_by_canonical_content: HashMap::new(),
       template_identity_collision_guard: TemplateIdentityCollisionGuard::default(),
       current_template_defs: vec![],
+      bundle_ident: None,
+      attr_plan_entries: vec![],
       host_identities: HashMap::new(),
       comments,
       css_id_value: None,
     }
+  }
+
+  fn ensure_bundle_ident(&mut self) -> Ident {
+    if let Some(ident) = &self.bundle_ident {
+      return ident.clone();
+    }
+    let ident = private_ident!("_et_bundle");
+    self.bundle_ident = Some(ident.clone());
+    ident
   }
 
   fn parse_directives(&mut self, span: Span) {
@@ -331,7 +432,18 @@ where
 
     let span = node.span();
     let opening_span = node.opening.span;
-    let (mut rendered_attrs, attributes) = typed_host_attributes_expr(node.opening.attrs.take());
+    let mut attrs = node.opening.attrs.take();
+    if let Some(css_id) = self.css_id_value {
+      attrs.push(jsx_expr_attr(
+        "css-id",
+        Expr::Lit(Lit::Num(Number {
+          span: DUMMY_SP,
+          value: css_id,
+          raw: None,
+        })),
+      ));
+    }
+    let (mut rendered_attrs, attributes) = typed_host_attributes_expr(attrs);
     let list_children = if node.children.is_empty() {
       empty_array_expr()
     } else {
@@ -386,28 +498,24 @@ where
       closing.name = page_helper_name;
     }
   }
-}
 
-impl<C> VisitMut for JSXTransformer<C>
-where
-  C: Comments + Clone,
-{
-  fn visit_mut_jsx_element(&mut self, node: &mut JSXElement) {
+  fn transform_jsx_element(&mut self, node: &mut JSXElement) -> Option<Expr> {
     match *jsx_name(node.opening.name.clone()) {
       Expr::Lit(lit) => {
         if let Lit::Str(s) = &lit {
           let tag = s.value.to_string_lossy();
           let tag_str = tag.as_ref();
           if tag_str == ET_SLOT_PLACEHOLDER_TAG {
-            return node.visit_mut_children_with(self);
+            node.visit_mut_children_with(self);
+            return None;
           }
           if tag_str == "list" {
             self.lower_typed_list_runtime_jsx(node);
-            return;
+            return None;
           }
           if tag_str == "page" {
             self.lower_authored_page_runtime_jsx(node);
-            return;
+            return None;
           }
           if tag_str == "component" {
             HANDLER.with(|handler| {
@@ -418,12 +526,13 @@ where
                 )
                 .emit()
             });
-            return;
+            return None;
           }
         }
       }
       _ => {
-        return node.visit_mut_children_with(self);
+        node.visit_mut_children_with(self);
+        return None;
       }
     }
     let is_list_item = jsx_is_list_item(node);
@@ -435,9 +544,11 @@ where
       dynamic_attrs,
       dynamic_attr_slots,
       dynamic_children,
+      has_static_timing_flag,
+      list_item_platform_entries,
     } = {
       let has_css_id_value = self.css_id_value.is_some();
-      let mut extractor = ElementTemplateExtractor::new(self, has_css_id_value);
+      let mut extractor = ElementTemplateExtractor::new(self, has_css_id_value, is_list_item);
 
       node.visit_mut_with(&mut extractor);
       extractor.into_extracted_template_parts()
@@ -449,9 +560,12 @@ where
       MTEvent,
       Ref,
       MTRef,
+      Gesture,
       Spread,
+      TimingFlag,
     }
 
+    let emit_static_timing_flag = target != TransformTarget::LEPUS && has_static_timing_flag;
     let attr_plan_slots = dynamic_attrs
       .iter()
       .filter_map(|dynamic_attr| match dynamic_attr {
@@ -475,13 +589,23 @@ where
           slot_index,
           ..
         } => Some((*slot_index, AttrPlanAdapter::MTRef)),
+        DynamicAttributePart::Attr {
+          attr_name: AttrName::Gesture,
+          slot_index,
+          ..
+        } => Some((*slot_index, AttrPlanAdapter::Gesture)),
+        DynamicAttributePart::Attr {
+          attr_name: AttrName::TimingFlag,
+          slot_index,
+          ..
+        } if target != TransformTarget::LEPUS => Some((*slot_index, AttrPlanAdapter::TimingFlag)),
         DynamicAttributePart::Spread { slot_index, .. } => {
           Some((*slot_index, AttrPlanAdapter::Spread))
         }
         _ => None,
       })
       .collect::<Vec<_>>();
-    let attr_plan_signature = attr_plan_slots
+    let mut attr_plan_signature_parts = attr_plan_slots
       .iter()
       .map(|(slot_index, adapter)| {
         let adapter = match adapter {
@@ -489,12 +613,17 @@ where
           AttrPlanAdapter::MTEvent => "mt-event",
           AttrPlanAdapter::Ref => "ref",
           AttrPlanAdapter::MTRef => "mt-ref",
+          AttrPlanAdapter::Gesture => "gesture",
           AttrPlanAdapter::Spread => "spread",
+          AttrPlanAdapter::TimingFlag => "timing-flag",
         };
         format!("{slot_index}:{adapter}")
       })
-      .collect::<Vec<_>>()
-      .join("|");
+      .collect::<Vec<_>>();
+    if emit_static_timing_flag {
+      attr_plan_signature_parts.push("static-timing-flag".to_string());
+    }
+    let attr_plan_signature = attr_plan_signature_parts.join("|");
 
     let LoweredRuntimeJsx {
       attrs: rendered_attrs,
@@ -507,9 +636,18 @@ where
       dynamic_children,
     );
     let mut rendered_attrs = rendered_attrs;
+    let mut single_eval_attrs_ident = None;
     if is_list_item {
-      let platform_info =
-        list_item_platform_info_expr(&node.opening.attrs).unwrap_or_else(empty_object_expr);
+      let needs_single_eval = list_item_platform_entries
+        .iter()
+        .any(|entry| !matches!(entry, ListItemPlatformEntry::StaticAttr { .. }));
+      if needs_single_eval {
+        single_eval_attrs_ident = Some(private_ident!("_et_attrs"));
+      }
+      let platform_info = list_item_platform_info_expr_from_entries(
+        list_item_platform_entries,
+        single_eval_attrs_ident.as_ref(),
+      );
       rendered_attrs.push(jsx_expr_attr("__listItemPlatformInfo", platform_info));
     }
 
@@ -572,98 +710,52 @@ where
     };
     let template_uid = template_identity.template_id.clone();
 
-    // Capture the bundle alongside the type at the original definition point.
-    // LEPUS calls pass it separately without allocating a descriptor per template.
-    let bundle_expr = if matches!(self.cfg.is_external_bundle, Some(true))
-      && !matches!(self.cfg.is_dynamic_component, Some(true))
-    {
-      quote!("\"__Card__\"" as Expr)
-    } else {
-      quote!("globDynamicComponentEntry" as Expr)
-    };
-    let bundle_expr = if target == TransformTarget::LEPUS {
-      if is_new_template {
-        let bundle_ident = private_ident!(format!("{}_bundle", template_uid));
-        self.current_template_defs.push(ModuleItem::Stmt(quote!(
-          "const $bundle_ident = $bundle_expr" as Stmt,
-          bundle_ident = bundle_ident.clone(),
-          bundle_expr: Expr = bundle_expr,
-        )));
+    if is_new_template {
+      let bundle_ident = self.ensure_bundle_ident();
+      if target == TransformTarget::LEPUS {
         self.host_identities.insert(
           template_ident.to_id(),
-          (
-            template_uid.clone(),
-            bundle_ident,
-            attr_plan_slots.is_empty(),
-          ),
+          (template_uid.clone(), attr_plan_slots.is_empty()),
         );
-      }
-      Expr::Ident(self.host_identities[&template_ident.to_id()].1.clone())
-    } else {
-      bundle_expr
-    };
-    let entry_template_uid = quote!(
-      "`${$bundle}:${$template_uid}`" as Expr,
-      bundle: Expr = bundle_expr,
-      template_uid: Expr = Expr::Lit(Lit::Str(template_uid.clone().into())),
-    );
-
-    if is_new_template {
-      let entry_template_uid_def = ModuleItem::Stmt(quote!(
-          r#"const $template_ident = $entry_template_uid"#
-              as Stmt,
-          template_ident = template_ident.clone(),
-          entry_template_uid: Expr = entry_template_uid.clone(),
-      ));
-      self.current_template_defs.push(entry_template_uid_def);
-      if !attr_plan_slots.is_empty() {
-        let internal_runtime_id = self.internal_runtime_id.clone();
-        let mut attr_plan_elements = Vec::with_capacity(attr_plan_slots.len() * 2);
-        for (slot_index, adapter) in attr_plan_slots {
-          attr_plan_elements.push(Some(ExprOrSpread {
-            spread: None,
-            expr: Box::new(i32_to_expr(&slot_index)),
-          }));
-          let adapter_expr = match adapter {
-            AttrPlanAdapter::Event => quote!(
-              "$internal_runtime_id.adaptEventAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::MTEvent => quote!(
-              "$internal_runtime_id.adaptMTEventAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::Ref => quote!(
-              "$internal_runtime_id.adaptRefAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::MTRef => quote!(
-              "$internal_runtime_id.adaptMTRefAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-            AttrPlanAdapter::Spread => quote!(
-              "$internal_runtime_id.adaptSpreadAttrSlot" as Expr,
-              internal_runtime_id: Expr = internal_runtime_id.clone(),
-            ),
-          };
-          attr_plan_elements.push(Some(ExprOrSpread {
-            spread: None,
-            expr: Box::new(adapter_expr),
-          }));
-        }
-
-        let attr_plan_expr = Expr::Array(ArrayLit {
-          span: DUMMY_SP,
-          elems: attr_plan_elements,
-        });
-        let attr_plan_def = ModuleItem::Stmt(quote!(
-            r#"$internal_runtime_id.__etAttrPlanMap[$template_ident] = $attr_plan_expr"#
+      } else {
+        let entry_template_uid = quote!(
+          "`${$bundle}:${$template_uid}`" as Expr,
+          bundle: Expr = Expr::Ident(bundle_ident),
+          template_uid: Expr = Expr::Lit(Lit::Str(template_uid.clone().into())),
+        );
+        let entry_template_uid_def = ModuleItem::Stmt(quote!(
+            r#"const $template_ident = $entry_template_uid"#
                 as Stmt,
-            internal_runtime_id: Expr = internal_runtime_id.clone(),
-            template_ident: Expr = Expr::Ident(template_ident.clone()),
-            attr_plan_expr: Expr = attr_plan_expr,
+            template_ident = template_ident.clone(),
+            entry_template_uid: Expr = entry_template_uid,
         ));
-        self.current_template_defs.push(attr_plan_def);
+        self.current_template_defs.push(entry_template_uid_def);
+      }
+      if !attr_plan_slots.is_empty() || emit_static_timing_flag {
+        let mut encoded = String::new();
+        for (index, (slot_index, adapter)) in attr_plan_slots.iter().enumerate() {
+          if index > 0 {
+            encoded.push(',');
+          }
+          let code = match adapter {
+            AttrPlanAdapter::Event => 'e',
+            AttrPlanAdapter::MTEvent => 'm',
+            AttrPlanAdapter::Ref => 'r',
+            AttrPlanAdapter::MTRef => 'f',
+            AttrPlanAdapter::Gesture => 'g',
+            AttrPlanAdapter::Spread => 's',
+            AttrPlanAdapter::TimingFlag => 't',
+          };
+          encoded.push(code);
+          encoded.push_str(&slot_index.to_string());
+        }
+        if emit_static_timing_flag {
+          if !encoded.is_empty() {
+            encoded.push(',');
+          }
+          encoded.push('T');
+        }
+        self.attr_plan_entries.push((template_uid.clone(), encoded));
       }
 
       if let Some(element_templates) = &self.element_templates {
@@ -676,9 +768,9 @@ where
     }
 
     let rendered_children_is_empty = rendered_children.is_empty();
-
-    *node = JSXElement {
-      span: node.span(),
+    let span = node.span();
+    let lowered_jsx = JSXElement {
+      span,
       opening: JSXOpeningElement {
         name: JSXElementName::Ident(template_ident.clone()),
         span: node.span,
@@ -696,6 +788,62 @@ where
         })
       },
     };
+
+    if let Some(attrs_ident) = single_eval_attrs_ident {
+      return Some(wrap_single_eval_list_item(span, lowered_jsx, attrs_ident));
+    }
+
+    *node = lowered_jsx;
+    None
+  }
+}
+
+impl<C> VisitMut for JSXTransformer<C>
+where
+  C: Comments + Clone,
+{
+  fn visit_mut_expr(&mut self, node: &mut Expr) {
+    if let Expr::JSXElement(element) = node {
+      if let Some(expr) = self.transform_jsx_element(element) {
+        *node = expr;
+      }
+      return;
+    }
+    node.visit_mut_children_with(self);
+  }
+
+  fn visit_mut_jsx_attr_value(&mut self, node: &mut JSXAttrValue) {
+    if let JSXAttrValue::JSXElement(element) = node {
+      if let Some(expr) = self.transform_jsx_element(element) {
+        *node = JSXAttrValue::JSXExprContainer(JSXExprContainer {
+          span: DUMMY_SP,
+          expr: JSXExpr::Expr(Box::new(expr)),
+        });
+      }
+      return;
+    }
+    node.visit_mut_children_with(self);
+  }
+
+  fn visit_mut_jsx_element_child(&mut self, node: &mut JSXElementChild) {
+    if let JSXElementChild::JSXElement(element) = node {
+      if let Some(expr) = self.transform_jsx_element(element) {
+        *node = JSXElementChild::JSXExprContainer(JSXExprContainer {
+          span: DUMMY_SP,
+          expr: JSXExpr::Expr(Box::new(expr)),
+        });
+      }
+      return;
+    }
+    node.visit_mut_children_with(self);
+  }
+
+  fn visit_mut_jsx_element(&mut self, node: &mut JSXElement) {
+    let replacement = self.transform_jsx_element(node);
+    debug_assert!(
+      replacement.is_none(),
+      "single-eval <list-item> JSXElement must be transformed in an expression-capable position"
+    );
   }
 
   fn visit_mut_module_items(&mut self, n: &mut Vec<ModuleItem>) {
@@ -718,11 +866,62 @@ where
 
     n.visit_mut_children_with(self);
     if !self.host_identities.is_empty() {
+      let bundle_ident = self
+        .bundle_ident
+        .clone()
+        .expect("bundle_ident must be initialized whenever host_identities is non-empty");
       n.visit_mut_with(&mut host_lowering::HostLowering {
         identities: &self.host_identities,
+        bundle: bundle_ident,
         runtime: self.internal_runtime_id.clone(),
         comments: &self.comments,
       });
+    }
+    if let Some(bundle_ident) = self.bundle_ident.clone() {
+      let bundle_expr = if matches!(self.cfg.is_external_bundle, Some(true))
+        && !matches!(self.cfg.is_dynamic_component, Some(true))
+      {
+        quote!("\"__Card__\"" as Expr)
+      } else {
+        quote!("globDynamicComponentEntry" as Expr)
+      };
+      let mut preamble = vec![ModuleItem::Stmt(quote!(
+        "const $bundle_ident = $bundle_expr" as Stmt,
+        bundle_ident = bundle_ident.clone(),
+        bundle_expr: Expr = bundle_expr,
+      ))];
+      if !self.attr_plan_entries.is_empty() {
+        let internal_runtime_id = self.internal_runtime_id.clone();
+        let entries = std::mem::take(&mut self.attr_plan_entries);
+        let plans_ident = private_ident!("_et_plans");
+        preamble.push(ModuleItem::Stmt(quote!(
+          "const $plans_ident = $internal_runtime_id.__etAttrPlanBundle($bundle_ident);" as Stmt,
+          plans_ident = plans_ident.clone(),
+          internal_runtime_id: Expr = internal_runtime_id,
+          bundle_ident: Expr = Expr::Ident(bundle_ident),
+        )));
+        for (template_uid, encoded) in entries {
+          preamble.push(ModuleItem::Stmt(Stmt::Expr(ExprStmt {
+            span: DUMMY_SP,
+            expr: Box::new(Expr::Assign(AssignExpr {
+              span: DUMMY_SP,
+              op: AssignOp::Assign,
+              left: AssignTarget::Simple(SimpleAssignTarget::Member(MemberExpr {
+                span: DUMMY_SP,
+                obj: Box::new(Expr::Ident(plans_ident.clone())),
+                prop: MemberProp::Ident(IdentName::new(template_uid.into(), DUMMY_SP)),
+              })),
+              right: Box::new(Expr::Lit(Lit::Str(encoded.into()))),
+            })),
+          })));
+        }
+      }
+      let insert_pos = n
+        .body
+        .iter()
+        .position(|item| !matches!(item, ModuleItem::ModuleDecl(ModuleDecl::Import(_))))
+        .unwrap_or(n.body.len());
+      n.body.splice(insert_pos..insert_pos, preamble);
     }
     self.ensure_builtin_element_templates();
     if let Some(Expr::Ident(runtime_id)) = Lazy::get(&self.runtime_id) {

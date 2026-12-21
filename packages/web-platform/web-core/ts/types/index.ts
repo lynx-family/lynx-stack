@@ -27,3 +27,5 @@ export type * from './BTSChunk.js';
 export type * from './PageConfig.js';
 export type * from './DecodedTemplate.js';
 export type * from './IntersectionObserver.js';
+export type * from './LynxGroupScope.js';
+export type * from './FetchEvent.js';

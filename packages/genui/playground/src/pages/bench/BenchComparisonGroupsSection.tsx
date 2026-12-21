@@ -6,11 +6,17 @@ import { useState } from 'react';
 import {
   BENCH_PRESET_OPTIONS,
   BENCH_PROTOCOL_OPTIONS,
+  BENCH_REASONING_EFFORTS,
   MAX_BENCH_GROUPS,
   isDocumentBenchProtocol,
   usesCatalog,
 } from './benchData.js';
-import type { BenchGroup, BenchPreset, BenchProtocol } from './benchData.js';
+import type {
+  BenchGroup,
+  BenchPreset,
+  BenchProtocol,
+  BenchReasoningEffort,
+} from './benchData.js';
 import { BenchDropdown } from './BenchDropdown.js';
 import { Button } from '../../components/Button.js';
 import { MessageSquarePlus, Trash2 } from '../../components/Icon.js';
@@ -28,12 +34,14 @@ export function BenchComparisonGroupsSection(props: {
   onAdd: () => void;
   onPresetChange?: (preset: BenchPreset) => void;
   onCatalogChange: (id: string, catalog: string) => void;
-  onFragmentChange: (id: string, enabled: boolean) => void;
-  onScriptReuseChange: (id: string, enabled: boolean) => void;
   onStylePresetChange: (id: string, preset: 'default' | false) => void;
   onDesignGuidanceChange: (id: string, enabled: boolean) => void;
   onEnabledChange: (id: string, enabled: boolean) => void;
   onModelChange: (id: string, model: string) => void;
+  onReasoningChange: (
+    id: string,
+    reasoningEffort: BenchReasoningEffort,
+  ) => void;
   onNameChange: (id: string, name: string) => void;
   onPromptChange: (id: string, prompt: string) => void;
   onProtocolChange: (id: string, protocol: BenchProtocol) => void;
@@ -103,6 +111,8 @@ export function BenchComparisonGroupsSection(props: {
       <div className='benchGroupGrid'>
         {props.groups.map((group, index) => {
           const groupName = group.name;
+          const coreCatalogOnly = group.protocol === 'openui'
+            || (hasA2UIAndOpenUI && group.protocol === 'a2ui');
           return (
             <article
               className='benchGroupCard'
@@ -160,7 +170,26 @@ export function BenchComparisonGroupsSection(props: {
                       onChange={(model) => props.onModelChange(group.id, model)}
                     />
                   </div>
-                  {!isDocumentBenchProtocol(group.protocol) && (
+                  <div className='benchField'>
+                    <span className='benchFieldLabel'>Reasoning</span>
+                    <BenchDropdown
+                      ariaLabel={`${groupName} Reasoning`}
+                      value={group.reasoningEffort ?? 'default'}
+                      disabled={props.locked}
+                      options={BENCH_REASONING_EFFORTS.map(value => ({
+                        value,
+                        label: value,
+                        ...(value === 'default'
+                          ? { description: 'Use the selected model setting' }
+                          : {}),
+                      }))}
+                      onChange={value =>
+                        props.onReasoningChange(group.id, value)}
+                    />
+                  </div>
+                </div>
+                {!isDocumentBenchProtocol(group.protocol) && (
+                  <div className='benchGroupFields'>
                     <div className='benchField'>
                       <span className='benchFieldLabel benchFieldLabelWithHint'>
                         Catalog
@@ -175,15 +204,9 @@ export function BenchComparisonGroupsSection(props: {
                       </span>
                       <BenchDropdown
                         ariaLabel={`${groupName} Catalog`}
-                        value={group.protocol === 'openui'
-                          ? 'Core Catalog'
-                          : (hasA2UIAndOpenUI
-                              && (group.protocol === 'a2ui'
-                                || group.protocol === 'openui')
-                            ? 'Core Catalog'
-                            : group.catalog)}
+                        value={coreCatalogOnly ? 'Core Catalog' : group.catalog}
                         disabled={props.locked || !usesCatalog(group)
-                          || hasA2UIAndOpenUI}
+                          || coreCatalogOnly}
                         options={props.catalogOptions.map((catalog) => ({
                           value: catalog,
                           label: catalog,
@@ -192,8 +215,8 @@ export function BenchComparisonGroupsSection(props: {
                           props.onCatalogChange(group.id, catalog)}
                       />
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
                 <div className='benchGroupFields'>
                   <div className='benchField'>
                     <span className='benchFieldLabel'>Design skill</span>
@@ -214,29 +237,8 @@ export function BenchComparisonGroupsSection(props: {
                 </div>
                 {group.protocol === 'lynx-xml' && (
                   <div
-                    className='benchField benchXmlFragmentField'
-                    title='Convert <template> markup to Element PAPI at runtime.'
-                  >
-                    <span className='benchFieldLabel'>Template</span>
-                    <BenchDropdown
-                      ariaLabel={`${groupName} Template`}
-                      value={group.enableHtmlFragment === true
-                        ? 'on'
-                        : 'off'}
-                      disabled={props.locked}
-                      options={[{ value: 'off', label: 'Off' }, {
-                        value: 'on',
-                        label: 'On',
-                      }]}
-                      onChange={(value) =>
-                        props.onFragmentChange(group.id, value === 'on')}
-                    />
-                  </div>
-                )}
-                {group.protocol === 'lynx-xml' && (
-                  <div
-                    className='benchField benchXmlFragmentField'
-                    title='Reuse built-in utility styles with Template or Element PAPI.'
+                    className='benchField benchXmlOptionField'
+                    title='Reuse utility styles in page markup and scripts.'
                   >
                     <span className='benchFieldLabel'>StylePreset</span>
                     <BenchDropdown
@@ -254,25 +256,6 @@ export function BenchComparisonGroupsSection(props: {
                           group.id,
                           value === 'default' ? 'default' : false,
                         )}
-                    />
-                  </div>
-                )}
-                {group.protocol === 'lynx-xml' && (
-                  <div
-                    className='benchField benchXmlFragmentField'
-                    title='Reuse lifecycle and event helpers to reduce generated code.'
-                  >
-                    <span className='benchFieldLabel'>ScriptReuse</span>
-                    <BenchDropdown
-                      ariaLabel={`${groupName} ScriptReuse`}
-                      value={group.enableScriptReuse === true ? 'on' : 'off'}
-                      disabled={props.locked}
-                      options={[{ value: 'off', label: 'Off' }, {
-                        value: 'on',
-                        label: 'On',
-                      }]}
-                      onChange={value =>
-                        props.onScriptReuseChange(group.id, value === 'on')}
                     />
                   </div>
                 )}

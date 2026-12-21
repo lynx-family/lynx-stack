@@ -1,5 +1,116 @@
 # @lynx-js/react-webpack-plugin
 
+## 0.15.6
+
+### Patch Changes
+
+- Fix `Snapshot not found` when a ReactLynx page renders an empty first screen and uses an external component only on the background thread. Import the corresponding main-thread section in the same loading scope so its snapshots are registered before the first patch. ([#4601](https://github.com/lynx-family/lynx-stack/pull/4601))
+
+- Fix slow builds with cyclic dynamic imports and preserve required snapshot and worklet definitions when multiple paths load the same async module. ([#4585](https://github.com/lynx-family/lynx-stack/pull/4585))
+
+- Accept `@lynx-js/template-webpack-plugin` 0.17 alongside the previously supported versions. ([#4610](https://github.com/lynx-family/lynx-stack/pull/4610))
+- Updated dependencies [[`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794)]:
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
+## 0.15.5
+
+### Patch Changes
+
+- Allow ReactLynx 0.130 in peer dependency ranges while retaining support for previously accepted releases. ([#4489](https://github.com/lynx-family/lynx-stack/pull/4489))
+
+## 0.15.4
+
+### Patch Changes
+
+- Exclude virtual defines modules written by `DefinesInjection` from `compilation.fileDependencies` in `afterCompile` so file watchers do not report missing-file removals and trigger spurious dev rebuilds. ([#4499](https://github.com/lynx-family/lynx-stack/pull/4499))
+
+- Optimize build and dev/HMR main-thread overhead in `DefinesInjection` and `@lynx-js/debug-metadata-rsbuild-plugin`: ([#4502](https://github.com/lynx-family/lynx-stack/pull/4502))
+
+  - Index `compilation.modules` in a single pass and cache `moduleGraph.getOutgoingConnections` and per-module define presence within each `finishMake` pass to avoid repeated linear scans and redundant NAPI calls across entries.
+  - Pass `debug-metadata.json` in memory via `WeakMap` between `beforeEncode` and `beforeEmit` to eliminate double serialization, and defer `parseDebugInfoUnits` in dev mode until bytecode debug info is requested via middleware.
+- Process entry definition injection serially to prevent multi-entry builds from reading the Rspack module graph while another entry is adding or rebuilding modules. ([#4496](https://github.com/lynx-family/lynx-stack/pull/4496))
+
+- Skip writing the generated defines module when its contents are unchanged during a rebuild. ([#4491](https://github.com/lynx-family/lynx-stack/pull/4491))
+
+## 0.15.3
+
+### Patch Changes
+
+- Align Element Template runtime aliases and compiler-injected entry specifiers across `@lynx-js/react`, `@lynx-js/react-alias-rsbuild-plugin`, `@lynx-js/react-rsbuild-plugin`, and `@lynx-js/react-webpack-plugin`: ([#4419](https://github.com/lynx-family/lynx-stack/pull/4419))
+
+  - Export `./element-template/experimental/lazy/import` from `@lynx-js/react` (with fallback to `runtime/lazy/element-template-import.js` on older peers).
+  - Alias `@lynx-js/react/lepus$` and `@lynx-js/react/element-template/jsx-(dev-)runtime$` consistently across layers and read `lazy`/`elementTemplate` options lazily during `modifyBundlerChain`.
+  - Route Element Template `compat`, `worklet`, `dynamicImport`, `Defines`, and testing-loader `jsxImportSource` to explicit Element Template runtime entries.
+
+## 0.15.2
+
+### Patch Changes
+
+- Register main-thread snapshot definitions for background-only components in external libraries, including components reached through eager imports. ([#4348](https://github.com/lynx-family/lynx-stack/pull/4348))
+
+## 0.15.1
+
+### Patch Changes
+
+- Fix lazy bundle builds when `splitChunks` merges a shared module into the entry chunk. The entry chunk is no longer treated as part of each lazy bundle, so its CSS hot-update file is emitted only once and its main-thread code is not wrapped in the dynamic component IIFE. ([#4080](https://github.com/lynx-family/lynx-stack/pull/4080))
+
+## 0.15.0
+
+### Minor Changes
+
+- Support Main Thread Function HMR in native ReactLynx development builds. Apply main-thread updates through native bundle loading before releasing background Fast Refresh, and refresh worklet owners when their main-thread dependencies change. Reload once if either runtime fails or times out, and preserve runtime version coordination when the development connection reconnects. ([#4179](https://github.com/lynx-family/lynx-stack/pull/4179))
+
+  Accept ordinary Snapshot component and helper updates at their actual main-thread entry roots, preserving explicit HMR handlers and declines. Keep a stable main-thread registration module so the first background-only worklet added during development is registered before Fast Refresh resumes.
+
+  Allow up to ten seconds for matching main-thread completion before timeout recovery.
+
+  Load background HMR updates through the same Native bundle adapter, preserve the SDK runtime wrapper in per-chunk sections, and retain the original background loader on hosts without Native app-scope initialization.
+- Add the `LynxTemplatePlugin` option to `ReactWebpackPlugin` so React compilation and Native HMR hooks use the template plugin supplied by the build engine. `pluginReactLynx` passes the implementation exposed by `pluginLynx`; direct Rspack integrations keep using the one exported by `@lynx-js/template-webpack-plugin` by default. ([#4279](https://github.com/lynx-family/lynx-stack/pull/4279))
+
+### Patch Changes
+
+- Apply main-thread hot updates to loaded async chunks, keep async definition modules stable when worklets are added or removed, and retain background HMR on hosts without Native bundle loading. ([#4179](https://github.com/lynx-family/lynx-stack/pull/4179))
+- Updated dependencies [[`7336d1e`](https://github.com/lynx-family/lynx-stack/commit/7336d1e5459ef3e46feafd597848e40a02d9a98d)]:
+  - @lynx-js/webpack-runtime-globals@0.0.9
+
+## 0.14.0
+
+### Minor Changes
+
+- Add the experimental `experimental_reEvalJSOnReload` option. When it is enabled, `reloadTemplate` evaluates the main-thread and background entries again, so module-level state starts over while the native element tree is reused. It is disabled by default. ([#4026](https://github.com/lynx-family/lynx-stack/pull/4026))
+
+  Re-evaluating the background entry requires `reloadCard` from the Lynx client. Without it, the background keeps the existing reload behavior.
+
+### Patch Changes
+
+- Preserve imports such as `runOnBackground` when injecting background-only worklet definitions into the main thread. Keep imported bindings isolated between definitions and resolve relative imports from their original module. ([#4221](https://github.com/lynx-family/lynx-stack/pull/4221))
+
+## 0.13.0
+
+### Minor Changes
+
+- Deliver the main-thread runtime through named imports from its init entry, including background-only definitions that carry their registration dependencies into the main-thread graph. Runtime code participates in business defines and release processing. Every supported transform supplies semantic runtime requirements, including for definitions injected from background-only modules; watch rebuilds refresh their dependencies and metadata. ([#4066](https://github.com/lynx-family/lynx-stack/pull/4066))
+
+  Upgrade the build plugins and `@lynx-js/react` together. This release requires `@lynx-js/react@^0.128.0`; its runtime and bundled transform use the same module-delivery protocol. The refresh plugin adds support for `@lynx-js/react-webpack-plugin@^0.13.0` while retaining its existing supported versions. Older compiler output is unsupported. The prebuilt worklet-runtime chunk, its package entries, and `loadWorkletRuntime` are removed. Combined lazy chunks share their paired main runtime, and standalone lazy bundles bootstrap themselves.
+
+  The worklet init entry follows `worklet.runtimePkg`: remove a trailing `/internal`, if present, and append `/worklet-runtime/init`. Its `registerWorklet` export uses the existing host registration function when the runtime is already initialized. Default worklet options use `@lynx-js/react/internal` for helpers.
+
+  Testing-library initializes module-delivered worklets on its emulated main thread in Vitest and Rstest.
+
+### Patch Changes
+
+- Aggregate semantic runtime requirements over final emitted chunk modules, excluding tree-shaken candidates and including concatenated and injected definitions. Expose versioned semantic React compilation results through `Symbol.for('@lynx-js/react/internal:compile-result')`. Consumers can read main-thread programmability requirements from Stats or MultiStats without inspecting filenames. Missing or incompatible compilation results remain unknown rather than becoming an explicit false result. ([#4067](https://github.com/lynx-family/lynx-stack/pull/4067))
+
+  Export the shared `ReactCompileResult` type from both plugin packages and `ReactCompileResultExposureV1` from the Rsbuild plugin. Document how to consume original Stats objects and select a single environment in mixed builds.
+
+## 0.12.1
+
+### Patch Changes
+
+- Add typed `MainThreadObject` handles whose target factory is defined by a Main Thread Function, with identity-preserving capture and hydration, runtime-owned reference release, and exact-type handle downcasting for readonly creation-payload access. V1 intentionally exposes no user-land disposal API. Applications import the APIs from `@lynx-js/react`. ([#3788](https://github.com/lynx-family/lynx-stack/pull/3788))
+
+- Preserve MainThreadObject identity in member and nested captures, and support Main Thread object methods with receiver-bound captures. ([#3789](https://github.com/lynx-family/lynx-stack/pull/3789))
+
 ## 0.12.0
 
 ### Minor Changes

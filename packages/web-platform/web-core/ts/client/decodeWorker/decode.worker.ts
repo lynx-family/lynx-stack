@@ -2,15 +2,19 @@ import {
   TemplateSectionLabel,
   MagicHeader0,
   MagicHeader1,
+  templateAcceptHeader,
 } from '../../constants.js';
+import { reviveResponse } from '../transferredResponse.js';
 import type {
-  HeartbreakMessage,
   InitMessage,
-  LoadTemplateMessage,
+  WorkerMessage,
+  MarkupStylesMessage,
+  MarkupSourceMessage,
   MainMessage,
 } from './types.js';
 
 import { wasmInstance } from '../wasm.js';
+import type { DecodedStyleSheet } from '../../../binary/client/client.js';
 import type { PageConfig } from '../../types/PageConfig.js';
 
 let wasmModuleLoadedResolve: () => void;
@@ -21,8 +25,7 @@ const wasmModuleLoadedPromise: Promise<void> = new Promise((resolve) => {
 import { loadStyleFromJSON } from './cssLoader.js';
 import { decodeBinaryMap } from '../../common/decodeUtils.js';
 
-const MTS_CODE_WRAPPER_PREFIX =
-  '//# allFunctionsCalledOnLoad\n(function(){ "use strict"; const navigator=void 0,postMessage=void 0; let window=void 0; ';
+import { MTS_CODE_WRAPPER_PREFIX } from '../../common/markupResource.js';
 
 /**
  * The bundle compiler, loaded only when a markup (buildless Lynx XML) card
@@ -139,6 +142,30 @@ function decodeJSONMap<T>(buffer: Uint8Array): Record<string, T> {
   return JSON.parse(jsonString);
 }
 
+/**
+ * Posts a decoded `StyleInfo` section. The style content goes as strings, which
+ * the main thread hands to its `<style>` elements without a copy in its own
+ * linear memory, and the CSS OG map as a transferred buffer.
+ */
+function postStyleSheet(
+  url: string,
+  styleSheet: DecodedStyleSheet,
+  config: Partial<PageConfig>,
+) {
+  postMessage(
+    {
+      type: 'section',
+      label: TemplateSectionLabel.StyleInfo,
+      url,
+      data: styleSheet,
+      config,
+    } as MainMessage,
+    {
+      transfer: styleSheet.cssOgMap ? [styleSheet.cssOgMap.buffer] : [],
+    },
+  );
+}
+
 function postHeartbreak() {
   postMessage({ type: 'heartbreak' } as MainMessage);
 }
@@ -161,10 +188,7 @@ function scheduleHeartbreak() {
 }
 
 self.onmessage = async (
-  event:
-    | MessageEvent<LoadTemplateMessage>
-    | MessageEvent<InitMessage>
-    | MessageEvent<HeartbreakMessage>,
+  event: MessageEvent<WorkerMessage | InitMessage>,
 ) => {
   const data = event.data;
   if (data.type === 'init') {
@@ -173,6 +197,8 @@ self.onmessage = async (
     wasmModuleLoadedResolve();
   } else if (data.type === 'heartbreak') {
     scheduleHeartbreak();
+  } else if (data.type === 'markupSource' || data.type === 'markupStyles') {
+    await handleMarkupRequest(data, event.ports[0]!);
   } else if (data.type === 'load') {
     const {
       url,
@@ -181,13 +207,19 @@ self.onmessage = async (
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
+      response: respondedResponse,
     } = data;
     try {
-      const response = await fetch(fetchUrl, {
-        headers: {
-          'Accept': 'application/octet-stream, application/json',
-        },
-      });
+      // A `fetch` event listener on the main thread may have answered the
+      // request; its body is still read and decoded here.
+      const response = respondedResponse
+        ? reviveResponse(respondedResponse)
+        : await fetch(fetchUrl, {
+          headers: {
+            'Accept': templateAcceptHeader,
+          },
+        });
       if (!response.body || response.status !== 200) {
         throw new Error(`Failed to fetch template: ${response.statusText}`);
       }
@@ -198,6 +230,7 @@ self.onmessage = async (
         transformVW,
         transformVH,
         transformREM,
+        transformSP,
         overrideConfig,
       );
       postMessage({ type: 'done', url } as MainMessage);
@@ -214,6 +247,7 @@ async function handleStream(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
 ) {
   const streamReader = new StreamReader(reader);
@@ -237,6 +271,7 @@ async function handleStream(
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       overrideConfig,
     );
     return;
@@ -263,6 +298,7 @@ async function handleStream(
       transformVW,
       transformVH,
       transformREM,
+      transformSP,
       overrideConfig,
     );
     return;
@@ -326,25 +362,18 @@ async function handleStream(
       }
       case TemplateSectionLabel.StyleInfo: {
         await wasmModuleLoadedPromise;
-        const buffer = wasmInstance.decode_style_info(
-          content,
-          config['isLazy'] === 'true' ? url : undefined,
-          config['enableCSSSelector'] === 'true',
-          transformVW,
-          transformVH,
-          transformREM,
-        );
-        postMessage(
-          {
-            type: 'section',
-            label,
-            url,
-            data: buffer.buffer,
-            config,
-          } as MainMessage,
-          {
-            transfer: [buffer.buffer],
-          },
+        postStyleSheet(
+          url,
+          wasmInstance.decode_style_sheet(
+            content,
+            config['isLazy'] === 'true' ? url : undefined,
+            config['enableCSSSelector'] === 'true',
+            transformVW,
+            transformVH,
+            transformREM,
+            transformSP,
+          ),
+          config,
         );
         break;
       }
@@ -415,6 +444,10 @@ async function handleStream(
         postMessage(
           { type: 'section', label, url, data: blobMap } as MainMessage,
         );
+        break;
+      }
+      case TemplateSectionLabel.CustomSectionsStyleInfo: {
+        // Encoded for the style engine, not consumed by the runtime yet.
         break;
       }
       default:
@@ -490,6 +523,7 @@ async function handleMarkup(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
 ) {
   const bytes = new Uint8Array(head.length + rest.length);
@@ -530,8 +564,49 @@ async function handleMarkup(
     transformVW,
     transformVH,
     transformREM,
+    transformSP,
     overrideConfig,
   );
+}
+
+async function handleMarkupRequest(
+  data: MarkupSourceMessage | MarkupStylesMessage,
+  port: MessagePort,
+) {
+  try {
+    if (data.type === 'markupSource') {
+      const controller = new AbortController();
+      port.onmessage = () => controller.abort();
+      const response = data.response
+        ? reviveResponse(data.response)
+        : await fetch(data.src, { signal: controller.signal });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} loading ${data.src}`);
+      }
+      // Blobs can cross threads without copying their contents.
+      port.postMessage(await response.blob());
+      return;
+    }
+    const { sources, enableCSSSelector, transforms } = data;
+    const { encodeMarkupStyles } = await loadMarkupEncoder();
+    const texts = await Promise.all(
+      sources.map(source =>
+        typeof source === 'string' ? source : source.text()
+      ),
+    );
+    await wasmModuleLoadedPromise;
+    const sheet = wasmInstance.decode_style_sheet(
+      encodeMarkupStyles(texts),
+      undefined,
+      enableCSSSelector,
+      ...transforms,
+    );
+    port.postMessage(sheet, sheet.cssOgMap ? [sheet.cssOgMap.buffer] : []);
+  } catch (error) {
+    port.postMessage(String(error));
+  } finally {
+    port.close();
+  }
 }
 
 async function handleJSON(
@@ -540,6 +615,7 @@ async function handleJSON(
   transformVW: boolean,
   transformVH: boolean,
   transformREM: boolean,
+  transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
 ) {
   // Configurations
@@ -573,25 +649,18 @@ async function handleJSON(
   // StyleInfo
   if (json.styleInfo) {
     await wasmModuleLoadedPromise;
-    const buffer = loadStyleFromJSON(
-      json.styleInfo,
-      config['enableCSSSelector'] === 'true',
-      transformVW,
-      transformVH,
-      transformREM,
-      config['isLazy'] === 'true' ? url : undefined,
-    );
-    postMessage(
-      {
-        type: 'section',
-        label: TemplateSectionLabel.StyleInfo,
-        url,
-        data: buffer.buffer,
-        config,
-      } as MainMessage,
-      {
-        transfer: [buffer.buffer],
-      },
+    postStyleSheet(
+      url,
+      loadStyleFromJSON(
+        json.styleInfo,
+        config['enableCSSSelector'] === 'true',
+        transformVW,
+        transformVH,
+        transformREM,
+        transformSP,
+        config['isLazy'] === 'true' ? url : undefined,
+      ),
+      config,
     );
   }
 

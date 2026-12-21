@@ -76,6 +76,10 @@ export default defineConfig({
       { find: /^preact\/jsx-runtime$/, replacement: path.join(internalPreactRoot, 'jsx-runtime/dist/jsxRuntime.mjs') },
       { find: '@lynx-js/react/compat', replacement: path.resolve(__dirname, './compat/index.js') },
       {
+        find: '@lynx-js/react/worklet-runtime/init',
+        replacement: path.resolve(__dirname, './src/worklet-runtime/index.ts'),
+      },
+      {
         find: '@lynx-js/react/worklet-runtime/bindings',
         replacement: path.resolve(__dirname, './src/worklet-runtime/bindings/index.ts'),
       },
@@ -117,7 +121,7 @@ export default defineConfig({
     server: {
       deps: {
         inline: [
-          /@lynx-js\/internal-preact/,
+          /\/node_modules\/(?:@lynx-js\/internal-preact|preact)\//,
         ],
       },
     },
@@ -138,7 +142,6 @@ export default defineConfig({
         'src/element-template/**',
         'src/core/hooks/mainThread.ts',
         'src/core/hooks/mainThreadImpl.ts',
-        'src/shared/component-stack.ts',
         'src/shared/profile.ts',
         'src/index.ts',
         'src/lynx-api.ts',
@@ -157,9 +160,7 @@ export default defineConfig({
         'src/snapshot/lynx/calledByNative.ts',
         'src/snapshot/lynx/env.ts',
         'src/snapshot/lynx/tt.ts',
-        'src/snapshot/compat/componentIs.ts',
         'src/snapshot/snapshot/types.ts',
-        'src/snapshot/worklet/hmr.ts',
 
         '__test__/snapshot/page.test.jsx',
         '**/*.d.ts',
@@ -174,8 +175,8 @@ export default defineConfig({
     },
     setupFiles: [
       path.join(__dirname, './__test__/snapshot/utils/globals.js'),
-      path.join(__dirname, './__test__/snapshot/utils/setup.js'),
       path.join(__dirname, './__test__/snapshot/utils/runtimeProxy.ts'),
+      path.join(__dirname, './__test__/snapshot/utils/setup.js'),
     ],
   },
 });

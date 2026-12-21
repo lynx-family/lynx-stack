@@ -9,14 +9,18 @@ const config: ReturnType<typeof defineConfig> = defineConfig({
   globals: true,
   include: ['test/**/*.test.ts'],
   output: {
-    bundleDependencies: ['@lynx-js/skill-vanilla-lynx'],
+    bundleDependencies: [
+      '@lynx-js/lynx-xml',
+      '@lynx-js/skill-vanilla-lynx',
+      '@lynx-js/lynx-runtime',
+    ],
   },
   tools: {
     rspack: {
       module: {
         rules: [
           {
-            test: /\.md$/,
+            test: /\.(?:md|js)$/,
             resourceQuery: /raw/,
             type: 'asset/source',
           },

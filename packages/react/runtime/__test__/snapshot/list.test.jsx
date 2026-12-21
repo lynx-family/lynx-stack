@@ -8,10 +8,25 @@ import { SnapshotInstance, snapshotInstanceManager } from '../../src/snapshot';
 import { __root } from '../../src/root';
 import { globalEnvManager } from './utils/envManager';
 import { gRecycleMap, gSignMap } from '../../src/snapshot/list/list';
+import { injectCalledByNative } from '../../src/snapshot/lynx/calledByNative';
 
 const HOLE = null;
+let originalLynx;
 
 beforeEach(() => {
+  originalLynx = globalThis.lynx;
+  // Each test models a new MTS host lifetime, while keeping the shared PAPI mocks.
+  const listeners = new Set();
+  const native = {
+    addEventListener: vi.fn((_type, listener) => listeners.add(listener)),
+    removeEventListener: vi.fn((_type, listener) => listeners.delete(listener)),
+    dispatchEvent: vi.fn(event => {
+      for (const listener of [...listeners]) listener(event);
+    }),
+  };
+  globalThis.lynx = { ...originalLynx, getNative: () => native };
+  globalEnvManager.switchToMainThread();
+  injectCalledByNative();
   // snapshotManager.values.clear();
   __pendingListUpdates.clearAttachedLists();
   snapshotInstanceManager.clear();
@@ -19,6 +34,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  lynx.getNative().dispatchEvent({ type: '__DestroyLifetime', data: {} });
+  globalThis.lynx = originalLynx;
   elementTree.clear();
 });
 
@@ -4837,7 +4854,7 @@ describe('clear __UpdateListCallbacks', () => {
     expect(listElement.componentAtIndexes).toBeNull();
   });
 
-  it('should remove __DestroyLifetime listener when list is destroyed via removeChild', () => {
+  it('should unsubscribe list cleanup while retaining the Runtime host listener', () => {
     const s0 = __SNAPSHOT__(
       <view>
         {HOLE}
@@ -4874,10 +4891,8 @@ describe('clear __UpdateListCallbacks', () => {
 
     root.removeChild(a);
 
-    expect(lynx.getNative().removeEventListener).toHaveBeenCalledWith(
-      '__DestroyLifetime',
-      expect.any(Function),
-    );
+    expect(lynx.getNative().removeEventListener).not.toHaveBeenCalled();
+    lynx.getNative().dispatchEvent({ type: '__DestroyLifetime', data: {} });
 
     expect(listElement.componentAtIndex()).toBe(-1);
     expect(listElement.enqueueComponent()).toBeUndefined();
@@ -4914,6 +4929,115 @@ describe('destroy list after element transfer', () => {
     renderedOwner.removeChild(transferredChild);
     expect(gSignMap[listID]).toBeUndefined();
     expect(gRecycleMap[listID]).toBeUndefined();
+  });
+});
+
+describe('nested list element ownership after outer row reuse', () => {
+  function createRows() {
+    const listSnapshot = __SNAPSHOT__(<list>{HOLE}</list>);
+    const rowSnapshot = __SNAPSHOT__(<list-item item-key={HOLE} reuse-identifier='row'>{HOLE}</list-item>);
+    const cellSnapshot = __SNAPSHOT__(
+      <list-item item-key={HOLE}>
+        <raw-text text={HOLE} />
+      </list-item>,
+    );
+    const outer = new SnapshotInstance(listSnapshot);
+    const rows = [0, 1].map((index) => {
+      const row = new SnapshotInstance(rowSnapshot);
+      row.setAttribute(0, { 'item-key': `row-${index}` });
+      const inner = new SnapshotInstance(listSnapshot);
+      const cell = new SnapshotInstance(cellSnapshot);
+      cell.setAttribute(0, { 'item-key': `cell-${index}` });
+      cell.setAttribute(1, `cell-${index}`);
+      inner.insertBefore(cell);
+      row.insertBefore(inner);
+      outer.insertBefore(row);
+      return { inner, cell };
+    });
+    outer.ensureElements();
+    return { outerList: outer.__element_root, row0: rows[0], row1: rows[1] };
+  }
+
+  const show = (list, index) => elementTree.triggerComponentAtIndex(list, index);
+  const recycle = (list, sign) => elementTree.triggerEnqueueComponent(list, sign);
+  const text = (element) => __GetAttributeByName(element.children[0], 'text');
+
+  it('redirects the old recycle-pool entry to the copy that keeps the old element', () => {
+    const { outerList, row0, row1 } = createRows();
+    const cell0Instance = row0.cell;
+    const oldRowSign = show(outerList, 0);
+    const oldInnerList = row0.inner.__element_root;
+    const oldCellSign = show(oldInnerList, 0);
+    const oldCellElement = cell0Instance.__element_root;
+    expect(text(oldCellElement)).toBe('cell-0');
+
+    recycle(outerList, oldRowSign);
+    expect(show(outerList, 1)).toBe(oldRowSign);
+    expect(row1.inner.__element_root).toBe(oldInnerList);
+    recycle(oldInnerList, oldCellSign);
+    const oldCellPool = gRecycleMap[__GetElementUniqueID(oldInnerList)].get(cell0Instance.type);
+    expect(oldCellPool.get(oldCellSign)).toBe(cell0Instance);
+    expect(cell0Instance.__element_root).toBe(oldCellElement);
+
+    expect(show(outerList, 0)).not.toBe(oldRowSign);
+    expect(row0.inner.__element_root).not.toBe(oldInnerList);
+    const newCellSign = show(row0.inner.__element_root, 0);
+    const newCellElement = cell0Instance.__element_root;
+    expect(newCellSign).toBe(__GetElementUniqueID(newCellElement));
+    expect(newCellSign).not.toBe(oldCellSign);
+    expect(newCellElement).not.toBe(oldCellElement);
+    expect(text(newCellElement)).toBe('cell-0');
+
+    const recycledCellInstance = oldCellPool.get(oldCellSign);
+    expect(
+      recycledCellInstance === cell0Instance,
+      'the old recycle-pool entry must stop pointing at the logical cell that now owns a new element',
+    ).toBe(false);
+    expect(recycledCellInstance.__element_root).toBe(oldCellElement);
+    expect(cell0Instance.__element_root).toBe(newCellElement);
+
+    expect(show(oldInnerList, 0)).toBe(oldCellSign);
+    expect(row1.cell.__element_root).toBe(oldCellElement);
+    expect(text(oldCellElement)).toBe('cell-1');
+    expect(cell0Instance.__element_root).toBe(newCellElement);
+    expect(text(newCellElement)).toBe('cell-0');
+  });
+
+  it('uses the redirected sign-map entry when the old cell is enqueued after element transfer', () => {
+    const { outerList, row0, row1 } = createRows();
+    const cell0Instance = row0.cell;
+    const oldRowSign = show(outerList, 0);
+    const oldInnerList = row0.inner.__element_root;
+    const oldCellSign = show(oldInnerList, 0);
+    const oldCellElement = cell0Instance.__element_root;
+    const oldSignMap = gSignMap[__GetElementUniqueID(oldInnerList)];
+    expect(oldSignMap.get(oldCellSign)).toBe(cell0Instance);
+
+    recycle(outerList, oldRowSign);
+    expect(show(outerList, 1)).toBe(oldRowSign);
+    expect(row1.inner.__element_root).toBe(oldInnerList);
+    expect(show(outerList, 0)).not.toBe(oldRowSign);
+    const newCellSign = show(row0.inner.__element_root, 0);
+    const newCellElement = cell0Instance.__element_root;
+    expect(newCellSign).toBe(__GetElementUniqueID(newCellElement));
+    expect(newCellSign).not.toBe(oldCellSign);
+
+    const transferredCellInstance = oldSignMap.get(oldCellSign);
+    expect(
+      transferredCellInstance === cell0Instance,
+      'a delayed enqueue must find the copy holding the old element in the old sign map',
+    ).toBe(false);
+    expect(transferredCellInstance.__element_root).toBe(oldCellElement);
+    expect(cell0Instance.__element_root).toBe(newCellElement);
+
+    recycle(oldInnerList, oldCellSign);
+    const recycledInstances = [...gRecycleMap[__GetElementUniqueID(oldInnerList)].values()]
+      .flatMap(pool => [...pool.values()]);
+    expect(recycledInstances).toContain(transferredCellInstance);
+    expect(recycledInstances).not.toContain(cell0Instance);
+    expect(transferredCellInstance.__element_root).toBe(oldCellElement);
+    expect(cell0Instance.__element_root).toBe(newCellElement);
+    expect(text(newCellElement)).toBe('cell-0');
   });
 });
 

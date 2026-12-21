@@ -1,7 +1,6 @@
 import {
   BackgroundElementTemplateInstance,
-  globalCommitContext,
-  markElementTemplateHydrated,
+  pageElementTemplateRoot,
   resetGlobalCommitContext,
   runCase,
 } from '../../_shared.js';
@@ -11,12 +10,12 @@ export function run() {
     const instance = new BackgroundElementTemplateInstance('view');
     const props = { a: 1 };
     instance.setAttribute('attributeSlots', [props]);
-    markElementTemplateHydrated();
+    pageElementTemplateRoot.hydrated = true;
     instance.markMaterializedByHydration();
     resetGlobalCommitContext();
 
     instance.setAttribute('attributeSlots', [props]);
-    const stream = globalCommitContext.ops;
+    const stream = pageElementTemplateRoot.patch;
     resetGlobalCommitContext();
 
     return stream;

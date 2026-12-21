@@ -4,8 +4,13 @@
 
 import { flushCoreContextEvents, flushJSContextEvents } from '../mock/mockNativePapi/context.js';
 import { installMainThreadHooks } from '../../../../src/core/hooks/mainThreadImpl.js';
-import { setupBackgroundElementTemplateDocument } from '../../../../src/element-template/background/document.js';
-import { BackgroundPageRootInstance } from '../../../../src/element-template/background/instance.js';
+import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
+import { clearMainThreadRefLastIdForTesting } from '../../../../src/core/main-thread-ref.js';
+import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
+import {
+  BackgroundPageRootInstance,
+  pageElementTemplateRoot,
+} from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { __root, setRoot } from '../../../../src/element-template/runtime/page/root-instance.js';
 import { resetTemplateId } from '../../../../src/element-template/runtime/template/handle.js';
@@ -17,13 +22,9 @@ type EnvTarget = typeof globalThis & {
   __LEPUS__: boolean | undefined;
   __JS__: boolean | undefined;
   __MAIN_THREAD__: boolean | undefined;
+  __PROFILE__: boolean | undefined;
   __BACKGROUND__: boolean | undefined;
   __USE_ELEMENT_TEMPLATE__: boolean | undefined;
-};
-
-type RootWithTemplates = RootRef & {
-  __jsx?: unknown;
-  __opcodes?: unknown;
 };
 
 export class ElementTemplateEnvManager {
@@ -65,7 +66,6 @@ export class ElementTemplateEnvManager {
     this.target.__JS__ = true;
     this.target.__MAIN_THREAD__ = false;
     this.target.__BACKGROUND__ = true;
-    setupBackgroundElementTemplateDocument();
 
     fn?.();
 
@@ -73,15 +73,20 @@ export class ElementTemplateEnvManager {
   }
 
   resetEnv(initial: 'background' | 'main' = 'background'): void {
+    this.target.__PROFILE__ = true;
     this.mainRoot = undefined;
     this.backgroundRoot = undefined;
     // @ts-expect-error - allow reset to undefined during tests
     setRoot(undefined);
+    pageElementTemplateRoot.timing!.resetTimingState();
 
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
     elementTemplateRegistry.clear();
     resetTemplateId();
+    takeMainThreadRefInitValuePatch();
+    clearMainThreadRefLastIdForTesting();
+    clearMtsConfigCacheForTesting();
 
     if (initial === 'background') {
       this.switchToBackground();

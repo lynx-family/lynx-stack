@@ -3,12 +3,12 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_mainthreadservercontext_free: (a: number, b: number) => void;
 export const __wbg_rawstyleinfo_free: (a: number, b: number) => void;
+export const __wbg_rawstyleinfomap_free: (a: number, b: number) => void;
 export const __wbg_rule_free: (a: number, b: number) => void;
 export const __wbg_ruleprelude_free: (a: number, b: number) => void;
 export const __wbg_selector_free: (a: number, b: number) => void;
 export const __wbg_stylesheetresource_free: (a: number, b: number) => void;
-export const decode_style_info: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
-export const encode_legacy_json_generated_raw_style_info: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+export const decode_style_info: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const get_font_face_content: (a: any) => [number, number, number, number];
 export const get_style_content: (a: any) => [number, number, number, number];
 export const init_server_in_shadow_css: (a: number, b: number) => void;
@@ -23,7 +23,7 @@ export const mainthreadservercontext_get_page_css: (a: number) => [number, numbe
 export const mainthreadservercontext_get_parent: (a: number, b: number) => number;
 export const mainthreadservercontext_get_tag: (a: number, b: number) => [number, number];
 export const mainthreadservercontext_insert_before: (a: number, b: number, c: number, d: number) => void;
-export const mainthreadservercontext_new: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+export const mainthreadservercontext_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const mainthreadservercontext_push_style_sheet: (a: number, b: number, c: number, d: number) => [number, number];
 export const mainthreadservercontext_remove_attribute: (a: number, b: number, c: number, d: number) => void;
 export const mainthreadservercontext_remove_child: (a: number, b: number, c: number) => void;
@@ -38,6 +38,8 @@ export const mainthreadservercontext_update_css_og_style: (a: number, b: number,
 export const rawstyleinfo_append_import: (a: number, b: number, c: number) => void;
 export const rawstyleinfo_new: () => number;
 export const rawstyleinfo_push_rule: (a: number, b: number, c: number) => void;
+export const rawstyleinfomap_insert: (a: number, b: number, c: number, d: number) => void;
+export const rawstyleinfomap_new: () => number;
 export const rule_new: (a: number, b: number) => [number, number, number];
 export const rule_push_declaration: (a: number, b: number, c: number, d: number, e: number) => void;
 export const rule_push_rule_children: (a: number, b: number) => void;

@@ -1,5 +1,111 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.17.0
+
+### Minor Changes
+
+- **Breaking change** Remove the public `LynxEncodePlugin.encodePool` getter and the JavaScript worker pool. The plugin now calls TASM `encodeAsync` directly. Native encodes run in parallel and TASM falls back to WASM on unsupported platforms. WASM encoding now runs on the calling thread. ([#4610](https://github.com/lynx-family/lynx-stack/pull/4610))
+
+### Patch Changes
+
+- Emit a no-op `main-thread` custom section for background-only `FetchBundle` lazy bundles so `lynx.loadScript('main-thread', ...)` does not trigger native `RenderFatal` (`111101`) when DevTool is enabled without LogBox. ([#4588](https://github.com/lynx-family/lynx-stack/pull/4588))
+
+- Fix a lazy bundle that several entries import with an unnamed `import()`. ([#4510](https://github.com/lynx-family/lynx-stack/pull/4510))
+
+  Each importing module gets its own chunk, and these chunks differ when the entries do not contain the same modules. A lazy bundle holds one chunk per layer, so the build failed with `Multiple assets produce different content for the same output file ".lynx/lazy-bundle/<name>/<layer>.js"`, or, when the chunk filename has a content hash, passed and one of the entries failed to load the lazy bundle.
+
+  Such a lazy bundle is now emitted once per set of chunks, as `lazy-bundle/<name>-<hash>.[fullhash].bundle`, and every entry loads its own. Give the imports the same `webpackChunkName` to share one lazy bundle between the entries.
+- Update `@lynx-js/tasm` to 0.0.58 to prevent a macOS startup crash when the native template encoder and Node-Lynx load in the same process. ([#4628](https://github.com/lynx-family/lynx-stack/pull/4628))
+- Updated dependencies [[`5ededa9`](https://github.com/lynx-family/lynx-stack/commit/5ededa937032648e220d1ff41b380205aa71c667), [`63e6e56`](https://github.com/lynx-family/lynx-stack/commit/63e6e56cdd0fc34ce5cef9327939fd9a1f4f1197), [`31dca31`](https://github.com/lynx-family/lynx-stack/commit/31dca31c8ca0d02bd07f0e970ddf177880e02265), [`b9aa6ca`](https://github.com/lynx-family/lynx-stack/commit/b9aa6ca026640647b8955bfc711e7d9306b066ef), [`7d364a0`](https://github.com/lynx-family/lynx-stack/commit/7d364a0de22f342868bfce258c9779e91c5ae519), [`1563c98`](https://github.com/lynx-family/lynx-stack/commit/1563c98d41851006849e2eb443f2a21cd7318794), [`8337e00`](https://github.com/lynx-family/lynx-stack/commit/8337e000559a7a15de793f8b6f6d7ba2a2059b07)]:
+  - @lynx-js/web-core@0.31.0
+  - @lynx-js/css-serializer@0.1.10
+  - @lynx-js/webpack-runtime-globals@0.0.10
+
+## 0.16.13
+
+### Patch Changes
+
+- Fix styles from the second and subsequent CSS sections of an external bundle not matching their elements on web. The sections now share the global CSS scope in declaration order. ([#4536](https://github.com/lynx-family/lynx-stack/pull/4536))
+- Updated dependencies [[`002d66c`](https://github.com/lynx-family/lynx-stack/commit/002d66cd0c33248872db6b1215f3c473aebd4b30), [`0238741`](https://github.com/lynx-family/lynx-stack/commit/0238741f7ce5ab8761cb26ff3898d9579ffa41b8)]:
+  - @lynx-js/web-core@0.30.0
+
+## 0.16.12
+
+### Patch Changes
+
+- Updated dependencies [[`46462ac`](https://github.com/lynx-family/lynx-stack/commit/46462ac37d95b8c1ee135a5dca56822b06560982), [`b1c8e2b`](https://github.com/lynx-family/lynx-stack/commit/b1c8e2bc1445657a0883576f486748979e28af40), [`1f66d91`](https://github.com/lynx-family/lynx-stack/commit/1f66d914620db1f5bec820b365ab5c4f6211617d), [`53b78a1`](https://github.com/lynx-family/lynx-stack/commit/53b78a1a2120907277b878ba1e0c6de473f58328), [`1f66d91`](https://github.com/lynx-family/lynx-stack/commit/1f66d914620db1f5bec820b365ab5c4f6211617d), [`a7cbe79`](https://github.com/lynx-family/lynx-stack/commit/a7cbe79bd29c50adb7aabc56a9a03309ff9b20e5), [`79c9cf3`](https://github.com/lynx-family/lynx-stack/commit/79c9cf36b65e4d4b9462d7b392d10245b8e14827), [`fa6e243`](https://github.com/lynx-family/lynx-stack/commit/fa6e24387bbba4fdc976c204e5410dfa89167d31), [`8f1e112`](https://github.com/lynx-family/lynx-stack/commit/8f1e112d22a2211c95337d5e3f1fd22d34dc16ca)]:
+  - @lynx-js/web-core@0.29.0
+
+## 0.16.11
+
+### Patch Changes
+
+- Updated dependencies [[`c935cd5`](https://github.com/lynx-family/lynx-stack/commit/c935cd579f35b811d9e64e5f1578024673f4688e), [`9083fe4`](https://github.com/lynx-family/lynx-stack/commit/9083fe4a85701ab549b690449a03a35099d42e31), [`681e6b7`](https://github.com/lynx-family/lynx-stack/commit/681e6b76bb99badafe1513a651d1f0c2fe46e9e8), [`681e6b7`](https://github.com/lynx-family/lynx-stack/commit/681e6b76bb99badafe1513a651d1f0c2fe46e9e8), [`681e6b7`](https://github.com/lynx-family/lynx-stack/commit/681e6b76bb99badafe1513a651d1f0c2fe46e9e8)]:
+  - @lynx-js/web-core@0.28.0
+
+## 0.16.10
+
+### Patch Changes
+
+- Create the TASM encode worker pool (`LynxEncodePlugin.encodePool`) on first use instead of when the package is imported. A build with no native Lynx bundle, such as one with only a `web` environment, no longer starts encode worker threads. The package can also be imported where `tinypool` and `worker_threads` are not available, such as in the browser through `@rspack/browser`. ([#4426](https://github.com/lynx-family/lynx-stack/pull/4426))
+- Updated dependencies [[`04df63c`](https://github.com/lynx-family/lynx-stack/commit/04df63cde670db0399e8628fa58438855b36d628), [`8fd5903`](https://github.com/lynx-family/lynx-stack/commit/8fd59031e55378d388bc6220bb87a85e0f7d40b9), [`63bcbfc`](https://github.com/lynx-family/lynx-stack/commit/63bcbfccfa408fa651967f119cbf83152a2d08a2), [`d2100d9`](https://github.com/lynx-family/lynx-stack/commit/d2100d914e73f9562103a0979cf2846462045dc3)]:
+  - @lynx-js/web-core@0.27.0
+
+## 0.16.9
+
+### Patch Changes
+
+- Updated dependency `@rsbuild/core` to `2.3.3`. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+  Updated dependency `@rspack/lite-tapable` to `1.3.0`.
+- Updated dependencies [[`a7bd55e`](https://github.com/lynx-family/lynx-stack/commit/a7bd55eb0265bb8e9ec72e0e904ae73d5b6804f7), [`731dd5c`](https://github.com/lynx-family/lynx-stack/commit/731dd5ccb989b38f5ded9cd7796e64c8117c88f8)]:
+  - @lynx-js/web-core@0.26.9
+
+## 0.16.8
+
+### Patch Changes
+
+- Updated dependencies [[`5de33e9`](https://github.com/lynx-family/lynx-stack/commit/5de33e96b457d9e111766c9475feb5088fbae187), [`7f055ac`](https://github.com/lynx-family/lynx-stack/commit/7f055aceff542255fa217b3e42880faf2b0ca5be), [`eba90ce`](https://github.com/lynx-family/lynx-stack/commit/eba90ce861b94e277de96bc9274dba7ebb935d1a)]:
+  - @lynx-js/web-core@0.26.8
+
+## 0.16.7
+
+### Patch Changes
+
+- Support lazy bundles when `splitChunks` creates common async chunks. ([#4079](https://github.com/lynx-family/lynx-stack/pull/4079))
+- Updated dependencies [[`62e0a54`](https://github.com/lynx-family/lynx-stack/commit/62e0a5456040e942967a10dbc6d10d7d1f712b66)]:
+  - @lynx-js/web-core@0.26.7
+
+## 0.16.6
+
+### Patch Changes
+
+- Updated dependencies [[`208ef02`](https://github.com/lynx-family/lynx-stack/commit/208ef02c932bbd5a804c4ff8753739b6ec68401c), [`7336d1e`](https://github.com/lynx-family/lynx-stack/commit/7336d1e5459ef3e46feafd597848e40a02d9a98d), [`2e066a5`](https://github.com/lynx-family/lynx-stack/commit/2e066a574982aaf5d16f59de7bca07892fdde524)]:
+  - @lynx-js/web-core@0.26.6
+  - @lynx-js/webpack-runtime-globals@0.0.9
+
+## 0.16.5
+
+### Patch Changes
+
+- Support `@lynx-js/react@0.129.0`, `@lynx-js/react-webpack-plugin@0.14.0`, and `@lynx-js/react-rsbuild-plugin@0.22.0`. ([#4026](https://github.com/lynx-family/lynx-stack/pull/4026))
+- Updated dependencies [[`4f74827`](https://github.com/lynx-family/lynx-stack/commit/4f748279ddf56706fc29cf64056324c9344d8829)]:
+  - @lynx-js/web-core@0.26.5
+
+## 0.16.4
+
+### Patch Changes
+
+- Keep the `CSS` custom sections of an external bundle as custom sections on web. They still ride the `StyleInfo` section, and are now also written under their names into the `CustomSectionsStyleInfo` section. ([#4142](https://github.com/lynx-family/lynx-stack/pull/4142))
+- Updated dependencies [[`75c770f`](https://github.com/lynx-family/lynx-stack/commit/75c770fe259896601fedb187f96ef75ac39a7839)]:
+  - @lynx-js/web-core@0.26.4
+
+## 0.16.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/web-core@0.26.3
+
 ## 0.16.2
 
 ### Patch Changes

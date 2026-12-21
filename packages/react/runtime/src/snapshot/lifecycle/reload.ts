@@ -3,33 +3,39 @@
 // LICENSE file in the root directory of this source tree.
 
 /**
- * Implements the reload (thinking of "refresh" in browser) for both main thread
- * and background thread.
+ * Implements the main-thread reload (thinking of "refresh" in browser).
  */
 
-import { render } from 'preact';
+import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
+import type { MTSReloadOptions } from '@lynx-js/lynx-runtime/mts';
 
-import { destroyBackground } from './destroy.js';
+import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
 import { renderMainThread } from './render.js';
+import {
+  canReEvalMainThreadEntry,
+  installMainThreadReloadCompleter,
+  reEvalMainThreadEntry,
+} from '../../core/entry-reload.js';
 import { increaseReloadVersion } from '../../core/reload-version.js';
+import { resetFunctionCallReturnListener } from '../../core/thread-function-call/return-value.js';
 import { __root, setRoot } from '../../root.js';
 import { profileEnd, profileStart } from '../../shared/profile.js';
-import { isEmptyObject } from '../../utils.js';
+import { isEmptyObject } from '../../shared/utils.js';
+import { resetWorkletRuntimeForReload } from '../../worklet-runtime/bindings/lifecycle.js';
 import { LifecycleConstant } from '../lifecycle/constant.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
 import { hydrate } from '../renderToOpcodes/hydrate.js';
-import { __page } from '../snapshot/definition.js';
+import { __page, setupPage } from '../snapshot/definition.js';
 import { SnapshotInstance, snapshotInstanceManager } from '../snapshot/snapshot.js';
 import { applyRefQueue } from '../snapshot/workletRef.js';
-import { clearFirstScreenEventIdSwap, isFirstScreenSynced } from './event/firstScreenSync.js';
-import { deinitGlobalSnapshotPatch } from './patch/snapshotPatch.js';
-import { shouldDelayUiOps } from './ref/delay.js';
 
-function reloadMainThread(data: unknown, options: UpdatePageOption): void {
+function reloadMainThread(data: unknown, options: Readonly<MTSReloadOptions>): void {
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileStart('ReactLynx::reloadMainThread');
   }
 
+  resetWorkletRuntimeForReload();
+  resetFunctionCallReturnListener();
   increaseReloadVersion();
 
   if (typeof data == 'object' && data !== null && !isEmptyObject(data)) {
@@ -41,10 +47,33 @@ function reloadMainThread(data: unknown, options: UpdatePageOption): void {
   clearFirstScreenEventIdSwap();
 
   const oldRoot = __root;
+  if (canReEvalMainThreadEntry()) {
+    reEvalMainThreadEntry<MainThreadReloadHandoff>({ oldRoot: oldRoot as SnapshotInstance, page: __page, options });
+    return;
+  }
   setRoot(new SnapshotInstance('root'));
   __root.__jsx = oldRoot.__jsx;
+  finishMainThreadReload(oldRoot as SnapshotInstance, options);
+}
+
+interface MainThreadReloadHandoff {
+  oldRoot: SnapshotInstance;
+  page: FiberElement;
+  options: Readonly<MTSReloadOptions>;
+}
+
+function completeMainThreadReload({ oldRoot, page, options }: MainThreadReloadHandoff): void {
+  setupPage(page);
+  finishMainThreadReload(oldRoot, options);
+}
+
+if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
+  installMainThreadReloadCompleter(completeMainThreadReload);
+}
+
+function finishMainThreadReload(oldRoot: SnapshotInstance, options: Readonly<MTSReloadOptions>): void {
   renderMainThread();
-  hydrate(oldRoot as SnapshotInstance, __root as SnapshotInstance, {
+  hydrate(oldRoot, __root as SnapshotInstance, {
     skipUnRef: true,
   });
 
@@ -56,7 +85,7 @@ function reloadMainThread(data: unknown, options: UpdatePageOption): void {
     lepusng_gc();
   }
 
-  if (isFirstScreenSynced) {
+  if (firstScreenSync.isSynced) {
     __OnLifecycleEvent([
       LifecycleConstant.firstScreen, /* FIRST_SCREEN */
       {
@@ -65,35 +94,11 @@ function reloadMainThread(data: unknown, options: UpdatePageOption): void {
     ]);
   }
 
-  __FlushElementTree(__page, options);
-
-  if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
-    profileEnd();
-  }
-  return;
-}
-
-function reloadBackground(updateData: Record<string, any>): void {
-  if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
-    profileStart('ReactLynx::reloadBackground');
-  }
-
-  deinitGlobalSnapshotPatch();
-
-  destroyBackground();
-
-  increaseReloadVersion();
-
-  // COW when modify `lynx.__initData` to make sure Provider & Consumer works
-  lynx.__initData = Object.assign({}, lynx.__initData, updateData);
-
-  shouldDelayUiOps.value = true;
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  render(__root.__jsx, __root as any);
+  flushElementTree(options);
 
   if (typeof __PROFILE__ !== 'undefined' && __PROFILE__) {
     profileEnd();
   }
 }
 
-export { reloadBackground, reloadMainThread };
+export { completeMainThreadReload, reloadMainThread };

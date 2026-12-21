@@ -111,6 +111,18 @@ const reactLynxExternalTemplate = {
     mainThread: { sectionPath: 'ReactLynx__main-thread' },
     async: false,
   },
+  '@lynx-js/lynx-runtime/bts': {
+    libraryName: ['ReactLynx', 'LynxRuntimeBTS'],
+    background: { sectionPath: 'ReactLynx' },
+    mainThread: { sectionPath: 'ReactLynx__main-thread' },
+    async: false,
+  },
+  '@lynx-js/lynx-runtime/mts': {
+    libraryName: ['ReactLynx', 'LynxRuntimeMTS'],
+    background: { sectionPath: 'ReactLynx' },
+    mainThread: { sectionPath: 'ReactLynx__main-thread' },
+    async: false,
+  },
   preact: {
     libraryName: ['ReactLynx', 'Preact'],
     background: { sectionPath: 'ReactLynx' },
@@ -160,25 +172,43 @@ export interface ReactLynxExternalsPresetOptions {
    * Package name that provides the ReactLynx runtime bundle.
    *
    * Override this when wrapping the plugin for another distribution, such as
-   * `@byted-lynx/react-umd`.
+   * `@custom/react-umd`.
    *
    * @defaultValue `'@lynx-js/react-umd'`
    */
   reactUmdPackageName?: string
 
   /**
-   * Load the ReactLynx runtime bundle asynchronously, for the web target.
+   * Choose asynchronous loading of the ReactLynx runtime bundle.
    *
    * The web runtime (`@lynx-js/web-core`) can only fetch external bundles
-   * asynchronously (`fetchBundle().then`), so ReactLynx must be mounted as a
-   * promise that consuming modules await before reading a subpath (otherwise
-   * `React.memo` etc. are read off a pending promise and are `undefined`).
+   * asynchronously (`fetchBundle().then`). Wait for ReactLynx at startup or
+   * use promise externals so that subpaths are read after loading.
+   * A standalone callback can choose the loading mode at runtime using
+   * `systemInfo`. It is serialized into the bundle and cannot capture variables
+   * or imports from the build configuration. Without `startupPreload`, callback mode makes the
+   * consuming modules asynchronous, even when synchronous loading is selected.
+   *
    * Only controls how the runtime is mounted; the web bundle is chosen for
    * environments other than `lynx` / `lynx-*`.
    *
-   * @defaultValue `false`
+   * @example
+   * ```js
+   * { async: ({ systemInfo }) => ['Harmony', 'web'].includes(String(systemInfo['platform'])) }
+   * ```
+   *
+   * @defaultValue `true` with `startupPreload`, otherwise `false`
    */
-  async?: boolean
+  async?: ExternalValue['async']
+
+  /**
+   * Load ReactLynx before the application entry while keeping its imports synchronous.
+   * Preloading uses `.then()` on all platforms unless you explicitly set `async`.
+   * @defaultValue false
+   * @example
+   * `{ startupPreload: true }`
+   */
+  startupPreload?: boolean
 
   /**
    * Override the runtime bundle URL directly.
@@ -190,7 +220,7 @@ export interface ReactLynxExternalsPresetOptions {
    * @deprecated Prefer `bundlePath`, which resolves through the runtime public
    * path and enables automatic asset emission.
    */
-  url?: string
+  url?: NonNullable<ExternalValue['url']>
 }
 
 /**
@@ -347,7 +377,7 @@ export interface PluginExternalValue extends Omit<ExternalValue, 'url'> {
    * @deprecated Prefer `bundlePath`, which resolves through the runtime public
    * path and lets higher-level tooling manage asset emission.
    */
-  url?: string
+  url?: NonNullable<ExternalValue['url']>
 }
 
 /**
@@ -612,7 +642,11 @@ function createReactLynxExternals(
       request,
       {
         ...external,
-        ...(preset?.async === undefined ? {} : { async: preset.async }),
+        async: preset?.async
+          ?? (preset?.startupPreload ? true : external.async),
+        ...(preset?.startupPreload === undefined
+          ? {}
+          : { startupPreload: preset.startupPreload }),
         ...bundleReference,
       },
     ]),
@@ -736,7 +770,13 @@ function resolvePluginExternals(
 
   for (const [request, external] of Object.entries(externals)) {
     const normalizedExternal = normalizePluginExternal(request, external)
-    if (normalizedExternal.url || normalizedExternal.bundlePath) {
+    if (
+      normalizedExternal.url
+      || normalizedExternal.bundlePath
+      || (typeof normalizedExternal.libraryName === 'object'
+        && normalizedExternal.libraryName !== null
+        && !Array.isArray(normalizedExternal.libraryName))
+    ) {
       continue
     }
 

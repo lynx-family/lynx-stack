@@ -3,12 +3,52 @@ import { test, expect } from '@lynx-js/playwright-fixtures';
 test.describe('SSR No JS', () => {
   test.use({ javaScriptEnabled: false });
 
+  for (
+    const [caseName, direction] of [
+      ['basic-page-container-layout', 'column'],
+      ['basic-pink-rect', 'column'],
+      ['config-css-default-display-linear-false', 'row'],
+    ] as const
+  ) {
+    test(`page layout: ${caseName}`, async ({ page }) => {
+      await page.goto(`/ssr?casename=${caseName}`);
+      const root = page.locator('[part="page"]');
+      await expect(root).toHaveCSS('display', 'flex');
+      await expect(root).toHaveCSS('flex-direction', direction);
+      if (caseName === 'basic-page-container-layout') {
+        await expect(root).toHaveCSS('flex-wrap', 'wrap');
+        await expect(page.locator('#second')).toHaveCSS('flex-shrink', '0.5');
+      }
+    });
+  }
+
   for (const setting of ['true', 'false', 'default']) {
     test(`config-css-inheritance-${setting}`, async ({ page }) => {
-      await page.goto(`/ssr?casename=config-css-inheritance-${setting}`, {
+      const query = new URLSearchParams({
+        casename: `config-css-inheritance-${setting}`,
+        style:
+          '--lynx-host-font-family: sans-serif; font-family: var(--lynx-host-font-family)',
+      });
+      await page.goto(`/ssr?${query}`, {
         waitUntil: 'load',
       });
       const enabled = setting === 'true';
+      await expect(page.locator('#gradient-text')).toHaveCSS(
+        'font-family',
+        'sans-serif',
+      );
+      await expect(page.locator('#solid-text')).toHaveCSS(
+        'font-family',
+        enabled ? 'monospace' : 'sans-serif',
+      );
+      await expect(page.locator('#nested-text')).toHaveCSS(
+        'font-family',
+        enabled ? 'fantasy' : 'sans-serif',
+      );
+      await expect(page.locator('#override-text')).toHaveCSS(
+        'font-family',
+        'cursive',
+      );
       const pageElement = page.locator('[part="page"]');
       if (enabled) {
         await expect(pageElement).toHaveAttribute(

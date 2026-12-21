@@ -8,20 +8,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransformNodiffOutput } from '@lynx-js/react-transform';
 import { transformReactLynx } from '@lynx-js/react-transform';
 
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
-import {
-  markElementTemplateHydrated,
-  resetElementTemplateCommitState,
-} from '../../../../src/element-template/background/commit-hook.js';
+import { resetElementTemplateCommitState } from '../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { renderToElementTemplate } from '../../../../src/element-template/runtime/render/render-direct.js';
 import { resetElementTemplatePatchListener } from '../../../../src/element-template/native/patch-listener.js';
+import { resetElementTemplateRefInitValueListener } from '../../../../src/element-template/main-thread-ref-init-value.js';
 import { resetTemplateId } from '../../../../src/element-template/runtime/template/handle.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import type {
@@ -181,6 +179,7 @@ async function compileAndRender(
     };
   } finally {
     resetElementTemplatePatchListener();
+    resetElementTemplateRefInitValueListener();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
@@ -206,7 +205,7 @@ describe('render transform contract', () => {
     resetTemplateId();
   });
 
-  it('imports only the worklet runtime loader for direct main-thread events', async () => {
+  it('imports the runtime init entry for direct main-thread events', async () => {
     const result = await compileMainThreadElementTemplate(`
       function handleTap() {
         'main thread';
@@ -218,9 +217,14 @@ describe('render transform contract', () => {
     `);
     const code = result.code ?? '';
 
-    expect(code).toContain('from "@lynx-js/react/internal"');
-    expect(code).toContain('loadWorkletRuntime');
-    expect(code).toContain('adaptMTEventAttrSlot');
+    expect(code).toContain(
+      'import { registerWorklet as __registerWorklet } from "@lynx-js/react/worklet-runtime/init"',
+    );
+    expect(code).not.toContain('loadWorkletRuntime');
+    expect(code).toContain('__registerWorklet("main-thread"');
+    expect(code).toMatch(
+      /const _et_plans = ReactLynxInternal\.__etAttrPlanBundle\(_et_bundle\);\n_et_plans\._et_[0-9a-f]{12} = "m0";/,
+    );
     expect(code).not.toContain('adaptEventAttrSlot');
     expect(code).not.toContain('registerWorkletOnBackground');
     expect(code).not.toContain('transformToWorklet');
@@ -299,6 +303,7 @@ describe('render transform contract', () => {
       null,
       null,
       -1,
+      undefined,
     ]);
   });
 
@@ -341,6 +346,7 @@ describe('render transform contract', () => {
       null,
       null,
       -1,
+      undefined,
     ]);
   });
 
@@ -366,45 +372,70 @@ describe('render transform contract', () => {
       attributes: {
         id: 'feed',
         'component-at-index': expect.any(Function),
-        'component-at-indexes': expect.any(Function),
         'enqueue-component': expect.any(Function),
       },
       __handleId: -2,
-      __childSlots: null,
-      __options: {
-        listChildren: [
-          expect.objectContaining({
-            tag: 'list-item',
-            __handleId: -1,
-          }),
-        ],
-      },
+      __childSlots: [[expect.objectContaining({
+        tag: 'list-item',
+        __handleId: -1,
+        __options: { __listItemPlatformInfo: { 'item-key': 'first' } },
+      })]],
+      __options: {},
     });
     expect(typedCreateLog[2]).toEqual(expect.objectContaining({
       id: 'feed',
       'component-at-index': expect.any(Function),
-      'component-at-indexes': expect.any(Function),
       'enqueue-component': expect.any(Function),
     }));
-    expect(typedCreateLog[3]).toBe(null);
-    expect(typedCreateLog[5]).toEqual({
-      listChildren: [expect.objectContaining({ tag: 'list-item' })],
-    });
+    expect(rootRef).not.toHaveProperty('attributes.component-at-indexes');
+    expect(typedCreateLog[2]).not.toHaveProperty('component-at-indexes');
+    expect(typedCreateLog[2]).not.toHaveProperty('css-id');
+    expect(typedCreateLog[3]).toEqual([[expect.objectContaining({ tag: 'list-item' })]]);
+    expect(typedCreateLog[5]).toEqual({});
 
     const serialized = __SerializeElementTemplate(rootRef);
-    expect(serialized.childSlots ?? []).toEqual([]);
     expect(serialized).toMatchObject({
       tag: 'list',
       attributes: { id: 'feed' },
       uid: -2,
-      options: {
-        listChildren: [
-          expect.objectContaining({
-            templateKey: expect.stringMatching(/^_et_/),
-            uid: -1,
-          }),
-        ],
-      },
+      childSlots: [[expect.objectContaining({
+        templateKey: expect.stringMatching(/^_et_/),
+        uid: -1,
+        options: { __listItemPlatformInfo: { 'item-key': 'first' } },
+      })]],
+      options: {},
+    });
+  });
+
+  it('passes scoped css-id to a nested typed list after spread attributes', async () => {
+    await compileAndRender(
+      `
+      import './style.css';
+
+      export function App() {
+        const listProps = { 'css-id': 1 };
+        return (
+          <view>
+            <list className="horizontal-list" scroll-orientation="horizontal" {...listProps}>
+              <list-item item-key="first" />
+            </list>
+          </view>
+        );
+      }
+    `,
+      { cssScopeAll: true },
+    );
+
+    const typedCreateLog = lastMock!.nativeLog.find((entry) =>
+      Array.isArray(entry)
+      && entry[0] === '__CreateTypedElementTemplate'
+      && entry[1] === 'list'
+    ) as unknown[] | undefined;
+
+    expect(typedCreateLog?.[2]).toMatchObject({
+      class: 'horizontal-list',
+      'css-id': 1460700,
+      'scroll-orientation': 'horizontal',
     });
   });
 
@@ -426,7 +457,7 @@ describe('render transform contract', () => {
     expect(result.code).toContain('"item-key": "late"');
   });
 
-  it('chains create, serialize, update, and callbacks', async () => {
+  it('chains create, serialize, hydrate, and structural updates', async () => {
     const { rootRef } = await compileAndRender(`
       export function App() {
         return (
@@ -438,7 +469,7 @@ describe('render transform contract', () => {
       }
     `);
     const serialized = __SerializeElementTemplate(rootRef) as SerializedTypedListNode;
-    const serializedChildren = serialized.options?.listChildren;
+    const serializedChildren = serialized.childSlots?.[0];
     if (!serializedChildren || serializedChildren.length !== 2) {
       throw new Error('Expected first-screen typed list serialize to include two list children.');
     }
@@ -467,24 +498,7 @@ describe('render transform contract', () => {
     list.appendChild(second);
 
     const hydrateOps = hydrateBackground(serialized, list);
-    expect(hydrateOps).toEqual([
-      ElementTemplateUpdateOps.updateTypedListItem,
-      serialized.uid,
-      {
-        __etHandleRef: firstSerializedChild.uid,
-        type: firstSerializedChild.templateKey,
-        platformInfo: { 'item-key': 'first' },
-        subtreeHandleIds: [],
-      },
-      ElementTemplateUpdateOps.updateTypedListItem,
-      serialized.uid,
-      {
-        __etHandleRef: secondSerializedChild.uid,
-        type: secondSerializedChild.templateKey,
-        platformInfo: { 'item-key': 'second' },
-        subtreeHandleIds: [],
-      },
-    ]);
+    expect(hydrateOps).toEqual([]);
 
     globalThis.__LEPUS__ = true;
     globalThis.__JS__ = false;
@@ -496,11 +510,11 @@ describe('render transform contract', () => {
     globalThis.__JS__ = true;
     globalThis.__MAIN_THREAD__ = false;
     globalThis.__BACKGROUND__ = true;
-    markElementTemplateHydrated();
-    globalCommitContext.ops = [];
+    pageElementTemplateRoot.hydrated = true;
+    pageElementTemplateRoot.patch = [];
 
     list.removeChild(first);
-    const updateOps = [...globalCommitContext.ops];
+    const updateOps = [...pageElementTemplateRoot.patch];
 
     globalThis.__LEPUS__ = true;
     globalThis.__JS__ = false;
@@ -509,57 +523,78 @@ describe('render transform contract', () => {
 
     applyElementTemplateUpdateCommands(updateOps);
 
-    expect(rootRef).toMatchObject({
-      attributes: expect.objectContaining({
-        'update-list-info': {
-          insertAction: [],
-          removeAction: [0],
-          updateAction: [],
-        },
-      }),
-      __childSlots: null,
-    });
-
-    const listHandle = rootRef as ElementTemplateHandle & { attributes: Record<string, unknown> };
-    const attrs = listHandle.attributes;
-    const componentAtIndex = attrs['component-at-index'] as ComponentAtIndexCallback;
-    const enqueueComponent = attrs['enqueue-component'] as EnqueueComponentCallback;
-    const secondRef = elementTemplateRegistry.get(secondSerializedChild.uid);
-    if (!secondRef) {
-      throw new Error('Expected hydrated second item handle to stay registered.');
-    }
-    const materializedList = { __mockNativeId: 1000 } as unknown as FiberElement;
-    const listID = __GetElementUniqueID(materializedList);
-    const sign = componentAtIndex(materializedList, listID, 0, 91, false);
-    const secondNativeLabel = `<${secondSerializedChild.templateKey} />`;
-
-    expect(sign).toBe(__GetElementUniqueID(secondRef as unknown as FiberElement));
-    expect(lastMock!.nativeLog).toContainEqual([
-      '__InsertNodeToElementTemplate',
-      '<list />',
+    expect(updateOps).toEqual([
+      ElementTemplateUpdateOps.removeNode,
+      serialized.uid,
       0,
-      secondNativeLabel,
-      null,
+      firstSerializedChild.uid,
+      [firstSerializedChild.uid],
     ]);
-    expect(lastMock!.nativeLog).toContainEqual([
-      '__FlushElementTree',
-      secondNativeLabel,
-      {
-        triggerLayout: true,
-        operationID: 91,
-        elementID: sign,
-        listID,
-      },
-    ]);
-
-    enqueueComponent(materializedList, listID, sign);
-
     expect(lastMock!.nativeLog).toContainEqual([
       '__RemoveNodeFromElementTemplate',
       '<list />',
       0,
-      secondNativeLabel,
+      `<${firstSerializedChild.templateKey} />`,
     ]);
-    expect(elementTemplateRegistry.get(secondSerializedChild.uid)).toBe(secondRef);
+    expect(__SerializeElementTemplate(rootRef).childSlots?.[0]).toMatchObject([
+      { uid: secondSerializedChild.uid },
+    ]);
+    expect(elementTemplateRegistry.has(firstSerializedChild.uid)).toBe(false);
+    expect(elementTemplateRegistry.get(secondSerializedChild.uid)).toBeDefined();
+  });
+
+  it('evaluates dynamic list-item platform attrs and spread getters once in source order', async () => {
+    const trace: string[] = [];
+    vi.stubGlobal('__etListTrace', trace);
+    vi.stubGlobal('__etListGetterCount', 0);
+    const { rootRef } = await compileAndRender(
+      `
+      export function App() {
+        let keyVar = 'old';
+        const mutateKey = () => {
+          keyVar = 'new';
+          return 'cls';
+        };
+        const getProps = () => {
+          globalThis.__etListTrace.push('getProps');
+          return {
+            get 'item-key'() {
+              globalThis.__etListTrace.push('getter');
+              return 'spread-' + String(++globalThis.__etListGetterCount);
+            },
+          };
+        };
+        const getClass = () => {
+          globalThis.__etListTrace.push('getClass');
+          return 'row';
+        };
+        const getChild = () => {
+          globalThis.__etListTrace.push('getChild');
+          return 'body';
+        };
+        return (
+          <list>
+            <list-item item-key={keyVar} className={mutateKey()} />
+            <list-item {...getProps()} className={getClass()}>
+              <text>{getChild()}</text>
+            </list-item>
+          </list>
+        );
+      }
+      `,
+    );
+
+    const items = (rootRef as { __childSlots?: Array<Array<Record<string, unknown>>> }).__childSlots?.[0] ?? [];
+    expect(items).toHaveLength(2);
+    expect(items[0]?.__attributeSlots).toEqual(['old', 'cls']);
+    expect(items[0]?.__options).toEqual({
+      __listItemPlatformInfo: { 'item-key': 'old' },
+    });
+
+    expect(trace).toEqual(['getProps', 'getter', 'getClass', 'getChild']);
+    expect(items[1]?.__attributeSlots).toEqual([{ 'item-key': 'spread-1' }, 'row']);
+    expect(items[1]?.__options).toEqual({
+      __listItemPlatformInfo: { 'item-key': 'spread-1' },
+    });
   });
 });

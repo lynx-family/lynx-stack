@@ -1,5 +1,102 @@
 # @lynx-js/rspeedy
 
+## 0.19.5
+
+### Patch Changes
+
+- Close the dev/preview server before exiting Rspeedy CLI and pause `process.stdin` in `@lynx-js/qrcode-rsbuild-plugin` CLI shortcuts so compiler `watchClose` hooks run cleanly on shutdown. ([#4596](https://github.com/lynx-family/lynx-stack/pull/4596))
+- Updated dependencies [[`0682e07`](https://github.com/lynx-family/lynx-stack/commit/0682e070e94cfcbd48a895dc2bb77f2bc0a2a0c2)]:
+  - @lynx-js/rsbuild-plugin@0.3.3
+
+## 0.19.4
+
+### Patch Changes
+
+- Updated dependencies [[`d3dc35d`](https://github.com/lynx-family/lynx-stack/commit/d3dc35d3d0f63a457206d8f3e8b1debce2562110), [`461c02a`](https://github.com/lynx-family/lynx-stack/commit/461c02ad31db029fa9387f865cba39e5a2ef5aeb)]:
+  - @lynx-js/rsbuild-plugin@0.3.2
+
+## 0.19.3
+
+### Patch Changes
+
+- Updated dependencies [[`9628b4e`](https://github.com/lynx-family/lynx-stack/commit/9628b4e0930f129ed813fcfbf1462d70fe9b9e90)]:
+  - @lynx-js/rsbuild-plugin@0.3.1
+
+## 0.19.2
+
+### Patch Changes
+
+- Updated dependencies [[`740646d`](https://github.com/lynx-family/lynx-stack/commit/740646df22493f9a78c0929ff4113c176274098f), [`26b1129`](https://github.com/lynx-family/lynx-stack/commit/26b1129d76e4da997473a03665c1b6532032c284)]:
+  - @lynx-js/rsbuild-plugin@0.3.0
+
+## 0.19.1
+
+### Patch Changes
+
+- Upgrade Rspack to 2.3.4, which adds support for custom runtime modules in Rspack runtime mode. ([#4416](https://github.com/lynx-family/lynx-stack/pull/4416))
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.2.1
+
+## 0.19.0
+
+### Minor Changes
+
+- Upgrade Rspack, Rsbuild, Rslib, and Rstest as one compatible toolchain. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+
+### Patch Changes
+
+- Updated dependency `@rsbuild/core` to `2.3.3`. ([#4041](https://github.com/lynx-family/lynx-stack/pull/4041))
+  Updated dependency `@rspack/lite-tapable` to `1.3.0`.
+- Updated dependencies [[`7af903b`](https://github.com/lynx-family/lynx-stack/commit/7af903b087335b5ff07e30ecee6368651827373b), [`a15eef3`](https://github.com/lynx-family/lynx-stack/commit/a15eef3aafec495999f65f95d27c55a545bd44c1)]:
+  - @lynx-js/rsbuild-plugin@0.2.0
+
+## 0.18.6
+
+### Patch Changes
+
+- Support opt-in Rsbuild polyfills for Lynx builds. Install `core-js` in the application and set `output.polyfill` to `usage` or `entry` to enable them. ([#4257](https://github.com/lynx-family/lynx-stack/pull/4257))
+- Updated dependencies [[`3ff5a02`](https://github.com/lynx-family/lynx-stack/commit/3ff5a0282f904f44fb1425e051a1251feeb87255)]:
+  - @lynx-js/rsbuild-plugin@0.1.9
+
+## 0.18.5
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.1.8
+
+## 0.18.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.1.7
+
+## 0.18.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.1.6
+
+## 0.18.2
+
+### Patch Changes
+
+- Upgrade the bundled Rsdoctor packages from the 2.0 release candidate to 2.0.0. ([#4174](https://github.com/lynx-family/lynx-stack/pull/4174))
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.1.5
+
+## 0.18.1
+
+### Patch Changes
+
+- Upgrade the built-in Rsdoctor to `@rsdoctor/core@2.0.0-rc.1`, which supports the same Node.js range as Rspeedy (`^20.19.0 || >=22.12.0`). `RSDOCTOR=true` automatically enables Rsdoctor 2.0, and manually registered plugins are preserved without duplicate injection. ([#4043](https://github.com/lynx-family/lynx-stack/pull/4043))
+
+  `tools.rsdoctor` accepts legacy Rsdoctor 1.x fields and migrates them to the Rsdoctor 2.0 configuration. Rsdoctor 2 enables native graph collection and treemap visualization by default. Custom plugin registrations should import `RsdoctorRspackPlugin` from `@rsdoctor/core`.
+- Updated dependencies []:
+  - @lynx-js/rsbuild-plugin@0.1.4
+
 ## 0.18.0
 
 ### Minor Changes

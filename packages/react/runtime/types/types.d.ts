@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { MTSReloadOptions, PipelineOptions as RuntimePipelineOptions } from '@lynx-js/lynx-runtime';
 import { EventEmitter } from '@lynx-js/types';
 import type { TransformBuiltinAttributeNamesOptions } from '@lynx-js/react-transform';
 
@@ -11,6 +12,7 @@ import type { InitData, InitDataRaw } from '../src/lynx-api.js';
 
 interface ReactLynxRuntimeConfig {
   [key: string]: unknown;
+  globalPropsMode?: 'reactive' | 'event';
   transformBuiltinAttributeNames?:
     | boolean
     | TransformBuiltinAttributeNamesOptions;
@@ -21,6 +23,7 @@ declare global {
   declare const __REF_FIRE_IMMEDIATELY__: boolean;
   declare const __TESTING_FORCE_RENDER_TO_OPCODE__: boolean;
   declare const __FIRST_SCREEN_SYNC_TIMING__: 'immediately' | 'jsReady' | 'manual';
+  declare const __GLOBAL_PROPS_MODE__: 'reactive' | 'event' | undefined;
   declare const __DEV__: boolean;
   declare const __JS__: boolean;
   declare const __LEPUS__: boolean;
@@ -32,9 +35,9 @@ declare global {
   declare const __ALOG__: boolean | undefined;
   declare const __ALOG_ELEMENT_API__: boolean | undefined;
   declare const __ENABLE_SSR__: boolean;
-  declare const __GLOBAL_PROPS_MODE__: 'reactive' | 'event' | undefined;
   declare const __LAZY_BUNDLE_FETCHER__: 'FetchBundle' | 'QueryComponent';
   declare const __RUNTIME_VERSION__: string | undefined;
+  declare const __EXPERIMENTAL_RE_EVAL_JS_ON_RELOAD__: boolean | undefined;
   declare function __CreatePage(componentId: string, cssId: number): FiberElement;
   declare function __CreateElement(
     tag: string,
@@ -172,14 +175,14 @@ declare global {
     triggerLayout?: boolean;
     operationID?: any;
     __lynx_timing_flag?: string;
-    nativeUpdateDataOrder?: number;
+    nativeUpdateDataOrder?: number | undefined;
     elementID?: number;
     listID?: number;
     listReuseNotification?: {
       listElement: FiberElement;
       itemKey: string;
     };
-    pipelineOptions?: PipelineOptions;
+    pipelineOptions?: RuntimePipelineOptions | undefined;
     elementIDs?: number[];
     operationIDs?: any[];
     asyncFlush?: boolean;
@@ -187,12 +190,7 @@ declare global {
     emptyPatch?: boolean;
   }
 
-  declare interface UpdatePageOption {
-    nativeUpdateDataOrder?: number;
-    reloadTemplate?: boolean;
-    reloadFromJS?: boolean;
-    resetPageData?: boolean;
-    pipelineOptions?: PipelineOptions;
+  declare interface UpdatePageOption extends MTSReloadOptions {
     triggerDataUpdated?: boolean;
   }
 
@@ -222,19 +220,22 @@ declare global {
     callDestroyLifetimeFun: () => void;
     updateGlobalProps: (newData: Record<string, unknown>) => void;
     updateCardData: (newData: Record<string, any>, options?: Record<string, unknown>) => void;
-    onAppReload: (updateData: Record<string, any>) => void;
+    onAppReload: (updateData: Record<string, any>, options?: Record<string, unknown>) => void;
+    reloadCard?: (updateData?: object, options?: Record<string, unknown>) => boolean;
     processCardConfig: () => void;
     callBeforePublishEvent?: (data: unknown) => void;
     getDynamicComponentExports: (schema: string) => { default: React.ComponentType<any> } | null | undefined;
     GlobalEventEmitter: EventEmitter;
   }
 
-  declare interface PipelineOptions {
+  // Native pipeline creation guarantees an ID; incoming update metadata may be partial.
+  declare interface NativePipelineOptions extends RuntimePipelineOptions {
     pipelineID: string; // Returned by native when calling `onPipelineStart()`
-    pipelineOrigin: string; // The origin of the pipeline
-    needTimestamps: boolean; // Whether timing points should be reported
-    dsl: string;
-    stage: string;
+  }
+
+  declare interface PipelineOptions extends NativePipelineOptions {
+    dsl?: string;
+    stage?: string;
   }
 
   interface ISystemInfo {
@@ -325,7 +326,7 @@ declare module '@lynx-js/types/background' {
   }
 
   interface Performance {
-    _generatePipelineOptions?(): PipelineOptions;
+    _generatePipelineOptions?(): NativePipelineOptions;
     /**
      * @param pipelineID - Returned by native when calling {@link _generatePipelineOptions}.
      * @param options - Added since 3.1. See {@link PipelineOptions} for more details.

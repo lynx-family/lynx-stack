@@ -1,65 +1,37 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { setupBackgroundElementTemplateDocument } from '../../../../../src/element-template/background/document.js';
-import type { BackgroundElementTemplateDocument } from '../../../../../src/element-template/background/document.js';
 import {
   BackgroundElementTemplateInstance,
+  BackgroundPageRootInstance,
   BUILTIN_RAW_TEXT_TEMPLATE_KEY,
 } from '../../../../../src/element-template/background/instance.js';
 
 describe('Background Element Template Adapter', () => {
-  let doc: BackgroundElementTemplateDocument;
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-    doc = setupBackgroundElementTemplateDocument();
+  it('shares the document across the page root, detached hosts and list nodes', () => {
+    const root = new BackgroundPageRootInstance();
+    const detached = root.ownerDocument.createElement('div');
+    const list = detached.ownerDocument.createElementNS('', 'list');
+    expect(detached.ownerDocument).toBe(root.ownerDocument);
+    expect(list.ownerDocument).toBe(root.ownerDocument);
   });
 
   it('creates BackgroundElementTemplateInstance for normal elements', () => {
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     const el = doc.createElement('view');
     expect(el).toBeInstanceOf(BackgroundElementTemplateInstance);
+    expect(el.ownerDocument).toBe(doc);
     expect(el.type).toBe('view');
     expect(el.text).toBe('');
     expect(el.nodeType).toBe(1);
   });
 
   it('creates builtin raw-text template instances for text nodes', () => {
+    const doc = new BackgroundPageRootInstance().ownerDocument;
     const node = doc.createTextNode('hello');
     expect(node).toBeInstanceOf(BackgroundElementTemplateInstance);
+    expect(node.ownerDocument).toBe(doc);
     expect(node.type).toBe(BUILTIN_RAW_TEXT_TEMPLATE_KEY);
     expect(node.text).toBe('hello');
     expect(node.nodeType).toBe(3);
-  });
-
-  describe('BackgroundElementTemplateInstance', () => {
-    it('supports setAttribute (attributeSlots)', () => {
-      const el = new BackgroundElementTemplateInstance('view');
-      el.setAttribute('attributeSlots', [{ id: 'test' }]);
-      expect(el.attributeSlots[0]).toEqual({ id: 'test' });
-    });
-
-    it('supports hierarchy operations', () => {
-      const parent = new BackgroundElementTemplateInstance('parent');
-      const child1 = new BackgroundElementTemplateInstance('child1');
-      const child2 = new BackgroundElementTemplateInstance('child2');
-
-      // Append
-      parent.appendChild(child1);
-      expect(child1.parent).toBe(parent);
-      expect(parent.firstChild).toBe(child1);
-      expect(parent.lastChild).toBe(child1);
-
-      // InsertBefore
-      parent.insertBefore(child2, child1); // [child2, child1]
-      expect(parent.firstChild).toBe(child2);
-      expect(parent.lastChild).toBe(child1);
-      expect(child2.nextSibling).toBe(child1);
-      expect(child1.previousSibling).toBe(child2);
-
-      // Remove
-      parent.removeChild(child2);
-      expect(parent.firstChild).toBe(child1);
-      expect(child2.parent).toBeNull();
-    });
   });
 });

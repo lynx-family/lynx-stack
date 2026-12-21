@@ -2,25 +2,44 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import { Element } from './api/element.js';
-import type { WorkletRef, WorkletRefId, WorkletRefImpl } from './bindings/types.js';
+import type {
+  MainThreadRefInitValuePatch,
+  Worklet,
+  WorkletRef,
+  WorkletRefId,
+  WorkletRefImpl,
+} from './bindings/types.js';
+import {
+  assertCompatibleMainThreadObject,
+  createMainThreadObject,
+  initMainThreadObjects,
+  isRealizedMainThreadObject,
+  registerMainThreadObjectType,
+} from './mainThreadObject.js';
+import type { MainThreadObjectFactory } from './mainThreadObject.js';
 import { mainThreadFlushLoopMark } from './utils/mainThreadFlushLoopGuard.js';
 import { profile } from './utils/profile.js';
 
 interface RefImpl {
-  _workletRefMap: Record<WorkletRefId, WorkletRef<unknown>>;
-  _firstScreenWorkletRefMap: Record<WorkletRefId, WorkletRef<unknown>>;
+  _workletRefMap: Record<WorkletRefId, object>;
+  _firstScreenWorkletRefMap: Record<WorkletRefId, object>;
   updateWorkletRef(
     refImpl: WorkletRefImpl<Element | null>,
     element: ElementNode | null,
   ): void;
-  updateWorkletRefInitValueChanges(patch: [number, unknown][]): void;
+  updateWorkletRefInitValueChanges(
+    patch: MainThreadRefInitValuePatch,
+  ): void;
+  registerMainThreadObjectType(
+    type: string,
+    create: MainThreadObjectFactory | Worklet,
+  ): void;
   clearFirstScreenWorkletRefMap(): void;
 }
 
-let impl: RefImpl | undefined;
-
 function initWorkletRef(): RefImpl {
-  return (impl = {
+  initMainThreadObjects();
+  const instance: RefImpl = {
     _workletRefMap: {},
     /**
      * Map of worklet refs that are created during first screen rendering.
@@ -29,25 +48,120 @@ function initWorkletRef(): RefImpl {
      * to free up memory.
      */
     _firstScreenWorkletRefMap: {},
-    updateWorkletRef,
-    updateWorkletRefInitValueChanges,
-    clearFirstScreenWorkletRefMap,
-  });
+    updateWorkletRef(
+      handle: WorkletRefImpl<Element | null>,
+      element: ElementNode | null,
+    ): void {
+      (getFromWorkletRefMapOn(instance, handle) as WorkletRef<Element | null>).current = element
+        ? new Element(element)
+        : null;
+    },
+    updateWorkletRefInitValueChanges(
+      patch: MainThreadRefInitValuePatch,
+    ): void {
+      profile('updateWorkletRefInitValueChanges', () => {
+        let firstError: unknown;
+        let hasError = false;
+        patch.forEach(([id, value, type]) => {
+          try {
+            const handle = {
+              _wvid: id,
+              _initValue: value,
+              _type: type,
+            } as WorkletRefImpl<unknown>;
+            const existing = instance._workletRefMap[id];
+            if (existing) {
+              assertCompatibleWorkletValue(
+                handle,
+                existing,
+                'initialization patch',
+              );
+            } else {
+              instance._workletRefMap[id] = createWorkletValue(handle);
+            }
+          } catch (error) {
+            if (!hasError) {
+              firstError = error;
+              hasError = true;
+            }
+          }
+        });
+        if (hasError) {
+          throw firstError;
+        }
+      });
+    },
+    registerMainThreadObjectType,
+    clearFirstScreenWorkletRefMap(): void {
+      instance._firstScreenWorkletRefMap = {};
+    },
+  };
+  return instance;
 }
 
 const createWorkletRef = <T>(
   id: WorkletRefId,
   value: T,
 ): WorkletRef<T> => {
-  return {
+  const ref = {
     current: value,
     _wvid: id,
   };
+  return ref;
 };
 
-const getFromWorkletRefMap = <T>(
-  refImpl: WorkletRefImpl<T>,
-): WorkletRef<T> => {
+function createWorkletValue(refImpl: WorkletRefImpl<unknown>): object {
+  return !refImpl._type || refImpl._type === 'main-thread'
+    ? createWorkletRef(refImpl._wvid, refImpl._initValue)
+    : createMainThreadObject(refImpl);
+}
+
+function isMutableCell(value: unknown): value is WorkletRef<unknown> {
+  return typeof value === 'object' && value !== null
+    && typeof (value as Partial<WorkletRef<unknown>>)._wvid === 'number'
+    && Object.prototype.hasOwnProperty.call(value, 'current');
+}
+
+function isHydratedWorkletValue(value: unknown): value is object {
+  return typeof value === 'object' && value !== null
+    && (isRealizedMainThreadObject(value) || isMutableCell(value));
+}
+
+function assertCompatibleWorkletValue(
+  handle: WorkletRefImpl<unknown>,
+  value: object,
+  operation: 'hydration' | 'initialization patch',
+): void {
+  let actualKind: 'typed-object' | 'mutable-cell' | undefined;
+  if (isRealizedMainThreadObject(value)) {
+    actualKind = 'typed-object';
+  } else if (isMutableCell(value)) {
+    actualKind = 'mutable-cell';
+  }
+  if (!actualKind) {
+    throw new Error(
+      `Cannot apply MainThreadObject ${operation} for handle ${handle._wvid}: the existing target has no worklet-value metadata.`,
+    );
+  }
+
+  const expectedType = handle._type;
+  const expectedKind = !expectedType || expectedType === 'main-thread'
+    ? 'mutable-cell'
+    : 'typed-object';
+  if (actualKind !== expectedKind) {
+    throw new Error(
+      `Worklet value kind mismatch during ${operation} for handle ${handle._wvid}: background handle expects ${expectedKind}, but the main-thread target is ${actualKind}.`,
+    );
+  }
+  if (actualKind === 'typed-object') {
+    assertCompatibleMainThreadObject(handle, value, operation);
+  }
+}
+
+function getFromWorkletRefMapOn(
+  refImplState: RefImpl,
+  refImpl: WorkletRefImpl<unknown>,
+): object | undefined {
   const id = refImpl._wvid;
   /* v8 ignore next 3 */
   if (__DEV__) {
@@ -59,12 +173,9 @@ const getFromWorkletRefMap = <T>(
     // Might be called in two scenarios:
     // 1. In MTS events
     // 2. In `main-thread:ref`
-    value = impl!._firstScreenWorkletRefMap[id] as WorkletRef<T>;
-    if (!value) {
-      value = impl!._firstScreenWorkletRefMap[id] = createWorkletRef(id, refImpl._initValue);
-    }
+    value = refImplState._firstScreenWorkletRefMap[id] ??= createWorkletValue(refImpl);
   } else {
-    value = impl!._workletRefMap[id] as WorkletRef<T>;
+    value = refImplState._workletRefMap[id];
   }
 
   /* v8 ignore next 3 */
@@ -72,41 +183,30 @@ const getFromWorkletRefMap = <T>(
     throw new Error('MainThreadRef is not initialized: ' + id);
   }
   return value;
+}
+
+const getFromWorkletRefMap = (
+  refImpl: WorkletRefImpl<unknown>,
+): object | undefined => {
+  return getFromWorkletRefMapOn(lynxWorkletImpl._refImpl, refImpl);
 };
 
 function removeValueFromWorkletRefMap(id: WorkletRefId): void {
-  delete impl!._workletRefMap[id];
+  delete lynxWorkletImpl._refImpl._workletRefMap[id];
 }
 
-/**
- * Create an element instance of the given element node, then set the worklet value to it.
- * This is called in `snapshotContextUpdateWorkletRef`.
- * @param handle handle of the worklet value.
- * @param element the element node.
- */
-function updateWorkletRef(
-  handle: WorkletRefImpl<Element | null>,
-  element: ElementNode | null,
+function hydrateWorkletValue(
+  handle: WorkletRefImpl<unknown>,
+  value: object,
 ): void {
-  getFromWorkletRefMap(handle).current = element
-    ? new Element(element)
-    : null;
+  assertCompatibleWorkletValue(handle, value, 'hydration');
+  lynxWorkletImpl._refImpl._workletRefMap[handle._wvid] = value;
 }
 
 function updateWorkletRefInitValueChanges(
-  patch: [WorkletRefId, unknown][],
+  patch: MainThreadRefInitValuePatch,
 ): void {
-  profile('updateWorkletRefInitValueChanges', () => {
-    patch.forEach(([id, value]) => {
-      if (!impl!._workletRefMap[id]) {
-        impl!._workletRefMap[id] = createWorkletRef(id, value);
-      }
-    });
-  });
-}
-
-function clearFirstScreenWorkletRefMap(): void {
-  impl!._firstScreenWorkletRefMap = {};
+  lynxWorkletImpl._refImpl.updateWorkletRefInitValueChanges(patch);
 }
 
 export {
@@ -115,5 +215,7 @@ export {
   initWorkletRef,
   getFromWorkletRefMap,
   removeValueFromWorkletRefMap,
+  hydrateWorkletValue,
+  isHydratedWorkletValue,
   updateWorkletRefInitValueChanges,
 };

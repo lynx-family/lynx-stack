@@ -17,9 +17,11 @@ import type {
 
 import { collectArtifacts } from './collectors/artifacts.js'
 import {
+  attachBytecodeDebugInfo,
   parseDebugInfoUnits,
-  takeDebugInfoUnit,
+  setLazyDebugInfo,
 } from './collectors/bytecode-debug-info.js'
+import type { LazyDebugInfoMap } from './collectors/bytecode-debug-info.js'
 import {
   collectEntryPathMap,
   collectLazyBundleEntryResources,
@@ -59,6 +61,10 @@ export interface LynxDebugMetadataPluginOptions {
    */
   rsbuildEntry?: RsbuildEntry
   getDevServerOrigin?: () => string | undefined
+  /** @internal */
+  isDev?: boolean
+  /** @internal */
+  lazyDebugInfo?: LazyDebugInfoMap
 }
 
 /**
@@ -157,13 +163,17 @@ export class LynxDebugMetadataPluginImpl {
           >[0],
         )
 
-      // Carry per-template `intermediate` from `beforeEncode` to
-      // `beforeEmit`, whose args don't include it. Keyed by the
-      // `sourceContent` object: `beforeEmit`'s `finalEncodeOptions` is a
-      // shallow spread of `beforeEncode`'s `encodeData`, so the nested
-      // object identity is shared and unique per template — unlike
-      // `entryNames`, which is empty for every async lazy bundle template.
-      const intermediateBySourceContent = new WeakMap<object, string>()
+      // Carry per-template metadata from `beforeEncode` to `beforeEmit` so we
+      // serialize `debug-metadata.json` once after `tasmSection`s (and, in prod,
+      // bytecode debug info) are attached. Keyed by `sourceContent` identity:
+      // `beforeEmit`'s `finalEncodeOptions` is a shallow spread of
+      // `beforeEncode`'s `encodeData`, so the nested object is shared and
+      // unique per template — unlike `entryNames`, which is empty for async
+      // lazy bundles.
+      const pendingBySourceContent = new WeakMap<
+        object,
+        { debugMetadataAssetName: string, asset: DebugMetadataAsset }
+      >()
 
       templateHooks.beforeEncode.tap(
         this.constructor.name,
@@ -211,14 +221,10 @@ export class LynxDebugMetadataPluginImpl {
             dir: intermediate,
             base: DEBUG_METADATA_ASSET_NAME,
           })
-          intermediateBySourceContent.set(
-            args.encodeData.sourceContent,
-            intermediate,
-          )
-          compilation.emitAsset(
+          pendingBySourceContent.set(args.encodeData.sourceContent, {
             debugMetadataAssetName,
-            new RawSource(JSON.stringify(asset, null, 2)),
-          )
+            asset,
+          })
           // Pushing to `args.intermediateAssets` opts the file into
           // `LynxEncodePlugin`'s production-only cleanup
           // (`PROCESS_ASSETS_STAGE_REPORT + 1`) — intentional: prod
@@ -252,26 +258,15 @@ export class LynxDebugMetadataPluginImpl {
       templateHooks.beforeEmit.tap(
         this.constructor.name,
         (args) => {
-          const intermediate = intermediateBySourceContent.get(
-            args.finalEncodeOptions['sourceContent'] as object,
-          )
-          if (intermediate === undefined) return args
-          const debugMetadataAssetName = path.posix.format({
-            dir: intermediate,
-            base: DEBUG_METADATA_ASSET_NAME,
-          })
+          const sourceContent = args.finalEncodeOptions['sourceContent'] as
+            | object
+            | undefined
+          if (!sourceContent) return args
+          const pending = pendingBySourceContent.get(sourceContent)
+          if (pending === undefined) return args
+          pendingBySourceContent.delete(sourceContent)
 
-          const existing = compilation.getAsset(debugMetadataAssetName)
-          if (!existing) return args
-
-          let metadata: DebugMetadataAsset
-          try {
-            metadata = JSON.parse(
-              existing.source.source().toString(),
-            ) as DebugMetadataAsset
-          } catch {
-            return args
-          }
+          const { debugMetadataAssetName, asset: metadata } = pending
 
           for (const artifact of metadata.artifacts) {
             const section = readTasmSection(compilation, artifact.path)
@@ -284,22 +279,29 @@ export class LynxDebugMetadataPluginImpl {
             }
           }
 
-          // The artifact already names the script, so every unit keeps the
-          // `lepusNG_debug_info` key a card's debug info uses.
-          const units = parseDebugInfoUnits(args.debugInfo)
-          if (units) {
-            for (const artifact of metadata.artifacts) {
-              if (artifact.kind !== 'main-thread') continue
-              const body = takeDebugInfoUnit(artifact, units)
-              if (!body) continue
-              artifact.debugSources.unshift({
-                kind: 'bytecode-debug-info',
-                debugInfo: { lepusNG_debug_info: body },
-              })
+          const isDev = this.options.isDev
+            ?? (compiler.options.mode === 'development'
+              || process.env['NODE_ENV'] === 'development')
+
+          if (isDev && this.options.lazyDebugInfo) {
+            // Defer `parseDebugInfoUnits` in dev until the middleware actually
+            // serves a request that needs bytecode debug info.
+            setLazyDebugInfo(
+              this.options.lazyDebugInfo,
+              this.compiler,
+              debugMetadataAssetName,
+              args.debugInfo,
+            )
+          } else {
+            // The artifact already names the script, so every unit keeps the
+            // `lepusNG_debug_info` key a card's debug info uses.
+            const units = parseDebugInfoUnits(args.debugInfo)
+            if (units) {
+              attachBytecodeDebugInfo(metadata.artifacts, units)
             }
           }
 
-          compilation.updateAsset(
+          compilation.emitAsset(
             debugMetadataAssetName,
             new RawSource(JSON.stringify(metadata)),
           )

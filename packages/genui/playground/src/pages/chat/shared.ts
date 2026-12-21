@@ -92,9 +92,7 @@ export interface ProviderModel extends Partial<ModelPrices> {
 }
 
 export interface ProviderSettings {
-  enableScriptReuse?: boolean;
   enableDesignGuidance?: boolean;
-  enableHtmlFragment?: boolean;
   stylePreset?: 'default' | false;
   reasoningEffort?: ReasoningEffort;
   provider: string;
@@ -115,9 +113,7 @@ export interface ProviderRequestOptions {
 }
 
 export interface PersistedProviderSettings {
-  enableScriptReuse?: boolean;
   enableDesignGuidance?: boolean;
-  enableHtmlFragment?: boolean;
   stylePreset?: 'default' | false;
   reasoningEffort?: ReasoningEffort;
   provider: string;
@@ -159,20 +155,12 @@ export function parseProviderSettings(value: unknown): ProviderSettings {
   ) {
     provider = record.model;
   }
-  const enableHtmlFragment = record.enableHtmlFragment
-    ?? record.enableHtmlFragmentTool;
   const enableDesignGuidance = record.enableDesignGuidance;
   return {
     ...createDefaultProviderSettings(),
     provider,
-    ...(typeof record.enableScriptReuse === 'boolean'
-      ? { enableScriptReuse: record.enableScriptReuse }
-      : {}),
     ...(record.stylePreset === 'default' || record.stylePreset === false
       ? { stylePreset: record.stylePreset }
-      : {}),
-    ...(typeof enableHtmlFragment === 'boolean'
-      ? { enableHtmlFragment }
       : {}),
     ...(typeof enableDesignGuidance === 'boolean'
       ? { enableDesignGuidance }
@@ -204,18 +192,12 @@ export function serializeProviderSettings(
 ): PersistedProviderSettings {
   return {
     provider: settings.provider,
-    ...(settings.enableScriptReuse === undefined
-      ? {}
-      : { enableScriptReuse: settings.enableScriptReuse }),
     ...(settings.stylePreset === undefined
       ? {}
       : { stylePreset: settings.stylePreset }),
     ...(settings.enableDesignGuidance === false
       ? { enableDesignGuidance: false }
       : {}),
-    ...(settings.enableHtmlFragment === undefined
-      ? {}
-      : { enableHtmlFragment: settings.enableHtmlFragment }),
     ...(settings.reasoningEffort === undefined
       ? {}
       : { reasoningEffort: settings.reasoningEffort }),

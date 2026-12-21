@@ -146,7 +146,7 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload turbo summary
         if: runner.debug == '1'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: turbo-summary-${{ github.sha }}
           path: .turbo/runs/*.json
@@ -196,6 +196,8 @@ jobs:
           pnpm exec pkg-pr-new publish \
             --compact \
             --pnpm \
+            --previewVersion \
+            --peerDeps \
             --commentWithSha \
             --packageManager=pnpm \
             --no-template \

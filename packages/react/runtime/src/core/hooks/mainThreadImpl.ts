@@ -35,7 +35,7 @@ import {
   VALUE,
   VNODE,
 } from '../../shared/render-constants.js';
-import { noop } from '../../utils.js';
+import { noop } from '../../shared/utils.js';
 
 let currentIndex: number;
 let currentComponent: Component | null | undefined;
@@ -204,6 +204,14 @@ function useId(): string {
   return state[VALUE] as string;
 }
 
+function useSyncExternalStore<Snapshot>(
+  _subscribe: (onStoreChange: () => void) => () => void,
+  getSnapshot: () => Snapshot,
+  _getServerSnapshot?: () => Snapshot,
+): Snapshot {
+  return getSnapshot();
+}
+
 // background hooks
 const useEffect = noop as typeof useEffectType;
 const useLayoutEffect = noop as typeof useLayoutEffectType;
@@ -223,4 +231,5 @@ export {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 };

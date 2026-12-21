@@ -11,12 +11,17 @@
  * Requires Lynx version 3.5 or later.
  */
 
+import { compileFunction } from 'node:vm';
+
 import type {
+  Chunk,
   Compiler,
   ExternalItemFunctionData,
   ExternalItemValue,
   ExternalsType,
 } from '@rspack/core';
+
+import { RuntimeGlobals as LynxRuntimeGlobals } from '@lynx-js/webpack-runtime-globals';
 
 /**
  * The options of the `ExternalsLoadingPlugin`.
@@ -98,7 +103,7 @@ export interface ExternalsLoadingPluginOptions {
   /**
    * The timeout in milliseconds for loading the externals.
    *
-   * @defaultValue 2000
+   * @defaultValue 5000
    */
   timeout?: number | undefined;
 
@@ -117,13 +122,16 @@ export interface ExternalsLoadingPluginOptions {
  */
 export interface ExternalValue {
   /**
-   * The final bundle URL to fetch directly at runtime.
+   * A bundle URL or a standalone resolver evaluated on first import.
+   *
+   * Resolvers must not capture build-time variables. A string result preserves
+   * synchronous loading; a Promise result requires asynchronous loading.
    *
    * Use this when the external bundle is hosted outside the current build
    * output, such as on a CDN. If both `url` and `bundlePath` are provided,
    * `url` takes precedence because it is already the fully resolved address.
    */
-  url?: string;
+  url?: string | (() => string | Promise<string>);
 
   /**
    * The bundle path resolved against the runtime public path.
@@ -216,18 +224,44 @@ export interface ExternalValue {
    * }
    * ```
    *
+   * Pass `{ expr }` to evaluate a JavaScript expression at runtime. The
+   * expression must evaluate synchronously to a library name, subpath array,
+   * or `null`/`undefined` (to fall back to the request key).
+   *
    * @defaultValue `undefined`
    *
    * @example `Lodash`
    */
-  libraryName?: string | string[];
+  libraryName?: string | string[] | { expr: string };
 
   /**
-   * Whether the source should be loaded asynchronously or not.
+   * Mount this external before application entry evaluation so imports stay synchronous.
+   * Use the same setting for every subpath of a namespace.
+   * @defaultValue false
+   * @example
+   * `{ startupPreload: true, async: true }`
+   */
+  startupPreload?: boolean;
+
+  /**
+   * Whether the source should be loaded asynchronously.
+   *
+   * A callback is serialized into the bundle and evaluated at runtime with
+   * `SystemInfo` (falling back to `lynx.SystemInfo`). It must be a standalone
+   * arrow or function expression without closures, and must return a boolean
+   * synchronously. Without startupPreload, callback externals use promise module semantics,
+   * including when the callback selects synchronous loading.
+   *
+   * @example
+   * ```js
+   * async: ({ systemInfo }) => ['Harmony', 'web'].includes(String(systemInfo['platform']))
+   * ```
    *
    * @defaultValue `true`
    */
-  async?: boolean;
+  async?:
+    | boolean
+    | ((context: { systemInfo: Record<string, unknown> }) => boolean);
 
   /**
    * The options of the background layer.
@@ -246,7 +280,7 @@ export interface ExternalValue {
   /**
    * The wait time in milliseconds.
    *
-   * @defaultValue `2000`
+   * @defaultValue `5000`
    */
   timeout?: number;
 
@@ -270,12 +304,70 @@ export interface LayerOptions {
   sectionPath: string;
 }
 
+function serializeUrlResolver(
+  resolver: () => string | Promise<string>,
+): string {
+  const source = resolver.toString();
+  try {
+    compileFunction(`return (${source});`);
+    return source;
+  } catch {
+    const expression = `Object.values({${source}})[0]`;
+    compileFunction(`return (${expression});`);
+    return expression;
+  }
+}
+
+function isLibraryNameExpr(
+  libraryName: ExternalValue['libraryName'],
+): libraryName is { expr: string } {
+  return (
+    typeof libraryName === 'object'
+    && libraryName !== null
+    && !Array.isArray(libraryName)
+  );
+}
+
+function getLibraryName(
+  request: string | string[],
+  name: ExternalValue['libraryName'],
+): string {
+  const library = isLibraryNameExpr(name) ? request : (name ?? request);
+  return Array.isArray(library) ? library[0]! : library;
+}
+
 function getLynxExternalGlobal(globalObject?: string) {
   return `${globalObject ?? 'lynx'}[Symbol.for('__LYNX_EXTERNAL_GLOBAL__')]`;
 }
 
 function validateExternals(externals: Record<string, ExternalValue>): void {
+  const namespaces = new Map<string, boolean>();
   for (const [request, external] of Object.entries(externals)) {
+    const name = external.libraryName ?? request;
+    if (isLibraryNameExpr(name)) {
+      if (external.startupPreload) {
+        throw new Error('startupPreload requires a static libraryName');
+      }
+    } else {
+      const root = typeof name === 'string' ? name : name[0]!;
+      const preload = external.startupPreload ?? false;
+      if (namespaces.has(root) && namespaces.get(root) !== preload) {
+        throw new Error(`Inconsistent startupPreload for namespace ${root}`);
+      }
+      namespaces.set(root, preload);
+    }
+    if (isLibraryNameExpr(external.libraryName)) {
+      const { expr } = external.libraryName;
+      if (typeof expr !== 'string' || !expr.trim()) {
+        throw new Error(
+          `ExternalsLoadingPlugin requires a non-empty \`libraryName.expr\` for external "${request}".`,
+        );
+      }
+      // Parse the expression as a parenthesized call argument, as emitted below.
+      compileFunction(`return select((\n${expr}\n));`);
+      continue;
+    }
+
     if (external.url || external.bundlePath) {
       continue;
     }
@@ -324,10 +416,42 @@ export class ExternalsLoadingPlugin {
   }
 
   apply(compiler: Compiler): void {
+    const asyncPreloadLayers = new Set<string>();
+    for (const item of Object.values(this.options.externals ?? {})) {
+      if (!item.startupPreload || item.async === false) continue;
+      if (item.mainThread?.sectionPath) {
+        asyncPreloadLayers.add(this.options.mainThreadLayer);
+      }
+      if (item.background?.sectionPath) {
+        asyncPreloadLayers.add(this.options.backgroundLayer);
+      }
+    }
+    // An extracted runtime has no entry layer to install the async startup wrapper.
+    if (
+      asyncPreloadLayers.size > 0 && compiler.options.optimization.runtimeChunk
+    ) {
+      throw new Error(
+        'Async startupPreload requires optimization.runtimeChunk to be false.',
+      );
+    }
+
     const { RuntimeModule } = compiler.webpack;
 
     const externalsLoadingPluginOptions = this.options;
     const externals = externalsLoadingPluginOptions.externals ?? {};
+
+    // A consumer can only import a matching section for dual-layer bundles.
+    // Subpath exports sharing a mount evaluate the same section.
+    const key = Symbol.for('@lynx-js/externals-loading:paired-libraries');
+    const target = compiler as Compiler & { [key]?: Map<string, string> };
+    const libraries = target[key] ??= new Map<string, string>();
+    for (const [request, external] of Object.entries(externals)) {
+      if (
+        external.background?.sectionPath && external.mainThread?.sectionPath
+      ) {
+        libraries.set(request, getLibraryName(request, external.libraryName));
+      }
+    }
 
     class ExternalsLoadingRuntimeModule extends RuntimeModule {
       constructor(
@@ -336,7 +460,10 @@ export class ExternalsLoadingPlugin {
       ) {
         super(
           'externals-loading-runtime',
-          RuntimeModule.STAGE_TRIGGER,
+          // Install the preload wrapper inside the cache-events startup wrapper.
+          asyncPreloadLayers.has(options.layer)
+            ? RuntimeModule.STAGE_ATTACH + 1
+            : RuntimeModule.STAGE_TRIGGER,
         );
         this.runtimeRequirements = runtimeRequirements;
       }
@@ -353,6 +480,7 @@ export class ExternalsLoadingPlugin {
       ): string {
         const url2fetchCode: Map<string, string> = new Map();
         const url2retries: Map<string, number> = new Map();
+        const preloadNames = new Set<string>();
         const loadCode: Set<string> = new Set();
         // filter duplicate externals by libraryName or package name to avoid loading the same external multiple times. We keep the last one.
         const externalsMap = new Map<
@@ -375,6 +503,12 @@ export class ExternalsLoadingPlugin {
             externals,
           )
         ) {
+          if (isLibraryNameExpr(external.libraryName)) {
+            if (external.url || external.bundlePath) {
+              externalsMap.set(pkgName, external);
+            }
+            continue;
+          }
           externalsMap.set(external.libraryName ?? pkgName, external);
         }
         const finalExternals = Array.from(externalsMap.entries());
@@ -388,10 +522,28 @@ export class ExternalsLoadingPlugin {
         const runtimeGlobalsInit =
           `${lynxExternalGlobal} = ${lynxExternalGlobal} === undefined ? {} : ${lynxExternalGlobal};`;
         const loadExternalFunc = `
+function deferExternal(name, load) {
+  const globals = ${lynxExternalGlobal};
+  const descriptor = Object.getOwnPropertyDescriptor(globals, name);
+  if ((descriptor && descriptor.get) || globals[name] !== undefined) return;
+  function mount(value) {
+    Object.defineProperty(globals, name, {
+      value, writable: true, enumerable: true, configurable: true
+    });
+    return value;
+  }
+  Object.defineProperty(globals, name, {
+    configurable: true,
+    enumerable: true,
+    get() { return mount(load()); },
+    set: mount
+  });
+}
+
 function createRetryingHandler(fetchBundle, retries) {
   let cachedResponse = null
   let asyncPromise = null
-  let currentHandler = fetchBundle()
+  let currentHandler = null
   let attemptsUsed = 0
   return {
     then(onFulfilled, onRejected) {
@@ -404,13 +556,18 @@ function createRetryingHandler(fetchBundle, retries) {
             }
             if (response.code === -2 && attemptsUsed < retries) {
               attemptsUsed++
-              currentHandler = fetchBundle()
-              currentHandler.then(tryNext, reject)
+              try {
+                currentHandler = fetchBundle()
+                currentHandler.then(tryNext, reject)
+              } catch (error) {
+                reject(error)
+              }
             } else {
               if (response.code !== -2) cachedResponse = response
               resolve(response)
             }
           }
+          if (currentHandler === null) currentHandler = fetchBundle()
           currentHandler.then(tryNext, reject)
         })
       }
@@ -418,6 +575,10 @@ function createRetryingHandler(fetchBundle, retries) {
     },
     wait(timeout) {
       if (cachedResponse !== null) return cachedResponse
+      if (currentHandler === null) currentHandler = fetchBundle()
+      if (typeof currentHandler.wait !== 'function') {
+        throw new Error('Synchronous external loading requires a synchronous URL resolver and a fetchBundle handler with wait(). Use async: true for asynchronous loading.')
+      }
       let response = currentHandler.wait(timeout)
       while (response.code === -2 && attemptsUsed < retries) {
         attemptsUsed++
@@ -430,11 +591,29 @@ function createRetryingHandler(fetchBundle, retries) {
   }
 }
 
+${
+          isMainThreadLayer
+            ? ''
+            : `
+const sectionMapCache = Object.create(null);
+function resolveSectionPath(sectionPath, bundleName) {
+  if (!(bundleName in sectionMapCache)) {
+    sectionMapCache[bundleName] = lynx.getCustomSectionSync('__sectionMap', bundleName);
+  }
+  return sectionMapCache[bundleName]?.[sectionPath] ?? sectionPath;
+}
+`
+        }
 function createLoadExternalAsync(handler, sectionPath) {
   return new Promise((resolve, reject) => {
     handler.then((response) => {
       if (response.code === 0) {
         try {
+          ${
+          isMainThreadLayer
+            ? ''
+            : 'sectionPath = resolveSectionPath(sectionPath, response.url);'
+        }
           const result = lynx.loadScript(sectionPath, { bundleName: response.url });
           ${
           isMainThreadLayer
@@ -460,7 +639,7 @@ function createLoadExternalAsync(handler, sectionPath) {
       } else {
         reject(new Error('Failed to fetch external source ' + response.url + ' . The response is ' + JSON.stringify(response), { cause: response }));
       }
-    })
+    }, reject)
   })
 }
 
@@ -468,6 +647,11 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
   const response = handler.wait(timeout)
   if (response.code === 0) {
     try  {
+      ${
+          isMainThreadLayer
+            ? ''
+            : 'sectionPath = resolveSectionPath(sectionPath, response.url);'
+        }
       const result = lynx.loadScript(sectionPath, { bundleName: response.url });
       ${
           isMainThreadLayer
@@ -509,7 +693,7 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             bundlePath,
             async = true,
             timeout: timeoutInMs = externalsLoadingPluginOptions.timeout
-              ?? 2000,
+              ?? 5000,
             retries = externalsLoadingPluginOptions.retries ?? 0,
           } = external;
           const layerOptions = external[layer];
@@ -520,10 +704,8 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             continue;
           }
 
-          const libraryNameWithDefault = libraryName ?? pkgName;
-          const libraryNameStr = Array.isArray(libraryNameWithDefault)
-            ? libraryNameWithDefault[0]
-            : libraryNameWithDefault;
+          const libraryNameStr = getLibraryName(pkgName, libraryName);
+          const externalName = JSON.stringify(libraryNameStr);
 
           const normalizedExternal = bundlePath
             ? {
@@ -531,7 +713,13 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
               bundlePath: bundlePath.replace(/^\/+/, ''),
             }
             : external;
-          const urlKey = url ?? `bundlePath:${normalizedExternal.bundlePath}`;
+          const resolver = typeof url === 'function'
+            ? serializeUrlResolver(url)
+            : undefined;
+          const urlKey = typeof url === 'function'
+            ? `resolver:${resolver}`
+            : url ?? `bundlePath:${normalizedExternal.bundlePath}`;
+          if (external.startupPreload) preloadNames.add(externalName);
           const hash = `${urlKey}-${libraryNameStr}`;
           if (hasUrlLibraryNamePairInjected.has(hash)) {
             continue;
@@ -543,10 +731,10 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             : `${compiler.webpack.RuntimeGlobals.publicPath} + ${
               JSON.stringify(normalizedExternal.bundlePath)
             }`;
-          url2fetchCode.set(
-            urlKey,
-            `() => lynx.fetchBundle(${fetchExpr}, {})`,
-          );
+          const fetchCode = resolver
+            ? `() => { const url = (${resolver})(); return typeof url === "string" ? lynx.fetchBundle(url, {}) : url.then(url => lynx.fetchBundle(url, {})); }`
+            : `() => lynx.fetchBundle(${fetchExpr}, {})`;
+          url2fetchCode.set(urlKey, fetchCode);
           url2retries.set(
             urlKey,
             Math.max(url2retries.get(urlKey) ?? 0, retries),
@@ -556,44 +744,52 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             getLynxExternalGlobal(
               externalsLoadingPluginOptions.globalObject,
             )
-          }[${JSON.stringify(libraryNameStr)}]`;
+          }[${externalName}]`;
 
           // If another external already generated a loadScript call for this exact
           // (bundle, section, async) triple, reuse its result instead of calling
           // loadScript again. async is included in the key because sync and async
           // externals resolve to different runtime shapes (plain value vs Promise),
           // so they must not be merged even when they share the same section.
-          const sectionKey = `${urlKey}||${layerOptions.sectionPath}||${async}`;
+          const sectionKey = `${urlKey}||${layerOptions.sectionPath}||${
+            String(async)
+          }`;
           const existingMountVar = sectionLoadTracker.get(sectionKey);
           if (existingMountVar !== undefined) {
             // Preserve any value the host may have pre-populated for this global,
             // matching the same === undefined guard used on the primary load path.
-            loadCode.add(
-              `${mountVar} = ${mountVar} === undefined ? ${existingMountVar} : ${mountVar};`,
-            );
+            const alias =
+              `deferExternal(${externalName}, () => ${existingMountVar});`;
+            loadCode.add(alias);
             continue;
           }
           sectionLoadTracker.set(sectionKey, mountVar);
 
           const handlerIndex = [...url2fetchCode.keys()].indexOf(urlKey);
-
-          if (async) {
-            loadCode.add(
-              `${mountVar} = ${mountVar} === undefined ? createLoadExternalAsync(handler${handlerIndex}, ${
-                JSON.stringify(layerOptions.sectionPath)
-              }) : ${mountVar};`,
-            );
+          const sectionPath = JSON.stringify(layerOptions.sectionPath);
+          if (typeof async === 'function') {
+            const predicate =
+              `(${async.toString()})({ systemInfo: typeof SystemInfo !== "undefined" ? SystemInfo : (lynx.SystemInfo ?? {}) })`;
+            const loadAsync =
+              `createLoadExternalAsync(handler${handlerIndex}, ${sectionPath})`;
+            const loadSync = external.startupPreload
+              ? `createLoadExternalSync(handler${handlerIndex}, ${sectionPath}, ${timeout})`
+              : `new Promise(resolve => resolve(createLoadExternalSync(handler${handlerIndex}, ${sectionPath}, ${timeout})))`;
+            const load =
+              `deferExternal(${externalName}, () => ${predicate} ? ${loadAsync} : ${loadSync});`;
+            loadCode.add(load);
             continue;
           }
-
-          loadCode.add(
-            `${mountVar} = ${mountVar} === undefined ? createLoadExternalSync(handler${handlerIndex}, ${
-              JSON.stringify(layerOptions.sectionPath)
-            }, ${timeout}) : ${mountVar};`,
-          );
+          const loader = async
+            ? 'createLoadExternalAsync'
+            : 'createLoadExternalSync';
+          const timeoutArgument = async ? '' : `, ${timeout}`;
+          const load =
+            `deferExternal(${externalName}, () => ${loader}(handler${handlerIndex}, ${sectionPath}${timeoutArgument}));`;
+          loadCode.add(load);
         }
 
-        return [
+        const code = [
           runtimeGlobalsInit,
           loadExternalFunc,
           ...[...url2fetchCode.entries()].map(([urlKey, fetchCode], index) =>
@@ -602,7 +798,36 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             });`
           ),
           ...loadCode,
-        ].join('\n');
+        ];
+        if (preloadNames.size > 0 && this.chunk?.hasRuntime()) {
+          if (asyncPreloadLayers.has(chunkLayer)) {
+            code.push(`
+const startEntry = ${compiler.webpack.RuntimeGlobals.startup};
+${compiler.webpack.RuntimeGlobals.startup} = () => {
+  const globals = ${lynxExternalGlobal};
+  const pending = [];
+  try {
+    for (const name of [${[...preloadNames].join(', ')}]) {
+      const value = globals[name];
+      if (typeof value?.then === 'function') {
+        pending.push(value.then(namespace => { globals[name] = namespace; }));
+      }
+    }
+  } catch (error) {
+    // A synchronous load can throw after earlier async loads have started.
+    if (pending.length) Promise.all(pending).catch(() => {});
+    throw error;
+  }
+  return pending.length ? Promise.all(pending).then(() => startEntry()) : startEntry();
+};`);
+          } else {
+            // Read the deferred getters before entry without forcing startup and its cache.
+            for (const name of preloadNames) {
+              code.push(`void ${lynxExternalGlobal}[${name}];`);
+            }
+          }
+        }
+        return code.join('\n');
       }
     }
 
@@ -620,6 +845,17 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
     compiler.hooks.compilation.tap(
       ExternalsLoadingRuntimeModule.name,
       compilation => {
+        const asyncPreloadEntries = new WeakSet<Chunk>();
+        // Rspack only preserves built-in requirements across the native boundary.
+        // Publish the custom marker during JS runtime requirement resolution.
+        compilation.hooks.runtimeRequirementInTree.for(
+          compiler.webpack.RuntimeGlobals.startup,
+        )
+          .tap(ExternalsLoadingRuntimeModule.name, (chunk, requirements) => {
+            if (asyncPreloadEntries.has(chunk)) {
+              requirements.add(LynxRuntimeGlobals.lynxStartupPreload);
+            }
+          });
         compilation.hooks.additionalTreeRuntimeRequirements
           .tap(
             ExternalsLoadingRuntimeModule.name,
@@ -637,6 +873,12 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
               if (!layer) {
                 // Skip chunks without a layer
                 return;
+              }
+              if (chunk.hasRuntime() && asyncPreloadLayers.has(layer)) {
+                runtimeRequirements.add(
+                  compiler.webpack.RuntimeGlobals.startup,
+                );
+                asyncPreloadEntries.add(chunk);
               }
               runtimeRequirements.add(
                 compiler.webpack.RuntimeGlobals.publicPath,
@@ -681,8 +923,24 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
         && currentLayer
         && externals[request]?.[currentLayer]
       ) {
-        const isAsync = externals[request]?.async ?? true;
+        const isAsync = !externals[request]?.startupPreload
+          && (externals[request]?.async ?? true);
         const libraryName = externals[request]?.libraryName ?? request;
+        if (isLibraryNameExpr(libraryName)) {
+          const globals = getLynxExternalGlobal(globalObject);
+          const expr = `((target) => {
+  const names = Array.isArray(target) ? target : [target ?? ${
+            JSON.stringify(request)
+          }];
+  const library = ${globals}?.[names[0]];
+  const pick = value => {
+    if (value === undefined) throw new Error('External library "' + names[0] + '" is not available.');
+    return names.slice(1).reduce((v, key) => v[key], value);
+  };
+  return ${isAsync ? 'Promise.resolve(library).then(pick)' : 'pick(library)'};
+})((\n${libraryName.expr}\n))`;
+          return callback(undefined, expr, isAsync ? 'promise' : 'var');
+        }
         const names = Array.isArray(libraryName) ? libraryName : [libraryName];
         if (isAsync) {
           // A `promise` external must be a single expression evaluating to a
@@ -701,14 +959,16 @@ function createLoadExternalSync(handler, sectionPath, timeout) {
             undefined,
             accessor
               ? `Promise.resolve(${mount}).then(function (m) { return m${accessor}; })`
-              : mount,
+              : (typeof isAsync === 'function'
+                ? `Promise.resolve(${mount})`
+                : mount),
             'promise',
           );
         }
         return callback(
           undefined,
           [getLynxExternalGlobal(globalObject), ...names],
-          undefined,
+          externals[request]?.startupPreload ? 'var' : undefined,
         );
       }
       // Continue without externalizing the import

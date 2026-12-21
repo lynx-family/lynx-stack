@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetFunctionCallReturnListener } from '../../../../../src/core/thread-function-call/return-value.js';
+
 import {
   installElementTemplateCommitHook,
   resetElementTemplateCommitState,
@@ -141,6 +143,7 @@ function collectRecursiveCreateCommandStream(
     nativeTemplate.bundleUrl,
     instance.attributeSlots,
     instance.childSlots.map(children => (children ?? []).map(child => child.instanceId)),
+    null,
   );
   return commands;
 }
@@ -208,35 +211,33 @@ function installMockWorkletRuntime(hydrateCtx = vi.fn()): {
   hydrateCtx: ReturnType<typeof vi.fn>;
   loadLepusChunk: ReturnType<typeof vi.fn>;
 } {
-  const loadLepusChunk = vi.fn().mockImplementation(() => {
-    globalThis.lynxWorkletImpl = {
-      _workletMap: {},
-      _eventDelayImpl: {
-        clearDelayedWorklets: vi.fn(),
-        runDelayedWorklet: vi.fn(),
-      },
-      _refImpl: {
-        _firstScreenWorkletRefMap: new Map(),
-        _workletRefMap: {},
-        clearFirstScreenWorkletRefMap: vi.fn(),
-        updateWorkletRef: vi.fn(),
-        updateWorkletRefInitValueChanges: vi.fn(),
-      },
-      _runOnBackgroundDelayImpl: {
-        delayRunOnBackground: vi.fn(),
-        runDelayedBackgroundFunctions: vi.fn(),
-      },
-      _hydrateCtx: hydrateCtx,
-      _eomImpl: {
-        setShouldFlush: vi.fn(),
-      },
-      _runRunOnMainThreadTask: vi.fn(),
-    };
-    globalThis.registerWorkletInternal = (_type, id, worklet) => {
-      globalThis.lynxWorkletImpl._workletMap[id] = worklet;
-    };
-    return true;
-  });
+  const loadLepusChunk = vi.fn();
+  globalThis.lynxWorkletImpl = {
+    _workletMap: {},
+    _eventDelayImpl: {
+      clearDelayedWorklets: vi.fn(),
+      runDelayedWorklet: vi.fn(),
+    },
+    _refImpl: {
+      _firstScreenWorkletRefMap: new Map(),
+      _workletRefMap: {},
+      clearFirstScreenWorkletRefMap: vi.fn(),
+      updateWorkletRef: vi.fn(),
+      updateWorkletRefInitValueChanges: vi.fn(),
+    },
+    _runOnBackgroundDelayImpl: {
+      delayRunOnBackground: vi.fn(),
+      runDelayedBackgroundFunctions: vi.fn(),
+    },
+    _hydrateCtx: hydrateCtx,
+    _eomImpl: {
+      setShouldFlush: vi.fn(),
+    },
+    _runRunOnMainThreadTask: vi.fn(),
+  };
+  globalThis.registerWorkletInternal = (_type, id, worklet) => {
+    globalThis.lynxWorkletImpl._workletMap[id] = worklet;
+  };
   vi.stubGlobal('__LoadLepusChunk', loadLepusChunk);
   return { hydrateCtx, loadLepusChunk };
 }
@@ -244,10 +245,8 @@ function installMockWorkletRuntime(hydrateCtx = vi.fn()): {
 function installRealWorkletRuntime(): {
   loadLepusChunk: ReturnType<typeof vi.fn>;
 } {
-  const loadLepusChunk = vi.fn().mockImplementation(() => {
-    initWorklet();
-    return true;
-  });
+  const loadLepusChunk = vi.fn();
+  initWorklet();
   vi.stubGlobal('__LoadLepusChunk', loadLepusChunk);
   return { loadLepusChunk };
 }
@@ -404,6 +403,7 @@ describe('Compiled direct event background updates', () => {
 
   afterEach(() => {
     envManager.switchToMainThread();
+    resetFunctionCallReturnListener();
     lynx.getJSContext().removeEventListener(ElementTemplateLifecycleConstant.update, onUpdate);
     resetElementTemplatePatchListener();
     envManager.switchToBackground();
@@ -429,9 +429,13 @@ describe('Compiled direct event background updates', () => {
       enableWorkletTransform: true,
       target: 'LEPUS',
     });
-    expect(mainArtifact.code).toContain('from "@lynx-js/react/internal"');
-    expect(mainArtifact.code).toContain('loadWorkletRuntime');
-    expect(mainArtifact.code).toContain('adaptMTEventAttrSlot');
+    expect(mainArtifact.code).toContain(
+      'import { registerWorklet as __registerWorklet } from "@lynx-js/react/worklet-runtime/init"',
+    );
+    expect(mainArtifact.code).not.toContain('loadWorkletRuntime');
+    expect(mainArtifact.code).toMatch(
+      /const _et_plans = ReactLynxInternal\.__etAttrPlanBundle\(_et_bundle\);\n_et_plans\._et_[0-9a-f]{12} = "m0";/,
+    );
     expect(mainArtifact.code).not.toContain('registerWorkletOnBackground');
     expect(mainArtifact.code).not.toContain('transformToWorklet');
 
@@ -439,10 +443,7 @@ describe('Compiled direct event background updates', () => {
     const { loadLepusChunk } = installMockWorkletRuntime(hydrateCtx);
 
     const { backgroundModule, mainModule } = await loadCompiledMainThreadDirectEventFixture();
-    expect(loadLepusChunk).toHaveBeenCalledWith('worklet-runtime', {
-      dynamicComponentEntry: '__Card__',
-      chunkType: 0,
-    });
+    expect(loadLepusChunk).not.toHaveBeenCalled();
     expect(Object.keys(globalThis.lynxWorkletImpl._workletMap)).toHaveLength(1);
 
     const host = renderCompiledFixtureOnBackground(backgroundModule, envManager, { label: 'first' });
@@ -453,7 +454,10 @@ describe('Compiled direct event background updates', () => {
     expect(firstScreenCtx._c).toEqual({ label: 'first' });
     expect(typeof firstScreenWrapper).toBe('object');
     expect(typeof firstScreenWrapper).not.toBe('function');
-    expect(host.attributeSlots[0]).toEqual(firstScreenWrapper);
+    expect(host.attributeSlots[0]).toEqual({
+      ...firstScreenWrapper,
+      value: { ...firstScreenCtx, _execId: expect.any(Number) },
+    });
     expect(getMainThreadDynamicAttrState(host.instanceId, 0)).toEqual({
       kind: 'mt-event',
       nativeHeldValue: firstScreenCtx,
@@ -511,20 +515,16 @@ describe('Compiled direct event background updates', () => {
       enableWorkletTransform: true,
       target: 'JS',
     });
-    expect(mainArtifact.code).toContain('from "@lynx-js/react/internal"');
-    expect(mainArtifact.code).toContain('loadWorkletRuntime');
+    expect(mainArtifact.code).toContain(
+      'import { registerWorklet as __registerWorklet } from "@lynx-js/react/worklet-runtime/init"',
+    );
+    expect(mainArtifact.code).not.toContain('loadWorkletRuntime');
     expect(mainArtifact.code).toContain('runOnBackground');
     expect(backgroundArtifact.code).toContain('transformToWorklet');
 
     const { loadLepusChunk } = installRealWorkletRuntime();
     const { backgroundModule, mainModule } = await loadCompiledMainThreadRunOnBackgroundEventFixture();
-    // Real main bundles define `globDynamicComponentEntry` as the `__Card__`
-    // sentinel via the webpack banner, so the compiled main thread forwards it
-    // to the worklet runtime loader (matching production for the main card).
-    expect(loadLepusChunk).toHaveBeenCalledWith('worklet-runtime', {
-      dynamicComponentEntry: '__Card__',
-      chunkType: 0,
-    });
+    expect(loadLepusChunk).not.toHaveBeenCalled();
     const onReport = vi.fn((label: string) => `reported:${label}`);
     const host = renderCompiledFixtureOnBackground(backgroundModule, envManager, { label: 'first', onReport });
     renderCompiledFixtureOnMainThread(mainModule, envManager, { label: 'first', onReport });
@@ -572,6 +572,10 @@ describe('Compiled direct event background updates', () => {
     expect(hydratedHandle?._fn).toBe('[BackgroundFunction]');
     expect(hydratedHandle?._jsFnId).toBe(backgroundHandle?._jsFnId);
     expect(hydratedHandle?._execId).toBe(backgroundCtx._execId);
+    expect(firstScreenHandle?._isFirstScreen).toBe(false);
+    expect(firstScreenHandle?._jsFnId).toBe(backgroundHandle?._jsFnId);
+    expect(firstScreenHandle?._execId).toBe(backgroundCtx._execId);
+    expect(firstScreenHandle).not.toHaveProperty('_delayIndices');
     expect(
       globalThis.lynxWorkletImpl._runOnBackgroundDelayImpl
         .delayedBackgroundFunctionArray.length,
@@ -583,6 +587,23 @@ describe('Compiled direct event background updates', () => {
 
     envManager.switchToMainThread();
     await expect(delayedResult).resolves.toBe('reported:first');
+
+    // Release the hydrated slot ctx; the surviving first-screen handle still owns its execId.
+    globalThis.lynxWorkletImpl._jsFunctionLifecycleManager?.removeRef(backgroundCtx._execId!);
+    await Promise.resolve();
+    envManager.switchToBackground();
+    envManager.switchToMainThread();
+
+    const postHydrationResult = globalThis.runWorklet(firstScreenCtx, []) as Promise<unknown>;
+    expect(
+      globalThis.lynxWorkletImpl._runOnBackgroundDelayImpl
+        .delayedBackgroundFunctionArray.length,
+    ).toBe(0);
+    envManager.switchToBackground();
+    expect(onReport).toHaveBeenCalledTimes(2);
+
+    envManager.switchToMainThread();
+    await expect(postHydrationResult).resolves.toBe('reported:first');
   });
 
   it('records dynamic-entry compiled direct main-thread event state on first-screen create', async () => {

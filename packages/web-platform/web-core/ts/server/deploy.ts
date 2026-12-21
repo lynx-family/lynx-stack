@@ -6,6 +6,8 @@ import {
 } from './elementAPIs/createElementAPI.js';
 import type { Cloneable, InitI18nResources } from '../types/index.js';
 import { createServerLynx } from './createServerLynx.js';
+import { EngineMessageEventType } from '../constants.js';
+import { LynxEngineContextImpl } from '../client/mainthread/LynxEngineContext.js';
 
 export function executeTemplate(
   templateBuffer: Buffer,
@@ -16,12 +18,14 @@ export function executeTemplate(
   transformVH: boolean,
   viewAttributes?: string,
   transformREM?: boolean,
+  transformSP?: boolean,
 ): string | undefined {
   const result = decodeTemplate(
     templateBuffer,
     transformVW,
     transformVH,
     !!transformREM,
+    !!transformSP,
   );
   const config = result.config;
 
@@ -38,8 +42,35 @@ export function executeTemplate(
       transformVW: transformVW,
       transformVH: transformVH,
       transformREM: !!transformREM,
+      transformSP: !!transformSP,
     },
   );
+
+  let renderFailure: { cause: unknown } | undefined;
+  const engine = new LynxEngineContextImpl('ENGINECONTEXT', cause => {
+    renderFailure ??= { cause };
+  });
+  const decoder = new TextDecoder('utf-8');
+  const isLazy = config['isLazy'] === 'true';
+  let context: vm.Context;
+
+  const runLepusChunk = (chunkName: string, codeBuf: Uint8Array) => {
+    const code = decoder.decode(codeBuf);
+    const wrappedCode = `
+        (function() {
+          "use strict";
+          const navigator = undefined;
+          const postMessage = undefined;
+          const window = undefined;
+          ${isLazy && chunkName === 'root' ? 'module.exports =' : ''}
+          ${code}
+        })()
+      `;
+
+    vm.runInContext(wrappedCode, context, {
+      filename: chunkName,
+    });
+  };
 
   const sandbox: Record<string, any> = {
     module: { exports: {} },
@@ -51,10 +82,41 @@ export function executeTemplate(
     lynx: createServerLynx(
       globalProps,
       result.customSections as unknown as Record<string, Cloneable>,
+      engine,
     ),
     __OnLifecycleEvent: () => {},
     _ReportError: (err: Error) => {
       console.error(err);
+    },
+    __LoadLepusChunk: (
+      path: string,
+      chunkConfig?: { dynamicComponentEntry?: string; chunkType?: number },
+    ) => {
+      if (
+        typeof path !== 'string'
+        || (chunkConfig?.dynamicComponentEntry
+          && chunkConfig.dynamicComponentEntry !== '__Card__')
+        || !Object.prototype.hasOwnProperty.call(result.lepusCode, path)
+      ) {
+        return false;
+      }
+      const codeBuf = result.lepusCode[path];
+      if (!codeBuf) {
+        return false;
+      }
+      const previousModule = sandbox['module'];
+      const previousExports = sandbox['exports'];
+      const nextExports = {};
+      sandbox['module'] = { exports: nextExports };
+      sandbox['exports'] = nextExports;
+      try {
+        runLepusChunk(path, codeBuf);
+      } finally {
+        // A nested load must return control to its caller's CommonJS module.
+        sandbox['module'] = previousModule;
+        sandbox['exports'] = previousExports;
+      }
+      return true;
     },
     ...elementAPIs,
     __QueryComponent: () => {
@@ -62,42 +124,30 @@ export function executeTemplate(
     },
   };
 
-  const context = vm.createContext(sandbox);
+  context = vm.createContext(sandbox);
 
   // Style Info block removed as it is passed to createElementAPI
 
   // Lepus Code
   const rootCodeBuf = result.lepusCode['root'];
   if (rootCodeBuf) {
-    const rootCode = new TextDecoder('utf-8').decode(rootCodeBuf);
-    const isLazy = config['isLazy'] === 'true';
-
-    const wrappedCode = `
-        (function() { 
-          "use strict"; 
-          const navigator = undefined;
-          const postMessage = undefined;
-          const window = undefined; 
-          ${isLazy ? 'module.exports =' : ''} 
-          ${rootCode}
-        })()
-      `;
-
-    // Execute root code
-    // This execution should trigger the assignment of globalThis.renderPage,
-    // which in turn triggers our setter, queues the microtask.
-    vm.runInContext(wrappedCode, context, {
-      filename: `root`,
-    });
+    runLepusChunk('root', rootCodeBuf);
     const renderPageFunction = sandbox['renderPage'];
-    if (typeof renderPageFunction === 'function') {
+    const type = EngineMessageEventType.RenderPage;
+    const useEngine = engine.hasEventListener(type);
+    if (useEngine || typeof renderPageFunction === 'function') {
       const processData = sandbox['processData'];
       const processedData = (config['enableJSDataProcessor'] !== 'true'
           && config['enableJSDataProcessor'] !== true)
           && processData
         ? processData(initData)
         : initData;
-      renderPageFunction(processedData);
+      if (useEngine) {
+        engine.dispatchEvent({ type, data: [processedData] });
+        if (renderFailure) throw renderFailure.cause;
+      } else {
+        renderPageFunction(processedData);
+      }
       elementAPIs.__FlushElementTree();
       return binding.ssrResult;
     }

@@ -18,8 +18,10 @@ import {
 } from '../../constants.js';
 import type {
   AddClassPAPI,
+  AddDatasetPAPI,
   AddInlineStylePAPI,
   AppendElementPAPI,
+  Cloneable,
   CreateComponentPAPI,
   CreateElementPAPI,
   CreateFramePAPI,
@@ -48,7 +50,6 @@ import type {
 } from '../../types/index.js';
 import {
   __AddConfig,
-  __AddDataset,
   __AddEvent,
   __AddEventListener,
   __ElementIsEqual,
@@ -62,7 +63,6 @@ import {
   __GetElementUniqueID,
   __GetEvent,
   __GetEvents,
-  __GetPageElement,
   __GetParent,
   __GetTemplateParts,
   __InsertElementBefore,
@@ -108,6 +108,7 @@ export function createElementAPI(
     transformVW: boolean;
     transformVH: boolean;
     transformREM: boolean;
+    transformSP: boolean;
   },
 ): { globalThisAPIs: ElementPAPIs; wasmContext: MainThreadServerContext } {
   const wasmContext = new MainThreadServerContext(
@@ -116,6 +117,7 @@ export function createElementAPI(
     config.transformVW,
     config.transformVH,
     config.transformREM,
+    config.transformSP,
   );
   if (styleInfo) {
     const resource = new StyleSheetResource(styleInfo, undefined);
@@ -123,6 +125,7 @@ export function createElementAPI(
   }
 
   let pageElementId: number | undefined;
+  let pageElement: ServerElement | undefined;
 
   function getAttribute(
     element: ServerElement,
@@ -213,7 +216,24 @@ export function createElementAPI(
       __GetComponentID,
       __GetDataset,
       __SetDataset,
-      __AddDataset,
+      __AddDataset: ((
+        element: HTMLElement,
+        key: string,
+        value: Cloneable,
+      ) => {
+        const el = element as ServerElement;
+        if (value) {
+          wasmContext.set_attribute(
+            el[uniqueIdSymbol],
+            `data-${key}`,
+            typeof value === 'object'
+              ? JSON.stringify(value)
+              : value.toString(),
+          );
+        } else {
+          wasmContext.remove_attribute(el[uniqueIdSymbol], `data-${key}`);
+        }
+      }) as AddDatasetPAPI,
       __GetDataByKey,
       __ElementIsEqual,
       __GetElementUniqueID,
@@ -260,7 +280,8 @@ export function createElementAPI(
       __MarkTemplateElement,
       __MarkPartElement,
       __GetTemplateParts,
-      __GetPageElement,
+      __GetPageElement: () =>
+        pageElement as unknown as DecoratedHTMLElement | undefined,
       __InsertElementBefore: ((
         parent: HTMLElement,
         child: HTMLElement,
@@ -380,6 +401,9 @@ export function createElementAPI(
         return { [uniqueIdSymbol]: id } as unknown as DecoratedHTMLElement;
       }) as CreateListPAPI,
       __CreatePage: ((_componentID: string, componentCSSID: number) => {
+        if (pageElement) {
+          return pageElement as unknown as DecoratedHTMLElement;
+        }
         const id = wasmContext.create_element(
           'div',
           0,
@@ -388,6 +412,7 @@ export function createElementAPI(
         );
         pageElementId = id;
         const el = { [uniqueIdSymbol]: id } as ServerElement;
+        pageElement = el;
         if (!config.enableCSSSelector) {
           wasmContext.set_attribute(id, lynxUniqueIdAttribute, id.toString());
         }

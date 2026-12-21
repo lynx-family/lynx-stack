@@ -129,6 +129,12 @@
       "path": "./packages/lynx"
     },
     {
+      "path": "./packages/lynx-xml/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/islands/tsconfig.build.json"
+    },
+    {
       "path": "./packages/i18n"
     },
     {

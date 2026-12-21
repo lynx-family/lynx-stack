@@ -262,39 +262,46 @@ export function parse(content: string, options: {
         list.remove(item);
       } else if (node.type === 'Rule') {
         const parent = node;
-        node.block?.children.filter(node => node.type === 'Raw').forEach(
-          (child, childItem, childList) => {
-            childList.remove(childItem);
-            const childAst = csstree.parse(child.value, {
-              positions: true,
-              ...child.loc?.start,
-            });
-            csstree.walk(childAst, (subParseChild, subParseChildItem) => {
-              if (subParseChild.type === 'Rule') {
-                if (
-                  subParseChild.prelude.type === 'SelectorList'
-                  && parent.prelude.type === 'SelectorList'
-                ) {
-                  const parentSelectorList = parent.prelude
-                    .children as csstree.List<csstree.Selector>;
-                  (subParseChild.prelude.children as csstree.List<
-                    csstree.Selector
-                  >).forEach((selector) => {
-                    selector.children.prependData({
-                      ...selector,
-                      type: 'WhiteSpace',
-                      value: ' ',
-                    });
-                    selector.children.prependList(parentSelectorList.copy());
+        const rawChildren: Array<{
+          child: csstree.Raw;
+          childItem: csstree.ListItem<csstree.CssNode>;
+          childList: csstree.List<csstree.CssNode>;
+        }> = [];
+        node.block?.children.forEach((child, childItem, childList) => {
+          if (child.type === 'Raw') {
+            rawChildren.push({ child, childItem, childList });
+          }
+        });
+        for (const { child, childItem, childList } of rawChildren) {
+          childList.remove(childItem);
+          const childAst = csstree.parse(child.value, {
+            positions: true,
+            ...child.loc?.start,
+          });
+          csstree.walk(childAst, (subParseChild) => {
+            if (subParseChild.type === 'Rule') {
+              if (
+                subParseChild.prelude.type === 'SelectorList'
+                && parent.prelude.type === 'SelectorList'
+              ) {
+                const parentSelectorList = parent.prelude
+                  .children as csstree.List<csstree.Selector>;
+                (subParseChild.prelude.children as csstree.List<
+                  csstree.Selector
+                >).forEach((selector) => {
+                  selector.children.prependData({
+                    ...selector,
+                    type: 'WhiteSpace',
+                    value: ' ',
                   });
-                }
-                item.next
-                  ? list.insert(subParseChildItem, item.next)
-                  : list.append(subParseChildItem);
+                  selector.children.prependList(parentSelectorList.copy());
+                });
               }
-            });
-          },
-        );
+              const nestedItem = list.createItem(subParseChild);
+              list.insert(nestedItem, item.next);
+            }
+          });
+        }
       }
     },
   });

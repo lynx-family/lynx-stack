@@ -62,13 +62,17 @@ const {
   set_inline_styles_in_key_value_vec,
 } = wasmInstance;
 
-function dispatchLynxViewLoadEvent(host: HTMLElement & { url?: string }) {
+function dispatchLynxViewLoadEvent(
+  host: HTMLElement & { url?: string },
+  timing?: Record<string, number>,
+) {
   host.dispatchEvent(
     new CustomEvent('load', {
       detail: {
         statusCode: 0,
         statusMessage: 'success',
         url: host.url ?? '',
+        ...(timing ? { timing } : {}),
       },
       bubbles: true,
       cancelable: true,
@@ -86,6 +90,7 @@ export function createElementAPI(
   transform_vw: boolean,
   transform_vh: boolean,
   transform_rem: boolean,
+  transform_sp: boolean,
   config_enable_css_inheritance = false,
 ): ElementPAPIs {
   let wasmContext = new MainThreadWasmContext(
@@ -363,6 +368,7 @@ export function createElementAPI(
               transform_vw,
               transform_vh,
               transform_rem,
+              transform_sp,
             )
           ) {
             element.setAttribute('style', value);
@@ -382,6 +388,7 @@ export function createElementAPI(
             transform_vw,
             transform_vh,
             transform_rem,
+            transform_sp,
           );
         }
       }
@@ -654,26 +661,33 @@ export function createElementAPI(
         backgroundThread.markTiming('ui_operation_flush_start', pipelineId);
         rootDom.appendChild(page);
         (rootDom.host as HTMLElement).style.display = 'flex';
-        dispatchLynxViewLoadEvent(
-          rootDom.host as HTMLElement & { url?: string },
-        );
         backgroundThread.markTiming('ui_operation_flush_end', pipelineId);
         backgroundThread.markTiming('layout_end', pipelineId);
         backgroundThread.markTiming('dispatch_end', pipelineId);
         backgroundThread.flushTimingInfo();
+        dispatchLynxViewLoadEvent(
+          rootDom.host as HTMLElement & { url?: string },
+          backgroundThread.setupTiming
+            ? { ...backgroundThread.setupTiming }
+            : undefined,
+        );
       }
-      let timingFlagsAll = timingFlags.concat(
-        wasmContext.take_timing_flags(),
-      );
+      const timingFlagsAll = page?.parentNode
+        ? timingFlags.concat(wasmContext.take_timing_flags())
+        : undefined;
       requestIdleCallbackImpl(() => {
         if (disposed) return;
-        mtsBinding.postTimingFlags(
-          timingFlagsAll,
-          pipelineId,
-        );
+        if (timingFlagsAll) {
+          mtsBinding.postTimingFlags(
+            timingFlagsAll,
+            pipelineId,
+          );
+        }
         wasmContext.gc();
       });
-      timingFlags.length = 0;
+      if (timingFlagsAll) {
+        timingFlags.length = 0;
+      }
       const enabledExposureElements = [
         ...mtsBinding.toBeEnabledElement,
       ];

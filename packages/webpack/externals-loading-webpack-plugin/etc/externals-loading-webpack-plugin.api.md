@@ -26,19 +26,26 @@ export interface ExternalsLoadingPluginOptions {
 
 // @public
 export interface ExternalValue {
-    async?: boolean;
+    async?: boolean | ((context: {
+        systemInfo: Record<string, unknown>;
+    }) => boolean);
     background?: LayerOptions;
     bundlePath?: string;
-    libraryName?: string | string[];
+    libraryName?: string | string[] | {
+        expr: string;
+    };
     mainThread?: LayerOptions;
     retries?: number;
+    startupPreload?: boolean;
     timeout?: number;
-    url?: string;
+    url?: string | (() => string | Promise<string>);
 }
 
 // @public
 export interface LayerOptions {
     sectionPath: string;
 }
+
+// (No @packageDocumentation comment for this package)
 
 ```

@@ -2,11 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { MTSFlushOptions } from '@lynx-js/lynx-runtime';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import { ElementTemplateUpdateOps } from './opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from './page.js';
-import type { MainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 
 export type SerializableValue =
   | string
@@ -47,27 +47,13 @@ export interface ElementTemplateHandleRefCommandValue {
 
 export interface UpdateTypedListItemCommand extends ElementTemplateHandleRefCommandValue {
   type: string;
-  platformInfo: Record<string, SerializableValue>;
-  subtreeHandleIds: number[];
+  platformInfo: Record<string, SerializableValue> | null;
+  subtreeHandleIds: number[] | null;
 }
 
 export type RuntimeOptionsCommand = Record<string, SerializableValue>;
 
-// Deferred typed-list create carries logical item records here. Its future
-// main-thread consumer resolves these refs into the list-specific runtime carrier.
-export interface TypedListOptionsCommand extends RuntimeOptionsCommand {
-  listChildren: UpdateTypedListItemCommand[];
-}
-
-export interface RuntimeTypedListOptions {
-  listChildren: ElementTemplateHandle[];
-}
-
 export type SerializedRuntimeOptions = Record<string, SerializableValue>;
-
-export interface SerializedTypedListOptions {
-  listChildren: SerializedEtNode[];
-}
 
 export interface SerializedEtNodeBase {
   attributeSlots?: SerializableValue[] | null;
@@ -88,10 +74,10 @@ export interface SerializedTypedNode extends SerializedEtNodeBase {
   attributes?: TypedElementAttributesCommand | null;
 }
 
-export interface SerializedTypedListNode extends Omit<SerializedEtNodeBase, 'options'> {
+// Logical List items are stored in childSlots[0].
+// Options use the same format as other typed nodes.
+export interface SerializedTypedListNode extends SerializedTypedNode {
   tag: 'list';
-  attributes?: TypedElementAttributesCommand | null;
-  options?: SerializedTypedListOptions | null;
 }
 
 export type SerializedEtNode = SerializedCompiledNode | SerializedTypedNode | SerializedTypedListNode;
@@ -113,6 +99,8 @@ export type CreateTemplateCommand = [
   bundleUrl: string | null | undefined,
   attributeSlots: SerializableValue[] | null | undefined,
   childSlots: ElementTemplateHandleSlotsCommand | null | undefined,
+  // Use null when no options are needed to keep the flat command's arity fixed.
+  options: RuntimeOptionsCommand | null,
 ];
 
 export type SetAttributeCommand = [
@@ -124,6 +112,13 @@ export type SetAttributeCommand = [
 
 export type SetMainThreadEventCommand = [
   typeof ElementTemplateUpdateOps.setMainThreadEvent,
+  targetHandleId: number,
+  attrSlotIndex: number,
+  value: SerializableValue | null,
+];
+
+export type SetGestureCommand = [
+  typeof ElementTemplateUpdateOps.setGesture,
   targetHandleId: number,
   attrSlotIndex: number,
   value: SerializableValue | null,
@@ -159,24 +154,10 @@ export type CreateTypedElementCommand = [
   type: string,
   attributes: TypedElementAttributesCommand | null | undefined,
   childSlots: ElementTemplateHandleSlotsCommand | null | undefined,
-  options: RuntimeOptionsCommand | TypedListOptionsCommand | null | undefined,
+  options: RuntimeOptionsCommand | null | undefined,
 ];
 
-export type InsertTypedListItemCommand = [
-  typeof ElementTemplateUpdateOps.insertTypedListItem,
-  listHandleId: number,
-  item: UpdateTypedListItemCommand,
-  beforeHandleId: number,
-];
-
-export type RemoveTypedListItemCommand = [
-  typeof ElementTemplateUpdateOps.removeTypedListItem,
-  listHandleId: number,
-  itemHandleId: number,
-  removedSubtreeHandleIds: number[],
-];
-
-export type UpdateTypedListItemInfoCommand = [
+export type UpdateTypedListItemPatchCommand = [
   typeof ElementTemplateUpdateOps.updateTypedListItem,
   listHandleId: number,
   item: UpdateTypedListItemCommand,
@@ -187,43 +168,26 @@ export type ElementTemplateUpdateCommand =
   | SetAttributeCommand
   | SetMainThreadEventCommand
   | SetMainThreadRefCommand
+  | SetGestureCommand
   | InsertNodeCommand
   | RemoveNodeCommand
   | CreateTypedElementCommand
-  | InsertTypedListItemCommand
-  | RemoveTypedListItemCommand
-  | UpdateTypedListItemInfoCommand;
+  | UpdateTypedListItemPatchCommand;
 
 // Commands are transported as a flat stream to match the native update payload.
 // Tuple aliases above define each opcode's shape; this item union preserves the
 // existing flat buffer ergonomics while making command contracts explicit.
 export type ElementTemplateUpdateCommandStream = ElementTemplateUpdateCommand[number][];
 
-export interface ElementTemplateFlushOptions {
-  // triggerLayout?: boolean;
-  // operationID?: any;
-  // __lynx_timing_flag?: string;
-  // nativeUpdateDataOrder?: number;
-  // elementID?: number;
-  // listID?: number;
-  // listReuseNotification?: {
-  //   listElement: FiberElement;
-  //   itemKey: string;
-  // };
-  pipelineOptions?: PipelineOptions;
-  // elementIDs?: number[];
-  // operationIDs?: any[];
-  // asyncFlush?: boolean;
-  triggerDataUpdated?: boolean;
-  emptyPatch?: boolean;
-}
+export type ElementTemplateFlushOptions = MTSFlushOptions;
 
 export interface ElementTemplateUpdateCommitContext {
   ops: ElementTemplateUpdateCommandStream;
   flushOptions: ElementTemplateFlushOptions;
   flowIds?: number[] | undefined;
+  /** Only page hydration completes the first screen and releases page-wide refs. */
   isHydration?: boolean | undefined;
+  isRootHydration?: boolean | undefined;
   reloadVersion?: number | undefined;
   delayedRunOnMainThreadData?: RunWorkletCtxData[] | undefined;
-  mainThreadRefInitValuePatch?: MainThreadRefInitValuePatch | undefined;
 }

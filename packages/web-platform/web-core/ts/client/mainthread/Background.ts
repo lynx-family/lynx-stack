@@ -10,6 +10,7 @@ import {
   dispatchDevtoolEventOnBackgroundEndpoint,
   dispatchDevtoolEventOnMainThreadEndpoint,
   dispatchJSContextOnMainThreadEndpoint,
+  dispatchNativeModuleEventEndpoint,
   disposeEndpoint,
   markTimingEndpoint,
   postTimingFlagsEndpoint,
@@ -26,12 +27,15 @@ import {
   reportErrorEndpoint,
   dispatchLynxViewEventEndpoint,
   updateBTSChunkEndpoint,
+  runMarkupScriptEndpoint,
   queryComponentEndpoint,
+  requestAnimationFrameEndpoint,
   fetchExternalBundleEndpoint,
   intersectionObserverCommandEndpoint,
 } from '../endpoints.js';
 import type {
   Cloneable,
+  LynxGroupScope,
   NapiModulesMap,
   NativeModulesMap,
   TimingEntry,
@@ -39,15 +43,18 @@ import type {
 } from '../../types/index.js';
 import { LynxCrossThreadContext } from '../LynxCrossThreadContext.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import { acquirePageWorker, type PageWorker } from './pageWorkerGroup.js';
 import { registerInvokeUIMethodHandler } from './crossThreadHandlers/registerInvokeUIMethodHandler.js';
 import { registerNativePropsHandler } from './crossThreadHandlers/registerSetNativePropsHandler.js';
 import { registerGetPathInfoHandler } from './crossThreadHandlers/registerGetPathInfoHandler.js';
+import { registerGetFieldsHandler } from './crossThreadHandlers/registerGetFieldsHandler.js';
 import { registerSelectComponentHandler } from './crossThreadHandlers/registerSelectComponentHandler.js';
 import { registerTriggerComponentEventHandler } from './crossThreadHandlers/registerTriggerComponentEventHandler.js';
 import { registerTriggerElementMethodEndpointHandler } from './crossThreadHandlers/registerTriggerElementMethodEndpointHandler.js';
 import { registerNapiModulesCallHandler } from './crossThreadHandlers/registerNapiModulesCallHandler.js';
 import { registerNativeModulesCallHandler } from './crossThreadHandlers/registerNativeModulesCallHandler.js';
 import { registerReloadHandler } from './crossThreadHandlers/registerReloadHandler.js';
+import { registerFetchEventHandler } from './crossThreadHandlers/registerFetchEventHandler.js';
 
 function createWebWorker(): Worker {
   return new Worker(
@@ -70,8 +77,11 @@ export class BackgroundThread implements AsyncDisposable {
 
   #rpc: Rpc;
   #webWorker?: Worker;
+  #pageWorker: PageWorker | undefined;
+  #cardDisposal: Promise<void> | undefined;
   #nextMacroTask: ReturnType<typeof setTimeout> | null = null;
   #caughtTimingInfo: TimingEntry[] = [];
+  readonly setupTiming: Record<string, number> = {};
   #batchSendTimingInfo: RpcCallType<typeof markTimingEndpoint>;
 
   readonly jsContext: LynxCrossThreadContext;
@@ -81,6 +91,9 @@ export class BackgroundThread implements AsyncDisposable {
   readonly sendGlobalEvent: RpcCallType<typeof sendGlobalEventEndpoint>;
   readonly sendDevtoolEvent: RpcCallType<
     typeof dispatchDevtoolEventOnBackgroundEndpoint
+  >;
+  readonly sendNativeModuleEvent: RpcCallType<
+    typeof dispatchNativeModuleEventEndpoint
   >;
   readonly publicComponentEvent: RpcCallType<
     typeof publicComponentEventEndpoint
@@ -97,6 +110,7 @@ export class BackgroundThread implements AsyncDisposable {
   >;
 
   readonly #lynxGroupId: number | undefined;
+  readonly #lynxGroupScope: LynxGroupScope;
   readonly #lynxViewInstance: LynxViewInstance;
 
   readonly #btsReady: Promise<void>;
@@ -108,8 +122,10 @@ export class BackgroundThread implements AsyncDisposable {
   constructor(
     lynxGroupId: number | undefined,
     lynxViewInstance: LynxViewInstance,
+    lynxGroupScope: LynxGroupScope = 'document',
   ) {
     this.#lynxGroupId = lynxGroupId;
+    this.#lynxGroupScope = lynxGroupScope;
     this.#lynxViewInstance = lynxViewInstance;
     this.#rpc = new Rpc(undefined, 'main-to-bg');
     this.jsContext = new LynxCrossThreadContext({
@@ -126,6 +142,9 @@ export class BackgroundThread implements AsyncDisposable {
     this.sendGlobalEvent = this.#rpc.createCall(sendGlobalEventEndpoint);
     this.sendDevtoolEvent = this.#rpc.createCall(
       dispatchDevtoolEventOnBackgroundEndpoint,
+    );
+    this.sendNativeModuleEvent = this.#rpc.createCall(
+      dispatchNativeModuleEventEndpoint,
     );
     this.publicComponentEvent = this.#rpc.createCall(
       publicComponentEventEndpoint,
@@ -150,9 +169,13 @@ export class BackgroundThread implements AsyncDisposable {
     nativeModulesMap: NativeModulesMap,
     napiModulesMap: NapiModulesMap,
   ) {
-    if (this.#webWorker) return;
+    if (this.#webWorker || this.#pageWorker) return;
     // now start the background worker
-    if (this.#lynxGroupId !== undefined) {
+    this.#pageWorker = this.#joinPageGroup();
+    let receiver: Worker | MessagePort;
+    if (this.#pageWorker) {
+      receiver = this.#pageWorker.port;
+    } else if (this.#lynxGroupId !== undefined) {
       const group =
         BackgroundThread.contextIdToBackgroundWorker[this.#lynxGroupId];
       if (group) {
@@ -166,11 +189,13 @@ export class BackgroundThread implements AsyncDisposable {
       this.#webWorker = BackgroundThread.contextIdToBackgroundWorker[
         this.#lynxGroupId
       ]!.worker;
+      receiver = this.#webWorker;
     } else {
       this.#webWorker = createWebWorker();
+      receiver = this.#webWorker;
     }
     const messageChannel = new MessageChannel();
-    this.#webWorker.postMessage(
+    receiver.postMessage(
       {
         mainThreadMessagePort: messageChannel.port2,
         systemInfo: this.#lynxViewInstance.systemInfo,
@@ -179,13 +204,67 @@ export class BackgroundThread implements AsyncDisposable {
         cardType,
         customSections,
         nativeModulesMap,
+        nativeModulesInitData: this.#lynxViewInstance.nativeModulesInitData,
         napiModulesMap,
         entryTemplateUrl: this.#lynxViewInstance.templateUrl,
+        isProfiling: this.#lynxViewInstance.isProfiling,
       } as WorkerStartMessage,
       [messageChannel.port2],
     );
     this.#messagePort = messageChannel.port1;
     this.#rpc.setMessagePort(messageChannel.port1);
+  }
+
+  #joinPageGroup(): PageWorker | undefined {
+    const scope: string = this.#lynxGroupScope;
+    if (scope === 'document') return undefined;
+    if (scope !== 'page') {
+      console.warn(
+        `[lynx-web] Unknown lynx-group-scope "${scope}", using "document" instead.`,
+      );
+      return undefined;
+    }
+    if (this.#lynxGroupId === undefined) {
+      console.warn(
+        '[lynx-web] lynx-group-scope="page" has no effect without lynx-group-id.',
+      );
+      return undefined;
+    }
+    const pageWorker = acquirePageWorker(this.#lynxGroupId, createWebWorker);
+    if (!pageWorker) {
+      console.warn(
+        '[lynx-web] lynx-group-scope="page" cannot share a worker from this frame, using "document" instead. Without a same-origin page, it needs SharedWorker, and this frame must not be inside a shadow root.',
+      );
+      return undefined;
+    }
+    window.addEventListener('pagehide', this.#onPageHide);
+    return pageWorker;
+  }
+
+  #leavePageGroup(): void {
+    window.removeEventListener('pagehide', this.#onPageHide);
+    this.#pageWorker?.release();
+  }
+
+  /**
+   * The worker may outlive this frame, but removing or navigating the frame
+   * neither disconnects its views nor lets a pending dispose finish.
+   * Everything here must be synchronous.
+   */
+  readonly #onPageHide = (event: PageTransitionEvent): void => {
+    // The whole page enters the back/forward cache and may come back.
+    if (event.persisted) return;
+    if (this.#btsStarted) void this.#disposeCard();
+    this.#leavePageGroup();
+  };
+
+  #disposeCard(): Promise<void> {
+    return this.#cardDisposal ??= this.#rpc.invoke(disposeEndpoint, []);
+  }
+
+  async runMarkupScript(source: string, async: boolean) {
+    await this.#btsReady;
+    this.#rpc.invoke(runMarkupScriptEndpoint, [source, async]);
   }
 
   startBTS() {
@@ -224,6 +303,16 @@ export class BackgroundThread implements AsyncDisposable {
           command,
         );
       },
+    );
+
+    this.#rpc.registerHandler(
+      requestAnimationFrameEndpoint,
+      () =>
+        new Promise<number>((resolve) => {
+          requestAnimationFrame((time) => {
+            resolve(performance.timeOrigin + time);
+          });
+        }),
     );
 
     this.#rpc.registerHandler(
@@ -291,7 +380,9 @@ export class BackgroundThread implements AsyncDisposable {
       },
     );
     registerReloadHandler(this.#rpc, this.#lynxViewInstance);
+    registerFetchEventHandler(this.#rpc, this.#lynxViewInstance);
     registerGetPathInfoHandler(this.#rpc, this.#lynxViewInstance);
+    registerGetFieldsHandler(this.#rpc, this.#lynxViewInstance);
     registerInvokeUIMethodHandler(this.#rpc, this.#lynxViewInstance);
     registerNapiModulesCallHandler(this.#rpc, this.#lynxViewInstance);
     registerNativeModulesCallHandler(this.#rpc, this.#lynxViewInstance);
@@ -313,10 +404,13 @@ export class BackgroundThread implements AsyncDisposable {
     pipelineId?: string,
     timeStamp?: number,
   ): void {
+    const resolvedTimeStamp = timeStamp
+      ?? (performance.now() + performance.timeOrigin);
+    this.setupTiming[timingKey] ??= resolvedTimeStamp;
     this.#caughtTimingInfo.push({
       timingKey,
       pipelineId,
-      timeStamp: timeStamp ?? (performance.now() + performance.timeOrigin),
+      timeStamp: resolvedTimeStamp,
     });
     if (this.#nextMacroTask === null) {
       this.#nextMacroTask = setTimeout(() => {
@@ -340,9 +434,12 @@ export class BackgroundThread implements AsyncDisposable {
   async [Symbol.asyncDispose](): Promise<void> {
     if (this.#btsStarted) {
       await this.#btsReady;
-      await this.#rpc.invoke(disposeEndpoint, []);
+      await this.#disposeCard();
     }
-    if (this.#lynxGroupId !== undefined) {
+    if (this.#pageWorker) {
+      this.#leavePageGroup();
+    } else if (this.#webWorker && this.#lynxGroupId !== undefined) {
+      // A card that never started did not join the group.
       const group =
         BackgroundThread.contextIdToBackgroundWorker[this.#lynxGroupId];
       if (group) {

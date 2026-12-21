@@ -1,10 +1,10 @@
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   installElementTemplatePatchListener,
   resetElementTemplatePatchListener,
 } from '../../../../src/element-template/native/patch-listener.js';
-import { setPipeline } from '../../../../src/core/performance.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import {
@@ -28,6 +28,7 @@ function createRawTextOps(id: number, text: string) {
     null,
     [text],
     [],
+    null,
   ];
 }
 
@@ -46,7 +47,6 @@ describe('ElementTemplate update timing (main thread patch)', () => {
 
   afterEach(() => {
     resetElementTemplatePatchListener();
-    setPipeline(undefined);
   });
 
   it('marks parse/patch timings using pipeline options', () => {
@@ -105,6 +105,7 @@ describe('ElementTemplate update timing (main thread patch)', () => {
       ['pipelineID', 'patchChangesEnd'],
       ['pipelineID', 'mtsRenderEnd'],
     ]);
+    expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
   });
 
   it('handles updates without pipeline options', () => {
@@ -154,6 +155,7 @@ describe('ElementTemplate update timing (main thread patch)', () => {
       ['pipelineID', 'parseChangesEnd'],
       ['pipelineID', 'mtsRenderEnd'],
     ]);
+    expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
   });
 
   it('marks parse timing for empty update envelopes with pipeline options', () => {
@@ -179,6 +181,7 @@ describe('ElementTemplate update timing (main thread patch)', () => {
       ['pipelineID', 'parseChangesEnd'],
       ['pipelineID', 'mtsRenderEnd'],
     ]);
+    expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
   });
 
   it('accepts update payloads from the current reload version', () => {

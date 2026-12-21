@@ -2,9 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import {
+  normalizeLynxXmlArtifact,
+  toNativeLynxXmlArtifact,
+} from '@lynx-js/genui-lynx-xml';
+
 import { getLynxXmlAgentService } from './lynx-xml-agent.js';
 import type { LynxXmlChatOptions } from './lynx-xml-agent.js';
-import { normalizeLynxXmlArtifact } from '../../agent/lynx-xml/lynx-xml-output.js';
 import type {
   ProtocolBenchAdapter,
   ProtocolBenchAdapterInput,
@@ -50,9 +54,7 @@ function buildPrompt(input: ProtocolBenchAdapterInput): string {
     '',
     input.scenario.prompt,
     '',
-    input.enableHtmlFragment === true
-      ? 'Return the complete intermediate fragment document with one <template> directly inside <lynx>, plus styles and scripts, following the system fragment contract.'
-      : 'Return only the complete Lynx XML artifact, without benchmark metadata.',
+    'Return one complete Lynx XML document with a declarative <page> directly inside <lynx>.',
     'Use local content and interactions. Do not load external resources, open URLs, or use network requests. Use a non-image presentation for image requests.',
   ].join('\n');
 }
@@ -82,6 +84,7 @@ export function createLynxXmlBenchAdapter(
         ? Math.min(4, Math.max(1, Math.floor(input.maxAttempts)))
         : 1;
       let finalText = '';
+      let nativeText = '';
       let finalErrors: string[] = [];
       let finalValid = false;
       for (let index = 1; index <= maxAttempts; index++) {
@@ -95,11 +98,12 @@ export function createLynxXmlBenchAdapter(
             resourceId: `genui-bench:${input.runId}:attempt-${index}`,
             disableAgentCache: true,
             maxRetries: 0,
+            reasoningEffort: input.reasoningEffort,
+            streamRawGeneration: true,
+            onPerformanceEvent: input.onPerformanceEvent,
             enableWebSearch: false,
             enableImageGeneration: false,
             enableDesignGuidance: input.enableDesignGuidance !== false,
-            enableHtmlFragment: input.enableHtmlFragment === true,
-            enableScriptReuse: input.enableScriptReuse === true,
             ...(input.stylePreset ? { stylePreset: input.stylePreset } : {}),
           }, signal);
           signal?.throwIfAborted();
@@ -139,6 +143,7 @@ export function createLynxXmlBenchAdapter(
         try {
           if (postprocessError) throw postprocessError;
           finalText = normalizeLynxXmlArtifact(generated.text);
+          nativeText = toNativeLynxXmlArtifact(finalText);
           finalErrors = [];
           finalValid = true;
         } catch (error) {
@@ -183,7 +188,7 @@ export function createLynxXmlBenchAdapter(
           ? {
             judgePayload: {
               kind: 'lynx-xml-source' as const,
-              rawText: finalText,
+              rawText: nativeText,
             },
           }
           : {}),

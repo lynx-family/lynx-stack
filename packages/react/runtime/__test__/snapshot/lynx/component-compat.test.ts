@@ -2,12 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot.js';
 import { Component } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { globalCommitContext } from '../../../src/core/commit-context';
 import { installComponentCompat } from '../../../src/core/component';
-import { markTimingLegacy, PerfSpecificKey, resetTimingState } from '../../../src/core/performance';
+import { PerfSpecificKey } from '../../../src/core/performance';
 import { NEXT_STATE } from '../../../src/shared/render-constants';
 
 describe('installComponentCompat', () => {
@@ -39,7 +40,7 @@ describe('installComponentCompat', () => {
     lynx.reportError = vi.fn();
     lynx.getNativeApp().markTiming = vi.fn();
     globalCommitContext.flushOptions = {};
-    resetTimingState();
+    pageSnapshotRoot.timing!.resetTimingState();
   });
 
   afterEach(() => {
@@ -57,7 +58,7 @@ describe('installComponentCompat', () => {
       delete (Component.prototype as any).__reactLynxOriginalSetState;
     }
     globalCommitContext.flushOptions = {};
-    resetTimingState();
+    pageSnapshotRoot.timing!.resetTimingState();
   });
 
   it('does not install on non-js threads', () => {
@@ -149,7 +150,7 @@ describe('installComponentCompat', () => {
     expect(lynx.reportError).toHaveBeenCalledTimes(4);
   });
 
-  it('wraps setState once and records legacy timing flags', () => {
+  it('wraps setState once and consumes detached timing flags without marking the page', () => {
     installComponentCompat();
     const wrappedSetState = Component.prototype.setState;
     installComponentCompat();
@@ -172,16 +173,14 @@ describe('installComponentCompat', () => {
 
     componentWithTiming.setState({ count: 2 });
 
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBe('timing-flag');
-    expect(lynx.getNativeApp().markTiming).toHaveBeenCalledWith(
-      'timing-flag',
-      'updateSetStateTrigger',
-    );
+    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
+    expect(componentWithTiming[NEXT_STATE].count).toBe(2);
     expect(componentWithTiming[NEXT_STATE][PerfSpecificKey]).toBe('');
   });
 
   it('ignores legacy diff timing before a setState timing trigger', () => {
-    markTimingLegacy('updateDiffVdomStart');
+    pageSnapshotRoot.timing!.markTimingLegacy('updateDiffVdomStart');
 
     expect(lynx.getNativeApp().markTiming).not.toHaveBeenCalled();
   });

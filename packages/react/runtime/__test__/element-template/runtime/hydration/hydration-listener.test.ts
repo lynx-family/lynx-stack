@@ -1,3 +1,7 @@
+import {
+  installElementTemplateRefInitValueListener,
+  resetElementTemplateRefInitValueListener,
+} from '../../../../src/element-template/main-thread-ref-init-value.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkletEvents } from '@lynx-js/react/worklet-runtime/bindings';
@@ -7,7 +11,7 @@ import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-threa
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
 import { getReloadVersion, increaseReloadVersion } from '../../../../src/core/reload-version.js';
 import * as elementTemplateAlog from '../../../../src/element-template/debug/alog.js';
-import { globalCommitContext } from '../../../../src/element-template/background/commit-context.js';
+import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -16,12 +20,14 @@ import {
   installElementTemplatePatchListener,
   resetElementTemplatePatchListener,
 } from '../../../../src/element-template/native/patch-listener.js';
+import { callDestroyLifetimeFun } from '../../../../src/element-template/native/callDestroyLifetimeFun.js';
 import {
   BackgroundElementTemplateInstance,
   BackgroundListElementTemplateInstance,
+  pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
-import { PerformanceTimingFlags, PipelineOrigins, globalPipelineOptions } from '../../../../src/core/performance.js';
+import { PerformanceTimingFlags, PipelineOrigins } from '../../../../src/core/performance.js';
 import {
   clearEventState,
   flushPendingEvents,
@@ -47,7 +53,6 @@ import type {
 } from '../../../../src/element-template/protocol/types.js';
 import { __root } from '../../../../src/element-template/runtime/page/root-instance.js';
 import {
-  __etAttrPlanMap,
   adaptEventAttrSlot,
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
@@ -57,11 +62,12 @@ import {
   enqueueDelayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../../../src/core/thread-function-call/main-thread.js';
-import { runOnMainThread } from '../../../../src/element-template/runtime/template/main-thread-function.js';
+import { runOnMainThread } from '../../../../src/element-template/background/main-thread-function.js';
 import { resetFunctionCallReturnListener } from '../../../../src/core/thread-function-call/return-value.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 
 import '../../../../src/element-template/native/index.js';
+import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 function createSerializedTemplate(handleId: number, templateKey: string): SerializedCompiledNode {
   return {
@@ -74,10 +80,6 @@ function createSerializedTemplate(handleId: number, templateKey: string): Serial
 
 interface LynxMock {
   getJSContext(): { dispatchEvent(event: { type: string; data: unknown }): number };
-}
-
-interface TTMock {
-  callDestroyLifetimeFun?: () => void;
 }
 
 function parseUpdateEventData(data: unknown): unknown {
@@ -262,8 +264,12 @@ describe('ElementTemplate hydration listener', () => {
       isHydration: true,
       reloadVersion: getReloadVersion(),
       delayedRunOnMainThreadData: undefined,
-      mainThreadRefInitValuePatch: [[1, 'hydrate-init']],
     });
+    expect(dispatchSpy.mock.calls.map(([event]) => event.type)).toEqual([
+      ElementTemplateLifecycleConstant.updateMTRefInitValue,
+      ElementTemplateLifecycleConstant.update,
+    ]);
+    expect(dispatchSpy.mock.calls[0]![0].data).toBe(JSON.stringify([[1, 'hydrate-init']]));
     expect(takeMainThreadRefInitValuePatch()).toEqual([]);
   });
 
@@ -287,6 +293,7 @@ describe('ElementTemplate hydration listener', () => {
       new MainThreadRef('reload-init');
 
       envManager.switchToMainThread();
+      installElementTemplateRefInitValueListener();
       installElementTemplatePatchListener();
       dispatchHydrate([createSerializedTemplate(after.instanceId, '_et_test')]);
 
@@ -302,6 +309,7 @@ describe('ElementTemplate hydration listener', () => {
     } finally {
       envManager.switchToMainThread();
       resetElementTemplatePatchListener();
+      resetElementTemplateRefInitValueListener();
       globalThis.lynxWorkletImpl = previousWorkletImpl;
       envManager.switchToBackground();
     }
@@ -342,7 +350,7 @@ describe('ElementTemplate hydration listener', () => {
       );
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
-      expect(globalPipelineOptions).toBeUndefined();
+      expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
     } finally {
       lynx.reportError = oldReportError;
     }
@@ -416,18 +424,15 @@ describe('ElementTemplate hydration listener', () => {
         {
           tag: 'list',
           attributes: { id: 'feed' },
-          childSlots: null,
+          childSlots: [[createSerializedTemplate(-2, '_et_list_item')]],
           uid: -1,
-          options: {
-            listChildren: [createSerializedTemplate(-2, '_et_list_item')],
-          },
         } satisfies SerializedTypedListNode,
       ]);
 
       envManager.switchToBackground();
 
       expect(reportError).not.toHaveBeenCalled();
-      expect(globalCommitContext.ops).toEqual([]);
+      expect(pageElementTemplateRoot.patch).toEqual([]);
       expect(backgroundElementTemplateInstanceManager.get(oldListId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(oldItemId)).toBeUndefined();
       expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(list);
@@ -478,6 +483,7 @@ describe('ElementTemplate hydration listener', () => {
           null,
           ['after'],
           [],
+          null,
           ElementTemplateUpdateOps.insertNode,
           0,
           0,
@@ -523,6 +529,7 @@ describe('ElementTemplate hydration listener', () => {
         null,
         [],
         [],
+        null,
         ElementTemplateUpdateOps.insertNode,
         0,
         0,
@@ -603,7 +610,7 @@ describe('ElementTemplate hydration listener', () => {
     }
   });
 
-  it('resets commit state when hydrate update serialization throws', () => {
+  it.each(['update', 'ref', 'circular-ref', 'dispatch'])('resets hydrate commit state when %s fails', (failure) => {
     SystemInfo.lynxSdkVersion = '4.0';
     const serializeError = new Error('hydrate update serialization failed');
     const oldReportError = lynx.reportError;
@@ -618,11 +625,17 @@ describe('ElementTemplate hydration listener', () => {
     lynx.createSelectorQuery = vi.fn(() => ({ select })) as typeof lynx.createSelectorQuery;
 
     try {
-      __etAttrPlanMap._et_serialize_failure = [1, adaptEventAttrSlot, 2, adaptRefAttrSlot];
+      setEtAttrPlan('_et_serialize_failure', [1, adaptEventAttrSlot, 2, adaptRefAttrSlot]);
       resetEventStateForRuntime();
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
       const removeEventListener = vi.spyOn(lynx.getCoreContext(), 'removeEventListener');
+      const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
+      if (failure === 'dispatch') {
+        dispatch.mockImplementationOnce(() => {
+          throw serializeError;
+        });
+      }
 
       const backgroundRoot = __root as BackgroundElementTemplateInstance;
       const throwingValue = {
@@ -630,11 +643,19 @@ describe('ElementTemplate hydration listener', () => {
           throw serializeError;
         },
       } as unknown as SerializableValue;
-      const after = new BackgroundElementTemplateInstance('_et_serialize_failure', [throwingValue, eventHandler, ref]);
+      const after = new BackgroundElementTemplateInstance('_et_serialize_failure', [
+        failure === 'update' ? throwingValue : 'after',
+        eventHandler,
+        ref,
+      ]);
       backgroundRoot.appendChild(after);
       publishEvent('-1:1:', { type: 'tap' });
       new ElementTemplateRefProxy(after.instanceId, 2).setNativeProps({ opacity: 1 }).exec();
-      new MainThreadRef('failed-serialize-init');
+      const circularValue: { self?: unknown } = {};
+      circularValue.self = circularValue;
+      new MainThreadRef(
+        failure === 'ref' ? throwingValue : failure === 'circular-ref' ? circularValue : 'failed-serialize-init',
+      );
       void runOnMainThread({ _wkltId: 'failed-serialize-main-thread-function' } as unknown as () => void)();
 
       envManager.switchToMainThread();
@@ -646,13 +667,15 @@ describe('ElementTemplate hydration listener', () => {
       ]);
 
       expect(() => envManager.switchToBackground()).not.toThrow();
-      expect(reportError).toHaveBeenCalledWith(serializeError);
-      expect(globalCommitContext.ops).toEqual([]);
-      expect([...globalCommitContext.nonPayload.removedSubtreesAwaitingTeardown]).toEqual([]);
+      expect(reportError).toHaveBeenCalledExactlyOnceWith(
+        failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
+      );
+      expect(pageElementTemplateRoot.patch).toEqual([]);
+      expect([...pageElementTemplateRoot.removals]).toEqual([]);
       expect(takeMainThreadRefInitValuePatch()).toEqual([]);
       expect(takeDelayedRunOnMainThreadData()).toEqual([]);
       expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
-      expect(globalPipelineOptions).toBeUndefined();
+      expect(pageElementTemplateRoot.timing!.pipeline).toBeUndefined();
       flushPendingEvents();
       flushPendingRefs();
       flushDelayedRefUiOps();
@@ -696,7 +719,7 @@ describe('ElementTemplate hydration listener', () => {
     expect(backgroundElementTemplateInstanceManager.get(-1)).toBe(after);
   });
 
-  it('cleans up hydrate listener via tt.callDestroyLifetimeFun', () => {
+  it('cleans up hydrate listener on background destroy', () => {
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -705,8 +728,7 @@ describe('ElementTemplate hydration listener', () => {
     backgroundRoot.appendChild(after);
     const oldId = after.instanceId;
 
-    const tt = lynx.getApp() as unknown as TTMock;
-    tt.callDestroyLifetimeFun?.();
+    callDestroyLifetimeFun();
 
     envManager.switchToMainThread();
     const instances: SerializedCompiledNode[] = [createSerializedTemplate(-1, '_et_test')];
@@ -718,7 +740,7 @@ describe('ElementTemplate hydration listener', () => {
   });
 
   it('flushes queued direct events after hydrate registers serialized handlers', () => {
-    __etAttrPlanMap._et_event = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_event', [0, adaptEventAttrSlot]);
     resetEventStateForRuntime();
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
@@ -748,7 +770,7 @@ describe('ElementTemplate hydration listener', () => {
   });
 
   it('drops queued direct events when root replacement leaves the old event handle unmatched', () => {
-    __etAttrPlanMap._et_event = [0, adaptEventAttrSlot];
+    setEtAttrPlan('_et_event', [0, adaptEventAttrSlot]);
     resetEventStateForRuntime();
     const oldReportError = lynx.reportError;
     const reportError = vi.fn();
@@ -788,7 +810,7 @@ describe('ElementTemplate hydration listener', () => {
 
   it('does not attach pending direct refs during hydrate', () => {
     const ref = vi.fn();
-    __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+    setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -822,7 +844,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -867,7 +889,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+      setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -905,7 +927,7 @@ describe('ElementTemplate hydration listener', () => {
   it('detaches and attaches spread refs on real updates after hydrate', () => {
     const oldRef = vi.fn();
     const newRef = vi.fn();
-    __etAttrPlanMap._et_spread = [0, adaptSpreadAttrSlot];
+    setEtAttrPlan('_et_spread', [0, adaptSpreadAttrSlot]);
     envManager.switchToBackground();
     installElementTemplateHydrationListener();
 
@@ -951,7 +973,7 @@ describe('ElementTemplate hydration listener', () => {
 
     try {
       const ref = vi.fn();
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
 
@@ -1155,7 +1177,7 @@ describe('ElementTemplate hydration listener', () => {
     lynx.reportError = reportError;
 
     try {
-      __etAttrPlanMap._et_ref = [0, adaptRefAttrSlot];
+      setEtAttrPlan('_et_ref', [0, adaptRefAttrSlot]);
       envManager.switchToBackground();
       installElementTemplateHydrationListener();
       const dispatchSpy = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');

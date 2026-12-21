@@ -23,6 +23,10 @@ import { ExternalsLoadingPlugin } from '@lynx-js/externals-loading-webpack-plugi
 
 import { pluginStubLayers } from './stub-layers.plugin.js'
 
+const runtimeAsyncPredicate = (
+  { systemInfo }: { systemInfo: Record<string, unknown> },
+) => ['Harmony', 'web'].includes(String(systemInfo['platform']))
+
 class MockResponse extends Writable {
   headers = new Map<string, string>()
 
@@ -368,6 +372,20 @@ describe('pluginExternalBundle', () => {
       mainThread: { sectionPath: 'ReactLynx__main-thread' },
       async: false,
     })
+    expect(externals?.['@lynx-js/lynx-runtime/bts']).toMatchObject({
+      libraryName: ['ReactLynx', 'LynxRuntimeBTS'],
+      bundlePath: 'react.lynx.bundle',
+      background: { sectionPath: 'ReactLynx' },
+      mainThread: { sectionPath: 'ReactLynx__main-thread' },
+      async: false,
+    })
+    expect(externals?.['@lynx-js/lynx-runtime/mts']).toMatchObject({
+      libraryName: ['ReactLynx', 'LynxRuntimeMTS'],
+      bundlePath: 'react.lynx.bundle',
+      background: { sectionPath: 'ReactLynx' },
+      mainThread: { sectionPath: 'ReactLynx__main-thread' },
+      async: false,
+    })
     expect(rsbuild.getNormalizedConfig().server?.setup).toBeDefined()
   })
 
@@ -476,6 +494,55 @@ describe('pluginExternalBundle', () => {
         },
       })
   })
+
+  test.each([
+    { preset: {}, expected: false },
+    { preset: { startupPreload: false }, expected: false },
+    { preset: { startupPreload: true }, expected: true },
+    { preset: { startupPreload: true, async: false }, expected: false },
+    { preset: { startupPreload: true, async: true }, expected: true },
+    {
+      preset: { startupPreload: true, async: runtimeAsyncPredicate },
+      expected: runtimeAsyncPredicate,
+    },
+  ])(
+    'resolves the loading mode for all reactlynx aliases with $preset',
+    async ({ preset, expected }) => {
+      const { pluginExternalBundle } = await import('../src/index.js')
+      let capturedPlugins: unknown[] = []
+      const rsbuild = await createRsbuild({
+        cwd: __dirname,
+        rsbuildConfig: {
+          source: { entry: { main: './fixtures/basic.tsx' } },
+          tools: {
+            rspack(config) {
+              capturedPlugins = config.plugins ?? []
+              return config
+            },
+          },
+          plugins: [
+            pluginStubLayers(),
+            pluginExternalBundle({
+              externalsPresets: {
+                reactlynx: preset,
+              },
+            }),
+          ],
+        },
+      })
+      await rsbuild.inspectConfig()
+      const plugin = getExternalsLoadingPlugin(capturedPlugins)
+      expect(plugin).toBeDefined()
+      for (
+        const external of Object.values(
+          getExternalsLoadingPluginOptions(plugin).externals,
+        )
+      ) {
+        expect(external.async).toBe(expected)
+        expect(external.startupPreload).toBe(preset.startupPreload)
+      }
+    },
+  )
 
   test('should emit the reactlynx bundle into build output by default', async () => {
     const { pluginExternalBundle } = await import('../src/index.js')
@@ -932,6 +999,56 @@ describe('pluginExternalBundle', () => {
     expect(externalBundlePlugin).toMatchObject({
       options: {
         globalObject: 'globalThis',
+      },
+    })
+  })
+
+  test('should allow libraryName expression without url or bundlePath', async () => {
+    const { pluginExternalBundle } = await import('../src/index.js')
+
+    let capturedPlugins: unknown[] = []
+
+    const rsbuild = await createRsbuild({
+      cwd: __dirname,
+      rsbuildConfig: {
+        source: {
+          entry: {
+            main: './fixtures/basic.tsx',
+          },
+        },
+        tools: {
+          rspack(config) {
+            capturedPlugins = config.plugins || []
+            return config
+          },
+        },
+        plugins: [
+          pluginStubLayers(),
+          pluginExternalBundle({
+            externals: {
+              'pkg-virtual': {
+                libraryName: {
+                  expr:
+                    'lynx.__globalProps.legacy ? [\'Legacy\', \'Pkg\'] : \'Pkg\'',
+                },
+                background: { sectionPath: '' },
+                mainThread: { sectionPath: '' },
+              },
+            },
+          }),
+        ],
+      },
+    })
+
+    await rsbuild.inspectConfig()
+
+    const externalBundlePlugin = getExternalsLoadingPlugin(capturedPlugins)
+    const externals = getExternalsLoadingPluginOptions(externalBundlePlugin)
+      .externals
+
+    expect(externals?.['pkg-virtual']).toMatchObject({
+      libraryName: {
+        expr: 'lynx.__globalProps.legacy ? [\'Legacy\', \'Pkg\'] : \'Pkg\'',
       },
     })
   })

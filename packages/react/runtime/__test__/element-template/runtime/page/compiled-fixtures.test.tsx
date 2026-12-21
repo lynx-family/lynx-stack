@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pageElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import {
   installElementTemplateCommitHook,
-  isElementTemplateHydrated,
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
 import {
@@ -47,6 +47,7 @@ const __dirname = path.dirname(__filename);
 const AUTHORED_PAGE_FIXTURE = path.resolve(__dirname, '../../fixtures/page-compiled/authored-page/index.tsx');
 
 interface AuthoredPageProps {
+  onCleanup?: () => void;
   onTap?: () => void;
   pageId?: string;
   pageKey?: string;
@@ -58,6 +59,7 @@ interface AuthoredPageProps {
 
 interface CompiledAuthoredPageModule extends CompiledFixtureModuleExports {
   App: (props: AuthoredPageProps) => JSX.Element;
+  AppWithCleanup: (props: AuthoredPageProps) => JSX.Element;
 }
 
 describe('Compiled authored ET page fixtures', () => {
@@ -90,9 +92,15 @@ describe('Compiled authored ET page fixtures', () => {
     mainThreadProps: AuthoredPageProps = backgroundProps,
   ): Promise<CompiledAuthoredPageModule> {
     const modules = await loadCompiledFixturePair<CompiledAuthoredPageModule>(AUTHORED_PAGE_FIXTURE);
-    renderOnBackground(modules.backgroundModule, backgroundProps);
-    renderCompiledFixtureOnMainThread(modules.mainModule, envManager, mainThreadProps);
-    expect(isElementTemplateHydrated()).toBe(true);
+    const backgroundModule = backgroundProps.onCleanup
+      ? { ...modules.backgroundModule, App: modules.backgroundModule.AppWithCleanup }
+      : modules.backgroundModule;
+    const mainModule = mainThreadProps.onCleanup
+      ? { ...modules.mainModule, App: modules.mainModule.AppWithCleanup }
+      : modules.mainModule;
+    renderOnBackground(backgroundModule, backgroundProps);
+    renderCompiledFixtureOnMainThread(mainModule, envManager, mainThreadProps);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
     envManager.switchToMainThread();
     envManager.switchToBackground();
     await waitForPassiveEffects();
@@ -315,6 +323,7 @@ describe('Compiled authored ET page fixtures', () => {
         bundleUrl: null,
         attributeSlots: [],
         childSlots: [],
+        options: null,
       },
       {
         op: 'insertNode',
@@ -368,6 +377,7 @@ describe('Compiled authored ET page fixtures', () => {
         bundleUrl: null,
         attributeSlots: [],
         childSlots: [],
+        options: null,
       },
       {
         op: 'insertNode',
@@ -468,7 +478,7 @@ describe('Compiled authored ET page fixtures', () => {
     envManager.switchToBackground();
     (rootModule.__root as unknown as { __jsx: unknown }).__jsx = backgroundModule.App(pageProps);
     reloadBackground({});
-    expect(isElementTemplateHydrated()).toBe(false);
+    expect(pageElementTemplateRoot.hydrated).toBe(false);
 
     envManager.switchToMainThread();
     updateEvents = [];
@@ -489,7 +499,7 @@ describe('Compiled authored ET page fixtures', () => {
     expect(reloadEnvelope.childSlots?.[0]).toHaveLength(1);
     expect(reloadEnvelope.childSlots?.[0]?.map(root => root.uid)).not.toContain(patchedRootUid);
     envManager.switchToBackground();
-    expect(isElementTemplateHydrated()).toBe(true);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
 
     envManager.switchToMainThread();
     const reloadedPage = __SerializeElementTemplate(pageModule.__page) as {
@@ -508,16 +518,25 @@ describe('Compiled authored ET page fixtures', () => {
   });
 
   it('clears compiled page event and ref state on background destroy', async () => {
+    const entry = '../../../../src/element-template/native/index.js?destroy-card';
+    await import(entry);
+    envManager.resetEnv('background');
     const onTap = vi.fn();
     const pageRef = vi.fn();
-    await renderHydratedPair({ onTap, pageId: 'screen', pageRef, withPage: true });
+    const onCleanup = vi.fn();
+    await renderHydratedPair({ onTap, onCleanup, pageId: 'screen', pageRef, withPage: true });
 
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0:bindtap')).toBe(onTap);
     pageRef.mockClear();
+    const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
+    dispatch.mockClear();
 
-    callDestroyLifetimeFun();
+    lynx.getApp().callDestroyLifetimeFun();
 
-    expect(isElementTemplateHydrated()).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(onCleanup).toHaveBeenCalledExactlyOnceWith();
+    expect(lynx.reportError).not.toHaveBeenCalled();
+    expect(pageElementTemplateRoot.hydrated).toBe(false);
     expect(backgroundElementTemplateInstanceManager.getRawAttributeValueByEventValue('0:0:bindtap')).toBeNull();
     expect(pageRef).toHaveBeenCalledWith(null);
   });
@@ -533,7 +552,7 @@ describe('Compiled authored ET page fixtures', () => {
     envManager.switchToMainThread();
     reloadMainThread({}, { reloadTemplate: true });
     envManager.switchToBackground();
-    expect(isElementTemplateHydrated()).toBe(true);
+    expect(pageElementTemplateRoot.hydrated).toBe(true);
     envManager.switchToMainThread();
     envManager.switchToBackground();
 
