@@ -43,7 +43,10 @@ export type LynxXMLChildNode = LynxXMLElementNode | LynxXMLTextNode;
 export interface LynxXMLElementNode {
     attributes: LynxXMLAttribute[];
     children: LynxXMLChildNode[];
+    closeTagStartOffset?: number;
+    endOffset: number;
     offset: number;
+    openTagEndOffset: number;
     tag: string;
     // (undocumented)
     type: 'element';
@@ -79,6 +82,8 @@ export interface LynxXMLParseSuccessBase {
     backgroundThreadScript: string | undefined;
     config?: Record<string, unknown>;
     engineVersion: string;
+    rootOpenTagEndOffset: number;
+    rootOpenTagOffset: number;
     style: string | undefined;
     success: true;
 }
@@ -100,6 +105,8 @@ export interface LynxXMLResourceDocument {
     engineVersion: string;
     page?: LynxXMLElementNode;
     resources: LynxXMLResource[];
+    rootOpenTagEndOffset: number;
+    rootOpenTagOffset: number;
     success: true;
 }
 
