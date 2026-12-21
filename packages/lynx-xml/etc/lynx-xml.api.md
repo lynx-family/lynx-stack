@@ -29,6 +29,9 @@ export type LowerLynxXMLPageResult = {
 };
 
 // @public
+export function lowerLynxXMLView(page: LynxXMLElementNode): LowerLynxXMLPageResult;
+
+// @public
 export interface LynxXMLAttribute {
     hasValue: boolean;
     name: string;

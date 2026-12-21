@@ -1,0 +1,42 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <page>
+    <text class="counter-label">Count: </text>
+  </page>
+  <style>
+    .counter-label {
+      margin-top: 10px;
+      font-size: 20px;
+      font-weight: bold;
+      color: #243f7a;
+    }
+  </style>
+  <script thread="main">
+    if (typeof __ISLAND__ !== 'undefined' && __ISLAND__) {
+      registerIsland(createCounter);
+    } else {
+      mountAsPage(createCounter);
+    }
+
+    function createCounter() {
+      let value;
+      return {
+        render({ root }, { count }) {
+          const label = __GetChildren(root)[0];
+          value = __CreateRawText(String(count));
+          __AppendElement(label, value);
+        },
+        update({ count }) {
+          __SetAttribute(value, 'text', String(count));
+        },
+      };
+    }
+
+    function mountAsPage(createRenderer) {
+      lynx.getEngine().addEventListener('__RenderPage', () => {
+        const page = __GetPageElement();
+        createRenderer().render({ root: page }, { count: 0 });
+      }, { once: true });
+    }
+  </script>
+</lynx>

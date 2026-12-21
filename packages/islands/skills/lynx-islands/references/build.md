@@ -32,7 +32,7 @@ For `.lynxml` entries, `pluginLynx()` extracts the script and style blocks. The 
 registerIsland(createLabel);
 ```
 
-It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Producers that already export `create` can keep their existing registration and build setup. Host event notifications (`context.emit`) do not depend on `pluginIslands()`.
+It exposes the supplied factory as the main module's `create` export. The host calls this factory once per mounted instance. Script-only external entries that already export `create` can keep their existing build setup. For a declarative `<page>`, enable `pluginIslands()` even when exporting the factory directly. Host event notifications (`context.emit`) do not depend on `pluginIslands()`.
 
 For example, use this `rslib.config.js` to enable the shorthand for a `label.lynxml` document from the [LynXML authoring guide](./lynxml.md):
 

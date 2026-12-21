@@ -1922,6 +1922,9 @@ importers:
 
   packages/islands:
     dependencies:
+      '@lynx-js/lynx-xml':
+        specifier: workspace:*
+        version: link:../lynx-xml
       '@lynx-js/type-element-api':
         specifier: 0.0.12
         version: 0.0.12

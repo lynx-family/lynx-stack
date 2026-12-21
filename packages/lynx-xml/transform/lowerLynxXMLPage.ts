@@ -96,6 +96,27 @@ export function lowerLynxXMLPage(
   page: LynxXMLElementNode,
   validateAttribute?: (name: string, isPage: boolean) => string | undefined,
 ): LowerLynxXMLPageResult {
+  return lower(page, 'page', validateAttribute);
+}
+
+/**
+ * Generates a function expression that builds and returns a detached view for a page ID.
+ *
+ * @param page - The page returned by `parseLynxXML`.
+ * @returns A view builder expression or a validation error with a source offset.
+ * @public
+ */
+export function lowerLynxXMLView(
+  page: LynxXMLElementNode,
+): LowerLynxXMLPageResult {
+  return lower(page, 'view');
+}
+
+function lower(
+  page: LynxXMLElementNode,
+  root: 'page' | 'view',
+  validateAttribute?: (name: string, isPage: boolean) => string | undefined,
+): LowerLynxXMLPageResult {
   const validated = validateLynxXMLPage(page, validateAttribute);
   if (!validated.success) {
     return validated;
@@ -173,6 +194,17 @@ export function lowerLynxXMLPage(
       parentVar: frame.varName,
       childIndex: 0,
     });
+  }
+
+  if (root === 'view') {
+    return {
+      success: true,
+      script: `(function (__pid) {
+  var __n0 = __CreateView(__pid);
+  ${bodyLines.join('\n  ')}
+  return __n0;
+})`,
+    };
   }
 
   const lines: string[] = [

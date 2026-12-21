@@ -12,6 +12,7 @@ import type { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin';
 export function configureInlineIslands(
   api: RsbuildPluginAPI,
   inline: Record<string, string> | undefined,
+  registerLoader: string,
 ): void {
   const resources = Object.entries(inline ?? {}).map(([id, file]) => {
     if (!id) throw new Error('Inline island IDs must not be empty');
@@ -97,7 +98,7 @@ export function configureInlineIslands(
       config.plugins.push({
         apply(compiler: Rspack.Compiler) {
           new compiler.webpack.experiments.VirtualModulesPlugin(
-            createInlineEntries(resources, entries, xmlLoader),
+            createInlineEntries(resources, entries, xmlLoader, registerLoader),
           ).apply(compiler);
           if (!getLynxmlDocument || !template) return;
           compiler.hooks.thisCompilation.tap(
@@ -157,11 +158,9 @@ function createInlineEntries(
   resources: { id: string; file: string }[],
   entries: { main: string; background: string },
   xmlLoader: string,
+  registerLoader: string,
 ): Record<string, string> {
   const runtime = fileURLToPath(new URL('../inline.js', import.meta.url));
-  const registerLoader = fileURLToPath(
-    new URL('./register-loader.js', import.meta.url),
-  );
   const imports = {
     main: [`import { registerInlineIsland } from ${JSON.stringify(runtime)};`],
     background: [

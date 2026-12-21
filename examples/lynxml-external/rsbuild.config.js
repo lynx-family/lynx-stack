@@ -14,6 +14,9 @@ export default defineConfig(({ command }) => ({
     entry: { host: './src/index.jsx' },
     define: {
       __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href),
+      __COUNTER_BUNDLE_URL__: JSON.stringify(
+        `http://localhost:${port}/counter.lynx.bundle`,
+      ),
       __LABEL_BUNDLE_URL__: JSON.stringify(
         `http://localhost:${port}/label.lynx.bundle`,
       ),
@@ -49,6 +52,7 @@ export default defineConfig(({ command }) => ({
       { name: 'xml', copyOnBuild: false },
       { name: 'dist-external-bundle/math' },
       { name: 'dist-external-bundle/label' },
+      { name: 'dist-external-bundle/counter' },
     ],
   },
 }));

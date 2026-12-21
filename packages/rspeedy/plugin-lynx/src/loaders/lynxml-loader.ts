@@ -7,12 +7,15 @@ import { promisify } from 'node:util'
 import type { Rspack } from '@rsbuild/core'
 
 import { parseLynxXML } from '@lynx-js/lynx-xml/parser'
-import type { LynxXMLParseSuccess } from '@lynx-js/lynx-xml/parser'
+import type {
+  LynxXMLElementNode,
+  LynxXMLParseSuccess,
+} from '@lynx-js/lynx-xml/parser'
 
 const documentsKey: unique symbol = Symbol.for(
   '@lynx-js/rsbuild-plugin:lynxml-documents-by-file',
 )
-type Document = Readonly<Extract<LynxXMLParseSuccess, { page?: undefined }>>
+type Document = Readonly<LynxXMLParseSuccess>
 type Compilation = Rspack.Compilation & {
   [documentsKey]?: Map<string, Promise<Document>>
 }
@@ -43,9 +46,6 @@ async function parseDocument(
   if (!parsed.success) {
     throw new Error(`${file}: ${parsed.error.formattedMessage}`)
   }
-  if (parsed.page !== undefined) {
-    throw new Error(`${file}: '<page>' is not supported in lynxml-loader yet`)
-  }
   return parsed
 }
 
@@ -65,11 +65,20 @@ async function readSource(
   return source.toString('utf8')
 }
 
-export default async function lynxmlLoader(
-  this: Rspack.LoaderContext<{
+type LynxmlLoaderContext =
+  & Rspack.LoaderContext<{
     section: 'main' | 'background' | 'style'
     includeStyle?: boolean
-  }>,
+  }>
+  & {
+    lynxmlPage?: {
+      loader: string
+      transform(page: LynxXMLElementNode, script: string, file: string): string
+    }
+  }
+
+export default async function lynxmlLoader(
+  this: LynxmlLoaderContext,
   source: string,
 ): Promise<string> {
   const parsed = await getLynxmlDocument(
@@ -79,9 +88,24 @@ export default async function lynxmlLoader(
   )
   const { section, includeStyle } = this.getOptions()
   if (section === 'style') return parsed.style ?? ''
-  const script = section === 'main'
-    ? parsed.mainThreadScript
+  let script = section === 'main'
+    ? parsed.mainThreadScript ?? ''
     : parsed.backgroundThreadScript ?? ''
+  if (section === 'main' && parsed.page) {
+    // Only a consumer in this request's loader chain can claim its page.
+    const handler = this.lynxmlPage
+    if (
+      !handler
+      || !this.loaders.slice(0, this.loaderIndex).some(loader =>
+        loader.path === handler.loader
+      )
+    ) {
+      throw new Error(
+        `${this.resourcePath}: <page> requires a LynXML page transform. Configure the build plugin for this entry.`,
+      )
+    }
+    script = handler.transform(parsed.page, script, this.resourcePath)
+  }
   if (!includeStyle || parsed.style === undefined) return script
 
   // Match the normal CSS pipeline while resolving URLs beside the original XML.

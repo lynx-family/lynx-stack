@@ -4,6 +4,12 @@ Read this reference only when the Island source needs to open directly in a nati
 
 Keep the Island's renderer and styles and add a document-local `mountAsPage(createRenderer, defaultProps, onEvent?)` adapter. Use the main-thread capabilities from `@lynx-js/lynx-runtime` to connect page rendering, data updates, reloads, destruction and flushing to the Island renderer. The adapter also supplies `context.emit`, so the renderer runs unchanged in both environments.
 
+## Preview a declarative page
+
+A static `<page>` needs no adapter. For a scripted `<page>`, use the same factory in both branches below. In the preview adapter’s `onRenderPage` callback, read the page already created by the document with `const page = __GetPageElement()` in place of `__CreatePage`. Pass `root: page` alongside `page`, `container: page`, `pageId` and `emit` to the renderer. In an Island, `root` is the instance view. In preview it is the native page, whose lifetime belongs to the engine. Only invoke optional lifecycle methods that the renderer implements.
+
+For hosts that accept only script-based LynXML, first run `lynxml build --target lynx counter.lynxml -o counter.preview.lynxml` and serve the output. The generated page listener runs before the preview callback. Keep the declarative document as the Island build input.
+
 ## Add the preview entry
 
 Add the following entry before `createLabel` in the main script. If the document already calls `registerIsland(createLabel)`, replace that call:

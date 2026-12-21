@@ -6,7 +6,7 @@
  * @packageDocumentation
  *
  * Transform declarative Lynx XML pages into standalone documents or main-thread scripts.
- * Both transforms run synchronously without executing the document's scripts.
+ * All transforms run synchronously without executing the document's scripts.
  */
 
 export {
@@ -16,4 +16,5 @@ export {
 export {
   lowerLynxXMLPage,
   type LowerLynxXMLPageResult,
+  lowerLynxXMLView,
 } from './lowerLynxXMLPage.js';

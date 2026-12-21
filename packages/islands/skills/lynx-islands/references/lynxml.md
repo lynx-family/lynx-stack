@@ -2,7 +2,41 @@
 
 Define an Island renderer and its background interactions in a `.lynxml` document. The renderer will be embedded inside another Lynx host page, which can use its own DSL, such as ReactLynx.
 
-## Write the document
+## Declare an initial tree
+
+Enable `pluginIslands()` in the [producer build](./build.md) for every declarative Island. A static Island needs only a `<page>` inside `<lynx>`. The compiler generates its factory and manages the declared nodes.
+
+```xml
+<lynx engine-version="4.2">
+  <page><text>Hello</text></page>
+</lynx>
+```
+
+For interaction, call `registerIsland(factory)` or set `module.exports.create = factory` in the main script. The compiler mounts a fresh view for each instance and passes it as `context.root` to the LynXML renderer. Scope queries to that view so instances can share a container. The shared `IslandRenderContext` stays unchanged.
+
+```xml
+<lynx engine-version="4.2">
+  <page><text>Hello</text></page>
+  <script thread="main">
+    registerIsland(() => {
+      let title;
+      const update = props => __SetAttribute(title, 'text', props.title);
+      return {
+        render({ root }, props) {
+          const label = __GetChildren(root)[0];
+          title = __GetChildren(label)[0];
+          update(props);
+        },
+        update,
+      };
+    });
+  </script>
+</lynx>
+```
+
+Implement only the lifecycle methods you need. Use `dispose` to release listeners and resources you own. The generated renderer removes its root after your cleanup, including when rendering or cleanup throws. It leaves a detached or reparented view alone. For standalone debugging, see [Preview a declarative page](./lynxml-direct-preview.md#preview-a-declarative-page).
+
+## Write a script-only renderer
 
 Use a `.lynxml` file with a `<lynx engine-version="…">` root and one `<script thread="main">`. Add a `<style>` or a `<script thread="background">` when needed. Write inline JavaScript that the native engine can execute directly. Keep module imports in the build or host files. The parser reads raw script and CSS and rejects CDATA.
 
@@ -161,7 +195,7 @@ function onTap() {
 }
 ```
 
-- **No background script required for UI events**: pure UI islands can notify the host directly from `<script thread="main">` without `<script thread="background">`, `GlobalEventEmitter`, or `pluginIslands()`.
+- **No background script required for UI events**: script-only external islands can notify the host directly from `<script thread="main">` without `<script thread="background">`, `GlobalEventEmitter`, or `pluginIslands()`.
 - **One-way `props` or direct return value**: for UI state updates, the host can update state and pass new `props` to `update(props)`. When the producer needs a direct reply, return a JSON-serializable value (or a Promise resolving to one) from `onEvent`, and read it from the Promise returned by `context.emit(event)` (remembering to check `disposed` and call `__FlushElementTree()` after mutating nodes asynchronously).
 - **Standalone native preview**: the preview `mountAsPage` adapter supplies its own `context.emit`, which resolves to `undefined` or to the return value of an optional preview handler. Keep the `emit?.(...)` guard only for calls that may run after `dispose` clears the saved function. See [Preview host events](./lynxml-direct-preview.md#preview-host-events).
 

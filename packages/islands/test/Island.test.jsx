@@ -1621,15 +1621,18 @@ test('fallback transitions from loading to error on failed download and persists
   expect(onError).toHaveBeenCalledTimes(2);
 });
 
-test('fallback shows error when main-thread mount throws and recovers when switching entries', async () => {
+test.each(['create', 'render'])('fallback on %s failure', async stage => {
   inlineModules.main.registerInlineIsland('broken', () => ({
-    create: () => ({
-      render() {
-        throw Error('render boom');
-      },
-      update: rstest.fn(),
-      dispose: rstest.fn(),
-    }),
+    create() {
+      if (stage === 'create') throw Error('create boom');
+      return {
+        render() {
+          throw Error('render boom');
+        },
+        update: rstest.fn(),
+        dispose: rstest.fn(),
+      };
+    },
   }));
   inlineModules.background.registerInlineIsland('broken', () => ({}));
   inlineModules.main.registerInlineIsland('healthy', () => ({
@@ -1666,9 +1669,9 @@ test('fallback shows error when main-thread mount throws and recovers when switc
   });
   await waitSchedule();
   expect(container.querySelector('text')?.textContent).toBe(
-    'err:Error: render boom',
+    `err:Error: ${stage} boom`,
   );
-  expect(onError).toHaveBeenCalledExactlyOnceWith('Error: render boom');
+  expect(onError).toHaveBeenCalledExactlyOnceWith(`Error: ${stage} boom`);
 
   rerender(ui('healthy'));
   await waitSchedule();

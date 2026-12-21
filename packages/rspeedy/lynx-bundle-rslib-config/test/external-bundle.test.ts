@@ -22,6 +22,7 @@ import {
 } from '@rstest/core'
 
 import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin'
+import { mountIsland } from '@lynx-js/islands'
 import { pluginIslands } from '@lynx-js/islands/rsbuild'
 import { LAYERS, pluginReactLynx } from '@lynx-js/react-rsbuild-plugin'
 import { pluginLynx } from '@lynx-js/rsbuild-plugin'
@@ -1550,9 +1551,64 @@ describe('without a DSL plugin', () => {
       .toMatch(/^\(function\s*\(\)\s*\{/)
   })
 
+  it('rejects a LynXML page without a page transform', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-invalid-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const card = path.join(root, 'card.lynxml')
+    await fs.promises.writeFile(
+      card,
+      `<lynx engine-version="3.9"><page/><script thread="main">module.exports.create = () => ({});</script></lynx>`,
+    )
+    const errors: string[] = []
+    await expect(build(defineExternalBundleRslibConfig({
+      id: 'invalid',
+      source: { entry: { card } },
+      output: { distPath: { root: path.join(root, 'dist') } },
+      plugins: [pluginLynx()],
+      tools: {
+        bundlerChain(chain) {
+          chain.plugin('test:collect-errors').use({
+            apply(compiler: Rspack.Compiler) {
+              compiler.hooks.done.tap('test:collect-errors', stats => {
+                errors.push(
+                  ...stats.compilation.errors.map(error => error.message),
+                )
+              })
+            },
+          })
+        },
+      },
+    }, { engineVersion: '3.9' }))).rejects.toThrow()
+    expect(errors.join('\n')).toContain(
+      '<page> requires a LynXML page transform',
+    )
+  })
+
   it('compiles LynXML entries with optional background scripts and styles', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'lynxml-external-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const card = path.join(root, 'card.lynxml')
+    await fs.promises.writeFile(
+      card,
+      '<lynx engine-version="3.9"><page><text>Static</text></page></lynx>',
+    )
+    const missing = path.join(root, 'missing.lynxml')
+    await fs.promises.writeFile(
+      missing,
+      `<lynx engine-version="3.9"><page/><script thread="main">
+        module.exports.marker = true;
+      </script></lynx>`,
+    )
+    const broken = path.join(root, 'broken.lynxml')
+    await fs.promises.writeFile(
+      broken,
+      `<lynx engine-version="3.9"><page/><script thread="main">
+        registerIsland(() => ({
+          render() { throw Error('failed before saving root'); },
+          dispose() { throw Error('cleanup failed'); }
+        }));
+      </script></lynx>`,
+    )
     const minimal = path.join(root, 'minimal.lynxml')
     await fs.promises.writeFile(
       minimal,
@@ -1567,6 +1623,10 @@ describe('without a DSL plugin', () => {
     await build(defineExternalBundleRslibConfig({
       source: {
         entry: {
+          broken,
+          card,
+          missing,
+          counter: path.join(example, 'counter.lynxml'),
           math: path.join(example, 'math.lynxml'),
           label: path.join(example, 'label.lynxml'),
           minimal,
@@ -1582,6 +1642,13 @@ describe('without a DSL plugin', () => {
     )
     const sections = decoded['custom-sections']
     expect(Object.keys(sections).sort()).toEqual([
+      'broken',
+      'broken__main-thread',
+      'card',
+      'card__main-thread',
+      'counter',
+      'counter:CSS',
+      'counter__main-thread',
       'label',
       'label:CSS',
       'label__main-thread',
@@ -1590,6 +1657,8 @@ describe('without a DSL plugin', () => {
       'math__main-thread',
       'minimal',
       'minimal__main-thread',
+      'missing',
+      'missing__main-thread',
     ])
     expect(sections['math:CSS']).toEqual(
       expect.arrayContaining([expect.any(Number)]),
@@ -1605,6 +1674,43 @@ describe('without a DSL plugin', () => {
       __SetAttribute: rstest.fn(),
       __RemoveElement: rstest.fn(),
     }
+    const counterHost = createLynxmlHost()
+    expect(sections['counter__main-thread']).not.toContain('__RenderPage')
+    onTestFinished(() => {
+      rstest.unstubAllGlobals()
+    })
+    const reportError = rstest.fn()
+    rstest.stubGlobal('lynx', {
+      loadScript: (name: string) => counterHost.runMain(sections[name]!),
+      reportError,
+    })
+    rstest.stubGlobal('__GetPageElement', () => ({ id: 1 }))
+    rstest.stubGlobal('__GetElementUniqueID', () => 1)
+    const container = { ...counterHost.node() }
+    expect(() => mountIsland('bundle', 'missing', container, {}))
+      .toThrow('LynXML Island <page> requires a create function')
+    const first = mountIsland('bundle', 'counter', container, { count: 0 })
+    const second = mountIsland('bundle', 'counter', container, { count: 2 })
+    expect(typeof first.onBackgroundReady).toBe('undefined')
+    const rootView = container.children[0]
+    expect(counterHost.rows(container)).toEqual(['Count: 0', 'Count: 2'])
+    first.update({ count: 1 })
+    expect(container.children[0]).toBe(rootView)
+    expect(counterHost.rows(container)).toEqual(['Count: 1', 'Count: 2'])
+    first.dispose()
+    expect(counterHost.rows(container)).toEqual(['Count: 2'])
+    const staticCard = mountIsland('bundle', 'card', container, {})
+    staticCard.update({})
+    expect(counterHost.rows(container)).toEqual(['Count: 2', 'Static'])
+    expect(() => mountIsland('bundle', 'broken', container, {}))
+      .toThrow('failed before saving root')
+    expect(reportError).toHaveBeenCalledExactlyOnceWith('Error: cleanup failed')
+    expect(container.children).toHaveLength(2)
+    staticCard.dispose()
+    expect(counterHost.rows(container)).toEqual(['Count: 2'])
+    second.dispose()
+    expect(container.children).toEqual([])
+
     const script = sections['math__main-thread']!
     const math = runInNewContext(script, host) as {
       add(a: number, b: number): number
