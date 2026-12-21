@@ -4,6 +4,8 @@
 
 import { expect, test } from '@rstest/core';
 
+import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+
 import {
   applyLynxXmlStylePreset,
   assembleLynxXmlArtifact,
@@ -216,22 +218,34 @@ test('injects a single style section first when a document has none', () => {
   const source =
     '<!doctype lynx><!-- <lynx> --><lynx engine-version="4.2" config=\'{"note": ">"}\'><script thread="main">__SetClasses(page, `flex p-4`);</script></lynx>';
   const result = applyLynxXmlStylePreset(source);
+  const parsed = parseLynxXML(result);
+  expect(parsed.success).toBe(true);
+  if (!parsed.success) throw new Error(parsed.error.formattedMessage);
+  expect(parsed.config).toEqual({ note: '>' });
+  expect(parsed.style).toContain('.flex { display: flex; }');
+  expect(parsed.style).toContain('.p-4 { padding: 16px; }');
+  expect(parsed.mainThreadScript).toBe('__SetClasses(page, `flex p-4`);');
   expect(result.match(/<style>/gu)).toHaveLength(1);
-  expect(result).toContain('.flex { display: flex; }');
-  expect(result).toContain('.p-4 { padding: 16px; }');
-  expect(result.indexOf('<style>')).toBeLessThan(
-    result.indexOf('<script thread="main">'),
-  );
-  expect(result.indexOf('config=\'{"note": ">"}\'>')).toBeLessThan(
-    result.indexOf('<style>'),
-  );
+  expect(result).toContain('config=\'{"note": ">"}\'>\n<style>\n');
+  const styleIndex = result.indexOf('<style>');
+  const scriptIndex = result.indexOf('<script thread="main">');
+  expect(styleIndex).toBeGreaterThan(0);
+  expect(styleIndex).toBeLessThan(scriptIndex);
 
   const assembled = assembleLynxXmlArtifact(document('<view class="p-4"/>'), {
     stylePreset: 'default',
   });
-  expect(assembled.text.indexOf('<style>')).toBeLessThan(
-    assembled.text.indexOf('<page>'),
-  );
+  const parsedAssembled = parseLynxXML(assembled.text);
+  expect(parsedAssembled.success).toBe(true);
+  if (!parsedAssembled.success) {
+    throw new Error(parsedAssembled.error.formattedMessage);
+  }
+  expect(parsedAssembled.style).toContain('.p-4 { padding: 16px; }');
+  expect(parsedAssembled.page).toBeDefined();
+  const assembledStyleIndex = assembled.text.indexOf('<style>');
+  const assembledPageIndex = assembled.text.indexOf('<page>');
+  expect(assembledStyleIndex).toBeGreaterThan(0);
+  expect(assembledStyleIndex).toBeLessThan(assembledPageIndex);
 });
 
 test('selects preset prompt guidance independently of Page', () => {

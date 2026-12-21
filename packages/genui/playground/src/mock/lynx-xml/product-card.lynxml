@@ -1,52 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="root">
-  <scroll-view class="product-card" scroll-orientation="vertical">
-    <view id="visual" class="visual">
-      <text class="visual-label">FIELD NOTE / 04</text>
-      <view class="product-shape"/>
-      <view class="product-sole"/>
-    </view>
-    <view class="content">
-      <view class="meta-row">
-        <text class="category">EVERYDAY FOOTWEAR</text>
-        <text class="rating">★ 4.9 · 86 reviews</text>
-      </view>
-      <text class="title">Cloudstep Trainer</text>
-      <text class="description">A lightweight city trainer with a soft recycled-knit upper.</text>
-      <text id="color" class="option-label">Color · Sand</text>
-      <view class="swatches">
-        <view id="sand" class="swatch selected" aria-label="Select Sand">
-          <view class="swatch-dot"/>
-        </view>
-        <view id="ink" class="swatch second" aria-label="Select Ink">
-          <view class="swatch-dot ink"/>
-        </view>
-        <view id="moss" class="swatch third" aria-label="Select Moss">
-          <view class="swatch-dot moss"/>
-        </view>
-      </view>
-      <view class="purchase-row">
-        <view class="price-block">
-          <text class="price-label">TOTAL</text>
-          <text id="price" class="price">$128</text>
-        </view>
-        <view class="quantity">
-          <view id="decrement" class="quantity-button" aria-label="Decrease quantity">
-            <text class="quantity-button-text">−</text>
-          </view>
-          <text id="quantity" class="quantity-value">1</text>
-          <view id="increment" class="quantity-button" aria-label="Increase quantity">
-            <text class="quantity-button-text">+</text>
-          </view>
-        </view>
-      </view>
-      <view id="add" class="add-button" aria-label="Add product to bag">
-        <text id="confirmation" class="add-button-text">Add to bag</text>
-      </view>
-    </view>
-  </scroll-view>
-</page>
 <style>
 .root {
   display: flex;
@@ -275,6 +228,53 @@
   font-weight: 800;
 }
 </style>
+<page class="root">
+  <scroll-view class="product-card" scroll-orientation="vertical">
+    <view id="visual" class="visual">
+      <text class="visual-label">FIELD NOTE / 04</text>
+      <view class="product-shape"/>
+      <view class="product-sole"/>
+    </view>
+    <view class="content">
+      <view class="meta-row">
+        <text class="category">EVERYDAY FOOTWEAR</text>
+        <text class="rating">★ 4.9 · 86 reviews</text>
+      </view>
+      <text class="title">Cloudstep Trainer</text>
+      <text class="description">A lightweight city trainer with a soft recycled-knit upper.</text>
+      <text id="color" class="option-label">Color · Sand</text>
+      <view class="swatches">
+        <view id="sand" class="swatch selected" aria-label="Select Sand">
+          <view class="swatch-dot"/>
+        </view>
+        <view id="ink" class="swatch second" aria-label="Select Ink">
+          <view class="swatch-dot ink"/>
+        </view>
+        <view id="moss" class="swatch third" aria-label="Select Moss">
+          <view class="swatch-dot moss"/>
+        </view>
+      </view>
+      <view class="purchase-row">
+        <view class="price-block">
+          <text class="price-label">TOTAL</text>
+          <text id="price" class="price">$128</text>
+        </view>
+        <view class="quantity">
+          <view id="decrement" class="quantity-button" aria-label="Decrease quantity">
+            <text class="quantity-button-text">−</text>
+          </view>
+          <text id="quantity" class="quantity-value">1</text>
+          <view id="increment" class="quantity-button" aria-label="Increase quantity">
+            <text class="quantity-button-text">+</text>
+          </view>
+        </view>
+      </view>
+      <view id="add" class="add-button" aria-label="Add product to bag">
+        <text id="confirmation" class="add-button-text">Add to bag</text>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
 const stopRender = LynxRuntime.onRenderPage(() => {
   stopRender();

@@ -1,144 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="root">
-  <scroll-view class="scroll" scroll-orientation="vertical">
-    <view class="content">
-      <view class="hero">
-        <text class="hero-kicker">WEEKEND PLAN</text>
-        <text class="hero-title">Three days in Porto</text>
-        <text class="hero-subtitle">A relaxed city break balanced across food, culture, and the coast.</text>
-        <view class="hero-stats">
-          <view class="hero-stat">
-            <text class="hero-stat-label">DATES</text>
-            <text class="hero-stat-value">18–20 OCT</text>
-          </view>
-          <view class="hero-stat second">
-            <text class="hero-stat-label">BUDGET</text>
-            <text class="hero-stat-value">€420</text>
-          </view>
-        </view>
-      </view>
-      <text class="section-title">Your itinerary</text>
-      <view id="days" class="day-tabs">
-        <view class="day-tab selected" aria-label="Show FRI 18 itinerary">
-          <text class="day-name selected">FRI</text>
-          <text class="day-date selected">18</text>
-        </view>
-        <view class="day-tab middle" aria-label="Show SAT 19 itinerary">
-          <text class="day-name">SAT</text>
-          <text class="day-date">19</text>
-        </view>
-        <view class="day-tab last" aria-label="Show SUN 20 itinerary">
-          <text class="day-name">SUN</text>
-          <text class="day-date">20</text>
-        </view>
-      </view>
-      <view id="routes" class="route-host">
-        <view class="route-card">
-          <view class="route-header">
-            <text class="route-label">FRI ROUTE</text>
-            <text class="route-summary">3 stops · 5.2 km</text>
-          </view>
-          <view class="stop">
-            <text class="stop-time">10:30</text>
-            <view class="stop-marker default"/>
-            <view class="stop-copy">
-              <text class="stop-title">Hotel check-in</text>
-              <text class="stop-detail">Harbor House · leave bags</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">12:00</text>
-            <view class="stop-marker food"/>
-            <view class="stop-copy">
-              <text class="stop-title">Mercado lunch</text>
-              <text class="stop-detail">Seasonal plates near the waterfront</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">15:30</text>
-            <view class="stop-marker culture"/>
-            <view class="stop-copy">
-              <text class="stop-title">Old town walk</text>
-              <text class="stop-detail">Tiles, bookshops, and river views</text>
-            </view>
-          </view>
-          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
-        </view>
-        <view class="route-card">
-          <view class="route-header">
-            <text class="route-label">SAT ROUTE</text>
-            <text class="route-summary">4 stops · 8.7 km</text>
-          </view>
-          <view class="stop">
-            <text class="stop-time">09:00</text>
-            <view class="stop-marker food"/>
-            <view class="stop-copy">
-              <text class="stop-title">Garden breakfast</text>
-              <text class="stop-detail">Coffee and pastries in Cedofeita</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">11:00</text>
-            <view class="stop-marker culture"/>
-            <view class="stop-copy">
-              <text class="stop-title">Serralves Museum</text>
-              <text class="stop-detail">Contemporary art and sculpture park</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">16:00</text>
-            <view class="stop-marker default"/>
-            <view class="stop-copy">
-              <text class="stop-title">Foz coastline</text>
-              <text class="stop-detail">Ocean promenade at golden hour</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">20:00</text>
-            <view class="stop-marker food"/>
-            <view class="stop-copy">
-              <text class="stop-title">Dinner booking</text>
-              <text class="stop-detail">Small plates at Rua das Flores</text>
-            </view>
-          </view>
-          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
-        </view>
-        <view class="route-card">
-          <view class="route-header">
-            <text class="route-label">SUN ROUTE</text>
-            <text class="route-summary">3 stops · 4.1 km</text>
-          </view>
-          <view class="stop">
-            <text class="stop-time">09:30</text>
-            <view class="stop-marker food"/>
-            <view class="stop-copy">
-              <text class="stop-title">Riverside market</text>
-              <text class="stop-detail">Local ceramics and picnic supplies</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">12:30</text>
-            <view class="stop-marker default"/>
-            <view class="stop-copy">
-              <text class="stop-title">Bridge lookout</text>
-              <text class="stop-detail">Panoramic views above the Douro</text>
-            </view>
-          </view>
-          <view class="stop">
-            <text class="stop-time">15:00</text>
-            <view class="stop-marker culture"/>
-            <view class="stop-copy">
-              <text class="stop-title">Station departure</text>
-              <text class="stop-detail">Collect bags before the 16:10 train</text>
-            </view>
-          </view>
-          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
-        </view>
-      </view>
-    </view>
-  </scroll-view>
-</page>
 <style>
 .root {
   display: flex;
@@ -369,6 +230,145 @@
   background-color: #f5f7fa;
 }
 </style>
+<page class="root">
+  <scroll-view class="scroll" scroll-orientation="vertical">
+    <view class="content">
+      <view class="hero">
+        <text class="hero-kicker">WEEKEND PLAN</text>
+        <text class="hero-title">Three days in Porto</text>
+        <text class="hero-subtitle">A relaxed city break balanced across food, culture, and the coast.</text>
+        <view class="hero-stats">
+          <view class="hero-stat">
+            <text class="hero-stat-label">DATES</text>
+            <text class="hero-stat-value">18–20 OCT</text>
+          </view>
+          <view class="hero-stat second">
+            <text class="hero-stat-label">BUDGET</text>
+            <text class="hero-stat-value">€420</text>
+          </view>
+        </view>
+      </view>
+      <text class="section-title">Your itinerary</text>
+      <view id="days" class="day-tabs">
+        <view class="day-tab selected" aria-label="Show FRI 18 itinerary">
+          <text class="day-name selected">FRI</text>
+          <text class="day-date selected">18</text>
+        </view>
+        <view class="day-tab middle" aria-label="Show SAT 19 itinerary">
+          <text class="day-name">SAT</text>
+          <text class="day-date">19</text>
+        </view>
+        <view class="day-tab last" aria-label="Show SUN 20 itinerary">
+          <text class="day-name">SUN</text>
+          <text class="day-date">20</text>
+        </view>
+      </view>
+      <view id="routes" class="route-host">
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">FRI ROUTE</text>
+            <text class="route-summary">3 stops · 5.2 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">10:30</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Hotel check-in</text>
+              <text class="stop-detail">Harbor House · leave bags</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">12:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Mercado lunch</text>
+              <text class="stop-detail">Seasonal plates near the waterfront</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">15:30</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Old town walk</text>
+              <text class="stop-detail">Tiles, bookshops, and river views</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">SAT ROUTE</text>
+            <text class="route-summary">4 stops · 8.7 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">09:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Garden breakfast</text>
+              <text class="stop-detail">Coffee and pastries in Cedofeita</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">11:00</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Serralves Museum</text>
+              <text class="stop-detail">Contemporary art and sculpture park</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">16:00</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Foz coastline</text>
+              <text class="stop-detail">Ocean promenade at golden hour</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">20:00</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Dinner booking</text>
+              <text class="stop-detail">Small plates at Rua das Flores</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+        <view class="route-card">
+          <view class="route-header">
+            <text class="route-label">SUN ROUTE</text>
+            <text class="route-summary">3 stops · 4.1 km</text>
+          </view>
+          <view class="stop">
+            <text class="stop-time">09:30</text>
+            <view class="stop-marker food"/>
+            <view class="stop-copy">
+              <text class="stop-title">Riverside market</text>
+              <text class="stop-detail">Local ceramics and picnic supplies</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">12:30</text>
+            <view class="stop-marker default"/>
+            <view class="stop-copy">
+              <text class="stop-title">Bridge lookout</text>
+              <text class="stop-detail">Panoramic views above the Douro</text>
+            </view>
+          </view>
+          <view class="stop">
+            <text class="stop-time">15:00</text>
+            <view class="stop-marker culture"/>
+            <view class="stop-copy">
+              <text class="stop-title">Station departure</text>
+              <text class="stop-detail">Collect bags before the 16:10 train</text>
+            </view>
+          </view>
+          <text class="rerender-note">Selecting another day replaces this complete itinerary subtree.</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
 const stopRender = LynxRuntime.onRenderPage(() => {
   stopRender();

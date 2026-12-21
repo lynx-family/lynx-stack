@@ -8,13 +8,13 @@ CSS 和 JavaScript 保留原文。静态页面可以省略脚本。下面是交�
 ```xml
 <!doctype lynx>
 <lynx engine-version="4.2">
-  <page class="root">
-    <text id="count" class="button">0</text>
-  </page>
   <style>
     .root { display: flex; flex-direction: column; }
     .button { width: 80px; height: 48px; line-height: 48px; text-align: center; }
   </style>
+  <page class="root">
+    <text id="count" class="button">0</text>
+  </page>
   <script thread="main">
     const stopRender = LynxRuntime.onRenderPage(() => {
       stopRender();
