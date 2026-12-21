@@ -60,8 +60,18 @@ const nativeSource = toNativeLynxXmlArtifact(source);
 ```
 
 - `assembleLynxXmlArtifact` extracts the model output, checks the declared page and inlines `@lynx-js/lynx-runtime/iife/mts` before interactive code. A main script uses the supplied `LynxRuntime` global. Avoid importing or copying the SDK.
-- `normalizeLynxXmlArtifact` extracts a complete artifact from prose or fences, adds a missing doctype and validates its structure. It also accepts existing script-only artifacts.
+- `normalizeLynxXmlArtifact` extracts a complete artifact from prose or fences, adds a missing doctype and validates both document structure and declarative `<page>` rules. It also accepts existing script-only artifacts.
 - `toNativeLynxXmlArtifact` compiles the page for native hosts that need a script. Script-only artifacts pass through unchanged.
+
+Browser and streaming clients that only need extraction, validation, or native conversion can import from the lightweight `@lynx-js/genui/lynx-xml/output` entry point without loading assembly or prompt dependencies:
+
+```ts
+import {
+  extractLynxXmlArtifact,
+  normalizeLynxXmlArtifact,
+  toNativeLynxXmlArtifact,
+} from '@lynx-js/genui/lynx-xml/output';
+```
 
 ## Preset styles
 

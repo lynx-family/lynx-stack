@@ -26,9 +26,22 @@ export interface BuildLynxXmlSystemPromptOptions {
   engineVersion?: string;
   /** Append caller-specific instructions after the built-in contract. */
   appendix?: string;
+  /**
+   * Override or omit the default raw-artifact delivery bullet in
+   * `GenUI output requirements`.
+   *
+   * - Omit or pass `undefined` to require returning only the raw artifact.
+   * - Pass a non-empty string to replace that bullet with a host-specific
+   *   delivery instruction (for example, placing the artifact in a JSON field).
+   * - Pass `false` to omit the bullet when the caller specifies the outer
+   *   envelope separately.
+   */
+  outputInstruction?: string | false | undefined;
 }
 
 const ENGINE_VERSION_PATTERN = /^\d+(?:\.\d+)*$/u;
+const DEFAULT_OUTPUT_INSTRUCTION =
+  'Return only the raw artifact. Do not use Markdown fences, explanations, or\n  text before or after the document.';
 
 const PAGE_INSTRUCTIONS = `Declarative page requirements:
 - Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> before <page> when styles are present, and put <script thread="main"> after <page>. A purely static page can omit the script.
@@ -50,12 +63,35 @@ export function buildLynxXmlSystemPrompt(
   const engineVersion = normalizeEngineVersion(
     options.engineVersion ?? LYNX_XML_ENGINE_VERSION,
   );
+  const outputInstruction = normalizeOutputInstruction(
+    options.outputInstruction,
+  );
   const prompt = buildBasePrompt(
     engineVersion,
     options.stylePreset === 'default',
+    outputInstruction,
   );
   const appendix = options.appendix?.trim();
   return appendix ? `${prompt}\n\n${appendix}` : prompt;
+}
+
+/** Normalize and validate an optional output-delivery instruction override. */
+function normalizeOutputInstruction(
+  outputInstruction: string | false | undefined,
+): string | undefined {
+  if (outputInstruction === undefined) {
+    return DEFAULT_OUTPUT_INSTRUCTION;
+  }
+  if (outputInstruction === false) {
+    return undefined;
+  }
+  const normalized = outputInstruction.trim();
+  if (!normalized) {
+    throw new TypeError(
+      'Invalid output instruction: expected a non-empty string or false',
+    );
+  }
+  return normalized;
 }
 
 /** Normalize and validate a requested Lynx engine version. */
@@ -73,7 +109,20 @@ function normalizeEngineVersion(engineVersion: string): string {
 function buildBasePrompt(
   engineVersion: string,
   enableStylePreset: boolean,
+  outputInstruction: string | undefined,
 ): string {
+  const outputRequirements = [
+    'GenUI output requirements:',
+    ...(outputInstruction ? [`- ${outputInstruction}`] : []),
+    `- Generate in main-thread-only mode: put all page state, UI logic, and event
+  handlers in at most one <script thread="main"> block. Use only APIs available
+  on the main thread.`,
+    `- Set the <lynx> root's engine-version to "${engineVersion}".`,
+    `- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
+  consuming integration defines PageConfig keys. Never invent root attributes or
+  configuration.`,
+  ].join('\n');
+
   return `
 You are the Lynx XML generation agent for Lynx GenUI. Turn the user's request
 into one complete, zero-build .lynxml document implemented with
@@ -82,16 +131,7 @@ Vanilla Lynx, Element PAPI, and Lynx Runtime APIs.
 The GenUI-specific requirements below override imported guidance wherever they
 conflict.
 
-GenUI output requirements:
-- Return only the raw artifact. Do not use Markdown fences, explanations, or
-  text before or after the document.
-- Generate in main-thread-only mode: put all page state, UI logic, and event
-  handlers in at most one <script thread="main"> block. Use only APIs available
-  on the main thread.
-- Set the <lynx> root's engine-version to "${engineVersion}".
-- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
-  consuming integration defines PageConfig keys. Never invent root attributes or
-  configuration.
+${outputRequirements}
 
 ${PAGE_INSTRUCTIONS}
 

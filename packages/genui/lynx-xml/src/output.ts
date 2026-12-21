@@ -2,19 +2,22 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 const LYNX_XML_DOCTYPE = '<!doctype lynx>';
 const LYNX_XML_ROOT_END = '</lynx>';
 
 /**
- * Extract complete or partial source for internal normalization and assembly.
- * @internal
+ * Extract a complete or in-progress Lynx XML artifact from prose or code fences.
+ *
+ * Prepends `<!doctype lynx>` when a `<lynx>` root starts without one, and keeps
+ * partial documents available for streaming viewers. Returns `''` when no
+ * document start is present.
  */
 export function extractLynxXmlArtifact(value: string): string {
   const doctypeStart = value.indexOf(LYNX_XML_DOCTYPE);
-  const rootStart = value.search(/<lynx\b/u);
+  const rootStart = value.search(/<lynx(?=[\s>]|$)/u);
   const start = doctypeStart >= 0 ? doctypeStart : rootStart;
   if (start < 0) return '';
 
@@ -54,6 +57,10 @@ export function normalizeLynxXmlArtifact(value: string): string {
   }
   const doc = parseLynxXML(source);
   if (!doc.success) throw new Error(doc.error.formattedMessage);
+  if (doc.page) {
+    const page = validateLynxXMLPage(doc.page);
+    if (!page.success) throw new Error(page.message);
+  }
   return source;
 }
 

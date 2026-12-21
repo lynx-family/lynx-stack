@@ -24,11 +24,12 @@ const modelOutput = await generate(prompt, userPrompt);
 const { text } = assembleLynxXmlArtifact(modelOutput, options);
 ```
 
-| Option          | Default | Effect                                                                                              |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `engineVersion` | `'4.2'` | Sets the root engine version. Use numeric segments separated by dots.                               |
-| `appendix`      | Omitted | Appends application instructions after the built-in requirements.                                   |
-| `stylePreset`   | `false` | Set `'default'` to let the model use built-in utility classes. Pass the same value during assembly. |
+| Option              | Default | Effect                                                                                                               |
+| ------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `engineVersion`     | `'4.2'` | Sets the root engine version. Use numeric segments separated by dots.                                                |
+| `appendix`          | Omitted | Appends application instructions after the built-in requirements.                                                    |
+| `outputInstruction` | Default | Replaces the raw-artifact delivery bullet with a non-empty string, or passes `false` to omit it for outer envelopes. |
+| `stylePreset`       | `false` | Set `'default'` to let the model use built-in utility classes. Pass the same value during assembly.                  |
 
 New Playground Create conversations and Bench groups enable StylePreset by
 default. The package API leaves it off unless requested.
