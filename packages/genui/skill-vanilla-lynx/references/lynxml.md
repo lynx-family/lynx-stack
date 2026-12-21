@@ -102,8 +102,9 @@ Native hosts should still start with `<!doctype lynx>`.
   its thread.
 - Every lifecycle and node-event handler referenced by name is declared on the
   expected thread.
-- Later UI mutation paths reuse existing nodes for incremental updates and call
-  `__FlushElementTree()` once after their final mutation.
+- Later UI mutation paths reuse existing nodes for incremental updates, flush
+  once after their final mutation, and defer tree-membership changes and flushes
+  out of synchronous scroll, animation, or transition callbacks.
 - No source block contains the literal closing sequence for its own tag.
 
 ## Examples

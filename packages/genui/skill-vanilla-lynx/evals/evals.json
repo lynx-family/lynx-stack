@@ -220,6 +220,20 @@
         "The answer keeps Event PAPI on the Fiber main thread, treats cross-thread Context messages as asynchronous, and does not send ElementRef, ElementEventRef, or raw runtime events across threads."
       ],
       "files": []
+    },
+    {
+      "id": 16,
+      "name": "main-thread-scroll-and-animation-callbacks",
+      "prompt": "请给出 Vanilla Lynx 主线程关键代码：1）在 scroll-view 的 scroll 回调里按滚动位置控制顶部渐变遮罩显隐；2）在旧卡片离场动画的 animationend 回调里替换子节点并触发新卡片入场动画。请说明为什么不能在回调里同步增删节点或 flush，并给出 teardown 清理逻辑，不要 ReactLynx。",
+      "expected_output": "A main-thread Vanilla Lynx example that keeps the scroll-edge mask mounted and toggles classes/opacity/visibility with next-frame flush coalescing, defers the animationend subtree replacement and flush into requestAnimationFrame with a stale-run guard, handles 0-based rAF IDs safely, and cancels pending frames and listeners on teardown.",
+      "expectations": [
+        "The scroll-edge mask remains mounted from initial render and updates via class, `opacity`, or `visibility` changes rather than calling `__AppendElement`, `__RemoveElement`, or `__ReplaceElements` inside the `scroll` callback.",
+        "Neither `scroll` nor `animationend` invokes `__FlushElementTree()` synchronously inside the host callback.",
+        "Optionless UI flushes triggered by `scroll` are coalesced to the next frame via `requestNextFlush()` (when using `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper that checks pending frame IDs with `!== null` or `!== undefined` rather than truthiness.",
+        "The `animationend` handler defers both the subtree replacement (`__ReplaceElements` / node removal) and its flush together into `requestAnimationFrame` with a generation/stale-run guard.",
+        "Teardown cancels pending `requestAnimationFrame` callbacks and removes element listeners on `__DestroyLifetime` from `lynx.getNative()` (or `LynxRuntime.onDestroy`)."
+      ],
+      "files": []
     }
   ]
 }
