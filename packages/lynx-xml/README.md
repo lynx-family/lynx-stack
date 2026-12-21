@@ -116,7 +116,7 @@ result includes `resources` in document order. Each entry has a `kind`
 (`main`, `background`, or `style`) and either inline `content` or a resolved
 `src` URL and an `async` flag. Parsing performs no network requests.
 
-Both parse functions expose zero-based UTF-16 source offsets for the root
-`<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and for
-every `<page>` element (`offset`, `openTagEndOffset`, optional
-`closeTagStartOffset`, `endOffset`).
+Both parse functions expose zero-based UTF-16 half-open source offsets for the
+root `<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and
+for every element in the `<page>` tree (`offset`, `openTagEndOffset`, optional
+`closeTagStartOffset` omitted on self-closing tags, and `endOffset`).
