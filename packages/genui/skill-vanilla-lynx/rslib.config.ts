@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,14 +13,36 @@ import type { RslibConfig } from '@rslib/core';
 const packageDir = dirname(fileURLToPath(import.meta.url));
 const localRequire = createRequire(import.meta.url);
 
+function findPackageDir(entryPath: string): string {
+  let current = dirname(entryPath);
+  for (;;) {
+    if (existsSync(resolve(current, 'package.json'))) {
+      return current;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      throw new Error(`Could not locate package.json for ${entryPath}`);
+    }
+    current = parent;
+  }
+}
+
 function readPackageFile(
   req: NodeJS.Require,
   specifier: string,
   relativeFile: string,
 ): string {
-  const pkgJsonPath = req.resolve(`${specifier}/package.json`);
-  return readFileSync(resolve(dirname(pkgJsonPath), relativeFile), 'utf8')
+  const entryPath = req.resolve(specifier);
+  return readFileSync(resolve(findPackageDir(entryPath), relativeFile), 'utf8')
     .trim();
+}
+
+function formatLicenseBlock(title: string, text: string): string[] {
+  return [
+    ' *',
+    ` * --- ${title} ---`,
+    ...text.split('\n').map((line) => (line ? ` * ${line}` : ' *')),
+  ];
 }
 
 function buildBundledLicenseHeader(): string {
@@ -38,6 +60,20 @@ function buildBundledLicenseHeader(): string {
     'estraverse',
     'LICENSE.BSD',
   );
+  const lynxXmlPkgPath = localRequire.resolve(
+    '@lynx-js/lynx-xml/package.json',
+  );
+  const lynxXmlRequire = createRequire(lynxXmlPkgPath);
+  const htmlparser2License = readPackageFile(
+    lynxXmlRequire,
+    'htmlparser2',
+    'LICENSE',
+  );
+  const entitiesLicense = readPackageFile(
+    lynxXmlRequire,
+    'entities/decode',
+    'LICENSE',
+  );
 
   return [
     '// Copyright 2026 The Lynx Authors. All rights reserved.',
@@ -46,14 +82,8 @@ function buildBundledLicenseHeader(): string {
     '',
     '/*!',
     ' * Bundled third-party software notices:',
-    ' *',
-    ' * --- acorn (MIT) ---',
-    ...acornLicense.split('\n').map((line) => (line ? ` * ${line}` : ' *')),
-    ' *',
-    ' * --- eslint-scope (BSD-2-Clause) ---',
-    ...eslintScopeLicense
-      .split('\n')
-      .map((line) => (line ? ` * ${line}` : ' *')),
+    ...formatLicenseBlock('acorn (MIT)', acornLicense),
+    ...formatLicenseBlock('eslint-scope (BSD-2-Clause)', eslintScopeLicense),
     ' *',
     ' * --- estraverse & esrecurse (BSD-2-Clause) ---',
     ' * Copyright (C) 2012-2014 Yusuke Suzuki <utatane.tea@gmail.com>',
@@ -62,6 +92,8 @@ function buildBundledLicenseHeader(): string {
     ...estraverseLicense
       .split('\n')
       .map((line) => (line ? ` * ${line}` : ' *')),
+    ...formatLicenseBlock('htmlparser2 (MIT)', htmlparser2License),
+    ...formatLicenseBlock('entities (BSD-2-Clause)', entitiesLicense),
     ' */',
   ].join('\n');
 }
