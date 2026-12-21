@@ -164,26 +164,13 @@ describe('Suspense', () => {
 
   Object.entries(SuspenseMap).forEach(([name, Suspense]) => {
     it(`${name} with host element child`, async () => {
-      vi.spyOn(lynxTestingEnv.backgroundThread.lynx, 'reportError');
-      const reportErrorCalls = lynxTestingEnv.backgroundThread.lynx.reportError.mock.calls;
-      vi.spyOn(lynxTestingEnv.backgroundThread.lynxCoreInject.tt, 'OnLifecycleEvent');
-      const onLifecycleEventCalls = lynxTestingEnv.backgroundThread.lynxCoreInject.tt.OnLifecycleEvent.mock.calls;
-      vi.spyOn(lynx.getNativeApp(), 'callLepusMethod');
-      const callLepusMethodCalls = lynx.getNativeApp().callLepusMethod.mock.calls;
+      const { lynx } = lynxTestingEnv.backgroundThread;
+      const reportError = vi.spyOn(lynx, 'reportError');
+      const callLepusMethod = vi.spyOn(lynx.getNativeApp(), 'callLepusMethod');
 
       const LazyComponent = lazy(() => import('./LazyComponent'));
 
-      const tearDownInstances = [];
-
-      const tearDown = BackgroundSnapshotInstance.prototype.tearDown;
-      vi.spyOn(BackgroundSnapshotInstance.prototype, 'tearDown').mockImplementation(function() {
-        tearDownInstances.push({
-          __id: this.__id,
-          type: this.type,
-          create: this.__snapshot_def.create.toString(),
-        });
-        tearDown.call(this);
-      });
+      const tearDown = vi.spyOn(BackgroundSnapshotInstance.prototype, 'tearDown').mockClear();
 
       let setShowLazyComponent;
       const Comp = () => {
@@ -244,7 +231,7 @@ describe('Suspense', () => {
       }
 
       {
-        const snapshotPatch = JSON.parse(callLepusMethodCalls[0][1]['data']).patchList[0].snapshotPatch;
+        const snapshotPatch = JSON.parse(callLepusMethod.mock.calls[0][1]['data']).patchList[0].snapshotPatch;
         const formattedSnapshotPatch = prettyFormatSnapshotPatch(snapshotPatch);
         if (name === 'PreactSuspense') {
           expect(formattedSnapshotPatch).toMatchInlineSnapshot(`
@@ -323,7 +310,7 @@ describe('Suspense', () => {
         timeout: 50_000,
       });
 
-      expect(reportErrorCalls).toMatchInlineSnapshot(`[]`);
+      expect(reportError).not.toHaveBeenCalled();
 
       if (name === 'PreactSuspense') {
         expect(container).toMatchInlineSnapshot(`
@@ -382,217 +369,25 @@ describe('Suspense', () => {
       }
 
       vi.runAllTimers();
-      if (name === 'PreactSuspense') {
-        // <view className="lazy-wrapper"> is torn down, (it is triggered in first render but delayed 10_000ms to execute, we use `vi.runAllTimers()` to simulate the situation that will cause the bug)
-        // <text>loading...</text> is torn down
-        if (!process.env.RSTEST) {
-          expect(tearDownInstances).toMatchInlineSnapshot(`
-            [
-              {
-                "__id": 3,
-                "create": "function() {
-              const pageId = __vite_ssr_import_1__.__pageId;
-              const el = __CreateView(pageId);
-              __SetClasses(el, "lazy-wrapper");
-              const el1 = __CreateWrapperElement(pageId);
-              __AppendElement(el, el1);
-              const el2 = __CreateText(pageId);
-              __AppendElement(el, el2);
-              const el3 = __CreateRawText("Hello, ReactLynx");
-              __AppendElement(el2, el3);
-              const el4 = __CreateWrapperElement(pageId);
-              __AppendElement(el, el4);
-              return [
-                el,
-                el1,
-                el2,
-                el3,
-                el4
-              ];
-            }",
-                "type": "__snapshot_50869_test_8",
-              },
-              {
-                "__id": 5,
-                "create": "function() {
-              const pageId = __vite_ssr_import_1__.__pageId;
-              const el = __CreateText(pageId);
-              __SetClasses(el, "loading");
-              const el1 = __CreateRawText("loading...");
-              __AppendElement(el, el1);
-              return [
-                el,
-                el1
-              ];
-            }",
-                "type": "__snapshot_50869_test_7",
-              },
-            ]
-          `);
-        }
-      } else {
-        if (!process.env.RSTEST) {
-          expect(tearDownInstances).toMatchInlineSnapshot(`
-            [
-              {
-                "__id": 6,
-                "create": "create () {
-                                /* v8 ignore start */ if (__JS__ && !__DEV__) return [];
-                                /* v8 ignore stop */ return [
-                                    __CreateWrapperElement(__pageId)
-                                ];
-                            }",
-                "type": "wrapper",
-              },
-            ]
-          `);
-        }
-      }
+      // Only the fallback should be torn down. The resolved subtree has been reattached.
+      expect(tearDown.mock.contexts.map(node => node.__id)).toEqual([name === 'PreactSuspense' ? 5 : 6]);
 
       act(() => {
         setShowLazyComponent(false);
       });
-
-      {
-        const snapshotPatch = JSON.parse(callLepusMethodCalls[2][1]['data']).patchList[0].snapshotPatch;
-        const formattedSnapshotPatch = prettyFormatSnapshotPatch(snapshotPatch);
-        if (name === 'PreactSuspense') {
-          // since <view className="lazy-wrapper"> is torn down
-          // preact will not remove lazy-wrapper, so main-thread
-          // will always keep "lazy-wrapper"
-          expect(formattedSnapshotPatch).toMatchInlineSnapshot(`[]`);
-        } else {
-          expect(formattedSnapshotPatch).toMatchInlineSnapshot(`
-          [
-            {
-              "childId": 3,
-              "op": "RemoveChild",
-              "parentId": 2,
-            },
-          ]
-        `);
-        }
-      }
-
-      if (name === 'PreactSuspense') {
-        expect(container).toMatchInlineSnapshot(`
-      <page>
-        <view
-          class="root"
-        >
-          <view
-            class="lazy-wrapper"
-          >
-            <wrapper>
-              <text>
-                Hello from LazyComponent
-              </text>
-            </wrapper>
-            <text>
-              Hello, ReactLynx
-            </text>
-            <wrapper>
-              <text>
-                Hello from LazyComponent
-              </text>
-            </wrapper>
-          </view>
-        </view>
-      </page>
-    `);
-      } else {
-        expect(container).toMatchInlineSnapshot(`
-        <page>
-          <view
-            class="root"
-          />
-        </page>
-      `);
-      }
+      const snapshotPatch = JSON.parse(callLepusMethod.mock.calls[2][1]['data']).patchList[0].snapshotPatch;
+      expect(prettyFormatSnapshotPatch(snapshotPatch)).toEqual([
+        { childId: 3, op: 'RemoveChild', parentId: 2 },
+      ]);
+      expect(container.firstChild.children).toHaveLength(0);
 
       act(() => {
         setShowLazyComponent(true);
       });
-      if (name === 'PreactSuspense') {
-        // Now it will cause duplicate error here
-        expect(container).toMatchInlineSnapshot(`
-        <page>
-          <view
-            class="root"
-          >
-            <view
-              class="lazy-wrapper"
-            >
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-              <text>
-                Hello, ReactLynx
-              </text>
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-            </view>
-            <view
-              class="lazy-wrapper"
-            >
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-              <text>
-                Hello, ReactLynx
-              </text>
-              <wrapper>
-                <text>
-                  Hello from LazyComponent
-                </text>
-              </wrapper>
-            </view>
-          </view>
-        </page>
-      `);
-      } else {
-        // Our LynxSuspense works fine
-        expect(container).toMatchInlineSnapshot(`
-          <page>
-            <view
-              class="root"
-            >
-              <wrapper>
-                <view
-                  class="lazy-wrapper"
-                >
-                  <wrapper>
-                    <text>
-                      Hello from LazyComponent
-                    </text>
-                  </wrapper>
-                  <text>
-                    Hello, ReactLynx
-                  </text>
-                  <wrapper>
-                    <text>
-                      Hello from LazyComponent
-                    </text>
-                  </wrapper>
-                </view>
-              </wrapper>
-            </view>
-          </page>
-        `);
-      }
-
-      if (name === 'PreactSuspense') {
-        expect(container.firstChild.children.length).toBe(2);
-      } else {
-        expect(container.firstChild.children.length).toBe(1);
-      }
+      expect(container.firstChild.children).toHaveLength(1);
+      expect(screen.getAllByText('Hello, ReactLynx')).toHaveLength(1);
+      expect(screen.getAllByText('Hello from LazyComponent')).toHaveLength(2);
+      expect(reportError).not.toHaveBeenCalled();
     });
   });
 });

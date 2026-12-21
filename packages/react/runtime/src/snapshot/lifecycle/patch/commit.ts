@@ -27,6 +27,7 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
+import { getCommitRoot } from '../../../core/commit-root.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
@@ -34,9 +35,10 @@ import {
 } from '../../../core/thread-function-call/main-thread.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT } from '../../../shared/render-constants.js';
-import { hook, isEmptyObject } from '../../../shared/utils.js';
+import { isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
@@ -68,6 +70,7 @@ interface PatchOptions {
   pipelineOptions?: PipelineOptions;
   reloadVersion: number;
   isHydration?: boolean;
+  partialHydration?: true;
   flowIds?: number[];
 }
 
@@ -81,6 +84,120 @@ function takeGlobalPatchOptions(): GlobalPatchOptions {
   const res = globalPatchOptions;
   globalPatchOptions = {};
   return res;
+}
+
+export function scheduleRemovalCleanup(removals: number[]): void {
+  setTimeout(() => {
+    for (const id of removals) {
+      const node = backgroundSnapshotInstanceManager.values.get(id);
+      if (node?.__removalBatch === removals) node.tearDown();
+    }
+  }, 10000);
+}
+
+function enqueueRemovalTask(root: BackgroundSnapshotRoot): number {
+  const commitTaskId = genCommitTaskId();
+  const removals = root.takeRemovals();
+  if (removals.length) {
+    root.commitTasks.set(commitTaskId, () => scheduleRemovalCleanup(removals));
+  }
+  return commitTaskId;
+}
+
+function dispatchPagePatch(
+  { snapshotPatch, isHydration, patchList, patchOptions }: RootPatchPayload,
+  onApplied: () => void,
+): void {
+  if (isHydration) {
+    if (delayedRunOnMainThreadData.length) {
+      patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
+    }
+    const obj = commitPatchUpdate(patchList, patchOptions);
+    sendMTRefInitValueToMainThread();
+    lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+    return;
+  }
+
+  const flushOptions = takeGlobalFlushOptions();
+  if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
+    flushOptions.emptyPatch = true;
+  }
+  if (!isEmptyObject(flushOptions)) {
+    patchList.flushOptions = flushOptions;
+  }
+  if (delayedRunOnMainThreadData.length) {
+    patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
+  }
+  const obj = commitPatchUpdate(patchList, patchOptions);
+  lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+}
+
+function dispatchRootPatch(
+  root: BackgroundSnapshotRoot,
+  snapshotPatch: SnapshotPatch,
+  isHydration: boolean,
+  commitTaskId: number,
+  extraPatchOptions?: GlobalPatchOptions,
+): void {
+  let patch: Patch;
+  if (isHydration) {
+    patch = { snapshotPatch, id: commitTaskId };
+  } else if (snapshotPatch.length) {
+    patch = { id: commitTaskId, snapshotPatch };
+  } else {
+    patch = { id: commitTaskId };
+  }
+  const patchList: PatchList = { patchList: [patch] };
+  const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
+  if (isHydration) {
+    patchOptions.isHydration = true;
+    if (root !== pageSnapshotRoot) patchOptions.partialHydration = true;
+  }
+  patchOptions.reloadVersion = getReloadVersion();
+
+  const dispatch = root.dispatchPatch ?? dispatchPagePatch;
+  dispatch(
+    { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
+    () => {
+      if (isHydration) {
+        root.commitTasks.forEach((task, id) => {
+          if (id > commitTaskId) {
+            return;
+          }
+          task();
+          root.commitTasks.delete(id);
+        });
+      } else {
+        const task = root.commitTasks.get(commitTaskId);
+        if (task) {
+          task();
+          root.commitTasks.delete(commitTaskId);
+        }
+      }
+    },
+  );
+}
+
+function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
+  root.timing?.markDiffVdomEnd();
+
+  const commitTaskId = enqueueRemovalTask(root);
+
+  // Unmount still collects removals and runs refs/effects without MTS work.
+  if (!bindPage().isDestroyed()) {
+    sendMTRefInitValueToMainThread();
+  }
+
+  const snapshotPatch = root.takePatch();
+  const patchOptions = takeGlobalPatchOptions();
+  if (!snapshotPatch || (root.disposed && !snapshotPatch.length)) {
+    root.onPreHydrationCommit?.();
+    applyQueuedRefs();
+    return;
+  }
+
+  dispatchRootPatch(root, snapshotPatch, false, commitTaskId, patchOptions);
+  applyQueuedRefs();
 }
 
 let commitHookInstalled = false;
@@ -98,91 +215,19 @@ function replaceCommitHook(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   previousCommit = options[COMMIT];
 
-  hook(
-    options,
-    COMMIT,
-    (
-      originalPreactCommit, // This is actually not used since Preact use `hooks._commit` for callbacks of `useLayoutEffect`.
-      vnode,
-      commitQueue,
-    ) => {
-      // Skip commit phase for MT runtime
-      if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
-        // for testing only
-        commitQueue.length = 0;
-        return;
-      }
+  options[COMMIT] = (vnode, commitQueue) => {
+    // Skip commit phase for MT runtime
+    if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
+      // for testing only
+      commitQueue.length = 0;
+      return;
+    }
 
-      isRendering.value = false;
+    isRendering.value = false;
 
-      // Mark the end of virtual DOM diffing phase for performance tracking
-      pageSnapshotRoot.timing!.markDiffVdomEnd();
-
-      const backgroundSnapshotInstancesToRemove = pageSnapshotRoot.takeRemovals();
-
-      const commitTaskId = genCommitTaskId();
-
-      // Register the commit task
-      pageSnapshotRoot.commitTasks.set(commitTaskId, () => {
-        if (backgroundSnapshotInstancesToRemove.length) {
-          setTimeout(() => {
-            backgroundSnapshotInstancesToRemove.forEach(id => {
-              backgroundSnapshotInstanceManager.values.get(id)?.tearDown();
-            });
-          }, 10000);
-        }
-      });
-
-      // Unmount still collects removals and runs refs/effects without MTS work.
-      if (!bindPage().isDestroyed()) {
-        sendMTRefInitValueToMainThread();
-      }
-
-      // Collect patches for this update
-      const snapshotPatch = pageSnapshotRoot.takePatch();
-      const flushOptions = takeGlobalFlushOptions();
-      const patchOptions = takeGlobalPatchOptions();
-      if (!snapshotPatch) {
-        // before hydration, skip patch
-        applyQueuedRefs();
-        originalPreactCommit?.(vnode, commitQueue);
-        return;
-      }
-
-      const patch: Patch = {
-        id: commitTaskId,
-      };
-      // TODO: check all fields in `flushOptions` from runtime3
-      if (snapshotPatch.length) {
-        patch.snapshotPatch = snapshotPatch;
-      }
-      const patchList: PatchList = {
-        patchList: [patch],
-      };
-      if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
-        flushOptions.emptyPatch = true;
-      }
-      if (!isEmptyObject(flushOptions)) {
-        patchList.flushOptions = flushOptions;
-      }
-      if (delayedRunOnMainThreadData.length) {
-        patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
-      }
-      const obj = commitPatchUpdate(patchList, patchOptions);
-
-      // Send the update to the native layer
-      lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, () => {
-        const commitTask = pageSnapshotRoot.commitTasks.get(commitTaskId);
-        if (commitTask) {
-          commitTask();
-          pageSnapshotRoot.commitTasks.delete(commitTaskId);
-        }
-      });
-
-      applyQueuedRefs();
-      originalPreactCommit?.(vnode, commitQueue);
-    },
-  );
+    flushSnapshotRoot(getCommitRoot<BackgroundSnapshotRoot>(vnode));
+    previousCommit?.(vnode, commitQueue);
+  };
 }
 
 /**
@@ -208,7 +253,7 @@ function removeCommitHookForTesting(): void {
 /**
  * Prepares the patch update for transmission to the native layer
  */
-function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOptions): {
+function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
   data: string;
   patchOptions: PatchOptions;
 } {
@@ -228,10 +273,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: GlobalPatchOption
     patchOptions: PatchOptions;
   } = {
     data: JSON.stringify(patchList),
-    patchOptions: {
-      ...patchOptions,
-      reloadVersion: getReloadVersion(),
-    },
+    patchOptions,
   };
   pageTiming.markTiming('packChangesEnd');
   if (pageTiming.pipeline) {
@@ -265,6 +307,8 @@ function clearCommitTaskId(): void {
 export {
   clearCommitTaskId,
   commitPatchUpdate,
+  dispatchRootPatch,
+  enqueueRemovalTask,
   genCommitTaskId,
   removeCommitHookForTesting,
   replaceCommitHook,

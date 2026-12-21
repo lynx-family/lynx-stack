@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { PageTiming } from '../../core/performance.js';
+import type { RefOwner } from '../prop-adapters/ref.js';
 import { getSpreadRefFromValue, queueRefAttrUpdate } from '../prop-adapters/ref.js';
 import { isSpreadRecord } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -45,7 +46,7 @@ function normalizeAttributeSlots(rawSlots: readonly unknown[]): SerializableValu
 }
 
 function queuePlannedRefAttributeSlotUpdates(
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   attrPlan: readonly (number | EtAttrAdapter)[],
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
@@ -116,7 +117,7 @@ export function prepareAttributeSlots(
 
 export function queueRefAttributeSlotUpdates(
   templateKey: string,
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
   attributePlan?: EtAttrPlan,

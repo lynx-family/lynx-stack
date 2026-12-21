@@ -1,7 +1,8 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { BackgroundSnapshotInstance } from './snapshot/snapshot/backgroundSnapshot.js';
+import { pageSnapshotRoot } from './snapshot/snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotInstance } from './snapshot/snapshot/backgroundSnapshot.js';
 import { SnapshotInstance } from './snapshot/snapshot/snapshot.js';
 
 /**
@@ -32,7 +33,7 @@ function setRoot(root: typeof __root): void {
 if (typeof __MAIN_THREAD__ !== 'undefined' && __MAIN_THREAD__) {
   setRoot(new SnapshotInstance('root'));
 } else if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
-  setRoot(new BackgroundSnapshotInstance('root'));
+  setRoot(pageSnapshotRoot.createElement('root'));
 }
 
 export { __root, setRoot };
