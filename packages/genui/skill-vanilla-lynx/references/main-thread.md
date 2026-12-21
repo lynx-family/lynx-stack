@@ -314,12 +314,12 @@ function applyStatePatch(patch) {
 
 Route flushes according to what triggered the update:
 
-| Update origin                                                                                             | Flush and mutation rule                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial render (`__RenderPage`)                                                                           | Rely on the SDK default flush; omit `__FlushElementTree()`.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Host lifecycle updates (`__UpdatePage`, `__UpdateGlobalProps`)                                            | Patch existing nodes and flush once after the batch (forward originating `options` to `flushElementTree(options)` when using `@lynx-js/lynx-runtime`).                                                                                                                                                                                                                                                                                                            |
-| Discrete actions (`tap`, `PatchFromBackground`)                                                           | Patch in place and call `__FlushElementTree()` once after the batch.                                                                                                                                                                                                                                                                                                                                                                                              |
-| Synchronous scroll, animation, transition, and gesture callbacks (`scroll*`, `animation*`, `transition*`) | Never call `__AppendElement`, `__RemoveElement`, `__ReplaceElements`, or `__FlushElementTree()` synchronously. Keep show/hide UI mounted and toggle classes/`opacity`, coalescing optionless flushes to the next frame via `requestNextFlush()` (with `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper. Defer unavoidable structural swaps or animation restarts (mutation + flush) into `requestAnimationFrame` with a generation guard. |
+| Update origin                                                                                                        | Flush and mutation rule                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial render (`__RenderPage`)                                                                                      | Rely on the SDK default flush; omit `__FlushElementTree()`.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Host lifecycle updates (`__UpdatePage`, `__UpdateGlobalProps`)                                                       | Patch existing nodes and flush once after the batch (forward originating `options` to `flushElementTree(options)` when using `@lynx-js/lynx-runtime`).                                                                                                                                                                                                                                                                                                            |
+| Discrete actions (`tap`, `PatchFromBackground`)                                                                      | Patch in place and call `__FlushElementTree()` once after the batch.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Synchronous scroll, animation, transition, and continuous gesture callbacks (`scroll*`, `animation*`, `transition*`) | Never call `__AppendElement`, `__RemoveElement`, `__ReplaceElements`, or `__FlushElementTree()` synchronously. Keep show/hide UI mounted and toggle classes/`opacity`, coalescing optionless flushes to the next frame via `requestNextFlush()` (with `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper. Defer unavoidable structural swaps or animation restarts (mutation + flush) into `requestAnimationFrame` with a generation guard. |
 
 Deferring only the flush (including `requestNextFlush()`) does **not** make synchronous node removal inside a scroll or animation callback safe; move tree-membership changes out of the callback as well. Track pending `requestAnimationFrame` IDs with `null` and test `!== null` (never truthiness), because main-thread rAF IDs can start at `0`. Cancel pending frames during `__DestroyLifetime` cleanup.
 
@@ -336,15 +336,19 @@ function scheduleFlush() {
   });
 }
 
-function cancelPendingFrames() {
+function invalidatePendingTransition() {
   transitionGeneration += 1;
-  if (pendingFlushId !== null) {
-    cancelAnimationFrame(pendingFlushId);
-    pendingFlushId = null;
-  }
   if (pendingTransitionId !== null) {
     cancelAnimationFrame(pendingTransitionId);
     pendingTransitionId = null;
+  }
+}
+
+function cancelPendingFrames() {
+  invalidatePendingTransition();
+  if (pendingFlushId !== null) {
+    cancelAnimationFrame(pendingFlushId);
+    pendingFlushId = null;
   }
 }
 
@@ -360,14 +364,14 @@ function onScroll(event) {
 }
 
 // Defer structural subtree replacement + flush out of animationend.
+// Also call invalidatePendingTransition() when a new transition, state switch,
+// or reload supersedes the current panel.
 function onExitAnimationEnd() {
-  const generation = ++transitionGeneration;
-  if (pendingTransitionId !== null) {
-    cancelAnimationFrame(pendingTransitionId);
-  }
+  invalidatePendingTransition();
+  const generation = transitionGeneration;
   pendingTransitionId = requestAnimationFrame(() => {
-    pendingTransitionId = null;
     if (generation !== transitionGeneration) return;
+    pendingTransitionId = null;
     commitNextPanel();
     __FlushElementTree();
   });

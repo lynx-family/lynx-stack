@@ -118,8 +118,12 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).toContain('LynxRuntime.onUpdateData');
       expect(prompt).toContain('LynxRuntime.flushElementTree(options)');
       expect(prompt).toContain('LynxRuntime.requestNextFlush()');
+      expect(prompt).toContain(
+        'never flush synchronously; coalesce into the next frame with LynxRuntime.requestNextFlush()',
+      );
       expect(prompt).toContain('LynxRuntime.onDestroy');
       expect(prompt).toContain('##### Host Callback Reentrancy');
+      expect(prompt).toContain('Never mutate tree membership');
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );
