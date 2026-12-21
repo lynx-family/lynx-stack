@@ -203,6 +203,48 @@ impl MainThreadWasmContext {
     }
   }
 
+  /// Clears every event binding on one element: handler names, worklets and
+  /// callbacks registered through `__AddEventListener`, in every event type
+  /// including `global-bindevent`. Backs `__RemoveEventListeners`.
+  ///
+  /// Descendants are left untouched. Returns the names of the events that had a
+  /// binding, so the caller can update state kept outside this context, such as
+  /// exposure observation for `uiappear` / `uidisappear`.
+  pub fn remove_all_events(&mut self, unique_id: usize) -> Vec<String> {
+    let removed = match self.get_element_data_by_unique_id(unique_id) {
+      Some(binding) => binding.borrow_mut().event_handlers_map.take(),
+      None => None,
+    };
+    let Some(removed) = removed else {
+      return vec![];
+    };
+
+    let mut cleared: Vec<String> = vec![];
+    for (event_name, store) in removed.iter() {
+      let had_handler = !store.framework_cross_thread_identifier.is_empty()
+        || !store.framework_run_worklet_identifier.is_empty()
+        || store
+          .closure_identifier
+          .values()
+          .any(|list| !list.is_empty());
+      if !had_handler {
+        continue;
+      }
+      cleared.push(event_name.clone());
+      if let Some(ids) = self.global_bind_events.get_mut(event_name) {
+        ids.remove(&unique_id);
+      }
+      if constants::ELEMENT_REACTIVE_EVENTS.contains(event_name.as_str()) {
+        if let Some(element) = self.unique_id_to_dom_map.get(&unique_id) {
+          let _ = self
+            .mts_binding
+            .disable_element_event(element, event_name.as_str());
+        }
+      }
+    }
+    cleared
+  }
+
   fn update_global_bind_events(&mut self, unique_id: usize, event_name: &str, has_handler: bool) {
     if has_handler {
       self

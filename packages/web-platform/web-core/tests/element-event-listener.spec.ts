@@ -523,6 +523,144 @@ describe('__AddEventListener / __RemoveEventListener', () => {
     });
   });
 
+  describe('__RemoveEventListeners', () => {
+    test('is exposed on the element API surface', () => {
+      expect(typeof mts.__RemoveEventListeners).toBe('function');
+    });
+
+    test('removes every callback on the element', async () => {
+      const node = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      const onBubble = rstest.fn();
+      const onCapture = rstest.fn();
+      const onOther = rstest.fn();
+
+      mts.__AddEventListener(node, 'tap', onBubble, {});
+      mts.__AddEventListener(node, 'tap', onCapture, { capture: true });
+      mts.__AddEventListener(node, 'tap', rstest.fn(), { once: true });
+      mts.__AddEventListener(node, 'longpress', onOther, {});
+      mts.__RemoveEventListeners(node);
+      await clickOn(node);
+      node.dispatchEvent(
+        new (globalThis as any).Event('longpress', { bubbles: true }),
+      );
+      await queuedCallbacksDone();
+
+      expect(onBubble).not.toHaveBeenCalled();
+      expect(onCapture).not.toHaveBeenCalled();
+      expect(onOther).not.toHaveBeenCalled();
+    });
+
+    test('removes handler names and worklets bound through __AddEvent', async () => {
+      const node = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      const publishEvent = rstest.spyOn(mtsBinding, 'publishEvent')
+        .mockImplementation(() => {});
+      const runWorklet = rstest.spyOn(mtsBinding, 'runWorklet')
+        .mockImplementation(() => {});
+
+      mts.__AddEvent(node, 'bindEvent', 'tap', 'tapHandler');
+      mts.__AddEvent(node, 'capture-bind', 'tap', {
+        type: 'worklet',
+        value: {},
+      });
+      await clickOn(node);
+      expect(publishEvent).toHaveBeenCalledTimes(1);
+      expect(runWorklet).toHaveBeenCalledTimes(1);
+
+      mts.__RemoveEventListeners(node);
+      await clickOn(node);
+
+      expect(publishEvent).toHaveBeenCalledTimes(1);
+      expect(runWorklet).toHaveBeenCalledTimes(1);
+      expect(mts.__GetEvents(node)).toStrictEqual([]);
+      publishEvent.mockRestore();
+      runWorklet.mockRestore();
+    });
+
+    test('removes global-bind handlers', async () => {
+      const node = mts.__CreateView(0);
+      const other = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      rootDom.appendChild(other);
+      const publishEvent = rstest.spyOn(mtsBinding, 'publishEvent')
+        .mockImplementation(() => {});
+
+      mts.__AddEvent(node, 'global-bindEvent', 'tap', 'globalHandler');
+      await clickOn(other);
+      expect(publishEvent).toHaveBeenCalledTimes(1);
+
+      mts.__RemoveEventListeners(node);
+      await clickOn(other);
+
+      expect(publishEvent).toHaveBeenCalledTimes(1);
+      publishEvent.mockRestore();
+    });
+
+    test('skips callbacks a dispatch in progress has not run yet', async () => {
+      const node = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      const order: string[] = [];
+
+      mts.__AddEventListener(node, 'tap', () => {
+        order.push('first');
+        mts.__RemoveEventListeners(node);
+      }, {});
+      mts.__AddEventListener(node, 'tap', () => order.push('second'), {});
+      await clickOn(node);
+      expect(order).toStrictEqual(['first']);
+
+      await clickOn(node);
+      expect(order).toStrictEqual(['first']);
+    });
+
+    test('leaves descendants and other elements alone', async () => {
+      const parent = mts.__CreateView(0);
+      const child = mts.__CreateView(0);
+      mts.__AppendElement(parent, child);
+      rootDom.appendChild(parent);
+      const onParent = rstest.fn();
+      const onChild = rstest.fn();
+
+      mts.__AddEventListener(parent, 'tap', onParent, {});
+      mts.__AddEventListener(child, 'tap', onChild, {});
+      mts.__RemoveEventListeners(parent);
+      await clickOn(child);
+
+      expect(onChild).toHaveBeenCalledTimes(1);
+      expect(onParent).not.toHaveBeenCalled();
+    });
+
+    test('listeners can be registered again afterwards', async () => {
+      const node = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      const handler = rstest.fn();
+      const onceHandler = rstest.fn();
+
+      mts.__AddEventListener(node, 'tap', handler, {});
+      mts.__AddEventListener(node, 'tap', onceHandler, { once: true });
+      mts.__RemoveEventListeners(node);
+      mts.__AddEventListener(node, 'tap', handler, {});
+      // A stale `once` wrapper must not make this look like a duplicate.
+      mts.__AddEventListener(node, 'tap', onceHandler, { once: true });
+      await clickOn(node);
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(onceHandler).toHaveBeenCalledTimes(1);
+    });
+
+    test('is a no-op on an element without listeners or a unique id', () => {
+      const node = mts.__CreateView(0);
+      rootDom.appendChild(node);
+      const foreign = document.createElement('div');
+
+      expect(() => {
+        mts.__RemoveEventListeners(node);
+        mts.__RemoveEventListeners(foreign);
+      }).not.toThrow();
+    });
+  });
+
   describe('elements without a Lynx unique id', () => {
     test('are ignored instead of sharing a registry key', async () => {
       // Elements not built through the Element PAPIs carry no unique id. Keying

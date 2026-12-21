@@ -31,6 +31,7 @@ import type {
   NextElementPAPI,
   RemoveElementPAPI,
   RemoveEventListenerPAPI,
+  RemoveEventListenersPAPI,
   ReplaceElementPAPI,
   ReplaceElementsPAPI,
   SetConfigPAPI,
@@ -83,6 +84,8 @@ export const __AddEvent: AddEventPAPI = () => {
 export const __AddEventListener: AddEventListenerPAPI = () => {};
 
 export const __RemoveEventListener: RemoveEventListenerPAPI = () => {};
+
+export const __RemoveEventListeners: RemoveEventListenersPAPI = () => {};
 
 export const __GetEvent: GetEventPAPI = () => {
   throw new Error('__GetEvent is not implemented in SSR');

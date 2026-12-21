@@ -174,11 +174,12 @@ export function createElementAPI(
       }
     }
   };
-  const { __AddEventListener, __RemoveEventListener } =
+  const { __AddEventListener, __RemoveEventListener, __RemoveEventListeners } =
     createElementEventListenerAPIs(mtsBinding);
   return {
     __AddEventListener,
     __RemoveEventListener,
+    __RemoveEventListeners,
     __CreateView(parentComponentUniqueId: number) {
       const dom = document.createElement('x-view') as DecoratedHTMLElement;
       dom[uniqueIdSymbol] = wasmContext.create_element_common(
