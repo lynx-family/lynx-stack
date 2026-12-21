@@ -8,8 +8,15 @@ and host compatibility) is owned by the `lynx-xml` skill
 
 ## Two Ways to Wire Vanilla Lynx into `.lynxml`
 
+Prefer ordering top-level sections as `<style>`, optional `<page>`,
+`<script thread="main">`, and optional `<script thread="background">` directly
+inside `<lynx>`. Placing `<style>` first lets engines dispatch CSS parsing in
+parallel as soon as the stylesheet block is read while continuing to parse the
+rest of the document.
+
 1. **With a declarative `<page>` initial tree** (when `<page>` is used):
-   - Place the static initial tree in `<page>` directly inside `<lynx>`.
+   - Place optional `<style>` first, then the static initial tree in `<page>`
+     directly inside `<lynx>`.
    - In `<script thread="main">`, read the existing page inside the first
      render callback with `const page = __GetPageElement()`, locate dynamic
      nodes with `__QuerySelector(page, "#id", {})`, bind events, and mutate
@@ -75,8 +82,9 @@ when `<page>` is omitted, whitespace-only `engine-version`, and literal closing
 tags containing whitespace such as `</script >` or `</style >`),
 `npx @lynx-js/lynx-xml check <file|->` validates the shared container and
 `<page>` rules. Both checkers follow `@lynx-js/lynx-xml/parser` in allowing
-arbitrary section order and omitted doctypes, but standalone documents delivered
-to Native hosts should still start with `<!doctype lynx>`.
+arbitrary section order and omitted doctypes, though placing `<style>` first is
+recommended for parallel CSS parsing and standalone documents delivered to
+Native hosts should still start with `<!doctype lynx>`.
 
 - When authoring or modifying a document, fix reported issues and re-run the
   check until it exits `0`.
