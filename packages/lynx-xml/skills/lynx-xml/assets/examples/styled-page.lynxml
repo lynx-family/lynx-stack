@@ -1,11 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="page">
-  <view class="card">
-    <text class="title">Hello</text>
-    <text class="subtitle">Static declarative page with styles</text>
-  </view>
-</page>
 <style>
 .page {
   display: flex;
@@ -32,4 +26,10 @@
   color: #475569;
 }
 </style>
+<page class="page">
+  <view class="card">
+    <text class="title">Hello</text>
+    <text class="subtitle">Static declarative page with styles</text>
+  </view>
+</page>
 </lynx>

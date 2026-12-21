@@ -117,15 +117,22 @@ describe('compileLynxXMLPage', () => {
     expect(doc.style).toBeUndefined();
   });
 
-  it('preserves metadata and raw sections and registers page creation first', () => {
+  it('preserves metadata and raw sections, places style first, and registers page creation first', () => {
     const main = 'throw new Error("must not execute while transforming");';
     const background = '\nconst value = 42;\n';
-    const doc = standalone(
+    const compiled = compileLynxXMLPage(
       '<lynx engine-version="4.1" config=\'{"title":"It\\u0027s a card"}\'>'
         + '<style></style><script thread="main">' + main + '</script>'
         + '<page><view /></page>'
         + '<script thread="background">' + background + '</script></lynx>',
     );
+    if (!compiled.success) throw new Error(compiled.message);
+    expect(compiled.xml.indexOf('<style>')).toBeLessThan(
+      compiled.xml.indexOf('<script thread="main">'),
+    );
+    const doc = parseLynxXML(compiled.xml);
+    if (!doc.success) throw new Error(doc.error.formattedMessage);
+    if (doc.page) throw new Error('Unexpected declarative page in output');
     expect(doc.engineVersion).toBe('4.1');
     expect(doc.config).toEqual({ title: 'It\'s a card' });
     expect(doc.mainThreadScript).toContain('__RenderPage');

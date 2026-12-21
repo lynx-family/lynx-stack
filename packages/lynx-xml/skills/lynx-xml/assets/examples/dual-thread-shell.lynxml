@@ -1,9 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="page">
-  <view id="stage" class="stage" />
-  <text id="status">Ready</text>
-</page>
 <style>
 .page {
   display: flex;
@@ -15,6 +11,10 @@
   flex: 1;
 }
 </style>
+<page class="page">
+  <view id="stage" class="stage" />
+  <text id="status">Ready</text>
+</page>
 <script thread="main">
 // Main-thread script attaches to the initial tree and handles UI updates.
 </script>

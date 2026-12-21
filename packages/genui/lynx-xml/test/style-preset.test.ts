@@ -212,13 +212,26 @@ throw new Error("must not execute");`;
   );
 });
 
-test('injects a single style section when a direct document has none', () => {
+test('injects a single style section first when a document has none', () => {
   const source =
-    '<!doctype lynx><lynx engine-version="4.2"><script thread="main">__SetClasses(page, `flex p-4`);</script></lynx>';
+    '<!doctype lynx><!-- <lynx> --><lynx engine-version="4.2" config=\'{"note": ">"}\'><script thread="main">__SetClasses(page, `flex p-4`);</script></lynx>';
   const result = applyLynxXmlStylePreset(source);
   expect(result.match(/<style>/gu)).toHaveLength(1);
   expect(result).toContain('.flex { display: flex; }');
   expect(result).toContain('.p-4 { padding: 16px; }');
+  expect(result.indexOf('<style>')).toBeLessThan(
+    result.indexOf('<script thread="main">'),
+  );
+  expect(result.indexOf('config=\'{"note": ">"}\'>')).toBeLessThan(
+    result.indexOf('<style>'),
+  );
+
+  const assembled = assembleLynxXmlArtifact(document('<view class="p-4"/>'), {
+    stylePreset: 'default',
+  });
+  expect(assembled.text.indexOf('<style>')).toBeLessThan(
+    assembled.text.indexOf('<page>'),
+  );
 });
 
 test('selects preset prompt guidance independently of Page', () => {
