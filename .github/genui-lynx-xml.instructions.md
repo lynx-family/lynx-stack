@@ -17,8 +17,9 @@ passes original model responses to `assembleLynxXmlArtifact`; routes and Bench
 adapters import normalization from the protocol package without old-path forwarding
 modules. Document-level validation does not establish JS,
 CSS, or runtime correctness. The public GenUI package must declare dependencies
-left external by the Lynx XML library, including `eslint-scope`, so the root subpath
-works in production installs without workspace devDependencies.
+left external by the Lynx XML library, including `eslint-scope` and
+`@lynx-js/lynx-xml`, so these subpaths work in production installs without
+workspace devDependencies.
 
 Generate exactly one declarative `<page>`. Use `@lynx-js/lynx-xml/parser`
 (`parseLynxXML` and `validateLynxXMLPage`) for document and page validation, and

@@ -11,9 +11,9 @@ import mainRuntime from '@lynx-js/lynx-runtime/iife/mts?raw';
 import runtimePackage from '@lynx-js/lynx-runtime/package.json' with {
   type: 'json',
 };
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+import type { LynxXMLElementNode } from '@lynx-js/lynx-xml/parser';
 
-import { parseLynxXML, validateLynxXMLPage } from './_lynx-xml.js';
-import type { LynxXMLElementNode } from './_lynx-xml.js';
 import { extractLynxXmlArtifact } from './output.js';
 import { generatePresetStyles, validateStylePreset } from './style-preset.js';
 import type { LynxXmlStylePreset } from './style-preset.js';

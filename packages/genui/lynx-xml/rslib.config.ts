@@ -14,23 +14,13 @@ const dts = {
   ),
 };
 
+const lynxXmlExternals = [
+  '@lynx-js/lynx-xml/parser',
+  '@lynx-js/lynx-xml/transform',
+];
+
 const config: RslibConfig = defineConfig({
   lib: [
-    {
-      id: 'shared',
-      format: 'esm',
-      syntax: 'es2022',
-      source: {
-        entry: {
-          '_lynx-xml': './src/_lynx-xml.ts',
-        },
-        tsconfigPath: './tsconfig.build.json',
-      },
-      output: {
-        autoExternal: false,
-      },
-      dts: false,
-    },
     {
       id: 'index',
       format: 'esm',
@@ -43,9 +33,9 @@ const config: RslibConfig = defineConfig({
       },
       output: {
         autoExternal: false,
-        // Keep CommonJS eslint-scope external for server bundling and share the
-        // bundled parser chunk with the lightweight ./output entry.
-        externals: ['eslint-scope', './_lynx-xml.js'],
+        // Keep CommonJS eslint-scope external for server bundling and rely on
+        // @lynx-js/genui's declared @lynx-js/lynx-xml dependency across entries.
+        externals: ['eslint-scope', ...lynxXmlExternals],
       },
       dts,
     },
@@ -61,7 +51,7 @@ const config: RslibConfig = defineConfig({
       },
       output: {
         autoExternal: false,
-        externals: ['./_lynx-xml.js'],
+        externals: lynxXmlExternals,
       },
       dts,
     },

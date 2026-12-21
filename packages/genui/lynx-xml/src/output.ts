@@ -2,11 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import {
-  compileLynxXMLPage,
-  parseLynxXML,
-  validateLynxXMLPage,
-} from './_lynx-xml.js';
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 const LYNX_XML_DOCTYPE = '<!doctype lynx>';
 const LYNX_XML_ROOT_END = '</lynx>';

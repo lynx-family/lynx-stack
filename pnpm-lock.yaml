@@ -1391,6 +1391,9 @@ importers:
       '@lynx-js/lynx-ui':
         specifier: '>=3.133.0'
         version: 3.135.4(@lynx-js/react@packages+react)(@lynx-js/types@4.1.0)(@types/react@18.3.31)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@lynx-js/lynx-xml':
+        specifier: workspace:*
+        version: link:../lynx-xml
       '@lynx-js/react-rsbuild-plugin':
         specifier: workspace:^
         version: link:../rspeedy/plugin-react
