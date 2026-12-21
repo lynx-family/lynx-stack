@@ -117,7 +117,9 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).toContain('LynxRuntime.onRenderPage');
       expect(prompt).toContain('LynxRuntime.onUpdateData');
       expect(prompt).toContain('LynxRuntime.flushElementTree(options)');
+      expect(prompt).toContain('LynxRuntime.requestNextFlush()');
       expect(prompt).toContain('LynxRuntime.onDestroy');
+      expect(prompt).toContain('##### Host Callback Reentrancy');
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );

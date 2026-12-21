@@ -12,7 +12,7 @@ Read [`element-papi.md`](element-papi.md) for the main-thread JS environment, fu
 - Render initial data from `__RenderPage` (and initial host `lynx.__globalProps ?? {}` when needed).
 - Apply later engine data from `__UpdatePage` and `__UpdateGlobalProps` to the UI tree.
 - Register `__DestroyLifetime` on `lynx.getNative()` to remove runtime and node listeners.
-- Rely on the SDK default flush for initial `renderPage`; call `__FlushElementTree()` after later UI mutations.
+- Rely on the SDK default flush for initial `renderPage`; flush later UI mutations once per batch, and defer flushes (and any structural tree edits) out of synchronous scroll, animation, and transition callbacks.
 - For background-thread workflows, heavy business logic, timers, async requests, or native calls, read [`background.md`](background.md).
 
 ## System Metadata
@@ -252,7 +252,7 @@ engine.addEventListener(renderPageEventName, onRenderPage);
 
 ## Update
 
-Every update after the initial render mutates the existing tree on the main thread and calls `__FlushElementTree()`. Choose the update driver based on where the new data originates.
+Updates after the initial render mutate the existing tree on the main thread and submit a flush appropriate to the update driver. Choose the update driver based on where the new data originates.
 
 ### Incremental Updates and Performance
 
@@ -309,6 +309,72 @@ function applyStatePatch(patch) {
   if (dirty) __FlushElementTree();
 }
 ```
+
+### Flush Timing and Synchronous Host Callbacks
+
+Route flushes according to what triggered the update:
+
+| Update origin                                                                                             | Flush and mutation rule                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial render (`__RenderPage`)                                                                           | Rely on the SDK default flush; omit `__FlushElementTree()`.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Host lifecycle updates (`__UpdatePage`, `__UpdateGlobalProps`)                                            | Patch existing nodes and flush once after the batch (forward originating `options` to `flushElementTree(options)` when using `@lynx-js/lynx-runtime`).                                                                                                                                                                                                                                                                                                            |
+| Discrete actions (`tap`, `PatchFromBackground`)                                                           | Patch in place and call `__FlushElementTree()` once after the batch.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Synchronous scroll, animation, transition, and gesture callbacks (`scroll*`, `animation*`, `transition*`) | Never call `__AppendElement`, `__RemoveElement`, `__ReplaceElements`, or `__FlushElementTree()` synchronously. Keep show/hide UI mounted and toggle classes/`opacity`, coalescing optionless flushes to the next frame via `requestNextFlush()` (with `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper. Defer unavoidable structural swaps or animation restarts (mutation + flush) into `requestAnimationFrame` with a generation guard. |
+
+Deferring only the flush (including `requestNextFlush()`) does **not** make synchronous node removal inside a scroll or animation callback safe; move tree-membership changes out of the callback as well. Track pending `requestAnimationFrame` IDs with `null` and test `!== null` (never truthiness), because main-thread rAF IDs can start at `0`. Cancel pending frames during `__DestroyLifetime` cleanup.
+
+```javascript
+let pendingFlushId = null;
+let pendingTransitionId = null;
+let transitionGeneration = 0;
+
+function scheduleFlush() {
+  if (pendingFlushId !== null) return;
+  pendingFlushId = requestAnimationFrame(() => {
+    pendingFlushId = null;
+    __FlushElementTree();
+  });
+}
+
+function cancelPendingFrames() {
+  transitionGeneration += 1;
+  if (pendingFlushId !== null) {
+    cancelAnimationFrame(pendingFlushId);
+    pendingFlushId = null;
+  }
+  if (pendingTransitionId !== null) {
+    cancelAnimationFrame(pendingTransitionId);
+    pendingTransitionId = null;
+  }
+}
+
+let fadeVisible = false;
+
+// Keep scroll-edge overlays mounted from initial render; toggle classes/opacity.
+function onScroll(event) {
+  const showFade = (event.detail?.scrollTop ?? 0) > 8;
+  if (showFade === fadeVisible) return;
+  fadeVisible = showFade;
+  __SetClasses(topFade, showFade ? 'edge-fade edge-fade-visible' : 'edge-fade');
+  scheduleFlush();
+}
+
+// Defer structural subtree replacement + flush out of animationend.
+function onExitAnimationEnd() {
+  const generation = ++transitionGeneration;
+  if (pendingTransitionId !== null) {
+    cancelAnimationFrame(pendingTransitionId);
+  }
+  pendingTransitionId = requestAnimationFrame(() => {
+    pendingTransitionId = null;
+    if (generation !== transitionGeneration) return;
+    commitNextPanel();
+    __FlushElementTree();
+  });
+}
+```
+
+Call `cancelPendingFrames()` inside `cleanupLifecycle()` during `__DestroyLifetime` teardown alongside listener removal.
 
 ### Engine-Driven Update
 

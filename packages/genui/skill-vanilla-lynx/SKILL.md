@@ -44,7 +44,15 @@ the `lynx-xml` skill (`@lynx-js/lynx-xml/skill`).
 - Rely on the SDK flush for initial render. For later UI updates, retain
   existing nodes and patch changed text, classes, styles, or attributes in place
   instead of clearing and rebuilding containers on incremental state changes,
-  then call `__FlushElementTree()` once after the batch.
+  then flush once after the batch.
+- Never insert, remove, or replace nodes (`__AppendElement`, `__RemoveElement`,
+  `__ReplaceElements`) or call `__FlushElementTree()` synchronously inside
+  main-thread scroll, animation, or transition callbacks: keep show/hide UI
+  mounted and toggle classes/`opacity`, coalesce optionless UI flushes into the
+  next frame via `requestNextFlush()` (with `@lynx-js/lynx-runtime`) or a
+  single-slot `requestAnimationFrame` helper, and defer unavoidable structural
+  swaps or animation restarts (mutation + flush) into `requestAnimationFrame`
+  with teardown cancellation.
 - Keep `.lynxml` source lean (do not inline large Base64 fonts or images),
   create modals or off-screen subtrees lazily on demand, and defer
   non-first-screen background work or external bundle loading until after first
@@ -74,7 +82,7 @@ explicit constraints rather than replacing them with generic guidance.
 | Task                                                                        | Read                             |
 | --------------------------------------------------------------------------- | -------------------------------- |
 | Main-thread runtime globals, Element PAPI APIs, text and image updates      | `references/element-papi.md`     |
-| Element listener contracts and common options                               | `references/element-events.md`   |
+| Element listener contracts, options, and host callback reentrancy           | `references/element-events.md`   |
 | Manual `__CreatePage` tree building, lifecycle hooks, and updates           | `references/main-thread.md`      |
 | Contexts, Engine/Native events, cross-thread bridges, and propagation PAPIs | `references/event.md`            |
 | Heavier business logic in the background script                             | `references/background.md`       |
