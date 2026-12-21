@@ -10,6 +10,7 @@
 // backend registers the main-thread prepare handler under.
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
+const SECTION_MAP_KEY = '__sectionMap';
 const SECTION_CSS = 'CSS';
 const LYNX_LAZY_SYNC_TIMEOUT_SECONDS = 5;
 const PREPARE_LAZY_BUNDLE_MTS = 'rLynxPrepareLazyBundleMTS';
@@ -79,6 +80,30 @@ export const makeSyncThen = function<T>(result: T): Promise<T>['then'] {
 
 export type LazyBundleMode = 'sync' | 'async';
 
+function resolveBackgroundSection(bundleName: string): string {
+  const getCustomSectionSync = (
+    lynx as unknown as {
+      getCustomSectionSync?: (
+        key: string,
+        bundleName?: string,
+      ) => Record<string, unknown> | null | undefined;
+    }
+  ).getCustomSectionSync;
+  if (typeof getCustomSectionSync === 'function') {
+    try {
+      const sectionMap = getCustomSectionSync.call(
+        lynx,
+        SECTION_MAP_KEY,
+        bundleName,
+      );
+      if (sectionMap && typeof sectionMap[SECTION_BACKGROUND] === 'string') {
+        return sectionMap[SECTION_BACKGROUND];
+      }
+    } catch {}
+  }
+  return SECTION_BACKGROUND;
+}
+
 // loadScript a background section with `globalThis.globDynamicComponentEntry`
 // set to `entry` (restored after). The bundle's wrapper reads it once as
 // `g.globDynamicComponentEntry || '__Card__'`, so without this its modules — and
@@ -88,7 +113,7 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
   const previous = g.globDynamicComponentEntry;
   g.globDynamicComponentEntry = entry;
   try {
-    return lynx.loadScript<T>(SECTION_BACKGROUND, { bundleName });
+    return lynx.loadScript<T>(resolveBackgroundSection(bundleName), { bundleName });
   } finally {
     g.globDynamicComponentEntry = previous;
   }

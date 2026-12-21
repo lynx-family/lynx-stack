@@ -8,7 +8,8 @@
 // flipped per test — `cases.test.ts` runs all cases in the same process,
 // so env mutations would leak.
 
-import { mkdtempSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,7 @@ const CONTEXT = dirname(fileURLToPath(import.meta.url));
 interface CapturedEncode {
   outputName: string;
   customSections: Record<string, { content: unknown; encoding?: string }>;
+  tasmSections: Record<string, unknown>;
 }
 
 function captureBeforeEmit() {
@@ -33,12 +35,19 @@ function captureBeforeEmit() {
     compiler.hooks.thisCompilation.tap('cap', (compilation) => {
       const hooks = LynxTemplatePlugin.getLynxTemplatePluginHooks(compilation);
       hooks.beforeEmit.tapPromise('cap', (args) => {
+        const tasmSections: Record<string, unknown> = {};
+        for (const asset of compilation.getAssets()) {
+          if (asset.info['lynx:tasm-section']) {
+            tasmSections[asset.name] = asset.info['lynx:tasm-section'];
+          }
+        }
         captured.push({
           outputName: args.outputName,
           customSections: args.finalEncodeOptions.customSections as Record<
             string,
             { content: unknown; encoding?: string }
           >,
+          tasmSections,
         });
         return Promise.resolve(args);
       });
@@ -177,5 +186,84 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     expect(lazy?.customSections['main-thread']).toEqual({
       content: '(function () {})',
     });
+  });
+
+  test('hashes background section, emits __sectionMap + compat forwarder, and restamps tasm-section', async () => {
+    const { captured, plugin } = captureBeforeEmit();
+    await runWebpack(buildConfig(plugin, 'production', FIXTURE_ENTRY));
+    const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
+    expect(lazy).toBeDefined();
+
+    const sectionMap = lazy!.customSections['__sectionMap']?.content as
+      | Record<string, string>
+      | undefined;
+    expect(sectionMap?.['background']).toMatch(/^background\.[0-9a-f]{8}$/);
+
+    const hashedName = sectionMap!['background']!;
+    const bgContent = lazy!.customSections[hashedName]?.content;
+    expect(typeof bgContent).toBe('string');
+
+    const expectedHash = createHash('sha256')
+      .update(bgContent as string)
+      .digest('hex')
+      .slice(0, 8);
+    expect(hashedName).toBe(`background.${expectedHash}`);
+
+    const forwarder = lazy!.customSections['background']?.content;
+    expect(typeof forwarder).toBe('string');
+    expect(forwarder).toContain(
+      `lynx.loadScript(${JSON.stringify(hashedName)}`,
+    );
+    expect(forwarder).toContain('bundleName: globDynamicComponentEntry');
+
+    const bgTasmSections = Object.values(lazy!.tasmSections).filter(
+      (v) =>
+        Array.isArray(v) && v[0] === 'customSections' && v[1] === hashedName,
+    );
+    expect(bgTasmSections.length).toBe(1);
+  });
+
+  test('produces different hashed background section names when background content changes', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'tmpl-bg-hash-'));
+    const entryA = join(tmp, 'entry-a.js');
+    const entryB = join(tmp, 'entry-b.js');
+    const chunkA = join(tmp, 'chunk-a.js');
+    const chunkB = join(tmp, 'chunk-b.js');
+    writeFileSync(chunkA, 'export const version = "v1";\n');
+    writeFileSync(chunkB, 'export const version = "v2";\n');
+    writeFileSync(
+      entryA,
+      `void import(/* webpackChunkName: 'foo:background' */ ${
+        JSON.stringify(chunkA)
+      });\n`,
+    );
+    writeFileSync(
+      entryB,
+      `void import(/* webpackChunkName: 'foo:background' */ ${
+        JSON.stringify(chunkB)
+      });\n`,
+    );
+
+    const capA = captureBeforeEmit();
+    await runWebpack(buildConfig(capA.plugin, 'production', entryA));
+    const capB = captureBeforeEmit();
+    await runWebpack(buildConfig(capB.plugin, 'production', entryB));
+
+    const lazyA = capA.captured.find((c) =>
+      c.outputName.startsWith('lazy-bundle/')
+    );
+    const lazyB = capB.captured.find((c) =>
+      c.outputName.startsWith('lazy-bundle/')
+    );
+    const hashA = (
+      lazyA?.customSections['__sectionMap']?.content as Record<string, string>
+    )?.['background'];
+    const hashB = (
+      lazyB?.customSections['__sectionMap']?.content as Record<string, string>
+    )?.['background'];
+
+    expect(hashA).toMatch(/^background\.[0-9a-f]{8}$/);
+    expect(hashB).toMatch(/^background\.[0-9a-f]{8}$/);
+    expect(hashA).not.toBe(hashB);
   });
 });

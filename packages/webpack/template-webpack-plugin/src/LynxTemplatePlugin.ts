@@ -4,6 +4,7 @@
 
 /// <reference types="node" preserve="true" />
 
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import type {
@@ -540,6 +541,39 @@ export class LynxTemplatePlugin {
 
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
+const SECTION_MAP_KEY = '__sectionMap';
+const SECTION_HASH_LENGTH = 8;
+
+// Backward-compatibility forwarder emitted under the unhashed `background`
+// section name so older `@lynx-js/react` hosts (predating `__sectionMap`
+// lookup) still load the hashed background section cleanly.
+function createLazyBackgroundForwarder(hashedSectionName: string): string {
+  const moduleId = `${hashedSectionName}-compat`;
+  return `(function(){
+  'use strict';
+  var g = globalThis;
+  function __init_card_bundle__(lynxCoreInject) {
+    g.__bundle__holder = undefined;
+    var globDynamicComponentEntry = g.globDynamicComponentEntry || '__Card__';
+    var tt = lynxCoreInject.tt;
+    tt.define(${
+    JSON.stringify(moduleId)
+  }, function(require, module, exports, Card, setTimeout, setInterval, clearInterval, clearTimeout, NativeModules, tt, console, Component, ReactLynx, nativeAppId, Behavior, LynxJSBI, lynx) {
+      module.exports = lynx.loadScript(${
+    JSON.stringify(hashedSectionName)
+  }, { bundleName: globDynamicComponentEntry });
+    });
+    return tt.require(${JSON.stringify(moduleId)});
+  };
+  if (g && g.bundleSupportLoadScript){
+    var res = {init: __init_card_bundle__};
+    g.__bundle__holder = res;
+    return res;
+  } else {
+    __init_card_bundle__({"tt": tt});
+  };
+})();`;
+}
 
 function shortLayerName(layer: string): string {
   return layer.split(':').pop()!;
@@ -1245,6 +1279,42 @@ class LynxTemplatePluginImpl {
         ...(enableSectionBytecode ? { encoding: 'JsBytecode' as const } : {}),
         content: '(function () {})',
       };
+    }
+
+    if (
+      isFetchBundleLazy
+      && customSectionSplit
+      && !this.#options.customSectionNaming
+      && customSectionSplit.sections[SECTION_BACKGROUND]
+      && !encodeData.customSections[SECTION_MAP_KEY]
+    ) {
+      // Content-hash the lazy bundle's background section and publish the
+      // mapping in `__sectionMap` so LynxGroup-scoped `loadScript` / bytecode
+      // caches do not serve a stale background section after an in-place
+      // bundle update at the same URL. Keep a tiny forwarder at `background`
+      // for older hosts that do not read `__sectionMap`.
+      const bgSection = customSectionSplit.sections[SECTION_BACKGROUND];
+      if (typeof bgSection.content === 'string') {
+        const hash = createHash('sha256')
+          .update(bgSection.content)
+          .digest('hex')
+          .slice(0, SECTION_HASH_LENGTH);
+        const hashedBgSection = `${SECTION_BACKGROUND}.${hash}`;
+        customSectionSplit.sections[hashedBgSection] = bgSection;
+        customSectionSplit.sections[SECTION_MAP_KEY] = {
+          content: {
+            [SECTION_BACKGROUND]: hashedBgSection,
+          },
+        };
+        customSectionSplit.sections[SECTION_BACKGROUND] = {
+          content: createLazyBackgroundForwarder(hashedBgSection),
+        };
+        for (const [assetName, section] of customSectionSplit.sectionByAsset) {
+          if (section === SECTION_BACKGROUND) {
+            customSectionSplit.sectionByAsset.set(assetName, hashedBgSection);
+          }
+        }
+      }
     }
 
     // `LynxEncodePlugin` records where each asset sits in `tasm.json` before
