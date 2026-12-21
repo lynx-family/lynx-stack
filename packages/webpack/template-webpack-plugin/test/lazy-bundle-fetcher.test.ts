@@ -171,7 +171,12 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     const { captured, plugin } = captureBeforeEmit();
     await runWebpack(buildConfig(plugin, 'production', BG_ONLY_FIXTURE_ENTRY));
     const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
-    expect(lazy?.customSections['background']).toBeDefined();
+    const hashedName = (
+      lazy?.customSections['__sectionMap']?.content as Record<string, string>
+    )?.['background'];
+    expect(hashedName).toMatch(/^background\.[0-9a-f]{8}$/);
+    expect(lazy?.customSections[hashedName!]).toBeDefined();
+    expect(lazy?.customSections['background']).toBeUndefined();
     expect(lazy?.customSections['main-thread']).toEqual({
       encoding: 'JsBytecode',
       content: '(function () {})',
@@ -182,13 +187,18 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     const { captured, plugin } = captureBeforeEmit();
     await runWebpack(buildConfig(plugin, 'development', BG_ONLY_FIXTURE_ENTRY));
     const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
-    expect(lazy?.customSections['background']).toBeDefined();
+    const hashedName = (
+      lazy?.customSections['__sectionMap']?.content as Record<string, string>
+    )?.['background'];
+    expect(hashedName).toMatch(/^background\.[0-9a-f]{8}$/);
+    expect(lazy?.customSections[hashedName!]).toBeDefined();
+    expect(lazy?.customSections['background']).toBeUndefined();
     expect(lazy?.customSections['main-thread']).toEqual({
       content: '(function () {})',
     });
   });
 
-  test('hashes background section, emits __sectionMap + compat forwarder, and restamps tasm-section', async () => {
+  test('hashes background section, emits __sectionMap, and restamps tasm-section', async () => {
     const { captured, plugin } = captureBeforeEmit();
     await runWebpack(buildConfig(plugin, 'production', FIXTURE_ENTRY));
     const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
@@ -202,19 +212,13 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     const hashedName = sectionMap!['background']!;
     const bgContent = lazy!.customSections[hashedName]?.content;
     expect(typeof bgContent).toBe('string');
+    expect(lazy!.customSections['background']).toBeUndefined();
 
     const expectedHash = createHash('sha256')
       .update(bgContent as string)
       .digest('hex')
       .slice(0, 8);
     expect(hashedName).toBe(`background.${expectedHash}`);
-
-    const forwarder = lazy!.customSections['background']?.content;
-    expect(typeof forwarder).toBe('string');
-    expect(forwarder).toContain(
-      `lynx.loadScript(${JSON.stringify(hashedName)}`,
-    );
-    expect(forwarder).toContain('bundleName: globDynamicComponentEntry');
 
     const bgTasmSections = Object.values(lazy!.tasmSections).filter(
       (v) =>
