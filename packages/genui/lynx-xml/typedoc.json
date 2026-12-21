@@ -1,5 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
   "name": "lynx-xml",
+  "entryPoints": ["src/index.ts", "src/output.ts"],
   "tsconfig": "tsconfig.build.json"
 }

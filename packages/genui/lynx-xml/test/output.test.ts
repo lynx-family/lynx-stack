@@ -68,6 +68,14 @@ describe('Lynx XML model output', () => {
 
   test('returns no source when extraction cannot find a document', () => {
     expect(extractLynxXmlArtifact('No source')).toBe('');
+    expect(extractLynxXmlArtifact('Embed in <lynx-view>')).toBe('');
+  });
+
+  test('ignores <lynx-view> tags in prose before a rootless <lynx> document', () => {
+    const withoutDoctype = VALID_ARTIFACT.replace(/^<!doctype lynx>\n/u, '');
+    const response = `Embed in <lynx-view>:\n${withoutDoctype}`;
+    expect(extractLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+    expect(normalizeLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
   });
 
   test.each([

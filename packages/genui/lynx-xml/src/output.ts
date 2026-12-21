@@ -17,7 +17,7 @@ const LYNX_XML_ROOT_END = '</lynx>';
  */
 export function extractLynxXmlArtifact(value: string): string {
   const doctypeStart = value.indexOf(LYNX_XML_DOCTYPE);
-  const rootStart = value.search(/<lynx\b/u);
+  const rootStart = value.search(/<lynx(?=[\s>]|$)/u);
   const start = doctypeStart >= 0 ? doctypeStart : rootStart;
   if (start < 0) return '';
 

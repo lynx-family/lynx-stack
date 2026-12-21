@@ -7,13 +7,17 @@ Keep provider-neutral prompts, artifact extraction, document validation, and det
 request options in GenUI Server.
 
 Expose shared Lynx XML utilities through `@lynx-js/genui/lynx-xml`. Keep document
-extraction and normalization in `lynx-xml/src/output.ts`, expose only
-`normalizeLynxXmlArtifact` for document validation, and keep extraction internal
-to normalization and assembly. Server passes original model responses to
-`assembleLynxXmlArtifact`; routes and Bench adapters import normalization from
-the protocol package without old-path forwarding modules. Document-level validation does not establish JS,
+extraction and normalization in `lynx-xml/src/output.ts`. Keep extraction out of the
+root `@lynx-js/genui/lynx-xml` entry (which exposes `normalizeLynxXmlArtifact` and
+`toNativeLynxXmlArtifact` alongside prompt and assembly APIs), and expose the
+lightweight browser-safe `@lynx-js/genui/lynx-xml/output` entry with exactly
+`extractLynxXmlArtifact`, `normalizeLynxXmlArtifact`, and `toNativeLynxXmlArtifact`
+without pulling in `acorn`, `eslint-scope`, runtime IIFEs, or prompt text. Server
+passes original model responses to `assembleLynxXmlArtifact`; routes and Bench
+adapters import normalization from the protocol package without old-path forwarding
+modules. Document-level validation does not establish JS,
 CSS, or runtime correctness. The public GenUI package must declare dependencies
-left external by the Lynx XML library, including `eslint-scope`, so this subpath
+left external by the Lynx XML library, including `eslint-scope`, so the root subpath
 works in production installs without workspace devDependencies.
 
 Generate exactly one declarative `<page>`. Use `@lynx-js/lynx-xml/parser`

@@ -815,6 +815,50 @@ describe('chat protocol adapters', () => {
     ).toThrow('incomplete Lynx XML artifact');
   });
 
+  test('uses the lightweight @lynx-js/genui/lynx-xml/output entry and handles doctype-less or <lynx-view>-prefixed responses', async () => {
+    const outputEntry = await import('@lynx-js/genui/lynx-xml/output');
+    expect(Object.keys(outputEntry).sort()).toEqual([
+      'extractLynxXmlArtifact',
+      'normalizeLynxXmlArtifact',
+      'toNativeLynxXmlArtifact',
+    ]);
+
+    const withoutDoctype = VALID_LYNX_XML.replace(/^<!doctype lynx>\n/u, '');
+    const reduceStream = LYNX_XML_CHAT_ADAPTER.stream.reduce.bind(
+      LYNX_XML_CHAT_ADAPTER.stream,
+    );
+    let state = LYNX_XML_CHAT_ADAPTER.stream.initial();
+    const prose = reduceStream(state, {
+      event: 'delta',
+      data: { text: 'Embed in <lynx-view>:\n' },
+    });
+    state = prose.state;
+    expect(prose.emissions).toEqual([
+      { type: 'progress', text: 'Embed in <lynx-view>:\n' },
+    ]);
+
+    const partial = reduceStream(state, {
+      event: 'delta',
+      data: { text: withoutDoctype },
+    });
+    expect(partial.emissions).toEqual([
+      { type: 'progress', text: VALID_LYNX_XML },
+      { type: 'partial', output: { source: VALID_LYNX_XML } },
+    ]);
+
+    const done = LYNX_XML_CHAT_ADAPTER.stream.fromJson({
+      text: `Embed in <lynx-view>:\n${withoutDoctype}`,
+    });
+    expect(LYNX_XML_CHAT_ADAPTER.stream.finish(done.state)).toEqual({
+      source: VALID_LYNX_XML,
+    });
+
+    const hydrated = LYNX_XML_CHAT_ADAPTER.hydrate({
+      history: [{ role: 'assistant', content: withoutDoctype }],
+    });
+    expect(hydrated.output).toEqual({ source: VALID_LYNX_XML });
+  });
+
   test('streams an HTML document before final iframe delivery', () => {
     const reduceStream = HTML_CHAT_ADAPTER.stream.reduce.bind(
       HTML_CHAT_ADAPTER.stream,

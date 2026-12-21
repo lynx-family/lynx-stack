@@ -36,7 +36,7 @@ export interface BuildLynxXmlSystemPromptOptions {
    * - Pass `false` to omit the bullet when the caller specifies the outer
    *   envelope separately.
    */
-  outputInstruction?: string | false;
+  outputInstruction?: string | false | undefined;
 }
 
 const ENGINE_VERSION_PATTERN = /^\d+(?:\.\d+)*$/u;
