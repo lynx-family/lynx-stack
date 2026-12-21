@@ -216,10 +216,40 @@ function assemble(
     return block;
   });
   if (css && doc.style === undefined) {
-    text = text.replace(
-      /<\/lynx>$/u,
-      () => `<style>\n${css}\n</style>\n</lynx>`,
-    );
+    const insertAt = findRootOpenTagEnd(text);
+    text = `${text.slice(0, insertAt)}\n<style>\n${css}\n</style>${
+      text.slice(insertAt)
+    }`;
   }
   return text;
+}
+
+function findRootOpenTagEnd(xml: string): number {
+  let pos = xml.startsWith('\uFEFF') ? 1 : 0;
+  for (;;) {
+    while (pos < xml.length && /[\t\n\f\r ]/u.test(xml[pos]!)) pos++;
+    if (xml.startsWith('<!--', pos)) {
+      const end = xml.indexOf('-->', pos + 4);
+      if (end === -1) break;
+      pos = end + 3;
+      continue;
+    }
+    if (xml.startsWith('<!doctype lynx>', pos)) {
+      pos += '<!doctype lynx>'.length;
+      continue;
+    }
+    break;
+  }
+  let quote: string | undefined;
+  for (let i = pos + '<lynx'.length; i < xml.length; i++) {
+    const ch = xml[i]!;
+    if (quote !== undefined) {
+      if (ch === quote) quote = undefined;
+    } else if (ch === '"' || ch === '\'') {
+      quote = ch;
+    } else if (ch === '>') {
+      return i + 1;
+    }
+  }
+  throw new Error('Expected validated <lynx> opening tag');
 }

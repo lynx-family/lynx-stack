@@ -1,55 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="root">
-  <scroll-view class="weather-card" scroll-orientation="vertical">
-    <view class="hero">
-      <view class="top-row">
-        <view class="location-block">
-          <text class="location-label">CURRENT LOCATION</text>
-          <text id="location" class="location">Tokyo</text>
-        </view>
-        <text class="condition-icon">☀</text>
-      </view>
-      <view class="temperature-row">
-        <text id="temperature" class="temperature">--°</text>
-        <view class="condition-copy">
-          <text id="condition" class="condition">Loading forecast</text>
-          <text id="range" class="range">H --° · L --°</text>
-        </view>
-      </view>
-      <view id="cities" class="city-tabs">
-        <view class="city-tab selected" aria-label="Load Tokyo forecast">
-          <text class="city-tab-text selected">Tokyo</text>
-        </view>
-        <view class="city-tab second" aria-label="Load Singapore forecast">
-          <text class="city-tab-text">Singapore</text>
-        </view>
-        <view class="city-tab third" aria-label="Load Paris forecast">
-          <text class="city-tab-text">Paris</text>
-        </view>
-      </view>
-    </view>
-    <view class="details">
-      <text id="status" class="background-status">BACKGROUND THREAD · CALCULATING…</text>
-      <view class="metrics">
-        <view class="metric">
-          <text class="metric-label">HUMIDITY</text>
-          <text id="humidity" class="metric-value">--%</text>
-          <view class="bar-track"><view id="humidity-bar" class="bar-fill"/></view>
-        </view>
-        <view class="metric second">
-          <text class="metric-label">WIND</text>
-          <text id="wind" class="metric-value">-- km/h</text>
-          <view class="bar-track"><view id="wind-bar" class="bar-fill wind"/></view>
-        </view>
-      </view>
-      <text id="advisory" class="advisory">Preparing a local recommendation from the hourly sample.</text>
-      <view id="refresh" class="refresh-button" aria-label="Refresh weather in background thread">
-        <text class="refresh-button-text">Refresh forecast</text>
-      </view>
-    </view>
-  </scroll-view>
-</page>
 <style>
 .root {
   display: flex;
@@ -279,6 +229,56 @@
   font-weight: 800;
 }
 </style>
+<page class="root">
+  <scroll-view class="weather-card" scroll-orientation="vertical">
+    <view class="hero">
+      <view class="top-row">
+        <view class="location-block">
+          <text class="location-label">CURRENT LOCATION</text>
+          <text id="location" class="location">Tokyo</text>
+        </view>
+        <text class="condition-icon">☀</text>
+      </view>
+      <view class="temperature-row">
+        <text id="temperature" class="temperature">--°</text>
+        <view class="condition-copy">
+          <text id="condition" class="condition">Loading forecast</text>
+          <text id="range" class="range">H --° · L --°</text>
+        </view>
+      </view>
+      <view id="cities" class="city-tabs">
+        <view class="city-tab selected" aria-label="Load Tokyo forecast">
+          <text class="city-tab-text selected">Tokyo</text>
+        </view>
+        <view class="city-tab second" aria-label="Load Singapore forecast">
+          <text class="city-tab-text">Singapore</text>
+        </view>
+        <view class="city-tab third" aria-label="Load Paris forecast">
+          <text class="city-tab-text">Paris</text>
+        </view>
+      </view>
+    </view>
+    <view class="details">
+      <text id="status" class="background-status">BACKGROUND THREAD · CALCULATING…</text>
+      <view class="metrics">
+        <view class="metric">
+          <text class="metric-label">HUMIDITY</text>
+          <text id="humidity" class="metric-value">--%</text>
+          <view class="bar-track"><view id="humidity-bar" class="bar-fill"/></view>
+        </view>
+        <view class="metric second">
+          <text class="metric-label">WIND</text>
+          <text id="wind" class="metric-value">-- km/h</text>
+          <view class="bar-track"><view id="wind-bar" class="bar-fill wind"/></view>
+        </view>
+      </view>
+      <text id="advisory" class="advisory">Preparing a local recommendation from the hourly sample.</text>
+      <view id="refresh" class="refresh-button" aria-label="Refresh weather in background thread">
+        <text class="refresh-button-text">Refresh forecast</text>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
 const stopRender = LynxRuntime.onRenderPage(() => {
   stopRender();

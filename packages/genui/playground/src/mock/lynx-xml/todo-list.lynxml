@@ -1,65 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="root">
-  <scroll-view class="scroll" scroll-orientation="vertical">
-    <view class="content">
-      <view class="header">
-        <text class="eyebrow">TODAY · PERSONAL BOARD</text>
-        <text class="title">Make room for progress</text>
-        <text id="summary" class="summary">2 open · 1 completed</text>
-        <view id="add" class="add-button" aria-label="Add a suggested task">
-          <text class="add-button-text">+ Add suggested task</text>
-        </view>
-      </view>
-      <view class="filter-row">
-        <view id="all" class="filter-button selected" aria-label="Show all tasks">
-          <text class="filter-text selected">All</text>
-        </view>
-        <view id="active" class="filter-button" aria-label="Show active tasks">
-          <text class="filter-text">Active</text>
-        </view>
-        <view id="done" class="filter-button" aria-label="Show completed tasks">
-          <text class="filter-text">Done</text>
-        </view>
-      </view>
-      <view id="list" class="list">
-        <view class="todo-row" aria-label="Toggle Prepare design handoff">
-          <view class="checkbox">
-            <text class="checkmark">✓</text>
-          </view>
-          <view class="todo-copy">
-            <text class="todo-title">Prepare design handoff</text>
-            <text class="todo-tag">WORK</text>
-          </view>
-        </view>
-        <view class="todo-row done" aria-label="Toggle Pick up groceries">
-          <view class="checkbox done">
-            <text class="checkmark done">✓</text>
-          </view>
-          <view class="todo-copy">
-            <text class="todo-title done">Pick up groceries</text>
-            <text class="todo-tag">PERSONAL</text>
-          </view>
-        </view>
-        <view class="todo-row" aria-label="Toggle Read 20 pages">
-          <view class="checkbox">
-            <text class="checkmark">✓</text>
-          </view>
-          <view class="todo-copy">
-            <text class="todo-title">Read 20 pages</text>
-            <text class="todo-tag">FOCUS</text>
-          </view>
-        </view>
-      </view>
-      <view class="footer">
-        <text id="shown" class="footer-note">3 items shown</text>
-        <view id="clear" class="clear-button" aria-label="Clear completed tasks">
-          <text class="clear-button-text">Clear completed</text>
-        </view>
-      </view>
-    </view>
-  </scroll-view>
-</page>
 <style>
 .root {
   display: flex;
@@ -278,6 +218,66 @@
   opacity: 0.72;
 }
 </style>
+<page class="root">
+  <scroll-view class="scroll" scroll-orientation="vertical">
+    <view class="content">
+      <view class="header">
+        <text class="eyebrow">TODAY · PERSONAL BOARD</text>
+        <text class="title">Make room for progress</text>
+        <text id="summary" class="summary">2 open · 1 completed</text>
+        <view id="add" class="add-button" aria-label="Add a suggested task">
+          <text class="add-button-text">+ Add suggested task</text>
+        </view>
+      </view>
+      <view class="filter-row">
+        <view id="all" class="filter-button selected" aria-label="Show all tasks">
+          <text class="filter-text selected">All</text>
+        </view>
+        <view id="active" class="filter-button" aria-label="Show active tasks">
+          <text class="filter-text">Active</text>
+        </view>
+        <view id="done" class="filter-button" aria-label="Show completed tasks">
+          <text class="filter-text">Done</text>
+        </view>
+      </view>
+      <view id="list" class="list">
+        <view class="todo-row" aria-label="Toggle Prepare design handoff">
+          <view class="checkbox">
+            <text class="checkmark">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title">Prepare design handoff</text>
+            <text class="todo-tag">WORK</text>
+          </view>
+        </view>
+        <view class="todo-row done" aria-label="Toggle Pick up groceries">
+          <view class="checkbox done">
+            <text class="checkmark done">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title done">Pick up groceries</text>
+            <text class="todo-tag">PERSONAL</text>
+          </view>
+        </view>
+        <view class="todo-row" aria-label="Toggle Read 20 pages">
+          <view class="checkbox">
+            <text class="checkmark">✓</text>
+          </view>
+          <view class="todo-copy">
+            <text class="todo-title">Read 20 pages</text>
+            <text class="todo-tag">FOCUS</text>
+          </view>
+        </view>
+      </view>
+      <view class="footer">
+        <text id="shown" class="footer-note">3 items shown</text>
+        <view id="clear" class="clear-button" aria-label="Clear completed tasks">
+          <text class="clear-button-text">Clear completed</text>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
 const stopRender = LynxRuntime.onRenderPage(() => {
   stopRender();

@@ -54,18 +54,19 @@ export function compileLynxXMLPage(source: string): CompileLynxXMLPageResult {
   const config = doc.config
     ? ` config='${JSON.stringify(doc.config).replaceAll('\'', '\\u0027')}'`
     : '';
-  const sections = [
+  const sections: string[] = [];
+  if (doc.style !== undefined) {
+    sections.push(`  <style>${doc.style}</style>`);
+  }
+  sections.push(
     `  <script thread="main">
     ${createPage}
 ${doc.mainThreadScript ?? '  '}</script>`,
-  ];
+  );
   if (doc.backgroundThreadScript !== undefined) {
     sections.push(
       `  <script thread="background">${doc.backgroundThreadScript}</script>`,
     );
-  }
-  if (doc.style !== undefined) {
-    sections.push(`  <style>${doc.style}</style>`);
   }
 
   const quote = doc.engineVersion.includes('"') ? '\'' : '"';

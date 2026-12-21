@@ -1,5 +1,171 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
+  <style>
+    .postcard {
+      display: flex;
+      flex-direction: column;
+      padding: 0 28rpx;
+      background-color: #ffffff;
+      border-radius: 20px;
+    }
+    .row {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+    }
+    .header {
+      justify-content: space-between;
+      padding: 20px 5px;
+    }
+    .stripes {
+      margin: 0 12px 0 4px;
+      overflow: visible;
+    }
+    .stripe {
+      width: 6px;
+      height: 18px;
+      margin-right: 2px;
+      border-radius: 2px;
+      transform: rotate(18deg);
+    }
+    .cyan {
+      background-color: #36d9e4;
+    }
+    .blue {
+      background-color: #576aff;
+    }
+    .coral {
+      background-color: #ff7053;
+    }
+    .name {
+      font-size: 18px;
+      font-weight: 700;
+      color: #171a2a;
+    }
+    .number {
+      font-size: 14px;
+      font-weight: 600;
+      color: #171a2a;
+      letter-spacing: 1px;
+    }
+    .rule {
+      width: 35px;
+      height: 1px;
+      margin: 0 12px;
+      background-color: #c7cad8;
+    }
+    .total {
+      color: #717589;
+    }
+    .cover {
+      display: flex;
+      position: relative;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 360rpx;
+      min-height: 230px;
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: #14172c;
+    }
+    .lynx {
+      background-image: linear-gradient(135deg, #106979, #101c38 38%, #18152f 65%, #763b69);
+    }
+    .react {
+      background-image: linear-gradient(135deg, #16539a, #141936 40%, #102a44 68%, #168b94);
+    }
+    .rspeedy {
+      background-image: linear-gradient(135deg, #794579, #271930 38%, #311928 68%, #b35232);
+    }
+    .orbit {
+      position: absolute;
+      overflow: visible;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 50%;
+    }
+    .outer {
+      width: 478rpx;
+      height: 478rpx;
+      min-width: 294px;
+      min-height: 294px;
+      transform: rotate(32deg);
+    }
+    .inner {
+      width: 292rpx;
+      height: 292rpx;
+      min-width: 184px;
+      min-height: 184px;
+      transform: rotate(150deg);
+    }
+    .dot {
+      position: absolute;
+      top: 50%;
+      left: -5px;
+      margin-top: -4px;
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+    }
+    .mark {
+      width: 60%;
+      height: 54%;
+    }
+    .hidden {
+      display: none;
+    }
+    .footer {
+      display: flex;
+      flex-direction: column;
+      padding: 20px 5px 26px;
+    }
+    .controls {
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .title {
+      font-size: 30px;
+      font-weight: 700;
+      color: #14182a;
+    }
+    .description {
+      font-size: 16px;
+      line-height: 23px;
+      color: #555e73;
+    }
+    .button {
+      width: 44px;
+      height: 44px;
+      border-radius: 22px;
+      border: 1px solid #cbd0dc;
+      align-items: center;
+      justify-content: center;
+    }
+    .next {
+      background-color: #171b30;
+      border-color: #171b30;
+      margin-left: 10px;
+    }
+    .button:active {
+      opacity: 0.7;
+    }
+    .arrow {
+      width: 11px;
+      height: 11px;
+      transform: rotate(45deg);
+    }
+    .left {
+      border-left: 2px solid #171b30;
+      border-bottom: 2px solid #171b30;
+      margin-left: 4px;
+    }
+    .right {
+      border-right: 2px solid #ffffff;
+      border-top: 2px solid #ffffff;
+      margin-right: 4px;
+    }
+  </style>
+
   <script thread="main">
     lynx.getEngine().addEventListener("__RenderPage", function () {
       var __n0 = __CreatePage("0", 0);
@@ -170,170 +336,4 @@
       bind('next', 1);
     }, { once: true });
   </script>
-
-  <style>
-    .postcard {
-      display: flex;
-      flex-direction: column;
-      padding: 0 28rpx;
-      background-color: #ffffff;
-      border-radius: 20px;
-    }
-    .row {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-    }
-    .header {
-      justify-content: space-between;
-      padding: 20px 5px;
-    }
-    .stripes {
-      margin: 0 12px 0 4px;
-      overflow: visible;
-    }
-    .stripe {
-      width: 6px;
-      height: 18px;
-      margin-right: 2px;
-      border-radius: 2px;
-      transform: rotate(18deg);
-    }
-    .cyan {
-      background-color: #36d9e4;
-    }
-    .blue {
-      background-color: #576aff;
-    }
-    .coral {
-      background-color: #ff7053;
-    }
-    .name {
-      font-size: 18px;
-      font-weight: 700;
-      color: #171a2a;
-    }
-    .number {
-      font-size: 14px;
-      font-weight: 600;
-      color: #171a2a;
-      letter-spacing: 1px;
-    }
-    .rule {
-      width: 35px;
-      height: 1px;
-      margin: 0 12px;
-      background-color: #c7cad8;
-    }
-    .total {
-      color: #717589;
-    }
-    .cover {
-      display: flex;
-      position: relative;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      height: 360rpx;
-      min-height: 230px;
-      border-radius: 12px;
-      overflow: hidden;
-      background-color: #14172c;
-    }
-    .lynx {
-      background-image: linear-gradient(135deg, #106979, #101c38 38%, #18152f 65%, #763b69);
-    }
-    .react {
-      background-image: linear-gradient(135deg, #16539a, #141936 40%, #102a44 68%, #168b94);
-    }
-    .rspeedy {
-      background-image: linear-gradient(135deg, #794579, #271930 38%, #311928 68%, #b35232);
-    }
-    .orbit {
-      position: absolute;
-      overflow: visible;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 50%;
-    }
-    .outer {
-      width: 478rpx;
-      height: 478rpx;
-      min-width: 294px;
-      min-height: 294px;
-      transform: rotate(32deg);
-    }
-    .inner {
-      width: 292rpx;
-      height: 292rpx;
-      min-width: 184px;
-      min-height: 184px;
-      transform: rotate(150deg);
-    }
-    .dot {
-      position: absolute;
-      top: 50%;
-      left: -5px;
-      margin-top: -4px;
-      width: 8px;
-      height: 8px;
-      border-radius: 4px;
-    }
-    .mark {
-      width: 60%;
-      height: 54%;
-    }
-    .hidden {
-      display: none;
-    }
-    .footer {
-      display: flex;
-      flex-direction: column;
-      padding: 20px 5px 26px;
-    }
-    .controls {
-      justify-content: space-between;
-      margin-bottom: 8px;
-    }
-    .title {
-      font-size: 30px;
-      font-weight: 700;
-      color: #14182a;
-    }
-    .description {
-      font-size: 16px;
-      line-height: 23px;
-      color: #555e73;
-    }
-    .button {
-      width: 44px;
-      height: 44px;
-      border-radius: 22px;
-      border: 1px solid #cbd0dc;
-      align-items: center;
-      justify-content: center;
-    }
-    .next {
-      background-color: #171b30;
-      border-color: #171b30;
-      margin-left: 10px;
-    }
-    .button:active {
-      opacity: 0.7;
-    }
-    .arrow {
-      width: 11px;
-      height: 11px;
-      transform: rotate(45deg);
-    }
-    .left {
-      border-left: 2px solid #171b30;
-      border-bottom: 2px solid #171b30;
-      margin-left: 4px;
-    }
-    .right {
-      border-right: 2px solid #ffffff;
-      border-top: 2px solid #ffffff;
-      margin-right: 4px;
-    }
-  </style>
 </lynx>

@@ -10,13 +10,13 @@ source before assembly.
 ```xml
 <!doctype lynx>
 <lynx engine-version="4.2">
-  <page class="root">
-    <text id="count" class="button">0</text>
-  </page>
   <style>
     .root { display: flex; flex-direction: column; }
     .button { width: 80px; height: 48px; line-height: 48px; text-align: center; }
   </style>
+  <page class="root">
+    <text id="count" class="button">0</text>
+  </page>
   <script thread="main">
     const stopRender = LynxRuntime.onRenderPage(() => {
       stopRender();

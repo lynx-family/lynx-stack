@@ -9,16 +9,16 @@ optional stylesheet, and optional thread-scoped scripts.
 ```xml
 <!doctype lynx>
 <lynx engine-version="4.2" config='{"enableAsyncRequestImage":true}'>
-  <page class="page">
-    <text id="title">Hello</text>
-  </page>
-
   <style>
     .page {
       display: flex;
       flex-direction: column;
     }
   </style>
+
+  <page class="page">
+    <text id="title">Hello</text>
+  </page>
 
   <script thread="main">
     // Main-thread program
@@ -47,10 +47,14 @@ optional stylesheet, and optional thread-scoped scripts.
 
 ## Valid Top-Level Sections
 
-Place at most one of each section directly inside `<lynx>`:
+Place at most one of each section directly inside `<lynx>`. Parsers accept
+top-level sections in any order, but placing `<style>` first (`<style>`,
+`<page>`, `<script thread="main">`, `<script thread="background">`) is
+recommended so engines can dispatch CSS parsing in parallel as soon as the
+stylesheet is read:
 
-- `<page>` — optional declarative static initial element tree (see `page.md`).
 - `<style>` — optional raw stylesheet (no attributes).
+- `<page>` — optional declarative static initial element tree (see `page.md`).
 - `<script thread="main">` — optional when `<page>` is present; required when
   `<page>` is absent.
 - `<script thread="background">` — optional background-thread script.

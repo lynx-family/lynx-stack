@@ -31,7 +31,7 @@ export interface BuildLynxXmlSystemPromptOptions {
 const ENGINE_VERSION_PATTERN = /^\d+(?:\.\d+)*$/u;
 
 const PAGE_INSTRUCTIONS = `Declarative page requirements:
-- Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> and <script thread="main"> alongside <page>. A purely static page can omit the script.
+- Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> before <page> when styles are present, and put <script thread="main"> after <page>. A purely static page can omit the script.
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).`;
 
