@@ -119,7 +119,7 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).toContain('LynxRuntime.flushElementTree(options)');
       expect(prompt).toContain('LynxRuntime.requestNextFlush()');
       expect(prompt).toContain(
-        'never flush synchronously; coalesce into the next frame with LynxRuntime.requestNextFlush()',
+        'never mutate tree membership or flush synchronously; defer structural edits with the flush into requestAnimationFrame, or coalesce property/class flushes into the next frame with LynxRuntime.requestNextFlush()',
       );
       expect(prompt).toContain('LynxRuntime.onDestroy');
       expect(prompt).toContain('##### Host Callback Reentrancy');

@@ -479,6 +479,7 @@ Native dispatches `__DestroyLifetime` when the LynxView is torn down. Remove ren
 
 ```javascript
 function cleanupLifecycle() {
+  cancelPendingFrames();
   engine.removeEventListener(renderPageEventName, onRenderPage);
   engine.removeEventListener(updatePageEventName, onUpdatePage);
   engine.removeEventListener(updateGlobalPropsEventName, onUpdateGlobalProps);

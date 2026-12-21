@@ -47,12 +47,12 @@ the `lynx-xml` skill (`@lynx-js/lynx-xml/skill`).
   then flush once after the batch.
 - Never insert, remove, or replace nodes (`__AppendElement`, `__RemoveElement`,
   `__ReplaceElements`) or call `__FlushElementTree()` synchronously inside
-  main-thread scroll, animation, or transition callbacks: keep show/hide UI
-  mounted and toggle classes/`opacity`, coalesce optionless UI flushes into the
-  next frame via `requestNextFlush()` (with `@lynx-js/lynx-runtime`) or a
-  single-slot `requestAnimationFrame` helper, and defer unavoidable structural
-  swaps or animation restarts (mutation + flush) into `requestAnimationFrame`
-  with teardown cancellation.
+  main-thread scroll, animation, transition, or continuous gesture callbacks:
+  keep show/hide UI mounted and toggle classes/`opacity`, coalesce optionless UI
+  flushes into the next frame via `requestNextFlush()` (with
+  `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper, and
+  defer unavoidable structural swaps or animation restarts (mutation + flush)
+  into `requestAnimationFrame` with teardown cancellation.
 - Keep `.lynxml` source lean (do not inline large Base64 fonts or images),
   create modals or off-screen subtrees lazily on demand, and defer
   non-first-screen background work or external bundle loading until after first
