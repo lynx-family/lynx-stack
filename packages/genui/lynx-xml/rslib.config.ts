@@ -28,6 +28,7 @@ const config: RslibConfig = defineConfig({
   source: {
     entry: {
       index: './src/index.ts',
+      output: './src/output.ts',
     },
     tsconfigPath: './tsconfig.build.json',
   },

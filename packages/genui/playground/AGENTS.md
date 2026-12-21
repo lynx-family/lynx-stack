@@ -56,7 +56,8 @@ URL, and loads it directly in `<lynx-view>`.
 
 Rspeedy outputs bundles to `www/`. Rsbuild serves that directory during
 development and copies it into the Web output in `dist/` during builds.
-XML example sources are copied unchanged to `dist/demos/lynx-xml/`.
+XML example sources in `src/mock/lynx-xml/` are assembled and converted with
+`toNativeLynxXmlArtifact` into `dist/demos/lynx-xml/`.
 Static pages in `public/` are served directly in development and copied unchanged
 to the build root. Maintain the minimal standalone preview in `public/lynx-genui-stream.html`,
 with inline styles and scripts. Keep catalogs, system prompts and agent/transport

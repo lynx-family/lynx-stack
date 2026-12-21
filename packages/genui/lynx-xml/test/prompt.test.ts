@@ -175,4 +175,25 @@ describe('buildLynxXmlSystemPrompt', () => {
       LYNX_XML_SYSTEM_PROMPT,
     );
   });
+
+  test('supports overriding or omitting the raw-artifact output instruction', () => {
+    const replaced = buildLynxXmlSystemPrompt({
+      outputInstruction: '  Put the raw artifact in the JSON source field.  ',
+    });
+    expect(replaced).toContain(
+      'GenUI output requirements:\n- Put the raw artifact in the JSON source field.\n- Generate in main-thread-only mode:',
+    );
+    expect(replaced).not.toContain('Return only the raw artifact.');
+
+    const omitted = buildLynxXmlSystemPrompt({ outputInstruction: false });
+    expect(omitted).toContain(
+      'GenUI output requirements:\n- Generate in main-thread-only mode:',
+    );
+    expect(omitted).not.toContain('Return only the raw artifact.');
+
+    for (const invalid of ['', '   ']) {
+      expect(() => buildLynxXmlSystemPrompt({ outputInstruction: invalid }))
+        .toThrow('Invalid output instruction');
+    }
+  });
 });

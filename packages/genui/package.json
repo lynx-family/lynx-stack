@@ -65,6 +65,10 @@
       "types": "./lynx-xml/dist/index.d.ts",
       "default": "./lynx-xml/dist/index.js"
     },
+    "./lynx-xml/output": {
+      "types": "./lynx-xml/dist/output.d.ts",
+      "default": "./lynx-xml/dist/output.js"
+    },
     "./openui": {
       "types": "./openui/dist/core/index.d.ts",
       "default": "./openui/dist/core/index.js"

@@ -2,7 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { normalizeLynxXmlArtifact } from '@lynx-js/genui/lynx-xml';
+import {
+  extractLynxXmlArtifact,
+  normalizeLynxXmlArtifact,
+} from '@lynx-js/genui/lynx-xml/output';
 
 import {
   CHAT_PROVIDER_SETTINGS_ADAPTER,
@@ -53,13 +56,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Keep partial source visible as soon as the canonical document begins. */
 export function extractLynxXmlSource(value: string): string {
-  const start = value.indexOf(DOCTYPE);
-  if (start === -1) return '';
-  const end = value.lastIndexOf(ROOT_END);
-  return value.slice(
-    start,
-    end >= start ? end + ROOT_END.length : undefined,
-  ).trimEnd();
+  return extractLynxXmlArtifact(value);
 }
 
 export function isCompleteLynxXmlSource(source: string): boolean {
