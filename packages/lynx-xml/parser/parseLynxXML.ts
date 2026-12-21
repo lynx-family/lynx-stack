@@ -76,6 +76,25 @@ export interface LynxXMLElementNode {
   children: LynxXMLChildNode[];
   /** Zero-based UTF-16 offset of the element's `<` in the source document. */
   offset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the opening (or
+   * self-closing) tag. `source.slice(node.offset, node.openTagEndOffset)` is
+   * the exact opening tag text.
+   */
+  openTagEndOffset: number;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the matching closing tag, or
+   * `undefined` for self-closing elements. For elements with a closing tag,
+   * `source.slice(node.openTagEndOffset, node.closeTagStartOffset)` is the raw
+   * inner markup.
+   */
+  closeTagStartOffset?: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the closing `>` (or `/>` for
+   * self-closing elements). `source.slice(node.offset, node.endOffset)` is the
+   * complete element markup.
+   */
+  endOffset: number;
 }
 
 /**
@@ -95,6 +114,17 @@ export interface LynxXMLParseSuccessBase {
   success: true;
   /** The engine version declared by the root `<lynx>` element. */
   engineVersion: string;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the root `<lynx ...>` opening tag.
+   */
+  rootOpenTagOffset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the root
+   * `<lynx ...>` opening tag.
+   * `source.slice(rootOpenTagOffset, rootOpenTagEndOffset)` is the exact root
+   * opening tag, even when `config` contains `>` inside JSON strings.
+   */
+  rootOpenTagEndOffset: number;
   /** The JSON object declared by the optional `config` attribute on `<lynx>`. */
   config?: Record<string, unknown>;
   /**
@@ -245,6 +275,15 @@ export interface LynxXMLResourceDocument {
   success: true;
   /** The engine version declared on the root. */
   engineVersion: string;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the root `<lynx ...>` opening tag.
+   */
+  rootOpenTagOffset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the root
+   * `<lynx ...>` opening tag.
+   */
+  rootOpenTagEndOffset: number;
   /** The optional root configuration. */
   config?: Record<string, unknown>;
   /** The optional declarative page. */
@@ -271,6 +310,8 @@ class LynxXMLParser {
   #source: string;
   #position = 0;
   #engineVersion = '';
+  #rootOpenTagOffset = 0;
+  #rootOpenTagEndOffset = 0;
   #config?: Record<string, unknown>;
   #resources: LynxXMLResource[] = [];
   #base?: URL;
@@ -346,6 +387,8 @@ class LynxXMLParser {
     return {
       success: true,
       engineVersion: this.#engineVersion,
+      rootOpenTagOffset: this.#rootOpenTagOffset,
+      rootOpenTagEndOffset: this.#rootOpenTagEndOffset,
       ...(this.#config && { config: this.#config }),
       ...(this.#page && { page: this.#page }),
       resources: this.#resources,
@@ -390,6 +433,7 @@ class LynxXMLParser {
 
   #consumeRootStart(): boolean {
     const source = this.#source;
+    this.#rootOpenTagOffset = this.#position;
     const engineVersionError =
       '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute';
     // Consume complete quoted values so a '>' inside JSON stays in the value.
@@ -422,6 +466,7 @@ class LynxXMLParser {
       return this.#fail(cursor, 'invalid \'<lynx>\' attribute');
     }
     this.#position = cursor + 1;
+    this.#rootOpenTagEndOffset = this.#position;
     return true;
   }
 
@@ -651,18 +696,21 @@ class LynxXMLParser {
         }
       }
 
+      const openTagEndOffset = baseOffset + endIndex + 1;
       const node: LynxXMLElementNode = {
         type: 'element',
         tag,
         attributes,
         children: [],
         offset,
+        openTagEndOffset,
+        endOffset: openTagEndOffset,
       };
       if (stack.length === 0) {
         root = node;
         if (selfClosing) {
           done = true;
-          consumedEnd = baseOffset + endIndex + 1;
+          consumedEnd = openTagEndOffset;
           tokenizer.pause();
         } else {
           stack.push(node);
@@ -814,9 +862,12 @@ class LynxXMLParser {
             );
             return;
           }
+          const closeEndOffset = baseOffset + cursor + 1;
+          current.closeTagStartOffset = closeOffset;
+          current.endOffset = closeEndOffset;
           if (stack.length === 0) {
             done = true;
-            consumedEnd = baseOffset + cursor + 1;
+            consumedEnd = closeEndOffset;
             tokenizer.pause();
           }
         },

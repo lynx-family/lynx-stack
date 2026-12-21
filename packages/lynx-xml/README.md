@@ -115,3 +115,8 @@ For documents with repeated blocks or external resources, use
 result includes `resources` in document order. Each entry has a `kind`
 (`main`, `background`, or `style`) and either inline `content` or a resolved
 `src` URL and an `async` flag. Parsing performs no network requests.
+
+Both parse functions expose zero-based UTF-16 source offsets for the root
+`<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and for
+every `<page>` element (`offset`, `openTagEndOffset`, optional
+`closeTagStartOffset`, `endOffset`).
