@@ -10,9 +10,26 @@ export function registerPublishEventHandler(
   rpc: Rpc,
   tt: NativeTTObject,
 ): void {
-  rpc.registerHandlerLazy(
-    publishEventEndpoint,
-    tt,
-    'publishEvent',
-  );
+  if (!tt.publishEvent) {
+    rpc.registerHandlerLazy(publishEventEndpoint, tt, 'publishEvent');
+    return;
+  }
+  rpc.registerHandler(publishEventEndpoint, (...args) => {
+    const fn = tt.publishEvent;
+    if (typeof fn !== 'function') {
+      return;
+    }
+    const appInstance =
+      (tt as unknown as Record<string, unknown>)['appInstance'];
+    const proto = Object.getPrototypeOf(tt) as Record<string, unknown> | null;
+    // Skip lynx-core's default Card-mode `publishEvent` (and bound fallbacks
+    // restored by older cache-events runtimes) when `appInstance` is nullish.
+    if (
+      appInstance == null
+      && (fn === proto?.['publishEvent'] || fn.name === 'bound publishEvent')
+    ) {
+      return;
+    }
+    return fn.apply(tt, args);
+  });
 }

@@ -8,6 +8,7 @@ import {
   dispatchNativeModuleEventEndpoint,
   intersectionObserverCommandEndpoint,
   nativeModulesCallEndpoint,
+  publishEventEndpoint,
   queryComponentEndpoint,
   updateBTSChunkEndpoint,
 } from '../ts/client/endpoints.js';
@@ -521,5 +522,84 @@ describe('createNativeApp', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  test('guards uninitialized lynx-core Card publishEvent fallback and keeps lazy registration when unset', async () => {
+    const context = { __start: rstest.fn() };
+    const protoPublish = rstest.fn(function publishEvent(
+      this: { appInstance?: Record<string, unknown> },
+      handlerName: string,
+    ) {
+      return this.appInstance![handlerName];
+    });
+    const proto = { publishEvent: protoPublish };
+    const { handlers, rpc } = createMainThreadRpc(rstest.fn());
+    const nativeApp = await createNativeApp(
+      rpc,
+      timingSystem,
+      {},
+      '/main.web.bundle',
+      'react',
+    );
+    const tt = Object.assign(Object.create(proto), {
+      lynx: {
+        getCoreContext: () => context,
+        getDevtool: () => context,
+      },
+    }) as
+      & Parameters<Awaited<ReturnType<typeof createNativeApp>>['setCard']>[0]
+      & {
+        publishEvent?: (...args: unknown[]) => unknown;
+        appInstance?: Record<string, unknown>;
+      };
+
+    nativeApp.setCard(tt);
+    const dispatch = handlers.get(publishEventEndpoint.name);
+    expect(dispatch).toBeDefined();
+
+    // Prototype fallback and bound fallback with nullish appInstance are skipped.
+    expect(() => dispatch?.('-9:0:bindload', { type: 'load' })).not.toThrow();
+    tt.publishEvent = protoPublish.bind(tt);
+    expect(() => dispatch?.('-6:0:binduiappear', { type: 'uiappear' }))
+      .not.toThrow();
+    expect(protoPublish).not.toHaveBeenCalled();
+
+    // ReactLynx-assigned publishEvent is forwarded normally.
+    const reactPublish = rstest.fn();
+    tt.publishEvent = reactPublish;
+    dispatch?.('-9:0:bindload', { type: 'load' });
+    expect(reactPublish).toHaveBeenCalledTimes(1);
+    expect(reactPublish).toHaveBeenCalledWith('-9:0:bindload', {
+      type: 'load',
+    });
+
+    // Card-mode cards with an initialized appInstance still invoke prototype publishEvent.
+    delete tt.publishEvent;
+    tt.appInstance = { onTap: 'ok' };
+    dispatch?.('onTap', { type: 'tap' });
+    expect(protoPublish).toHaveBeenCalledTimes(1);
+    expect(protoPublish).toHaveBeenCalledWith('onTap', { type: 'tap' });
+
+    // Plain tt without publishEvent still delegates to registerHandlerLazy.
+    const plainRpc = createMainThreadRpc(rstest.fn());
+    const plainApp = await createNativeApp(
+      plainRpc.rpc,
+      timingSystem,
+      {},
+      '/main.web.bundle',
+      'react',
+    );
+    const plainTt = {
+      lynx: {
+        getCoreContext: () => context,
+        getDevtool: () => context,
+      },
+    } as Parameters<Awaited<ReturnType<typeof createNativeApp>>['setCard']>[0];
+    plainApp.setCard(plainTt);
+    expect(plainRpc.rpc.registerHandlerLazy).toHaveBeenCalledWith(
+      publishEventEndpoint,
+      plainTt,
+      'publishEvent',
+    );
   });
 });
