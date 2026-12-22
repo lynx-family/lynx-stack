@@ -16,7 +16,12 @@ import {
 export class XInputAttribute
   implements InstanceType<AttributeReactiveClass<typeof HTMLElement>>
 {
-  static observedAttributes = ['value', 'disabled', 'autocomplete'];
+  static observedAttributes = [
+    'value',
+    'disabled',
+    'autocomplete',
+    'autocapitalize',
+  ];
   #dom: HTMLElement;
 
   #getInputElement = genDomGetter<HTMLInputElement>(
@@ -50,6 +55,12 @@ export class XInputAttribute
   _handleAutocomplete = bindToAttribute(
     this.#getInputElement,
     'autocomplete',
+  );
+
+  @registerAttributeHandler('autocapitalize', true)
+  _handleAutocapitalize = bindToAttribute(
+    this.#getInputElement,
+    'autocapitalize',
   );
 
   constructor(dom: HTMLElement) {
