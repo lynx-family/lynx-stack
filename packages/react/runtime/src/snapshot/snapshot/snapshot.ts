@@ -289,9 +289,19 @@ export class SnapshotInstance {
 
   tearDown(): void {
     traverseSnapshotInstance(this, v => {
+      v.__nextSibling = null;
+      if (v.__parent?.__snapshot_def.isListHolder) {
+        // Break cycles within the item but keep its descendants' forward
+        // links so the nested list can still traverse them during hydration.
+        traverseSnapshotInstance(v, node => {
+          node.__parent = null;
+          node.__previousSibling = null;
+        });
+        return false;
+      }
       v.__parent = null;
       v.__previousSibling = null;
-      v.__nextSibling = null;
+      return true;
     });
   }
 
