@@ -40,6 +40,7 @@ The Rust code forms the logic backbone, compiled into WASM.
 TypeScript bindings that load the WASM module and build the browser environment.
 
 - **`ts/animax.ts`**: Opt-in side-effect entry for `@lynx-js/web-core/animax`. It imports `@lynx-js/animax` without making it part of the default Web Core bundle graph.
+- **`ts/cdp/`**: Opt-in browser-side mocked Chrome DevTools Protocol entry for `@lynx-js/web-core/cdp` (`DOM`, `CSS`, `Overlay`, `Page`). Never imported by `ts/client/`, keeping default bundle overhead at zero bytes. Reuses `@lynx-js/css-serializer` and the client Wasm style pipeline (`RawStyleInfo`, `decode_legacy_json_style_sheet`, `set_inline_styles_in_str`) to compile Lynx CSS text.
 
 #### Main Thread (`ts/client/mainthread`)
 
