@@ -43,7 +43,10 @@ export type LynxXMLChildNode = LynxXMLElementNode | LynxXMLTextNode;
 export interface LynxXMLElementNode {
     attributes: LynxXMLAttribute[];
     children: LynxXMLChildNode[];
+    closeTagStartOffset?: number;
+    endOffset: number;
     offset: number;
+    openTagEndOffset: number;
     tag: string;
     // (undocumented)
     type: 'element';
@@ -79,7 +82,31 @@ export interface LynxXMLParseSuccessBase {
     backgroundThreadScript: string | undefined;
     config?: Record<string, unknown>;
     engineVersion: string;
+    rootOpenTagEndOffset: number;
+    rootOpenTagOffset: number;
     style: string | undefined;
+    success: true;
+}
+
+// @public
+export type LynxXMLResource = {
+    kind: 'main' | 'background' | 'style';
+} & ({
+    content: string;
+    src?: undefined;
+} | {
+    src: string;
+    async: boolean;
+});
+
+// @public
+export interface LynxXMLResourceDocument {
+    config?: Record<string, unknown>;
+    engineVersion: string;
+    page?: LynxXMLElementNode;
+    resources: LynxXMLResource[];
+    rootOpenTagEndOffset: number;
+    rootOpenTagOffset: number;
     success: true;
 }
 
@@ -93,6 +120,9 @@ export interface LynxXMLTextNode {
 
 // @public
 export function parseLynxXML(source: string): LynxXMLParseResult;
+
+// @public
+export function parseLynxXMLResources(source: string): LynxXMLResourceDocument | LynxXMLParseFailure;
 
 // @public
 export function validateLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): ValidateLynxXMLPageResult;

@@ -13,16 +13,15 @@ export function useMotionValueRefCore<T, MV>(
   value: T,
   make: (v: T) => MV,
 ): MainThreadRef<MV> {
-  // @ts-expect-error - useMainThreadRef doesn't require initial value but TypeScript expects it
-  // This is safe because we initialize it in the useMemo below before any usage
-  const motionValueRef: MainThreadRef<MV> = useMainThreadRef<MV>();
+  const motionValueRef = useMainThreadRef<MV>();
 
   useMemo(() => {
     function setMotionValue(value: T) {
       'main thread';
-      if (!motionValueRef.current) {
-        motionValueRef.current = make(value);
+      if (motionValueRef == null) {
+        return;
       }
+      motionValueRef.current ??= make(value);
     }
     if (__BACKGROUND__) {
       void runOnMainThread(setMotionValue)(value);
@@ -34,5 +33,5 @@ export function useMotionValueRefCore<T, MV>(
     }
   }, []);
 
-  return motionValueRef;
+  return motionValueRef as MainThreadRef<MV>;
 }

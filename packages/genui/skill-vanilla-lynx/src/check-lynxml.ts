@@ -16,6 +16,8 @@ import type {
   Variable as ScopeVariable,
 } from 'eslint-scope-9';
 
+import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+
 export type ScriptThread = 'main' | 'background';
 
 export type IssueCode =
@@ -47,7 +49,6 @@ interface ParsedSection {
 }
 
 interface ParsedEnvelope {
-  style: ParsedSection | undefined;
   mainScript: ParsedSection | undefined;
   backgroundScript: ParsedSection | undefined;
 }
@@ -86,9 +87,15 @@ interface AstNode extends AcornNode {
 const UTF8_BOM = '\uFEFF';
 const COMMENT_START = '<!--';
 const COMMENT_END = '-->';
-const CDATA_START = '<![CDATA[';
 const LYNX_DOCTYPE = '<!doctype lynx>';
-const END_TAG_START = '</';
+const PARSER_ERROR_PREFIX =
+  /^invalid TemplateBundle XML at offset (\d+): ([\s\S]*)$/;
+const SCRIPT_THREAD_ATTR =
+  /\bthread[\t\n\f\r ]*=[\t\n\f\r ]*(?:"(main|background)"|'(main|background)')/u;
+// Native LynxML (`lynxml_parser.cc`) treats `</script ...>` / `</style ...>`
+// with optional ASCII whitespace before `>` as a closing tag for raw blocks.
+const WHITESPACE_CLOSING_SCRIPT = /<\/script[\t\n\f\r ]+>/u;
+const WHITESPACE_CLOSING_STYLE = /<\/style[\t\n\f\r ]+>/u;
 
 // Formal parameter list from lynx::runtime::js::AddAppServiceWrapForJsContent
 // in core/runtime/js/js_bundle.cc.
@@ -479,14 +486,6 @@ function isASCIIWhitespace(ch: string): boolean {
   );
 }
 
-function isASCIIAlpha(ch: string): boolean {
-  return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-}
-
-function isLynxmlNameChar(ch: string): boolean {
-  return isASCIIAlpha(ch) || (ch >= '0' && ch <= '9') || ch === '-';
-}
-
 function trimASCIIWhitespace(value: string): string {
   let start = 0;
   let end = value.length;
@@ -499,207 +498,175 @@ function trimASCIIWhitespace(value: string): string {
   return value.slice(start, end);
 }
 
-function findASCIIWhitespace(value: string): number {
-  for (let i = 0; i < value.length; i += 1) {
-    if (isASCIIWhitespace(value[i]!)) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function isOpeningTag(
+function findTagEnd(
   source: string,
-  position: number,
-  tagName: string,
-): boolean {
-  if (
-    position >= source.length
-    || source[position] !== '<'
-    || !source.startsWith(tagName, position + 1)
-  ) {
-    return false;
-  }
-  const boundary = position + tagName.length + 1;
-  return (
-    boundary < source.length
-    && (source[boundary] === '>' || isASCIIWhitespace(source[boundary]!))
-  );
-}
-
-function findStartTagEnd(source: string, tagStart: number): number {
+  tagStart: number,
+): { end: number; selfClosing: boolean } {
   let quote: string | null = null;
+  let lastNonWhitespace = -1;
   for (let i = tagStart + 1; i < source.length; i += 1) {
     const ch = source[i]!;
     if (quote !== null) {
       if (ch === quote) {
         quote = null;
       }
+      lastNonWhitespace = i;
       continue;
     }
     if (ch === '"' || ch === '\'') {
       quote = ch;
+      lastNonWhitespace = i;
       continue;
     }
     if (ch === '>') {
-      return i;
+      return {
+        end: i,
+        selfClosing: lastNonWhitespace !== -1
+          && source[lastNonWhitespace] === '/',
+      };
+    }
+    if (!isASCIIWhitespace(ch)) {
+      lastNonWhitespace = i;
     }
   }
-  return -1;
+  return { end: source.length - 1, selfClosing: false };
 }
 
-// Matches native LynxML `ParseContext::EndTagLengthAt` in `lynxml_parser.cc`:
-// `</name>` with optional ASCII whitespace between `name` and `>`.
-function endTagLengthAt(
-  source: string,
-  position: number,
-  tagName: string,
-): number | null {
-  if (!source.startsWith(END_TAG_START, position)) {
-    return null;
-  }
-  let cursor = position + END_TAG_START.length;
-  if (!source.startsWith(tagName, cursor)) {
-    return null;
-  }
-  cursor += tagName.length;
-  if (
-    cursor >= source.length
-    || (!isASCIIWhitespace(source[cursor]!) && source[cursor] !== '>')
-  ) {
-    return null;
-  }
-  while (cursor < source.length && isASCIIWhitespace(source[cursor]!)) {
-    cursor += 1;
-  }
-  if (cursor >= source.length || source[cursor] !== '>') {
-    return null;
-  }
-  return cursor + 1 - position;
-}
-
-function findRawTextEndTag(
-  source: string,
-  startOffset: number,
-  tagName: string,
-): { start: number; length: number } | null {
-  let search = startOffset;
-  while (search < source.length) {
-    const candidate = source.indexOf('<', search);
-    if (candidate === -1) {
-      return null;
+function skipPageSection(source: string, startOffset: number): number {
+  let cursor = startOffset;
+  let depth = 0;
+  while (cursor < source.length) {
+    if (source.startsWith(COMMENT_START, cursor)) {
+      const commentEnd = source.indexOf(
+        COMMENT_END,
+        cursor + COMMENT_START.length,
+      );
+      cursor = commentEnd === -1
+        ? source.length
+        : commentEnd + COMMENT_END.length;
+      continue;
     }
-    const length = endTagLengthAt(source, candidate, tagName);
-    if (length !== null) {
-      return { start: candidate, length };
+    if (source.startsWith('</', cursor)) {
+      const closeEnd = source.indexOf('>', cursor + 2);
+      cursor = closeEnd === -1 ? source.length : closeEnd + 1;
+      depth -= 1;
+      if (depth <= 0) {
+        return cursor;
+      }
+      continue;
     }
-    search = candidate + 1;
+    if (source[cursor] === '<') {
+      const { end, selfClosing } = findTagEnd(source, cursor);
+      cursor = end + 1;
+      if (!selfClosing) {
+        depth += 1;
+      } else if (depth === 0) {
+        return cursor;
+      }
+      continue;
+    }
+    const nextTag = source.indexOf('<', cursor);
+    if (nextTag === -1) {
+      return source.length;
+    }
+    cursor = nextTag;
   }
-  return null;
+  return cursor;
 }
 
-interface ParsedAttribute {
-  name: string;
-  value: string;
+interface LocatedSections {
+  rootStart: number;
+  style?: number;
+  main?: number;
+  background?: number;
 }
 
-function parseQuotedAttributes(attributes: string): ParsedAttribute[] | null {
-  const parsed: ParsedAttribute[] = [];
-  let cursor = 0;
+function locateSectionOffsets(source: string): LocatedSections {
+  let pos = source.startsWith(UTF8_BOM) ? UTF8_BOM.length : 0;
 
-  while (cursor < attributes.length) {
-    while (
-      cursor < attributes.length && isASCIIWhitespace(attributes[cursor]!)
-    ) {
-      cursor += 1;
+  const skipIgnorable = (): void => {
+    for (;;) {
+      while (pos < source.length && isASCIIWhitespace(source[pos]!)) {
+        pos += 1;
+      }
+      if (!source.startsWith(COMMENT_START, pos)) {
+        return;
+      }
+      const commentEnd = source.indexOf(
+        COMMENT_END,
+        pos + COMMENT_START.length,
+      );
+      pos = commentEnd === -1 ? source.length : commentEnd + COMMENT_END.length;
     }
-    if (cursor >= attributes.length) {
+  };
+
+  skipIgnorable();
+  if (source.startsWith(LYNX_DOCTYPE, pos)) {
+    pos += LYNX_DOCTYPE.length;
+    skipIgnorable();
+  }
+  const rootStart = pos;
+  // Skip validated `<lynx ...>` opening tag.
+  pos = findTagEnd(source, pos).end + 1;
+
+  const starts: LocatedSections = { rootStart };
+  while (pos < source.length) {
+    skipIgnorable();
+    if (pos >= source.length || source.startsWith('</lynx>', pos)) {
       break;
     }
-
-    const nameStart = cursor;
-    if (!isASCIIAlpha(attributes[cursor]!)) {
-      return null;
-    }
-    while (
-      cursor < attributes.length && isLynxmlNameChar(attributes[cursor]!)
-    ) {
-      cursor += 1;
-    }
-    const name = attributes.slice(nameStart, cursor);
-
-    while (
-      cursor < attributes.length && isASCIIWhitespace(attributes[cursor]!)
-    ) {
-      cursor += 1;
-    }
-    if (cursor >= attributes.length || attributes[cursor] !== '=') {
-      return null;
-    }
-    cursor += 1;
-
-    while (
-      cursor < attributes.length && isASCIIWhitespace(attributes[cursor]!)
-    ) {
-      cursor += 1;
-    }
-    if (cursor >= attributes.length) {
-      return null;
-    }
-    const quote = attributes[cursor];
-    if (quote !== '"' && quote !== '\'') {
-      return null;
-    }
-    const valueStart = cursor + 1;
-    const closingQuote = attributes.indexOf(quote, valueStart);
-    if (closingQuote === -1) {
-      return null;
-    }
-    const afterQuote = closingQuote + 1;
     if (
-      afterQuote < attributes.length
-      && !isASCIIWhitespace(attributes[afterQuote]!)
+      source.startsWith('<page', pos)
+      && (source[pos + 5] === '>'
+        || source[pos + 5] === '/'
+        || isASCIIWhitespace(source[pos + 5]!))
     ) {
-      return null;
+      pos = skipPageSection(source, pos);
+      continue;
     }
-    parsed.push({ name, value: attributes.slice(valueStart, closingQuote) });
-    cursor = afterQuote;
+    const { end: tagEnd } = findTagEnd(source, pos);
+    const contentStart = tagEnd + 1;
+    if (
+      source.startsWith('<style', pos)
+      && (source[pos + 6] === '>' || isASCIIWhitespace(source[pos + 6]!))
+    ) {
+      starts.style = contentStart;
+      const closePos = source.indexOf('</style>', contentStart);
+      pos = closePos === -1 ? source.length : closePos + '</style>'.length;
+      continue;
+    }
+    if (
+      source.startsWith('<script', pos)
+      && isASCIIWhitespace(source[pos + 7]!)
+    ) {
+      const attrs = source.slice(pos + '<script'.length, tagEnd);
+      const match = SCRIPT_THREAD_ATTR.exec(attrs);
+      const thread = match?.[1] ?? match?.[2];
+      if (thread === 'main') {
+        starts.main = contentStart;
+      } else if (thread === 'background') {
+        starts.background = contentStart;
+      }
+      const closePos = source.indexOf('</script>', contentStart);
+      pos = closePos === -1 ? source.length : closePos + '</script>'.length;
+      continue;
+    }
+    break;
   }
 
-  return parsed;
-}
-
-function isQuotedAttribute(
-  attributes: string,
-  attributeName: string,
-  expectedValue?: string,
-): boolean {
-  if (attributes.length === 0 || !attributes.startsWith(attributeName)) {
-    return false;
-  }
-  let rest = trimASCIIWhitespace(attributes.slice(attributeName.length));
-  if (rest.length === 0 || !rest.startsWith('=')) {
-    return false;
-  }
-  rest = trimASCIIWhitespace(rest.slice(1));
-  const quote = rest[0];
-  if (rest.length < 3 || (quote !== '"' && quote !== '\'')) {
-    return false;
-  }
-  const closingQuote = rest.indexOf(quote, 1);
-  if (closingQuote !== rest.length - 1 || closingQuote <= 1) {
-    return false;
-  }
-  return (
-    expectedValue === undefined
-    || rest.slice(1, closingQuote) === expectedValue
-  );
+  return starts;
 }
 
 function buildLineStarts(source: string): number[] {
   const starts = [0];
   for (let i = 0; i < source.length; i += 1) {
-    if (source[i] === '\n') {
+    const ch = source[i];
+    if (ch === '\n' || ch === '\u2028' || ch === '\u2029') {
+      starts.push(i + 1);
+    } else if (ch === '\r') {
+      if (source[i + 1] === '\n') {
+        i += 1;
+      }
       starts.push(i + 1);
     }
   }
@@ -727,6 +694,45 @@ function offsetToLineColumn(
     line: low + 1,
     column: offset - lineStart + 1,
   };
+}
+
+function getEnvelopeErrorHint(
+  source: string,
+  offset: number,
+  message: string,
+): string | undefined {
+  if (
+    source.startsWith('<?xml', offset)
+    || source.startsWith('<?XML', offset)
+  ) {
+    return 'XML declarations (`<?xml ...?>`) are not allowed in `.lynxml`; start with `<!doctype lynx>` or `<lynx engine-version="...">`.';
+  }
+  if (message.includes('CDATA')) {
+    return 'Remove `<![CDATA[...]]>` wrappers; `.lynxml` does not support CDATA sections.';
+  }
+  if (message === 'unexpected content outside a section') {
+    const before = trimASCIIWhitespace(source.slice(0, offset));
+    let closedTag: 'script' | 'style' | undefined;
+    if (before.endsWith('</script>')) {
+      closedTag = 'script';
+    } else if (before.endsWith('</style>')) {
+      closedTag = 'style';
+    }
+    if (closedTag !== undefined) {
+      const rest = source.slice(offset);
+      const nextSameClose = rest.indexOf(`</${closedTag}>`);
+      if (nextSameClose !== -1) {
+        const nextBoundary = rest.search(/<(?:script|style|page)\b|<\/lynx>/u);
+        if (nextBoundary === -1 || nextSameClose < nextBoundary) {
+          return `A \`<${closedTag}>\` block cannot contain a literal \`</${closedTag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`;
+        }
+      }
+    }
+  }
+  if (message.includes('\'config\'')) {
+    return 'Pass a quoted JSON object string, for example `config=\'{}\'`.';
+  }
+  return undefined;
 }
 
 function parseEnvelope(
@@ -757,368 +763,117 @@ function parseEnvelope(
     return null;
   };
 
-  let position = source.startsWith(UTF8_BOM) ? UTF8_BOM.length : 0;
+  const parsed = parseLynxXML(source);
+  if (!parsed.success) {
+    return addEnvelopeError(
+      parsed.error.offset,
+      parsed.error.message,
+      getEnvelopeErrorHint(source, parsed.error.offset, parsed.error.message),
+    );
+  }
 
-  const consumeIgnorable = (): boolean => {
-    for (;;) {
-      while (
-        position < source.length && isASCIIWhitespace(source[position]!)
+  const starts = locateSectionOffsets(source);
+  if (trimASCIIWhitespace(parsed.engineVersion).length === 0) {
+    return addEnvelopeError(
+      starts.rootStart,
+      '\'<lynx>\' requires a non-empty \'engine-version\' attribute.',
+    );
+  }
+
+  if (parsed.page !== undefined) {
+    const pageCheck = validateLynxXMLPage(parsed.page);
+    if (!pageCheck.success) {
+      const match = PARSER_ERROR_PREFIX.exec(pageCheck.message);
+      const offset = match ? Number(match[1]) : parsed.page.offset;
+      const message = match ? match[2]! : pageCheck.message;
+      return addEnvelopeError(offset, message);
+    }
+  }
+
+  const rawSections: Array<{
+    tag: 'style' | 'script';
+    content: string | undefined;
+    contentStart: number | undefined;
+    pattern: RegExp;
+  }> = [
+    {
+      tag: 'style',
+      content: parsed.style,
+      contentStart: starts.style,
+      pattern: WHITESPACE_CLOSING_STYLE,
+    },
+    {
+      tag: 'script',
+      content: parsed.mainThreadScript,
+      contentStart: starts.main,
+      pattern: WHITESPACE_CLOSING_SCRIPT,
+    },
+    {
+      tag: 'script',
+      content: parsed.backgroundThreadScript,
+      contentStart: starts.background,
+      pattern: WHITESPACE_CLOSING_SCRIPT,
+    },
+  ];
+  let earliestWhitespaceClose:
+    | { offset: number; tag: 'style' | 'script' }
+    | undefined;
+  for (const section of rawSections) {
+    if (section.content === undefined) {
+      continue;
+    }
+    if (section.contentStart === undefined) {
+      throw new Error(
+        `Internal error: failed to locate <${section.tag}> content start after parseLynxXML succeeded.`,
+      );
+    }
+    const match = section.pattern.exec(section.content);
+    if (match !== null) {
+      const offset = section.contentStart + match.index;
+      if (
+        earliestWhitespaceClose === undefined
+        || offset < earliestWhitespaceClose.offset
       ) {
-        position += 1;
+        earliestWhitespaceClose = { offset, tag: section.tag };
       }
-      if (!source.startsWith(COMMENT_START, position)) {
-        return true;
-      }
-      const commentEnd = source.indexOf(
-        COMMENT_END,
-        position + COMMENT_START.length,
-      );
-      if (commentEnd === -1) {
-        addEnvelopeError(position, 'Unterminated XML comment.');
-        return false;
-      }
-      position = commentEnd + COMMENT_END.length;
     }
+  }
+  if (earliestWhitespaceClose !== undefined) {
+    const { offset, tag } = earliestWhitespaceClose;
+    return addEnvelopeError(
+      offset,
+      `Literal closing sequence \`</${tag} ...>\` inside \`<${tag}>\` is not allowed.`,
+      `A \`<${tag}>\` block cannot contain a literal \`</${tag}>\` closing tag (including optional ASCII whitespace before \`>\`), even inside strings or comments.`,
+    );
+  }
+
+  if (
+    parsed.page === undefined
+    && trimASCIIWhitespace(parsed.mainThreadScript).length === 0
+  ) {
+    if (starts.main === undefined) {
+      throw new Error(
+        'Internal error: failed to locate <script thread="main"> content start after parseLynxXML succeeded.',
+      );
+    }
+    return addEnvelopeError(
+      starts.main,
+      '`<script thread="main">` must not be empty when `<page>` is omitted.',
+      'Create the page root with `__CreatePage("0", 0)` and render initial UI in `<script thread="main">`, or declare an initial tree in `<page>`.',
+    );
+  }
+
+  return {
+    mainScript: parsed.mainThreadScript === undefined
+      ? undefined
+      : { content: parsed.mainThreadScript, contentStart: starts.main! },
+    backgroundScript: parsed.backgroundThreadScript === undefined
+      ? undefined
+      : {
+        content: parsed.backgroundThreadScript,
+        contentStart: starts.background!,
+      },
   };
-
-  let probe = position;
-  while (probe < source.length && isASCIIWhitespace(source[probe]!)) {
-    probe += 1;
-  }
-  if (source.startsWith('<?xml', probe) || source.startsWith('<?XML', probe)) {
-    return addEnvelopeError(
-      probe,
-      'XML declarations (`<?xml ...?>`) are not allowed in `.lynxml`.',
-      'Start the document directly with `<!doctype lynx>`.',
-    );
-  }
-
-  if (!source.startsWith(LYNX_DOCTYPE, position)) {
-    return addEnvelopeError(
-      position,
-      'Document must start with exact `<!doctype lynx>`.',
-      'Remove leading whitespace or non-Lynx doctype declarations before `<!doctype lynx>`.',
-    );
-  }
-  position += LYNX_DOCTYPE.length;
-
-  if (!consumeIgnorable()) {
-    return null;
-  }
-
-  if (!isOpeningTag(source, position, 'lynx')) {
-    return addEnvelopeError(
-      position,
-      'Expected lowercase `<lynx engine-version="...">` root element after `<!doctype lynx>`.',
-    );
-  }
-
-  const rootOpenEnd = findStartTagEnd(source, position);
-  if (rootOpenEnd === -1) {
-    return addEnvelopeError(position, 'Unterminated `<lynx>` opening tag.');
-  }
-  const rootTagBody = trimASCIIWhitespace(
-    source.slice(position + 1, rootOpenEnd),
-  );
-  const rootNameEnd = findASCIIWhitespace(rootTagBody);
-  const rootAttrs = rootNameEnd === -1
-    ? ''
-    : trimASCIIWhitespace(rootTagBody.slice(rootNameEnd));
-  if (rootAttrs.endsWith('/')) {
-    return addEnvelopeError(
-      position,
-      'Self-closing tags (`/>`) are not supported in `.lynxml`.',
-    );
-  }
-  const parsedRootAttrs = parseQuotedAttributes(rootAttrs);
-  if (parsedRootAttrs === null) {
-    return addEnvelopeError(
-      position,
-      '`<lynx>` attributes must be quoted `name="value"` or `name=\'value\'` pairs; supported attributes are required `engine-version` and optional `config`.',
-    );
-  }
-  let engineVersion: string | undefined;
-  let configAttr: string | undefined;
-  for (const attr of parsedRootAttrs) {
-    if (attr.name === 'engine-version') {
-      if (engineVersion !== undefined) {
-        return addEnvelopeError(
-          position,
-          'Duplicate `engine-version` attribute on `<lynx>`.',
-        );
-      }
-      if (trimASCIIWhitespace(attr.value).length === 0) {
-        return addEnvelopeError(
-          position,
-          '`<lynx>` requires a non-empty quoted `engine-version` attribute.',
-        );
-      }
-      engineVersion = attr.value;
-    } else if (attr.name === 'config') {
-      if (configAttr !== undefined) {
-        return addEnvelopeError(
-          position,
-          'Duplicate `config` attribute on `<lynx>`.',
-        );
-      }
-      configAttr = attr.value;
-    } else {
-      return addEnvelopeError(
-        position,
-        `Unsupported \`<lynx>\` attribute \`${attr.name}\`; supported attributes are required \`engine-version\` and optional \`config\`.`,
-      );
-    }
-  }
-  if (engineVersion === undefined) {
-    return addEnvelopeError(
-      position,
-      '`<lynx>` requires a non-empty quoted `engine-version` attribute.',
-    );
-  }
-  if (configAttr !== undefined) {
-    let parsedConfig: unknown;
-    try {
-      parsedConfig = JSON.parse(configAttr);
-    } catch {
-      return addEnvelopeError(
-        position,
-        '`<lynx>` `config` attribute must be a valid JSON object.',
-        'Pass a quoted JSON object string, for example `config=\'{}\'`.',
-      );
-    }
-    if (
-      typeof parsedConfig !== 'object'
-      || parsedConfig === null
-      || Array.isArray(parsedConfig)
-    ) {
-      return addEnvelopeError(
-        position,
-        '`<lynx>` `config` attribute must be a valid JSON object.',
-        'Pass a quoted JSON object string, for example `config=\'{}\'`.',
-      );
-    }
-  }
-  position = rootOpenEnd + 1;
-
-  let style: ParsedSection | undefined;
-  let mainScript: ParsedSection | undefined;
-  let backgroundScript: ParsedSection | undefined;
-  let maxRankSeen = -1;
-  let lastClosedTagName: 'style' | 'script' | undefined;
-  let rootClosed = false;
-
-  for (;;) {
-    if (!consumeIgnorable()) {
-      return null;
-    }
-    const lynxEndLen = endTagLengthAt(source, position, 'lynx');
-    if (lynxEndLen !== null) {
-      if (lynxEndLen !== '</lynx>'.length) {
-        return addEnvelopeError(
-          position,
-          'Closing tag `</lynx>` must not contain whitespace before `>`; write exact `</lynx>`.',
-        );
-      }
-      position += lynxEndLen;
-      rootClosed = true;
-      break;
-    }
-    if (position >= source.length) {
-      break;
-    }
-    if (source[position] !== '<') {
-      const hasLaterClose = lastClosedTagName !== undefined
-        && findRawTextEndTag(source, position, lastClosedTagName) !== null;
-      return addEnvelopeError(
-        position,
-        'Unexpected text content outside `<style>` and `<script>` blocks.',
-        hasLaterClose
-          ? `A source block cannot contain a literal \`</${lastClosedTagName}>\` closing tag (including optional whitespace before \`>\`), even inside strings or comments.`
-          : undefined,
-      );
-    }
-
-    const sectionStart = position;
-    const tagEnd = findStartTagEnd(source, position);
-    if (tagEnd === -1) {
-      return addEnvelopeError(sectionStart, 'Unterminated opening tag.');
-    }
-    if (source.startsWith(END_TAG_START, sectionStart)) {
-      const rawClose = trimASCIIWhitespace(
-        source.slice(sectionStart + 1, tagEnd),
-      );
-      return addEnvelopeError(
-        sectionStart,
-        `Unexpected closing tag \`<${rawClose}>\` inside \`<lynx>\`.`,
-      );
-    }
-    if (
-      source.startsWith('<!', sectionStart)
-      || source.startsWith('<?', sectionStart)
-    ) {
-      return addEnvelopeError(
-        sectionStart,
-        'Expected `<style>` or `<script>` start tag inside `<lynx>`.',
-      );
-    }
-
-    const nameStart = sectionStart + 1;
-    let nameEndPos = nameStart;
-    while (nameEndPos < tagEnd && isLynxmlNameChar(source[nameEndPos]!)) {
-      nameEndPos += 1;
-    }
-    if (nameEndPos === nameStart || !isASCIIAlpha(source[nameStart]!)) {
-      return addEnvelopeError(
-        sectionStart,
-        'Invalid element start tag inside `<lynx>`: tag name must start immediately after `<` with an ASCII letter.',
-      );
-    }
-    const tagName = source.slice(nameStart, nameEndPos);
-    if (nameEndPos < tagEnd && !isASCIIWhitespace(source[nameEndPos]!)) {
-      if (source.startsWith('/>', nameEndPos)) {
-        return addEnvelopeError(
-          sectionStart,
-          'Self-closing tags (`/>`) are not supported in `.lynxml`.',
-        );
-      }
-      return addEnvelopeError(
-        sectionStart,
-        `Invalid start tag \`<${tagName}>\` inside \`<lynx>\`: expected whitespace before attributes.`,
-      );
-    }
-    const attrs = trimASCIIWhitespace(source.slice(nameEndPos, tagEnd));
-    if (attrs.endsWith('/')) {
-      return addEnvelopeError(
-        sectionStart,
-        'Self-closing tags (`/>`) are not supported in `.lynxml`.',
-      );
-    }
-    const rawTag = trimASCIIWhitespace(source.slice(nameStart, tagEnd));
-
-    let rawSectionTag: 'style' | 'script';
-    let rank: number;
-
-    if (tagName === 'style') {
-      if (attrs.length > 0) {
-        return addEnvelopeError(
-          sectionStart,
-          '`<style>` does not accept attributes.',
-        );
-      }
-      if (style !== undefined) {
-        return addEnvelopeError(sectionStart, 'Duplicate `<style>` block.');
-      }
-      rank = 0;
-      rawSectionTag = 'style';
-    } else if (tagName === 'script') {
-      rawSectionTag = 'script';
-      if (isQuotedAttribute(attrs, 'thread', 'main')) {
-        if (mainScript !== undefined) {
-          return addEnvelopeError(
-            sectionStart,
-            'Duplicate `<script thread="main">` block.',
-          );
-        }
-        rank = 1;
-      } else if (isQuotedAttribute(attrs, 'thread', 'background')) {
-        if (backgroundScript !== undefined) {
-          return addEnvelopeError(
-            sectionStart,
-            'Duplicate `<script thread="background">` block.',
-          );
-        }
-        rank = 2;
-      } else {
-        return addEnvelopeError(
-          sectionStart,
-          '`<script>` requires exactly one quoted `thread="main"` or `thread="background"` attribute.',
-        );
-      }
-    } else {
-      return addEnvelopeError(
-        sectionStart,
-        `Unsupported top-level element \`<${tagName}>\` inside \`<lynx>\`.`,
-        'Do not place `<config>` or UI markup in `<lynx>`; create UI nodes with Element PAPI in `<script thread="main">`.',
-      );
-    }
-
-    if (rank < maxRankSeen) {
-      return addEnvelopeError(
-        sectionStart,
-        `Out-of-order \`<${rawTag}>\` block inside \`<lynx>\`.`,
-        'Use canonical block order: optional `<style>`, required `<script thread="main">`, then optional `<script thread="background">`.',
-      );
-    }
-    maxRankSeen = rank;
-
-    const contentStart = tagEnd + 1;
-    const endTag = findRawTextEndTag(source, contentStart, rawSectionTag);
-    if (endTag === null) {
-      return addEnvelopeError(
-        sectionStart,
-        `Missing closing tag \`</${rawSectionTag}>\`.`,
-      );
-    }
-    if (endTag.length !== END_TAG_START.length + rawSectionTag.length + 1) {
-      const hasLaterClose = findRawTextEndTag(
-        source,
-        endTag.start + endTag.length,
-        rawSectionTag,
-      ) !== null;
-      return addEnvelopeError(
-        endTag.start,
-        `Closing tag \`</${rawSectionTag}>\` must not contain whitespace before \`>\`; write exact \`</${rawSectionTag}>\`.`,
-        hasLaterClose
-          ? `A source block cannot contain a literal \`</${rawSectionTag}>\` closing tag (including optional whitespace before \`>\`), even inside strings or comments.`
-          : undefined,
-      );
-    }
-
-    const content = source.slice(contentStart, endTag.start);
-    if (trimASCIIWhitespace(content).startsWith(CDATA_START)) {
-      return addEnvelopeError(
-        contentStart,
-        'CDATA sections (`<![CDATA[`) are not supported in `.lynxml`.',
-        'Keep CSS and JavaScript source text raw without CDATA or XML escaping.',
-      );
-    }
-
-    const section: ParsedSection = { content, contentStart };
-    if (rank === 0) {
-      style = section;
-    } else if (rank === 1) {
-      mainScript = section;
-    } else {
-      backgroundScript = section;
-    }
-    lastClosedTagName = rawSectionTag;
-    position = endTag.start + endTag.length;
-  }
-
-  if (!rootClosed) {
-    return addEnvelopeError(position, 'Missing closing tag `</lynx>`.');
-  }
-  if (!consumeIgnorable()) {
-    return null;
-  }
-  if (position !== source.length) {
-    return addEnvelopeError(position, 'Unexpected content after `</lynx>`.');
-  }
-  if (mainScript === undefined) {
-    return addEnvelopeError(
-      position,
-      'Missing required `<script thread="main">` block.',
-    );
-  }
-  if (trimASCIIWhitespace(mainScript.content).length === 0) {
-    return addEnvelopeError(
-      mainScript.contentStart,
-      '`<script thread="main">` must not be empty.',
-      'Create the page root with `__CreatePage("0", 0)` and render initial UI in `<script thread="main">`.',
-    );
-  }
-
-  return { style, mainScript, backgroundScript };
 }
 
 function isAstNode(value: unknown): value is AstNode {
@@ -2107,7 +1862,7 @@ function formatUsage(): string {
     'Usage: node check-lynxml.mjs [--json] <file.lynxml|-> [...]',
     '',
     'Statically validates build-free Lynx XML (.lynxml) artifacts:',
-    '  - Document envelope (`<!doctype lynx>`, `<lynx engine-version="..." [config=\'...\']>`, canonical block order)',
+    '  - Document envelope and optional `<page>` markup (`<lynx engine-version="..." [config=\'...\']>`, `<page>`, `<style>`, `<script>`)',
     '  - JavaScript syntax in `<script thread="main">` and `<script thread="background">`',
     '  - Thread-specific Lynx global allowlists and forbidden APIs',
   ].join('\n');

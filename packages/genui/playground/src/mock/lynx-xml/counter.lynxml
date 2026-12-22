@@ -1,38 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-<page class="flex flex-col">
-  <scroll-view class="flex flex-col w-full h-screen py-7 px-6 canvas" scroll-orientation="vertical">
-    <text class="text-muted text-tiny font-bold eyebrow">MAKE A LITTLE PROGRESS</text>
-    <text class="mt-3 ink font-bold title">Daily counter</text>
-    <text class="text-sm whitespace-normal text-muted description">Small steps add up. Set your own pace.</text>
-    <view class="flex flex-col items-center shrink-0 mt-7 py-7 px-4 rounded-3xl bg-white">
-      <text class="text-muted text-tiny font-bold value-label">TODAY'S TOTAL</text>
-      <text id="count" class="mt-2 ink font-bold value">8</text>
-      <text id="note" class="mt-2 text-muted text-xs whitespace-normal text-center">Keep the momentum going</text>
-    </view>
-    <view class="flex flex-row shrink-0 gap-3 mt-5">
-      <view class="flex flex-col items-center justify-center flex-1 py-5 px-3 stat">
-        <text class="text-3xl ink">12</text>
-        <text class="mt-2 text-muted text-xs whitespace-normal text-center">Daily goal</text>
-      </view>
-      <view class="flex flex-col items-center justify-center flex-1 py-5 px-3 stat highlight">
-        <text id="remaining" class="text-3xl ink">4</text>
-        <text class="mt-2 text-muted text-xs whitespace-normal text-center">Steps to go</text>
-      </view>
-    </view>
-    <view class="flex flex-row shrink-0 gap-3 mt-4">
-      <view id="decrement" class="flex flex-col items-center justify-center flex-1 rounded-2xl step-button">
-        <text class="ink step-button-text">−</text>
-      </view>
-      <view id="increment" class="flex flex-col items-center justify-center flex-1 rounded-2xl step-button highlight">
-        <text class="ink step-button-text">+</text>
-      </view>
-    </view>
-    <view id="reset" class="flex flex-col items-center justify-center shrink-0 min-h-12 mt-2">
-      <text class="text-sm font-bold reset-button-text">Start over</text>
-    </view>
-  </scroll-view>
-</page>
 <style>
 .canvas {
   background-color: #f3f0e8;
@@ -81,6 +48,39 @@
   background-color: #c2de83;
 }
 </style>
+<page class="flex flex-col">
+  <scroll-view class="flex flex-col w-full h-screen py-7 px-6 canvas" scroll-orientation="vertical">
+    <text class="text-muted text-tiny font-bold eyebrow">MAKE A LITTLE PROGRESS</text>
+    <text class="mt-3 ink font-bold title">Daily counter</text>
+    <text class="text-sm whitespace-normal text-muted description">Small steps add up. Set your own pace.</text>
+    <view class="flex flex-col items-center shrink-0 mt-7 py-7 px-4 rounded-3xl bg-white">
+      <text class="text-muted text-tiny font-bold value-label">TODAY'S TOTAL</text>
+      <text id="count" class="mt-2 ink font-bold value">8</text>
+      <text id="note" class="mt-2 text-muted text-xs whitespace-normal text-center">Keep the momentum going</text>
+    </view>
+    <view class="flex flex-row shrink-0 gap-3 mt-5">
+      <view class="flex flex-col items-center justify-center flex-1 py-5 px-3 stat">
+        <text class="text-3xl ink">12</text>
+        <text class="mt-2 text-muted text-xs whitespace-normal text-center">Daily goal</text>
+      </view>
+      <view class="flex flex-col items-center justify-center flex-1 py-5 px-3 stat highlight">
+        <text id="remaining" class="text-3xl ink">4</text>
+        <text class="mt-2 text-muted text-xs whitespace-normal text-center">Steps to go</text>
+      </view>
+    </view>
+    <view class="flex flex-row shrink-0 gap-3 mt-4">
+      <view id="decrement" class="flex flex-col items-center justify-center flex-1 rounded-2xl step-button">
+        <text class="ink step-button-text">−</text>
+      </view>
+      <view id="increment" class="flex flex-col items-center justify-center flex-1 rounded-2xl step-button highlight">
+        <text class="ink step-button-text">+</text>
+      </view>
+    </view>
+    <view id="reset" class="flex flex-col items-center justify-center shrink-0 min-h-12 mt-2">
+      <text class="text-sm font-bold reset-button-text">Start over</text>
+    </view>
+  </scroll-view>
+</page>
 <script thread="main">
 const stopRender = LynxRuntime.onRenderPage(data => {
   stopRender();

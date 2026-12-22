@@ -137,6 +137,14 @@ function prepareSpreadAttrSlotImpl(
     }
 
     if (
+      __BACKGROUND__
+      && transformedKey === '__lynx_timing_flag'
+      && prevPreparedRecord?.['__lynx_timing_flag'] != spreadValue
+    ) {
+      context?.timing?.enableTimestamps();
+    }
+
+    if (
       spreadValue === undefined
       || transformedKey.endsWith(':ref')
       || transformedKey.endsWith(':gesture')
@@ -169,6 +177,7 @@ export function prepareTypedSpreadAttrSlot(
   handleId: number,
   attrSlotIndex: number,
   value: unknown,
+  context?: EtAttrAdapterContext,
 ): SerializableValue | null {
-  return prepareSpreadAttrSlotImpl(handleId, attrSlotIndex, value, false);
+  return prepareSpreadAttrSlotImpl(handleId, attrSlotIndex, value, false, context);
 }

@@ -40,7 +40,7 @@ export const clearPendingPortalInsertBefore = (root: BackgroundSnapshotRoot): vo
 
     // Replay the BSI subtree's `CreateElement` / `SetAttributes` / internal
     // `InsertBefore` ops — they were dropped pre-hydrate because
-    // `child.ownerDocument.patch` was `undefined`. Pass `parentId=undefined` so
+    // `root.patch` was `undefined`. Pass `parentId=undefined` so
     // the topmost node is left orphan; we link it to the host element via
     // the following `nodesRefInsertBefore` instead.
     reconstructInstanceTree([child]);
@@ -50,7 +50,7 @@ export const clearPendingPortalInsertBefore = (root: BackgroundSnapshotRoot): vo
     // third slot is undefined in normal flows. The `before?.__id` truthy
     // branch is exercised post-hydrate in the prepend-keyed-children test.
     /* v8 ignore start */
-    child.ownerDocument.patch!.push(
+    root.patch!.push(
       SnapshotOperation.nodesRefInsertBefore,
       serializeNodesRef(container),
       child.__id,

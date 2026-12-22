@@ -1,5 +1,13 @@
 # @lynx-js/qrcode-rsbuild-plugin
 
+## 0.7.6
+
+### Patch Changes
+
+- Restore the terminal cursor to the bottom row of Kitty QR code placements so subsequent output (such as the bundle URL and interactive shortcut prompt) renders below the QR code instead of behind it. ([#4595](https://github.com/lynx-family/lynx-stack/pull/4595))
+
+- Close the dev/preview server before exiting Rspeedy CLI and pause `process.stdin` in `@lynx-js/qrcode-rsbuild-plugin` CLI shortcuts so compiler `watchClose` hooks run cleanly on shutdown. ([#4596](https://github.com/lynx-family/lynx-stack/pull/4596))
+
 ## 0.7.5
 
 ### Patch Changes

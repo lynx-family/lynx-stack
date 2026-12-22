@@ -32,6 +32,7 @@ interface Options {
     { value: string, label: string, hint?: string, action?(): Promise<void> }
   >
   onPrint?: ((url: string) => Promise<void>) | undefined
+  closeServer?: (() => Promise<void>) | undefined
 }
 
 export async function registerConsoleShortcuts(
@@ -220,8 +221,20 @@ async function loop(
     )[currentSchema]!
   }
 
-  function exit(code?: number) {
+  async function exit(code?: number) {
     cancel('exiting...')
+    process.stdin.pause()
+    if (options.closeServer) {
+      try {
+        await options.closeServer()
+      } catch (error) {
+        options.api.logger?.debug(
+          `[lynx:rsbuild:qrcode] Failed to close server before exit: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    }
     // biome-ignore lint/correctness/useHookAtTopLevel: not react hooks
     const rspeedy = options.api.useExposed<ExposedAPI>(
       Symbol.for('rspeedy.api'),

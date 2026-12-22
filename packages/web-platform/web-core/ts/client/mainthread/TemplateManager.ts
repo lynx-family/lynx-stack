@@ -6,10 +6,13 @@
 
 import { TemplateSectionLabel, templateAcceptHeader } from '../../constants.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
+import { toInterceptedUrl } from '../transferredResponse.js';
 import { dispatchFetchEvent } from './LynxFetchEvent.js';
 import type {
   MainMessage,
   LoadTemplateMessage,
+  MarkupStylesMessage,
+  MarkupSourceMessage,
   SectionMessage,
   InitMessage,
 } from '../decodeWorker/types.js';
@@ -211,6 +214,67 @@ export class TemplateManager {
       decodeKey: load.decodeKey,
     };
     this.#worker!.postMessage(msg, transferable?.transfer ?? []);
+  }
+
+  // Unlike the template, markup resources belong to the requesting view.
+  // A cached template may be reused with different fetch listeners.
+  #requestMarkup<T>(
+    request: MarkupSourceMessage | MarkupStylesMessage,
+    transfer: Transferable[] = [],
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
+      const { port1, port2 } = new MessageChannel();
+      const abort = () => {
+        port1.postMessage('abort');
+        port1.close();
+        reject(signal!.reason);
+      };
+      port1.onmessage = ({ data }: MessageEvent<T | string>) => {
+        signal?.removeEventListener('abort', abort);
+        port1.close();
+        if (typeof data === 'string') reject(new Error(data));
+        else resolve(data);
+      };
+      this.#worker!.postMessage(request, [port2, ...transfer]);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  async fetchMarkupSource(
+    target: EventTarget,
+    src: string,
+    signal: AbortSignal,
+  ) {
+    const intercepted = toInterceptedUrl(src)
+      ? await dispatchFetchEvent(target, new Request(src, { signal }))
+      : undefined;
+    return this.#requestMarkup<Blob>(
+      { type: 'markupSource', src, response: intercepted?.response },
+      intercepted?.transfer,
+      signal,
+    );
+  }
+
+  async compileMarkupStyles(
+    sources: MarkupStylesMessage['sources'],
+    enableCSSSelector: boolean,
+    transforms: MarkupStylesMessage['transforms'],
+  ) {
+    const sheet = await this.#requestMarkup<DecodedStyleSheet>({
+      type: 'markupStyles',
+      sources,
+      enableCSSSelector,
+      transforms,
+    });
+    const { wasmInstance } = await wasm;
+    return wasmInstance.StyleSheetResource.fromDecodedStyleSheet(
+      sheet.styleContent,
+      sheet.fontFaceContent,
+      sheet.cssOgMap,
+      document,
+    );
   }
 
   #fail(load: BundleLoad, error: unknown) {

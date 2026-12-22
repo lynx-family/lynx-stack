@@ -220,6 +220,7 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
   let fetchBundle;
   let waitMock;
   let loadScript;
+  let getCustomSectionSync;
   let callLepusMethod;
   let getNativeApp;
 
@@ -227,6 +228,7 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
     waitMock = vi.fn();
     fetchBundle = vi.fn(() => ({ wait: waitMock }));
     loadScript = vi.fn();
+    getCustomSectionSync = vi.fn(() => ({ background: 'background' }));
     callLepusMethod = vi.fn();
     getNativeApp = vi.fn(() => ({ callLepusMethod }));
     vi
@@ -234,7 +236,12 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
       .stubGlobal('__MAIN_THREAD__', false)
       .stubGlobal('__BACKGROUND__', true)
       .stubGlobal('__JS__', true)
-      .stubGlobal('lynx', { fetchBundle, loadScript, getNativeApp });
+      .stubGlobal('lynx', {
+        fetchBundle,
+        loadScript,
+        getCustomSectionSync,
+        getNativeApp,
+      });
   });
 
   test('happy path: .wait → loadScript(background) → prepare MTS → sync then', async () => {
@@ -537,6 +544,41 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
     ).rejects.toThrow('string err');
   });
 
+  test('resolves hashed background section via __sectionMap (sync)', async () => {
+    getCustomSectionSync.mockReturnValueOnce({
+      background: 'background.deadbeef',
+    });
+    waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+
+    const { loadLazyBundle } = await import(
+      '../../../src/core/lynx/lazy-bundle'
+    );
+
+    let resolved;
+    loadLazyBundle('foo', 'sync').then((v) => {
+      resolved = v;
+    });
+
+    expect(getCustomSectionSync).toHaveBeenCalledWith('__sectionMap', 'u');
+    expect(loadScript).toHaveBeenCalledWith('background.deadbeef', {
+      bundleName: 'u',
+    });
+    expect(resolved).toEqual({ default: 'BG' });
+  });
+
+  test('rejects when __sectionMap is missing or getCustomSectionSync throws (sync)', async () => {
+    getCustomSectionSync.mockReturnValueOnce(undefined);
+    waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
+
+    const { loadLazyBundle } = await import(
+      '../../../src/core/lynx/lazy-bundle'
+    );
+
+    await expect(loadLazyBundle('foo', 'sync')).rejects.toThrow(TypeError);
+    expect(loadScript).not.toHaveBeenCalled();
+  });
+
   test('loadScript throws non-Error → wrapped reject', async () => {
     waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
     loadScript.mockImplementationOnce(() => {
@@ -572,6 +614,7 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
   let fetchBundle;
   let thenMock;
   let loadScript;
+  let getCustomSectionSync;
   let callLepusMethod;
   let getNativeApp;
 
@@ -579,6 +622,7 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
     thenMock = vi.fn();
     fetchBundle = vi.fn(() => ({ then: thenMock }));
     loadScript = vi.fn();
+    getCustomSectionSync = vi.fn(() => ({ background: 'background' }));
     callLepusMethod = vi.fn();
     getNativeApp = vi.fn(() => ({ callLepusMethod }));
     vi
@@ -586,7 +630,12 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
       .stubGlobal('__MAIN_THREAD__', false)
       .stubGlobal('__BACKGROUND__', true)
       .stubGlobal('__JS__', true)
-      .stubGlobal('lynx', { fetchBundle, loadScript, getNativeApp });
+      .stubGlobal('lynx', {
+        fetchBundle,
+        loadScript,
+        getCustomSectionSync,
+        getNativeApp,
+      });
   });
 
   test('happy path: .then → loadScript → callLepusMethod → cb resolves', async () => {
@@ -928,6 +977,38 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
       '../../../src/core/lynx/lazy-bundle'
     );
     await expect(loadLazyBundle('foo')).rejects.toThrow('boom');
+    expect(callLepusMethod).not.toHaveBeenCalled();
+  });
+
+  test('resolves hashed background section via __sectionMap (async)', async () => {
+    getCustomSectionSync.mockReturnValueOnce({
+      background: 'background.cafebabe',
+    });
+    thenMock.mockImplementationOnce((cb) => cb({ code: 0, url: 'u' }));
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+    callLepusMethod.mockImplementationOnce((_n, _p, cb) => cb());
+
+    const { loadLazyBundle } = await import(
+      '../../../src/core/lynx/lazy-bundle'
+    );
+
+    await expect(loadLazyBundle('foo')).resolves.toEqual({ default: 'BG' });
+    expect(getCustomSectionSync).toHaveBeenCalledWith('__sectionMap', 'u');
+    expect(loadScript).toHaveBeenCalledWith('background.cafebabe', {
+      bundleName: 'u',
+    });
+  });
+
+  test('rejects when __sectionMap is missing (async)', async () => {
+    getCustomSectionSync.mockReturnValueOnce(undefined);
+    thenMock.mockImplementationOnce((cb) => cb({ code: 0, url: 'u' }));
+
+    const { loadLazyBundle } = await import(
+      '../../../src/core/lynx/lazy-bundle'
+    );
+
+    await expect(loadLazyBundle('foo')).rejects.toThrow(TypeError);
+    expect(loadScript).not.toHaveBeenCalled();
     expect(callLepusMethod).not.toHaveBeenCalled();
   });
 

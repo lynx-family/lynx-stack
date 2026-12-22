@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Component, createRef, options, render } from 'preact';
+import { Component, createRef, render } from 'preact';
 import type { ContainerNode } from 'preact';
 import { BackgroundElementTemplateRoot } from '../../../src/element-template/background/instance.js';
 
@@ -7,7 +7,7 @@ import { root } from '../../../src/element-template/index.js';
 import { initProfileHook } from '../../../src/element-template/debug/profile.js';
 import { globalCommitContext } from '../../../src/core/commit-context.js';
 import { ElementTemplateEnvManager } from '../test-utils/debug/envManager.js';
-import { COMMIT } from '../../../src/shared/render-constants.js';
+import { commitPage } from '../test-utils/debug/commit.js';
 
 describe('element-template initProfileHook', () => {
   const envManager = new ElementTemplateEnvManager();
@@ -80,7 +80,7 @@ describe('element-template initProfileHook', () => {
   it('profiles commit with flowIds from commit context', () => {
     const flowIds = [101, 202];
     globalCommitContext.flowIds = flowIds;
-    options[COMMIT]?.({} as unknown, []);
+    commitPage();
 
     expect(lynx.performance.profileStart).toHaveBeenCalledWith('ReactLynx::commit', {
       flowId: 101,
@@ -91,7 +91,7 @@ describe('element-template initProfileHook', () => {
   });
 
   it('detects changes on the component root even when the page is idle', () => {
-    const doc = new BackgroundElementTemplateRoot();
+    const doc = new BackgroundElementTemplateRoot(vi.fn());
     const container = doc.createElement('view');
     doc.hydrated = true;
     container.markMaterializedByHydration();

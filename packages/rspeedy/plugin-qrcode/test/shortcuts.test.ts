@@ -239,4 +239,92 @@ describe('PluginQRCode - CLI Shortcuts', () => {
       unregister()
     })
   })
+
+  test('pauses stdin and closes server before exiting when user quits', async () => {
+    const { selectKey, isCancel } = await import('@clack/prompts')
+    vi.mocked(selectKey).mockResolvedValue('q')
+    vi.mocked(isCancel).mockReturnValue(false)
+
+    const order: string[] = []
+    const pauseSpy = vi.spyOn(process.stdin, 'pause').mockImplementation(() => {
+      order.push('pause')
+      return process.stdin
+    })
+    let resolveClose!: () => void
+    const closePromise = new Promise<void>((resolve) => {
+      resolveClose = resolve
+    })
+    const closeServer = vi.fn(() => {
+      order.push('closeServer')
+      return closePromise
+    })
+    const exit = vi.fn(() => {
+      order.push('exit')
+    })
+    const lynxConfig = createLynxConfig()
+
+    const api = {
+      getNormalizedConfig: vi.fn().mockReturnValue({
+        dev: { assetPrefix: 'https://example.com/' },
+      }),
+      useExposed: vi.fn((id: symbol) => {
+        if (id === Symbol.for('rspeedy.api')) {
+          return { exit }
+        }
+        return lynxConfig
+      }),
+    } as unknown as RsbuildPluginAPI
+
+    await registerConsoleShortcuts({
+      api,
+      entries: ['foo'],
+      schema: i => i,
+      port: 3000,
+      showQRCode: false,
+      closeServer,
+    })
+
+    await expect.poll(() => closeServer).toHaveBeenCalledTimes(1)
+    expect(pauseSpy).toHaveBeenCalledTimes(1)
+    expect(exit).not.toHaveBeenCalled()
+
+    resolveClose()
+    await expect.poll(() => exit).toHaveBeenCalledWith(1)
+    expect(order).toEqual(['pause', 'closeServer', 'exit'])
+    pauseSpy.mockRestore()
+  })
+
+  test('still exits if closeServer rejects', async () => {
+    const { selectKey, isCancel } = await import('@clack/prompts')
+    vi.mocked(selectKey).mockResolvedValue('q')
+    vi.mocked(isCancel).mockReturnValue(false)
+
+    const closeServer = vi.fn(() => Promise.reject(new Error('close failed')))
+    const exit = vi.fn()
+    const lynxConfig = createLynxConfig()
+
+    const api = {
+      getNormalizedConfig: vi.fn().mockReturnValue({
+        dev: { assetPrefix: 'https://example.com/' },
+      }),
+      useExposed: vi.fn((id: symbol) => {
+        if (id === Symbol.for('rspeedy.api')) {
+          return { exit }
+        }
+        return lynxConfig
+      }),
+    } as unknown as RsbuildPluginAPI
+
+    await registerConsoleShortcuts({
+      api,
+      entries: ['foo'],
+      schema: i => i,
+      port: 3000,
+      showQRCode: false,
+      closeServer,
+    })
+
+    await expect.poll(() => exit).toHaveBeenCalledWith(1)
+    expect(closeServer).toHaveBeenCalledTimes(1)
+  })
 })

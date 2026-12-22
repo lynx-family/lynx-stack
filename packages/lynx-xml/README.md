@@ -109,3 +109,14 @@ const {
   style,
 } = result;
 ```
+
+For documents with repeated blocks or external resources, use
+`parseLynxXMLResources(source)` from the same entry point. Its successful
+result includes `resources` in document order. Each entry has a `kind`
+(`main`, `background`, or `style`) and either inline `content` or a resolved
+`src` URL and an `async` flag. Parsing performs no network requests.
+
+Both parse functions expose zero-based UTF-16 half-open source offsets for the
+root `<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and
+for every element in the `<page>` tree (`offset`, `openTagEndOffset`, optional
+`closeTagStartOffset` omitted on self-closing tags, and `endOffset`).

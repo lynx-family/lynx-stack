@@ -1,5 +1,11 @@
 # @lynx-js/css-serializer
 
+## 0.1.10
+
+### Patch Changes
+
+- Flatten nested CSS rules with fresh list items so a parent rule at the end of a list cannot create a cyclic `css-tree` list while preserving the existing nested-rule order. ([#4576](https://github.com/lynx-family/lynx-stack/pull/4576))
+
 ## 0.1.9
 
 ### Patch Changes

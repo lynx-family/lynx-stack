@@ -217,3 +217,7 @@ Notes:
 
 - Keep helper modules under benches/support/ so Cargo does not treat them as standalone benchmark targets.
 - The helper is included into the crate via a #[path = "../benches/support/bench_support.rs"] module in src/lib.rs, gated behind cfg(all(feature = "client", feature = "encode", target_arch = "wasm32")).
+
+### Lynx XML resources
+
+`xmlToTasmJSON` stores ordered resource declarations in the reserved `lynxXMLResources` page config when a card has external resources or repeated scripts. Inline scripts stay in the Lepus and manifest chunk maps. `ts/client/mainthread/runMarkupResources.ts` processes the declarations per view before rendering. Background scripts run via `runMarkupScriptEndpoint` after the entry manifest and Lynx Core are ready. With external styles, the decode worker compiles all styles together through the lazy markup encoder and returns the result over a per-view message port.

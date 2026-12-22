@@ -4,7 +4,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BackgroundElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
+import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { flushElementTemplate } from '../../../../src/element-template/native/flush.js';
+import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import {
   adaptMTEventAttrSlot,
   adaptMTRefAttrSlot,
@@ -33,6 +36,8 @@ import { prepareMTEventCtxForNative } from '../../../../src/element-template/run
 import type { MTEventNativeWrapper } from '../../../../src/element-template/runtime/template/main-thread-event-ctx.js';
 import type { Worklet } from '../../../../src/worklet-runtime/bindings/types.js';
 import { initWorklet } from '../../../../src/worklet-runtime/workletRuntime.js';
+import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
+import { hydrateBackground } from '../../test-utils/debug/hydrate.js';
 import { setEtAttrPlan } from '../../test-utils/attr-slot-plan.js';
 
 const MT_EVENT_TEMPLATE = '_et_mt_event';
@@ -668,6 +673,48 @@ describe('main-thread dynamic attr state', () => {
     }
   });
 
+  it.each(['page', 'root'])('clears only the hydrating host’s omitted spread ref (%s first)', (first) => {
+    const { updateWorkletRef, restore } = installRefRuntime();
+    const templateKey = '_et_spread_host';
+    setEtAttrPlan(templateKey, [0, adaptSpreadAttrSlot]);
+    const hostRef = { _wvid: 55 };
+    const pageRef = { _wvid: 56 };
+    const spread = { id: 'card', 'has-react-ref': true, flatten: false };
+    vi.stubGlobal('__SetAttributeOfElementTemplate', vi.fn());
+    try {
+      for (const [uid, value] of [[-17, hostRef], [-18, pageRef]] as const) {
+        initializeMainThreadDynamicAttrSlots(uid, templateKey, [{
+          id: 'card',
+          'main-thread:ref': { type: 'main-thread-ref', value },
+        }], uid === -17 ? 'root' : 'page');
+        attachAndComplete([{ uid, ref: TEST_NATIVE_REF }]);
+      }
+      updateWorkletRef.mockClear();
+      if (first === 'page') {
+        applyPendingMainThreadRefAttachments(true);
+        expect(updateWorkletRef).toHaveBeenCalledExactlyOnceWith(pageRef, null);
+        updateWorkletRef.mockClear();
+      }
+      elementTemplateRegistry.set(-17, TEST_NATIVE_REF);
+      const child = new BackgroundElementTemplateRoot(vi.fn()).createElement(templateKey);
+      child.setAttribute('attributeSlots', [spread]);
+      const ops = hydrateBackground({ uid: -17, templateKey, attributeSlots: [spread] }, child);
+      applyElementTemplateUpdateCommands(ops, true);
+      applyPendingMainThreadRefAttachments();
+      expect(updateWorkletRef).toHaveBeenCalledExactlyOnceWith(hostRef, null);
+
+      if (first === 'root') {
+        applyPendingMainThreadRefAttachments(true);
+        expect(updateWorkletRef).toHaveBeenLastCalledWith(pageRef, null);
+      }
+    } finally {
+      elementTemplateRegistry.delete(-17);
+      backgroundElementTemplateInstanceManager.values.delete(-17);
+      restore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('retains spread MTEvent, Gesture, and callback MTRef once before Native and keeps state intact on Native rejection', () => {
     const { addRef, restore } = installJsFunctionLifecycleManager();
     const { updateWorkletRef, restore: restoreRefs } = installRefRuntime();
@@ -727,6 +774,11 @@ describe('main-thread dynamic attr state', () => {
         flatten: false,
       });
       expect(addRef).toHaveBeenLastCalledWith(203, refCb);
+      expect(updateWorkletRef).not.toHaveBeenCalled();
+
+      // A different host can hydrate its own attributes while this page is still waiting.
+      applyElementTemplateUpdateCommands([], true);
+      applyPendingMainThreadRefAttachments(false);
       expect(updateWorkletRef).not.toHaveBeenCalled();
 
       // If hydration completes without a setAttribute op for this spread slot (because BTS omitted

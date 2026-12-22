@@ -19,10 +19,16 @@ const VALID_ARTIFACT = [
 ].join('\n');
 
 describe('Lynx XML model output', () => {
-  test('exposes normalization while keeping extraction internal', async () => {
+  test('exposes normalization on the root entry and extraction on the output entry', async () => {
     expect(await import('../src/index.js')).not.toHaveProperty(
       'extractLynxXmlArtifact',
     );
+    const output = await import('../src/output.js');
+    expect(Object.keys(output).sort()).toEqual([
+      'extractLynxXmlArtifact',
+      'normalizeLynxXmlArtifact',
+      'toNativeLynxXmlArtifact',
+    ]);
   });
 
   test('extracts model responses before assembly', () => {
@@ -62,6 +68,14 @@ describe('Lynx XML model output', () => {
 
   test('returns no source when extraction cannot find a document', () => {
     expect(extractLynxXmlArtifact('No source')).toBe('');
+    expect(extractLynxXmlArtifact('Embed in <lynx-view>')).toBe('');
+  });
+
+  test('ignores <lynx-view> tags in prose before a rootless <lynx> document', () => {
+    const withoutDoctype = VALID_ARTIFACT.replace(/^<!doctype lynx>\n/u, '');
+    const response = `Embed in <lynx-view>:\n${withoutDoctype}`;
+    expect(extractLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
+    expect(normalizeLynxXmlArtifact(response)).toBe(VALID_ARTIFACT);
   });
 
   test.each([
@@ -147,5 +161,22 @@ describe('Lynx XML model output', () => {
           + '<script thread="main"><![CDATA[bad]]></script></lynx>',
       )
     ).toThrow('must not use CDATA');
+  });
+
+  test('validates declarative <page> semantics during normalization', () => {
+    const validPage =
+      '<!doctype lynx>\n<lynx engine-version="4.2">\n<page class="root"><text>Hello</text></page>\n</lynx>';
+    expect(normalizeLynxXmlArtifact(validPage)).toBe(validPage);
+
+    expect(() =>
+      normalizeLynxXmlArtifact(
+        '<!doctype lynx><lynx engine-version="4.2"><page><view>bare text</view></page></lynx>',
+      )
+    ).toThrow('<text>');
+    expect(() =>
+      normalizeLynxXmlArtifact(
+        '<!doctype lynx><lynx engine-version="4.2"><page><view onclick="go" /></page></lynx>',
+      )
+    ).toThrow('onclick');
   });
 });

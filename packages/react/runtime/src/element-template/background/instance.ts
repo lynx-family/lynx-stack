@@ -4,6 +4,7 @@
 
 import {
   getAttributeSlotUpdateOp,
+  hasTimingFlagForCreate,
   prepareAttributeSlots as prepareRawAttributeSlots,
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
@@ -11,6 +12,7 @@ import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
+import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
 import { parseElementTemplateType } from '../protocol/template-type.js';
@@ -22,6 +24,7 @@ import type {
   TypedElementAttributesCommand,
   UpdateTypedListItemCommand,
 } from '../protocol/types.js';
+import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { filterListItemPlatformInfoFromSpread } from '../runtime/list/platform-info.js';
 import type { AuthoredPageAttributes } from '../runtime/page/authored-page.js';
 import { hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
@@ -52,15 +55,21 @@ const EMPTY_LIST_ITEM_PLATFORM_INFO: Record<string, SerializableValue> = {};
 const EMPTY_REMOVED_SUBTREE_HANDLE_IDS: number[] = [];
 
 export class BackgroundElementTemplateRoot {
-  constructor(readonly timing: PageTiming | undefined = undefined) {}
+  constructor(
+    readonly dispatchPatch?: (event: ElementTemplateUpdateEvent) => void,
+    readonly refs: ElementTemplateRefState = new ElementTemplateRefState(),
+    readonly timing: PageTiming | undefined = undefined,
+  ) {}
 
+  readonly cleanupTimers: Set<ReturnType<typeof setTimeout>> = new Set();
   hydrated = false;
+  disposed = false;
   profiledPatchLength = 0;
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
 
   shouldStartUpdatePipeline(): boolean {
-    return this.patch.length > 0;
+    return this.hydrated;
   }
 
   createElement(type: string): BackgroundElementTemplateInstance {
@@ -103,6 +112,8 @@ export class BackgroundElementTemplateRoot {
 }
 
 export const pageElementTemplateRoot: BackgroundElementTemplateRoot = /* @__PURE__ */ new BackgroundElementTemplateRoot(
+  undefined,
+  pageRefState,
   /* @__PURE__ */ createPageTiming(),
 );
 
@@ -283,6 +294,14 @@ export class BackgroundElementTemplateInstance {
     // An unmaterialized subtree may receive attr updates before it is inserted;
     // prepare here so its materializing insert attaches the latest ref value.
     this.prepareAttributeSlotsForNative();
+    const timing = this.ownerDocument.timing;
+    if (
+      timing?.pipeline
+      && !timing.pipeline.needTimestamps
+      && hasTimingFlagForCreate(this.type, this.attributeSlots, this.getAttributeSlotPlan())
+    ) {
+      timing.enableTimestamps();
+    }
     this.emitCreate();
   }
 
@@ -570,6 +589,7 @@ export class BackgroundElementTemplateInstance {
           previousPreparedSlots: previousSlots,
           previousRawSlots,
           attributePlan: this.getAttributeSlotPlan(),
+          timing: canEmitUpdatePatch ? doc.timing : undefined,
         },
       );
       if (shouldQueueRefEffects) {

@@ -27,6 +27,19 @@ export interface LoadTemplateMessage extends DecodeWorkerMessage {
   response?: TransferredResponse;
 }
 
+export interface MarkupSourceMessage {
+  type: 'markupSource';
+  src: string;
+  response?: TransferredResponse;
+}
+
+export interface MarkupStylesMessage {
+  type: 'markupStyles';
+  sources: (string | Blob)[];
+  enableCSSSelector: boolean;
+  transforms: [boolean, boolean, boolean, boolean];
+}
+
 export interface SectionMessage extends DecodeWorkerMessage {
   type: 'section';
   label: number;
@@ -51,7 +64,11 @@ export interface ReadyMessage {
   type: 'ready';
 }
 
-export type WorkerMessage = LoadTemplateMessage | HeartbreakMessage;
+export type WorkerMessage =
+  | LoadTemplateMessage
+  | HeartbreakMessage
+  | MarkupSourceMessage
+  | MarkupStylesMessage;
 export type MainMessage =
   | SectionMessage
   | ErrorMessage

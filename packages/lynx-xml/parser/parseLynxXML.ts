@@ -76,6 +76,25 @@ export interface LynxXMLElementNode {
   children: LynxXMLChildNode[];
   /** Zero-based UTF-16 offset of the element's `<` in the source document. */
   offset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the opening (or
+   * self-closing) tag. `source.slice(node.offset, node.openTagEndOffset)` is
+   * the exact opening tag text.
+   */
+  openTagEndOffset: number;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the matching closing tag, or
+   * `undefined` for self-closing elements. For elements with a closing tag,
+   * `source.slice(node.openTagEndOffset, node.closeTagStartOffset)` is the raw
+   * inner markup.
+   */
+  closeTagStartOffset?: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the closing `>` (or `/>` for
+   * self-closing elements). `source.slice(node.offset, node.endOffset)` is the
+   * complete element markup.
+   */
+  endOffset: number;
 }
 
 /**
@@ -95,6 +114,17 @@ export interface LynxXMLParseSuccessBase {
   success: true;
   /** The engine version declared by the root `<lynx>` element. */
   engineVersion: string;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the root `<lynx ...>` opening tag.
+   */
+  rootOpenTagOffset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the root
+   * `<lynx ...>` opening tag.
+   * `source.slice(rootOpenTagOffset, rootOpenTagEndOffset)` is the exact root
+   * opening tag, even when `config` contains `>` inside JSON strings.
+   */
+  rootOpenTagEndOffset: number;
   /** The JSON object declared by the optional `config` attribute on `<lynx>`. */
   config?: Record<string, unknown>;
   /**
@@ -220,32 +250,46 @@ function isOpeningTag(
     && (source[boundary] === '>' || isASCIIWhitespace(source[boundary]!));
 }
 
-function readQuotedAttribute(
-  attributes: string,
-  attributeName: string,
-): string | undefined {
-  if (!attributes.startsWith(attributeName)) {
-    return undefined;
+/**
+ * A stylesheet or script in document order, with either raw text or a resolved URL.
+ *
+ * @public
+ */
+export type LynxXMLResource =
+  & {
+    /** The target script thread, or `style` for CSS. */
+    kind: 'main' | 'background' | 'style';
   }
-  let rest = trimASCIIWhitespace(attributes.slice(attributeName.length));
-  if (rest.length === 0 || !rest.startsWith('=')) {
-    return undefined;
-  }
-  rest = trimASCIIWhitespace(rest.slice(1));
-  const quote = rest[0];
-  if (rest.length < 3 || (quote !== '"' && quote !== '\'')) {
-    return undefined;
-  }
-  const closingQuote = rest.indexOf(quote, 1);
-  if (closingQuote !== rest.length - 1 || closingQuote <= 1) {
-    return undefined;
-  }
-  return rest.slice(1, closingQuote);
-}
+  & (
+    | { content: string; src?: undefined }
+    | { src: string; async: boolean }
+  );
 
-interface SectionSlot {
-  assign: (content: string) => void;
-  isSeen: () => boolean;
+/**
+ * A parsed document with ordered script and style resources.
+ *
+ * @public
+ */
+export interface LynxXMLResourceDocument {
+  /** Indicates that parsing succeeded. */
+  success: true;
+  /** The engine version declared on the root. */
+  engineVersion: string;
+  /**
+   * Zero-based UTF-16 offset of the `<` in the root `<lynx ...>` opening tag.
+   */
+  rootOpenTagOffset: number;
+  /**
+   * Zero-based UTF-16 offset immediately after the `>` of the root
+   * `<lynx ...>` opening tag.
+   */
+  rootOpenTagEndOffset: number;
+  /** The optional root configuration. */
+  config?: Record<string, unknown>;
+  /** The optional declarative page. */
+  page?: LynxXMLElementNode;
+  /** Scripts and styles in declaration order. */
+  resources: LynxXMLResource[];
 }
 
 interface PendingElement {
@@ -266,19 +310,22 @@ class LynxXMLParser {
   #source: string;
   #position = 0;
   #engineVersion = '';
+  #rootOpenTagOffset = 0;
+  #rootOpenTagEndOffset = 0;
   #config?: Record<string, unknown>;
-  #style: string | undefined;
+  #resources: LynxXMLResource[] = [];
+  #base?: URL;
+  #allowResources: boolean;
   #page: LynxXMLElementNode | undefined;
-  #mainThreadScript: string | undefined;
-  #backgroundThreadScript: string | undefined;
   #rootClosed = false;
   #error: LynxXMLParseError | undefined;
 
-  constructor(source: string) {
+  constructor(source: string, allowResources: boolean) {
+    this.#allowResources = allowResources;
     this.#source = source;
   }
 
-  parse(): LynxXMLParseResult {
+  parse(): LynxXMLResourceDocument | LynxXMLParseFailure {
     const source = this.#source;
     if (source.startsWith(utf8ByteOrderMark)) {
       this.#position += utf8ByteOrderMark.length;
@@ -333,31 +380,18 @@ class LynxXMLParser {
       this.#fail(this.#position, 'unexpected content after \'</lynx>\'');
       return this.#result();
     }
-    if (this.#page !== undefined) {
-      return {
-        success: true,
-        engineVersion: this.#engineVersion,
-        ...(this.#config && { config: this.#config }),
-        style: this.#style,
-        page: this.#page,
-        mainThreadScript: this.#mainThreadScript,
-        backgroundThreadScript: this.#backgroundThreadScript,
-      };
-    }
-    if (this.#mainThreadScript === undefined) {
-      this.#fail(
-        this.#position,
-        'missing \'<script thread="main">\' section',
-      );
+    if (!this.#page && !this.#resources.some(r => r.kind === 'main')) {
+      this.#fail(this.#position, `missing '<script thread="main">' section`);
       return this.#result();
     }
     return {
       success: true,
       engineVersion: this.#engineVersion,
+      rootOpenTagOffset: this.#rootOpenTagOffset,
+      rootOpenTagEndOffset: this.#rootOpenTagEndOffset,
       ...(this.#config && { config: this.#config }),
-      style: this.#style,
-      mainThreadScript: this.#mainThreadScript,
-      backgroundThreadScript: this.#backgroundThreadScript,
+      ...(this.#page && { page: this.#page }),
+      resources: this.#resources,
     };
   }
 
@@ -399,6 +433,7 @@ class LynxXMLParser {
 
   #consumeRootStart(): boolean {
     const source = this.#source;
+    this.#rootOpenTagOffset = this.#position;
     const engineVersionError =
       '\'<lynx>\' requires exactly one non-empty \'engine-version\' attribute';
     // Consume complete quoted values so a '>' inside JSON stays in the value.
@@ -431,6 +466,7 @@ class LynxXMLParser {
       return this.#fail(cursor, 'invalid \'<lynx>\' attribute');
     }
     this.#position = cursor + 1;
+    this.#rootOpenTagEndOffset = this.#position;
     return true;
   }
 
@@ -453,18 +489,6 @@ class LynxXMLParser {
     return true;
   }
 
-  #assignSectionContent(
-    slot: SectionSlot,
-    content: string,
-    contentStart: number,
-  ): boolean {
-    if (trimASCIIWhitespace(content).startsWith(cdataStart)) {
-      return this.#fail(contentStart, 'CDATA sections are not supported');
-    }
-    slot.assign(content);
-    return true;
-  }
-
   #consumeSection(): boolean {
     const source = this.#source;
     const sectionStart = this.#position;
@@ -477,89 +501,141 @@ class LynxXMLParser {
       }
       return this.#consumePageSection();
     }
-    const openingTagEnd = source.indexOf('>', this.#position + 1);
-    if (openingTagEnd === -1) {
-      return this.#fail(this.#position, 'unterminated opening tag');
-    }
-    const openingTag = trimASCIIWhitespace(
-      source.slice(this.#position + 1, openingTagEnd),
-    );
-    if (openingTag.length === 0 || openingTag.startsWith('/')) {
-      return this.#fail(this.#position, 'unexpected closing tag');
-    }
-    const tagNameEnd = openingTag.search(/[\t\n\f\r ]/u);
-    const tagName = tagNameEnd === -1
-      ? openingTag
-      : openingTag.slice(0, tagNameEnd);
-    const attributes = tagNameEnd === -1
-      ? ''
-      : trimASCIIWhitespace(openingTag.slice(tagNameEnd));
-
-    let closingTag: string;
-    let slot: SectionSlot;
-    if (tagName === 'style') {
-      if (attributes.length > 0) {
-        return this.#fail(
-          sectionStart,
-          '\'<style>\' does not accept attributes',
-        );
-      }
-      closingTag = '</style>';
-      slot = {
-        assign: (content) => {
-          this.#style = content;
-        },
-        isSeen: () => this.#style !== undefined,
-      };
-    } else if (tagName === 'script') {
-      closingTag = '</script>';
-      const thread = readQuotedAttribute(attributes, 'thread');
-      if (thread === 'main') {
-        slot = {
-          assign: (content) => {
-            this.#mainThreadScript = content;
-          },
-          isSeen: () => this.#mainThreadScript !== undefined,
-        };
-      } else if (thread === 'background') {
-        slot = {
-          assign: (content) => {
-            this.#backgroundThreadScript = content;
-          },
-          isSeen: () => this.#backgroundThreadScript !== undefined,
-        };
-      } else {
-        return this.#fail(
-          sectionStart,
-          '\'<script>\' requires exactly one \'thread="main"\' or \'thread="background"\' attribute',
-        );
-      }
-    } else {
-      return this.#fail(
-        sectionStart,
-        `unsupported top-level tag '<${tagName}>'`,
-      );
-    }
-
-    if (slot.isSeen()) {
-      return this.#fail(sectionStart, `duplicate '<${openingTag}>' section`);
-    }
-
-    const contentStart = openingTagEnd + 1;
-    const closingTagStart = source.indexOf(closingTag, contentStart);
-    if (closingTagStart === -1) {
-      return this.#fail(contentStart, `missing closing tag '${closingTag}'`);
+    const tag = /^<([^\t\n\f\r />]+)/u.exec(source.slice(sectionStart))?.[1];
+    if (!tag) {
+      return this.#fail(sectionStart, 'unexpected closing tag');
     }
     if (
-      !this.#assignSectionContent(
-        slot,
-        source.slice(contentStart, closingTagStart),
-        contentStart,
-      )
+      tag !== 'script' && tag !== 'style'
+      && !(tag === 'base' && this.#allowResources)
     ) {
-      return false;
+      return this.#fail(sectionStart, `unsupported top-level tag '<${tag}>'`);
     }
-    this.#position = closingTagStart + closingTag.length;
+
+    // Consume whole quoted values, including any '>' in the URL.
+    const attribute =
+      /[\t\n\f\r ]+([\w-]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'))?/uy;
+    const attrs = new Map<string, string>();
+    let cursor = sectionStart + tag.length + 1;
+    attribute.lastIndex = cursor;
+    const invalid = {
+      script:
+        `'<script>' requires exactly one 'thread="main"' or 'thread="background"' attribute`,
+      style: this.#allowResources
+        ? 'invalid \'<style>\' attribute'
+        : '\'<style>\' does not accept attributes',
+      base: 'invalid \'<base>\' attribute',
+    }[tag];
+    for (let match; (match = attribute.exec(source)) !== null;) {
+      const name = match[1]!;
+      const value = match[2] ?? match[3];
+      const allowed = (tag === 'script' && name === 'thread')
+        || (this.#allowResources && (tag === 'base'
+          ? name === 'href'
+          : name === 'src' || (tag === 'script' && name === 'async')));
+      if (
+        !allowed || attrs.has(name) || (value === undefined && name !== 'async')
+      ) {
+        return this.#fail(
+          sectionStart,
+          this.#allowResources
+            ? `invalid or duplicate '${name}' attribute on '<${tag}>'`
+            : invalid,
+        );
+      }
+      attrs.set(name, value ?? '');
+      cursor = attribute.lastIndex;
+    }
+    while (cursor < source.length && isASCIIWhitespace(source[cursor]!)) {
+      cursor++;
+    }
+    const selfClosing = source.startsWith('/>', cursor);
+    if (!selfClosing && source[cursor] !== '>') {
+      return this.#fail(
+        sectionStart,
+        source.includes('>', cursor) ? invalid : 'unterminated opening tag',
+      );
+    }
+    const contentStart = cursor + (selfClosing ? 2 : 1);
+    if (tag === 'base') {
+      if (this.#base || !selfClosing || !attrs.has('href')) {
+        return this.#fail(
+          sectionStart,
+          'expected one self-closing \'<base href="..." />\'',
+        );
+      }
+      try {
+        this.#base = new URL(decodeHTMLStrict(attrs.get('href')!));
+        // Opaque URLs (e.g. data:) cannot resolve relative references.
+        new URL('.', this.#base);
+      } catch {
+        return this.#fail(
+          sectionStart,
+          'base href must be an absolute hierarchical URL',
+        );
+      }
+      this.#position = contentStart;
+      return true;
+    }
+
+    let kind: LynxXMLResource['kind'] = 'style';
+    if (tag === 'script') {
+      const thread = attrs.get('thread');
+      if (thread !== 'main' && thread !== 'background') {
+        return this.#fail(sectionStart, invalid);
+      }
+      kind = thread;
+    }
+    if (!this.#allowResources && this.#resources.some(r => r.kind === kind)) {
+      return this.#fail(
+        sectionStart,
+        `duplicate '${source.slice(sectionStart, contentStart)}' section`,
+      );
+    }
+    let content = '';
+    if (selfClosing) {
+      if (!attrs.has('src')) {
+        return this.#fail(sectionStart, 'self-closing resource requires src');
+      }
+      this.#position = contentStart;
+    } else {
+      const closingTag = `</${tag}>`;
+      const end = source.indexOf(closingTag, contentStart);
+      if (end === -1) {
+        return this.#fail(contentStart, `missing closing tag '${closingTag}'`);
+      }
+      content = source.slice(contentStart, end);
+      this.#position = end + closingTag.length;
+    }
+    const body = trimASCIIWhitespace(content);
+    if (body.startsWith(cdataStart)) {
+      return this.#fail(contentStart, 'CDATA sections are not supported');
+    }
+    const src = attrs.get('src');
+    if (src === undefined) {
+      this.#resources.push({ kind, content });
+    } else {
+      const reference = trimASCIIWhitespace(decodeHTMLStrict(src));
+      if (!reference || body) {
+        return this.#fail(
+          sectionStart,
+          'src must be non-empty and cannot be combined with inline content',
+        );
+      }
+      try {
+        const url = new URL(reference, this.#base);
+        this.#resources.push({
+          kind,
+          src: url.href,
+          async: attrs.has('async'),
+        });
+      } catch {
+        return this.#fail(
+          sectionStart,
+          'invalid src URL or missing preceding <base href> for relative src',
+        );
+      }
+    }
     return true;
   }
 
@@ -620,18 +696,21 @@ class LynxXMLParser {
         }
       }
 
+      const openTagEndOffset = baseOffset + endIndex + 1;
       const node: LynxXMLElementNode = {
         type: 'element',
         tag,
         attributes,
         children: [],
         offset,
+        openTagEndOffset,
+        endOffset: openTagEndOffset,
       };
       if (stack.length === 0) {
         root = node;
         if (selfClosing) {
           done = true;
-          consumedEnd = baseOffset + endIndex + 1;
+          consumedEnd = openTagEndOffset;
           tokenizer.pause();
         } else {
           stack.push(node);
@@ -642,7 +721,10 @@ class LynxXMLParser {
         failAndStop(offset, 'nested \'<page>\' element is not supported');
         return;
       }
-      if (tag === 'script' || tag === 'style') {
+      if (
+        tag === 'script' || tag === 'style'
+        || (this.#allowResources && tag === 'base')
+      ) {
         failAndStop(offset, `'<${tag}>' is not supported inside '<page>'`);
         return;
       }
@@ -780,9 +862,12 @@ class LynxXMLParser {
             );
             return;
           }
+          const closeEndOffset = baseOffset + cursor + 1;
+          current.closeTagStartOffset = closeOffset;
+          current.endOffset = closeEndOffset;
           if (stack.length === 0) {
             done = true;
-            consumedEnd = baseOffset + cursor + 1;
+            consumedEnd = closeEndOffset;
             tokenizer.pause();
           }
         },
@@ -934,5 +1019,32 @@ class LynxXMLParser {
  * @public
  */
 export function parseLynxXML(source: string): LynxXMLParseResult {
-  return new LynxXMLParser(source).parse();
+  const parsed = new LynxXMLParser(source, false).parse();
+  if (!parsed.success) return parsed;
+  const { resources, page, ...common } = parsed;
+  const content = (kind: LynxXMLResource['kind']) => {
+    const resource = resources.find(r => r.kind === kind);
+    return resource?.src === undefined ? resource?.content : undefined;
+  };
+  const sections = {
+    ...common,
+    style: content('style'),
+    backgroundThreadScript: content('background'),
+  };
+  const mainThreadScript = content('main');
+  return page
+    ? { ...sections, page, mainThreadScript }
+    : { ...sections, mainThreadScript: mainThreadScript! };
+}
+
+/**
+ * Parses repeated inline and external scripts and styles without fetching them.
+ * Relative URLs require a preceding self-closing `<base href="..." />`.
+ *
+ * @public
+ */
+export function parseLynxXMLResources(
+  source: string,
+): LynxXMLResourceDocument | LynxXMLParseFailure {
+  return new LynxXMLParser(source, true).parse();
 }

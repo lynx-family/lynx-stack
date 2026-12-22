@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from '@rstest/core';
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
 import type {
   LynxXMLParseResult,
   LynxXMLParseSuccess,
@@ -981,5 +981,144 @@ describe('parseLynxXML', () => {
         expect(parseLynxXML(truncated).success).toBe(false);
       }
     });
+  });
+});
+
+describe('parseLynxXMLResources', () => {
+  it('preserves block order and resolves URLs against the preceding base', () => {
+    const source = `<lynx engine-version="4.2">
+      <script src="https://example.org/init.js" thread="main"/>
+      <style>.card {}</style>
+      <base href="https://cdn.example.org/app/index.xml" />
+      <script async="false" thread="background" src="../a.js?x=1&amp;y=2"> </script>
+      <style src="./a.css" />
+      <script async thread="main">if (a < b) run()</script>
+    </lynx>`;
+    const result = parseLynxXMLResources(source);
+    expect(result).toEqual({
+      success: true,
+      engineVersion: '4.2',
+      rootOpenTagOffset: 0,
+      rootOpenTagEndOffset: '<lynx engine-version="4.2">'.length,
+      resources: [
+        { kind: 'main', src: 'https://example.org/init.js', async: false },
+        { kind: 'style', content: '.card {}' },
+        {
+          kind: 'background',
+          src: 'https://cdn.example.org/a.js?x=1&y=2',
+          async: true,
+        },
+        {
+          kind: 'style',
+          src: 'https://cdn.example.org/app/a.css',
+          async: false,
+        },
+        { kind: 'main', content: 'if (a < b) run()' },
+      ],
+    });
+  });
+
+  it.each([
+    '<script thread="main" src="./a.js"/><base href="https://example.org/"/>',
+    '<style src="/a.css"/>',
+    '<base href="./app/"/>',
+    '<base href="data:text/plain,opaque"/>',
+    '<base href="https://example.org"></base>',
+    '<base href="https://example.org"/><base href="https://example.org"/>',
+    '<script thread="main" src=" "/>',
+    '<style src=""/>',
+    '<style src="https://example.org/a.css">body{}</style>',
+    '<script thread="main" src="https://example.org/a.js">run()</script>',
+    '<script thread="background" defer async src="https://example.org/a.js"/>',
+    '<script thread="main" defer="false"></script>',
+    '<script thread="style" src="https://example.org/a.js"/>',
+    '<script src="https://example.org/a.js"/>',
+    '<style src="https://example.org/a" src="https://example.org/b"/>',
+    '<style async src="https://example.org/a.css"/>',
+  ])('rejects %s', section => {
+    const result = parseLynxXMLResources(
+      `<lynx engine-version="4.2"><page/>${section}</lynx>`,
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it('reports UTF-16 source offsets for root opening tag and <page> elements', () => {
+    const rootTag =
+      '<lynx\n  engine-version="4.2"\n  config=\'{"label":"a > b","emoji":"🎉"}\'\n>';
+    const selfClosing = '<image src="https://example.com/a.png" />';
+    const textEl = '<text id="title">今日 &lt; 昨日 🎉</text  >';
+    const wrapperEl =
+      `<view class="card" data-expr="x > y">\n    <!-- keep -->\n    ${textEl}\n    ${selfClosing}\n  </view>`;
+    const pageMarkup = `<page class="root">\n  ${wrapperEl}\n</page>`;
+    const source =
+      `\uFEFF<!-- header -->\n<!doctype lynx>\n${rootTag}\n${pageMarkup}\n</lynx>`;
+
+    for (
+      const parsed of [parseLynxXML(source), parseLynxXMLResources(source)]
+    ) {
+      expect(parsed.success).toBe(true);
+      if (!parsed.success) continue;
+
+      expect(
+        source.slice(parsed.rootOpenTagOffset, parsed.rootOpenTagEndOffset),
+      ).toBe(rootTag);
+
+      const page = parsed.page!;
+      expect(source.slice(page.offset, page.endOffset)).toBe(pageMarkup);
+      expect(source.slice(page.offset, page.openTagEndOffset)).toBe(
+        '<page class="root">',
+      );
+      expect(
+        source.slice(page.openTagEndOffset, page.closeTagStartOffset),
+      ).toBe(`\n  ${wrapperEl}\n`);
+
+      const wrapper = page.children.find(child => child.type === 'element')!;
+      expect(wrapper.type).toBe('element');
+      if (wrapper.type !== 'element') continue;
+      expect(source.slice(wrapper.offset, wrapper.endOffset)).toBe(wrapperEl);
+      expect(source.slice(wrapper.offset, wrapper.openTagEndOffset)).toBe(
+        '<view class="card" data-expr="x > y">',
+      );
+      expect(
+        source.slice(wrapper.openTagEndOffset, wrapper.closeTagStartOffset),
+      ).toBe(`\n    <!-- keep -->\n    ${textEl}\n    ${selfClosing}\n  `);
+
+      const [textNode, imageNode] = wrapper.children.filter(
+        child => child.type === 'element',
+      );
+      expect(textNode?.type).toBe('element');
+      if (textNode?.type === 'element') {
+        expect(source.slice(textNode.offset, textNode.endOffset)).toBe(textEl);
+        expect(
+          source.slice(textNode.openTagEndOffset, textNode.closeTagStartOffset),
+        ).toBe('今日 &lt; 昨日 🎉');
+        expect(source.slice(textNode.closeTagStartOffset!, textNode.endOffset))
+          .toBe('</text  >');
+      }
+      expect(imageNode?.type).toBe('element');
+      if (imageNode?.type === 'element') {
+        expect(source.slice(imageNode.offset, imageNode.endOffset)).toBe(
+          selfClosing,
+        );
+        expect(imageNode.openTagEndOffset).toBe(imageNode.endOffset);
+        expect(imageNode.closeTagStartOffset).toBeUndefined();
+      }
+    }
+
+    const selfClosingPageSource =
+      '<lynx engine-version="4.2"><page class="empty" /></lynx>';
+    const selfClosingParsed = expectSuccess(
+      parseLynxXML(selfClosingPageSource),
+    );
+    expect(
+      selfClosingPageSource.slice(
+        selfClosingParsed.page!.offset,
+        selfClosingParsed.page!.endOffset,
+      ),
+    ).toBe('<page class="empty" />');
+    expect(selfClosingParsed.page!.openTagEndOffset).toBe(
+      selfClosingParsed.page!.endOffset,
+    );
+    expect(selfClosingParsed.page!.closeTagStartOffset).toBeUndefined();
   });
 });

@@ -39,8 +39,10 @@
  */
 
 import * as CSS from '@lynx-js/css-serializer';
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
 
+import type { MarkupResource } from '../common/markupResource.js';
+import { encodeCSS } from './encodeCSS.js';
 import { lowerLynxXMLPage } from './lowerLynxXMLPage.js';
 import { encode, type TasmJSONInfo } from './webEncoder.js';
 
@@ -70,27 +72,18 @@ const cardCSSId = '0';
  * Default page configuration for a markup card. The root `config`
  * attribute overrides individual defaults before encoding.
  *
- * The web-only keys have no engine counterpart and follow `buildLynxTemplate()`
- * in `packages/repl`, the established precedent for rendering a hand-written
- * card on web:
- *
- * - `enableRemoveCSSScope: true` - a markup card has a single global stylesheet
- *   and no per-component css scoping, so scoping must not be applied.
- * - `defaultDisplayLinear: false` - **differs from `packages/repl`, which passes
- *   `true`.** The engine is followed instead: `Build()` never sets this field and
- *   the generated `PageConfig` declares `bool default_display_linear_{false}`,
- *   so a native XML bundle renders with `false`. It is also what hand-written
- *   CSS expects, since a document's `flex-direction` / `display: flex` rules
- *   assume web box semantics rather than an implicit linear container.
- * - `defaultOverflowVisible: false` - likewise, `overflow: hidden` is the Lynx
- *   default and hand-written CSS opts in explicitly.
+ * - `enableCSSSelector: true` / `enableRemoveCSSScope: true` - a markup card
+ *   uses standard CSS selectors against a single global stylesheet with no
+ *   per-component scoping.
+ * - `defaultDisplayLinear: true` / `defaultOverflowVisible: true` - match
+ *   native `LynxBinaryConfigDecoder::DecodePageConfig` defaults for Lynx XML.
  * - `enableJSDataProcessor: false` - the markup format has no data processor.
  */
 const defaultMarkupPageConfig = {
   enableCSSSelector: 'true',
   enableRemoveCSSScope: 'true',
-  defaultDisplayLinear: 'false',
-  defaultOverflowVisible: 'false',
+  defaultDisplayLinear: 'true',
+  defaultOverflowVisible: 'true',
   enableJSDataProcessor: 'false',
 } as const;
 
@@ -103,6 +96,7 @@ const defaultMarkupPageConfig = {
 const reservedBundleConfigKeys = [
   'isLazy',
   'isExternalBundle',
+  'lynxXMLResources',
 ] as const;
 
 /**
@@ -229,6 +223,29 @@ function stripUnrepresentable(
   return { nodes: kept, droppedURLImport };
 }
 
+// Parse each block separately so an unterminated comment cannot swallow
+// the next stylesheet. All rules share the card's CSS id, in source order.
+function parseStyles(sources: string[]) {
+  const discarded: DiscardedAtRule[] = [];
+  const styleInfo: Record<string, CSS.LynxStyleNode[]> = {};
+  for (const source of sources) {
+    discarded.push(...diagnoseDiscardedAtRules(source));
+    const stripped = stripUnrepresentable(CSS.parse(source).root);
+    (styleInfo[cardCSSId] ??= []).push(...stripped.nodes);
+    if (stripped.droppedURLImport) {
+      discarded.push({ name: '@import', reason: 'unresolvable' });
+    }
+  }
+  return { styleInfo, discarded };
+}
+
+// Called by the decode worker through the lazy markup encoder import.
+export function encodeMarkupStyles(sources: string[]): Uint8Array {
+  const { styleInfo, discarded } = parseStyles(sources);
+  warnDiscarded(discarded);
+  return encodeCSS(styleInfo);
+}
+
 /**
  * What {@link xmlToTasmJSON} produces.
  */
@@ -252,29 +269,9 @@ export type XMLToTasmJSONResult =
  * report it however it likes.
  */
 export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
-  const parsed = parseLynxXML(source);
+  const parsed = parseLynxXMLResources(source);
   if (!parsed.success) {
     return { success: false, message: parsed.error.formattedMessage };
-  }
-
-  // A `<style></style>` section that is present but empty yields `''`, which is
-  // meaningfully different from an absent section, so test against `undefined`
-  // rather than for truthiness.
-  const hasStyle = parsed.style !== undefined;
-  const discarded = hasStyle
-    ? diagnoseDiscardedAtRules(parsed.style!)
-    : [];
-
-  let styleInfo: Record<string, CSS.LynxStyleNode[]> = {};
-  if (hasStyle) {
-    const stripped = stripUnrepresentable(CSS.parse(parsed.style!).root);
-    styleInfo = { [cardCSSId]: stripped.nodes };
-    if (stripped.droppedURLImport) {
-      // Only detectable from the parsed node: whether an `@import` is
-      // representable depends on its resolved href, which the source scan in
-      // `diagnoseDiscardedAtRules` deliberately does not try to reproduce.
-      discarded.push({ name: '@import', reason: 'unresolvable' });
-    }
   }
 
   if (parsed.config !== undefined) {
@@ -290,8 +287,37 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
   }
 
   const lepusCode: Record<string, string> = {};
+  const manifest: Record<string, string> = { [backgroundChunkPath]: '' };
+  const resources: MarkupResource[] = [];
+  const styles: string[] = [];
+  const externalCSS = parsed.resources.some(r =>
+    r.kind === 'style' && r.src !== undefined
+  );
+  // Keep the ordinary single-script path (including synchronous SSR) intact.
+  const ordered = parsed.resources.some(r => r.src !== undefined)
+    || parsed.resources.filter(r => r.kind === 'main').length > 1
+    || parsed.resources.filter(r => r.kind === 'background').length > 1;
+  let mainThreadScript: string | undefined;
+  for (const [index, resource] of parsed.resources.entries()) {
+    const { kind } = resource;
+    if (resource.src !== undefined) {
+      resources.push(resource);
+    } else if (kind === 'style') {
+      if (externalCSS) resources.push({ kind, content: resource.content });
+      else styles.push(resource.content);
+    } else if (ordered) {
+      const chunk = `lynxml-${index}.js`;
+      if (kind === 'main') lepusCode[chunk] = resource.content;
+      else manifest[`/${chunk}`] = resource.content;
+      resources.push({ kind, chunk });
+    } else if (kind === 'main') {
+      mainThreadScript = resource.content;
+    } else {
+      manifest[backgroundChunkPath] = resource.content;
+    }
+  }
+  const { styleInfo, discarded } = parseStyles(styles);
   if (parsed.page !== undefined) {
-    const mainThreadScript = parsed.mainThreadScript;
     const lowered = lowerLynxXMLPage(
       parsed.page,
       mainThreadScript !== undefined ? mainThreadScriptChunkName : undefined,
@@ -304,28 +330,21 @@ export function xmlToTasmJSON(source: string): XMLToTasmJSONResult {
       lepusCode[mainThreadScriptChunkName] = mainThreadScript;
     }
   } else {
-    lepusCode['root'] = parsed.mainThreadScript;
+    lepusCode['root'] = mainThreadScript ?? '';
   }
 
   return {
     success: true,
     tasmJSON: {
       styleInfo,
-      // The background source is kept verbatim: `createChunkLoading` runs each
-      // bts chunk through `new Function(...paramNames, jsContent)`, which is the
-      // web equivalent of the engine's module wrapper, so wrapping here would
-      // nest two module functions and hide the source's top-level bindings.
-      // Lynx Core still loads the card's fixed app-service entry when the XML
-      // omits its optional background script. Keep that syntax optional by
-      // registering an empty chunk instead of falling back to an HTTP request.
-      manifest: {
-        [backgroundChunkPath]: parsed.backgroundThreadScript ?? '',
-      },
+      manifest,
       cardType: 'react',
       appType: 'card',
       pageConfig: {
         ...defaultMarkupPageConfig,
         ...parsed.config,
+        ...(resources.length
+          && { lynxXMLResources: JSON.stringify(resources) }),
       },
       // When `<page>` is present it occupies `lepusCode.root` and loads the
       // verbatim `<script thread="main">` sibling chunk via `__LoadLepusChunk`,
@@ -361,7 +380,16 @@ export function encodeLynxXML(
     return result;
   }
 
-  for (const { name, reason } of result.discarded) {
+  warnDiscarded(result.discarded);
+  return {
+    success: true,
+    buffer: encode(result.tasmJSON),
+    discarded: result.discarded,
+  };
+}
+
+function warnDiscarded(discarded: DiscardedAtRule[]) {
+  for (const { name, reason } of discarded) {
     console.warn(
       reason === 'unrepresentable'
         ? `[lynx-web] ${name} has no representation in the Lynx style format and was dropped from the bundle, along with the rules inside it. It is not supported on any Lynx platform.`
@@ -370,10 +398,4 @@ export function encodeLynxXML(
         : `[lynx-web] ${name} with a URL cannot be resolved for a markup card, which owns a single stylesheet, and was dropped from the bundle.`,
     );
   }
-
-  return {
-    success: true,
-    buffer: encode(result.tasmJSON),
-    discarded: result.discarded,
-  };
 }

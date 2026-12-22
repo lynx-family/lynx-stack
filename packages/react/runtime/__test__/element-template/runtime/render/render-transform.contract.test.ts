@@ -542,4 +542,59 @@ describe('render transform contract', () => {
     expect(elementTemplateRegistry.has(firstSerializedChild.uid)).toBe(false);
     expect(elementTemplateRegistry.get(secondSerializedChild.uid)).toBeDefined();
   });
+
+  it('evaluates dynamic list-item platform attrs and spread getters once in source order', async () => {
+    const trace: string[] = [];
+    vi.stubGlobal('__etListTrace', trace);
+    vi.stubGlobal('__etListGetterCount', 0);
+    const { rootRef } = await compileAndRender(
+      `
+      export function App() {
+        let keyVar = 'old';
+        const mutateKey = () => {
+          keyVar = 'new';
+          return 'cls';
+        };
+        const getProps = () => {
+          globalThis.__etListTrace.push('getProps');
+          return {
+            get 'item-key'() {
+              globalThis.__etListTrace.push('getter');
+              return 'spread-' + String(++globalThis.__etListGetterCount);
+            },
+          };
+        };
+        const getClass = () => {
+          globalThis.__etListTrace.push('getClass');
+          return 'row';
+        };
+        const getChild = () => {
+          globalThis.__etListTrace.push('getChild');
+          return 'body';
+        };
+        return (
+          <list>
+            <list-item item-key={keyVar} className={mutateKey()} />
+            <list-item {...getProps()} className={getClass()}>
+              <text>{getChild()}</text>
+            </list-item>
+          </list>
+        );
+      }
+      `,
+    );
+
+    const items = (rootRef as { __childSlots?: Array<Array<Record<string, unknown>>> }).__childSlots?.[0] ?? [];
+    expect(items).toHaveLength(2);
+    expect(items[0]?.__attributeSlots).toEqual(['old', 'cls']);
+    expect(items[0]?.__options).toEqual({
+      __listItemPlatformInfo: { 'item-key': 'old' },
+    });
+
+    expect(trace).toEqual(['getProps', 'getter', 'getClass', 'getChild']);
+    expect(items[1]?.__attributeSlots).toEqual([{ 'item-key': 'spread-1' }, 'row']);
+    expect(items[1]?.__options).toEqual({
+      __listItemPlatformInfo: { 'item-key': 'spread-1' },
+    });
+  });
 });

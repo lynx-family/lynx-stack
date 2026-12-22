@@ -2150,7 +2150,12 @@ describe('Template Manager', () => {
   describe('markup cards', () => {
     const markupSource = [
       '<!doctype lynx>',
-      `<lynx engine-version="4.2" config='{"defaultDisplayLinear":true,"asyncRedirect":false}'>`,
+      `<lynx engine-version="4.2" config='{"defaultDisplayLinear":false,"asyncRedirect":false}'>`,
+      // The viewport, root-relative and font-scale units are load bearing, not
+      // decoration: they are what makes `transformVW` / `transformVH` /
+      // `transformREM` / `transformSP` observable in the decoded bytes. Without
+      // them those flags are no-ops and any test comparing two loads would agree
+      // however they were propagated.
       '<style>.a{color:red;display:linear;width:10vw;height:20vh;font-size:2rem;margin:3sp}</style>',
       '<script thread="main">globalThis.__mts = 1;</script>',
       '<script thread="background">globalThis.__bts = 1;</script>',
@@ -2207,7 +2212,7 @@ describe('Template Manager', () => {
         cardType: 'react',
         isLazy: 'false',
         enableCSSSelector: 'true',
-        defaultDisplayLinear: 'true',
+        defaultDisplayLinear: 'false',
         asyncRedirect: 'false',
       });
       expect(bundle!.styleSheet).toBeDefined();

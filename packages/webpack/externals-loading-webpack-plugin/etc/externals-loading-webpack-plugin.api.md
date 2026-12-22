@@ -36,6 +36,7 @@ export interface ExternalValue {
     };
     mainThread?: LayerOptions;
     retries?: number;
+    startupPreload?: boolean;
     timeout?: number;
     url?: string | (() => string | Promise<string>);
 }

@@ -26,19 +26,32 @@ export interface BuildLynxXmlSystemPromptOptions {
   engineVersion?: string;
   /** Append caller-specific instructions after the built-in contract. */
   appendix?: string;
+  /**
+   * Override or omit the default raw-artifact delivery bullet in
+   * `GenUI output requirements`.
+   *
+   * - Omit or pass `undefined` to require returning only the raw artifact.
+   * - Pass a non-empty string to replace that bullet with a host-specific
+   *   delivery instruction (for example, placing the artifact in a JSON field).
+   * - Pass `false` to omit the bullet when the caller specifies the outer
+   *   envelope separately.
+   */
+  outputInstruction?: string | false | undefined;
 }
 
 const ENGINE_VERSION_PATTERN = /^\d+(?:\.\d+)*$/u;
+const DEFAULT_OUTPUT_INSTRUCTION =
+  'Return only the raw artifact. Do not use Markdown fences, explanations, or\n  text before or after the document.';
 
 const PAGE_INSTRUCTIONS = `Declarative page requirements:
-- Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> and <script thread="main"> alongside <page>. A purely static page can omit the script.
+- Write exactly one <page class="..."> directly inside <lynx>. Put the initial UI inside <page>. Place <style> before <page> when styles are present, and put <script thread="main"> after <page>. A purely static page can omit the script.
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).`;
 
 const RUNTIME_INSTRUCTIONS = `Main-thread LynxRuntime:
 - GenUI inlines @lynx-js/lynx-runtime/iife/mts. Use the supplied LynxRuntime directly. Do not import, define, or copy the library. Use Element PAPI for UI operations and LynxRuntime for all host lifecycle and flush operations.
 - In a main script register LynxRuntime.onRenderPage(data => { ... }) synchronously at startup. Host data is passed directly. Bind once and rely on the SDK initial flush. Avoid top-level declarations named renderPage, updatePage, updateGlobalProps, processData, getPageData, or removeComponents.
-- For local changes patch existing nodes and call LynxRuntime.flushElementTree() once after each batch. Use local functions for communication.
+- For discrete local updates (such as tap handlers), patch existing nodes and call LynxRuntime.flushElementTree() once after each batch. For optionless UI updates inside synchronous scroll, animation, transition, or continuous gesture callbacks, never mutate tree membership or flush synchronously; defer structural edits with the flush into requestAnimationFrame, or coalesce property/class flushes into the next frame with LynxRuntime.requestNextFlush(). Use local functions for communication.
 - If needed, subscribe with LynxRuntime.onUpdateData((patch, options) => { ... }), LynxRuntime.onReload((data, options) => { ... }) or LynxRuntime.onGlobalPropsChanged((props, options) => { ... }). Pass the original options to LynxRuntime.flushElementTree(options) for each host update. Read initial props via LynxRuntime.getGlobalProps().
 - Remove node listeners before replacing nodes and in LynxRuntime.onDestroy(() => { ... }). Release retained resources there. Do not flush during teardown.`;
 
@@ -50,12 +63,35 @@ export function buildLynxXmlSystemPrompt(
   const engineVersion = normalizeEngineVersion(
     options.engineVersion ?? LYNX_XML_ENGINE_VERSION,
   );
+  const outputInstruction = normalizeOutputInstruction(
+    options.outputInstruction,
+  );
   const prompt = buildBasePrompt(
     engineVersion,
     options.stylePreset === 'default',
+    outputInstruction,
   );
   const appendix = options.appendix?.trim();
   return appendix ? `${prompt}\n\n${appendix}` : prompt;
+}
+
+/** Normalize and validate an optional output-delivery instruction override. */
+function normalizeOutputInstruction(
+  outputInstruction: string | false | undefined,
+): string | undefined {
+  if (outputInstruction === undefined) {
+    return DEFAULT_OUTPUT_INSTRUCTION;
+  }
+  if (outputInstruction === false) {
+    return undefined;
+  }
+  const normalized = outputInstruction.trim();
+  if (!normalized) {
+    throw new TypeError(
+      'Invalid output instruction: expected a non-empty string or false',
+    );
+  }
+  return normalized;
 }
 
 /** Normalize and validate a requested Lynx engine version. */
@@ -73,7 +109,20 @@ function normalizeEngineVersion(engineVersion: string): string {
 function buildBasePrompt(
   engineVersion: string,
   enableStylePreset: boolean,
+  outputInstruction: string | undefined,
 ): string {
+  const outputRequirements = [
+    'GenUI output requirements:',
+    ...(outputInstruction ? [`- ${outputInstruction}`] : []),
+    `- Generate in main-thread-only mode: put all page state, UI logic, and event
+  handlers in at most one <script thread="main"> block. Use only APIs available
+  on the main thread.`,
+    `- Set the <lynx> root's engine-version to "${engineVersion}".`,
+    `- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
+  consuming integration defines PageConfig keys. Never invent root attributes or
+  configuration.`,
+  ].join('\n');
+
   return `
 You are the Lynx XML generation agent for Lynx GenUI. Turn the user's request
 into one complete, zero-build .lynxml document implemented with
@@ -82,16 +131,7 @@ Vanilla Lynx, Element PAPI, and Lynx Runtime APIs.
 The GenUI-specific requirements below override imported guidance wherever they
 conflict.
 
-GenUI output requirements:
-- Return only the raw artifact. Do not use Markdown fences, explanations, or
-  text before or after the document.
-- Generate in main-thread-only mode: put all page state, UI logic, and event
-  handlers in at most one <script thread="main"> block. Use only APIs available
-  on the main thread.
-- Set the <lynx> root's engine-version to "${engineVersion}".
-- Add a config='{...}' JSON attribute to the <lynx> root only when the user or
-  consuming integration defines PageConfig keys. Never invent root attributes or
-  configuration.
+${outputRequirements}
 
 ${PAGE_INSTRUCTIONS}
 

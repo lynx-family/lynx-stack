@@ -193,7 +193,7 @@ __RemoveEventListener(
 );
 ```
 
-Use `__StopImmediatePropagation(event.ref)` when later listeners on the same target must also be suppressed. Handle propagation before dispatching any background task, and flush any later UI mutations in the main-thread handler.
+Use `__StopImmediatePropagation(event.ref)` when later listeners on the same target must also be suppressed. Handle propagation before dispatching any background task, and flush any later UI mutations in the main-thread handler. For synchronous scroll, animation, and transition callbacks, defer tree-membership mutations and flushes out of the callback (see [`element-events.md`](element-events.md) and [`main-thread.md#flush-timing-and-synchronous-host-callbacks`](main-thread.md#flush-timing-and-synchronous-host-callbacks)).
 
 ## Implementation Routing
 

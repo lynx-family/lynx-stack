@@ -8,13 +8,13 @@ import {
   BackgroundListElementTemplateInstance,
   collectMainThreadRefSubtreeHandleIds,
   getContainingListItem,
+  pageElementTemplateRoot,
   toUpdateTypedListItemCommand,
 } from './instance.js';
 import type { BackgroundElementTemplateInstance } from './instance.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { isMainThreadFunction } from '../../core/main-thread-function.js';
-import { hydrationMap } from '../hydration-map.js';
 import { isGestureSlotValue } from '../prop-adapters/gesture.js';
 import { isMainThreadEventPropKey, isSpreadRecord } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
@@ -44,7 +44,7 @@ export function hydrateRootChildrenIntoContext(
   try {
     return hydrateChildListIntoContext(
       root.ownerDocument.patch,
-      ELEMENT_TEMPLATE_PAGE_HANDLE_ID,
+      root.instanceId,
       ELEMENT_TEMPLATE_PAGE_ROOT_SLOT_INDEX,
       serializedChildren,
       root.childNodes,
@@ -166,13 +166,7 @@ function hydrateCompiledInstance(
   const ops = instance.ownerDocument.patch;
   if (serialized.attributeSlots?.length || instance.attributeSlots.length) {
     instance.prepareAttributeSlotsForHydration();
-    hydrateAttributeSlots(
-      ops,
-      instance.type,
-      handleId,
-      serialized.attributeSlots ?? [],
-      instance.attributeSlots,
-    );
+    hydrateAttributeSlots(instance, serialized.attributeSlots ?? []);
   }
 
   if (serialized.templateKey === BUILTIN_RAW_TEXT_TEMPLATE_KEY) {
@@ -301,13 +295,7 @@ function hydrateListInstance(
   instance.prepareAttributeSlotsForHydration();
 
   const ops = instance.ownerDocument.patch;
-  hydrateAttributeSlots(
-    ops,
-    serialized.tag,
-    handleId,
-    [serialized.attributes ?? null],
-    instance.attributeSlots,
-  );
+  hydrateAttributeSlots(instance, [serialized.attributes ?? null]);
 
   // The List UID and attributes are hydrated before this empty-children fast
   // path.
@@ -708,7 +696,7 @@ function bindHydrationHandleId(
       backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
       // Ref proxies created before hydrate keep the old background id; resolve it
       // lazily so user-held proxies continue selecting the hydrated native node.
-      hydrationMap.set(oldHandleId, handleId);
+      instance.ownerDocument.refs.handles.set(oldHandleId, handleId);
       instance.markMaterializedByHydration();
       return true;
     } catch (error) {
@@ -721,18 +709,17 @@ function bindHydrationHandleId(
   }
 
   backgroundElementTemplateInstanceManager.updateId(instance.instanceId, handleId);
-  hydrationMap.set(oldHandleId, handleId);
+  instance.ownerDocument.refs.handles.set(oldHandleId, handleId);
   instance.markMaterializedByHydration();
   return true;
 }
 
 function hydrateAttributeSlots(
-  ops: ElementTemplateUpdateCommandStream,
-  templateType: string,
-  handleId: number,
+  instance: BackgroundElementTemplateInstance,
   beforeSlots: SerializableValue[],
-  afterSlots: SerializableValue[],
 ): void {
+  const { type: templateType, instanceId: handleId, attributeSlots: afterSlots, ownerDocument } = instance;
+  const ops = ownerDocument.patch;
   const slotCount = Math.max(beforeSlots.length, afterSlots.length);
   const slotKinds = getMainThreadDynamicAttrSlotKinds(templateType);
   for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
@@ -740,7 +727,7 @@ function hydrateAttributeSlots(
     const beforeValue = beforeSlots[slotIndex] ?? null;
     const afterValue = afterSlots[slotIndex] ?? null;
     if (
-      !shouldForceMainThreadHydrateSlot(slotKinds?.get(slotIndex), afterValue)
+      !shouldForceMainThreadHydrateSlot(slotKinds?.get(slotIndex), afterValue, ownerDocument)
       && isDirectOrDeepEqual(beforeValue, afterValue)
     ) {
       continue;
@@ -757,6 +744,7 @@ function hydrateAttributeSlots(
 function shouldForceMainThreadHydrateSlot(
   slotKind: MainThreadDynamicAttrKind | undefined,
   value: SerializableValue | undefined,
+  ownerDocument: BackgroundElementTemplateInstance['ownerDocument'],
 ): boolean {
   if (slotKind === 'gesture') {
     return value != null;
@@ -765,6 +753,9 @@ function shouldForceMainThreadHydrateSlot(
     return isMTEventNativeWrapper(value);
   }
   if (slotKind === 'spread') {
+    // Native strips main-thread:ref, so identical spreads can still hide a removed ref.
+    // Only the page gets a final sweep of untouched refs. Replay independent slots locally.
+    if (ownerDocument !== pageElementTemplateRoot) return true;
     if (!isSpreadRecord(value)) {
       return false;
     }

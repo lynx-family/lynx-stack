@@ -8,13 +8,13 @@ CSS 和 JavaScript 保留原文。静态页面可以省略脚本。下面是交�
 ```xml
 <!doctype lynx>
 <lynx engine-version="4.2">
-  <page class="root">
-    <text id="count" class="button">0</text>
-  </page>
   <style>
     .root { display: flex; flex-direction: column; }
     .button { width: 80px; height: 48px; line-height: 48px; text-align: center; }
   </style>
+  <page class="root">
+    <text id="count" class="button">0</text>
+  </page>
   <script thread="main">
     const stopRender = LynxRuntime.onRenderPage(() => {
       stopRender();
@@ -56,8 +56,18 @@ const nativeSource = toNativeLynxXmlArtifact(source);
 ```
 
 - `assembleLynxXmlArtifact` 提取模型输出并检查声明式页面，在交互代码前内联 `@lynx-js/lynx-runtime/iife/mts`。主线程脚本直接使用全局的 `LynxRuntime`，无需导入或复制 SDK。
-- `normalizeLynxXmlArtifact` 从说明文字或代码围栏中提取完整产物，补齐缺失的 doctype 并校验结构。已有的纯脚本产物也可使用该接口。
+- `normalizeLynxXmlArtifact` 从说明文字或代码围栏中提取完整产物，补齐缺失的 doctype，并校验文档结构与声明式 `<page>` 规则。已有的纯脚本产物也可使用该接口。
 - `toNativeLynxXmlArtifact` 将页面编译为原生宿主所需的脚本。纯脚本产物会原样返回。
+
+仅需流式提取、校验或原生转换的浏览器与客户端可以从轻量入口 `@lynx-js/genui/lynx-xml/output` 导入，避免引入组装和提示词依赖：
+
+```ts
+import {
+  extractLynxXmlArtifact,
+  normalizeLynxXmlArtifact,
+  toNativeLynxXmlArtifact,
+} from '@lynx-js/genui/lynx-xml/output';
+```
 
 ## 预设样式
 

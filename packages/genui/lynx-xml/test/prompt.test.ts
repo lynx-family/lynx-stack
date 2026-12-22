@@ -117,7 +117,13 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).toContain('LynxRuntime.onRenderPage');
       expect(prompt).toContain('LynxRuntime.onUpdateData');
       expect(prompt).toContain('LynxRuntime.flushElementTree(options)');
+      expect(prompt).toContain('LynxRuntime.requestNextFlush()');
+      expect(prompt).toContain(
+        'never mutate tree membership or flush synchronously; defer structural edits with the flush into requestAnimationFrame, or coalesce property/class flushes into the next frame with LynxRuntime.requestNextFlush()',
+      );
       expect(prompt).toContain('LynxRuntime.onDestroy');
+      expect(prompt).toContain('##### Host Callback Reentrancy');
+      expect(prompt).toContain('Never mutate tree membership');
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );
@@ -174,5 +180,26 @@ describe('buildLynxXmlSystemPrompt', () => {
     expect(buildLynxXmlSystemPrompt({ appendix: '  ' })).toBe(
       LYNX_XML_SYSTEM_PROMPT,
     );
+  });
+
+  test('supports overriding or omitting the raw-artifact output instruction', () => {
+    const replaced = buildLynxXmlSystemPrompt({
+      outputInstruction: '  Put the raw artifact in the JSON source field.  ',
+    });
+    expect(replaced).toContain(
+      'GenUI output requirements:\n- Put the raw artifact in the JSON source field.\n- Generate in main-thread-only mode:',
+    );
+    expect(replaced).not.toContain('Return only the raw artifact.');
+
+    const omitted = buildLynxXmlSystemPrompt({ outputInstruction: false });
+    expect(omitted).toContain(
+      'GenUI output requirements:\n- Generate in main-thread-only mode:',
+    );
+    expect(omitted).not.toContain('Return only the raw artifact.');
+
+    for (const invalid of ['', '   ']) {
+      expect(() => buildLynxXmlSystemPrompt({ outputInstruction: invalid }))
+        .toThrow('Invalid output instruction');
+    }
   });
 });

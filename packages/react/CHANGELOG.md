@@ -1,5 +1,13 @@
 # @lynx-js/react
 
+## 0.130.1
+
+### Patch Changes
+
+- Scope Snapshot and Element Template timing pipelines and background profile diff tracking to each component's `ownerDocument` instead of the singleton page root. Legacy `setState` timing flags are ignored until Preact attaches the component to its parent container, including during construction and `componentWillMount`. ([#4541](https://github.com/lynx-family/lynx-stack/pull/4541))
+- Updated dependencies [[`b49af4d`](https://github.com/lynx-family/lynx-stack/commit/b49af4d4f8be3abd9059641804baa1c2ff14d193), [`04e99bb`](https://github.com/lynx-family/lynx-stack/commit/04e99bbfc86efd1f20d5bf66741f3446ae6e31a8), [`cb7e95e`](https://github.com/lynx-family/lynx-stack/commit/cb7e95e211bc3ac2d49cbf065b3bf37a78836959)]:
+  - @lynx-js/lynx-runtime@0.0.4
+
 ## 0.130.0
 
 ### Minor Changes

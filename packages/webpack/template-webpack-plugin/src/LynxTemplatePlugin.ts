@@ -2,6 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="node" preserve="true" />
+
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import type {
@@ -539,6 +542,8 @@ export class LynxTemplatePlugin {
 
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
+const SECTION_MAP_KEY = '__sectionMap';
+const SECTION_HASH_LENGTH = 8;
 
 function shortLayerName(layer: string): string {
   return layer.split(':').pop()!;
@@ -1248,6 +1253,39 @@ class LynxTemplatePluginImpl {
         ...(enableSectionBytecode ? { encoding: 'JsBytecode' as const } : {}),
         content: '(function () {})',
       };
+    }
+
+    if (
+      isFetchBundleLazy
+      && customSectionSplit
+      && !this.#options.customSectionNaming
+      && customSectionSplit.sections[SECTION_BACKGROUND]
+      && !encodeData.customSections[SECTION_MAP_KEY]
+    ) {
+      // Content-hash the lazy bundle's background section and publish the
+      // mapping in `__sectionMap` so LynxGroup-scoped `loadScript` / bytecode
+      // caches do not serve a stale background section after an in-place
+      // bundle update at the same URL.
+      const bgSection = customSectionSplit.sections[SECTION_BACKGROUND];
+      if (typeof bgSection.content === 'string') {
+        const hash = createHash('sha256')
+          .update(bgSection.content)
+          .digest('hex')
+          .slice(0, SECTION_HASH_LENGTH);
+        const hashedBgSection = `${SECTION_BACKGROUND}.${hash}`;
+        customSectionSplit.sections[hashedBgSection] = bgSection;
+        delete customSectionSplit.sections[SECTION_BACKGROUND];
+        customSectionSplit.sections[SECTION_MAP_KEY] = {
+          content: {
+            [SECTION_BACKGROUND]: hashedBgSection,
+          },
+        };
+        for (const [assetName, section] of customSectionSplit.sectionByAsset) {
+          if (section === SECTION_BACKGROUND) {
+            customSectionSplit.sectionByAsset.set(assetName, hashedBgSection);
+          }
+        }
+      }
     }
 
     // `LynxEncodePlugin` records where each asset sits in `tasm.json` before

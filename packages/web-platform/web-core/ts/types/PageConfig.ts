@@ -13,6 +13,8 @@ export interface PageConfig {
   lazyBundleFetcher?: 'FetchBundle' | 'QueryComponent';
   appType?: string;
   cardType: string;
+  /** Ordered Lynx XML scripts and styles, serialized by the markup encoder. */
+  lynxXMLResources?: string;
   /**
    * Internal flag encoded by external bundle producers, with a runtime fallback
    * for older bundles loaded via `lynx.fetchBundle`. It tells the decode worker

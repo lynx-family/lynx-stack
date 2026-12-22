@@ -60,7 +60,7 @@ export function installElementTemplatePatchListener(): void {
 
     const hasOps = payload.ops.length > 0;
     const flushOptions = payload.flushOptions;
-    const isHydration = payload.isHydration === true;
+    const isPageHydration = payload.isHydration === true;
     const delayedRunOnMainThreadData = payload.delayedRunOnMainThreadData;
     try {
       if (hasOps) {
@@ -80,7 +80,7 @@ export function installElementTemplatePatchListener(): void {
         }
         markMainThreadTiming(pipelineOptions, 'patchChangesStart');
         try {
-          applyElementTemplateUpdateCommands(payload.ops, isHydration);
+          applyElementTemplateUpdateCommands(payload.ops, isPageHydration || payload.isRootHydration);
         } finally {
           markMainThreadTiming(pipelineOptions, 'patchChangesEnd');
           markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
@@ -88,9 +88,9 @@ export function installElementTemplatePatchListener(): void {
       } else {
         markMainThreadTiming(pipelineOptions, 'mtsRenderEnd');
       }
-      applyPendingMainThreadRefAttachments(isHydration);
+      applyPendingMainThreadRefAttachments(isPageHydration);
     } finally {
-      if (isHydration) {
+      if (isPageHydration) {
         flushDelayedRunOnBackgroundFunctions();
         clearFirstScreenMainThreadRefs();
       }

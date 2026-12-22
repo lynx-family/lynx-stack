@@ -2,23 +2,34 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { PageTiming } from '../../core/performance.js';
+import type { RefOwner } from '../prop-adapters/ref.js';
 import { getSpreadRefFromValue, queueRefAttrUpdate } from '../prop-adapters/ref.js';
+import { isSpreadRecord } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import type { ElementTemplateUpdateOp } from '../protocol/opcodes.js';
 import type { SerializableValue } from '../protocol/types.js';
 import {
   adaptRefAttrSlot,
   adaptSpreadAttrSlot,
+  adaptTimingFlagAttrSlot,
   adaptTypedSpreadAttrSlot,
   getEtAttrPlan,
   getMainThreadDynamicAttrSlotKinds,
+  resolveEtAttrPlan,
 } from '../runtime/template/attr-slot-plan.js';
-import type { EtAttrAdapter, EtAttrAdapterContext, EtAttrPlan } from '../runtime/template/attr-slot-plan.js';
+import type {
+  DecodedEtAttrPlan,
+  EtAttrAdapter,
+  EtAttrAdapterContext,
+  EtAttrPlan,
+} from '../runtime/template/attr-slot-plan.js';
 
 export interface PrepareAttributeSlotsOptions {
   previousPreparedSlots?: readonly unknown[];
   previousRawSlots?: readonly unknown[];
   attributePlan?: EtAttrPlan | undefined;
+  timing?: PageTiming | undefined;
 }
 
 function normalizeAttributeSlots(rawSlots: readonly unknown[]): SerializableValue[] {
@@ -35,7 +46,7 @@ function normalizeAttributeSlots(rawSlots: readonly unknown[]): SerializableValu
 }
 
 function queuePlannedRefAttributeSlotUpdates(
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   attrPlan: readonly (number | EtAttrAdapter)[],
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
@@ -91,6 +102,7 @@ export function prepareAttributeSlots(
     ? {
       previousPreparedSlots,
       previousRawSlots,
+      timing: options?.timing,
     }
     : undefined;
   for (let planIndex = 0; planIndex < attrPlan.length; planIndex += 2) {
@@ -105,7 +117,7 @@ export function prepareAttributeSlots(
 
 export function queueRefAttributeSlotUpdates(
   templateKey: string,
-  instance: { readonly instanceId: number; readonly type?: string },
+  instance: RefOwner,
   previousRawSlots?: readonly unknown[],
   nextRawSlots?: readonly unknown[],
   attributePlan?: EtAttrPlan,
@@ -133,4 +145,37 @@ export function getAttributeSlotUpdateOp(
     return ElementTemplateUpdateOps.setMainThreadRef;
   }
   return ElementTemplateUpdateOps.setAttribute;
+}
+
+export function hasTimingFlagForCreate(
+  templateType: string,
+  preparedSlots: readonly SerializableValue[],
+  attributePlan?: EtAttrPlan,
+): boolean {
+  const attrPlan: DecodedEtAttrPlan | undefined = attributePlan ?? resolveEtAttrPlan(templateType);
+  if (!attrPlan) {
+    return false;
+  }
+  if (attrPlan.hasStaticTimingFlag) {
+    return true;
+  }
+  if (attrPlan.hasNoTimingFlagSlot) {
+    return false;
+  }
+  for (let planIndex = 0; planIndex < attrPlan.length; planIndex += 2) {
+    const attrSlotIndex = attrPlan[planIndex] as number;
+    const adapter = attrPlan[planIndex + 1] as EtAttrAdapter;
+    const slotValue = preparedSlots[attrSlotIndex];
+    if (adapter === adaptTimingFlagAttrSlot) {
+      if (slotValue != null) {
+        return true;
+      }
+    } else if (
+      (adapter === adaptSpreadAttrSlot || adapter === adaptTypedSpreadAttrSlot) && isSpreadRecord(slotValue)
+      && slotValue['__lynx_timing_flag'] != null
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

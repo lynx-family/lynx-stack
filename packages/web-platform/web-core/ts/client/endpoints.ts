@@ -287,6 +287,11 @@ export const dispatchFetchEventEndpoint = createRpcEndpoint<
   FetchEventResult
 >('dispatchFetchEvent', false, true, true);
 
+export const runMarkupScriptEndpoint = createRpcEndpoint<
+  [source: string, async: boolean],
+  void
+>('runMarkupScript', false, false);
+
 export const updateBTSChunkEndpoint = createRpcEndpoint<
   [
     url: string,
