@@ -23,6 +23,10 @@ owns rendering, mutable application state, entry replacement, and message protoc
 For a runnable Element PAPI example built with `@lynx-js/lynx-runtime/mts` and
 `@lynx-js/lynx-runtime/bts`, see `examples/vanilla` in the `lynx-stack` repository.
 
+After the page has been created, call `LynxRuntime.getRenderContext()` on the
+main thread. Use `root` for element queries and `pageId` for element creation.
+The call reads the current page without registering lifecycle hooks.
+
 ## Contract at a glance
 
 | API                                                               | When and where                                                                             | Ownership and return meaning                                                                                                                             |

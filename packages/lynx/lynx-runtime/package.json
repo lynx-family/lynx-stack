@@ -49,6 +49,9 @@
     "test": "vitest run",
     "test:type": "tsc --noEmit -p tsconfig.test.json"
   },
+  "dependencies": {
+    "@lynx-js/type-element-api": "0.0.12"
+  },
   "devDependencies": {
     "@rslib/core": "catalog:rslib",
     "rsbuild-plugin-publint": "1.0.0",

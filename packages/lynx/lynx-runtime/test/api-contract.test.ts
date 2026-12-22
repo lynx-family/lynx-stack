@@ -280,3 +280,18 @@ it('requires typed message payloads and exposes semantic update, flush and pipel
   };
   expectTypeOf(checkTypes).returns.toBeVoid();
 });
+
+it('reads the live render context without installing lifecycle hooks', () => {
+  const render = vi.fn();
+  const getPage = vi.fn();
+  vi.stubGlobal('renderPage', render);
+  vi.stubGlobal('__GetPageElement', getPage);
+  vi.stubGlobal('__GetElementUniqueID', (node: { id: number }) => node.id);
+  expect(() => mts.getRenderContext()).toThrow('no page');
+  const root = { id: 0 };
+  getPage.mockReturnValue(root);
+  expect(mts.getRenderContext()).toEqual({ root, pageId: 0 });
+  getPage.mockReturnValue({ id: 42 });
+  expect(mts.getRenderContext().pageId).toBe(42);
+  expect(host.renderPage).toBe(render);
+});

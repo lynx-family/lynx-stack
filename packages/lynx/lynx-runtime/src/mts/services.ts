@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { ElementRef } from '@lynx-js/type-element-api';
+
 import { getAliveMTSState, isMTSHostDestroyed } from './host.js';
 import type { MTSHostState } from './host.js';
 import type {
@@ -35,6 +37,19 @@ function getJSContext(
     state.jsContext = proxy;
   }
   return proxy;
+}
+
+/**
+ * Read the current root for queries and its owning page ID for element creation.
+ * Call after the host has created the page. This does not install lifecycle hooks.
+ */
+export function getRenderContext(): {
+  readonly root: ElementRef;
+  readonly pageId: number;
+} {
+  const root = __GetPageElement();
+  if (!root) throw new Error('[lynx-runtime/mts] no page has been created');
+  return { root, pageId: __GetElementUniqueID(root) };
 }
 
 /** Read live host environment information without initializing MTS input bindings. */

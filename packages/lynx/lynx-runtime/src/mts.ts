@@ -29,6 +29,7 @@ export { flushElementTree, requestNextFlush } from './mts/flush.js';
 export { isDestroyed, onDestroy } from './mts/host.js';
 export {
   createPipeline,
+  getRenderContext,
   getSystemInfo,
   markTiming,
   onMessage,

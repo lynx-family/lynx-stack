@@ -2029,6 +2029,10 @@ importers:
         version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))
 
   packages/lynx/lynx-runtime:
+    dependencies:
+      '@lynx-js/type-element-api':
+        specifier: 0.0.12
+        version: 0.0.12
     devDependencies:
       '@rslib/core':
         specifier: catalog:rslib
