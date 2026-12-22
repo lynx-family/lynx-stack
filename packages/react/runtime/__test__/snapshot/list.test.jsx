@@ -1051,12 +1051,19 @@ describe(`list componentAtIndex`, () => {
       elementTree.triggerEnqueueComponent(listRef, 99999);
     }
 
+    const [firstChild, secondChild] = c3.childNodes;
     b1.removeChild(c3);
     __pendingListUpdates.flush();
     elementTree.triggerEnqueueComponent(listRef, component[3]);
 
     nativeMethodQueue.clear();
     component[1] = elementTree.triggerComponentAtIndex(listRef, 1);
+
+    // After c1 reuses c3's element, c3's children no longer need either sibling link.
+    expect(component[1]).toBe(component[3]);
+    expect(firstChild.parentNode).toBeNull();
+    expect(firstChild.nextSibling).toBeNull();
+    expect(secondChild.__previousSibling).toBeNull();
 
     expect(nativeMethodQueue).toMatchInlineSnapshot(`
       [
@@ -5038,6 +5045,84 @@ describe('nested list element ownership after outer row reuse', () => {
     expect(transferredCellInstance.__element_root).toBe(oldCellElement);
     expect(cell0Instance.__element_root).toBe(newCellElement);
     expect(text(newCellElement)).toBe('cell-0');
+  });
+
+  it('removes the old status when the inner item is enqueued after its deleted row is reused', () => {
+    const listSnapshot = __SNAPSHOT__(<list>{HOLE}</list>);
+    const rowSnapshot = __SNAPSHOT__(<list-item item-key={HOLE}>{HOLE}</list-item>);
+    const cellSnapshot = __SNAPSHOT__(
+      <list-item item-key={HOLE} reuse-identifier='card'>
+        <text>{HOLE}</text>
+        {HOLE}
+      </list-item>,
+    );
+    const claimSnapshot = __SNAPSHOT__(<text>Claim</text>);
+    const outer = new SnapshotInstance(listSnapshot);
+    function insertRow(version) {
+      const row = new SnapshotInstance(rowSnapshot);
+      row.setAttribute(0, { 'item-key': `row-${version}` });
+      const inner = new SnapshotInstance(listSnapshot);
+      const cells = [0, 1].map(index => {
+        const cell = new SnapshotInstance(cellSnapshot);
+        cell.setAttribute(0, { 'item-key': `card-${version}-${index}`, 'reuse-identifier': 'card' });
+        // The amount changes in $0. Slot $1 becomes empty, so reuse must remove the old claim text.
+        cell.insertBefore(cell.ownerDocument.createTextNode((version === 0 ? 108 : 1888) + index));
+        if (version === 0) {
+          const claim = new SnapshotInstance(claimSnapshot);
+          claim.__slotIndex = 1;
+          cell.insertBefore(claim);
+        }
+        inner.insertBefore(cell);
+        return cell;
+      });
+      row.insertBefore(inner);
+      outer.insertBefore(row);
+      return { row, inner, cells };
+    }
+
+    const old = insertRow(0);
+    const host = new SnapshotInstance('wrapper');
+    host.insertBefore(outer);
+    host.ensureElements();
+    const outerList = outer.__element_root;
+    const rowSign = show(outerList, 0);
+    const innerList = old.inner.__element_root;
+    const innerID = __GetElementUniqueID(innerList);
+    const cellSign = show(innerList, 0);
+    const [amountNode, claimNode] = old.cells[0].childNodes;
+    const [amount, status] = old.cells[0].__element_root.children;
+    expect(status.children.map(text)).toEqual(['Claim']);
+
+    outer.removeChild(old.row);
+    __pendingListUpdates.flush();
+    recycle(outerList, rowSign);
+    const next = insertRow(1);
+    __pendingListUpdates.flush();
+    expect(show(outerList, 0)).toBe(rowSign);
+    expect(next.inner.__element_root).toBe(innerList);
+
+    // Detach both cards from the old list and from each other.
+    expect(old.cells[0].parentNode).toBeNull();
+    expect(old.cells[0].nextSibling).toBeNull();
+    expect(old.cells[1].parentNode).toBeNull();
+    expect(old.cells[1].__previousSibling).toBeNull();
+
+    expect(amountNode.nextSibling === claimNode, 'hydration must still reach $1 from $0').toBe(true);
+    expect(
+      [amountNode, claimNode].every(node => node.parentNode === null),
+      'both slots must release the old card',
+    ).toBe(true);
+    expect(claimNode.__previousSibling === null, 'the status must release its previous sibling').toBe(true);
+
+    recycle(innerList, cellSign);
+    expect(show(innerList, 0)).toBe(cellSign);
+    expect(text(amount)).toBe(1888);
+    expect(status.children).toHaveLength(0);
+
+    // When the outer list is destroyed, the new owner of the inner list must clear both maps.
+    host.removeChild(outer);
+    expect(gSignMap[innerID]).toBeUndefined();
+    expect(gRecycleMap[innerID]).toBeUndefined();
   });
 });
 
