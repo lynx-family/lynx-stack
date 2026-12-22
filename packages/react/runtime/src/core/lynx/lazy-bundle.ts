@@ -10,6 +10,7 @@
 // backend registers the main-thread prepare handler under.
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
+const SECTION_MAP_KEY = '__sectionMap';
 const SECTION_CSS = 'CSS';
 const LYNX_LAZY_SYNC_TIMEOUT_SECONDS = 5;
 const PREPARE_LAZY_BUNDLE_MTS = 'rLynxPrepareLazyBundleMTS';
@@ -88,7 +89,11 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
   const previous = g.globDynamicComponentEntry;
   g.globDynamicComponentEntry = entry;
   try {
-    return lynx.loadScript<T>(SECTION_BACKGROUND, { bundleName });
+    const sectionMap = lynx.getCustomSectionSync(
+      SECTION_MAP_KEY,
+      bundleName,
+    ) as Record<string, string>;
+    return lynx.loadScript<T>(sectionMap[SECTION_BACKGROUND]!, { bundleName });
   } finally {
     g.globDynamicComponentEntry = previous;
   }

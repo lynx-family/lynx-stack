@@ -307,6 +307,7 @@ declare module '@lynx-js/types/background' {
     getNativeApp(): NativeApp;
     getNativeLynx(): NativeLynx;
     getApp(): LynxApp;
+    getCustomSectionSync(key: string, bundleName?: string): unknown;
     reportError(e: Error): void;
     QueryComponent?(source: string, callback: (result: any) => void): void;
     loadLazyBundle?<T extends { default: React.ComponentType<any> }>(
