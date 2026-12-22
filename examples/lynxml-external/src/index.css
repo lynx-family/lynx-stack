@@ -28,6 +28,20 @@
   color: #152536;
 }
 
+.increment {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 10px 24px;
+  border-radius: 8px;
+  background-color: #243f7a;
+}
+
+.increment-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: white;
+}
+
 .result {
   margin-top: 12px;
   font-size: 16px;

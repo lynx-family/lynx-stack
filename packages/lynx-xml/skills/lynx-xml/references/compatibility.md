@@ -11,7 +11,7 @@ period, some hosts and loaders only accept script-only `.lynxml` documents.
 | `@lynx-js/lynx-xml/parser` & `lynxml check`  | Supported   | Supported            | Supported                   |
 | Lynx Web Core                                | Supported   | Supported            | Supported                   |
 | Script-only Native Lynx hosts (transitional) | Supported   | Lower first          | Lower first                 |
-| Rspeedy `lynxml-loader`                      | Supported   | Rejected             | Rejected                    |
+| Rspeedy `lynxml-loader`                      | Supported   | Island entries       | Island entries              |
 
 Notes:
 
@@ -20,6 +20,7 @@ Notes:
   or rejecting Web-reserved attributes such as `part` or `l-disposed`).
 - Always keep the authored declarative `.lynxml` document as the source of truth
   and treat lowered script-only output as a disposable artifact for older hosts.
+- Enable `pluginIslands()` for inline and external Islands with `<page>`. Static Islands need no script. In a main script, assign `module.exports.create` or call `registerIsland(factory)`.
 
 ## Temporary Lowering for Script-Only Hosts
 

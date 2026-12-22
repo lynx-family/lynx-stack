@@ -1,4 +1,4 @@
-/* global __MATH_BUNDLE_URL__, __LABEL_BUNDLE_URL__, __SLOW_LABEL_BUNDLE_URL__, __MISSING_BUNDLE_URL__ */
+/* global __MATH_BUNDLE_URL__, __LABEL_BUNDLE_URL__, __COUNTER_BUNDLE_URL__, __SLOW_LABEL_BUNDLE_URL__, __MISSING_BUNDLE_URL__ */
 import { Island } from '@lynx-js/islands/react';
 import { useState } from '@lynx-js/react';
 
@@ -46,6 +46,7 @@ function formatMetrics(metrics) {
 
 export function App() {
   const [error, setError] = useState('');
+  const [count, setCount] = useState(0);
   const [formatEventStatus, setFormatEventStatus] = useState(
     'Waiting for inline Island event...',
   );
@@ -58,6 +59,19 @@ export function App() {
   return (
     <scroll-view scroll-y className='results'>
       <text className='title'>LynXML Islands</text>
+      <view className='island-section'>
+        <text className='section-title'>Counter Island (LynXML page)</text>
+        <Island
+          id='counter-island'
+          entry={{ url: __COUNTER_BUNDLE_URL__, name: 'counter' }}
+          props={{ count }}
+          fallback={renderIslandFallback('Counter Island')}
+          onError={setError}
+        />
+        <view className='increment' bindtap={() => setCount(n => n + 1)}>
+          <text className='increment-text'>+1</text>
+        </view>
+      </view>
       <view className='island-section'>
         <text className='section-title'>Format Island (Inline)</text>
         <Island

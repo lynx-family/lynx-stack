@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { RsbuildPlugin } from '@rsbuild/core';
 
 import { configureInlineIslands } from './inline.js';
+import { transformIslandPage } from './page.js';
 
 /** Options for building Island resources. @public */
 export interface PluginIslandsOptions {
@@ -57,10 +58,17 @@ export function pluginIslands(
           source: { define: { __ISLAND__: 'true' } },
         })
       );
+      const loader = fileURLToPath(
+        new URL('./register-loader.js', import.meta.url),
+      );
+      api.modifyRspackConfig(config => {
+        config.loader ??= {};
+        config.loader['lynxmlPage'] = {
+          loader,
+          transform: transformIslandPage,
+        };
+      });
       if (api.context.callerName === 'rslib') {
-        const loader = fileURLToPath(
-          new URL('./register-loader.js', import.meta.url),
-        );
         // Decorate the original entries before inline registration is prepended.
         api.modifyRspackConfig({
           order: 'post',
@@ -88,7 +96,7 @@ export function pluginIslands(
           },
         });
       }
-      configureInlineIslands(api, options.inline);
+      configureInlineIslands(api, options.inline, loader);
     },
   };
 }

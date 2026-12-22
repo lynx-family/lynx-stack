@@ -8,6 +8,7 @@ import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
 import {
   compileLynxXMLPage,
   lowerLynxXMLPage,
+  lowerLynxXMLView,
 } from '@lynx-js/lynx-xml/transform';
 
 function standalone(source: string) {
@@ -102,6 +103,21 @@ describe('lowerLynxXMLPage', () => {
       message: 'invalid TemplateBundle XML at offset '
         + source.indexOf('custom') + ': unsupported attribute',
     });
+  });
+});
+
+describe('lowerLynxXMLView', () => {
+  it('returns a detached view without a host context or page listener', () => {
+    const doc = parseLynxXML(
+      '<lynx engine-version="4.2"><page><text>Hi</text></page></lynx>',
+    );
+    if (!doc.success || !doc.page) throw new Error('Expected a parsed page');
+    const result = lowerLynxXMLView(doc.page);
+    if (!result.success) throw new Error(result.message);
+    expect(result.script).toContain('__CreateView(__pid)');
+    expect(result.script).toContain('__CreateText(__pid)');
+    expect(result.script).toContain('return __n0;');
+    expect(result.script).not.toMatch(/context|__CreatePage|__RenderPage/);
   });
 });
 

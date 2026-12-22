@@ -73,6 +73,7 @@ export function createLynxmlHost() {
     children: [],
     ...(text === undefined ? {} : { text }),
   })
+  const parents = new WeakMap<LynxmlNode, LynxmlNode>()
   const main = createContext({
     lynx: {
       getEngine: () => engine,
@@ -84,13 +85,18 @@ export function createLynxmlHost() {
     },
     __CreatePage: () => page = node(),
     __GetPageElement: () => page,
+    __CreateView: () => node(),
     __CreateText: () => node(),
     __CreateRawText: (text: string) => node(text),
     __SetClasses: (element: LynxmlNode, className: string) => {
       element.className = className
     },
     __GetElementUniqueID: (element: LynxmlNode) => element.id,
+    __GetChildren: (element: LynxmlNode) => element.children,
+    __GetParent: (element: LynxmlNode) => parents.get(element),
+    __ElementIsEqual: (a: LynxmlNode, b: LynxmlNode) => a.id === b.id,
     __AppendElement: (parent: LynxmlNode, child: LynxmlNode) => {
+      parents.set(child, parent)
       parent.children.push(child)
     },
     __SetAttribute: (element: LynxmlNode, key: string, value: string) => {
@@ -98,7 +104,9 @@ export function createLynxmlHost() {
     },
     __RemoveElement: (parent: LynxmlNode, child: LynxmlNode) => {
       const index = parent.children.indexOf(child)
-      if (index !== -1) parent.children.splice(index, 1)
+      if (index === -1) throw new Error('Cannot remove a non-child')
+      parents.delete(child)
+      parent.children.splice(index, 1)
     },
     __FlushElementTree: flush,
   })

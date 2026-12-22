@@ -40,6 +40,29 @@ Both threads request the resource during render. The background thread shares th
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. When `fallback` is provided, switching between fallback content and the mounted island replaces the host `<view>`, rebinding `ref` and `main-thread:ref`. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
+## Declarative LynXML
+
+Enable `pluginIslands()` from `@lynx-js/islands/rsbuild` in the producer build.
+A static `<page>` needs no script. For interaction, set `module.exports.create`
+or call `registerIsland(factory)` in the main script. An ESM declaration such as
+`export function create()` is unsupported in declarative LynXML. If the main
+script leaves `module.exports.create` missing or non-callable, the module
+throws when loaded.
+
+The generated renderer appends a
+fresh view to `context.container` and passes it to your LynXML `render` method
+as `context.root`. You can query children relative to this view without an `id` attribute.
+The wrapper removes the view after your optional `dispose`, even on a failed mount,
+as long as the view still belongs to the original container.
+See the [LynXML example](./skills/lynx-islands/references/lynxml.md).
+
+Build with versions of `@lynx-js/islands` and `@lynx-js/rsbuild-plugin` that
+support declarative Islands. For inline resources, check the version of
+`@lynx-js/rsbuild-plugin` loaded by the host build, including when
+`pluginReactLynx()` registers it automatically. For external bundles, upgrade
+the producer build only. The generated module uses the existing `create()` and
+`render(context, props)` contract, so existing hosts can load the rebuilt bundle.
+
 ## Inline resources
 
 For local resources published with the current bundle, configure
@@ -98,7 +121,7 @@ descriptor travels through host props.
 
 ## Island producers
 
-For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Producers that already export `create` directly can use their existing configuration.
+For a LynXML external bundle, add `pluginIslands()` from `@lynx-js/islands/rsbuild` alongside `pluginLynx()` in the producer's Rslib configuration. The main-thread entry can then call `registerIsland(factory)`. The plugin exposes the factory as the entry's `create` export. Script-only external entries that export `create` directly can omit `pluginIslands()`.
 
 An external bundle uses the `engine-version` declared by its direct LynXML entries. All LynXML entries in the same bundle must declare the same version or the build fails. JavaScript-only bundles use the configured `engineVersion`, which defaults to `3.5`. Inline resources inherit their containing bundle’s target.
 

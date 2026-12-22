@@ -1,10 +1,11 @@
 # Inline and external LynXML Islands in a ReactLynx host
 
-The [ReactLynx host](./src/App.jsx) shows five Islands with the same renderer
+The [ReactLynx host](./src/App.jsx) shows six Islands with the same renderer
 contract, `fallback` handling (`loading` and `error` states with `retry`), and different resource locations:
 
 | Island    | Resource                         | Loading                                                                                                      |
 | --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `counter` | `counter.lynx.bundle`            | Uses `<page>` for the initial UI and updates a text node when the host increments the count                  |
 | `format`  | Compiled into `host.lynx.bundle` | Available with the host; emits one-way `context.emit` events to `onEvent` and renders host state via `props` |
 | `label`   | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                                                |
 | `math`    | `math.lynx.bundle`               | Default `async`, emitting `context.emit` events and awaiting the async `onEvent` return value                |
@@ -32,33 +33,55 @@ executes, `onBackgroundReady` requests an uppercase title. Host resources do not
 use the external `mode` policy.
 
 The [resource build](./rslib.config.js) uses
-`defineExternalBundleRslibConfig` for the two external resources. Each bundle
+`defineExternalBundleRslibConfig` for the three external resources. Each bundle
 takes its engine version from its XML entry.
 
-| Bundle              | Main-thread section                            | Background section         | Stylesheet  |
-| ------------------- | ---------------------------------------------- | -------------------------- | ----------- |
-| `math.lynx.bundle`  | `math__main-thread` exports `create` and `add` | `math` exports `multiply`  | `math:CSS`  |
-| `label.lynx.bundle` | `label__main-thread` exports `create`          | Handles uppercase requests | `label:CSS` |
+| Bundle                | Main-thread section                            | Background section         | Stylesheet    |
+| --------------------- | ---------------------------------------------- | -------------------------- | ------------- |
+| `counter.lynx.bundle` | `counter__main-thread` exports `create`        | Empty entry                | `counter:CSS` |
+| `math.lynx.bundle`    | `math__main-thread` exports `create` and `add` | `math` exports `multiply`  | `math:CSS`    |
+| `label.lynx.bundle`   | `label__main-thread` exports `create`          | Handles uppercase requests | `label:CSS`   |
 
 The label can participate in the host's first frame if its synchronous load
 succeeds within the wait budget. A timeout continues asynchronously. The math
 Island displays the sum (13) when its main script is available, then requests
 the product (42) when its background listener is ready. Resource URLs have no
-loading-mode query. Styles for both external Islands are adopted by the runtime;
-inline format styles use the host CSS pipeline.
+loading-mode query. The runtime adopts styles for each external Island.
+Inline format styles use the host CSS pipeline.
 
 To rebuild external resources, run
 `pnpm --filter @lynx-js/example-lynxml-external dev:resources` alongside the host
 `dev` command. Changes to the inline format resource are watched by the host
 build itself. Reload the host after editing a resource. Production output contains
-`host.lynx.bundle`, `math.lynx.bundle` and `label.lynx.bundle`; format does not emit
-an independent bundle.
+`host.lynx.bundle`, `counter.lynx.bundle`, `math.lynx.bundle` and `label.lynx.bundle`.
+Format stays inside the host bundle.
+
+## Inspect the compiled counter
+
+Open the [counter source](./xml/counter.lynxml) and the [host](./src/App.jsx).
+Tap **+1** in the first card. The host passes the new count as a prop, and
+`update` changes the same raw text node that `render` appended to the label.
+
+Run `pnpm --filter @lynx-js/example-lynxml-external dev:resources` from the
+repository root. Inspect the generated JavaScript in
+`dist-external-bundle/counter/.lynx/counter/counter__main-thread.js` under
+this example. The production bundle normally stores main-thread bytecode.
+
+The main module exports only `create()`. Each call returns a renderer with
+its own root view. The compiled renderer appends that view to the container,
+then calls the authored `render` with `context.root` pointing at it. The
+counter uses `__GetChildren(root)[0]` to find its label without an ID.
+Subsequent count changes call `update` on the same instance.
+
+On disposal the compiled renderer removes the view if it is still attached to
+the original container. This also runs after a failed mount or a throwing
+user cleanup. A static `<page>` can omit the main script entirely.
 
 ## LynXML script syntax
 
 The [label entry](./xml/label.lynxml) calls `registerIsland(factory)` in its
 main script when `__ISLAND__` is true. The Rslib configuration applies
-`pluginIslands()` from `@lynx-js/islands/rsbuild` to the label and math bundles,
+`pluginIslands()` from `@lynx-js/islands/rsbuild` to all three external bundles,
 and the host Rsbuild configuration applies `pluginIslands({ inline })` to the
 inline format entry. The plugin defines the `__ISLAND__` boolean flag at build
 time for both threads.
@@ -86,6 +109,24 @@ built bundles. Use the same port when opening either page in Explorer.
 export PORT=3487
 adb reverse "tcp:$PORT" "tcp:$PORT"
 pnpm --filter @lynx-js/example-lynxml-external dev
+```
+
+### Open the standalone counter
+
+Open `http://localhost:3487/counter.lynxml` on hosts that support declarative
+pages. The preview uses the existing native page as `root` and shows
+`Count: 0`. The **+1** button belongs to the ReactLynx host.
+
+For script-only Explorer builds, run the following from the repository root
+after starting the dev server. It serves the generated preview from the counter
+output directory. Keep building the Island from the original XML.
+
+```sh
+node packages/lynx-xml/bin/lynxml.mjs build --target lynx \
+  examples/lynxml-external/xml/counter.lynxml \
+  -o examples/lynxml-external/dist-external-bundle/counter/counter.preview.lynxml
+adb shell am start -W -n com.lynx.explorer/.LynxViewShellActivity \
+  --es lynx_initial_url "http://localhost:3487/counter.preview.lynxml"
 ```
 
 ### Open the standalone label

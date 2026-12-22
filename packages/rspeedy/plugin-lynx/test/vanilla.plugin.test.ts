@@ -68,11 +68,55 @@ function sectionContext(
   } as ThisParameterType<typeof lynxmlLoader>
 }
 
-describe('LynXML document cache', () => {
+describe('LynXML loader', () => {
   const file = 'card.lynxml'
 
   beforeEach(() => {
     rstest.mocked(parseLynxXML).mockClear()
+  })
+
+  test('rejects unclaimed pages without changing style or background extraction', async () => {
+    const compilation = compilationWith()
+    const source = `<lynx engine-version="4.2"><page/><style>.card {}</style>
+      <script thread="main">module.exports.create = makeRenderer</script>
+      <script thread="background">listen()</script></lynx>`
+    await expect(
+      lynxmlLoader.call(sectionContext(compilation, file, 'main'), source),
+    )
+      .rejects.toThrow('card.lynxml: <page> requires a LynXML page transform')
+    await expect(
+      lynxmlLoader.call(
+        sectionContext(compilation, file, 'background'),
+        source,
+      ),
+    )
+      .resolves.toBe('listen()')
+    await expect(
+      lynxmlLoader.call(sectionContext(compilation, file, 'style'), source),
+    )
+      .resolves.toBe('.card {}')
+    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+  })
+
+  test('scopes a page transform to requests using its loader in the same compilation', async () => {
+    const transform = rstest.fn(() => 'compiled()')
+    const compilation = compilationWith()
+    const source = '<lynx engine-version="4.2"><page/></lynx>'
+    const load = (path: string) =>
+      lynxmlLoader.call(
+        Object.assign(sectionContext(compilation, file, 'main'), {
+          lynxmlPage: { loader: 'consumer.js', transform },
+          loaders: [{ path }, { path: 'lynxml-loader.js' }],
+          loaderIndex: 1,
+        }),
+        source,
+      )
+    await expect(load('consumer.js')).resolves.toBe('compiled()')
+    await expect(load('other.js')).rejects.toThrow(
+      '<page> requires a LynXML page transform',
+    )
+    expect(transform).toHaveBeenCalledTimes(1)
+    expect(parseLynxXML).toHaveBeenCalledTimes(1)
   })
 
   test('parses once for both thread scripts, style and metadata without reading the file', async () => {

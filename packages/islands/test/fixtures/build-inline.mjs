@@ -44,14 +44,12 @@ await writeFile(
   module.exports.create = function () {`,
   ),
 );
-// Also exercise registerIsland, direct-preview dead-code removal and empty BTS.
+// A static inline page needs neither a factory nor a background script.
 await writeFile(
   label,
   `<lynx engine-version="4.2" config='{"longPressDuration":765}'>
-<script thread="main">
-if (__ISLAND__) registerIsland(() => ({ render() {}, update() {}, dispose() {} }));
-else throw Error('PREVIEW_ONLY_SENTINEL');
-</script></lynx>`,
+<page><text>Inline page</text></page>
+</lynx>`,
 );
 await writeFile(
   path.join(root, 'custom-emit.js'),
@@ -197,6 +195,12 @@ try {
         module.matchResource === `${file}.__island_${thread}`
       );
       assert.equal(scripts.length, 1);
+      if (file === label && thread === 'main') {
+        const source = String(scripts[0].originalSource().source());
+        assert(source.includes('Inline page'));
+        assert(source.includes('module.exports.create'));
+        assert(source.includes('__RemoveElement'));
+      }
       assert(
         scripts[0].loaders.some(({ loader }) =>
           loader.split('?')[0].replaceAll('\\', '/').endsWith(
