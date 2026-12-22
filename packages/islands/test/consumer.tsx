@@ -2,7 +2,11 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { mountIsland, requestIslandBundle } from '@lynx-js/islands';
+import {
+  createInstance,
+  mountIsland,
+  requestIslandBundle,
+} from '@lynx-js/islands';
 import type {
   IslandEntry,
   IslandEvent,
@@ -17,6 +21,14 @@ import type {
   IslandEntry as ReactIslandEntry,
 } from '@lynx-js/islands/react';
 import type { ElementRef } from '@lynx-js/type-element-api';
+
+const instance = createInstance({ root: {}, pageId: 7 });
+instance.onRenderPage<{ title: string }>(data => {
+  const root: ElementRef = instance.getRenderContext().root;
+  __SetAttribute(root, 'title', data.title);
+});
+instance.updatePage({ title: 'Updated' });
+instance.destroy();
 
 const entry: IslandEntry = {
   url: 'bundle',

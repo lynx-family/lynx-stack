@@ -5,6 +5,16 @@
 ```ts
 
 import type { ElementRef } from '@lynx-js/type-element-api';
+import type { LynxSystemInfo } from '@lynx-js/lynx-runtime/mts';
+import type { MTSFlushContext } from '@lynx-js/lynx-runtime/mts';
+import type { MTSFlushOptions } from '@lynx-js/lynx-runtime/mts';
+import type { MTSReloadOptions } from '@lynx-js/lynx-runtime/mts';
+import type { MTSRenderOptions } from '@lynx-js/lynx-runtime/mts';
+import type { MTSUpdateOptions } from '@lynx-js/lynx-runtime/mts';
+import type { Unsubscribe } from '@lynx-js/lynx-runtime/mts';
+
+// @public
+export function createInstance(input: IslandInstanceOptions): IslandInstance;
 
 // @public
 export function initializeIslandBackground(url: string | undefined, name: string): Promise<string>;
@@ -28,6 +38,36 @@ export interface IslandEvent {
 export type IslandEventValue = string | number | boolean | null | readonly IslandEventValue[] | {
     readonly [key: string]: IslandEventValue;
 };
+
+// @public
+export interface IslandInstance {
+    destroy(): void;
+    flushElementTree(options?: Readonly<MTSFlushOptions>): void;
+    getGlobalProps<T = Record<string, unknown>>(): Readonly<T>;
+    getInitData<T = Record<string, unknown>>(): T;
+    getRenderContext(): {
+        readonly root: ElementRef;
+        readonly pageId: number;
+    };
+    getSystemInfo(): Readonly<LynxSystemInfo>;
+    isDestroyed(): boolean;
+    onDestroy(listener: () => void): Unsubscribe;
+    onGlobalPropsChanged<T = Record<string, unknown>>(listener: (props: Readonly<T>, options?: Readonly<MTSFlushContext>) => void): Unsubscribe;
+    onReload<T = Record<string, unknown>>(listener: (data: Readonly<T>, options: Readonly<MTSReloadOptions>) => void): Unsubscribe;
+    onRenderPage<T = Record<string, unknown>>(listener: (data: Readonly<T>, options: Readonly<MTSRenderOptions>) => void): Unsubscribe;
+    onUpdateData<T = Record<string, unknown>>(listener: (data: Readonly<T>, options: Readonly<MTSUpdateOptions>) => void): Unsubscribe;
+    renderPage(data?: Record<string, unknown>, options?: MTSRenderOptions): void;
+    requestNextFlush(): void;
+    updateGlobalProps(props: Record<string, unknown>, options?: MTSFlushContext): void;
+    updatePage(data?: Record<string, unknown>, options?: MTSReloadOptions): void;
+}
+
+// @public
+export interface IslandInstanceOptions {
+    readonly flushElementTree?: (options?: Readonly<MTSFlushOptions>) => void;
+    readonly pageId: number;
+    readonly root: ElementRef;
+}
 
 // @public
 export interface IslandModule<Props> {

@@ -40,6 +40,7 @@
     "test:type": "tsc6 --noEmit -p test/tsconfig.json"
   },
   "dependencies": {
+    "@lynx-js/lynx-runtime": "workspace:*",
     "@lynx-js/lynx-xml": "workspace:*",
     "@lynx-js/type-element-api": "0.0.12"
   },

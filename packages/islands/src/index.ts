@@ -11,6 +11,8 @@
 export { initializeIslandBackground } from './background.js';
 export type { IslandEvent, IslandEventValue } from './background.js';
 export { requestIslandBundle } from './bundle.js';
+export { createInstance } from './instance.js';
+export type { IslandInstance, IslandInstanceOptions } from './instance.js';
 export { mountIsland } from './main.js';
 export { registerInlineIsland } from './inline.js';
 export type {

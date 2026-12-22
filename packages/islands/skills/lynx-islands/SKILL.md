@@ -42,6 +42,8 @@ The host passes a native container to the runtime, which reads the current page 
 | `onBackgroundReady(props)` | Start background-dependent work on the main thread once the background entry has executed.                                                                                                                                                                                                  |
 | `dispose()`                | Detach owned nodes and listeners. Handle cleanup even if the initial render only partially completed.                                                                                                                                                                                       |
 
+For shared main-thread render code, call `createInstance({ root, pageId: context.pageId })` from `@lynx-js/islands` once per mount with the producer's subtree root. Register listeners on that instance before calling `renderPage(props)`, forward replacement props with `updatePage(props)`, and call `destroy()` in `dispose` even after a partial mount.
+
 For a local LynXML resource bundled with its consumer, configure
 `pluginIslands({ inline: { label: './xml/label.lynxml' } })` in the current build and
 use `entry={{ name: 'label' }}`. XML is a build resource, not a

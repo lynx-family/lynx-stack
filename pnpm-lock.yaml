@@ -1928,6 +1928,9 @@ importers:
 
   packages/islands:
     dependencies:
+      '@lynx-js/lynx-runtime':
+        specifier: workspace:*
+        version: link:../lynx/lynx-runtime
       '@lynx-js/lynx-xml':
         specifier: workspace:*
         version: link:../lynx-xml

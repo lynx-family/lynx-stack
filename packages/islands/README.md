@@ -40,6 +40,27 @@ Both threads request the resource during render. The background thread shares th
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. When `fallback` is provided, switching between fallback content and the mounted island replaces the host `<view>`, rebinding `ref` and `main-thread:ref`. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
+## Main-thread runtime per mount
+
+Use `createInstance` in a producer that shares render code with a standalone
+page. Pass the instance to that code in place of the page's main-thread runtime.
+Keep one instance per mount and use the host page ID for element creation.
+
+```ts
+import { createInstance } from '@lynx-js/islands';
+
+const instance = createInstance({ root, pageId });
+setup(instance);
+instance.renderPage(initialProps);
+instance.updatePage(nextProps);
+instance.destroy();
+```
+
+`updatePage(props)` replaces props. Forward explicit options for a patch or
+reload. The producer forwards GlobalProps with `updateGlobalProps` and calls
+`destroy()` on unmount or failed setup. Supply `flushElementTree` to coordinate
+submissions with the host. The producer retains ownership of its nodes.
+
 ## Declarative LynXML
 
 Enable `pluginIslands()` from `@lynx-js/islands/rsbuild` in the producer build.
