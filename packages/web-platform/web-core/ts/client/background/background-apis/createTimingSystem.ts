@@ -7,6 +7,7 @@ import {
   markTimingEndpoint,
   postTimingFlagsEndpoint,
 } from '../../endpoints.js';
+import { DECODE_FAILED_TIMING_KEY } from '../../../constants.js';
 import type {
   EventEmitter,
   TimingEntry,
@@ -30,6 +31,7 @@ export function createTimingSystem(
   uiThreadRpc: Rpc,
 ): TimingSystem {
   let isFp = true;
+  let decodeFailed = false;
   const setupTiming: Record<string, number> = {};
   const pipelineIdToTiming: Map<string, Record<string, number>> = new Map();
   const pipelineIdToTimingFlags: Map<string, string[]> = new Map();
@@ -46,8 +48,11 @@ export function createTimingSystem(
     if (flushingReports) return;
     const setupReport = pendingReports[0];
     if (setupReport?.awaitDecode) {
-      if (setupTiming['decode_end'] === undefined) return;
-      setupReport.timing['decode_end'] = setupTiming['decode_end'];
+      if (setupTiming['decode_end'] !== undefined) {
+        setupReport.timing['decode_end'] = setupTiming['decode_end'];
+      } else if (!decodeFailed) {
+        return;
+      }
     }
     flushingReports = true;
     let didThrow = false;
@@ -77,6 +82,10 @@ export function createTimingSystem(
     >,
   ) {
     for (let { timingKey, pipelineId, timeStamp } of markTimingRecords) {
+      if (timingKey === DECODE_FAILED_TIMING_KEY) {
+        decodeFailed = true;
+        continue;
+      }
       if (!timeStamp) timeStamp = performance.now() + performance.timeOrigin;
       if (!pipelineId) {
         setupTiming[timingKey] = timeStamp;

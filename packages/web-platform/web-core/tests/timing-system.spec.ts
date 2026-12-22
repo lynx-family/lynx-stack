@@ -16,6 +16,7 @@ import { WASMJSBinding } from '../ts/client/mainthread/elementAPIs/WASMJSBinding
 import {
   LYNX_TIMING_FLAG_ATTRIBUTE,
   lynxDisposedAttribute,
+  DECODE_FAILED_TIMING_KEY,
 } from '../ts/constants.js';
 import type { EventEmitter, TimingEntry } from '../ts/types/index.js';
 import { createTestLynxViewInstance } from './createTestLynxViewInstance.js';
@@ -437,6 +438,31 @@ describe('createTimingSystem', () => {
     expect(emit).not.toHaveBeenCalled();
     expect(dispatchLynxViewEvent).not.toHaveBeenCalled();
   });
+
+  test.each(['before', 'after'] as const)(
+    'delivers reports when decoding fails %s first paint',
+    (order) => {
+      const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =
+        createTimingTestHarness();
+      const failDecode = () =>
+        markTiming([{ timingKey: DECODE_FAILED_TIMING_KEY, timeStamp: 200 }]);
+      markTiming([{ timingKey: 'decode_start', timeStamp: 100 }]);
+      if (order === 'before') failDecode();
+      postTimingFlags([]);
+      postTimingFlags(['update'], 'pipeline');
+      if (order === 'after') failDecode();
+      postTimingFlags(['later'], 'later-pipeline');
+
+      expect(emit.mock.calls.map(([name]) => name)).toEqual([
+        'lynx.performance.timing.onSetup',
+        'lynx.performance.timing.onUpdate',
+        'lynx.performance.timing.onUpdate',
+      ]);
+      expect(dispatchLynxViewEvent).toHaveBeenNthCalledWith(1, 'timing', {
+        decode_start: 100,
+      });
+    },
+  );
 
   test('emits onSetup and timing immediately for synchronous first paint', () => {
     const { markTiming, postTimingFlags, dispatchLynxViewEvent, emit } =

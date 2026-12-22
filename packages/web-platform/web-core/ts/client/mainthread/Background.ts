@@ -42,6 +42,7 @@ import type {
   TimingEntry,
   WorkerStartMessage,
 } from '../../types/index.js';
+import { DECODE_FAILED_TIMING_KEY } from '../../constants.js';
 import { LynxCrossThreadContext } from '../LynxCrossThreadContext.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
 import { acquirePageWorker, type PageWorker } from './pageWorkerGroup.js';
@@ -407,7 +408,10 @@ export class BackgroundThread implements AsyncDisposable {
   ): void {
     const resolvedTimeStamp = timeStamp
       ?? (performance.now() + performance.timeOrigin);
-    this.setupTiming[timingKey] ??= resolvedTimeStamp;
+    // `setupTiming` is published with the `load` event.
+    if (timingKey !== DECODE_FAILED_TIMING_KEY) {
+      this.setupTiming[timingKey] ??= resolvedTimeStamp;
+    }
     this.#caughtTimingInfo.push({
       timingKey,
       pipelineId,

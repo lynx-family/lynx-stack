@@ -4,7 +4,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { TemplateSectionLabel, templateAcceptHeader } from '../../constants.js';
+import {
+  DECODE_FAILED_TIMING_KEY,
+  TemplateSectionLabel,
+  templateAcceptHeader,
+} from '../../constants.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
 import { toInterceptedUrl } from '../transferredResponse.js';
 import { dispatchFetchEvent } from './LynxFetchEvent.js';
@@ -46,6 +50,30 @@ interface BundleInstallation {
   sectionDecoded: (label: SectionMessage['label'], timestamp: number) => void;
   completed: (timestamp: number) => void;
   failed: (error: unknown) => void;
+}
+
+async function installScripts(
+  instance: LynxViewInstance,
+  url: string,
+  bundle: DecodedTemplate,
+  isActive: () => boolean = () => true,
+): Promise<void> {
+  const mainScripts = bundle.lepusCode && instance.onMTSScriptsLoaded(
+    url,
+    bundle.config?.isLazy === 'true',
+    bundle,
+  );
+  // External Lynx XML main scripts may wait for work that background scripts
+  // start. Other cards start the background only after the main script ran.
+  if (!bundle.config?.lynxXMLResources) await mainScripts;
+  await Promise.all([
+    mainScripts,
+    bundle.backgroundCode && isActive() && instance.onBTSScriptsLoaded(
+      url,
+      bundle.config?.isExternalBundle === 'true',
+      bundle,
+    ),
+  ]);
 }
 
 export class TemplateManager {
@@ -115,20 +143,7 @@ export class TemplateManager {
         if (isCard) {
           lynxViewInstance.backgroundThread.markTiming('decode_end');
         }
-        if (bundle.lepusCode) {
-          await lynxViewInstance.onMTSScriptsLoaded(
-            url,
-            config.isLazy === 'true',
-            bundle,
-          );
-        }
-        if (bundle.backgroundCode) {
-          await lynxViewInstance.onBTSScriptsLoaded(
-            url,
-            config.isExternalBundle === 'true',
-            bundle,
-          );
-        }
+        await installScripts(lynxViewInstance, url, bundle);
         return bundle;
       });
     } else {
@@ -378,10 +393,17 @@ export class TemplateManager {
     let styleInstalled = false;
     let queue = Promise.resolve();
     let timingQueue = Promise.resolve();
+    let awaitsDecodeEnd = false;
     const fail = (error: unknown) => {
       if (failed) return;
       failed = true;
       reject(error);
+      timingQueue = timingQueue.then(async () => {
+        if (!awaitsDecodeEnd) return;
+        const { backgroundThread } = await instancePromise;
+        backgroundThread.markTiming(DECODE_FAILED_TIMING_KEY);
+        backgroundThread.flushTimingInfo();
+      });
     };
     // A view may fail to initialize while decoding is still in progress.
     // Its rejection belongs to this caller, not the shared resource.
@@ -409,7 +431,9 @@ export class TemplateManager {
         const instance = await instancePromise;
         if (failed || (name !== 'fetch_start' && !isCard(instance))) return;
         instance.backgroundThread.markTiming(name, undefined, timestamp);
+        if (name === 'decode_start') awaitsDecodeEnd = true;
         if (name === 'decode_end') {
+          awaitsDecodeEnd = false;
           instance.backgroundThread.flushTimingInfo();
         }
       }).catch(fail);
@@ -427,20 +451,7 @@ export class TemplateManager {
       ) return;
       scriptsStarted = true;
       instance.backgroundThread.markTiming('load_template_start');
-      if (bundle.lepusCode) {
-        await instance.onMTSScriptsLoaded(
-          url,
-          bundle.config?.isLazy === 'true',
-          bundle,
-        );
-      }
-      if (bundle.backgroundCode && !failed) {
-        await instance.onBTSScriptsLoaded(
-          url,
-          bundle.config?.isExternalBundle === 'true',
-          bundle,
-        );
-      }
+      await installScripts(instance, url, bundle, () => !failed);
     };
     return {
       promise,

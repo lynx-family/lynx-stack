@@ -14,6 +14,7 @@ import {
   type TasmJSONInfo,
 } from '../ts/encode/index.js';
 import {
+  DECODE_FAILED_TIMING_KEY,
   MagicHeader0,
   MagicHeader1,
   TemplateSectionLabel,
@@ -1432,6 +1433,56 @@ describe('Template Manager', () => {
   });
   */
 
+  test('reports a decode failure when the response breaks after decoding starts', async () => {
+    const url = 'http://example.com/broken-stream-timing.bundle';
+    const encoded = encode({
+      ...sampleTasm,
+      appType: 'card',
+      cardType: 'react',
+      manifest: { '/app-service.js': 'module.exports = {};' },
+    });
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    rstest.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(value) {
+            controller = value;
+          },
+        }),
+      ),
+    );
+    const started = Promise.withResolvers<void>();
+    const failureReported = Promise.withResolvers<void>();
+    const markTiming = rstest.fn((name: string) => {
+      if (name === DECODE_FAILED_TIMING_KEY) failureReported.resolve();
+    });
+    const load = templateManager.fetchBundle(
+      url,
+      Promise.resolve(
+        {
+          ...mockLynxViewInstance,
+          templateUrl: url,
+          backgroundThread: { markTiming, flushTimingInfo: rstest.fn() },
+          onBTSScriptsLoaded: rstest.fn(() => started.resolve()),
+        } as unknown as LynxViewInstance,
+      ),
+      mockLynxView,
+      false,
+      false,
+      false,
+      false,
+    );
+    const rejected = expect(load).rejects.toThrow();
+    controller.enqueue(encoded);
+    await started.promise;
+    controller.error(new Error('connection lost'));
+    await rejected;
+    await failureReported.promise;
+    expect(markTiming.mock.calls.map(([name]) => name)).not.toContain(
+      'decode_end',
+    );
+  });
+
   test('should clean up template on stream error', async () => {
     const templateUrl = 'http://example.com/template_stream_error';
     const encoded = encode(sampleTasm);
@@ -2238,6 +2289,38 @@ describe('Template Manager', () => {
         expect.any(Object),
       );
     });
+
+    test.each(['cold', 'cached'] as const)(
+      'starts background scripts while external main scripts are pending (%s)',
+      async (cache) => {
+        const url = `http://example.com/pending-main-${cache}.xml`;
+        serveText(
+          markupSource.replace(
+            '</lynx>',
+            '<script thread="main" src="https://example.com/main.js"/>\n</lynx>',
+          ),
+        );
+        if (cache === 'cached') await load(url);
+
+        const mainScripts = Promise.withResolvers<void>();
+        const loading = templateManager.fetchBundle(
+          url,
+          Promise.resolve(
+            {
+              ...mockLynxViewInstance,
+              onMTSScriptsLoaded: rstest.fn(() => mainScripts.promise),
+              onBTSScriptsLoaded: rstest.fn(() => mainScripts.resolve()),
+            } as unknown as LynxViewInstance,
+          ),
+          mockLynxView,
+          false,
+          false,
+          false,
+          false,
+        );
+        await loading;
+      },
+    );
 
     test('registers an empty app-service entry for a main-only card', async () => {
       const url = 'http://example.com/main-only.xml';

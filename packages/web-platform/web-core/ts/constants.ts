@@ -31,6 +31,9 @@ export const LYNX_TIMING_FLAG_ATTRIBUTE =
  * Sent instead of a start message to stop a shared background worker, which
  * pages cannot terminate.
  */
+/** Reported instead of `decode_end` when a card fails after decoding starts. */
+export const DECODE_FAILED_TIMING_KEY = '__decode_failed' as const;
+
 export const closeSharedWorkerMessage = 'close' as const;
 
 export const i18nResourceMissedEventName = 'i18nResourceMissed' as const;
