@@ -5,10 +5,6 @@
 /**
  * Mocked Chrome DevTools Protocol (CDP) bridge for `<lynx-view>` elements.
  *
- * Importing this entrypoint exposes {@link LynxCDPSession}, {@link createCDPSession},
- * and {@link getCDPSession}, and augments the `<lynx-view>` custom element prototype
- * with `.cdp` and `.sendCDPCommand(...)` regardless of import order.
- *
  * @packageDocumentation
  */
 
@@ -16,61 +12,7 @@ import { LynxCDPSession } from './session.js';
 import type { CDPMethodMap } from './types.js';
 
 export { LynxCDPSession } from './session.js';
-export {
-  CDP_INSPECTOR_STYLE_ATTRIBUTE,
-  CDP_OVERLAY_ATTRIBUTE,
-  CDPProtocolError,
-} from './types.js';
-export type {
-  BackendNode,
-  BoxModel,
-  CaptureScreenshotParams,
-  CaptureScreenshotResult,
-  CDPErrorObject,
-  CDPEventMap,
-  CDPEventMessage,
-  CDPMethodMap,
-  CDPNode,
-  CDPRequestMessage,
-  CDPResponseMessage,
-  CreateStyleSheetParams,
-  CreateStyleSheetResult,
-  CSSComputedStyleProperty,
-  CSSProperty,
-  CSSRule,
-  CSSStyle,
-  DOMNodeResolver,
-  GetBoxModelParams,
-  GetBoxModelResult,
-  GetComputedStyleForNodeParams,
-  GetComputedStyleForNodeResult,
-  GetDocumentParams,
-  GetDocumentResult,
-  GetMatchedStylesForNodeParams,
-  GetMatchedStylesForNodeResult,
-  GetNodeForLocationParams,
-  GetNodeForLocationResult,
-  HighlightConfig,
-  HighlightNodeParams,
-  InheritedStyleEntry,
-  OverlayController,
-  PseudoElementMatches,
-  Quad,
-  RGBA,
-  RuleMatch,
-  SelectorList,
-  SelectorValue,
-  SetStyleSheetTextParams,
-  SetStyleSheetTextResult,
-  SetStyleTextsParams,
-  SetStyleTextsResult,
-  ShadowRootType,
-  ShorthandEntry,
-  SourceRange,
-  StyleDeclarationEdit,
-  StyleSheetOrigin,
-  Viewport,
-} from './types.js';
+export * from './types.js';
 
 const CDP_SESSION_SYMBOL = Symbol.for('lynx.web-core.cdp.session');
 const LYNX_VIEW_TAG_NAME = 'lynx-view';
@@ -80,34 +22,12 @@ interface LynxViewWithCDPSession extends HTMLElement {
   [CDP_SESSION_SYMBOL]?: LynxCDPSession;
 }
 
-/**
- * Creates a new independent mocked CDP session attached to the given `<lynx-view>` element.
- *
- * @example
- * ```ts
- * import { createCDPSession } from '@lynx-js/web-core/cdp';
- *
- * const session = createCDPSession(lynxView);
- * await session.send('DOM.enable');
- * const { root } = await session.send('DOM.getDocument', { depth: -1, pierce: true });
- * ```
- */
+/** Creates a new independent mocked CDP session attached to `lynxView`. */
 export function createCDPSession(lynxView: HTMLElement): LynxCDPSession {
   return new LynxCDPSession(lynxView);
 }
 
-/**
- * Returns the default mocked CDP session attached to the given `<lynx-view>` element,
- * lazily creating and caching it on first access.
- *
- * @example
- * ```ts
- * import { getCDPSession } from '@lynx-js/web-core/cdp';
- *
- * const session = getCDPSession(lynxView);
- * const { root } = await session.send('DOM.getDocument');
- * ```
- */
+/** Returns or lazily creates the default mocked CDP session for `lynxView`. */
 export function getCDPSession(lynxView: HTMLElement): LynxCDPSession {
   const host = lynxView as LynxViewWithCDPSession;
   let session = host[CDP_SESSION_SYMBOL];
@@ -119,14 +39,8 @@ export function getCDPSession(lynxView: HTMLElement): LynxCDPSession {
 }
 
 function augmentLynxViewClass(elementClass: CustomElementConstructor): void {
-  if (augmentedClasses.has(elementClass)) {
-    return;
-  }
-
+  if (augmentedClasses.has(elementClass) || !elementClass.prototype) return;
   const proto = elementClass.prototype;
-  if (!proto) {
-    return;
-  }
 
   if (!Object.prototype.hasOwnProperty.call(proto, 'cdp')) {
     Object.defineProperty(proto, 'cdp', {
@@ -156,44 +70,34 @@ function augmentLynxViewClass(elementClass: CustomElementConstructor): void {
   augmentedClasses.add(elementClass);
 }
 
-if (typeof customElements !== 'undefined') {
-  const registeredLynxView = customElements.get(LYNX_VIEW_TAG_NAME);
-  if (registeredLynxView) {
-    augmentLynxViewClass(registeredLynxView);
-  } else {
-    const define = Reflect.get(
-      customElements,
-      'define',
-    ) as CustomElementRegistry['define'];
-    customElements.define = function(name, elementClass, options) {
-      if (name === LYNX_VIEW_TAG_NAME) {
-        augmentLynxViewClass(elementClass);
-      }
-      if (options === undefined) {
-        Reflect.apply(define, this, [name, elementClass]);
-      } else {
-        Reflect.apply(define, this, [name, elementClass, options]);
-      }
-    };
-    if (typeof customElements.whenDefined === 'function') {
-      void customElements.whenDefined(LYNX_VIEW_TAG_NAME).then(
-        augmentLynxViewClass,
-      );
-    }
-  }
+const existing = customElements.get(LYNX_VIEW_TAG_NAME);
+if (existing) {
+  augmentLynxViewClass(existing);
+} else {
+  const define = Reflect.get(
+    customElements,
+    'define',
+  ) as CustomElementRegistry['define'];
+  customElements.define = function(name, elementClass, options) {
+    if (name === LYNX_VIEW_TAG_NAME) augmentLynxViewClass(elementClass);
+    Reflect.apply(
+      define,
+      this,
+      options === undefined
+        ? [name, elementClass]
+        : [name, elementClass, options],
+    );
+  };
+  void customElements.whenDefined(LYNX_VIEW_TAG_NAME).then(
+    augmentLynxViewClass,
+  );
 }
 
 declare module '../client/mainthread/LynxView.js' {
   interface LynxViewElement {
-    /**
-     * Default mocked Chrome DevTools Protocol session attached to this `<lynx-view>`.
-     * Available when `@lynx-js/web-core/cdp` is imported.
-     */
+    /** Default mocked CDP session attached to this `<lynx-view>`. */
     readonly cdp: LynxCDPSession;
-    /**
-     * Sends a mocked Chrome DevTools Protocol command to this `<lynx-view>`.
-     * Available when `@lynx-js/web-core/cdp` is imported.
-     */
+    /** Sends a mocked CDP command to this `<lynx-view>`. */
     sendCDPCommand<M extends keyof CDPMethodMap>(
       method: M,
       params?: CDPMethodMap[M]['params'],

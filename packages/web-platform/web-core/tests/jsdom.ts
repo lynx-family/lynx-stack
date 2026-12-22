@@ -38,8 +38,8 @@ Object.defineProperty(globalThis, 'onmessage', {
   set: (handler) => {
     // When the worker script sets onmessage, bind it to workerThreadPort
     workerThreadPort.onmessage = (event) => {
-      // The worker handler expects a MessageEvent with 'data'
-      handler({ data: event.data } as MessageEvent);
+      // The worker handler expects a MessageEvent with 'data' and transferred 'ports'
+      handler({ data: event.data, ports: event.ports } as MessageEvent);
     };
     workerThreadPort.start();
   },

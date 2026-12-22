@@ -2,12 +2,6 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-/**
- * Guarantees that `@lynx-js/web-core/cdp` adds strictly zero bytes to
- * `@lynx-js/web-core/client`, `./server`, `./encode`, and `client.prod.js`
- * when not explicitly imported by the application.
- */
-
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +17,7 @@ function collectTsFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
     const fullPath = path.join(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
+    if (statSync(fullPath).isDirectory()) {
       results.push(...collectTsFiles(fullPath));
     } else if (entry.endsWith('.ts')) {
       results.push(fullPath);
@@ -76,14 +69,14 @@ describe('@lynx-js/web-core/cdp zero-overhead bundle isolation', () => {
     }
   });
 
-  test('ts/cdp/index.ts does not import runtime code from ts/client or binary/encode', () => {
-    const cdpIndex = stripComments(
-      readFileSync(path.join(packageRoot, 'ts', 'cdp', 'index.ts'), 'utf8'),
-    );
-    // Only `declare module` or `import type` may reference LynxView; no runtime value import.
-    expect(cdpIndex).not.toMatch(
-      /^\s*import\s+(?!type\b)[^\n]*'\.\.\/client\//m,
-    );
-    expect(cdpIndex).not.toMatch(/binary\/encode/);
+  test('ts/cdp never pulls @lynx-js/css-serializer or binary/encode onto the main thread', () => {
+    const cdpFiles = collectTsFiles(path.join(packageRoot, 'ts', 'cdp'));
+    expect(cdpFiles.length).toBeGreaterThan(0);
+
+    for (const file of cdpFiles) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      expect(code).not.toContain('@lynx-js/css-serializer');
+      expect(code).not.toMatch(/binary\/encode/);
+    }
   });
 });

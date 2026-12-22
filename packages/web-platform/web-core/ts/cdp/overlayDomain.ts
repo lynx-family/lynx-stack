@@ -3,491 +3,197 @@
 // LICENSE file in the root directory of this source tree.
 
 import { CDP_OVERLAY_ATTRIBUTE, CDPProtocolError } from './types.js';
-import type {
-  DOMNodeResolver,
-  HighlightConfig,
-  HighlightNodeParams,
-  OverlayController,
-  Quad,
-  RGBA,
-} from './types.js';
+import type * as T from './types.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+const qPath = (q: T.Quad) =>
+  `M ${q[0]} ${q[1]} L ${q[2]} ${q[3]} L ${q[4]} ${q[5]} L ${q[6]} ${q[7]} Z`;
+const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const layer = (k: string, c: T.RGBA | undefined, a: T.Quad, b?: T.Quad) =>
+  c && (c.a ?? 1) > 0
+    ? `<path data-lynx-cdp-layer="${k}" d="${qPath(a)}${
+      b ? ` ${qPath(b)}` : ''
+    }" fill="rgba(${c.r}, ${c.g}, ${c.b}, ${c.a ?? 1})"${
+      b ? ' fill-rule="evenodd"' : ''
+    }/>`
+    : '';
 
-function rgbaToCss(color?: RGBA): string | null {
-  if (!color) {
-    return null;
-  }
-  const alpha = color.a ?? 1;
-  if (alpha <= 0) {
-    return null;
-  }
-  return `rgba(${color.r}, ${color.g}, ${color.b}, ${alpha})`;
+function formatSelector(node: Node): string {
+  if (node.nodeType !== 1) return node.nodeType === 3 ? '#text' : node.nodeName;
+  const el = node as Element;
+  const cls = Array.from(el.classList).slice(0, 3).map((c) => `.${c}`).join('');
+  return `${el.localName}${el.id ? `#${el.id}` : ''}${cls}`;
 }
 
-function quadToPath(q: Quad): string {
-  return `M ${q[0]} ${q[1]} L ${q[2]} ${q[3]} L ${q[4]} ${q[5]} L ${q[6]} ${
-    q[7]
-  } Z`;
-}
-
-function formatDimension(value: number): string {
-  return String(Math.round(value * 100) / 100);
-}
-
-function formatNodeSelector(node: Node): string {
-  if (node.nodeType === 1) {
-    const el = node as Element;
-    let label = el.localName || el.tagName.toLowerCase();
-    if (el.id) {
-      label += `#${el.id}`;
-    }
-    if (el.classList && el.classList.length > 0) {
-      const limit = Math.min(3, el.classList.length);
-      for (let i = 0; i < limit; i++) {
-        const cls = el.classList[i];
-        if (cls) {
-          label += `.${cls}`;
-        }
-      }
-    }
-    return label;
-  }
-  if (node.nodeType === 3) {
-    return '#text';
-  }
-  return node.nodeName;
-}
-
-interface ActiveHighlightTarget {
-  node: Node;
-  config: HighlightConfig;
-}
-
-/**
- * Implements the CDP `Overlay` domain using a fixed, pointer-events-none SVG
- * overlay with live scroll and layout tracking.
- */
-export class OverlayDomain implements OverlayController {
-  readonly #dom: DOMNodeResolver;
-
-  #activeTarget: ActiveHighlightTarget | null = null;
-  #overlayContainer: HTMLDivElement | null = null;
-  #svgElement: SVGSVGElement | null = null;
+export class OverlayDomain implements T.OverlayController {
+  #active: { node: Node; config: T.HighlightConfig } | null = null;
+  #container: HTMLDivElement | null = null;
+  #svg: SVGSVGElement | null = null;
   #rafId: number | null = null;
-  #cleanups: Array<() => void> = [];
+  #abort: AbortController | null = null;
+  #ro: ResizeObserver | null = null;
+  #mo: MutationObserver | null = null;
 
-  constructor(dom: DOMNodeResolver) {
-    this.#dom = dom;
-  }
+  constructor(private readonly dom: T.DOMNodeResolver) {}
 
   enable(): Record<string, never> {
     return {};
   }
-
   disable(): Record<string, never> {
+    return this.hideHighlight();
+  }
+  onDocumentUpdated(): void {
     this.hideHighlight();
-    return {};
+  }
+  dispose(): void {
+    this.hideHighlight();
   }
 
-  highlightNode(params: HighlightNodeParams): Record<string, never> {
-    if (
-      !params
-      || !params.highlightConfig
-      || typeof params.highlightConfig !== 'object'
-    ) {
+  highlightNode(p: T.HighlightNodeParams): Record<string, never> {
+    if (!p?.highlightConfig || typeof p.highlightConfig !== 'object') {
       throw new CDPProtocolError('Missing highlightConfig', -32602);
     }
-
-    let targetNode: Node;
-    if (params.nodeId !== undefined || params.backendNodeId !== undefined) {
-      targetNode = this.#dom.resolveNode(params);
-    } else if (
-      typeof params.selector === 'string'
-      && params.selector.length > 0
-    ) {
-      const searchRoot = this.#dom.lynxView.shadowRoot ?? this.#dom.lynxView;
-      const found = searchRoot.querySelector(params.selector);
-      if (!found) {
-        throw new CDPProtocolError(
-          'Could not find node with given selector',
-          -32000,
-        );
+    const root = this.dom.lynxView.shadowRoot ?? this.dom.lynxView;
+    let node: Node | null;
+    if (p.nodeId !== undefined || p.backendNodeId !== undefined) {
+      node = this.dom.resolveNode(p);
+    } else if (typeof p.selector === 'string' && p.selector) {
+      node = root.querySelector(p.selector);
+      if (!node) {
+        throw new CDPProtocolError('Could not find node with given selector');
       }
-      targetNode = found;
     } else {
       throw new CDPProtocolError(
         'Either nodeId, backendNodeId, or selector must be specified',
         -32602,
       );
     }
-
-    if (!targetNode.isConnected) {
+    if (!node.isConnected) {
       this.hideHighlight();
-      throw new CDPProtocolError('Node is detached from document', -32000);
+      throw new CDPProtocolError('Node is detached from document');
     }
-
-    this.#cancelPendingFrame();
-    this.#teardownTracking();
-
-    this.#activeTarget = {
-      node: targetNode,
-      config: params.highlightConfig,
-    };
-
-    this.#ensureOverlayElements();
-    this.#renderHighlight();
-    this.#setupTracking(targetNode);
-
+    this.#stopTracking();
+    this.#active = { node, config: p.highlightConfig };
+    const doc = this.dom.lynxView.ownerDocument;
+    if (!this.#container) {
+      const div = doc.createElement('div');
+      div.setAttribute(CDP_OVERLAY_ATTRIBUTE, 'true');
+      div.style.cssText =
+        'position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483647;overflow:visible;';
+      div.innerHTML =
+        '<svg width="100%" height="100%" style="display:block;width:100%;height:100%;overflow:visible"></svg>';
+      this.#container = div;
+      this.#svg = div.firstChild as SVGSVGElement;
+    }
+    if (this.#container.parentNode !== doc.documentElement) {
+      doc.documentElement.appendChild(this.#container);
+    }
+    this.#render();
+    this.#startTracking(node);
     return {};
   }
 
   hideHighlight(): Record<string, never> {
-    this.#cancelPendingFrame();
-    this.#teardownTracking();
-    if (this.#overlayContainer) {
-      this.#overlayContainer.remove();
-      this.#overlayContainer = null;
-    }
-    this.#svgElement = null;
-    this.#activeTarget = null;
+    this.#stopTracking();
+    this.#container?.remove();
+    this.#container = this.#svg = this.#active = null;
     return {};
   }
 
-  onDocumentUpdated(): void {
-    this.hideHighlight();
-  }
-
-  dispose(): void {
-    this.hideHighlight();
-  }
-
-  #ensureOverlayElements(): void {
-    const doc = this.#dom.lynxView.ownerDocument;
-    if (!this.#overlayContainer || !this.#svgElement) {
-      const container = doc.createElement('div');
-      container.setAttribute(CDP_OVERLAY_ATTRIBUTE, 'true');
-      container.style.cssText =
-        'position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483647;overflow:visible;';
-
-      const svg = doc.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('width', '100%');
-      svg.setAttribute('height', '100%');
-      svg.style.cssText =
-        'display:block;width:100%;height:100%;overflow:visible;';
-
-      container.appendChild(svg);
-      this.#overlayContainer = container;
-      this.#svgElement = svg;
-    }
-
-    const host = doc.documentElement ?? doc.body;
-    if (host && this.#overlayContainer.parentNode !== host) {
-      host.appendChild(this.#overlayContainer);
-    }
-  }
-
-  #clearSvgChildren(): void {
-    const svg = this.#svgElement;
-    if (!svg) {
-      return;
-    }
-    while (svg.firstChild) {
-      svg.removeChild(svg.firstChild);
-    }
-  }
-
-  #renderHighlight(): void {
-    const target = this.#activeTarget;
-    const svg = this.#svgElement;
-    if (!target || !svg) {
-      return;
-    }
-
-    this.#clearSvgChildren();
-
-    if (!target.node.isConnected) {
-      return;
-    }
-
-    let model;
+  #render(): void {
+    const active = this.#active, svg = this.#svg;
+    if (!active || !svg) return;
+    let m: T.BoxModel;
     try {
-      model = this.#dom.computeBoxModel(target.node);
+      if (!active.node.isConnected) throw 0;
+      m = this.dom.computeBoxModel(active.node);
     } catch {
-      // Node may have become hidden (e.g. display: none) or detached.
+      svg.textContent = '';
       return;
     }
-
-    const doc = this.#dom.lynxView.ownerDocument;
-    const { config } = target;
-
-    const appendPath = (
-      layer: string,
-      d: string,
-      fill: string,
-      evenOdd: boolean,
-    ): void => {
-      const path = doc.createElementNS(SVG_NS, 'path');
-      path.setAttribute('data-lynx-cdp-layer', layer);
-      path.setAttribute('d', d);
-      path.setAttribute('fill', fill);
-      if (evenOdd) {
-        path.setAttribute('fill-rule', 'evenodd');
-      }
-      svg.appendChild(path);
-    };
-
-    const marginFill = rgbaToCss(config.marginColor);
-    if (marginFill) {
-      appendPath(
-        'margin',
-        `${quadToPath(model.margin)} ${quadToPath(model.border)}`,
-        marginFill,
-        true,
-      );
-    }
-
-    const borderFill = rgbaToCss(config.borderColor);
-    if (borderFill) {
-      appendPath(
-        'border',
-        `${quadToPath(model.border)} ${quadToPath(model.padding)}`,
-        borderFill,
-        true,
-      );
-    }
-
-    const paddingFill = rgbaToCss(config.paddingColor);
-    if (paddingFill) {
-      appendPath(
-        'padding',
-        `${quadToPath(model.padding)} ${quadToPath(model.content)}`,
-        paddingFill,
-        true,
-      );
-    }
-
-    const contentFill = rgbaToCss(config.contentColor);
-    if (contentFill) {
-      appendPath('content', quadToPath(model.content), contentFill, false);
-    }
-
-    if (config.showInfo) {
-      const selectorText = formatNodeSelector(target.node);
-      const borderWidth = model.border[2] - model.border[0];
-      const borderHeight = model.border[5] - model.border[1];
-      const dimText = `${formatDimension(borderWidth)} × ${
-        formatDimension(borderHeight)
-      }`;
-
-      const totalChars = selectorText.length + 3 + dimText.length;
-      const tooltipWidth = Math.max(80, Math.ceil(totalChars * 7.2) + 16);
-      const tooltipHeight = 24;
-
-      const win = doc.defaultView;
-      const viewportWidth = win && win.innerWidth > 0 ? win.innerWidth : 1024;
-      const viewportHeight = win && win.innerHeight > 0 ? win.innerHeight : 768;
-
-      let y = model.border[1] - tooltipHeight - 8;
+    const { config: c } = active;
+    let html = layer('margin', c.marginColor, m.margin, m.border)
+      + layer('border', c.borderColor, m.border, m.padding)
+      + layer('padding', c.paddingColor, m.padding, m.content)
+      + layer('content', c.contentColor, m.content);
+    if (c.showInfo) {
+      const sel = formatSelector(active.node), b = m.border;
+      const fmt = (n: number) => String(Math.round(n * 100) / 100);
+      const dims = `${fmt(b[2] - b[0])} × ${fmt(b[5] - b[1])}`;
+      const w = Math.max(
+          80,
+          Math.ceil((sel.length + 3 + dims.length) * 7.2) + 16,
+        ),
+        h = 24;
+      const win = this.dom.lynxView.ownerDocument.defaultView ?? window;
+      let y = b[1] - h - 8;
       if (y < 4) {
-        y = model.border[5] + 8;
-        if (y + tooltipHeight > viewportHeight - 4) {
-          y = Math.max(4, model.border[1] + 4);
-        }
+        y = b[5] + 8 + h > (win.innerHeight || 768) - 4
+          ? Math.max(4, b[1] + 4)
+          : b[5] + 8;
       }
-
-      const maxX = Math.max(4, viewportWidth - tooltipWidth - 4);
-      const x = Math.min(Math.max(4, model.border[0]), maxX);
-
-      const group = doc.createElementNS(SVG_NS, 'g');
-      group.setAttribute('data-lynx-cdp-tooltip', 'true');
-      group.setAttribute('transform', `translate(${x}, ${y})`);
-
-      const bg = doc.createElementNS(SVG_NS, 'rect');
-      bg.setAttribute('x', '0');
-      bg.setAttribute('y', '0');
-      bg.setAttribute('width', String(tooltipWidth));
-      bg.setAttribute('height', String(tooltipHeight));
-      bg.setAttribute('rx', '3');
-      bg.setAttribute('ry', '3');
-      bg.setAttribute('fill', '#202124');
-      bg.setAttribute('fill-opacity', '0.92');
-      bg.setAttribute('stroke', '#5f6368');
-      bg.setAttribute('stroke-width', '1');
-      group.appendChild(bg);
-
-      const text = doc.createElementNS(SVG_NS, 'text');
-      text.setAttribute('x', '8');
-      text.setAttribute('y', '16');
-      text.setAttribute(
-        'font-family',
-        'ui-monospace, SFMono-Regular, Menlo, monospace',
+      const x = Math.min(
+        Math.max(4, b[0]),
+        Math.max(4, (win.innerWidth || 1024) - w - 4),
       );
-      text.setAttribute('font-size', '11');
-      text.setAttribute('fill', '#e8eaed');
-
-      const selectorSpan = doc.createElementNS(SVG_NS, 'tspan');
-      selectorSpan.setAttribute('fill', '#f28b82');
-      selectorSpan.setAttribute('font-weight', '600');
-      selectorSpan.textContent = selectorText;
-      text.appendChild(selectorSpan);
-
-      const separatorSpan = doc.createElementNS(SVG_NS, 'tspan');
-      separatorSpan.setAttribute('fill', '#9aa0a6');
-      separatorSpan.textContent = ' | ';
-      text.appendChild(separatorSpan);
-
-      const dimSpan = doc.createElementNS(SVG_NS, 'tspan');
-      dimSpan.setAttribute('fill', '#8ab4f8');
-      dimSpan.textContent = dimText;
-      text.appendChild(dimSpan);
-
-      group.appendChild(text);
-      svg.appendChild(group);
+      html +=
+        `<g data-lynx-cdp-tooltip="true" transform="translate(${x}, ${y})">`
+        + `<rect x="0" y="0" width="${w}" height="${h}" rx="3" ry="3" fill="#202124" fill-opacity="0.92" stroke="#5f6368" stroke-width="1"/>`
+        + `<text x="8" y="16" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#e8eaed">`
+        + `<tspan fill="#f28b82" font-weight="600">${esc(sel)}</tspan>`
+        + `<tspan fill="#9aa0a6"> | </tspan><tspan fill="#8ab4f8">${dims}</tspan></text></g>`;
     }
+    svg.innerHTML = html;
   }
 
-  #scheduleUpdate = (): void => {
-    if (!this.#activeTarget || this.#rafId !== null) {
-      return;
-    }
-    const win = this.#dom.lynxView.ownerDocument.defaultView;
-    const raf = win?.requestAnimationFrame ?? globalThis.requestAnimationFrame;
-    if (typeof raf === 'function') {
-      this.#rafId = raf(() => {
-        this.#rafId = null;
-        this.#renderHighlight();
-      });
-    } else {
-      this.#renderHighlight();
-    }
+  #schedule = (): void => {
+    if (!this.#active || this.#rafId !== null) return;
+    this.#rafId = requestAnimationFrame(() => {
+      this.#rafId = null;
+      this.#render();
+    });
   };
 
-  #cancelPendingFrame(): void {
-    if (this.#rafId === null) {
-      return;
+  #startTracking(target: Node): void {
+    const lv = this.dom.lynxView, win = lv.ownerDocument.defaultView ?? window;
+    const signal = (this.#abort = new AbortController()).signal;
+    const cap = { capture: true, passive: true, signal };
+    win.addEventListener('scroll', this.#schedule, cap);
+    win.addEventListener('resize', this.#schedule, { passive: true, signal });
+    const roots = new Set<ShadowRoot>(lv.shadowRoot ? [lv.shadowRoot] : []);
+    for (let cur: Node | null = target; cur;) {
+      if (cur.nodeType === 1 && (cur as HTMLElement).shadowRoot) {
+        roots.add((cur as HTMLElement).shadowRoot!);
+      }
+      if (cur.nodeType === 11 && 'host' in cur) {
+        roots.add(cur as ShadowRoot);
+        cur = (cur as ShadowRoot).host;
+      } else cur = cur === lv ? null : cur.parentNode;
     }
-    const win = this.#dom.lynxView.ownerDocument.defaultView;
-    const caf = win?.cancelAnimationFrame ?? globalThis.cancelAnimationFrame;
-    if (typeof caf === 'function') {
-      caf(this.#rafId);
-    } else {
-      clearTimeout(this.#rafId);
+    for (const sr of roots) {
+      sr.addEventListener('scroll', this.#schedule, cap);
+      sr.addEventListener('lynxscroll', this.#schedule, cap);
     }
+    const ro = (this.#ro = new ResizeObserver(this.#schedule));
+    ro.observe(lv);
+    const page = lv.shadowRoot?.querySelector('[part="page"]');
+    if (page) ro.observe(page);
+    if (target.nodeType === 1) ro.observe(target as Element);
+    this.#mo = new MutationObserver(this.#schedule);
+    this.#mo.observe(lv.shadowRoot ?? lv, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  }
+
+  #stopTracking(): void {
+    if (this.#rafId !== null) cancelAnimationFrame(this.#rafId);
     this.#rafId = null;
-  }
-
-  #setupTracking(targetNode: Node): void {
-    const doc = this.#dom.lynxView.ownerDocument;
-    const win = doc.defaultView;
-
-    if (win) {
-      win.addEventListener('scroll', this.#scheduleUpdate, {
-        capture: true,
-        passive: true,
-      });
-      win.addEventListener('resize', this.#scheduleUpdate, {
-        passive: true,
-      });
-      this.#cleanups.push(() => {
-        win.removeEventListener('scroll', this.#scheduleUpdate, true);
-        win.removeEventListener('resize', this.#scheduleUpdate);
-      });
-    }
-
-    // Walk up from targetNode through parentNode and ShadowRoot.host to lynxView
-    // and attach scroll/lynxscroll listeners on every ShadowRoot encountered
-    // (including shadow roots of ancestor hosts like <x-scroll-view>, since scroll
-    // events inside Shadow DOM are non-composed).
-    const shadowRoots = new Set<ShadowRoot>();
-    let current: Node | null = targetNode;
-    while (current) {
-      if (current.nodeType === 1) {
-        const hostShadow = (current as HTMLElement).shadowRoot;
-        if (hostShadow) {
-          shadowRoots.add(hostShadow);
-        }
-      }
-      if (current.nodeType === 11 && 'host' in current) {
-        const sr = current as ShadowRoot;
-        shadowRoots.add(sr);
-        current = sr.host;
-        continue;
-      }
-      if (current === this.#dom.lynxView) {
-        break;
-      }
-      current = current.parentNode;
-    }
-
-    if (this.#dom.lynxView.shadowRoot) {
-      shadowRoots.add(this.#dom.lynxView.shadowRoot);
-    }
-
-    for (const sr of shadowRoots) {
-      sr.addEventListener('scroll', this.#scheduleUpdate, {
-        capture: true,
-        passive: true,
-      });
-      sr.addEventListener('lynxscroll', this.#scheduleUpdate, {
-        capture: true,
-        passive: true,
-      });
-      this.#cleanups.push(() => {
-        sr.removeEventListener('scroll', this.#scheduleUpdate, true);
-        sr.removeEventListener('lynxscroll', this.#scheduleUpdate, true);
-      });
-    }
-
-    const ResizeObserverCtor = win?.ResizeObserver
-      ?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
-    if (typeof ResizeObserverCtor !== 'undefined') {
-      const resizeObserver = new ResizeObserverCtor(() => {
-        this.#scheduleUpdate();
-      });
-      resizeObserver.observe(this.#dom.lynxView);
-      const pageEl = this.#dom.lynxView.shadowRoot?.querySelector(
-        '[part="page"]',
-      );
-      if (pageEl) {
-        resizeObserver.observe(pageEl);
-      }
-      if (targetNode.nodeType === 1) {
-        resizeObserver.observe(targetNode as Element);
-      }
-      this.#cleanups.push(() => {
-        resizeObserver.disconnect();
-      });
-    }
-
-    const MutationObserverCtor = win?.MutationObserver
-      ?? (typeof MutationObserver !== 'undefined'
-        ? MutationObserver
-        : undefined);
-    if (typeof MutationObserverCtor !== 'undefined') {
-      const observeRoot = this.#dom.lynxView.shadowRoot ?? this.#dom.lynxView;
-      const mutationObserver = new MutationObserverCtor(() => {
-        this.#scheduleUpdate();
-      });
-      mutationObserver.observe(observeRoot, {
-        attributes: true,
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
-      this.#cleanups.push(() => {
-        mutationObserver.disconnect();
-      });
-    }
-  }
-
-  #teardownTracking(): void {
-    for (let i = 0; i < this.#cleanups.length; i++) {
-      const cleanup = this.#cleanups[i];
-      if (cleanup) {
-        cleanup();
-      }
-    }
-    this.#cleanups = [];
+    this.#abort?.abort();
+    this.#ro?.disconnect();
+    this.#mo?.disconnect();
+    this.#abort = this.#ro = this.#mo = null;
   }
 }

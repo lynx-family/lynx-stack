@@ -35,6 +35,7 @@ export interface MarkupSourceMessage {
 export interface MarkupStylesMessage {
   type: 'markupStyles';
   sources: (string | Blob)[];
+  entryName?: string;
   enableCSSSelector: boolean;
   transforms: [boolean, boolean, boolean, boolean];
 }

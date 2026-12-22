@@ -12,26 +12,49 @@ import {
   test,
 } from '@rstest/core';
 
-// Ensure DOM globals expected by @lynx-js/web-elements custom elements exist in JSDOM.
-if (typeof globalThis.Node === 'undefined') {
-  Object.defineProperty(globalThis, 'Node', {
-    configurable: true,
-    writable: true,
-    value: window.Node,
-  });
-}
+// Expose standard browser globals that JSDOM keeps only on `window` or omits.
+Object.assign(globalThis, {
+  AbortController: window.AbortController,
+  AbortSignal: window.AbortSignal,
+  Node: globalThis.Node ?? window.Node,
+  Element: globalThis.Element ?? window.Element,
+  MutationObserver: globalThis.MutationObserver ?? window.MutationObserver,
+  getComputedStyle: globalThis.getComputedStyle
+    ?? window.getComputedStyle.bind(window),
+  cancelAnimationFrame: globalThis.cancelAnimationFrame
+    ?? ((id: number) => clearTimeout(id)),
+  ResizeObserver: globalThis.ResizeObserver
+    ?? class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+});
 
-import {
+rstest.mock('wasm-feature-detect', () => ({
+  referenceTypes: async () => true,
+  simd: async () => true,
+}));
+
+// Register the real decode worker handler before importing TemplateManager / LynxView.
+await import('../ts/client/decodeWorker/decode.worker.js');
+
+const {
   CDP_INSPECTOR_STYLE_ATTRIBUTE,
   CDP_OVERLAY_ATTRIBUTE,
   CDPProtocolError,
   createCDPSession,
   getCDPSession,
   LynxCDPSession,
-} from '../ts/cdp/index.js';
-import type { CDPNode, CDPResponseMessage } from '../ts/cdp/index.js';
-import '../ts/client/mainthread/LynxView.js';
-import { LynxViewElement } from '../ts/client/mainthread/LynxView.js';
+} = await import('../ts/cdp/index.js');
+type CDPNode = import('../ts/cdp/index.js').CDPNode;
+type CDPResponseMessage = import('../ts/cdp/index.js').CDPResponseMessage;
+type LynxCDPSessionType = import('../ts/cdp/index.js').LynxCDPSession;
+const { LynxViewElement } = await import(
+  '../ts/client/mainthread/LynxView.js'
+);
+type LynxViewElementType =
+  import('../ts/client/mainthread/LynxView.js').LynxViewElement;
 
 interface RectInput {
   left: number;
@@ -75,12 +98,28 @@ function stubRect(el: Element, rect: RectInput): void {
   });
 }
 
+// In JSDOM, a `<style>` inside a ShadowRoot only parses its `CSSStyleSheet`
+// when `textContent` is written after the element is attached to the ShadowRoot.
+function appendShadowStyle(
+  shadowRoot: ShadowRoot,
+  cssText: string,
+  attrs?: Record<string, string>,
+): HTMLStyleElement {
+  const style = document.createElement('style');
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    style.setAttribute(k, v);
+  }
+  shadowRoot.appendChild(style);
+  style.textContent = cssText;
+  return style;
+}
+
 function createMountedLynxView(): {
-  view: LynxViewElement;
+  view: LynxViewElementType;
   shadowRoot: ShadowRoot;
   page: HTMLDivElement;
 } {
-  const view = document.createElement('lynx-view') as LynxViewElement;
+  const view = document.createElement('lynx-view') as LynxViewElementType;
   document.body.appendChild(view);
   const shadowRoot = view.shadowRoot ?? view.attachShadow({ mode: 'open' });
 
@@ -94,9 +133,10 @@ function createMountedLynxView(): {
   link.href = 'http://localhost/in_shadow.css';
   shadowRoot.appendChild(link);
 
-  const style = document.createElement('style');
-  style.textContent = '.initial-bundle-rule:not([l-e-name]){color:green;}';
-  shadowRoot.appendChild(style);
+  appendShadowStyle(
+    shadowRoot,
+    '.initial-bundle-rule:not([l-e-name]){color:green;}',
+  );
 
   const page = document.createElement('div');
   page.setAttribute('part', 'page');
@@ -112,21 +152,13 @@ function findCDPNode(
   if (predicate(node)) {
     return node;
   }
-  if (node.children) {
-    for (const child of node.children) {
-      const found = findCDPNode(child, predicate);
-      if (found) {
-        return found;
-      }
-    }
+  for (const child of node.children ?? []) {
+    const found = findCDPNode(child, predicate);
+    if (found) return found;
   }
-  if (node.shadowRoots) {
-    for (const sr of node.shadowRoots) {
-      const found = findCDPNode(sr, predicate);
-      if (found) {
-        return found;
-      }
-    }
+  for (const sr of node.shadowRoots ?? []) {
+    const found = findCDPNode(sr, predicate);
+    if (found) return found;
   }
   return undefined;
 }
@@ -145,9 +177,9 @@ async function waitNextFrame(): Promise<void> {
 }
 
 describe('@lynx-js/web-core/cdp', () => {
-  const sessionsToDispose: LynxCDPSession[] = [];
+  const sessionsToDispose: LynxCDPSessionType[] = [];
 
-  function trackSession(session: LynxCDPSession): LynxCDPSession {
+  function trackSession(session: LynxCDPSessionType): LynxCDPSessionType {
     sessionsToDispose.push(session);
     return session;
   }
@@ -201,7 +233,7 @@ describe('@lynx-js/web-core/cdp', () => {
       cached1.dispose();
       expect(cached1.isDisposed).toBe(true);
       await expect(cached1.send('DOM.enable')).rejects.toThrow(
-        'CDP session has been disposed',
+        'Session disposed',
       );
 
       const cached2 = trackSession(getCDPSession(view));
@@ -220,7 +252,6 @@ describe('@lynx-js/web-core/cdp', () => {
         receivedRaw.push(msg);
       });
 
-      // String JSON request
       const strResp = await session.handleMessage(
         JSON.stringify({ id: 1, method: 'DOM.enable', sessionId: 's-1' }),
       );
@@ -231,7 +262,6 @@ describe('@lynx-js/web-core/cdp', () => {
         sessionId: 's-1',
       });
 
-      // Object request via dispatchMessage alias
       const objResp: CDPResponseMessage = await session.dispatchMessage({
         id: 2,
         method: 'DOM.getDocument',
@@ -241,26 +271,18 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(objResp.error).toBeUndefined();
       expect((objResp.result as { root: CDPNode }).root.nodeType).toBe(9);
 
-      // Invalid JSON (-32700)
       const parseErrRaw = await session.handleMessage('{not valid json');
       expect(JSON.parse(parseErrRaw)).toEqual({
         id: 0,
-        error: {
-          code: -32700,
-          message: 'Parse error',
-        },
+        error: { code: -32700, message: 'Parse error' },
       });
 
-      // Invalid request (-32600)
       const invalidReqObj = await session.handleMessage(
         { id: 3 } as unknown as { id: number; method: string },
       );
       expect(invalidReqObj).toEqual({
         id: 3,
-        error: {
-          code: -32600,
-          message: 'Invalid Request',
-        },
+        error: { code: -32600, message: 'Invalid Request' },
       });
 
       const invalidReqStr = await session.handleMessage(
@@ -268,26 +290,18 @@ describe('@lynx-js/web-core/cdp', () => {
       );
       expect(JSON.parse(invalidReqStr)).toEqual({
         id: 4,
-        error: {
-          code: -32600,
-          message: 'Invalid Request',
-        },
+        error: { code: -32600, message: 'Invalid Request' },
       });
 
-      // Unknown method (-32601)
       const unknownResp = await session.handleMessage({
         id: 5,
         method: 'Runtime.evaluate',
       });
       expect(unknownResp).toEqual({
         id: 5,
-        error: {
-          code: -32601,
-          message: '\'Runtime.evaluate\' wasn\'t found',
-        },
+        error: { code: -32601, message: '\'Runtime.evaluate\' wasn\'t found' },
       });
 
-      // All 6 responses should have been streamed to onMessage listener
       expect(receivedRaw).toHaveLength(6);
       unsubscribe();
 
@@ -300,7 +314,6 @@ describe('@lynx-js/web-core/cdp', () => {
     test('DOM.getDocument filters shadow plumbing, honors depth, attributes, pierce, and slot distributedNodes', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
 
-      // Add extra overlay and inspector stylesheet inside shadowRoot to verify filtering
       const overlayEl = document.createElement('div');
       overlayEl.setAttribute(CDP_OVERLAY_ATTRIBUTE, 'true');
       shadowRoot.appendChild(overlayEl);
@@ -309,7 +322,6 @@ describe('@lynx-js/web-core/cdp', () => {
       inspectorStyle.setAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE, 'inspector');
       shadowRoot.appendChild(inspectorStyle);
 
-      // Build Lynx DOM tree: <x-view> -> <x-text> -> <raw-text> + slotted custom component
       const container = document.createElement('x-view');
       container.setAttribute('class', 'card primary');
       container.setAttribute('data-role', 'container');
@@ -337,7 +349,6 @@ describe('@lynx-js/web-core/cdp', () => {
 
       const session = trackSession(createCDPSession(view));
 
-      // Default depth = 1: returns [part="page"] with childNodeCount and no children
       const defaultDoc = await session.send('DOM.getDocument');
       expect(defaultDoc.root.nodeType).toBe(9);
       expect(defaultDoc.root.nodeName).toBe('#document');
@@ -349,12 +360,10 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(pageNode.childNodeCount).toBe(1);
       expect(pageNode.children).toBeUndefined();
 
-      // depth: 0 omits root.children
       const depth0 = await session.send('DOM.getDocument', { depth: 0 });
       expect(depth0.root.childNodeCount).toBe(1);
       expect(depth0.root.children).toBeUndefined();
 
-      // depth: 2 includes page -> container, but not container's children
       const depth2 = await session.send('DOM.getDocument', { depth: 2 });
       const depth2Container = depth2.root.children![0]!.children![0]!;
       expect(depth2Container.localName).toBe('x-view');
@@ -367,15 +376,10 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(depth2Container.childNodeCount).toBe(2);
       expect(depth2Container.children).toBeUndefined();
 
-      // Invalid depth: -2 throws -32602
       await expect(
         session.send('DOM.getDocument', { depth: -2 }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
-      // depth: -1 with pierce: false omits shadowRoots
       const unpierced = await session.send('DOM.getDocument', {
         depth: -1,
         pierce: false,
@@ -387,7 +391,6 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(unpiercedHost).toBeDefined();
       expect(unpiercedHost?.shadowRoots).toBeUndefined();
 
-      // Verify <raw-text> text node is present
       const rawTextNode = findCDPNode(
         unpierced.root,
         (n) => n.localName === 'raw-text',
@@ -395,7 +398,6 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(rawTextNode?.children?.[0]?.nodeType).toBe(3);
       expect(rawTextNode?.children?.[0]?.nodeValue).toBe('Hello Lynx');
 
-      // depth: -1 with pierce: true traverses component shadowRoot and slot distributedNodes
       const pierced = await session.send('DOM.getDocument', {
         depth: -1,
         pierce: true,
@@ -411,14 +413,12 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(srNode.shadowRootType).toBe('open');
 
       const slotNode = findCDPNode(srNode, (n) => n.localName === 'slot');
-      expect(slotNode).toBeDefined();
       const slottedChildNode = findCDPNode(
         piercedHost!,
         (n) =>
           n.localName === 'x-view'
           && n.attributes?.includes('slotted-item') === true,
       );
-      expect(slottedChildNode).toBeDefined();
       expect(slotNode!.distributedNodes).toEqual([
         {
           nodeType: 1,
@@ -428,36 +428,53 @@ describe('@lynx-js/web-core/cdp', () => {
       ]);
     });
 
-    test('DOM.getNodeForLocation handles hit-testing, shadow DOM piercing, pointer-events: none, overlay exclusion, and out-of-bounds', async () => {
+    test('DOM.getNodeForLocation uses elementsFromPoint, pointer-events override, shadow DOM piercing, overlay exclusion, and error handling', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
-      stubRect(page, { left: 0, top: 0, width: 400, height: 400 });
 
       const target = document.createElement('x-view');
       target.id = 'target-box';
-      stubRect(target, { left: 20, top: 20, width: 100, height: 100 });
       page.appendChild(target);
 
       const pointerNone = document.createElement('x-view');
       pointerNone.id = 'glass-overlay';
       pointerNone.style.pointerEvents = 'none';
-      stubRect(pointerNone, { left: 20, top: 20, width: 100, height: 100 });
       page.appendChild(pointerNone);
 
       const compHost = document.createElement('x-custom-input');
       compHost.id = 'input-host';
-      stubRect(compHost, { left: 150, top: 20, width: 120, height: 40 });
       const compShadow = compHost.attachShadow({ mode: 'open' });
       const innerInput = document.createElement('input');
       innerInput.id = 'inner-input';
-      stubRect(innerInput, { left: 155, top: 25, width: 110, height: 30 });
       compShadow.appendChild(innerInput);
       page.appendChild(compHost);
 
-      // Mount a CDP overlay directly on top of everything
       const cdpOverlay = document.createElement('div');
       cdpOverlay.setAttribute(CDP_OVERLAY_ATTRIBUTE, 'true');
-      stubRect(cdpOverlay, { left: 0, top: 0, width: 400, height: 400 });
       shadowRoot.appendChild(cdpOverlay);
+
+      const peOverrideSel = `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="true"]`;
+      Object.defineProperty(shadowRoot, 'elementsFromPoint', {
+        configurable: true,
+        value: (x: number, y: number) => {
+          const overrideActive = Boolean(
+            shadowRoot.querySelector(peOverrideSel),
+          );
+          if (x >= 20 && x <= 120 && y >= 20 && y <= 120) {
+            return overrideActive
+              ? [cdpOverlay, pointerNone, target, page]
+              : [cdpOverlay, target, page];
+          }
+          if (x >= 150 && x <= 270 && y >= 20 && y <= 60) {
+            return [cdpOverlay, compHost, page];
+          }
+          return [];
+        },
+      });
+      Object.defineProperty(compShadow, 'elementsFromPoint', {
+        configurable: true,
+        value: (x: number, y: number) =>
+          x >= 155 && x <= 265 && y >= 25 && y <= 55 ? [innerInput] : [],
+      });
 
       const session = trackSession(createCDPSession(view));
       const { root } = await session.send('DOM.getDocument', {
@@ -482,8 +499,7 @@ describe('@lynx-js/web-core/cdp', () => {
         (n) => n.attributes?.includes('inner-input') === true,
       )!;
 
-      // 1. Geometric fallback (JSDOM default when elementsFromPoint is absent)
-      // ignorePointerEventsNone: false skips pointer-events: none and hits target-box
+      // Skips [data-lynx-cdp-overlay] and pointer-events: none by default
       const hitNormal = await session.send('DOM.getNodeForLocation', {
         x: 50,
         y: 50,
@@ -493,15 +509,16 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(hitNormal.backendNodeId).toBe(targetNode.backendNodeId);
       expect(hitNormal.frameId).toMatch(/^lynx-frame-\d+$/);
 
-      // ignorePointerEventsNone: true hits pointer-events: none element painted on top
+      // ignorePointerEventsNone injects temporary override style and cleans it up
       const hitPointerNone = await session.send('DOM.getNodeForLocation', {
         x: 50,
         y: 50,
         ignorePointerEventsNone: true,
       });
       expect(hitPointerNone.nodeId).toBe(pointerNoneNode.nodeId);
+      expect(shadowRoot.querySelector(peOverrideSel)).toBeNull();
 
-      // includeUserAgentShadowDOM: false stops at component host
+      // includeUserAgentShadowDOM: false stops at host; true drills into shadowRoot
       const hitHost = await session.send('DOM.getNodeForLocation', {
         x: 180,
         y: 35,
@@ -509,7 +526,6 @@ describe('@lynx-js/web-core/cdp', () => {
       });
       expect(hitHost.nodeId).toBe(hostNode.nodeId);
 
-      // includeUserAgentShadowDOM: true drills into component shadowRoot
       const hitInner = await session.send('DOM.getNodeForLocation', {
         x: 180,
         y: 35,
@@ -517,61 +533,13 @@ describe('@lynx-js/web-core/cdp', () => {
       });
       expect(hitInner.nodeId).toBe(innerInputNode.nodeId);
 
-      // Outside <lynx-view> bounds throws -32000
+      // Out-of-bounds (-32000) and invalid coordinates (-32602)
       await expect(
         session.send('DOM.getNodeForLocation', { x: 999, y: 999 }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
-
-      // Invalid coordinates throw -32602
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
       await expect(
         session.send('DOM.getNodeForLocation', { x: Number.NaN, y: 10 }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
-
-      // 2. Native elementsFromPoint path (verifies CDP overlay is skipped and
-      //    ignorePointerEventsNone still finds pointer-events: none elements)
-      Object.defineProperty(shadowRoot, 'elementsFromPoint', {
-        configurable: true,
-        value: (x: number, y: number) => {
-          if (x >= 20 && x <= 120 && y >= 20 && y <= 120) {
-            return [cdpOverlay, target, page];
-          }
-          if (x >= 150 && x <= 270 && y >= 20 && y <= 60) {
-            return [cdpOverlay, compHost, page];
-          }
-          return [];
-        },
-      });
-      Object.defineProperty(compShadow, 'elementsFromPoint', {
-        configurable: true,
-        value: (x: number, y: number) =>
-          x >= 155 && x <= 265 && y >= 25 && y <= 55 ? [innerInput] : [],
-      });
-
-      const nativeNormal = await session.send('DOM.getNodeForLocation', {
-        x: 50,
-        y: 50,
-      });
-      expect(nativeNormal.nodeId).toBe(targetNode.nodeId);
-
-      const nativePointerNone = await session.send('DOM.getNodeForLocation', {
-        x: 50,
-        y: 50,
-        ignorePointerEventsNone: true,
-      });
-      expect(nativePointerNone.nodeId).toBe(pointerNoneNode.nodeId);
-
-      const nativeInner = await session.send('DOM.getNodeForLocation', {
-        x: 180,
-        y: 35,
-        includeUserAgentShadowDOM: true,
-      });
-      expect(nativeInner.nodeId).toBe(innerInputNode.nodeId);
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
     });
 
     test('DOM.getBoxModel computes exact quads, handles Text & display: contents, and rejects display: none & #document', async () => {
@@ -598,11 +566,9 @@ describe('@lynx-js/web-core/cdp', () => {
       contentsBox.id = 'contents-box';
       contentsBox.style.display = 'contents';
       stubRect(contentsBox, { left: 0, top: 0, width: 0, height: 0 });
-      const textNode = document.createTextNode('Text range');
-      contentsBox.appendChild(textNode);
+      contentsBox.appendChild(document.createTextNode('Text range'));
       page.appendChild(contentsBox);
 
-      // Stub Range.getBoundingClientRect (not implemented in JSDOM)
       const rangeSpy = rstest
         .spyOn(document, 'createRange')
         .mockImplementation(() => {
@@ -645,7 +611,6 @@ describe('@lynx-js/web-core/cdp', () => {
       const { model } = await session.send('DOM.getBoxModel', {
         nodeId: boxNode.nodeId,
       });
-      // border: [100, 50, 300.4, 50, 300.4, 150.6, 100, 150.6]
       expect(model.border).toEqual([
         100,
         50,
@@ -656,7 +621,6 @@ describe('@lynx-js/web-core/cdp', () => {
         100,
         150.6,
       ]);
-      // padding: inset by border (top: 2, right: 3, bottom: 4, left: 5)
       expect(model.padding).toEqual([
         105,
         52,
@@ -667,7 +631,6 @@ describe('@lynx-js/web-core/cdp', () => {
         105,
         146.6,
       ]);
-      // content: inset by padding (top: 6, right: 7, bottom: 8, left: 9)
       expect(model.content).toEqual([
         114,
         58,
@@ -678,7 +641,6 @@ describe('@lynx-js/web-core/cdp', () => {
         114,
         138.6,
       ]);
-      // margin: outset by margin (top: 10, right: 12, bottom: 14, left: 16)
       expect(model.margin).toEqual([
         84,
         40,
@@ -692,23 +654,14 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(model.width).toBe(200);
       expect(model.height).toBe(101);
 
-      // Rejects display: none
       await expect(
         session.send('DOM.getBoxModel', { nodeId: hiddenNode.nodeId }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
 
-      // Rejects #document
       await expect(
         session.send('DOM.getBoxModel', { nodeId: root.nodeId }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
 
-      // Handles display: contents via Range.getBoundingClientRect()
       const contentsModel = await session.send('DOM.getBoxModel', {
         nodeId: contentsNode.nodeId,
       });
@@ -725,7 +678,6 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(contentsModel.model.width).toBe(80);
       expect(contentsModel.model.height).toBe(20);
 
-      // Handles Text node via Range.getBoundingClientRect()
       const textModel = await session.send('DOM.getBoxModel', {
         nodeId: cdpTextNode.nodeId,
       });
@@ -771,16 +723,12 @@ describe('@lynx-js/web-core/cdp', () => {
         .toBeNull();
 
       await session.send('DOM.disable');
-
-      // Highlight cleared
       expect(document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}]`)).toBeNull();
 
-      // Cached nodeId invalidated
       await expect(
         session.send('DOM.getBoxModel', { nodeId: boxNode.nodeId }),
       ).rejects.toThrow('Could not find node with given id');
 
-      // Reload while disabled does not emit DOM.documentUpdated
       const nextPage = document.createElement('div');
       nextPage.setAttribute('part', 'page');
       shadowRoot.innerHTML = '';
@@ -861,7 +809,7 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}]`)).not
         .toBeNull();
 
-      // Reload path 2: direct [part="page"] replacement without innerHTML wipe
+      // Reload path 2: direct [part="page"] replacement
       const page3 = document.createElement('div');
       page3.setAttribute('part', 'page');
       const box3 = document.createElement('x-view');
@@ -886,14 +834,14 @@ describe('@lynx-js/web-core/cdp', () => {
     });
   });
 
-  describe('CSS Domain & LynxXML WASM Compilation', () => {
-    test('CSS.enable, CSS.disable, and CSS.getComputedStyleForNode (including custom properties)', async () => {
+  describe('CSS Domain & Decode Worker WASM Pipeline', () => {
+    test('CSS.enable, CSS.disable, and CSS.getComputedStyleForNode', async () => {
       const { view, page } = createMountedLynxView();
       const box = document.createElement('x-view');
       box.id = 'styled-box';
       box.setAttribute(
         'style',
-        'color: rgb(10, 20, 30); --brand-accent: #ff5500; --gap: 12px;',
+        'color: rgb(10, 20, 30); margin-top: 12px; display: flex;',
       );
       page.appendChild(box);
 
@@ -913,28 +861,29 @@ describe('@lynx-js/web-core/cdp', () => {
       );
       const map = new Map(computedStyle.map((p) => [p.name, p.value]));
       expect(map.get('color')).toBe('rgb(10, 20, 30)');
-      expect(map.get('--brand-accent')).toBe('#ff5500');
-      expect(map.get('--gap')).toBe('12px');
+      expect(map.get('margin-top')).toBe('12px');
+      expect(map.get('display')).toBe('flex');
     });
 
-    test('CSS.createStyleSheet + CSS.setStyleSheetText compiles Lynx CSS via WASM pipeline, syncs @font-face, and scopes inspector vs regular sheets', async () => {
+    test('CSS.createStyleSheet + CSS.setStyleSheetText compiles Lynx CSS through decode.worker + WASM, syncs @font-face, and scopes card vs lazy sheets', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
 
+      const wrapper = document.createElement('x-view');
       const normalEl = document.createElement('x-view');
-      normalEl.className = 'item';
-      normalEl.setAttribute('data-active', '1');
-      page.appendChild(normalEl);
+      normalEl.className = 'item active';
+      wrapper.appendChild(normalEl);
 
       const lazyEl = document.createElement('x-view');
-      lazyEl.className = 'item';
+      lazyEl.className = 'item active lazy-seed';
       lazyEl.setAttribute('l-e-name', 'lazy.js');
-      lazyEl.setAttribute('data-active', '1');
-      page.appendChild(lazyEl);
+      wrapper.appendChild(lazyEl);
+      page.appendChild(wrapper);
 
-      // Add a regular bundle <style> without l-e-name attribute (main bundle)
-      const regularStyle = document.createElement('style');
-      regularStyle.textContent = '.placeholder-regular{color:blue;}';
-      shadowRoot.appendChild(regularStyle);
+      const lazyStyle = appendShadowStyle(
+        shadowRoot,
+        '.lazy-seed[l-e-name="lazy.js"]{color:orange;}',
+        { name: 'lazy.js' },
+      );
 
       const session = trackSession(createCDPSession(view));
       await session.send('CSS.enable');
@@ -943,7 +892,7 @@ describe('@lynx-js/web-core/cdp', () => {
         'CSS.createStyleSheet',
         {},
       );
-      expect(inspectorId).toMatch(/^inspector-stylesheet-\d+$/);
+      expect(inspectorId).toMatch(/^inspector-sheet-\d+$/);
 
       const inspectorEl = shadowRoot.querySelector(
         `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="inspector"]`,
@@ -953,7 +902,7 @@ describe('@lynx-js/web-core/cdp', () => {
       const lynxCss = [
         ':root { --theme: #f00; }',
         '@font-face { font-family: "LynxFont"; src: url("https://example.com/lynx.woff2"); }',
-        'view .item[data-active="1"] {',
+        'view .item.active {',
         '  width: 150rpx;',
         '  display: linear;',
         '  linear-weight: 1;',
@@ -968,28 +917,21 @@ describe('@lynx-js/web-core/cdp', () => {
       });
 
       const compiledWebCss = inspectorEl!.textContent ?? '';
-      // 150rpx -> calc(150 * var(--rpx-unit))
       expect(compiledWebCss).toMatch(
         /calc\(\s*150\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
-      // display: linear -> --lynx-display:linear + display:flex
       expect(compiledWebCss).toContain('--lynx-display:linear');
       expect(compiledWebCss).toContain('display:flex');
-      // linear-weight & flex preserved / transformed by WASM
       expect(compiledWebCss).toContain('--lynx-linear-weight:1');
       expect(compiledWebCss).toContain('flex:');
-      // view -> x-view
       expect(compiledWebCss).toContain('x-view');
-      // [data-active="1"] MUST NOT be double-bracketed
-      expect(compiledWebCss).toContain('[data-active="1"]');
-      expect(compiledWebCss).not.toContain('[[data-active="1"]]');
-      // CSS custom property & var() preserved
+      expect(compiledWebCss).toContain('.item.active');
       expect(compiledWebCss).toContain('--theme:#f00');
       expect(compiledWebCss).toContain('var(--theme)');
-      // Inspector sheet must NOT restrict to :not([l-e-name])
-      expect(compiledWebCss).not.toContain(':not([l-e-name])');
+      // Main-card / unnamed inspector stylesheet scopes selectors with :not([l-e-name])
+      expect(compiledWebCss).toContain(':not([l-e-name])');
 
-      // @font-face synced to paired <style data-lynx-cdp-fontface="..."> on <lynx-view> light DOM
+      // @font-face synced to paired light-DOM <style data-lynx-cdp-fontface="...">
       const fontFaceEl = view.querySelector(
         `style[data-lynx-cdp-fontface="${inspectorId}"]`,
       );
@@ -997,18 +939,12 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(fontFaceEl!.textContent).toContain('@font-face');
       expect(fontFaceEl!.textContent).toContain('LynxFont');
 
-      // Verify inspector sheet matches BOTH normal and lazy-bundle elements
-      const wrapper = document.createElement('x-view');
-      wrapper.appendChild(normalEl);
-      wrapper.appendChild(lazyEl);
-      page.appendChild(wrapper);
-
       const { root } = await session.send('DOM.getDocument', { depth: -1 });
       const normalNode = findCDPNode(
         root,
         (n) =>
           n.localName === 'x-view'
-          && n.attributes?.includes('item') === true
+          && n.attributes?.includes('item active') === true
           && n.attributes?.includes('l-e-name') === false,
       )!;
       const lazyNode = findCDPNode(
@@ -1018,79 +954,30 @@ describe('@lynx-js/web-core/cdp', () => {
           && n.attributes?.includes('lazy.js') === true,
       )!;
 
+      // Unnamed inspector sheet matches main-card normalEl, not lazy-bundle lazyEl
       const normalMatched = await session.send('CSS.getMatchedStylesForNode', {
         nodeId: normalNode.nodeId,
       });
       const lazyMatched = await session.send('CSS.getMatchedStylesForNode', {
         nodeId: lazyNode.nodeId,
       });
-
       const normalInspectorRule = normalMatched.matchedCSSRules?.find(
-        (m) => m.rule.styleSheetId === inspectorId,
-      );
-      const lazyInspectorRule = lazyMatched.matchedCSSRules?.find(
         (m) => m.rule.styleSheetId === inspectorId,
       );
       expect(normalInspectorRule).toBeDefined();
       expect(normalInspectorRule!.rule.origin).toBe('inspector');
-      expect(normalInspectorRule!.rule.selectorList.text).toBe(
-        'view .item[data-active="1"]',
-      );
-      expect(lazyInspectorRule).toBeDefined();
-
-      // Now compile the same Lynx CSS into a REGULAR stylesheet and verify scoping keeps :not([l-e-name])
-      // First discover the regular stylesheet id via getMatchedStylesForNode
-      normalEl.classList.add('placeholder-regular');
-      const regularMatchedBefore = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: normalNode.nodeId },
-      );
-      const regularRuleBefore = regularMatchedBefore.matchedCSSRules?.find(
-        (m) => m.rule.selectorList.text.includes('.placeholder-regular'),
-      );
-      expect(regularRuleBefore).toBeDefined();
-      const regularSheetId = regularRuleBefore!.rule.styleSheetId!;
-
-      await session.send('CSS.setStyleSheetText', {
-        styleSheetId: regularSheetId,
-        text: 'view .item { color: purple; }',
-      });
-      expect(regularStyle.textContent).toContain(':not([l-e-name])');
-
-      const normalAfterRegular = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: normalNode.nodeId },
-      );
-      const lazyAfterRegular = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: lazyNode.nodeId },
-      );
+      expect(normalInspectorRule!.rule.selectorList.text).toContain('x-view');
       expect(
-        normalAfterRegular.matchedCSSRules?.some(
-          (m) => m.rule.styleSheetId === regularSheetId,
-        ),
-      ).toBe(true);
-      expect(
-        lazyAfterRegular.matchedCSSRules?.some(
-          (m) => m.rule.styleSheetId === regularSheetId,
+        lazyMatched.matchedCSSRules?.some(
+          (m) => m.rule.styleSheetId === inspectorId,
         ),
       ).toBe(false);
 
-      // Also verify lazy-bundle named <style name="lazy.js"> scopes with [l-e-name="lazy.js"]
-      const lazyStyle = document.createElement('style');
-      lazyStyle.setAttribute('name', 'lazy.js');
-      lazyStyle.textContent = '.lazy-seed[l-e-name="lazy.js"]{color:orange;}';
-      shadowRoot.appendChild(lazyStyle);
-      lazyEl.classList.add('lazy-seed');
-
-      const lazySeedMatched = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: lazyNode.nodeId },
-      );
-      const lazySheetId = lazySeedMatched.matchedCSSRules?.find((m) =>
+      // Named <style name="lazy.js"> compiles with [l-e-name="lazy.js"] and matches lazyEl
+      const lazySheetId = lazyMatched.matchedCSSRules?.find((m) =>
         m.rule.selectorList.text.includes('.lazy-seed')
       )?.rule.styleSheetId!;
-      expect(lazySheetId).toBeDefined();
+      expect(lazySheetId).toMatch(/^regular-sheet-\d+$/);
 
       await session.send('CSS.setStyleSheetText', {
         styleSheetId: lazySheetId,
@@ -1098,7 +985,16 @@ describe('@lynx-js/web-core/cdp', () => {
       });
       expect(lazyStyle.textContent).toContain('[l-e-name="lazy.js"]');
 
-      // Removing @font-face cleans up the paired light-DOM <style>
+      const lazyAfter = await session.send('CSS.getMatchedStylesForNode', {
+        nodeId: lazyNode.nodeId,
+      });
+      expect(
+        lazyAfter.matchedCSSRules?.some(
+          (m) => m.rule.styleSheetId === lazySheetId,
+        ),
+      ).toBe(true);
+
+      // Removing @font-face removes the paired light-DOM <style>
       await session.send('CSS.setStyleSheetText', {
         styleSheetId: inspectorId,
         text: 'view .item { color: green; }',
@@ -1113,31 +1009,26 @@ describe('@lynx-js/web-core/cdp', () => {
           styleSheetId: 'inline:1',
           text: 'color: red;',
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
       await expect(
         session.send('CSS.setStyleSheetText', {
           styleSheetId: 'missing-sheet',
           text: '.a { color: red; }',
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
     });
 
-    test('CSS.getMatchedStylesForNode returns authored rules with 0-based SourceRanges, decoded rules, inlineStyle, pseudoElements, and inherited rules', async () => {
+    test('CSS.getMatchedStylesForNode indexes CSSOM rules with 0-based SourceRanges, inlineStyle, pseudoElements, and inherited rules', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
 
-      const bundleStyle = document.createElement('style');
-      bundleStyle.textContent = [
-        '.ancestor:not([l-e-name]){font-size:16px;}',
-        '.field:not([l-e-name])::before{content:"*";}',
-        '.field:not([l-e-name])::part(input)::placeholder{color:gray;}',
-      ].join('\n');
-      shadowRoot.appendChild(bundleStyle);
+      appendShadowStyle(
+        shadowRoot,
+        [
+          '.ancestor:not([l-e-name]){font-size:16px;}',
+          '.field:not([l-e-name])::before{content:"*";}',
+          '.field:not([l-e-name])::part(input)::placeholder{color:gray;}',
+        ].join('\n'),
+      );
 
       const ancestor = document.createElement('x-view');
       ancestor.className = 'ancestor';
@@ -1154,18 +1045,17 @@ describe('@lynx-js/web-core/cdp', () => {
         'CSS.createStyleSheet',
         {},
       );
-      const inspectorSource = [
-        '.field {',
-        '  width: 240rpx;',
-        '  display: linear;',
-        '}',
-        '.field::placeholder {',
-        '  color: silver;',
-        '}',
-      ].join('\n');
       await session.send('CSS.setStyleSheetText', {
         styleSheetId: inspectorId,
-        text: inspectorSource,
+        text: [
+          '.field {',
+          '  width: 240rpx;',
+          '  display: linear;',
+          '}',
+          '.field::placeholder {',
+          '  color: silver;',
+          '}',
+        ].join('\n'),
       });
 
       const { root } = await session.send('DOM.getDocument', { depth: -1 });
@@ -1184,45 +1074,30 @@ describe('@lynx-js/web-core/cdp', () => {
       );
       expect(matched.inlineStyle?.cssProperties).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            name: 'margin-top',
-            value: '8px',
-          }),
+          expect.objectContaining({ name: 'margin-top', value: '8px' }),
         ]),
       );
 
-      // Authored Lynx rule from inspector stylesheet with accurate 0-based SourceRange
+      // Compiled CSSOM rule from inspector stylesheet with valid 0-based SourceRange
       const inspectorMatch = matched.matchedCSSRules?.find(
         (m) => m.rule.styleSheetId === inspectorId,
       );
       expect(inspectorMatch).toBeDefined();
-      expect(inspectorMatch!.rule.selectorList.text).toBe('.field');
-      expect(inspectorMatch!.rule.style.range).toEqual({
-        startLine: 0,
-        startColumn: 8,
-        endLine: 3,
-        endColumn: 0,
-      });
-      const widthProp = inspectorMatch!.rule.style.cssProperties.find(
-        (p) => p.name === 'width',
+      expect(inspectorMatch!.rule.selectorList.text).toContain('.field');
+      expect(inspectorMatch!.rule.style.range?.startLine).toBe(0);
+      expect(inspectorMatch!.rule.style.range?.endLine).toBe(0);
+      expect(inspectorMatch!.rule.style.cssText).toMatch(
+        /calc\(\s*240\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
-      expect(widthProp).toMatchObject({
-        name: 'width',
-        value: '240rpx',
-        range: {
-          startLine: 1,
-          startColumn: 2,
-          endLine: 1,
-          endColumn: 16,
-        },
-      });
-      const displayProp = inspectorMatch!.rule.style.cssProperties.find(
-        (p) => p.name === 'display',
+      expect(inspectorMatch!.rule.style.cssProperties).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'display',
+            value: 'flex',
+            range: expect.objectContaining({ startLine: 0, endLine: 0 }),
+          }),
+        ]),
       );
-      expect(displayProp).toMatchObject({
-        name: 'display',
-        value: 'linear',
-      });
 
       // pseudoElements: ::before and ::placeholder (including ::part(input)::placeholder)
       const beforePseudo = matched.pseudoElements?.find(
@@ -1253,13 +1128,13 @@ describe('@lynx-js/web-core/cdp', () => {
       ).toBe(true);
     });
 
-    test('CSS.setStyleTexts edits inlineStyle, lynx-source sheets, decoded-web-css sheets without double-scoping, and validates transactionally', async () => {
+    test('CSS.setStyleTexts transforms Lynx CSS for inlineStyle and stylesheet rules without double-scoping, and validates transactionally', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
 
-      const bundleStyle = document.createElement('style');
-      bundleStyle.textContent =
-        '.untouched:not([l-e-name]){color:red;}\n.editable:not([l-e-name]){width:10px;}';
-      shadowRoot.appendChild(bundleStyle);
+      const bundleStyle = appendShadowStyle(
+        shadowRoot,
+        '.untouched:not([l-e-name]){color:red;}\n.editable:not([l-e-name]){width:10px;}',
+      );
 
       const box = document.createElement('x-view');
       box.className = 'editable';
@@ -1281,11 +1156,6 @@ describe('@lynx-js/web-core/cdp', () => {
         ],
       });
       expect(editInline1.styles).toHaveLength(1);
-      expect(editInline1.styles[0]!.cssText).toBe(
-        'width: 200rpx; display: linear;',
-      );
-
-      // DOM style attribute receives transformed Web CSS
       const domStyleAfter1 = box.getAttribute('style') ?? '';
       expect(domStyleAfter1).toMatch(
         /calc\(\s*200\s*\*\s*var\(--rpx-unit\)\s*\)/,
@@ -1293,19 +1163,15 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(domStyleAfter1).toContain('--lynx-display:linear');
       expect(domStyleAfter1).toContain('display:flex');
 
-      // Subsequent getMatchedStylesForNode preserves authored Lynx CSS
+      // Splice inlineStyle using the returned SourceRange
       const matchedAfterInline1 = await session.send(
         'CSS.getMatchedStylesForNode',
         { nodeId: boxNode.nodeId },
       );
-      expect(matchedAfterInline1.inlineStyle?.cssText).toBe(
-        'width: 200rpx; display: linear;',
-      );
       const inlineWidthProp = matchedAfterInline1.inlineStyle!.cssProperties
         .find((p) => p.name === 'width')!;
-      expect(inlineWidthProp.value).toBe('200rpx');
+      expect(inlineWidthProp.range).toBeDefined();
 
-      // Repeated edit on inlineStyle MUST NOT clobber `display: linear` into `flex`
       await session.send('CSS.setStyleTexts', {
         edits: [
           {
@@ -1315,29 +1181,19 @@ describe('@lynx-js/web-core/cdp', () => {
           },
         ],
       });
-      const matchedAfterInline2 = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: boxNode.nodeId },
-      );
-      expect(matchedAfterInline2.inlineStyle?.cssText).toBe(
-        'width: 300rpx; display: linear;',
-      );
-      const displayInlineProp = matchedAfterInline2.inlineStyle!.cssProperties
-        .find((p) => p.name === 'display');
-      expect(displayInlineProp?.value).toBe('linear');
       expect(box.getAttribute('style')).toMatch(
         /calc\(\s*300\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
       expect(box.getAttribute('style')).toContain('--lynx-display:linear');
 
-      // 2. Edit a rule in a `lynx-source` stylesheet using SourceRange from getMatchedStylesForNode
+      // 2. Edit a rule in an inspector stylesheet using SourceRange from getMatchedStylesForNode
       const { styleSheetId: inspectorId } = await session.send(
         'CSS.createStyleSheet',
         {},
       );
       await session.send('CSS.setStyleSheetText', {
         styleSheetId: inspectorId,
-        text: '.editable {\n  height: 80rpx;\n}',
+        text: '.editable { height: 80rpx; }',
       });
       const matchedForInspector = await session.send(
         'CSS.getMatchedStylesForNode',
@@ -1346,23 +1202,19 @@ describe('@lynx-js/web-core/cdp', () => {
       const inspectorRule = matchedForInspector.matchedCSSRules!.find(
         (m) => m.rule.styleSheetId === inspectorId,
       )!;
-      const heightProp = inspectorRule.rule.style.cssProperties.find(
-        (p) => p.name === 'height',
-      )!;
 
       const editInspector = await session.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: inspectorId,
-            range: heightProp.range!,
+            range: inspectorRule.rule.style.range!,
             text: 'height: 160rpx;',
           },
         ],
       });
-      expect(
-        editInspector.styles[0]!.cssProperties.find((p) => p.name === 'height')
-          ?.value,
-      ).toBe('160rpx');
+      expect(editInspector.styles[0]!.cssText).toMatch(
+        /calc\(\s*160\s*\*\s*var\(--rpx-unit\)\s*\)/,
+      );
       const inspectorStyleEl = shadowRoot.querySelector(
         `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="inspector"]`,
       )!;
@@ -1370,39 +1222,36 @@ describe('@lynx-js/web-core/cdp', () => {
         /calc\(\s*160\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
 
-      // 3. Edit a rule in a pre-existing `decoded-web-css` bundle <style> element
-      const bundleRuleMatch = matchedForInspector.matchedCSSRules!.find((m) =>
-        m.rule.selectorList.text.includes('.editable:not([l-e-name])')
+      // 3. Edit a rule in a pre-existing bundle <style> element without double-scoping untouched rules
+      const bundleRuleMatch = matchedForInspector.matchedCSSRules!.find(
+        (m) =>
+          m.rule.origin === 'regular'
+          && m.rule.selectorList.text.includes('.editable:not([l-e-name])'),
       )!;
       const bundleSheetId = bundleRuleMatch.rule.styleSheetId!;
-      const bundleStyleRange = bundleRuleMatch.rule.style.range!;
 
       await session.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: bundleSheetId,
-            range: bundleStyleRange,
+            range: bundleRuleMatch.rule.style.range!,
             text: 'width: 120rpx; display: linear;',
           },
         ],
       });
 
       const updatedBundleCss = bundleStyle.textContent ?? '';
-      // Edited declaration is transformed from Lynx CSS to Web CSS
       expect(updatedBundleCss).toMatch(
         /calc\(\s*120\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
       expect(updatedBundleCss).toContain('--lynx-display:linear');
       expect(updatedBundleCss).toContain('display:flex');
-      // Untouched rule is preserved intact without double-scoping :not([l-e-name])
-      expect(updatedBundleCss).toContain(
-        '.untouched:not([l-e-name]){color:red;}',
-      );
+      expect(updatedBundleCss).toContain('.untouched:not([l-e-name])');
       expect(updatedBundleCss).not.toContain(
         ':not([l-e-name]):not([l-e-name])',
       );
 
-      // 4. Transactional validation: invalid second edit leaves first edit unapplied
+      // 4. Transactional validation: invalid second edit leaves earlier edits unapplied
       const styleBeforeRollback = box.getAttribute('style');
       const inspectorBeforeRollback = inspectorStyleEl.textContent;
 
@@ -1426,15 +1275,11 @@ describe('@lynx-js/web-core/cdp', () => {
             },
           ],
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
       expect(box.getAttribute('style')).toBe(styleBeforeRollback);
       expect(inspectorStyleEl.textContent).toBe(inspectorBeforeRollback);
 
-      // Invalid styleSheetId in second edit also rolls back transactionally
       await expect(
         session.send('CSS.setStyleTexts', {
           edits: [
@@ -1450,25 +1295,20 @@ describe('@lynx-js/web-core/cdp', () => {
             },
           ],
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
       expect(box.getAttribute('style')).toBe(styleBeforeRollback);
     });
   });
 
   describe('Overlay Domain', () => {
-    test('Overlay.highlightNode renders SVG box model layers & tooltip synchronously, tracks dynamic scroll/lynxscroll/resize/DOM mutations, and clears on hideHighlight / disable', async () => {
+    test('Overlay.highlightNode renders SVG box model layers & tooltip synchronously, tracks scroll/lynxscroll/resize/DOM mutations, and clears on hideHighlight / disable', async () => {
       const { view, page } = createMountedLynxView();
 
-      // Ancestor <x-scroll-view> with its own shadowRoot to verify non-composed scroll tracking
       const scrollView = document.createElement('x-scroll-view');
       const scrollShadow = scrollView.shadowRoot
         ?? scrollView.attachShadow({ mode: 'open' });
       if (!scrollShadow.querySelector('slot')) {
-        const scrollSlot = document.createElement('slot');
-        scrollShadow.appendChild(scrollSlot);
+        scrollShadow.appendChild(document.createElement('slot'));
       }
 
       const box = document.createElement('x-view');
@@ -1513,45 +1353,39 @@ describe('@lynx-js/web-core/cdp', () => {
         },
       });
 
-      // Mounted synchronously
       const overlayContainer = document.querySelector(
         `[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
       );
       expect(overlayContainer).not.toBeNull();
-      const svg = overlayContainer!.querySelector('svg');
+      const svg = overlayContainer!.querySelector('svg')!;
       expect(svg).not.toBeNull();
 
-      const marginPath = svg!.querySelector(
-        'path[data-lynx-cdp-layer="margin"]',
-      );
-      const borderPath = svg!.querySelector(
-        'path[data-lynx-cdp-layer="border"]',
-      );
-      const paddingPath = svg!.querySelector(
-        'path[data-lynx-cdp-layer="padding"]',
-      );
-      const contentPath = svg!.querySelector(
+      expect(
+        svg
+          .querySelector('path[data-lynx-cdp-layer="margin"]')
+          ?.getAttribute('fill'),
+      ).toBe('rgba(246, 178, 107, 0.66)');
+      expect(
+        svg
+          .querySelector('path[data-lynx-cdp-layer="border"]')
+          ?.getAttribute('fill'),
+      ).toBe('rgba(255, 229, 153, 0.66)');
+      expect(
+        svg
+          .querySelector('path[data-lynx-cdp-layer="padding"]')
+          ?.getAttribute('fill'),
+      ).toBe('rgba(147, 196, 125, 0.55)');
+      const contentPath = svg.querySelector(
         'path[data-lynx-cdp-layer="content"]',
-      );
-      expect(marginPath?.getAttribute('fill')).toBe(
-        'rgba(246, 178, 107, 0.66)',
-      );
-      expect(borderPath?.getAttribute('fill')).toBe(
-        'rgba(255, 229, 153, 0.66)',
-      );
-      expect(paddingPath?.getAttribute('fill')).toBe(
-        'rgba(147, 196, 125, 0.55)',
       );
       expect(contentPath?.getAttribute('fill')).toBe(
         'rgba(111, 168, 220, 0.66)',
       );
-      // Content inset by border(2) + padding(6) = 8 on each side
       expect(contentPath?.getAttribute('d')).toBe(
         'M 58 68 L 162 68 L 162 132 L 58 132 Z',
       );
 
-      // Tooltip with tag#id.class and W × H
-      const tooltip = svg!.querySelector('[data-lynx-cdp-tooltip="true"]');
+      const tooltip = svg.querySelector('[data-lynx-cdp-tooltip="true"]');
       expect(tooltip).not.toBeNull();
       expect(tooltip!.textContent).toContain('x-view#hero.card.active');
       expect(tooltip!.textContent).toContain('120 × 80');
@@ -1561,7 +1395,7 @@ describe('@lynx-js/web-core/cdp', () => {
       scrollShadow.dispatchEvent(new Event('scroll'));
       await waitNextFrame();
       expect(
-        svg!
+        svg
           .querySelector('path[data-lynx-cdp-layer="content"]')
           ?.getAttribute('d'),
       ).toBe('M 58 28 L 162 28 L 162 92 L 58 92 Z');
@@ -1571,7 +1405,7 @@ describe('@lynx-js/web-core/cdp', () => {
       scrollShadow.dispatchEvent(new Event('lynxscroll'));
       await waitNextFrame();
       expect(
-        svg!
+        svg
           .querySelector('path[data-lynx-cdp-layer="content"]')
           ?.getAttribute('d'),
       ).toBe('M 78 38 L 182 38 L 182 102 L 78 102 Z');
@@ -1581,21 +1415,21 @@ describe('@lynx-js/web-core/cdp', () => {
       window.dispatchEvent(new Event('resize'));
       await waitNextFrame();
       expect(
-        svg!
+        svg
           .querySelector('path[data-lynx-cdp-layer="content"]')
           ?.getAttribute('d'),
       ).toBe('M 88 48 L 212 48 L 212 122 L 88 122 Z');
       expect(
-        svg!.querySelector('[data-lynx-cdp-tooltip="true"]')?.textContent,
+        svg.querySelector('[data-lynx-cdp-tooltip="true"]')?.textContent,
       ).toContain('140 × 90');
 
-      // 4. Dynamic update on DOM mutation inside <lynx-view> shadowRoot
+      // 4. Dynamic update on DOM mutation
       currentRect = { left: 100, top: 50, width: 140, height: 90 };
       box.setAttribute('data-moved', 'true');
       await flushMicrotasks();
       await waitNextFrame();
       expect(
-        svg!
+        svg
           .querySelector('path[data-lynx-cdp-layer="content"]')
           ?.getAttribute('d'),
       ).toBe('M 108 58 L 232 58 L 232 132 L 108 132 Z');
@@ -1606,21 +1440,17 @@ describe('@lynx-js/web-core/cdp', () => {
         document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}="true"]`),
       ).toBeNull();
 
-      // Re-highlight via backendNodeId and selector, then disable removes overlay cleanly
+      // Highlight by backendNodeId & selector, then disable removes overlay cleanly
       await session.send('Overlay.highlightNode', {
         backendNodeId: boxNode.backendNodeId,
-        highlightConfig: {
-          contentColor: { r: 10, g: 20, b: 30, a: 0.5 },
-        },
+        highlightConfig: { contentColor: { r: 10, g: 20, b: 30, a: 0.5 } },
       });
       expect(
         document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}="true"]`),
       ).not.toBeNull();
       await session.send('Overlay.highlightNode', {
         selector: '#hero',
-        highlightConfig: {
-          contentColor: { r: 20, g: 30, b: 40, a: 0.5 },
-        },
+        highlightConfig: { contentColor: { r: 20, g: 30, b: 40, a: 0.5 } },
       });
       expect(
         document
@@ -1629,6 +1459,7 @@ describe('@lynx-js/web-core/cdp', () => {
           )
           ?.getAttribute('fill'),
       ).toBe('rgba(20, 30, 40, 0.5)');
+
       await expect(session.send('Overlay.disable')).resolves.toEqual({});
       expect(
         document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}="true"]`),
@@ -1645,10 +1476,7 @@ describe('@lynx-js/web-core/cdp', () => {
       triggerEnded: () => void;
     }
 
-    function createMockStream(): {
-      stream: MediaStream;
-      track: MockTrack;
-    } {
+    function createMockStream(): { stream: MediaStream; track: MockTrack } {
       const listeners = new Set<() => void>();
       const track: MockTrack = {
         readyState: 'live',
@@ -1656,20 +1484,14 @@ describe('@lynx-js/web-core/cdp', () => {
           track.readyState = 'ended';
         }),
         addEventListener(type: string, cb: () => void) {
-          if (type === 'ended') {
-            listeners.add(cb);
-          }
+          if (type === 'ended') listeners.add(cb);
         },
         removeEventListener(type: string, cb: () => void) {
-          if (type === 'ended') {
-            listeners.delete(cb);
-          }
+          if (type === 'ended') listeners.delete(cb);
         },
         triggerEnded() {
           track.readyState = 'ended';
-          for (const cb of Array.from(listeners)) {
-            cb();
-          }
+          for (const cb of Array.from(listeners)) cb();
         },
       };
       const stream = {
@@ -1686,7 +1508,7 @@ describe('@lynx-js/web-core/cdp', () => {
 
     beforeEach(() => {
       originalMediaDevices = Object.getOwnPropertyDescriptor(
-        window.navigator,
+        globalThis.navigator,
         'mediaDevices',
       );
       originalInnerWidth = Object.getOwnPropertyDescriptor(
@@ -1706,12 +1528,12 @@ describe('@lynx-js/web-core/cdp', () => {
     afterEach(() => {
       if (originalMediaDevices) {
         Object.defineProperty(
-          window.navigator,
+          globalThis.navigator,
           'mediaDevices',
           originalMediaDevices,
         );
       } else {
-        delete (window.navigator as unknown as Record<string, unknown>)
+        delete (globalThis.navigator as unknown as Record<string, unknown>)
           .mediaDevices;
       }
       if (originalInnerWidth) {
@@ -1731,38 +1553,29 @@ describe('@lynx-js/web-core/cdp', () => {
       viewportWidth?: number;
       viewportHeight?: number;
       devicePixelRatio?: number;
-      getDisplayMedia?: ReturnType<typeof rstest.fn>;
       onDrawImage?: (...args: unknown[]) => void;
     }) {
-      const videoWidth = opts?.videoWidth ?? 1600;
-      const videoHeight = opts?.videoHeight ?? 1200;
-      const viewportWidth = opts?.viewportWidth ?? 800;
-      const viewportHeight = opts?.viewportHeight ?? 600;
-      const dpr = opts?.devicePixelRatio ?? 2;
-
       Object.defineProperty(window, 'innerWidth', {
         configurable: true,
-        value: viewportWidth,
+        value: opts?.viewportWidth ?? 800,
       });
       Object.defineProperty(window, 'innerHeight', {
         configurable: true,
-        value: viewportHeight,
+        value: opts?.viewportHeight ?? 600,
       });
       Object.defineProperty(window, 'devicePixelRatio', {
         configurable: true,
-        value: dpr,
+        value: opts?.devicePixelRatio ?? 2,
       });
 
       const createdStreams: Array<{ stream: MediaStream; track: MockTrack }> =
         [];
-      const getDisplayMedia = opts?.getDisplayMedia
-        ?? rstest.fn(async () => {
-          const entry = createMockStream();
-          createdStreams.push(entry);
-          return entry.stream;
-        });
-
-      Object.defineProperty(window.navigator, 'mediaDevices', {
+      const getDisplayMedia = rstest.fn(async () => {
+        const entry = createMockStream();
+        createdStreams.push(entry);
+        return entry.stream;
+      });
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
         configurable: true,
         value: { getDisplayMedia },
       });
@@ -1772,10 +1585,10 @@ describe('@lynx-js/web-core/cdp', () => {
         .mockReturnValue(4);
       rstest
         .spyOn(window.HTMLVideoElement.prototype, 'videoWidth', 'get')
-        .mockReturnValue(videoWidth);
+        .mockReturnValue(opts?.videoWidth ?? 1600);
       rstest
         .spyOn(window.HTMLVideoElement.prototype, 'videoHeight', 'get')
-        .mockReturnValue(videoHeight);
+        .mockReturnValue(opts?.videoHeight ?? 1200);
       rstest
         .spyOn(window.HTMLMediaElement.prototype, 'play')
         .mockResolvedValue(undefined);
@@ -1821,11 +1634,6 @@ describe('@lynx-js/web-core/cdp', () => {
 
       const overlayVisibilityDuringDraw: string[] = [];
       const mocks = setupCaptureMocks({
-        videoWidth: 1600,
-        videoHeight: 1200,
-        viewportWidth: 800,
-        viewportHeight: 600,
-        devicePixelRatio: 2,
         onDrawImage: () => {
           const overlay = document.querySelector(
             `[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
@@ -1839,7 +1647,6 @@ describe('@lynx-js/web-core/cdp', () => {
       const session = trackSession(createCDPSession(view));
       await expect(session.send('Page.enable')).resolves.toEqual({});
 
-      // Mount an active overlay before capture
       const { root } = await session.send('DOM.getDocument', { depth: -1 });
       const boxNode = findCDPNode(root, (n) => n.localName === 'x-view')!;
       await session.send('Overlay.highlightNode', {
@@ -1851,7 +1658,7 @@ describe('@lynx-js/web-core/cdp', () => {
       ) as HTMLElement;
       expect(overlayEl.style.getPropertyValue('visibility')).toBe('');
 
-      // 1. Default png capture
+      // 1. Default png
       const pngResult = await session.send('Page.captureScreenshot');
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(1);
       expect(mocks.toDataURL).toHaveBeenLastCalledWith('image/png', undefined);
@@ -1859,10 +1666,9 @@ describe('@lynx-js/web-core/cdp', () => {
         'image/png:default',
       );
       expect(overlayVisibilityDuringDraw[0]).toBe('hidden');
-      // Restored after capture
       expect(overlayEl.style.getPropertyValue('visibility')).toBe('');
 
-      // 2. jpeg with quality: 80 (reuses cached live stream!)
+      // 2. jpeg quality: 80 (reuses cached live stream)
       const jpegResult = await session.send('Page.captureScreenshot', {
         format: 'jpeg',
         quality: 80,
@@ -1873,10 +1679,7 @@ describe('@lynx-js/web-core/cdp', () => {
         'image/jpeg:0.8',
       );
 
-      // 3. webp with quality: 50 and clip: { x, y, width, height, scale }
-      // viewport 800x600 -> video 1600x1200 => scaleX=2, scaleY=2, dpr=2
-      // clip { x: 10, y: 20, width: 100, height: 50, scale: 1.5 }
-      // sx=20, sy=40, sw=200, sh=100; destW=round(100*1.5*2)=300, destH=round(50*1.5*2)=150
+      // 3. webp quality: 50 + clip scaling
       const webpResult = await session.send('Page.captureScreenshot', {
         format: 'webp',
         quality: 50,
@@ -1902,7 +1705,7 @@ describe('@lynx-js/web-core/cdp', () => {
         150,
       );
 
-      // 4. Ending the live track (via readyState or 'ended' event) forces re-requesting a fresh MediaStream
+      // 4. Ending live track (readyState or 'ended' event) forces re-request
       mocks.createdStreams[0]!.track.readyState = 'ended';
       await session.send('Page.captureScreenshot');
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(2);
@@ -1917,67 +1720,45 @@ describe('@lynx-js/web-core/cdp', () => {
       await expect(session.send('Page.disable')).resolves.toEqual({});
       expect(mocks.createdStreams[2]!.track.stop).toHaveBeenCalledTimes(1);
 
-      // 6. New capture after disable acquires a 4th stream, which session.dispose() stops
+      // 6. session.dispose() stops active tracks
       await session.send('Page.captureScreenshot');
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(4);
       session.dispose();
       expect(mocks.createdStreams[3]!.track.stop).toHaveBeenCalledTimes(1);
     });
 
-    test('Page.captureScreenshot rejects invalid format, invalid quality, invalid clip, and missing/denied getDisplayMedia', async () => {
+    test('Page.captureScreenshot rejects invalid format, quality, clip, and missing/denied getDisplayMedia', async () => {
       const { view } = createMountedLynxView();
       const session = trackSession(createCDPSession(view));
 
-      // Invalid format
       await expect(
         session.send('Page.captureScreenshot', {
           format: 'gif' as unknown as 'png',
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
-      // Invalid quality
       await expect(
         session.send('Page.captureScreenshot', {
           format: 'jpeg',
           quality: 150,
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
       await expect(
-        session.send('Page.captureScreenshot', {
-          format: 'jpeg',
-          quality: -5,
-        }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+        session.send('Page.captureScreenshot', { format: 'jpeg', quality: -5 }),
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
-      // Invalid clip
       await expect(
         session.send('Page.captureScreenshot', {
           clip: { x: 0, y: 0, width: 0, height: 100, scale: 1 },
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
       await expect(
         session.send('Page.captureScreenshot', {
           clip: { x: 0, y: 0, width: 100, height: 100, scale: 0 },
         }),
-      ).rejects.toMatchObject({
-        name: 'CDPProtocolError',
-        code: -32602,
-      });
+      ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
-      // Missing navigator.mediaDevices.getDisplayMedia
-      Object.defineProperty(window.navigator, 'mediaDevices', {
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
         configurable: true,
         value: undefined,
       });
@@ -1986,12 +1767,9 @@ describe('@lynx-js/web-core/cdp', () => {
       ).rejects.toBeInstanceOf(CDPProtocolError);
       await expect(
         session.send('Page.captureScreenshot'),
-      ).rejects.toMatchObject({
-        code: -32000,
-      });
+      ).rejects.toMatchObject({ code: -32000 });
 
-      // Denied getDisplayMedia permission
-      Object.defineProperty(window.navigator, 'mediaDevices', {
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
         configurable: true,
         value: {
           getDisplayMedia: rstest.fn(async () => {

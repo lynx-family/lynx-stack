@@ -141,7 +141,7 @@ const searchParams = new URLSearchParams(document.location.search);
 if (searchParams.get('enableCDP') === 'true') {
   // Dynamically opt into mocked CDP only when requested so default e2e/lighthouse
   // bundle graphs stay untouched.
-  (globalThis as Record<string, unknown>).__lynxCDPReady = import(
+  (globalThis as Record<string, unknown>)['__lynxCDPReady'] = import(
     '@lynx-js/web-core/cdp'
   );
 }

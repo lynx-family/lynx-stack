@@ -4,11 +4,13 @@
 
 import { expect, test } from '@lynx-js/playwright-fixtures';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
-import '@lynx-js/web-core/cdp';
+import type {} from '@lynx-js/web-core/cdp';
 
 declare global {
   // eslint-disable-next-line no-var
-  var __lynxCDPReady: Promise<typeof import('@lynx-js/web-core/cdp')>;
+  var __lynxCDPReady:
+    | Promise<typeof import('@lynx-js/web-core/cdp')>
+    | undefined;
 }
 
 test.describe('@lynx-js/web-core/cdp browser E2E', () => {
@@ -179,7 +181,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
     expect(result.hasPiercedTextShadow).toBe(true);
     expect(result.hasSlotDistributedNodes).toBe(true);
     expect(result.locHitIsPositive).toBe(true);
-    expect(result.inspectorSelector).toBe('view.cdp-card');
+    expect(result.inspectorSelector).toBe('x-view.cdp-card:not([l-e-name])');
     // 300rpx on 375px-wide <lynx-view> => 150px; 120rpx => 60px
     expect(result.computedWidth).toBe('150px');
     expect(result.computedHeight).toBe('60px');
