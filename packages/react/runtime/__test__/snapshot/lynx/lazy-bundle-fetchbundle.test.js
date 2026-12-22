@@ -567,15 +567,36 @@ describe('loadLazyBundle (FetchBundle) — background sync', () => {
     expect(resolved).toEqual({ default: 'BG' });
   });
 
-  test('rejects when __sectionMap is missing or getCustomSectionSync throws (sync)', async () => {
+  test('loads the logical section when the bundle has no __sectionMap (sync)', async () => {
     getCustomSectionSync.mockReturnValueOnce(undefined);
+    waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+
+    const { loadLazyBundle } = await import(
+      '../../../src/core/lynx/lazy-bundle'
+    );
+
+    let resolved;
+    loadLazyBundle('foo', 'sync').then((v) => {
+      resolved = v;
+    });
+    expect(loadScript).toHaveBeenCalledWith('background', { bundleName: 'u' });
+    expect(resolved).toEqual({ default: 'BG' });
+  });
+
+  test('rejects when getCustomSectionSync throws (sync)', async () => {
+    getCustomSectionSync.mockImplementationOnce(() => {
+      throw new TypeError('lookup failed');
+    });
     waitMock.mockReturnValueOnce({ code: 0, url: 'u' });
 
     const { loadLazyBundle } = await import(
       '../../../src/core/lynx/lazy-bundle'
     );
 
-    await expect(loadLazyBundle('foo', 'sync')).rejects.toThrow(TypeError);
+    await expect(loadLazyBundle('foo', 'sync')).rejects.toThrow(
+      'lookup failed',
+    );
     expect(loadScript).not.toHaveBeenCalled();
   });
 
@@ -999,17 +1020,18 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
     });
   });
 
-  test('rejects when __sectionMap is missing (async)', async () => {
+  test('loads the logical section when the bundle has no __sectionMap (async)', async () => {
     getCustomSectionSync.mockReturnValueOnce(undefined);
     thenMock.mockImplementationOnce((cb) => cb({ code: 0, url: 'u' }));
+    loadScript.mockReturnValueOnce({ default: 'BG' });
+    callLepusMethod.mockImplementationOnce((_n, _p, cb) => cb());
 
     const { loadLazyBundle } = await import(
       '../../../src/core/lynx/lazy-bundle'
     );
 
-    await expect(loadLazyBundle('foo')).rejects.toThrow(TypeError);
-    expect(loadScript).not.toHaveBeenCalled();
-    expect(callLepusMethod).not.toHaveBeenCalled();
+    await expect(loadLazyBundle('foo')).resolves.toEqual({ default: 'BG' });
+    expect(loadScript).toHaveBeenCalledWith('background', { bundleName: 'u' });
   });
 
   test('callLepusMethod throws → reject', async () => {

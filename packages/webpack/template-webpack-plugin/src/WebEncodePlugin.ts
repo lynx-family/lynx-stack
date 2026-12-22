@@ -9,6 +9,7 @@ import type { TasmJSONInfo } from '@lynx-js/web-core/encode';
 
 import {
   LynxTemplatePlugin,
+  SECTION_MAP_KEY,
   isDebug,
   isRsdoctor,
 } from './LynxTemplatePlugin.js';
@@ -242,7 +243,18 @@ export function routeSections(
   const manifest: TasmJSONInfo['manifest'] = {};
   const remainingSections: NonNullable<EncodeOptions['customSections']> = {};
 
-  for (const [name, section] of Object.entries(customSections)) {
+  // Web loads lazy sections by logical name, so undo the native cache hashing.
+  const logicalNames = new Map<string, string>();
+  const sectionMap = customSections[SECTION_MAP_KEY]?.content;
+  if (!isExternalBundle && typeof sectionMap === 'object') {
+    for (const [logicalName, name] of Object.entries(sectionMap)) {
+      logicalNames.set(name as string, logicalName);
+    }
+  }
+
+  for (const [sectionName, section] of Object.entries(customSections)) {
+    if (!isExternalBundle && sectionName === SECTION_MAP_KEY) continue;
+    const name = logicalNames.get(sectionName) ?? sectionName;
     if (section.encoding === 'CSS') {
       const { ruleList } = section.content as { ruleList?: LynxStyleNode[] };
       const globalRules = styleInfo['0'] ??= [];

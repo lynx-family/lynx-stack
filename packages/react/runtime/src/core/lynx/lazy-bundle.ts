@@ -95,8 +95,11 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
     const sectionMap = lynx.getCustomSectionSync(
       SECTION_MAP_KEY,
       bundleName,
-    ) as Record<string, string>;
-    return lynx.loadScript<T>(sectionMap[SECTION_BACKGROUND]!, { bundleName });
+    ) as Record<string, string> | undefined;
+    return lynx.loadScript<T>(
+      sectionMap?.[SECTION_BACKGROUND] ?? SECTION_BACKGROUND,
+      { bundleName },
+    );
   } finally {
     g.globDynamicComponentEntry = previous;
   }

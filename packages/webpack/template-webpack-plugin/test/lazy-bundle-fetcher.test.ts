@@ -22,6 +22,7 @@ import {
   LynxTemplatePlugin,
   WebEncodePlugin,
 } from '../src/index.js';
+import { routeSections } from '../src/WebEncodePlugin.js';
 
 const FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/entry.js';
 const BG_ONLY_FIXTURE_ENTRY = './fixtures/lazy-bundle-fetcher/bg-only.js';
@@ -69,9 +70,9 @@ function captureBeforeEmit() {
 function buildConfig(
   capturePlugin: (compiler: webpack.Compiler) => void,
   mode: 'development' | 'production',
+  entry = FIXTURE_ENTRY,
   normalizeWebManifest = false,
   lazyBundleFetcher: 'FetchBundle' | 'QueryComponent' = 'FetchBundle',
-  entry = FIXTURE_ENTRY,
 ): webpack.Configuration {
   // Each build gets its own temp output dir so parallel/serial test runs
   // don't clobber each other (or the package's `dist/`).
@@ -186,7 +187,13 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     async lazyBundleFetcher => {
       const { captured, plugin } = captureBeforeEmit();
       await runWebpack(
-        buildConfig(plugin, 'production', true, lazyBundleFetcher),
+        buildConfig(
+          plugin,
+          'production',
+          FIXTURE_ENTRY,
+          true,
+          lazyBundleFetcher,
+        ),
       );
       const lazy = captured.find(entry =>
         entry.outputName.startsWith('lazy-bundle/')
@@ -198,14 +205,14 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
 
   test('web-normalized lazy entry remains the background section', async () => {
     const { captured, plugin } = captureBeforeEmit();
-    await runWebpack(buildConfig(plugin, 'production', true));
+    await runWebpack(buildConfig(plugin, 'production', FIXTURE_ENTRY, true));
     const lazy = captured.find((entry) =>
       entry.outputName.startsWith('lazy-bundle/')
     );
 
-    expect(lazy?.customSections['background']?.content).toEqual(
-      expect.any(String),
-    );
+    expect(
+      Object.keys(routeSections(lazy!.customSections as never).manifest),
+    ).toStrictEqual(['/background']);
   });
 
   test('native lazy background contains the executable chunk, not app-service', async () => {
@@ -214,7 +221,9 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
     const lazy = captured.find((entry) =>
       entry.outputName.startsWith('lazy-bundle/')
     );
-    const background = lazy?.customSections['background']?.content;
+    const { background: sectionName } = lazy?.customSections['__sectionMap']
+      ?.content as Record<string, string>;
+    const background = lazy?.customSections[sectionName!]?.content;
 
     expect(lazy?.lazyBundleFetcher).toBeUndefined();
     expect(lazy?.pageConfig).toBeUndefined();
@@ -225,15 +234,7 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
 
   test('background-only lazy bundle emits no-op main-thread section in production', async () => {
     const { captured, plugin } = captureBeforeEmit();
-    await runWebpack(
-      buildConfig(
-        plugin,
-        'production',
-        false,
-        'FetchBundle',
-        BG_ONLY_FIXTURE_ENTRY,
-      ),
-    );
+    await runWebpack(buildConfig(plugin, 'production', BG_ONLY_FIXTURE_ENTRY));
     const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
     const hashedName = (
       lazy?.customSections['__sectionMap']?.content as Record<string, string>
@@ -249,15 +250,7 @@ describe('LynxTemplatePlugin: FetchBundle main-thread bytecode encoding', () => 
 
   test('background-only lazy bundle emits plain no-op main-thread section in development', async () => {
     const { captured, plugin } = captureBeforeEmit();
-    await runWebpack(
-      buildConfig(
-        plugin,
-        'development',
-        false,
-        'FetchBundle',
-        BG_ONLY_FIXTURE_ENTRY,
-      ),
-    );
+    await runWebpack(buildConfig(plugin, 'development', BG_ONLY_FIXTURE_ENTRY));
     const lazy = captured.find((c) => c.outputName.startsWith('lazy-bundle/'));
     const hashedName = (
       lazy?.customSections['__sectionMap']?.content as Record<string, string>

@@ -542,7 +542,7 @@ export class LynxTemplatePlugin {
 
 const SECTION_MAIN_THREAD = 'main-thread';
 const SECTION_BACKGROUND = 'background';
-const SECTION_MAP_KEY = '__sectionMap';
+export const SECTION_MAP_KEY = '__sectionMap';
 const SECTION_HASH_LENGTH = 8;
 
 function shortLayerName(layer: string): string {
