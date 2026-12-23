@@ -29,7 +29,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
     });
 
     const result = await page.evaluate(async () => {
-      await globalThis.__lynxCDPReady;
+      const { getCDPSession } = await globalThis.__lynxCDPReady!;
       const lynxView = document.querySelector('lynx-view') as LynxViewElement;
       lynxView.style.marginLeft = '40px';
       lynxView.style.marginTop = '30px';
@@ -44,7 +44,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
       targetEl.id = 'cdp-e2e-box';
       targetEl.classList.add('cdp-card');
 
-      const cdp = lynxView.cdp;
+      const cdp = getCDPSession(lynxView);
       await cdp.send('DOM.enable');
       await cdp.send('CSS.enable');
       await cdp.send('Overlay.enable');

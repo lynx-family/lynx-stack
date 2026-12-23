@@ -56,38 +56,6 @@ export interface BoxModel {
   height: number;
 }
 
-export interface GetDocumentParams {
-  depth?: number;
-  pierce?: boolean;
-}
-
-export interface GetDocumentResult {
-  root: CDPNode;
-}
-
-export interface GetNodeForLocationParams {
-  x: number;
-  y: number;
-  includeUserAgentShadowDOM?: boolean;
-  ignorePointerEventsNone?: boolean;
-}
-
-export interface GetNodeForLocationResult {
-  backendNodeId: number;
-  frameId: string;
-  nodeId?: number;
-}
-
-export interface GetBoxModelParams {
-  nodeId?: number;
-  backendNodeId?: number;
-  objectId?: string;
-}
-
-export interface GetBoxModelResult {
-  model: BoxModel;
-}
-
 export interface SourceRange {
   startLine: number;
   startColumn: number;
@@ -98,14 +66,6 @@ export interface SourceRange {
 export interface CSSComputedStyleProperty {
   name: string;
   value: string;
-}
-
-export interface GetComputedStyleForNodeParams {
-  nodeId: number;
-}
-
-export interface GetComputedStyleForNodeResult {
-  computedStyle: CSSComputedStyleProperty[];
 }
 
 export type StyleSheetOrigin =
@@ -158,67 +118,18 @@ export interface RuleMatch {
   matchingSelectors: number[];
 }
 
-export interface GetMatchedStylesForNodeParams {
-  nodeId: number;
-}
-
-export interface GetMatchedStylesForNodeResult {
-  inlineStyle?: CSSStyle;
-  matchedCSSRules?: RuleMatch[];
-}
-
-export interface CreateStyleSheetParams {
-  frameId?: string;
-}
-
-export interface CreateStyleSheetResult {
-  styleSheetId: string;
-}
-
-export interface SetStyleSheetTextParams {
-  styleSheetId: string;
-  text: string;
-}
-
-export interface SetStyleSheetTextResult {
-  sourceMapURL?: string;
-}
-
 export interface StyleDeclarationEdit {
   styleSheetId: string;
   range: SourceRange;
   text: string;
 }
 
-export interface SetStyleTextsParams {
-  edits: StyleDeclarationEdit[];
-}
-
-export interface SetStyleTextsResult {
-  styles: CSSStyle[];
-}
-
 export interface HighlightConfig {
   showInfo?: boolean;
-  showStyles?: boolean;
-  showRulers?: boolean;
-  showExtensionLines?: boolean;
   contentColor?: RGBA;
   paddingColor?: RGBA;
   borderColor?: RGBA;
   marginColor?: RGBA;
-  eventTargetColor?: RGBA;
-  shapeColor?: RGBA;
-  shapeMarginColor?: RGBA;
-  cssGridColor?: RGBA;
-}
-
-export interface HighlightNodeParams {
-  highlightConfig: HighlightConfig;
-  nodeId?: number;
-  backendNodeId?: number;
-  objectId?: string;
-  selector?: string;
 }
 
 export interface Viewport {
@@ -229,100 +140,89 @@ export interface Viewport {
   scale?: number;
 }
 
-export interface CaptureScreenshotParams {
-  format?: 'jpeg' | 'png' | 'webp';
-  quality?: number;
-  clip?: Viewport;
-  fromSurface?: boolean;
-  captureBeyondViewport?: boolean;
-  optimizeForSpeed?: boolean;
-}
-
-export interface CaptureScreenshotResult {
-  data: string;
-}
+export type CDPCommand<P, R> = { params: P; result: R };
+export type EmptyResult = Record<string, never>;
+export type EmptyCommand = CDPCommand<
+  Record<string, unknown> | undefined,
+  EmptyResult
+>;
 
 export interface CDPMethodMap {
-  'DOM.enable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'DOM.disable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'DOM.getDocument': {
-    params: GetDocumentParams | undefined;
-    result: GetDocumentResult;
-  };
-  'DOM.getNodeForLocation': {
-    params: GetNodeForLocationParams;
-    result: GetNodeForLocationResult;
-  };
-  'DOM.getBoxModel': {
-    params: GetBoxModelParams;
-    result: GetBoxModelResult;
-  };
-  'CSS.enable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'CSS.disable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'CSS.getComputedStyleForNode': {
-    params: GetComputedStyleForNodeParams;
-    result: GetComputedStyleForNodeResult;
-  };
-  'CSS.getMatchedStylesForNode': {
-    params: GetMatchedStylesForNodeParams;
-    result: GetMatchedStylesForNodeResult;
-  };
-  'CSS.createStyleSheet': {
-    params: CreateStyleSheetParams | undefined;
-    result: CreateStyleSheetResult;
-  };
-  'CSS.setStyleSheetText': {
-    params: SetStyleSheetTextParams;
-    result: SetStyleSheetTextResult;
-  };
-  'CSS.setStyleTexts': {
-    params: SetStyleTextsParams;
-    result: SetStyleTextsResult;
-  };
-  'Overlay.enable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'Overlay.disable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'Overlay.highlightNode': {
-    params: HighlightNodeParams;
-    result: Record<string, never>;
-  };
-  'Overlay.hideHighlight': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'Page.enable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'Page.disable': {
-    params: Record<string, unknown> | undefined;
-    result: Record<string, never>;
-  };
-  'Page.captureScreenshot': {
-    params: CaptureScreenshotParams | undefined;
-    result: CaptureScreenshotResult;
-  };
+  'DOM.enable': EmptyCommand;
+  'DOM.disable': EmptyCommand;
+  'DOM.getDocument': CDPCommand<
+    { depth?: number; pierce?: boolean } | undefined,
+    { root: CDPNode }
+  >;
+  'DOM.getNodeForLocation': CDPCommand<
+    {
+      x: number;
+      y: number;
+      includeUserAgentShadowDOM?: boolean;
+      ignorePointerEventsNone?: boolean;
+    },
+    { backendNodeId: number; frameId: string; nodeId: number }
+  >;
+  'DOM.getBoxModel': CDPCommand<
+    { nodeId?: number; backendNodeId?: number },
+    { model: BoxModel }
+  >;
+  'CSS.enable': EmptyCommand;
+  'CSS.disable': EmptyCommand;
+  'CSS.getComputedStyleForNode': CDPCommand<
+    { nodeId: number },
+    { computedStyle: CSSComputedStyleProperty[] }
+  >;
+  'CSS.getMatchedStylesForNode': CDPCommand<
+    { nodeId: number },
+    { inlineStyle?: CSSStyle; matchedCSSRules?: RuleMatch[] }
+  >;
+  'CSS.createStyleSheet': CDPCommand<
+    { frameId?: string } | undefined,
+    { styleSheetId: string }
+  >;
+  'CSS.setStyleSheetText': CDPCommand<
+    { styleSheetId: string; text: string },
+    { sourceMapURL?: string }
+  >;
+  'CSS.setStyleTexts': CDPCommand<
+    { edits: StyleDeclarationEdit[] },
+    { styles: CSSStyle[] }
+  >;
+  'Overlay.enable': EmptyCommand;
+  'Overlay.disable': EmptyCommand;
+  'Overlay.highlightNode': CDPCommand<
+    {
+      highlightConfig: HighlightConfig;
+      nodeId?: number;
+      backendNodeId?: number;
+      selector?: string;
+    },
+    EmptyResult
+  >;
+  'Overlay.hideHighlight': EmptyCommand;
+  'Page.enable': EmptyCommand;
+  'Page.disable': EmptyCommand;
+  'Page.captureScreenshot': CDPCommand<
+    | {
+      format?: 'jpeg' | 'png' | 'webp';
+      quality?: number;
+      clip?: Viewport;
+    }
+    | undefined,
+    { data: string }
+  >;
 }
 
+export type CDPParams<M extends keyof CDPMethodMap> = CDPMethodMap[M]['params'];
+export type CDPResult<M extends keyof CDPMethodMap> = CDPMethodMap[M]['result'];
+export type CaptureScreenshotParams = NonNullable<
+  CDPParams<'Page.captureScreenshot'>
+>;
+export type CaptureScreenshotResult = CDPResult<'Page.captureScreenshot'>;
+
 export interface CDPEventMap {
-  'DOM.documentUpdated': Record<string, never>;
+  'DOM.documentUpdated': EmptyResult;
 }
 
 export interface CDPRequestMessage {
@@ -374,6 +274,10 @@ export interface ContentViewport {
   height: number;
 }
 
+export interface LynxInspectorHook {
+  reset(notify?: boolean): void;
+}
+
 export interface DOMNodeResolver {
   readonly lynxView: HTMLElement;
   readonly frameId: string;
@@ -385,7 +289,7 @@ export interface DOMNodeResolver {
 }
 
 export interface OverlayController {
-  hideHighlight(): Record<string, never>;
+  hideHighlight(): EmptyResult;
   onDocumentUpdated(): void;
   dispose(): void;
 }
