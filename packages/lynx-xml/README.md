@@ -136,6 +136,25 @@ result includes `resources` in document order. Each entry has a `kind`
 (`main`, `background`, or `style`) and either inline `content` or a resolved
 `src` URL and an `async` flag. Parsing performs no network requests.
 
+Pass the resource list to `transformLynxXMLResources` to remap external
+scripts or styles for one consumer. The resolver receives each URL after
+`<base>` resolution. Inline blocks, declaration order and async flags are
+preserved. The parsed document stays available to other consumers.
+
+```ts
+import { parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
+import { transformLynxXMLResources } from '@lynx-js/lynx-xml/transform';
+
+const doc = parseLynxXMLResources(source);
+if (!doc.success) throw new Error(doc.error.formattedMessage);
+const resources = transformLynxXMLResources(doc.resources, {
+  resolveSrc: (src, resource) =>
+    resource.kind === 'main' && src === 'https://example.org/runtime.js'
+      ? './runtime.js'
+      : src,
+});
+```
+
 Both parse functions expose zero-based UTF-16 half-open source offsets for the
 root `<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and
 for every element in the `<page>` tree (`offset`, `openTagEndOffset`, optional

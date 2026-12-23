@@ -140,6 +140,16 @@ export function parseLynxXML(source: string): LynxXMLParseResult;
 export function parseLynxXMLResources(source: string): LynxXMLResourceDocument | LynxXMLParseFailure;
 
 // @public
+export function transformLynxXMLResources(resources: readonly LynxXMLResource[], input?: TransformLynxXMLResourcesOptions): LynxXMLResource[];
+
+// @public
+export interface TransformLynxXMLResourcesOptions {
+    resolveSrc?: (src: string, resource: Readonly<Extract<LynxXMLResource, {
+        src: string;
+    }>>) => string;
+}
+
+// @public
 export function validateLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): ValidateLynxXMLPageResult;
 
 // @public

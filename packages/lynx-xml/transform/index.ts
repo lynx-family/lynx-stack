@@ -19,4 +19,9 @@ export {
   type LowerLynxXMLPageResult,
   lowerLynxXMLView,
 } from './lowerLynxXMLPage.js';
-export { groupLynxXMLResources, mergeLynxXMLScripts } from './resources.js';
+export {
+  type TransformLynxXMLResourcesOptions,
+  groupLynxXMLResources,
+  mergeLynxXMLScripts,
+  transformLynxXMLResources,
+} from './resources.js';
