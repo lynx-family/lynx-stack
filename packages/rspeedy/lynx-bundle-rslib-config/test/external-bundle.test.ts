@@ -1584,7 +1584,7 @@ describe('without a DSL plugin', () => {
     )
   })
 
-  it('executes interleaved LynXML scripts in thread order and exports the final module', async () => {
+  it('shares declarations within each LynXML thread and runs repeated src tags in order', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'lynxml-scripts-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const card = path.join(root, 'card.lynxml')
@@ -1594,18 +1594,18 @@ describe('without a DSL plugin', () => {
     )
     await fs.promises.writeFile(
       path.join(root, 'init.js'),
-      'globalThis.steps.push("external");',
+      'steps.push("external") // end',
     )
     await fs.promises.writeFile(
       path.join(root, 'result.js'),
-      'const name = "last"; module.exports = globalThis.steps.concat(name);',
+      'function finish() { return steps.concat("last") }',
     )
     await fs.promises.writeFile(
       card,
       `<lynx engine-version="3.9">
         <base href="${pathToFileURL(card).href}"/>
-        <script thread="main">const name = "main"; globalThis.steps = [name]; // end</script>
-        <script thread="background">const name = "background"; globalThis.steps = [name];</script>
+        <script thread="main">const steps = ["main"] // end</script>
+        <script thread="background">const steps = ["background"]</script>
         <script thread="main" src="./init.js"/>
         <style>.title { width: 11px; }</style>
         <style src="./theme.css"/>
@@ -1613,6 +1613,9 @@ describe('without a DSL plugin', () => {
         <style>.title { width: 33px; }</style>
         <script thread="main" src="./result.js"></script>
         <script thread="background" src="./result.js"></script>
+        <script thread="main" src="./init.js"/>
+        <script thread="main">(function () { module.exports = finish() })()</script>
+        <script thread="background">module.exports = finish()</script>
       </lynx>`,
     )
     await build(defineExternalBundleRslibConfig({
@@ -1628,6 +1631,7 @@ describe('without a DSL plugin', () => {
     const host = createLynxmlHost()
     expect(host.runMain(sections['card__main-thread']!)).toEqual([
       'main',
+      'external',
       'external',
       'last',
     ])
@@ -1663,10 +1667,10 @@ describe('without a DSL plugin', () => {
     await fs.promises.writeFile(
       broken,
       `<lynx engine-version="3.9"><page/>
-      <script thread="main">globalThis.failure = 'failed before saving root';</script>
+      <script thread="main">const failure = 'failed before saving root';</script>
       <script thread="main">
         registerIsland(() => ({
-          render() { throw Error(globalThis.failure); },
+          render() { throw Error(failure); },
           dispose() { throw Error('cleanup failed'); }
         }));
       </script></lynx>`,

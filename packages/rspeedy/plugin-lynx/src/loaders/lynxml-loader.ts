@@ -126,20 +126,30 @@ export default async function lynxmlLoader(
   }
   if (section === 'style') return parsed.style ?? ''
 
-  // Only a consumer in this request's loader chain can claim its page.
-  const handler = section === 'main' ? this.lynxmlPage : undefined
-  const claimed = handler
-    && this.loaders.slice(0, this.loaderIndex).some(loader =>
-      loader.path === handler.loader
+  // Read src as text so repeated tags run again and all scripts on a thread
+  // can use earlier declarations. A newline ends trailing line comments and
+  // the semicolon prevents a leading expression from continuing the last one.
+  const scripts = await Promise.all(blocks.map(block => {
+    if (block.src === undefined) return Promise.resolve(block.content)
+    if (block.async) {
+      throw new Error(
+        `${this.resourcePath}: async script src is not supported in synchronous LynXML bundles: ${block.src}`,
+      )
+    }
+    return this.importModule<string>(
+      `${this.resourcePath}.webpack[asset/source]!=!!!${block.src}`,
     )
-  let script = threadScript(
-    this,
-    section,
-    blocks,
-    claimed ? handler.loader : undefined,
-  )
+  }))
+  let script = scripts.join('\n;\n')
   if (section === 'main' && parsed.page) {
-    if (!claimed) {
+    // Only a consumer in this request's loader chain can claim its page.
+    const handler = this.lynxmlPage
+    if (
+      !handler
+      || !this.loaders.slice(0, this.loaderIndex).some(loader =>
+        loader.path === handler.loader
+      )
+    ) {
       throw new Error(
         `${this.resourcePath}: <page> requires a LynXML page transform. Configure the build plugin for this entry.`,
       )
@@ -150,50 +160,12 @@ export default async function lynxmlLoader(
 
   // Each style enters the CSS pipeline in cascade order. Inline URLs resolve
   // relative to the XML, external URLs relative to the stylesheet itself.
+  const loader = this.loaders[this.loaderIndex]!.path
   const styles = parsed.sections.style.map((style, index) => {
-    const request = style.src ?? inlineRequest(this, 'style', index)
+    const options = JSON.stringify({ section: 'style', index })
+    const request = style.src
+      ?? `${this.resourcePath}.css!=!${loader}?${options}!${this.resource}`
     return `require(${JSON.stringify(request)});`
   })
   return `${script}\n;${styles.join('\n')}\n`
-}
-
-function inlineRequest(
-  context: LynxmlLoaderContext,
-  section: LynxXMLResource['kind'],
-  index: number,
-  entryLoader?: string,
-): string {
-  const loader = context.loaders[context.loaderIndex]!.path
-  const options = JSON.stringify({ section, index })
-  const request = `${loader}?${options}!${context.resource}`
-  if (section === 'style') return `${context.resourcePath}.css!=!${request}`
-  const entry = entryLoader ? `${entryLoader}!` : ''
-  return `${context.resourcePath}.__lynxml_script!=!!!${entry}${request}`
-}
-
-// Compile blocks as separate modules. Only the dependency edges are generated,
-// keeping each script's directives, scope and relative imports intact.
-function threadScript(
-  context: LynxmlLoaderContext,
-  section: 'main' | 'background',
-  scripts: LynxXMLResource[],
-  entryLoader?: string,
-): string {
-  if (scripts.length === 0) return ''
-  const single = singleInline(scripts)
-  if (single !== undefined) return single
-
-  return scripts.map((block, index) => {
-    const last = index === scripts.length - 1
-    if (block.src !== undefined && block.async) {
-      throw new Error(
-        `${context.resourcePath}: async script src is not supported in synchronous LynXML bundles: ${block.src}`,
-      )
-    }
-    const request = block.src
-      ?? inlineRequest(context, section, index, last ? entryLoader : undefined)
-    return `${last ? 'module.exports = ' : ''}require(${
-      JSON.stringify(request)
-    });`
-  }).join('\n')
 }

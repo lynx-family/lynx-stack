@@ -26,6 +26,6 @@ Register the LynXML loader in pluginVanilla. List each package-owned loader unde
 
 Use the resolved entry module’s `resourceResolveData.path` for LynXML document lookups so the path matches the loader’s `resourcePath`. Rspack’s `nameForCondition()` can return a virtual `matchResource` path.
 
-Cache the ordered LynXML resources once per compilation and file. Preserve the declaration order within each thread and the stylesheet cascade. Give inline blocks distinct requests, apply the page transform once to the main entry and verify the exports of both threads in a decoded bundle.
+Cache the ordered LynXML resources once per compilation and file. Preserve the declaration order within each thread and the stylesheet cascade. Share declarations across synchronous scripts on the same thread and run repeated script tags in order. Give each inline style a distinct request. Apply the page transform once to the main entry and verify both threads in a decoded bundle.
 
 Apply a single direct LynXML entry's root `config` over `sourceContent.config` before encoding Native and Web external bundles. Count logical entries before thread expansion. When a multi-entry bundle declares LynXML `config`, direct the author to `pluginLynxConfig` in the Rslib config. Inline and imported documents must not contribute settings.

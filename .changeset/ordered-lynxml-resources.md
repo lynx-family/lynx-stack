@@ -2,4 +2,4 @@
 '@lynx-js/rsbuild-plugin': patch
 ---
 
-Support multiple scripts per thread and multiple styles in LynXML bundles. Resolve synchronous `src` dependencies through Rspack and preserve each thread's execution order and the stylesheet cascade.
+Support multiple scripts per thread and multiple styles in LynXML bundles. Inline and external scripts share declarations in thread order, including repeated `src` tags. Styles preserve cascade order.

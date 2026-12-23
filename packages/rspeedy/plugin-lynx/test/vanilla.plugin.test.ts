@@ -78,10 +78,10 @@ describe('LynXML loader', () => {
     rstest.mocked(parseLynxXMLResources).mockClear()
   })
 
-  test('keeps ordered script metadata and extracts each block without rewriting it', async () => {
+  test('shares declarations between inline and external scripts in document order', async () => {
     const compilation = compilationWith()
     const first = '"use strict"; const value = 1; // end'
-    const second = 'const value = 2; module.exports = value'
+    const second = '(function () { module.exports = getValue() })()'
     const source = `<lynx engine-version="4.2">
       <base href="https://example.org/app/"/>
       <script thread="main">${first}</script>
@@ -90,6 +90,9 @@ describe('LynXML loader', () => {
       <script thread="main">${second}</script>
     </lynx>`
     const context = sectionContext(compilation, file, 'main')
+    const external = 'function getValue() { return value }'
+    const read = rstest.fn(async () => external)
+    Object.assign(context, { importModule: read })
     const entry = await lynxmlLoader.call(context, source)
     const url = 'https://example.org/app/init.js?x=1&y=2'
     const doc = await getLynxmlDocument(compilation, file)
@@ -101,11 +104,10 @@ describe('LynXML loader', () => {
     ])
     expect(doc.mainThreadScript).toBeUndefined()
     expect(doc.backgroundThreadScript).toBe('listen()')
-    expect(entry).not.toContain(first)
-    expect(entry).not.toContain(second)
-    const requests = entry.split('\n')
-    expect(requests).toHaveLength(3)
-    expect(requests[1]).toBe(`require("${url}");`)
+    expect(read).toHaveBeenCalledWith(
+      `${file}.webpack[asset/source]!=!!!${url}`,
+    )
+    expect(entry).toBe([first, external, second].join('\n;\n'))
     const load = (index: number) =>
       lynxmlLoader.call(
         Object.assign({}, context, {
