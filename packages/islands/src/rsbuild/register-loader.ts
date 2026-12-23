@@ -10,7 +10,7 @@ const registerLoader: Rspack.LoaderDefinitionFunction = function(
   meta,
 ) {
   // A hoisted binding preserves the script's directives and source positions.
-  if (source.includes('registerIsland')) {
+  if (this.query !== '?background' && source.includes('registerIsland')) {
     source +=
       '\nfunction registerIsland(factory) { module.exports.create = factory; }\n';
   }

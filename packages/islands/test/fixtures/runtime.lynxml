@@ -1,0 +1,30 @@
+<lynx engine-version="3.9">
+  <page><text/></page>
+  <script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js"></script>
+  <script thread="main">
+    let count = 0;
+    let label;
+    LynxRuntime.setDataProcessor(data => Object.assign({}, data, { processed: true }));
+    LynxRuntime.setPageDataGetter(() => LynxRuntime.getInitData());
+    LynxRuntime.onRenderPage((data, options) => {
+      if (!LynxRuntime.getInitData().processed) throw Error('unprocessed input');
+      if (data.fail) throw Error('render failed');
+      const root = options.initPage || __GetPageElement();
+      __SetClasses(root, 'ready-' + __GetElementUniqueID(root));
+    });
+    LynxRuntime.onDestroy(() => __FlushElementTree());
+  </script>
+  <script thread="main">
+    function draw(data) {
+      const pageId = __GetElementUniqueID(__GetPageElement());
+      __SetAttribute(label, 'text', [pageId, ++count, data.title].join('/'));
+      __SetClasses(label, String(__GetElementUniqueID(label)));
+    }
+    LynxRuntime.onRenderPage((data, options) => {
+      const root = options.initPage || __GetPageElement();
+      label = __GetChildren(root)[0];
+      draw(data);
+    });
+    LynxRuntime.onUpdateData(draw);
+  </script>
+</lynx>

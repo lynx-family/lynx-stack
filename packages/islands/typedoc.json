@@ -2,6 +2,7 @@
   "entryPoints": [
     "./src/index.ts",
     "./src/react/index.ts",
+    "./src/runtime/index.ts",
     "./src/rsbuild/index.ts"
   ],
   "tsconfig": "./tsconfig.build.json"

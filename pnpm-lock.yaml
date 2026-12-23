@@ -1928,6 +1928,9 @@ importers:
 
   packages/islands:
     dependencies:
+      '@lynx-js/lynx-runtime':
+        specifier: workspace:*
+        version: link:../lynx/lynx-runtime
       '@lynx-js/lynx-xml':
         specifier: workspace:*
         version: link:../lynx-xml
@@ -1956,6 +1959,9 @@ importers:
       '@rsbuild/core':
         specifier: catalog:rsbuild
         version: 2.3.3(core-js@3.50.0)
+      '@rslib/core':
+        specifier: catalog:rslib
+        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)

@@ -4,9 +4,10 @@
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createRsbuild } from '@rsbuild/core';
 
@@ -21,23 +22,25 @@ const cwd = fileURLToPath(
 );
 const xml = path.join(root, 'format.lynxml');
 const label = path.join(root, 'label.lynxml');
+const runtime = fileURLToPath(new URL('./runtime.lynxml', import.meta.url));
+const paired = fileURLToPath(new URL('./paired.lynxml', import.meta.url));
 const events = path.join(root, 'events.lynxml');
 const explicitImport = path.join(root, 'explicit-import.lynxml');
 const format = await readFile(path.join(cwd, 'xml/format.lynxml'), 'utf8');
+const dependency = path.join(root, 'dependency.js');
 await writeFile(
-  path.join(root, 'dependency.js'),
+  dependency,
   `
 if (typeof __ISLAND__ === 'undefined' || !__ISLAND__) {
   throw Error('DEPENDENCY_PREVIEW_SENTINEL');
 }
-module.exports = true;
 `,
 );
 await writeFile(
   xml,
   format.replace(
     /<script thread="(main|background)">/g,
-    '$&\nrequire("./dependency.js");',
+    `<script thread="$1" src="${pathToFileURL(dependency).href}"></script>\n$&`,
   ).replace(
     'module.exports.create = function () {',
     `if (!__ISLAND__) throw Error('PREVIEW_ONLY_SENTINEL');
@@ -112,7 +115,13 @@ try {
       plugins: [
         pluginReactLynx({ engineVersion: '3.9' }),
         pluginIslands({
-          inline: { format: xml, label, events, explicitImport },
+          inline: {
+            format: xml,
+            label,
+            events,
+            explicitImport,
+            ...legacyHost ? {} : { runtime, paired },
+          },
         }),
         {
           name: 'inspect-inline-compilation',
@@ -188,6 +197,50 @@ try {
     assert(configWarnings[0].includes('pluginLynxConfig()'));
   }
   const modules = [...compilation.modules];
+  if (!legacyHost) {
+    for (const thread of ['mts', 'bts']) {
+      const iife = createRequire(import.meta.url).resolve(
+        `../../lib/iife/${thread}.js`,
+      );
+      const bundled = modules.filter(module => module.resource === iife);
+      assert.equal(bundled.length, 1, iife);
+      assert.equal(bundled[0].loaders.length, 0);
+      assert.equal(
+        String(bundled[0].originalSource().source()),
+        await readFile(iife, 'utf8'),
+      );
+    }
+    for (
+      const [file, thread, first, second] of [
+        [runtime, 'main', 'let count = 0', '++count'],
+        [
+          paired,
+          'background',
+          'const page = LynxRuntime.bindPage()',
+          'page.onDestroy',
+        ],
+      ]
+    ) {
+      const entry = modules.find(module =>
+        module.matchResource === `${file}.__island_${thread}`
+      );
+      assert(entry);
+      const source = String(entry.originalSource().source());
+      assert.equal(source.match(/function\s*\(LynxRuntime\)/g)?.length, 1);
+      assert(
+        source.includes(first)
+          && source.indexOf(first) < source.indexOf(second),
+      );
+      assert(
+        !entry.loaders.some(({ loader }) => loader.includes('swc-loader')),
+      );
+      if (thread === 'main') {
+        assert(source.includes('LynxRuntime.onRenderPage'));
+        assert(source.includes('__GetPageElement'));
+        assert(source.includes('__GetElementUniqueID'));
+      }
+    }
+  }
   for (const file of [xml, label, events, explicitImport]) {
     assert(compilation.fileDependencies.has(file));
     for (const thread of ['main', 'background']) {
