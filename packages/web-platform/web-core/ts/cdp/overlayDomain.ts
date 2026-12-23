@@ -24,18 +24,16 @@ function renderLayer(
   const rule = inner ? ' fill-rule="evenodd"' : '';
   return `<path data-lynx-cdp-layer="${layer}" d="${d}" fill="${fill}"${rule}/>`;
 }
-function formatSelector(node: Node): string {
-  if (node.nodeType !== 1) return node.nodeType === 3 ? '#text' : node.nodeName;
-  const el = node as Element;
+function formatSelector(el: Element): string {
   const classes = [...el.classList].slice(0, 3).map((c) => `.${c}`).join('');
   return `${el.localName}${el.id ? `#${el.id}` : ''}${classes}`;
 }
 function renderTooltip(
-  node: Node,
+  el: Element,
   border: CDP.Quad,
   vp: CDP.ContentViewport,
 ): string {
-  const selector = formatSelector(node);
+  const selector = formatSelector(el);
   const fmt = (v: number) => String(Math.round(v * 100) / 100);
   const dims = `${fmt(border[2] - border[0])} × ${fmt(border[5] - border[1])}`;
   const width = Math.max(
@@ -58,13 +56,11 @@ function renderTooltip(
 }
 
 export class OverlayDomain implements CDP.OverlayController {
-  #active: { node: Node; config: CDP.HighlightConfig } | null = null;
+  #active: { element: Element; config: CDP.HighlightConfig } | null = null;
   #container: HTMLDivElement | null = null;
   #svg: SVGSVGElement | null = null;
   #rafId: number | null = null;
-  #abort: AbortController | null = null;
-  #resizeObserver: ResizeObserver | null = null;
-  #mutationObserver: MutationObserver | null = null;
+  #lastKey = '';
 
   constructor(private readonly dom: CDP.DOMNodeResolver) {}
 
@@ -84,28 +80,14 @@ export class OverlayDomain implements CDP.OverlayController {
   highlightNode(
     params: CDP.CDPParams<'Overlay.highlightNode'>,
   ): CDP.EmptyResult {
-    if (
-      !params?.highlightConfig || typeof params.highlightConfig !== 'object'
-    ) {
-      fail('Missing highlightConfig', -32602);
-    }
-    const root = this.dom.lynxView.shadowRoot ?? this.dom.lynxView;
-    const node =
-      params.nodeId !== undefined || params.backendNodeId !== undefined
-        ? this.dom.resolveNode(params)
-        : params.selector
-        ? root.querySelector(params.selector)
-          ?? fail('Could not find node with given selector')
-        : fail(
-          'Either nodeId, backendNodeId, or selector must be specified',
-          -32602,
-        );
-    if (!node.isConnected) {
+    const element = this.dom.resolveElement(params);
+    if (!element.isConnected) {
       this.hideHighlight();
       fail('Node is detached from document');
     }
-    this.#stopTracking();
-    this.#active = { node, config: params.highlightConfig };
+    if (this.#rafId !== null) cancelAnimationFrame(this.#rafId);
+    this.#rafId = null;
+    this.#active = { element, config: params.highlightConfig };
     const doc = this.dom.lynxView.ownerDocument;
     if (!this.#container) {
       const container = doc.createElement('div');
@@ -118,27 +100,45 @@ export class OverlayDomain implements CDP.OverlayController {
     if (this.#container.parentNode !== doc.documentElement) {
       doc.documentElement.appendChild(this.#container);
     }
-    this.#render();
-    this.#startTracking(node);
+    this.#render(true);
+    this.#rafId = requestAnimationFrame(this.#tick);
     return {};
   }
+
   hideHighlight(): CDP.EmptyResult {
-    this.#stopTracking();
+    if (this.#rafId !== null) cancelAnimationFrame(this.#rafId);
+    this.#rafId = null;
+    this.#lastKey = '';
     this.#container?.remove();
     this.#container = this.#svg = this.#active = null;
     return {};
   }
 
-  #render(): void {
+  #tick = (): void => {
+    if (!this.#active) return;
+    this.#render(false);
+    this.#rafId = requestAnimationFrame(this.#tick);
+  };
+
+  #render(force: boolean): void {
     const active = this.#active, container = this.#container, svg = this.#svg;
     if (!active || !container || !svg) return;
+    if (!active.element.isConnected) {
+      svg.textContent = '';
+      this.#lastKey = '';
+      return;
+    }
     const vp = this.dom.getContentViewport();
+    const r = active.element.getBoundingClientRect();
+    const key =
+      `${vp.left},${vp.top},${vp.width},${vp.height},${r.left},${r.top},${r.width},${r.height}`;
+    if (!force && key === this.#lastKey) return;
+    this.#lastKey = key;
     container.style.cssText =
       `position:fixed;left:${vp.left}px;top:${vp.top}px;width:${vp.width}px;height:${vp.height}px;pointer-events:none;z-index:2147483647;overflow:visible;`;
     let model: CDP.BoxModel;
     try {
-      if (!active.node.isConnected) throw new Error('Detached');
-      model = this.dom.computeBoxModel(active.node);
+      model = this.dom.computeBoxModel(active.element);
     } catch {
       svg.textContent = '';
       return;
@@ -149,61 +149,6 @@ export class OverlayDomain implements CDP.OverlayController {
       + renderLayer('border', cfg.borderColor, model.border, model.padding)
       + renderLayer('padding', cfg.paddingColor, model.padding, model.content)
       + renderLayer('content', cfg.contentColor, model.content)
-      + (cfg.showInfo ? renderTooltip(active.node, model.border, vp) : '');
-  }
-
-  #scheduleRender = (): void => {
-    if (!this.#active || this.#rafId !== null) return;
-    this.#rafId = requestAnimationFrame(() => {
-      this.#rafId = null;
-      this.#render();
-    });
-  };
-
-  #startTracking(target: Node): void {
-    const lv = this.dom.lynxView;
-    const win = lv.ownerDocument.defaultView ?? window;
-    const signal = (this.#abort = new AbortController()).signal;
-    const cap = { capture: true, passive: true, signal };
-    win.addEventListener('scroll', this.#scheduleRender, cap);
-    win.addEventListener('resize', this.#scheduleRender, {
-      passive: true,
-      signal,
-    });
-    const roots = new Set<ShadowRoot>(lv.shadowRoot ? [lv.shadowRoot] : []);
-    for (let cur: Node | null = target; cur;) {
-      if (cur.nodeType === 1 && (cur as HTMLElement).shadowRoot) {
-        roots.add((cur as HTMLElement).shadowRoot!);
-      }
-      if (cur.nodeType === 11 && 'host' in cur) {
-        roots.add(cur as ShadowRoot);
-        cur = (cur as ShadowRoot).host;
-      } else cur = cur === lv ? null : cur.parentNode;
-    }
-    for (const sr of roots) {
-      sr.addEventListener('scroll', this.#scheduleRender, cap);
-      sr.addEventListener('lynxscroll', this.#scheduleRender, cap);
-    }
-    const ro =
-      (this.#resizeObserver = new ResizeObserver(this.#scheduleRender));
-    ro.observe(lv);
-    const page = lv.shadowRoot?.querySelector('[part="page"]');
-    if (page) ro.observe(page);
-    if (target.nodeType === 1) ro.observe(target as Element);
-    this.#mutationObserver = new MutationObserver(this.#scheduleRender);
-    this.#mutationObserver.observe(lv.shadowRoot ?? lv, {
-      attributes: true,
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-  }
-  #stopTracking(): void {
-    if (this.#rafId !== null) cancelAnimationFrame(this.#rafId);
-    this.#rafId = null;
-    this.#abort?.abort();
-    this.#resizeObserver?.disconnect();
-    this.#mutationObserver?.disconnect();
-    this.#abort = this.#resizeObserver = this.#mutationObserver = null;
+      + (cfg.showInfo ? renderTooltip(active.element, model.border, vp) : '');
   }
 }

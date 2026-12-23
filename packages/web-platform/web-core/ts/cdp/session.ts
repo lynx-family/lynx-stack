@@ -10,8 +10,6 @@ import {
   CDPProtocolError,
   type CDPEventMap,
   type CDPMethodMap,
-  type CDPRequestMessage,
-  type CDPResponseMessage,
   type LynxInspectorHook,
 } from './types.js';
 
@@ -30,7 +28,6 @@ export class LynxCDPSession {
   readonly #handlers: CommandRegistry;
   readonly #domains: Array<{ dispose(): void }>;
   readonly #events = new Map<keyof CDPEventMap, Set<(p: unknown) => void>>();
-  readonly #messages = new Set<(raw: string) => void>();
   readonly #inspector: LynxInspectorHook;
   #disposed = false;
 
@@ -70,15 +67,8 @@ export class LynxCDPSession {
       'Page.captureScreenshot': (p) => page.captureScreenshot(p),
     };
 
-    const host = lynxView as InspectableLynxView;
-    const previousInspector = host.inspector;
-    this.#inspector = {
-      reset(notify = true) {
-        previousInspector?.reset(notify);
-        dom.reset(notify);
-      },
-    };
-    host.inspector = this.#inspector;
+    this.#inspector = { reset: (notify = true) => dom.reset(notify) };
+    (lynxView as InspectableLynxView).inspector = this.#inspector;
   }
 
   get isDisposed(): boolean {
@@ -104,42 +94,6 @@ export class LynxCDPSession {
     return handler(params ?? {});
   }
 
-  handleMessage(message: string): Promise<string>;
-  handleMessage(message: CDPRequestMessage): Promise<CDPResponseMessage>;
-  async handleMessage(
-    message: string | CDPRequestMessage,
-  ): Promise<string | CDPResponseMessage> {
-    const asString = typeof message === 'string';
-    let req: CDPRequestMessage;
-    try {
-      req = asString ? (JSON.parse(message) as CDPRequestMessage) : message;
-    } catch {
-      return this.#deliver(
-        { id: 0, error: { code: -32700, message: 'Parse error' } },
-        true,
-      );
-    }
-    const sid = req?.sessionId !== undefined
-      ? { sessionId: req.sessionId }
-      : {};
-    if (!req || typeof req !== 'object' || typeof req.method !== 'string') {
-      const id = typeof req?.id === 'number' ? req.id : 0;
-      const error = { code: -32600, message: 'Invalid Request' };
-      return this.#deliver({ id, error, ...sid }, asString);
-    }
-    try {
-      const result = await this.send(req.method, req.params);
-      return this.#deliver({ id: req.id, result, ...sid }, asString);
-    } catch (err) {
-      const code = err instanceof CDPProtocolError ? err.code : -32000;
-      const msg = err instanceof Error ? err.message : String(err);
-      return this.#deliver(
-        { id: req.id, error: { code, message: msg }, ...sid },
-        asString,
-      );
-    }
-  }
-
   on<E extends keyof CDPEventMap>(
     event: E,
     listener: (params: CDPEventMap[E]) => void,
@@ -159,11 +113,6 @@ export class LynxCDPSession {
     if (set?.size === 0) this.#events.delete(event);
   }
 
-  onMessage(listener: (rawJsonMessage: string) => void): () => void {
-    this.#messages.add(listener);
-    return () => void this.#messages.delete(listener);
-  }
-
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
@@ -171,19 +120,6 @@ export class LynxCDPSession {
     if (host.inspector === this.#inspector) delete host.inspector;
     for (const domain of this.#domains) domain.dispose();
     this.#events.clear();
-    this.#messages.clear();
-  }
-
-  #deliver(
-    payload: object,
-    asString: boolean,
-  ): string | CDPResponseMessage {
-    if (asString || this.#messages.size > 0) {
-      const raw = JSON.stringify(payload);
-      for (const listener of [...this.#messages]) listener(raw);
-      if (asString) return raw;
-    }
-    return payload as CDPResponseMessage;
   }
 
   #emitEvent<E extends keyof CDPEventMap>(
@@ -194,9 +130,6 @@ export class LynxCDPSession {
     const listeners = this.#events.get(event);
     if (listeners) {
       for (const listener of [...listeners]) listener(params);
-    }
-    if (this.#messages.size > 0) {
-      void this.#deliver({ method: event, params }, false);
     }
   }
 }

@@ -16,8 +16,6 @@ type EmitEvent = <E extends keyof CDP.CDPEventMap>(
 
 let nextFrameCounter = 1;
 const INTERNAL_PLUMBING_TAGS = new Set(['iframe', 'link', 'style']);
-const IGNORE_POINTER_EVENTS_CSS =
-  `*:not([${CDP_OVERLAY_ATTRIBUTE}]):not([${CDP_OVERLAY_ATTRIBUTE}] *){pointer-events:auto!important}`;
 
 function fail(message: string, code = -32000): never {
   throw new CDPProtocolError(message, code);
@@ -27,48 +25,29 @@ function createQuad(l: number, t: number, r: number, b: number): CDP.Quad {
 }
 function insetQuad(
   box: CDP.Quad,
-  style: CSSStyleDeclaration | null,
-  property: 'border' | 'padding' | 'margin',
+  style: CSSStyleDeclaration,
+  prop: 'border' | 'padding' | 'margin',
 ): CDP.Quad {
-  if (!style) return [...box] as CDP.Quad;
-  const suffix = property === 'border' ? '-width' : '';
-  const sign = property === 'margin' ? -1 : 1;
+  const suf = prop === 'border' ? '-width' : '', k = prop === 'margin' ? -1 : 1;
   const edge = (side: string) =>
-    (Number.parseFloat(style.getPropertyValue(`${property}-${side}${suffix}`))
-      || 0) * sign;
-  const left = box[0] + edge('left'), top = box[1] + edge('top');
-  const right = Math.max(left, box[2] - edge('right'));
-  return createQuad(left, top, right, Math.max(top, box[5] - edge('bottom')));
+    (Number.parseFloat(style.getPropertyValue(`${prop}-${side}${suf}`)) || 0)
+    * k;
+  const l = box[0] + edge('left'), t = box[1] + edge('top');
+  const r = Math.max(l, box[2] - edge('right'));
+  return createQuad(l, t, r, Math.max(t, box[5] - edge('bottom')));
 }
-function getRangeRect(node: Node): DOMRect {
-  const range = node.ownerDocument!.createRange();
-  range.selectNodeContents(node);
-  return range.getBoundingClientRect();
-}
-const isHiddenElement = (element: Element, isShadowRootChild: boolean) =>
-  element.hasAttribute(CDP_OVERLAY_ATTRIBUTE)
-  || element.hasAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE)
-  || (isShadowRootChild && INTERNAL_PLUMBING_TAGS.has(element.localName));
-function getFilteredChildren(parent: Node, isShadowRoot: boolean): Node[] {
-  return Array.from(parent.childNodes).filter((child) =>
-    child.nodeType === 1
-      ? !isHiddenElement(child as Element, isShadowRoot)
-      : child.nodeType === 3
-      ? (isShadowRoot
-        ? (child.nodeValue ?? '').trim() !== ''
-        : child.nodeValue !== '')
-      : !isShadowRoot && child.nodeType === 8
+const isHiddenElement = (el: Element, isShadowRootChild: boolean) =>
+  el.hasAttribute(CDP_OVERLAY_ATTRIBUTE)
+  || el.hasAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE)
+  || (isShadowRootChild && INTERNAL_PLUMBING_TAGS.has(el.localName));
+const getFilteredChildren = (parent: Node, isShadowRoot: boolean) =>
+  Array.from(parent.childNodes).filter((c) =>
+    c.nodeType === 1
+      ? !isHiddenElement(c as Element, isShadowRoot)
+      : c.nodeType === 3
+      ? (isShadowRoot ? (c.nodeValue ?? '').trim() !== '' : c.nodeValue !== '')
+      : !isShadowRoot && c.nodeType === 8
   );
-}
-function isInsideLynxView(lynxView: HTMLElement, node: Node): boolean {
-  const shadowRoot = lynxView.shadowRoot;
-  if (!shadowRoot) return node !== lynxView && lynxView.contains(node);
-  for (let root = node.getRootNode(); root.nodeType === 11 && 'host' in root;) {
-    if (root === shadowRoot) return true;
-    root = (root as ShadowRoot).host.getRootNode();
-  }
-  return false;
-}
 
 export class DOMDomain implements CDP.DOMNodeResolver {
   readonly frameId = `lynx-frame-${nextFrameCounter++}`;
@@ -133,7 +112,7 @@ export class DOMDomain implements CDP.DOMNodeResolver {
   getBoxModel(
     params: CDP.CDPParams<'DOM.getBoxModel'>,
   ): CDP.CDPResult<'DOM.getBoxModel'> {
-    return { model: this.computeBoxModel(this.resolveNode(params)) };
+    return { model: this.computeBoxModel(this.resolveElement(params)) };
   }
   resolveElement(params: { nodeId?: number; backendNodeId?: number }): Element {
     const node = this.resolveNode(params);
@@ -143,173 +122,112 @@ export class DOMDomain implements CDP.DOMNodeResolver {
   }
   resolveNode(params: { nodeId?: number; backendNodeId?: number }): Node {
     const { nodeId, backendNodeId } = params;
-    const id = nodeId ?? backendNodeId
-      ?? fail('Missing nodeId or backendNodeId', -32602);
-    if (
-      nodeId !== undefined && backendNodeId !== undefined
-      && nodeId !== backendNodeId
-    ) {
-      fail('Could not find node with given id');
-    }
-    return this.#idToNode.get(id) ?? fail('Could not find node with given id');
+    const id = nodeId ?? backendNodeId;
+    const mismatch = nodeId !== undefined && backendNodeId !== undefined
+      && nodeId !== backendNodeId;
+    return (!mismatch && id !== undefined ? this.#idToNode.get(id) : undefined)
+      ?? fail('Could not find node with given id');
   }
   getDocument(
     params?: CDP.CDPParams<'DOM.getDocument'>,
   ): CDP.CDPResult<'DOM.getDocument'> {
-    const depth = params?.depth ?? 1;
-    if (!Number.isInteger(depth) || depth < -1) fail('Invalid depth', -32602);
-    return {
-      root: this.#serializeNode(this.#docRoot, depth, Boolean(params?.pierce)),
-    };
+    const d = params?.depth ?? 1, p = Boolean(params?.pierce);
+    return { root: this.#serializeNode(this.#docRoot, d, p) };
   }
   getNodeForLocation(
     params: CDP.CDPParams<'DOM.getNodeForLocation'>,
   ): CDP.CDPResult<'DOM.getNodeForLocation'> {
-    if (!Number.isFinite(params?.x) || !Number.isFinite(params?.y)) {
-      fail('Invalid location coordinates', -32602);
-    }
+    const sr = this.lynxView.shadowRoot
+      ?? fail('Could not find node at given location');
     const vp = this.getContentViewport();
     const clientX = vp.left + params.x, clientY = vp.top + params.y;
-    const ignorePE = Boolean(params.ignorePointerEventsNone);
-    const root = this.lynxView.shadowRoot ?? this.lynxView.ownerDocument;
-    let hit = this.#hitTest(root, clientX, clientY, ignorePE)
+    let hit = this.#hitTest(sr, clientX, clientY)
       ?? fail('Could not find node at given location');
     if (params.includeUserAgentShadowDOM) {
-      for (let sr = (hit as HTMLElement).shadowRoot; sr;) {
-        const inner = this.#hitTest(sr, clientX, clientY, ignorePE);
+      for (let innerSR = (hit as HTMLElement).shadowRoot; innerSR;) {
+        const inner = this.#hitTest(innerSR, clientX, clientY);
         if (!inner || inner === hit) break;
-        sr = ((hit = inner) as HTMLElement).shadowRoot;
+        innerSR = ((hit = inner) as HTMLElement).shadowRoot;
       }
     }
     const nodeId = this.getNodeId(hit);
     return { backendNodeId: nodeId, frameId: this.frameId, nodeId };
   }
-  computeBoxModel(node: Node): CDP.BoxModel {
-    const style = node.nodeType === 1
-      ? getComputedStyle(node as Element)
-      : null;
-    if ((node.nodeType !== 3 && !style) || style?.display === 'none') {
-      fail('Could not compute box model.');
-    }
-    let rect = style
-      ? (node as Element).getBoundingClientRect()
-      : getRangeRect(node);
-    if (style?.display === 'contents' && !rect.width && !rect.height) {
-      rect = getRangeRect(node);
-    }
-    const vp = this.getContentViewport();
+  computeBoxModel(element: Element): CDP.BoxModel {
+    const style = getComputedStyle(element);
+    if (style.display === 'none') fail('Could not compute box model.');
+    const r = element.getBoundingClientRect(), vp = this.getContentViewport();
     const border = createQuad(
-      rect.left - vp.left,
-      rect.top - vp.top,
-      rect.right - vp.left,
-      rect.bottom - vp.top,
+      r.left - vp.left,
+      r.top - vp.top,
+      r.right - vp.left,
+      r.bottom - vp.top,
     );
     const padding = insetQuad(border, style, 'border');
-    const content = insetQuad(padding, style, 'padding');
-    const margin = insetQuad(border, style, 'margin');
-    const width = Math.round(rect.width), height = Math.round(rect.height);
+    const content = insetQuad(padding, style, 'padding'),
+      margin = insetQuad(border, style, 'margin');
+    const width = Math.round(r.width), height = Math.round(r.height);
     return { content, padding, border, margin, width, height };
   }
 
   #handleLoad = (): void => this.reset(true);
-
   #serializeNode(
     node: Node,
     depth: number,
     pierce: boolean,
     parentId?: number,
   ): CDP.CDPNode {
-    const isDocument = node === this.#docRoot;
-    const isElement = !isDocument && node.nodeType === 1;
-    const isShadowRoot = !isDocument && node.nodeType === 11;
+    const isDoc = node === this.#docRoot;
+    const isEl = !isDoc && node.nodeType === 1;
+    const isSR = !isDoc && node.nodeType === 11;
     const nodeId = this.getNodeId(node);
-    const serialized: CDP.CDPNode = {
+    const out: CDP.CDPNode = {
       nodeId,
       ...(parentId !== undefined && { parentId }),
       backendNodeId: nodeId,
-      nodeType: isDocument ? 9 : node.nodeType,
-      nodeName: isDocument ? '#document' : node.nodeName,
-      localName: isElement ? (node as Element).localName : '',
-      nodeValue: isElement || isShadowRoot || isDocument
-        ? ''
-        : (node.nodeValue ?? ''),
+      nodeType: isDoc ? 9 : node.nodeType,
+      nodeName: isDoc ? '#document' : node.nodeName,
+      localName: isEl ? (node as Element).localName : '',
+      nodeValue: isEl || isSR || isDoc ? '' : (node.nodeValue ?? ''),
     };
-    if (!isDocument && !isElement && !isShadowRoot) return serialized;
-    const isNestedLynx = isShadowRoot
-      && (node as ShadowRoot).host.localName === 'lynx-view';
-    const childNodes = getFilteredChildren(
-      isDocument ? (this.lynxView.shadowRoot ?? this.lynxView) : node,
-      isDocument || isNestedLynx,
-    );
-    serialized.childNodeCount = childNodes.length;
-    if (depth !== 0) {
-      const nextDepth = depth > 0 ? depth - 1 : -1;
-      serialized.children = childNodes.map((child) =>
-        this.#serializeNode(child, nextDepth, pierce, nodeId)
-      );
-    }
-    if (isDocument) {
+    if (!isDoc && !isEl && !isSR) return out;
+    const sr = this.lynxView.shadowRoot;
+    const kids = isDoc
+      ? (sr ? getFilteredChildren(sr, true) : [])
+      : getFilteredChildren(node, false);
+    const sub = (c: Node, d: number) =>
+      this.#serializeNode(c, d, pierce, nodeId);
+    const nextDepth = depth > 0 ? depth - 1 : -1;
+    out.childNodeCount = kids.length;
+    if (depth !== 0) out.children = kids.map((c) => sub(c, nextDepth));
+    if (isDoc) {
       const doc = this.lynxView.ownerDocument;
-      const lynxUrl = (this.lynxView as { url?: string }).url;
-      serialized.documentURL = lynxUrl
-        || this.lynxView.getAttribute('url') || doc.URL;
-      serialized.baseURL = doc.baseURI;
-      serialized.xmlVersion = '';
-      return serialized;
+      const url = (this.lynxView as { url?: string }).url;
+      out.documentURL = url || this.lynxView.getAttribute('url') || doc.URL;
+      out.baseURL = doc.baseURI;
+      out.xmlVersion = '';
+      return out;
     }
-    if (isShadowRoot) {
-      return { ...serialized, shadowRootType: (node as ShadowRoot).mode };
-    }
-    const element = node as Element;
-    const shadowRoot = (element as HTMLElement).shadowRoot;
-    serialized.attributes = [...element.attributes].flatMap((
-      a,
-    ) => [a.name, a.value]);
-    if (pierce && shadowRoot) {
-      serialized.shadowRoots = [
-        this.#serializeNode(shadowRoot, depth, pierce, nodeId),
-      ];
-    }
-    if (element.localName === 'slot') {
-      const assigned = (element as HTMLSlotElement).assignedNodes();
-      serialized.distributedNodes = assigned.map((n) => ({
-        nodeType: n.nodeType,
-        nodeName: n.nodeName,
-        backendNodeId: this.getNodeId(n),
-      }));
-    }
-    return serialized;
-  }
-
-  #hitTest(
-    root: Document | ShadowRoot,
-    clientX: number,
-    clientY: number,
-    ignorePointerEvents: boolean,
-  ): Element | null {
-    let styleElement: HTMLStyleElement | undefined;
-    if (ignorePointerEvents) {
-      styleElement = this.lynxView.ownerDocument.createElement('style');
-      styleElement.setAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE, 'true');
-      styleElement.textContent = IGNORE_POINTER_EVENTS_CSS;
-      (root.nodeType === 9 ? (root as Document).head : root).appendChild(
-        styleElement,
+    if (isSR) return { ...out, shadowRootType: (node as ShadowRoot).mode };
+    const el = node as Element, elSR = (el as HTMLElement).shadowRoot;
+    out.attributes = [...el.attributes].flatMap((a) => [a.name, a.value]);
+    if (pierce && elSR) out.shadowRoots = [sub(elSR, depth)];
+    if (el.localName === 'slot') {
+      out.distributedNodes = (el as HTMLSlotElement).assignedNodes().map(
+        (n) => ({
+          nodeType: n.nodeType,
+          nodeName: n.nodeName,
+          backendNodeId: this.getNodeId(n),
+        }),
       );
     }
-    try {
-      const isLynxShadow = root === this.lynxView.shadowRoot;
-      return root.elementsFromPoint(clientX, clientY).find((element) =>
-        element !== this.lynxView
-        && !element.closest(`[${CDP_OVERLAY_ATTRIBUTE}]`)
-        && !isHiddenElement(
-          element,
-          isLynxShadow && element.parentNode === root,
-        )
-        && (root.nodeType !== 11 || root.contains(element))
-        && isInsideLynxView(this.lynxView, element)
-      ) ?? null;
-    } finally {
-      styleElement?.remove();
-    }
+    return out;
+  }
+  #hitTest(root: ShadowRoot, clientX: number, clientY: number): Element | null {
+    const isLynxShadow = root === this.lynxView.shadowRoot;
+    return root.elementsFromPoint(clientX, clientY).find((el) =>
+      root.contains(el)
+      && !isHiddenElement(el, isLynxShadow && el.parentNode === root)
+    ) ?? null;
   }
 }

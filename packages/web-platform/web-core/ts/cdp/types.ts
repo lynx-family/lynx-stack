@@ -68,11 +68,7 @@ export interface CSSComputedStyleProperty {
   value: string;
 }
 
-export type StyleSheetOrigin =
-  | 'injected'
-  | 'user-agent'
-  | 'inspector'
-  | 'regular';
+export type StyleSheetOrigin = 'inspector' | 'regular';
 
 export interface SelectorValue {
   text: string;
@@ -87,10 +83,7 @@ export interface CSSProperty {
   name: string;
   value: string;
   important?: boolean;
-  implicit?: boolean;
   text?: string;
-  parsedOk?: boolean;
-  disabled?: boolean;
 }
 
 export interface ShorthandEntry {
@@ -155,12 +148,7 @@ export interface CDPMethodMap {
     { root: CDPNode }
   >;
   'DOM.getNodeForLocation': CDPCommand<
-    {
-      x: number;
-      y: number;
-      includeUserAgentShadowDOM?: boolean;
-      ignorePointerEventsNone?: boolean;
-    },
+    { x: number; y: number; includeUserAgentShadowDOM?: boolean },
     { backendNodeId: number; frameId: string; nodeId: number }
   >;
   'DOM.getBoxModel': CDPCommand<
@@ -196,7 +184,6 @@ export interface CDPMethodMap {
       highlightConfig: HighlightConfig;
       nodeId?: number;
       backendNodeId?: number;
-      selector?: string;
     },
     EmptyResult
   >;
@@ -223,34 +210,6 @@ export type CaptureScreenshotResult = CDPResult<'Page.captureScreenshot'>;
 
 export interface CDPEventMap {
   'DOM.documentUpdated': EmptyResult;
-}
-
-export interface CDPRequestMessage {
-  id: number;
-  method: string;
-  params?: Record<string, unknown>;
-  sessionId?: string;
-}
-
-export interface CDPErrorObject {
-  code: number;
-  message: string;
-  data?: unknown;
-}
-
-export interface CDPResponseMessage {
-  id: number;
-  result?: unknown;
-  error?: CDPErrorObject;
-  sessionId?: string;
-}
-
-export interface CDPEventMessage<
-  E extends keyof CDPEventMap = keyof CDPEventMap,
-> {
-  method: E;
-  params: CDPEventMap[E];
-  sessionId?: string;
 }
 
 export class CDPProtocolError extends Error {
@@ -285,7 +244,7 @@ export interface DOMNodeResolver {
   resolveElement(params: { nodeId?: number; backendNodeId?: number }): Element;
   getNodeId(node: Node): number;
   getContentViewport(): ContentViewport;
-  computeBoxModel(node: Node): BoxModel;
+  computeBoxModel(element: Element): BoxModel;
 }
 
 export interface OverlayController {

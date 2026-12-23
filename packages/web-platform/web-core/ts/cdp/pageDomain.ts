@@ -31,8 +31,8 @@ type CroppableVideoTrack = MediaStreamTrack & {
   cropTo?: (cropTarget: CropTargetToken | null) => Promise<void>;
 };
 
-function fail(message: string, code = -32000): never {
-  throw new CDPProtocolError(message, code);
+function fail(message: string): never {
+  throw new CDPProtocolError(message, -32000);
 }
 
 function stopStreamTracks(stream: MediaStream): void {
@@ -68,37 +68,13 @@ export class PageDomain {
     params?: CaptureScreenshotParams,
   ): Promise<CaptureScreenshotResult> {
     const { format = 'png', quality, clip } = params ?? {};
-    if (!['png', 'jpeg', 'webp'].includes(format)) {
-      fail(`Invalid screenshot format: ${String(format)}`, -32602);
-    }
-    if (
-      quality !== undefined
-      && !(typeof quality === 'number' && quality >= 0 && quality <= 100)
-    ) {
-      fail('quality must be between 0 and 100', -32602);
-    }
     const clipScale = clip?.scale ?? 1;
-    if (clip) {
-      const { x, y, width, height } = clip;
-      const isValidClip = [x, y, width, height, clipScale].every(
-        Number.isFinite,
-      )
-        && width > 0
-        && height > 0
-        && clipScale > 0;
-      if (!isValidClip) {
-        fail('Invalid clip dimensions', -32602);
-      }
-    }
 
     const stream = await this.#getStream();
     const lynxView = this.#dom.lynxView;
     const doc = lynxView.ownerDocument;
-    const overlaySelector = `[${CDP_OVERLAY_ATTRIBUTE}]`;
     const overlays = [
-      ...doc.querySelectorAll<HTMLElement>(overlaySelector),
-      ...(lynxView.shadowRoot?.querySelectorAll<HTMLElement>(overlaySelector)
-        ?? []),
+      ...doc.querySelectorAll<HTMLElement>(`[${CDP_OVERLAY_ATTRIBUTE}]`),
     ];
     const previousVisibility = overlays.map((overlay) => {
       const visibility = overlay.style.visibility;
