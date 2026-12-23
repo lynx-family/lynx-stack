@@ -36,7 +36,10 @@ function stopStreamTracks(stream: MediaStream): void {
 export class PageDomain {
   readonly #dom: DOMNodeResolver;
   #stream: MediaStream | null = null;
+  #streamPromise: Promise<MediaStream> | null = null;
   #cropTarget: CropTargetToken | null = null;
+  #streamGeneration = 0;
+  #disposed = false;
 
   constructor(dom: DOMNodeResolver) {
     this.#dom = dom;
@@ -52,6 +55,7 @@ export class PageDomain {
   }
 
   dispose(): void {
+    this.#disposed = true;
     this.#stopStream();
     this.#cropTarget = null;
   }
@@ -82,6 +86,9 @@ export class PageDomain {
       video.autoplay = true;
       video.srcObject = stream;
       await this.#waitForFrame(video);
+      if (this.#disposed) {
+        fail('Session disposed');
+      }
 
       const { videoWidth, videoHeight } = video;
       if (videoWidth <= 0 || videoHeight <= 0) {
@@ -135,16 +142,44 @@ export class PageDomain {
   }
 
   #stopStream(): void {
+    this.#streamGeneration += 1;
+    this.#streamPromise = null;
     if (!this.#stream) return;
     stopStreamTracks(this.#stream);
     this.#stream = null;
   }
 
   async #getStream(): Promise<MediaStream> {
+    if (this.#disposed) {
+      fail('Session disposed');
+    }
     if (this.#stream?.getVideoTracks()[0]?.readyState === 'live') {
       return this.#stream;
     }
-    this.#stopStream();
+    if (this.#streamPromise) {
+      return this.#streamPromise;
+    }
+    if (this.#stream) {
+      stopStreamTracks(this.#stream);
+      this.#stream = null;
+    }
+
+    const generation = ++this.#streamGeneration;
+    const pending = this.#acquireStream(generation).finally(() => {
+      if (this.#streamPromise === pending) {
+        this.#streamPromise = null;
+      }
+    });
+    this.#streamPromise = pending;
+    return pending;
+  }
+
+  async #acquireStream(generation: number): Promise<MediaStream> {
+    const abortIfStale = (stream: MediaStream): void => {
+      if (!this.#disposed && generation === this.#streamGeneration) return;
+      stopStreamTracks(stream);
+      fail(this.#disposed ? 'Session disposed' : 'Page domain disabled');
+    };
 
     const getDisplayMedia = navigator.mediaDevices?.getDisplayMedia;
     if (!getDisplayMedia) {
@@ -179,6 +214,7 @@ export class PageDomain {
         }`,
       );
     }
+    abortIfStale(stream);
 
     const videoTrack = stream.getVideoTracks()[0] as
       | CroppableVideoTrack
@@ -191,10 +227,16 @@ export class PageDomain {
     }
 
     try {
-      this.#cropTarget ??= await cropTargetApi.fromElement(this.#dom.lynxView);
-      await videoTrack.cropTo(this.#cropTarget);
+      const cropTarget = this.#cropTarget
+        ?? (await cropTargetApi.fromElement(this.#dom.lynxView));
+      await videoTrack.cropTo(cropTarget);
+      abortIfStale(stream);
+      this.#cropTarget = cropTarget;
     } catch (error) {
       stopStreamTracks(stream);
+      if (error instanceof CDPProtocolError) {
+        throw error;
+      }
       fail(
         `Region Capture failed: ${
           error instanceof Error ? error.message : String(error)

@@ -263,6 +263,11 @@ export class CSSDomain {
   }
 
   onDocumentUpdated(): void {
+    for (const styleElement of this.#createdInspectors) {
+      if (!styleElement.isConnected) {
+        this.#createdInspectors.delete(styleElement);
+      }
+    }
     this.#sheets.clear();
     this.#sourceToId = new WeakMap();
   }

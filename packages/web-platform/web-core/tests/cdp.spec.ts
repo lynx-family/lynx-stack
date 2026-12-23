@@ -702,6 +702,14 @@ describe('@lynx-js/web-core/cdp', () => {
         text: 'view .item { padding: 12rpx; }',
       });
       expect(lazyStyle.textContent).toContain('[l-e-name="lazy.js"]');
+
+      // Detached inspector <style> elements are pruned on document reset rather than retained until dispose
+      const removeSpy = rstest.spyOn(inspectorEl, 'remove');
+      shadowRoot.innerHTML = '';
+      session.lynxView.dispatchEvent(new Event('load'));
+      removeSpy.mockClear();
+      session.dispose();
+      expect(removeSpy).not.toHaveBeenCalled();
     });
 
     test.each(['inline:1', 'missing-sheet'])(
@@ -1336,12 +1344,14 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(mocks.cropTargetFromElement).toHaveBeenCalledTimes(1);
     });
 
-    test('Page.captureScreenshot caches live stream, re-acquires after track end, and stops tracks on Page.disable / dispose', async () => {
+    test('Page.captureScreenshot deduplicates concurrent acquisitions, caches live stream, re-acquires after track end, and stops pending/active tracks on disable or dispose', async () => {
       const { session } = createTestSession(true);
       const mocks = setupCaptureMocks();
 
-      await session.send('Page.captureScreenshot');
-      await session.send('Page.captureScreenshot');
+      await Promise.all([
+        session.send('Page.captureScreenshot'),
+        session.send('Page.captureScreenshot'),
+      ]);
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(1);
 
       const token = await mocks.cropTargetFromElement.mock.results[0]!.value;
@@ -1362,6 +1372,24 @@ describe('@lynx-js/web-core/cdp', () => {
       await session.send('Page.captureScreenshot');
       session.dispose();
       expect(mocks.createdStreams[3]!.track.stop).toHaveBeenCalledTimes(1);
+
+      // Disposing while getDisplayMedia is still pending stops the late stream immediately
+      const { session: pendingSession } = createTestSession(true);
+      let resolvePrompt!: (stream: MediaStream) => void;
+      const lateEntry = createMockStream();
+      setProp(globalThis.navigator, 'mediaDevices', {
+        getDisplayMedia: rstest.fn(
+          () =>
+            new Promise<MediaStream>((resolve) => {
+              resolvePrompt = resolve;
+            }),
+        ),
+      });
+      const pendingCapture = pendingSession.send('Page.captureScreenshot');
+      pendingSession.dispose();
+      resolvePrompt(lateEntry.stream);
+      await expectProtocolError(pendingCapture, -32000, 'Session disposed');
+      expect(lateEntry.track.stop).toHaveBeenCalledTimes(1);
     });
 
     test.each([
