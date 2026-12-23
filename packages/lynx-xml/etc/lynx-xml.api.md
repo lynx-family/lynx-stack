@@ -5,7 +5,13 @@
 ```ts
 
 // @public
-export function compileLynxXMLPage(source: string): CompileLynxXMLPageResult;
+export function compileLynxXMLPage(source: string, options?: CompileLynxXMLPageOptions): CompileLynxXMLPageResult;
+
+// @public
+export interface CompileLynxXMLPageOptions {
+    mergeResources?: boolean;
+    preservePage?: boolean;
+}
 
 // @public
 export type CompileLynxXMLPageResult = {
@@ -15,6 +21,9 @@ export type CompileLynxXMLPageResult = {
     success: false;
     message: string;
 };
+
+// @public
+export function groupLynxXMLResources<T extends LynxXMLResource>(resources: readonly T[]): Record<LynxXMLResource['kind'], T[]>;
 
 // @public
 export function lowerLynxXMLPage(page: LynxXMLElementNode, validateAttribute?: (name: string, isPage: boolean) => string | undefined): LowerLynxXMLPageResult;
@@ -120,6 +129,9 @@ export interface LynxXMLTextNode {
     type: 'text';
     value: string;
 }
+
+// @public
+export function mergeLynxXMLScripts(scripts: readonly string[]): string;
 
 // @public
 export function parseLynxXML(source: string): LynxXMLParseResult;

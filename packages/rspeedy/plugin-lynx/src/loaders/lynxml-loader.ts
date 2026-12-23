@@ -12,6 +12,10 @@ import type {
   LynxXMLResource,
   LynxXMLResourceDocument,
 } from '@lynx-js/lynx-xml/parser'
+import {
+  groupLynxXMLResources,
+  mergeLynxXMLScripts,
+} from '@lynx-js/lynx-xml/transform'
 
 const documentsKey: unique symbol = Symbol.for(
   '@lynx-js/rsbuild-plugin:lynxml-documents-by-file',
@@ -56,10 +60,7 @@ async function parseDocument(
   if (!parsed.success) {
     throw new Error(`${file}: ${parsed.error.formattedMessage}`)
   }
-  const sections: Document['sections'] = { main: [], background: [], style: [] }
-  for (const resource of parsed.resources) {
-    sections[resource.kind].push(resource)
-  }
+  const sections = groupLynxXMLResources(parsed.resources)
   // Retain the original section fields for single-block consumers.
   return {
     ...parsed,
@@ -127,8 +128,7 @@ export default async function lynxmlLoader(
   if (section === 'style') return parsed.style ?? ''
 
   // Read src as text so repeated tags run again and all scripts on a thread
-  // can use earlier declarations. A newline ends trailing line comments and
-  // the semicolon prevents a leading expression from continuing the last one.
+  // can use earlier declarations.
   const scripts = await Promise.all(blocks.map(block => {
     if (block.src === undefined) return Promise.resolve(block.content)
     if (block.async) {
@@ -140,7 +140,7 @@ export default async function lynxmlLoader(
       `${this.resourcePath}.webpack[asset/source]!=!!!${block.src}`,
     )
   }))
-  let script = scripts.join('\n;\n')
+  let script = mergeLynxXMLScripts(scripts)
   if (section === 'main' && parsed.page) {
     // Only a consumer in this request's loader chain can claim its page.
     const handler = this.lynxmlPage
