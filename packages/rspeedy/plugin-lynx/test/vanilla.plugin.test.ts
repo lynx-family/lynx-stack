@@ -19,7 +19,7 @@ import {
   test,
 } from '@rstest/core'
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser'
+import { parseLynxXMLResources } from '@lynx-js/lynx-xml/parser'
 import { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 import type { TemplateHooks } from '@lynx-js/template-webpack-plugin'
 
@@ -64,6 +64,9 @@ function sectionContext(
   return {
     _compilation: compilation,
     resourcePath: file,
+    resource: file,
+    loaders: [{ path: 'lynxml-loader.js' }],
+    loaderIndex: 0,
     getOptions: () => ({ section }),
   } as ThisParameterType<typeof lynxmlLoader>
 }
@@ -72,7 +75,92 @@ describe('LynXML loader', () => {
   const file = 'card.lynxml'
 
   beforeEach(() => {
-    rstest.mocked(parseLynxXML).mockClear()
+    rstest.mocked(parseLynxXMLResources).mockClear()
+  })
+
+  test('keeps ordered script metadata and extracts each block without rewriting it', async () => {
+    const compilation = compilationWith()
+    const first = '"use strict"; const value = 1; // end'
+    const second = 'const value = 2; module.exports = value'
+    const source = `<lynx engine-version="4.2">
+      <base href="https://example.org/app/"/>
+      <script thread="main">${first}</script>
+      <script thread="background">listen()</script>
+      <script thread="main" src="./init.js?x=1&amp;y=2"/>
+      <script thread="main">${second}</script>
+    </lynx>`
+    const context = sectionContext(compilation, file, 'main')
+    const entry = await lynxmlLoader.call(context, source)
+    const url = 'https://example.org/app/init.js?x=1&y=2'
+    const doc = await getLynxmlDocument(compilation, file)
+    expect(doc.resources).toEqual([
+      { kind: 'main', content: first },
+      { kind: 'background', content: 'listen()' },
+      { kind: 'main', src: url, async: false },
+      { kind: 'main', content: second },
+    ])
+    expect(doc.mainThreadScript).toBeUndefined()
+    expect(doc.backgroundThreadScript).toBe('listen()')
+    expect(entry).not.toContain(first)
+    expect(entry).not.toContain(second)
+    const requests = entry.split('\n')
+    expect(requests).toHaveLength(3)
+    expect(requests[1]).toBe(`require("${url}");`)
+    const load = (index: number) =>
+      lynxmlLoader.call(
+        Object.assign({}, context, {
+          getOptions: () => ({ section: 'main', index }),
+        }),
+        source,
+      )
+    await expect(load(0)).resolves.toBe(first)
+    await expect(load(2)).resolves.toBe(second)
+    await expect(load(1)).rejects.toThrow('invalid inline main index')
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
+  })
+
+  test('retains async metadata and rejects synchronous bundling of async scripts', async () => {
+    const compilation = compilationWith()
+    const source = `<lynx engine-version="4.2">
+      <script thread="main" src="https://example.org/async.js" async/>
+    </lynx>`
+    const doc = await getLynxmlDocument(compilation, file, source)
+    expect(doc.resources[0]).toMatchObject({ async: true })
+    await expect(
+      lynxmlLoader.call(sectionContext(compilation, file, 'main'), source),
+    )
+      .rejects.toThrow('async script src')
+  })
+
+  test('requests each style in cascade order from the owning thread only', async () => {
+    const compilation = compilationWith()
+    const source = `<lynx engine-version="4.2">
+      <style>.title { color: red; }</style>
+      <script thread="main">render()</script>
+      <style src="https://example.org/theme.css"/>
+      <style>.title { color: blue; }</style>
+    </lynx>`
+    const load = (section: 'main' | 'background' | 'style', index?: number) =>
+      lynxmlLoader.call(
+        Object.assign(sectionContext(compilation, file, section), {
+          getOptions: () => ({
+            section,
+            includeStyle: section === 'background',
+            index,
+          }),
+        }),
+        source,
+      )
+    await expect(load('main')).resolves.toBe('render()')
+    const output = await load('background')
+    const requests = output.trim().split('\n')
+    expect(requests).toHaveLength(3)
+    expect(requests[0]).toContain('card.lynxml.css!=!')
+    expect(requests[1]).toBe('require("https://example.org/theme.css");')
+    expect(requests[2]).toContain('card.lynxml.css!=!')
+    await expect(load('style', 0)).resolves.toBe('.title { color: red; }')
+    await expect(load('style', 2)).resolves.toBe('.title { color: blue; }')
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
   })
 
   test('rejects unclaimed pages without changing style or background extraction', async () => {
@@ -95,7 +183,7 @@ describe('LynXML loader', () => {
       lynxmlLoader.call(sectionContext(compilation, file, 'style'), source),
     )
       .resolves.toBe('.card {}')
-    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
   })
 
   test('scopes a page transform to requests using its loader in the same compilation', async () => {
@@ -116,7 +204,7 @@ describe('LynXML loader', () => {
       '<page> requires a LynXML page transform',
     )
     expect(transform).toHaveBeenCalledTimes(1)
-    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
   })
 
   test('parses once for both thread scripts, style and metadata without reading the file', async () => {
@@ -133,7 +221,7 @@ describe('LynXML loader', () => {
       'listen()',
     ])
     await expect(document).resolves.toMatchObject({ engineVersion: '4.2' })
-    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
   })
 
   test('shares an in-flight filesystem parse with loaders but not with a new compilation', async () => {
@@ -155,12 +243,12 @@ describe('LynXML loader', () => {
     expect(getLynxmlDocument(compilation, file)).toBe(first)
     await expect(main).resolves.toBe('render()')
     await expect(first).resolves.toMatchObject({ engineVersion: '3.9' })
-    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
     expect(compilation.fileDependencies.has(file)).toBe(true)
     await expect(getLynxmlDocument(compilationWith(readFile), file)).resolves
       .toMatchObject({ engineVersion: '4.2' })
     expect(reads).toBe(2)
-    expect(parseLynxXML).toHaveBeenCalledTimes(2)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(2)
   })
 
   test('shares parse failures without affecting another file in the same compilation', async () => {
@@ -175,14 +263,14 @@ describe('LynXML loader', () => {
     await expect(getLynxmlDocument(compilation, file)).rejects.toThrow(
       'card.lynxml: invalid TemplateBundle XML',
     )
-    expect(parseLynxXML).toHaveBeenCalledTimes(1)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
     await expect(
       lynxmlLoader.call(
         sectionContext(compilation, 'other.lynxml', 'main'),
         xml('4.2'),
       ),
     ).resolves.toBe('render()')
-    expect(parseLynxXML).toHaveBeenCalledTimes(2)
+    expect(parseLynxXMLResources).toHaveBeenCalledTimes(2)
   })
 
   test('reports missing, unreadable and malformed metadata inputs', async () => {
