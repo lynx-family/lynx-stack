@@ -8,16 +8,8 @@ import {
   type CaptureScreenshotParams,
   type CaptureScreenshotResult,
   type DOMNodeResolver,
+  type EmptyResult,
 } from './types.js';
-
-type VideoFrameCallbackKeys =
-  | 'requestVideoFrameCallback'
-  | 'cancelVideoFrameCallback';
-
-type VideoWithFrameCallback = Omit<HTMLVideoElement, VideoFrameCallbackKeys> & {
-  requestVideoFrameCallback?: (callback: () => void) => number;
-  cancelVideoFrameCallback?: (handle: number) => void;
-};
 
 interface CropTargetToken {
   readonly __brand?: unique symbol;
@@ -50,11 +42,11 @@ export class PageDomain {
     this.#dom = dom;
   }
 
-  enable(): Record<string, never> {
+  enable(): EmptyResult {
     return {};
   }
 
-  disable(): Record<string, never> {
+  disable(): EmptyResult {
     this.#stopStream();
     return {};
   }
@@ -72,9 +64,8 @@ export class PageDomain {
 
     const stream = await this.#getStream();
     const lynxView = this.#dom.lynxView;
-    const doc = lynxView.ownerDocument;
     const overlays = [
-      ...doc.querySelectorAll<HTMLElement>(`[${CDP_OVERLAY_ATTRIBUTE}]`),
+      ...document.querySelectorAll<HTMLElement>(`[${CDP_OVERLAY_ATTRIBUTE}]`),
     ];
     const previousVisibility = overlays.map((overlay) => {
       const visibility = overlay.style.visibility;
@@ -82,7 +73,7 @@ export class PageDomain {
       return visibility;
     });
 
-    const video = doc.createElement('video');
+    const video = document.createElement('video');
     try {
       video.muted = true;
       video.playsInline = true;
@@ -95,11 +86,10 @@ export class PageDomain {
         fail('Failed to capture non-empty video frame');
       }
 
-      const win = doc.defaultView ?? window;
       const viewRect = lynxView.getBoundingClientRect();
-      const scaleX = videoWidth / (viewRect.width || videoWidth);
-      const scaleY = videoHeight / (viewRect.height || videoHeight);
-      const dpr = clipScale * (win.devicePixelRatio || 1);
+      const scaleX = viewRect.width > 0 ? videoWidth / viewRect.width : 1;
+      const scaleY = viewRect.height > 0 ? videoHeight / viewRect.height : 1;
+      const dpr = clipScale * (window.devicePixelRatio || 1);
 
       let sourceRect: [number, number, number, number];
       let canvasWidth: number;
@@ -122,7 +112,7 @@ export class PageDomain {
         canvasHeight = videoHeight;
       }
 
-      const canvas = doc.createElement('canvas');
+      const canvas = document.createElement('canvas');
       canvas.width = canvasWidth;
       canvas.height = canvasHeight;
       const ctx = canvas.getContext('2d') ?? fail('Failed to get 2D context');
@@ -161,7 +151,7 @@ export class PageDomain {
 
     const cropTargetApi = (globalThis as { CropTarget?: CropTargetStatic })
       .CropTarget;
-    if (!cropTargetApi || typeof cropTargetApi.fromElement !== 'function') {
+    if (!cropTargetApi) {
       fail(
         'Region Capture (CropTarget.fromElement) is unavailable in this browser',
       );
@@ -191,7 +181,7 @@ export class PageDomain {
     const videoTrack = stream.getVideoTracks()[0] as
       | CroppableVideoTrack
       | undefined;
-    if (!videoTrack || typeof videoTrack.cropTo !== 'function') {
+    if (!videoTrack?.cropTo) {
       stopStreamTracks(stream);
       fail(
         'Region Capture (MediaStreamTrack.cropTo) is unavailable on captured track',
@@ -203,7 +193,6 @@ export class PageDomain {
       await videoTrack.cropTo(this.#cropTarget);
     } catch (error) {
       stopStreamTracks(stream);
-      if (error instanceof CDPProtocolError) throw error;
       fail(
         `Region Capture failed: ${
           error instanceof Error ? error.message : String(error)
@@ -224,46 +213,31 @@ export class PageDomain {
   async #waitForFrame(video: HTMLVideoElement): Promise<void> {
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       await new Promise<void>((resolve, reject) => {
-        const abortController = new AbortController();
-        const listenerOptions = { signal: abortController.signal };
-        const onReady = (event: Event) => {
-          if (event.type === 'loadedmetadata' && video.readyState < 2) return;
-          if (video.videoWidth > 0 && video.videoHeight > 0) {
-            abortController.abort();
-            resolve();
-          }
-        };
-        for (const eventName of ['loadeddata', 'loadedmetadata', 'canplay']) {
-          video.addEventListener(eventName, onReady, listenerOptions);
-        }
+        const controller = new AbortController();
+        const options = { signal: controller.signal };
+        video.addEventListener('loadeddata', () => {
+          controller.abort();
+          resolve();
+        }, options);
         video.addEventListener('error', () => {
-          abortController.abort();
+          controller.abort();
           reject(new CDPProtocolError('Video decode failed', -32000));
-        }, listenerOptions);
+        }, options);
       });
     }
 
     await video.play().catch(() => {});
 
-    const frameVideo = video as VideoWithFrameCallback;
-    const requestFrame = frameVideo.requestVideoFrameCallback;
-    if (
-      'requestVideoFrameCallback' in video
-      && typeof requestFrame === 'function'
-    ) {
-      await new Promise<void>((resolve) => {
-        let frameHandle: number | undefined;
-        const timeoutId = setTimeout(() => {
-          if (frameHandle !== undefined) {
-            frameVideo.cancelVideoFrameCallback?.(frameHandle);
-          }
-          resolve();
-        }, 50);
-        frameHandle = requestFrame.call(video, () => {
-          clearTimeout(timeoutId);
-          resolve();
-        });
+    await new Promise<void>((resolve) => {
+      let frameHandle = 0;
+      const timeoutId = setTimeout(() => {
+        video.cancelVideoFrameCallback(frameHandle);
+        resolve();
+      }, 50);
+      frameHandle = video.requestVideoFrameCallback(() => {
+        clearTimeout(timeoutId);
+        resolve();
       });
-    }
+    });
   }
 }

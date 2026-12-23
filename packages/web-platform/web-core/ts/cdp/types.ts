@@ -246,9 +246,3 @@ export interface DOMNodeResolver {
   getContentViewport(): ContentViewport;
   computeBoxModel(element: Element): BoxModel;
 }
-
-export interface OverlayController {
-  hideHighlight(): EmptyResult;
-  onDocumentUpdated(): void;
-  dispose(): void;
-}

@@ -27,44 +27,49 @@ interface InspectableLynxView extends HTMLElement {
 export class LynxCDPSession {
   readonly #handlers: CommandRegistry;
   readonly #domains: Array<{ dispose(): void }>;
-  readonly #events = new Map<keyof CDPEventMap, Set<(p: unknown) => void>>();
+  readonly #events = new Map<
+    keyof CDPEventMap,
+    Set<(params: unknown) => void>
+  >();
   readonly #inspector: LynxInspectorHook;
   #disposed = false;
 
   constructor(readonly lynxView: HTMLElement) {
-    let overlay: OverlayDomain | undefined;
-    let css: CSSDomain | undefined;
-    const dom = new DOMDomain(
-      lynxView,
-      (event, params) => this.#emitEvent(event, params),
-      () => overlay,
-      () => css?.onDocumentUpdated(),
-    );
-    overlay = new OverlayDomain(dom);
-    css = new CSSDomain(dom);
+    const dom = new DOMDomain(lynxView, {
+      emitEvent: (event, params) => this.#emitEvent(event, params),
+      onDisable: () => overlay.hideHighlight(),
+      onReset: () => {
+        overlay.hideHighlight();
+        css.onDocumentUpdated();
+      },
+    });
+    const overlay = new OverlayDomain(dom);
+    const css = new CSSDomain(dom);
     const page = new PageDomain(dom);
 
     this.#domains = [dom, overlay, css, page];
     this.#handlers = {
       'DOM.enable': () => dom.enable(),
       'DOM.disable': () => dom.disable(),
-      'DOM.getDocument': (p) => dom.getDocument(p),
-      'DOM.getNodeForLocation': (p) => dom.getNodeForLocation(p),
-      'DOM.getBoxModel': (p) => dom.getBoxModel(p),
+      'DOM.getDocument': (params) => dom.getDocument(params),
+      'DOM.getNodeForLocation': (params) => dom.getNodeForLocation(params),
+      'DOM.getBoxModel': (params) => dom.getBoxModel(params),
       'CSS.enable': () => css.enable(),
       'CSS.disable': () => css.disable(),
-      'CSS.getComputedStyleForNode': (p) => css.getComputedStyleForNode(p),
-      'CSS.getMatchedStylesForNode': (p) => css.getMatchedStylesForNode(p),
-      'CSS.createStyleSheet': (p) => css.createStyleSheet(p),
-      'CSS.setStyleSheetText': (p) => css.setStyleSheetText(p),
-      'CSS.setStyleTexts': (p) => css.setStyleTexts(p),
+      'CSS.getComputedStyleForNode': (params) =>
+        css.getComputedStyleForNode(params),
+      'CSS.getMatchedStylesForNode': (params) =>
+        css.getMatchedStylesForNode(params),
+      'CSS.createStyleSheet': (params) => css.createStyleSheet(params),
+      'CSS.setStyleSheetText': (params) => css.setStyleSheetText(params),
+      'CSS.setStyleTexts': (params) => css.setStyleTexts(params),
       'Overlay.enable': () => overlay.enable(),
       'Overlay.disable': () => overlay.disable(),
-      'Overlay.highlightNode': (p) => overlay.highlightNode(p),
+      'Overlay.highlightNode': (params) => overlay.highlightNode(params),
       'Overlay.hideHighlight': () => overlay.hideHighlight(),
       'Page.enable': () => page.enable(),
       'Page.disable': () => page.disable(),
-      'Page.captureScreenshot': (p) => page.captureScreenshot(p),
+      'Page.captureScreenshot': (params) => page.captureScreenshot(params),
     };
 
     this.#inspector = { reset: (notify = true) => dom.reset(notify) };
@@ -84,12 +89,14 @@ export class LynxCDPSession {
     method: string,
     params?: Record<string, unknown>,
   ): Promise<unknown> {
-    if (this.#disposed) throw new CDPProtocolError('Session disposed', -32000);
+    if (this.#disposed) {
+      throw new CDPProtocolError('Session disposed', -32000);
+    }
     if (!Object.prototype.hasOwnProperty.call(this.#handlers, method)) {
       throw new CDPProtocolError(`'${method}' wasn't found`, -32601);
     }
     const handler = this.#handlers[method as keyof CDPMethodMap] as (
-      p: Record<string, unknown>,
+      params: Record<string, unknown>,
     ) => unknown;
     return handler(params ?? {});
   }
@@ -98,9 +105,12 @@ export class LynxCDPSession {
     event: E,
     listener: (params: CDPEventMap[E]) => void,
   ): () => void {
-    let set = this.#events.get(event);
-    if (!set) this.#events.set(event, set = new Set());
-    set.add(listener as (p: unknown) => void);
+    let listeners = this.#events.get(event);
+    if (!listeners) {
+      listeners = new Set();
+      this.#events.set(event, listeners);
+    }
+    listeners.add(listener as (params: unknown) => void);
     return () => this.off(event, listener);
   }
 
@@ -108,17 +118,23 @@ export class LynxCDPSession {
     event: E,
     listener: (params: CDPEventMap[E]) => void,
   ): void {
-    const set = this.#events.get(event);
-    set?.delete(listener as (p: unknown) => void);
-    if (set?.size === 0) this.#events.delete(event);
+    const listeners = this.#events.get(event);
+    listeners?.delete(listener as (params: unknown) => void);
+    if (listeners?.size === 0) {
+      this.#events.delete(event);
+    }
   }
 
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
     const host = this.lynxView as InspectableLynxView;
-    if (host.inspector === this.#inspector) delete host.inspector;
-    for (const domain of this.#domains) domain.dispose();
+    if (host.inspector === this.#inspector) {
+      delete host.inspector;
+    }
+    for (const domain of this.#domains) {
+      domain.dispose();
+    }
     this.#events.clear();
   }
 
@@ -128,8 +144,9 @@ export class LynxCDPSession {
   ): void {
     if (this.#disposed) return;
     const listeners = this.#events.get(event);
-    if (listeners) {
-      for (const listener of [...listeners]) listener(params);
+    if (!listeners) return;
+    for (const listener of [...listeners]) {
+      listener(params);
     }
   }
 }

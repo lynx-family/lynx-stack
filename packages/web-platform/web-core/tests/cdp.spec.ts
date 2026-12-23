@@ -17,11 +17,21 @@ Object.assign(globalThis, {
   AbortSignal: window.AbortSignal,
   Node: globalThis.Node ?? window.Node,
   Element: globalThis.Element ?? window.Element,
+  HTMLStyleElement: globalThis.HTMLStyleElement ?? window.HTMLStyleElement,
+  CSSRule: globalThis.CSSRule ?? window.CSSRule,
+  CSSStyleSheet: globalThis.CSSStyleSheet ?? window.CSSStyleSheet,
   getComputedStyle: globalThis.getComputedStyle
     ?? window.getComputedStyle.bind(window),
   cancelAnimationFrame: globalThis.cancelAnimationFrame
     ?? ((id: number) => clearTimeout(id)),
 });
+if (!('adoptedStyleSheets' in window.ShadowRoot.prototype)) {
+  Object.defineProperty(window.ShadowRoot.prototype, 'adoptedStyleSheets', {
+    configurable: true,
+    writable: true,
+    value: [],
+  });
+}
 
 rstest.mock('wasm-feature-detect', () => ({
   referenceTypes: async () => true,
@@ -60,15 +70,16 @@ const setProp = (obj: object, key: string, value: unknown) =>
     value,
   });
 
-const makeDOMRect = (r: RectInput): DOMRect => {
-  const right = r.left + r.width, bottom = r.top + r.height;
+const makeDOMRect = (rect: RectInput): DOMRect => {
+  const right = rect.left + rect.width;
+  const bottom = rect.top + rect.height;
   return {
-    ...r,
-    x: r.left,
-    y: r.top,
+    ...rect,
+    x: rect.left,
+    y: rect.top,
     right,
     bottom,
-    toJSON: () => ({ ...r, x: r.left, y: r.top, right, bottom }),
+    toJSON: () => ({ ...rect, x: rect.left, y: rect.top, right, bottom }),
   } as DOMRect;
 };
 
@@ -146,14 +157,15 @@ function assertUnifiedIds(node: CDPNode): void {
 function findRangeInText(text: string, needle: string): SourceRange {
   const start = text.indexOf(needle);
   if (start < 0) throw new Error(`Missing "${needle}" in "${text}"`);
-  const pos = (off: number) => {
-    const pre = text.slice(0, off), nl = pre.lastIndexOf('\n');
-    return nl < 0
-      ? [0, off] as const
-      : [pre.split('\n').length - 1, off - nl - 1] as const;
+  const toLineColumn = (offset: number) => {
+    const prefix = text.slice(0, offset);
+    const lastNewline = prefix.lastIndexOf('\n');
+    return lastNewline < 0
+      ? ([0, offset] as const)
+      : ([prefix.split('\n').length - 1, offset - lastNewline - 1] as const);
   };
-  const [startLine, startColumn] = pos(start);
-  const [endLine, endColumn] = pos(start + needle.length);
+  const [startLine, startColumn] = toLineColumn(start);
+  const [endLine, endColumn] = toLineColumn(start + needle.length);
   return { startLine, startColumn, endLine, endColumn };
 }
 
@@ -175,7 +187,10 @@ const waitNextFrame = () =>
 
 describe('@lynx-js/web-core/cdp', () => {
   const sessions: LynxCDPSessionType[] = [];
-  const track = (s: LynxCDPSessionType) => (sessions.push(s), s);
+  const track = (session: LynxCDPSessionType): LynxCDPSessionType => {
+    sessions.push(session);
+    return session;
+  };
   const createTestSession = (withBox = false) => {
     const f = createMountedLynxView(withBox);
     return { ...f, session: track(new LynxCDPSession(f.view)) };
@@ -991,7 +1006,10 @@ describe('@lynx-js/web-core/cdp', () => {
       let rect: RectInput = { left: 100, top: 100, width: 120, height: 80 };
       setProp(box, 'getBoundingClientRect', () => makeDOMRect(rect));
       f.page.appendChild(box);
-      return { ...f, box, setRect: (r: RectInput) => (rect = r) };
+      const setRect = (nextRect: RectInput): void => {
+        rect = nextRect;
+      };
+      return { ...f, box, setRect };
     }
 
     test('Overlay.highlightNode anchors to <lynx-view> content viewport, renders relative SVG layers & tooltip, and clears on hideHighlight / disable', async () => {
@@ -1140,9 +1158,16 @@ describe('@lynx-js/web-core/cdp', () => {
         ...(opts?.withCropTo === false
           ? {}
           : { cropTo: rstest.fn(opts?.cropToImpl ?? (async () => undefined)) }),
-        addEventListener: (t, cb) => void (t === 'ended' && listeners.add(cb)),
-        removeEventListener: (t, cb) =>
-          void (t === 'ended' && listeners.delete(cb)),
+        addEventListener: (type, callback) => {
+          if (type === 'ended') {
+            listeners.add(callback);
+          }
+        },
+        removeEventListener: (type, callback) => {
+          if (type === 'ended') {
+            listeners.delete(callback);
+          }
+        },
         triggerEnded: () => {
           track.readyState = 'ended';
           for (const cb of [...listeners]) cb();
@@ -1209,6 +1234,16 @@ describe('@lynx-js/web-core/cdp', () => {
       rstest
         .spyOn(window.HTMLMediaElement.prototype, 'pause')
         .mockImplementation(() => {});
+      setProp(
+        window.HTMLVideoElement.prototype,
+        'requestVideoFrameCallback',
+        (cb: () => void) => setTimeout(cb, 0),
+      );
+      setProp(
+        window.HTMLVideoElement.prototype,
+        'cancelVideoFrameCallback',
+        (id: number) => clearTimeout(id),
+      );
 
       const drawImage = rstest.fn((...a: unknown[]) => onDraw?.(...a));
       const toDataURL = rstest.fn((mime?: string, q?: number) => {

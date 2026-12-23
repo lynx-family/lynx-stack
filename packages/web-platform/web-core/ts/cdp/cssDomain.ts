@@ -10,7 +10,13 @@ const INLINE_STYLE_ID_RE = /^inline:(\d+)$/;
 
 type TransformFlags = [boolean, boolean, boolean, boolean];
 type SheetSource = HTMLStyleElement | CSSStyleSheet;
-type NativeRule = ReturnType<CSSRuleList['item']>;
+
+interface LynxViewWithTransforms extends HTMLElement {
+  transformVW?: boolean;
+  transformVH?: boolean;
+  transformREM?: boolean;
+  transformSP?: boolean;
+}
 
 interface RuleSlot {
   rawRule: CSSStyleRule;
@@ -25,55 +31,65 @@ interface TrackedSheet {
   ruleSlots: Array<RuleSlot | undefined>;
   cssSheet: CSSStyleSheet | null;
   ruleCount: number;
-  firstRule: NativeRule;
+  firstRule: CSSRule | null;
   textSnapshot: string | null;
 }
 
-function getCssRules(sheet: CSSStyleSheet | null): CSSRuleList | undefined {
-  try {
-    return sheet?.cssRules;
-  } catch {
-    return undefined;
-  }
+interface PlannedEdit {
+  edit: CDP.StyleDeclarationEdit;
+  nextText: string;
+  ruleIndex: number;
+  target: Element | TrackedSheet;
 }
 
 function getTransformFlags(lynxView: HTMLElement): TransformFlags {
-  return (['vw', 'vh', 'rem', 'sp'] as const).map((unit) => {
-    const value = lynxView.getAttribute(`transform-${unit}`);
-    return value !== null && value !== 'false';
-  }) as TransformFlags;
+  const view = lynxView as LynxViewWithTransforms;
+  return [
+    Boolean(view.transformVW),
+    Boolean(view.transformVH),
+    Boolean(view.transformREM),
+    Boolean(view.transformSP),
+  ];
 }
 
 async function transformDeclarations(
-  declText: string,
+  declarationText: string,
   transforms: TransformFlags,
-  doc: Document,
 ): Promise<string> {
-  if (!declText.trim()) return '';
+  if (!declarationText.trim()) return '';
   const { wasmInstance } = await import('../client/wasm.js');
-  const scratch = doc.createElement('div');
-  const ok = wasmInstance.set_inline_styles_in_str(
+  const scratch = document.createElement('div');
+  const changed = wasmInstance.set_inline_styles_in_str(
     scratch,
-    declText,
+    declarationText,
     ...transforms,
   );
-  return ok ? (scratch.getAttribute('style') ?? declText) : declText;
+  return changed
+    ? (scratch.getAttribute('style') ?? declarationText)
+    : declarationText;
 }
 
 function spliceRange(
   text: string,
   range: CDP.SourceRange,
   replacement: string,
-) {
+): { text: string; startOffset: number } {
   const lines = text.split('\n');
-  const toOffset = (line: number, col: number) => {
+  const toOffset = (line: number, column: number): number => {
     if (
-      line < 0 || col < 0 || line >= lines.length || col > lines[line]!.length
+      line < 0
+      || column < 0
+      || line >= lines.length
+      || column > lines[line]!.length
     ) {
       throw new CDPProtocolError('SourceRange out of bounds', -32602);
     }
-    return lines.slice(0, line).reduce((sum, l) => sum + l.length + 1, col);
+    return lines.slice(0, line).reduce(
+      (sum, row) => sum + row.length + 1,
+      column,
+    );
   };
+
   const startOffset = toOffset(range.startLine, range.startColumn);
   const endOffset = toOffset(range.endLine, range.endColumn);
   if (startOffset > endOffset) {
@@ -87,15 +103,20 @@ function spliceRange(
 
 function buildStyle(
   styleSheetId: string,
-  decl: CSSStyleDeclaration | null,
+  declaration: CSSStyleDeclaration | null,
   cssText: string,
 ): CDP.CSSStyle {
-  const cssProperties: CDP.CSSProperty[] = decl
-    ? Array.from(decl, (name) => {
-      const value = decl.getPropertyValue(name);
-      const important = decl.getPropertyPriority(name) === 'important';
-      const suffix = important ? ' !important' : '';
-      return { name, value, important, text: `${name}: ${value}${suffix};` };
+  const cssProperties: CDP.CSSProperty[] = declaration
+    ? Array.from(declaration, (name) => {
+      const value = declaration.getPropertyValue(name);
+      const important = declaration.getPropertyPriority(name) === 'important';
+      const prioritySuffix = important ? ' !important' : '';
+      return {
+        name,
+        value,
+        important,
+        text: `${name}: ${value}${prioritySuffix};`,
+      };
     })
     : [];
   return { styleSheetId, cssProperties, shorthandEntries: [], cssText };
@@ -109,15 +130,19 @@ export class CSSDomain {
 
   constructor(private readonly dom: CDP.DOMNodeResolver) {}
 
-  enable = (): CDPResult<'CSS.enable'> => ({});
-  disable = (): CDPResult<'CSS.disable'> => ({});
+  enable(): CDPResult<'CSS.enable'> {
+    return {};
+  }
+
+  disable(): CDPResult<'CSS.disable'> {
+    return {};
+  }
 
   getComputedStyleForNode(
     params: CDPParams<'CSS.getComputedStyleForNode'>,
   ): CDPResult<'CSS.getComputedStyleForNode'> {
     const element = this.dom.resolveElement({ nodeId: params.nodeId });
-    const style = (element.ownerDocument.defaultView ?? window)
-      .getComputedStyle(element);
+    const style = getComputedStyle(element);
     return {
       computedStyle: Array.from(style, (name) => ({
         name,
@@ -143,7 +168,7 @@ export class CSSDomain {
             });
           }
         } catch {
-          // Ignore selectors unsupported by Element.matches.
+          // Ignore selectors unsupported by Element.matches (e.g. ::part).
         }
       }
     }
@@ -157,11 +182,11 @@ export class CSSDomain {
     if (!shadowRoot) {
       throw new CDPProtocolError('ShadowRoot unavailable', -32000);
     }
-    const styleEl = this.dom.lynxView.ownerDocument.createElement('style');
-    styleEl.setAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE, 'inspector');
-    shadowRoot.appendChild(styleEl);
-    this.#createdInspectors.add(styleEl);
-    const sheet = this.#upsertSheet(styleEl, 'inspector');
+    const styleElement = document.createElement('style');
+    styleElement.setAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE, 'inspector');
+    shadowRoot.appendChild(styleElement);
+    this.#createdInspectors.add(styleElement);
+    const sheet = this.#upsertSheet(styleElement, 'inspector');
     this.#sheets.set(sheet.id, sheet);
     return { styleSheetId: sheet.id };
   }
@@ -171,15 +196,16 @@ export class CSSDomain {
   ): Promise<CDPResult<'CSS.setStyleSheetText'>> {
     this.#syncSheets();
     const sheet = this.#getEditableSheet(params.styleSheetId);
-    const lynxView = this.dom.lynxView;
-    const mod = await import('../client/mainthread/TemplateManager.js');
-    const entryName = 'nodeType' in sheet.source
+    const { templateManager } = await import(
+      '../client/mainthread/TemplateManager.js'
+    );
+    const entryName = sheet.source instanceof HTMLStyleElement
       ? (sheet.source.getAttribute('name') ?? undefined)
       : undefined;
-    const decoded = await mod.templateManager.decodeMarkupStyles(
+    const decoded = await templateManager.decodeMarkupStyles(
       [params.text],
       true,
-      getTransformFlags(lynxView),
+      getTransformFlags(this.dom.lynxView),
       entryName,
     );
     this.#applySheetText(sheet, decoded.styleContent);
@@ -190,24 +216,17 @@ export class CSSDomain {
     params: CDPParams<'CSS.setStyleTexts'>,
   ): Promise<CDPResult<'CSS.setStyleTexts'>> {
     this.#syncSheets();
-    const lynxView = this.dom.lynxView;
-    const transforms = getTransformFlags(lynxView);
+    const transforms = getTransformFlags(this.dom.lynxView);
     const simulatedTexts = new Map<string, string>();
-    const plan: Array<
-      [CDP.StyleDeclarationEdit, string, number, Element | TrackedSheet]
-    > = [];
+    const plannedEdits: PlannedEdit[] = [];
 
     for (const edit of params.edits) {
       const inlineMatch = INLINE_STYLE_ID_RE.exec(edit.styleSheetId);
       const target = inlineMatch
         ? this.dom.resolveElement({ nodeId: Number(inlineMatch[1]) })
         : this.#getEditableSheet(edit.styleSheetId);
-      const transformed = await transformDeclarations(
-        edit.text,
-        transforms,
-        lynxView.ownerDocument,
-      );
-      const baseText = 'nodeType' in target
+      const transformed = await transformDeclarations(edit.text, transforms);
+      const baseText = target instanceof Element
         ? (target.getAttribute('style') ?? '')
         : this.#getSheetText(target);
       const currentText = simulatedTexts.get(edit.styleSheetId) ?? baseText;
@@ -217,13 +236,21 @@ export class CSSDomain {
         currentText.slice(0, spliced.startOffset).split('{').length - 2,
       );
       simulatedTexts.set(edit.styleSheetId, spliced.text);
-      plan.push([edit, spliced.text, ruleIndex, target]);
+      plannedEdits.push({
+        edit,
+        nextText: spliced.text,
+        ruleIndex,
+        target,
+      });
     }
 
-    const styles = plan.map(([edit, nextText, ruleIndex, target]) => {
-      if ('nodeType' in target) {
-        if (nextText.trim()) target.setAttribute('style', nextText);
-        else target.removeAttribute('style');
+    const styles = plannedEdits.map(({ edit, nextText, ruleIndex, target }) => {
+      if (target instanceof Element) {
+        if (nextText.trim()) {
+          target.setAttribute('style', nextText);
+        } else {
+          target.removeAttribute('style');
+        }
         return this.#buildInlineStyle(target);
       }
       const updated = this.#applySheetText(target, nextText);
@@ -241,7 +268,9 @@ export class CSSDomain {
   }
 
   dispose(): void {
-    for (const styleEl of this.#createdInspectors) styleEl.remove();
+    for (const styleElement of this.#createdInspectors) {
+      styleElement.remove();
+    }
     this.#createdInspectors.clear();
     this.onDocumentUpdated();
   }
@@ -255,14 +284,18 @@ export class CSSDomain {
   }
 
   #getSheetText(sheet: TrackedSheet): string {
-    if ('nodeType' in sheet.source) return sheet.source.textContent ?? '';
-    return Array.from(getCssRules(sheet.source) ?? [], (r) => r.cssText)
-      .join('\n');
+    if (sheet.source instanceof HTMLStyleElement) {
+      return sheet.source.textContent ?? '';
+    }
+    return Array.from(sheet.source.cssRules, (rule) => rule.cssText).join('\n');
   }
 
   #applySheetText(sheet: TrackedSheet, cssText: string): TrackedSheet {
-    if ('replaceSync' in sheet.source) sheet.source.replaceSync(cssText);
-    else sheet.source.textContent = cssText;
+    if (sheet.source instanceof HTMLStyleElement) {
+      sheet.source.textContent = cssText;
+    } else {
+      sheet.source.replaceSync(cssText);
+    }
     const updated = this.#upsertSheet(sheet.source, sheet.origin, true);
     this.#sheets.set(updated.id, updated);
     return updated;
@@ -276,7 +309,7 @@ export class CSSDomain {
 
   #materializeRule(sheet: TrackedSheet, slot: RuleSlot): CDP.CSSRule {
     if (!slot.cdpRule) {
-      const decl = slot.rawRule.style;
+      const declaration = slot.rawRule.style;
       slot.cdpRule = {
         styleSheetId: sheet.id,
         origin: sheet.origin,
@@ -284,7 +317,7 @@ export class CSSDomain {
           selectors: [{ text: slot.selectorText }],
           text: slot.selectorText,
         },
-        style: buildStyle(sheet.id, decl, decl.cssText),
+        style: buildStyle(sheet.id, declaration, declaration.cssText),
       };
     }
     return slot.cdpRule;
@@ -298,13 +331,13 @@ export class CSSDomain {
     const id = this.#sourceToId.get(source)
       ?? `${origin}-stylesheet-${++this.#nextSheetId}`;
     const existing = this.#sheets.get(id);
-    const cssSheet = 'sheet' in source ? source.sheet : source;
-    const cssRules = getCssRules(cssSheet);
+    const isStyleElement = source instanceof HTMLStyleElement;
+    const cssSheet = isStyleElement ? source.sheet : source;
+    const cssRules = cssSheet?.cssRules;
     const ruleCount = cssRules?.length ?? 0;
     const firstRule = cssRules?.[0] ?? null;
-    const textSnapshot = 'nodeType' in source
-      ? (source.textContent ?? '')
-      : null;
+    const textSnapshot = isStyleElement ? (source.textContent ?? '') : null;
+
     if (
       !forceReindex
       && existing
@@ -315,11 +348,13 @@ export class CSSDomain {
     ) {
       return existing;
     }
+
     const ruleSlots = Array.from(cssRules ?? [], (rule) => {
-      if (rule.type !== 1) return undefined;
+      if (rule.type !== CSSRule.STYLE_RULE) return undefined;
       const styleRule = rule as CSSStyleRule;
       return { rawRule: styleRule, selectorText: styleRule.selectorText };
     });
+
     const sheet: TrackedSheet = {
       id,
       origin,
@@ -341,17 +376,16 @@ export class CSSDomain {
       return;
     }
     const nextSheets = new Map<string, TrackedSheet>();
-    for (let i = 0; i < shadowRoot.children.length; i++) {
-      const el = shadowRoot.children[i]!;
-      const attr = el.getAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE);
-      if (el.localName !== 'style' || attr === 'true') continue;
-      const origin: CDP.StyleSheetOrigin = attr === 'inspector'
-        ? 'inspector'
-        : 'regular';
-      const sheet = this.#upsertSheet(el as HTMLStyleElement, origin);
+    for (const element of shadowRoot.children) {
+      if (element.localName !== 'style') continue;
+      const origin: CDP.StyleSheetOrigin =
+        element.hasAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE)
+          ? 'inspector'
+          : 'regular';
+      const sheet = this.#upsertSheet(element as HTMLStyleElement, origin);
       nextSheets.set(sheet.id, sheet);
     }
-    for (const adopted of shadowRoot.adoptedStyleSheets ?? []) {
+    for (const adopted of shadowRoot.adoptedStyleSheets) {
       const sheet = this.#upsertSheet(adopted, 'regular');
       nextSheets.set(sheet.id, sheet);
     }
