@@ -239,7 +239,7 @@ export class CSSDomain {
       }
       const inlineMatch = INLINE_STYLE_ID_RE.exec(edit.styleSheetId);
       const target = inlineMatch
-        ? this.dom.resolveElement({ backendNodeId: Number(inlineMatch[1]) })
+        ? this.dom.resolveElement({ nodeId: Number(inlineMatch[1]) })
         : this.#getEditableSheet(edit.styleSheetId);
       const transformed = await transformDeclarations(
         edit.text,
@@ -319,7 +319,7 @@ export class CSSDomain {
 
   #buildInlineStyle(element: Element): CDP.CSSStyle {
     const cssText = element.getAttribute('style') ?? '';
-    const styleSheetId = `inline:${this.dom.getBackendNodeId(element)}`;
+    const styleSheetId = `inline:${this.dom.getNodeId(element)}`;
     return buildStyle(styleSheetId, (element as HTMLElement).style, cssText);
   }
 

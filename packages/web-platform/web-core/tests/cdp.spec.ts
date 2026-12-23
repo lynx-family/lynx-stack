@@ -99,6 +99,26 @@ function stubRect(el: Element, rect: RectInput): void {
   });
 }
 
+// Stubs `<lynx-view>` with non-zero offset (40, 30), border (2px), and padding (8px),
+// giving content viewport `{ left: 50, top: 40, width: 400, height: 300 }`
+// (offset inside `<lynx-view>` border box: `offsetX = 10, offsetY = 10`).
+function stubLynxViewBox(view: HTMLElement): void {
+  view.style.borderStyle = 'solid';
+  view.style.borderWidth = '2px';
+  view.style.padding = '8px';
+  stubRect(view, { left: 40, top: 30, width: 420, height: 320 });
+}
+
+function assertUnifiedIds(node: CDPNode): void {
+  expect(node.nodeId).toBe(node.backendNodeId);
+  for (const child of node.children ?? []) {
+    assertUnifiedIds(child);
+  }
+  for (const sr of node.shadowRoots ?? []) {
+    assertUnifiedIds(sr);
+  }
+}
+
 // In JSDOM, a `<style>` inside a ShadowRoot only parses its `CSSStyleSheet`
 // when `textContent` is written after the element is attached to the ShadowRoot.
 function appendShadowStyle(
@@ -433,6 +453,7 @@ describe('@lynx-js/web-core/cdp', () => {
         depth: -1,
         pierce: true,
       });
+      assertUnifiedIds(pierced.root);
       const piercedHost = findCDPNode(
         pierced.root,
         (n) => n.localName === 'x-card',
@@ -450,17 +471,19 @@ describe('@lynx-js/web-core/cdp', () => {
           n.localName === 'x-view'
           && n.attributes?.includes('slotted-item') === true,
       );
+      expect(slottedChildNode!.nodeId).toBe(slottedChildNode!.backendNodeId);
       expect(slotNode!.distributedNodes).toEqual([
         {
           nodeType: 1,
           nodeName: 'X-VIEW',
-          backendNodeId: slottedChildNode!.backendNodeId,
+          backendNodeId: slottedChildNode!.nodeId,
         },
       ]);
     });
 
-    test('DOM.getNodeForLocation uses elementsFromPoint, pointer-events override, shadow DOM piercing, overlay exclusion, and error handling', async () => {
+    test('DOM.getNodeForLocation translates content-viewport coords to client coords, handles pointer-events override, shadow DOM piercing, overlay exclusion, and errors', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
+      stubLynxViewBox(view); // content viewport: { left: 50, top: 40, width: 400, height: 300 }
 
       const target = document.createElement('x-view');
       target.id = 'target-box';
@@ -484,18 +507,33 @@ describe('@lynx-js/web-core/cdp', () => {
       shadowRoot.appendChild(cdpOverlay);
 
       const peOverrideSel = `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="true"]`;
+      const shadowHitCalls: Array<[number, number]> = [];
+      const innerHitCalls: Array<[number, number]> = [];
+      // Hit regions are in client (viewport) coordinates (shifted by +50, +40 from content viewport):
+      // content (50, 50) -> client (100, 90); content (180, 35) -> client (230, 75)
       Object.defineProperty(shadowRoot, 'elementsFromPoint', {
         configurable: true,
-        value: (x: number, y: number) => {
+        value: (clientX: number, clientY: number) => {
+          shadowHitCalls.push([clientX, clientY]);
           const overrideActive = Boolean(
             shadowRoot.querySelector(peOverrideSel),
           );
-          if (x >= 20 && x <= 120 && y >= 20 && y <= 120) {
+          if (
+            clientX >= 70
+            && clientX <= 170
+            && clientY >= 60
+            && clientY <= 160
+          ) {
             return overrideActive
               ? [cdpOverlay, pointerNone, target, page]
               : [cdpOverlay, target, page];
           }
-          if (x >= 150 && x <= 270 && y >= 20 && y <= 60) {
+          if (
+            clientX >= 200
+            && clientX <= 320
+            && clientY >= 60
+            && clientY <= 100
+          ) {
             return [cdpOverlay, compHost, page];
           }
           return [];
@@ -503,8 +541,15 @@ describe('@lynx-js/web-core/cdp', () => {
       });
       Object.defineProperty(compShadow, 'elementsFromPoint', {
         configurable: true,
-        value: (x: number, y: number) =>
-          x >= 155 && x <= 265 && y >= 25 && y <= 55 ? [innerInput] : [],
+        value: (clientX: number, clientY: number) => {
+          innerHitCalls.push([clientX, clientY]);
+          return clientX >= 205
+              && clientX <= 315
+              && clientY >= 65
+              && clientY <= 95
+            ? [innerInput]
+            : [];
+        },
       });
 
       const session = trackSession(createCDPSession(view));
@@ -530,14 +575,15 @@ describe('@lynx-js/web-core/cdp', () => {
         (n) => n.attributes?.includes('inner-input') === true,
       )!;
 
-      // Skips [data-lynx-cdp-overlay] and pointer-events: none by default
+      // Skips [data-lynx-cdp-overlay] and pointer-events: none by default; translates (50, 50) -> (100, 90)
       const hitNormal = await session.send('DOM.getNodeForLocation', {
         x: 50,
         y: 50,
         ignorePointerEventsNone: false,
       });
+      expect(shadowHitCalls[shadowHitCalls.length - 1]).toEqual([100, 90]);
       expect(hitNormal.nodeId).toBe(targetNode.nodeId);
-      expect(hitNormal.backendNodeId).toBe(targetNode.backendNodeId);
+      expect(hitNormal.backendNodeId).toBe(hitNormal.nodeId);
       expect(hitNormal.frameId).toMatch(/^lynx-frame-\d+$/);
 
       // ignorePointerEventsNone injects temporary override style and cleans it up
@@ -547,14 +593,16 @@ describe('@lynx-js/web-core/cdp', () => {
         ignorePointerEventsNone: true,
       });
       expect(hitPointerNone.nodeId).toBe(pointerNoneNode.nodeId);
+      expect(hitPointerNone.backendNodeId).toBe(hitPointerNone.nodeId);
       expect(shadowRoot.querySelector(peOverrideSel)).toBeNull();
 
-      // includeUserAgentShadowDOM: false stops at host; true drills into shadowRoot
+      // includeUserAgentShadowDOM: false stops at host; true drills into shadowRoot at (230, 75)
       const hitHost = await session.send('DOM.getNodeForLocation', {
         x: 180,
         y: 35,
         includeUserAgentShadowDOM: false,
       });
+      expect(shadowHitCalls[shadowHitCalls.length - 1]).toEqual([230, 75]);
       expect(hitHost.nodeId).toBe(hostNode.nodeId);
 
       const hitInner = await session.send('DOM.getNodeForLocation', {
@@ -562,7 +610,9 @@ describe('@lynx-js/web-core/cdp', () => {
         y: 35,
         includeUserAgentShadowDOM: true,
       });
+      expect(innerHitCalls[innerHitCalls.length - 1]).toEqual([230, 75]);
       expect(hitInner.nodeId).toBe(innerInputNode.nodeId);
+      expect(hitInner.backendNodeId).toBe(hitInner.nodeId);
 
       // Out-of-bounds (-32000) and invalid coordinates (-32602)
       await expect(
@@ -573,8 +623,9 @@ describe('@lynx-js/web-core/cdp', () => {
       ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
     });
 
-    test('DOM.getBoxModel computes exact quads, handles Text & display: contents, and rejects display: none & #document', async () => {
+    test('DOM.getBoxModel computes content-viewport-relative quads, enforces unified nodeId/backendNodeId, handles Text & display: contents, and rejects display: none & #document', async () => {
       const { view, page } = createMountedLynxView();
+      stubLynxViewBox(view); // content viewport: { left: 50, top: 40, width: 400, height: 300 }
 
       const box = document.createElement('x-view');
       box.id = 'measured-box';
@@ -585,7 +636,8 @@ describe('@lynx-js/web-core/cdp', () => {
       box.style.borderBottomWidth = '4px';
       box.style.borderLeftWidth = '5px';
       box.style.padding = '6px 7px 8px 9px';
-      stubRect(box, { left: 100, top: 50, width: 200.4, height: 100.6 });
+      // Client rect (150, 90) -> relative to content viewport (50, 40) = (100, 50)
+      stubRect(box, { left: 150, top: 90, width: 200.4, height: 100.6 });
       page.appendChild(box);
 
       const hiddenBox = document.createElement('x-view');
@@ -610,14 +662,16 @@ describe('@lynx-js/web-core/cdp', () => {
             },
             getBoundingClientRect() {
               if (selected === contentsBox) {
+                // Client rect (80, 80) -> content-viewport-relative (30, 40)
                 return makeDOMRect({
-                  left: 30,
-                  top: 40,
+                  left: 80,
+                  top: 80,
                   width: 80,
                   height: 20,
                 });
               }
-              return makeDOMRect({ left: 35, top: 42, width: 60, height: 16 });
+              // Client rect (85, 82) -> content-viewport-relative (35, 42)
+              return makeDOMRect({ left: 85, top: 82, width: 60, height: 16 });
             },
           } as unknown as Range;
         });
@@ -639,9 +693,18 @@ describe('@lynx-js/web-core/cdp', () => {
       )!;
       const cdpTextNode = contentsNode.children![0]!;
 
+      // Matching nodeId & backendNodeId resolves cleanly; mismatched rejects
       const { model } = await session.send('DOM.getBoxModel', {
         nodeId: boxNode.nodeId,
+        backendNodeId: boxNode.backendNodeId,
       });
+      await expect(
+        session.send('DOM.getBoxModel', {
+          nodeId: boxNode.nodeId,
+          backendNodeId: boxNode.nodeId + 999,
+        }),
+      ).rejects.toThrow('Could not find node with given id');
+
       expect(model.border).toEqual([
         100,
         50,
@@ -728,7 +791,7 @@ describe('@lynx-js/web-core/cdp', () => {
       rangeSpy.mockRestore();
     });
 
-    test('DOM.disable invalidates nodeIds, hides highlight, and suppresses DOM.documentUpdated', async () => {
+    test('DOM.disable invalidates unified nodeId & backendNodeId, hides highlight, and suppresses DOM.documentUpdated', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
       const box = document.createElement('x-view');
       stubRect(box, { left: 10, top: 10, width: 100, height: 50 });
@@ -758,6 +821,11 @@ describe('@lynx-js/web-core/cdp', () => {
 
       await expect(
         session.send('DOM.getBoxModel', { nodeId: boxNode.nodeId }),
+      ).rejects.toThrow('Could not find node with given id');
+      await expect(
+        session.send('DOM.getBoxModel', {
+          backendNodeId: boxNode.backendNodeId,
+        }),
       ).rejects.toThrow('Could not find node with given id');
 
       const nextPage = document.createElement('div');
@@ -1338,8 +1406,9 @@ describe('@lynx-js/web-core/cdp', () => {
   });
 
   describe('Overlay Domain', () => {
-    test('Overlay.highlightNode renders SVG box model layers & tooltip synchronously, tracks scroll/lynxscroll/resize/DOM mutations, and clears on hideHighlight / disable', async () => {
+    test('Overlay.highlightNode anchors to <lynx-view> content viewport, renders relative SVG layers & clamped tooltip, tracks scroll/lynxscroll/resize/DOM mutations, and clears on hideHighlight / disable', async () => {
       const { view, page } = createMountedLynxView();
+      stubLynxViewBox(view); // content viewport: { left: 50, top: 40, width: 400, height: 300 }
 
       const scrollView = document.createElement('x-scroll-view');
       const scrollShadow = scrollView.shadowRoot
@@ -1356,9 +1425,10 @@ describe('@lynx-js/web-core/cdp', () => {
       box.style.borderWidth = '2px';
       box.style.padding = '6px';
 
+      // Client rect (100, 100) -> relative to content viewport (50, 40) = (50, 60)
       let currentRect: RectInput = {
-        left: 50,
-        top: 60,
+        left: 100,
+        top: 100,
         width: 120,
         height: 80,
       };
@@ -1392,8 +1462,14 @@ describe('@lynx-js/web-core/cdp', () => {
 
       const overlayContainer = document.querySelector(
         `[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
-      );
+      ) as HTMLElement | null;
       expect(overlayContainer).not.toBeNull();
+      expect(overlayContainer!.style.position).toBe('fixed');
+      expect(overlayContainer!.style.left).toBe('50px');
+      expect(overlayContainer!.style.top).toBe('40px');
+      expect(overlayContainer!.style.width).toBe('400px');
+      expect(overlayContainer!.style.height).toBe('300px');
+
       const svg = overlayContainer!.querySelector('svg')!;
       expect(svg).not.toBeNull();
 
@@ -1418,6 +1494,7 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(contentPath?.getAttribute('fill')).toBe(
         'rgba(111, 168, 220, 0.66)',
       );
+      // Content inset by border(2) + padding(6) = 8 from relative border (50, 60, 170, 140)
       expect(contentPath?.getAttribute('d')).toBe(
         'M 58 68 L 162 68 L 162 132 L 58 132 Z',
       );
@@ -1428,7 +1505,7 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(tooltip!.textContent).toContain('120 × 80');
 
       // 1. Dynamic update on scroll inside ancestor <x-scroll-view>'s shadowRoot
-      currentRect = { left: 50, top: 20, width: 120, height: 80 };
+      currentRect = { left: 100, top: 60, width: 120, height: 80 };
       scrollShadow.dispatchEvent(new Event('scroll'));
       await waitNextFrame();
       expect(
@@ -1438,7 +1515,7 @@ describe('@lynx-js/web-core/cdp', () => {
       ).toBe('M 58 28 L 162 28 L 162 92 L 58 92 Z');
 
       // 2. Dynamic update on lynxscroll inside shadowRoot
-      currentRect = { left: 70, top: 30, width: 120, height: 80 };
+      currentRect = { left: 120, top: 70, width: 120, height: 80 };
       scrollShadow.dispatchEvent(new Event('lynxscroll'));
       await waitNextFrame();
       expect(
@@ -1447,21 +1524,31 @@ describe('@lynx-js/web-core/cdp', () => {
           ?.getAttribute('d'),
       ).toBe('M 78 38 L 182 38 L 182 102 L 78 102 Z');
 
-      // 3. Dynamic update on window resize
-      currentRect = { left: 80, top: 40, width: 140, height: 90 };
+      // 3. Dynamic update on window resize (also verifies tooltip clamps to viewport.width = 400)
+      currentRect = { left: 360, top: 80, width: 140, height: 90 };
       window.dispatchEvent(new Event('resize'));
       await waitNextFrame();
       expect(
         svg
           .querySelector('path[data-lynx-cdp-layer="content"]')
           ?.getAttribute('d'),
-      ).toBe('M 88 48 L 212 48 L 212 122 L 88 122 Z');
-      expect(
-        svg.querySelector('[data-lynx-cdp-tooltip="true"]')?.textContent,
-      ).toContain('140 × 90');
+      ).toBe('M 318 48 L 442 48 L 442 122 L 318 122 Z');
+      const resizedTooltip = svg.querySelector(
+        '[data-lynx-cdp-tooltip="true"]',
+      )!;
+      expect(resizedTooltip.textContent).toContain('140 × 90');
+      const transformMatch = /translate\(([^,]+),\s*([^)]+)\)/.exec(
+        resizedTooltip.getAttribute('transform') ?? '',
+      );
+      expect(transformMatch).not.toBeNull();
+      const tooltipX = Number(transformMatch![1]);
+      const tooltipWidth = Number(
+        resizedTooltip.querySelector('rect')?.getAttribute('width'),
+      );
+      expect(tooltipX + tooltipWidth).toBeLessThanOrEqual(400 - 4);
 
       // 4. Dynamic update on DOM mutation
-      currentRect = { left: 100, top: 50, width: 140, height: 90 };
+      currentRect = { left: 150, top: 90, width: 140, height: 90 };
       box.setAttribute('data-moved', 'true');
       await flushMicrotasks();
       await waitNextFrame();
@@ -1508,18 +1595,29 @@ describe('@lynx-js/web-core/cdp', () => {
     interface MockTrack {
       readyState: 'live' | 'ended';
       stop: ReturnType<typeof rstest.fn>;
+      cropTo?: ReturnType<typeof rstest.fn>;
       addEventListener: (type: string, cb: () => void) => void;
       removeEventListener: (type: string, cb: () => void) => void;
       triggerEnded: () => void;
     }
 
-    function createMockStream(): { stream: MediaStream; track: MockTrack } {
+    function createMockStream(opts?: {
+      withCropTo?: boolean;
+      cropToImpl?: (target: unknown) => Promise<void>;
+    }): { stream: MediaStream; track: MockTrack } {
       const listeners = new Set<() => void>();
       const track: MockTrack = {
         readyState: 'live',
         stop: rstest.fn(() => {
           track.readyState = 'ended';
         }),
+        ...(opts?.withCropTo === false
+          ? {}
+          : {
+            cropTo: rstest.fn(
+              opts?.cropToImpl ?? (async () => undefined),
+            ),
+          }),
         addEventListener(type: string, cb: () => void) {
           if (type === 'ended') listeners.add(cb);
         },
@@ -1539,6 +1637,7 @@ describe('@lynx-js/web-core/cdp', () => {
     }
 
     let originalMediaDevices: PropertyDescriptor | undefined;
+    let originalCropTarget: PropertyDescriptor | undefined;
     let originalInnerWidth: PropertyDescriptor | undefined;
     let originalInnerHeight: PropertyDescriptor | undefined;
     let originalDpr: PropertyDescriptor | undefined;
@@ -1547,6 +1646,10 @@ describe('@lynx-js/web-core/cdp', () => {
       originalMediaDevices = Object.getOwnPropertyDescriptor(
         globalThis.navigator,
         'mediaDevices',
+      );
+      originalCropTarget = Object.getOwnPropertyDescriptor(
+        globalThis,
+        'CropTarget',
       );
       originalInnerWidth = Object.getOwnPropertyDescriptor(
         window,
@@ -1573,6 +1676,11 @@ describe('@lynx-js/web-core/cdp', () => {
         delete (globalThis.navigator as unknown as Record<string, unknown>)
           .mediaDevices;
       }
+      if (originalCropTarget) {
+        Object.defineProperty(globalThis, 'CropTarget', originalCropTarget);
+      } else {
+        delete (globalThis as Record<string, unknown>).CropTarget;
+      }
       if (originalInnerWidth) {
         Object.defineProperty(window, 'innerWidth', originalInnerWidth);
       }
@@ -1592,17 +1700,26 @@ describe('@lynx-js/web-core/cdp', () => {
       devicePixelRatio?: number;
       onDrawImage?: (...args: unknown[]) => void;
     }) {
+      // Intentionally distinct from <lynx-view> (420x320) to verify Region Capture
+      // scales against lynxView.getBoundingClientRect(), NOT window.innerWidth/innerHeight.
       Object.defineProperty(window, 'innerWidth', {
         configurable: true,
-        value: opts?.viewportWidth ?? 800,
+        value: opts?.viewportWidth ?? 1920,
       });
       Object.defineProperty(window, 'innerHeight', {
         configurable: true,
-        value: opts?.viewportHeight ?? 600,
+        value: opts?.viewportHeight ?? 1080,
       });
       Object.defineProperty(window, 'devicePixelRatio', {
         configurable: true,
         value: opts?.devicePixelRatio ?? 2,
+      });
+
+      const cropTargetFromElement = rstest.fn(async (el: Element) => ({ el }));
+      Object.defineProperty(globalThis, 'CropTarget', {
+        configurable: true,
+        writable: true,
+        value: { fromElement: cropTargetFromElement },
       });
 
       const createdStreams: Array<{ stream: MediaStream; track: MockTrack }> =
@@ -1622,10 +1739,10 @@ describe('@lynx-js/web-core/cdp', () => {
         .mockReturnValue(4);
       rstest
         .spyOn(window.HTMLVideoElement.prototype, 'videoWidth', 'get')
-        .mockReturnValue(opts?.videoWidth ?? 1600);
+        .mockReturnValue(opts?.videoWidth ?? 840);
       rstest
         .spyOn(window.HTMLVideoElement.prototype, 'videoHeight', 'get')
-        .mockReturnValue(opts?.videoHeight ?? 1200);
+        .mockReturnValue(opts?.videoHeight ?? 640);
       rstest
         .spyOn(window.HTMLMediaElement.prototype, 'play')
         .mockResolvedValue(undefined);
@@ -1656,6 +1773,7 @@ describe('@lynx-js/web-core/cdp', () => {
 
       return {
         getDisplayMedia,
+        cropTargetFromElement,
         createdStreams,
         drawImage,
         toDataURL,
@@ -1663,14 +1781,18 @@ describe('@lynx-js/web-core/cdp', () => {
       };
     }
 
-    test('Page.enable, Page.disable, format/quality encoding, clip scaling, overlay hiding, stream caching, track restart, and cleanup', async () => {
+    test('Page.enable, Page.disable, Region Capture (CropTarget + cropTo), format/quality encoding, content-viewport clip scaling, overlay hiding, stream caching, track restart, and cleanup', async () => {
       const { view, page } = createMountedLynxView();
+      stubLynxViewBox(view); // viewRect: 420x320 @ (40,30); content viewport: 400x300 @ (50,40) => offset (10,10)
       const box = document.createElement('x-view');
-      stubRect(box, { left: 10, top: 10, width: 100, height: 50 });
+      stubRect(box, { left: 60, top: 50, width: 100, height: 50 });
       page.appendChild(box);
 
       const overlayVisibilityDuringDraw: string[] = [];
       const mocks = setupCaptureMocks({
+        videoWidth: 840, // scaleX = 840 / 420 = 2
+        videoHeight: 640, // scaleY = 640 / 320 = 2
+        devicePixelRatio: 2,
         onDrawImage: () => {
           const overlay = document.querySelector(
             `[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
@@ -1695,9 +1817,16 @@ describe('@lynx-js/web-core/cdp', () => {
       ) as HTMLElement;
       expect(overlayEl.style.getPropertyValue('visibility')).toBe('');
 
-      // 1. Default png
+      // 1. Default png: acquires Region Capture CropTarget for <lynx-view> and crops video track
       const pngResult = await session.send('Page.captureScreenshot');
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(mocks.cropTargetFromElement).toHaveBeenCalledTimes(1);
+      expect(mocks.cropTargetFromElement).toHaveBeenCalledWith(view);
+      const cropToken = await mocks.cropTargetFromElement.mock.results[0]!
+        .value;
+      expect(mocks.createdStreams[0]!.track.cropTo).toHaveBeenCalledWith(
+        cropToken,
+      );
       expect(mocks.toDataURL).toHaveBeenLastCalledWith('image/png', undefined);
       expect(Buffer.from(pngResult.data, 'base64').toString('utf8')).toBe(
         'image/png:default',
@@ -1705,18 +1834,23 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(overlayVisibilityDuringDraw[0]).toBe('hidden');
       expect(overlayEl.style.getPropertyValue('visibility')).toBe('');
 
-      // 2. jpeg quality: 80 (reuses cached live stream)
+      // 2. jpeg quality: 80 (reuses cached live stream & CropTarget)
       const jpegResult = await session.send('Page.captureScreenshot', {
         format: 'jpeg',
         quality: 80,
       });
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(mocks.cropTargetFromElement).toHaveBeenCalledTimes(1);
       expect(mocks.toDataURL).toHaveBeenLastCalledWith('image/jpeg', 0.8);
       expect(Buffer.from(jpegResult.data, 'base64').toString('utf8')).toBe(
         'image/jpeg:0.8',
       );
 
-      // 3. webp quality: 50 + clip scaling
+      // 3. webp quality: 50 + content-viewport-relative clip scaling:
+      // offsetX = 50 - 40 = 10, offsetY = 40 - 30 = 10; scaleX = 840/420 = 2, scaleY = 640/320 = 2
+      // clip { x: 10, y: 20, width: 100, height: 50, scale: 1.5 }
+      // => sx = (10 + 10) * 2 = 40, sy = (10 + 20) * 2 = 60, sw = 200, sh = 100
+      // => destW = round(100 * 1.5 * 2) = 300, destH = round(50 * 1.5 * 2) = 150
       const webpResult = await session.send('Page.captureScreenshot', {
         format: 'webp',
         quality: 50,
@@ -1732,8 +1866,8 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(lastCanvas.height).toBe(150);
       expect(mocks.drawImage).toHaveBeenLastCalledWith(
         expect.anything(),
-        20,
         40,
+        60,
         200,
         100,
         0,
@@ -1742,11 +1876,14 @@ describe('@lynx-js/web-core/cdp', () => {
         150,
       );
 
-      // 4. Ending live track (readyState or 'ended' event) forces re-request
+      // 4. Ending live track (readyState or 'ended' event) forces re-request and re-crops new track
       mocks.createdStreams[0]!.track.readyState = 'ended';
       await session.send('Page.captureScreenshot');
       expect(mocks.getDisplayMedia).toHaveBeenCalledTimes(2);
       expect(mocks.createdStreams[0]!.track.stop).toHaveBeenCalledTimes(1);
+      expect(mocks.createdStreams[1]!.track.cropTo).toHaveBeenCalledWith(
+        cropToken,
+      );
 
       mocks.createdStreams[1]!.track.triggerEnded();
       expect(mocks.createdStreams[1]!.track.stop).toHaveBeenCalledTimes(1);
@@ -1764,7 +1901,7 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(mocks.createdStreams[3]!.track.stop).toHaveBeenCalledTimes(1);
     });
 
-    test('Page.captureScreenshot rejects invalid format, quality, clip, and missing/denied getDisplayMedia', async () => {
+    test('Page.captureScreenshot rejects invalid params, missing/denied getDisplayMedia, and missing/failing Region Capture (stopping acquired tracks)', async () => {
       const { view } = createMountedLynxView();
       const session = trackSession(createCDPSession(view));
 
@@ -1795,6 +1932,7 @@ describe('@lynx-js/web-core/cdp', () => {
         }),
       ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32602 });
 
+      // Missing navigator.mediaDevices.getDisplayMedia
       Object.defineProperty(globalThis.navigator, 'mediaDevices', {
         configurable: true,
         value: undefined,
@@ -1806,6 +1944,28 @@ describe('@lynx-js/web-core/cdp', () => {
         session.send('Page.captureScreenshot'),
       ).rejects.toMatchObject({ code: -32000 });
 
+      // Missing CropTarget.fromElement fails BEFORE invoking getDisplayMedia
+      const gdmBeforeCrop = rstest.fn();
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getDisplayMedia: gdmBeforeCrop },
+      });
+      delete (globalThis as Record<string, unknown>).CropTarget;
+      await expect(
+        session.send('Page.captureScreenshot'),
+      ).rejects.toMatchObject({
+        name: 'CDPProtocolError',
+        code: -32000,
+        message: expect.stringContaining('CropTarget'),
+      });
+      expect(gdmBeforeCrop).not.toHaveBeenCalled();
+
+      // Denied getDisplayMedia permission (with CropTarget available)
+      Object.defineProperty(globalThis, 'CropTarget', {
+        configurable: true,
+        writable: true,
+        value: { fromElement: rstest.fn(async (el: Element) => ({ el })) },
+      });
       Object.defineProperty(globalThis.navigator, 'mediaDevices', {
         configurable: true,
         value: {
@@ -1821,6 +1981,44 @@ describe('@lynx-js/web-core/cdp', () => {
         code: -32000,
         message: expect.stringContaining('Permission denied'),
       });
+
+      // Missing track.cropTo stops acquired tracks and throws -32000
+      const noCropStream = createMockStream({ withCropTo: false });
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getDisplayMedia: rstest.fn(async () => noCropStream.stream),
+        },
+      });
+      await expect(
+        session.send('Page.captureScreenshot'),
+      ).rejects.toMatchObject({
+        name: 'CDPProtocolError',
+        code: -32000,
+        message: expect.stringContaining('cropTo'),
+      });
+      expect(noCropStream.track.stop).toHaveBeenCalledTimes(1);
+
+      // Failing track.cropTo stops acquired tracks and throws -32000
+      const failingCropStream = createMockStream({
+        cropToImpl: async () => {
+          throw new Error('Crop rejected');
+        },
+      });
+      Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getDisplayMedia: rstest.fn(async () => failingCropStream.stream),
+        },
+      });
+      await expect(
+        session.send('Page.captureScreenshot'),
+      ).rejects.toMatchObject({
+        name: 'CDPProtocolError',
+        code: -32000,
+        message: expect.stringContaining('Crop rejected'),
+      });
+      expect(failingCropStream.track.stop).toHaveBeenCalledTimes(1);
     });
   });
 });

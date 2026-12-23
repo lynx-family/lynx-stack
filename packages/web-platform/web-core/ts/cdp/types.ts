@@ -367,12 +367,20 @@ export const CDP_OVERLAY_ATTRIBUTE = 'data-lynx-cdp-overlay' as const;
 export const CDP_INSPECTOR_STYLE_ATTRIBUTE =
   'data-lynx-cdp-stylesheet' as const;
 
+export interface ContentViewport {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface DOMNodeResolver {
   readonly lynxView: HTMLElement;
   readonly frameId: string;
   resolveNode(params: { nodeId?: number; backendNodeId?: number }): Node;
   resolveElement(params: { nodeId?: number; backendNodeId?: number }): Element;
-  getBackendNodeId(node: Node): number;
+  getNodeId(node: Node): number;
+  getContentViewport(): ContentViewport;
   computeBoxModel(node: Node): BoxModel;
 }
 

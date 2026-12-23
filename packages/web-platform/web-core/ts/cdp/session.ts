@@ -40,7 +40,7 @@ export class LynxCDPSession {
     );
     overlay = new OverlayDomain(dom);
     css = new CSSDomain(dom);
-    const Page = new PageDomain(lynxView);
+    const Page = new PageDomain(dom);
     const domains = { Overlay: overlay, CSS: css, Page, DOM: dom };
     this.#domains = domains as unknown as Record<DomainKey, DomainTarget>;
   }

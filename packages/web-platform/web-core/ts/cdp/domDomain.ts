@@ -3,278 +3,446 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
-  CDP_INSPECTOR_STYLE_ATTRIBUTE as STYLE_ATTR,
-  CDP_OVERLAY_ATTRIBUTE as OVERLAY_ATTR,
+  CDP_INSPECTOR_STYLE_ATTRIBUTE,
+  CDP_OVERLAY_ATTRIBUTE,
   CDPProtocolError,
 } from './types.js';
-import type * as T from './types.js';
+import type {
+  BoxModel,
+  CDPEventMap,
+  CDPNode,
+  ContentViewport,
+  DOMNodeResolver,
+  GetBoxModelParams,
+  GetBoxModelResult,
+  GetDocumentParams,
+  GetDocumentResult,
+  GetNodeForLocationParams,
+  GetNodeForLocationResult,
+  OverlayController,
+  Quad,
+} from './types.js';
 
-type Emit = <E extends keyof T.CDPEventMap>(e: E, p: T.CDPEventMap[E]) => void;
-let nextFrame = 1;
-const PLUMBING = new Set(['iframe', 'link', 'style']);
-const PE_CSS =
-  `*:not([${OVERLAY_ATTR}]):not([${OVERLAY_ATTR}] *){pointer-events:auto!important}`;
-const fail = (msg: string, code = -32000): never => {
-  throw new CDPProtocolError(msg, code);
-};
-function quad(l: number, t: number, r: number, b: number): T.Quad {
-  return [l, t, r, t, r, b, l, b];
+type EmitEvent = <E extends keyof CDPEventMap>(
+  event: E,
+  params: CDPEventMap[E],
+) => void;
+
+let nextFrameCounter = 1;
+const INTERNAL_PLUMBING_TAGS = new Set(['iframe', 'link', 'style']);
+const IGNORE_POINTER_EVENTS_CSS =
+  `*:not([${CDP_OVERLAY_ATTRIBUTE}]):not([${CDP_OVERLAY_ATTRIBUTE}] *){pointer-events:auto!important}`;
+
+function fail(message: string, code = -32000): never {
+  throw new CDPProtocolError(message, code);
 }
-function inset(b: T.Quad, cs: CSSStyleDeclaration | null, p: string): T.Quad {
-  if (!cs) return [...b] as T.Quad;
-  const suf = p === 'border' ? '-width' : '', k = p === 'margin' ? -1 : 1;
-  const g = (d: string) =>
-    (Number.parseFloat(cs.getPropertyValue(`${p}-${d}${suf}`)) || 0) * k;
-  const l = b[0] + g('left'), t = b[1] + g('top');
-  const r = Math.max(l, b[2] - g('right'));
-  return quad(l, t, r, Math.max(t, b[5] - g('bottom')));
+
+function createQuad(
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): Quad {
+  return [left, top, right, top, right, bottom, left, bottom];
 }
-function textRect(n: Node): DOMRect {
-  const r = n.ownerDocument!.createRange();
-  r.selectNodeContents(n);
-  return r.getBoundingClientRect();
+
+function insetQuad(
+  box: Quad,
+  style: CSSStyleDeclaration | null,
+  property: 'border' | 'padding' | 'margin',
+): Quad {
+  if (!style) return [...box] as Quad;
+  const suffix = property === 'border' ? '-width' : '';
+  const sign = property === 'margin' ? -1 : 1;
+  const edge = (side: string) =>
+    (Number.parseFloat(style.getPropertyValue(`${property}-${side}${suffix}`))
+      || 0) * sign;
+  const left = box[0] + edge('left');
+  const top = box[1] + edge('top');
+  const right = Math.max(left, box[2] - edge('right'));
+  const bottom = Math.max(top, box[5] - edge('bottom'));
+  return createQuad(left, top, right, bottom);
 }
-const hidden = (e: Element, root: boolean) =>
-  e.hasAttribute(OVERLAY_ATTR) || e.hasAttribute(STYLE_ATTR)
-  || (root && PLUMBING.has(e.localName));
-const children = (p: Node, root: boolean) =>
-  Array.from(p.childNodes).filter((c) =>
-    c.nodeType === 1
-      ? !hidden(c as Element, root)
-      : c.nodeType === 3
-      ? (root ? (c.nodeValue ?? '').trim() !== '' : c.nodeValue !== '')
-      : !root && c.nodeType === 8
-  );
-const pageRoot = (sr: ShadowRoot | null) =>
-  sr?.querySelector('[part="page"]')
-    ?? (sr && children(sr, true).find((n): n is Element => n.nodeType === 1))
+
+function getRangeRect(node: Node): DOMRect {
+  const range = node.ownerDocument!.createRange();
+  range.selectNodeContents(node);
+  return range.getBoundingClientRect();
+}
+
+function isHiddenElement(
+  element: Element,
+  isShadowRootChild: boolean,
+): boolean {
+  return element.hasAttribute(CDP_OVERLAY_ATTRIBUTE)
+    || element.hasAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE)
+    || (isShadowRootChild && INTERNAL_PLUMBING_TAGS.has(element.localName));
+}
+
+function getFilteredChildren(parent: Node, isShadowRoot: boolean): Node[] {
+  return Array.from(parent.childNodes).filter((child) => {
+    if (child.nodeType === 1) {
+      return !isHiddenElement(child as Element, isShadowRoot);
+    }
+    if (child.nodeType === 3) {
+      const text = child.nodeValue ?? '';
+      return isShadowRoot ? text.trim() !== '' : text !== '';
+    }
+    return !isShadowRoot && child.nodeType === 8;
+  });
+}
+
+function findPageRoot(shadowRoot: ShadowRoot | null): Element | null {
+  if (!shadowRoot) return null;
+  return shadowRoot.querySelector('[part="page"]')
+    ?? getFilteredChildren(shadowRoot, true).find(
+      (node): node is Element => node.nodeType === 1,
+    )
     ?? null;
-function inside(lv: HTMLElement, n: Node): boolean {
-  const sr = lv.shadowRoot;
-  if (!sr) return n !== lv && lv.contains(n);
-  for (let r = n.getRootNode(); r.nodeType === 11 && 'host' in r;) {
-    if (r === sr) return true;
-    r = (r as ShadowRoot).host.getRootNode();
+}
+
+function isInsideLynxView(lynxView: HTMLElement, node: Node): boolean {
+  const shadowRoot = lynxView.shadowRoot;
+  if (!shadowRoot) return node !== lynxView && lynxView.contains(node);
+  for (let root = node.getRootNode(); root.nodeType === 11 && 'host' in root;) {
+    if (root === shadowRoot) return true;
+    root = (root as ShadowRoot).host.getRootNode();
   }
   return false;
 }
 
-export class DOMDomain implements T.DOMNodeResolver {
-  readonly frameId = `lynx-frame-${nextFrame++}`;
+export class DOMDomain implements DOMNodeResolver {
+  readonly frameId = `lynx-frame-${nextFrameCounter++}`;
   #enabled = false;
-  #pending = false;
+  #pendingUpdate = false;
   #nextId = 1;
   #idToNode = new Map<number, Node>();
   #nodeToId = new Map<Node, number>();
-  #nodeToBackend = new WeakMap<Node, number>();
-  #backendToNode = new Map<number, Node>();
   #docRoot: Node;
-  #observedSR: ShadowRoot | null = null;
+  #observedShadowRoot: ShadowRoot | null = null;
   #observer: MutationObserver | null = null;
-  #pageEl: Element | null = null;
-  #emitted: Element | null = null;
+  #currentPage: Element | null = null;
+  #emittedForPage: Element | null = null;
 
   constructor(
     readonly lynxView: HTMLElement,
-    private readonly emitEvent: Emit,
-    private readonly getOverlay?: () => T.OverlayController | undefined,
+    private readonly emitEvent: EmitEvent,
+    private readonly getOverlay?: () => OverlayController | undefined,
     private readonly onDocumentReset?: () => void,
   ) {
     this.#docRoot = lynxView.ownerDocument.createDocumentFragment();
-    lynxView.addEventListener('load', this.#onLoad);
-    this.#watch(1);
+    lynxView.addEventListener('load', this.#handleLoad);
+    this.#ensureObserver(true);
   }
 
   enable(): Record<string, never> {
     this.#enabled = true;
-    this.#watch(1);
+    this.#ensureObserver(true);
     return {};
   }
+
   disable(): Record<string, never> {
     this.#enabled = false;
     this.#reset(false);
     this.getOverlay?.()?.hideHighlight();
     return {};
   }
-  getBoxModel(p: T.GetBoxModelParams): T.GetBoxModelResult {
-    return { model: this.computeBoxModel(this.resolveNode(p)) };
-  }
-  getBackendNodeId(n: Node): number {
-    return this.#assign(n, this.#nodeToBackend, this.#backendToNode);
-  }
-  resolveElement(p: { nodeId?: number; backendNodeId?: number }): Element {
-    const n = this.resolveNode(p);
-    return n.nodeType === 1 ? (n as Element) : fail('Node is not an Element');
-  }
-  resolveNode(p: { nodeId?: number; backendNodeId?: number }): Node {
-    const id = p.nodeId ?? p.backendNodeId
-      ?? fail('Missing nodeId or backendNodeId', -32602);
-    const map = p.nodeId !== undefined ? this.#idToNode : this.#backendToNode;
-    return map.get(id) ?? fail('Could not find node with given id');
-  }
-  getDocument(p?: T.GetDocumentParams): T.GetDocumentResult {
-    const depth = p?.depth ?? 1;
-    if (!Number.isInteger(depth) || depth < -1) fail('Invalid depth', -32602);
-    this.#watch(1);
-    return { root: this.#serialize(this.#docRoot, depth, Boolean(p?.pierce)) };
-  }
-  getNodeForLocation(
-    p: T.GetNodeForLocationParams,
-  ): T.GetNodeForLocationResult {
-    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) {
-      fail('Invalid location coordinates', -32602);
-    }
-    const { x, y } = p, pe = Boolean(p.ignorePointerEventsNone);
-    const root = this.lynxView.shadowRoot ?? this.lynxView.ownerDocument;
-    let hit = this.#hit(root, x, y, pe)
-      ?? fail('Could not find node at given location');
-    if (p.includeUserAgentShadowDOM) {
-      for (let sr = (hit as HTMLElement).shadowRoot; sr;) {
-        const inner = this.#hit(sr, x, y, pe);
-        if (!inner || inner === hit) break;
-        sr = ((hit = inner) as HTMLElement).shadowRoot;
-      }
-    }
-    const b = this.getBackendNodeId(hit);
-    const n = this.#assign(hit, this.#nodeToId, this.#idToNode);
-    return { backendNodeId: b, frameId: this.frameId, nodeId: n };
-  }
-  computeBoxModel(node: Node): T.BoxModel {
-    const cs = node.nodeType === 1 ? getComputedStyle(node as Element) : null;
-    if ((node.nodeType !== 3 && !cs) || cs?.display === 'none') {
-      fail('Could not compute box model.');
-    }
-    let r = cs ? (node as Element).getBoundingClientRect() : textRect(node);
-    if (cs?.display === 'contents' && !r.width && !r.height) r = textRect(node);
-    const border = quad(r.left, r.top, r.right, r.bottom);
-    const padding = inset(border, cs, 'border');
-    const content = inset(padding, cs, 'padding'),
-      margin = inset(border, cs, 'margin');
-    const width = Math.round(r.width), height = Math.round(r.height);
-    return { content, padding, border, margin, width, height };
-  }
-  dispose(): void {
-    this.#enabled = this.#pending = false;
-    this.lynxView.removeEventListener('load', this.#onLoad);
-    this.#observer?.disconnect();
-    this.#observer = this.#observedSR = null;
-    this.#reset(false);
-    this.#backendToNode.clear();
-  }
 
-  #assign(n: Node, toId: WeakMap<Node, number>, toNode: Map<number, Node>) {
-    let id = toId.get(n);
-    if (id === undefined) toId.set(n, id = this.#nextId++);
-    toNode.set(id, n);
+  getNodeId(node: Node): number {
+    let id = this.#nodeToId.get(node);
+    if (id === undefined) {
+      id = this.#nextId++;
+      this.#nodeToId.set(node, id);
+      this.#idToNode.set(id, node);
+    }
     return id;
   }
-  #reset(full: boolean): void {
+
+  getContentViewport(): ContentViewport {
+    const viewRect = this.lynxView.getBoundingClientRect();
+    const viewStyle = getComputedStyle(this.lynxView);
+    const borderBox = createQuad(
+      viewRect.left,
+      viewRect.top,
+      viewRect.right,
+      viewRect.bottom,
+    );
+    const paddingBox = insetQuad(borderBox, viewStyle, 'border');
+    const contentBox = insetQuad(paddingBox, viewStyle, 'padding');
+    return {
+      left: contentBox[0],
+      top: contentBox[1],
+      width: contentBox[2] - contentBox[0],
+      height: contentBox[5] - contentBox[1],
+    };
+  }
+
+  getBoxModel(params: GetBoxModelParams): GetBoxModelResult {
+    return { model: this.computeBoxModel(this.resolveNode(params)) };
+  }
+
+  resolveNode(params: { nodeId?: number; backendNodeId?: number }): Node {
+    const id = params.nodeId ?? params.backendNodeId
+      ?? fail('Missing nodeId or backendNodeId', -32602);
+    if (
+      params.nodeId !== undefined
+      && params.backendNodeId !== undefined
+      && params.nodeId !== params.backendNodeId
+    ) {
+      fail('Could not find node with given id');
+    }
+    return this.#idToNode.get(id) ?? fail('Could not find node with given id');
+  }
+
+  resolveElement(params: { nodeId?: number; backendNodeId?: number }): Element {
+    const node = this.resolveNode(params);
+    return node.nodeType === 1
+      ? (node as Element)
+      : fail('Node is not an Element');
+  }
+
+  getDocument(params?: GetDocumentParams): GetDocumentResult {
+    const depth = params?.depth ?? 1;
+    if (!Number.isInteger(depth) || depth < -1) fail('Invalid depth', -32602);
+    this.#ensureObserver(true);
+    return {
+      root: this.#serializeNode(this.#docRoot, depth, Boolean(params?.pierce)),
+    };
+  }
+
+  getNodeForLocation(
+    params: GetNodeForLocationParams,
+  ): GetNodeForLocationResult {
+    if (!Number.isFinite(params?.x) || !Number.isFinite(params?.y)) {
+      fail('Invalid location coordinates', -32602);
+    }
+    const viewport = this.getContentViewport();
+    const clientX = viewport.left + params.x;
+    const clientY = viewport.top + params.y;
+    const ignorePointerEvents = Boolean(params.ignorePointerEventsNone);
+    const startRoot = this.lynxView.shadowRoot ?? this.lynxView.ownerDocument;
+    let hit = this.#hitTest(startRoot, clientX, clientY, ignorePointerEvents)
+      ?? fail('Could not find node at given location');
+    if (params.includeUserAgentShadowDOM) {
+      for (let shadowRoot = (hit as HTMLElement).shadowRoot; shadowRoot;) {
+        const inner = this.#hitTest(
+          shadowRoot,
+          clientX,
+          clientY,
+          ignorePointerEvents,
+        );
+        if (!inner || inner === hit) break;
+        hit = inner;
+        shadowRoot = (hit as HTMLElement).shadowRoot;
+      }
+    }
+    const nodeId = this.getNodeId(hit);
+    return { backendNodeId: nodeId, frameId: this.frameId, nodeId };
+  }
+
+  computeBoxModel(node: Node): BoxModel {
+    const style = node.nodeType === 1
+      ? getComputedStyle(node as Element)
+      : null;
+    if ((node.nodeType !== 3 && !style) || style?.display === 'none') {
+      fail('Could not compute box model.');
+    }
+    let rect = style
+      ? (node as Element).getBoundingClientRect()
+      : getRangeRect(node);
+    if (style?.display === 'contents' && !rect.width && !rect.height) {
+      rect = getRangeRect(node);
+    }
+    const viewport = this.getContentViewport();
+    const border = createQuad(
+      rect.left - viewport.left,
+      rect.top - viewport.top,
+      rect.right - viewport.left,
+      rect.bottom - viewport.top,
+    );
+    const padding = insetQuad(border, style, 'border');
+    const content = insetQuad(padding, style, 'padding');
+    const margin = insetQuad(border, style, 'margin');
+    return {
+      content,
+      padding,
+      border,
+      margin,
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  }
+
+  dispose(): void {
+    this.#enabled = false;
+    this.#pendingUpdate = false;
+    this.lynxView.removeEventListener('load', this.#handleLoad);
+    this.#observer?.disconnect();
+    this.#observer = null;
+    this.#observedShadowRoot = null;
+    this.#reset(false);
+  }
+
+  #reset(fullReload: boolean): void {
     this.#idToNode.clear();
     this.#nodeToId.clear();
-    if (!full) return;
-    this.#backendToNode.clear();
+    if (!fullReload) return;
     this.#docRoot = this.lynxView.ownerDocument.createDocumentFragment();
     this.getOverlay?.()?.onDocumentUpdated();
     this.onDocumentReset?.();
   }
-  #watch(init?: 1): void {
-    const sr = this.lynxView.shadowRoot;
-    if (sr && sr !== this.#observedSR) {
+
+  #ensureObserver(initPage = false): void {
+    const shadowRoot = this.lynxView.shadowRoot;
+    if (shadowRoot && shadowRoot !== this.#observedShadowRoot) {
       this.#observer?.disconnect();
-      this.#observedSR = sr;
-      this.#observer = new MutationObserver(() => this.#sync(false));
-      this.#observer.observe(sr, { childList: true });
+      this.#observedShadowRoot = shadowRoot;
+      this.#observer = new MutationObserver(() => this.#syncDocument(false));
+      this.#observer.observe(shadowRoot, { childList: true });
     }
-    if (init) this.#pageEl ??= pageRoot(sr);
+    if (initPage) this.#currentPage ??= findPageRoot(shadowRoot);
   }
-  #onLoad = (): void => this.#sync(true);
-  #sync(load: boolean): void {
-    if (load) this.#watch();
-    if (load) this.#observer?.takeRecords();
-    const prev = this.#pageEl, next = pageRoot(this.lynxView.shadowRoot);
-    if (load && next && next === this.#emitted) {
-      this.#emitted = null;
-      this.#pending = false;
+
+  #handleLoad = (): void => this.#syncDocument(true);
+
+  #syncDocument(fromLoad: boolean): void {
+    if (fromLoad) {
+      this.#ensureObserver();
+      this.#observer?.takeRecords();
+    }
+    const prevPage = this.#currentPage;
+    const nextPage = findPageRoot(this.lynxView.shadowRoot);
+    if (fromLoad && nextPage && nextPage === this.#emittedForPage) {
+      this.#emittedForPage = null;
+      this.#pendingUpdate = false;
       return;
     }
-    if (!load && next === prev) return;
-    const down = !load && Boolean(prev) && !next;
-    const notify = this.#pending || this.#idToNode.size > 0 || Boolean(prev)
-      || (load && Boolean(next));
-    this.#pageEl = next;
-    this.#pending = down;
-    this.#emitted = !load && !down && notify ? next : null;
-    if (down || notify) this.#reset(true);
-    if (!down && notify && this.#enabled) {
+    if (!fromLoad && nextPage === prevPage) return;
+    const isTeardown = !fromLoad && Boolean(prevPage) && !nextPage;
+    const shouldNotify = this.#pendingUpdate
+      || this.#idToNode.size > 0
+      || Boolean(prevPage)
+      || (fromLoad && Boolean(nextPage));
+    this.#currentPage = nextPage;
+    this.#pendingUpdate = isTeardown;
+    this.#emittedForPage = !fromLoad && !isTeardown && shouldNotify
+      ? nextPage
+      : null;
+    if (isTeardown || shouldNotify) this.#reset(true);
+    if (!isTeardown && shouldNotify && this.#enabled) {
       this.emitEvent('DOM.documentUpdated', {});
-    } else if (down && !this.lynxView.isConnected) {
+    } else if (isTeardown && !this.lynxView.isConnected) {
       queueMicrotask(() => {
-        if (this.#pending && !this.lynxView.isConnected) {
-          this.#pending = false;
+        if (this.#pendingUpdate && !this.lynxView.isConnected) {
+          this.#pendingUpdate = false;
           if (this.#enabled) this.emitEvent('DOM.documentUpdated', {});
         }
       });
     }
   }
-  #serialize(n: Node, depth: number, pierce: boolean, pid?: number): T.CDPNode {
-    const lv = this.lynxView, isDoc = n === this.#docRoot;
-    const isEl = !isDoc && n.nodeType === 1, isSR = !isDoc && n.nodeType === 11;
-    const nodeId = this.#assign(n, this.#nodeToId, this.#idToNode);
-    const out: T.CDPNode = {
+
+  #serializeNode(
+    node: Node,
+    depth: number,
+    pierce: boolean,
+    parentId?: number,
+  ): CDPNode {
+    const isDocument = node === this.#docRoot;
+    const isElement = !isDocument && node.nodeType === 1;
+    const isShadowRoot = !isDocument && node.nodeType === 11;
+    const nodeId = this.getNodeId(node);
+    const serialized: CDPNode = {
       nodeId,
-      ...(pid !== undefined && { parentId: pid }),
-      backendNodeId: this.getBackendNodeId(n),
-      nodeType: isDoc ? 9 : n.nodeType,
-      nodeName: isDoc ? '#document' : n.nodeName,
-      localName: isEl ? (n as Element).localName : '',
-      nodeValue: isEl || isSR || isDoc ? '' : (n.nodeValue ?? ''),
+      ...(parentId !== undefined && { parentId }),
+      backendNodeId: nodeId,
+      nodeType: isDocument ? 9 : node.nodeType,
+      nodeName: isDocument ? '#document' : node.nodeName,
+      localName: isElement ? (node as Element).localName : '',
+      nodeValue: isElement || isShadowRoot || isDocument
+        ? ''
+        : (node.nodeValue ?? ''),
     };
-    if (!isDoc && !isEl && !isSR) return out;
-    const isLynxSR = isSR && (n as ShadowRoot).host.localName === 'lynx-view';
-    const kids = children(isDoc ? (lv.shadowRoot ?? lv) : n, isDoc || isLynxSR);
-    const sub = (c: Node, d: number) => this.#serialize(c, d, pierce, nodeId);
-    const next = depth > 0 ? depth - 1 : -1;
-    out.childNodeCount = kids.length;
-    if (depth !== 0) out.children = kids.map((c) => sub(c, next));
-    if (isDoc) {
-      const d = lv.ownerDocument, url = (lv as { url?: string }).url;
-      out.documentURL = url || lv.getAttribute('url') || d.URL;
-      out.baseURL = d.baseURI;
-      out.xmlVersion = '';
-      return out;
+    if (!isDocument && !isElement && !isShadowRoot) return serialized;
+    const isNestedLynxShadow = isShadowRoot
+      && (node as ShadowRoot).host.localName === 'lynx-view';
+    const childNodes = getFilteredChildren(
+      isDocument ? (this.lynxView.shadowRoot ?? this.lynxView) : node,
+      isDocument || isNestedLynxShadow,
+    );
+    const nextDepth = depth > 0 ? depth - 1 : -1;
+    serialized.childNodeCount = childNodes.length;
+    if (depth !== 0) {
+      serialized.children = childNodes.map((child) =>
+        this.#serializeNode(child, nextDepth, pierce, nodeId)
+      );
     }
-    if (isSR) return { ...out, shadowRootType: (n as ShadowRoot).mode };
-    const el = n as Element, sr = (el as HTMLElement).shadowRoot;
-    out.attributes = [...el.attributes].flatMap((a) => [a.name, a.value]);
-    if (pierce && sr) out.shadowRoots = [sub(sr, depth)];
-    if (el.localName === 'slot') {
-      const nodes = (el as HTMLSlotElement).assignedNodes();
-      out.distributedNodes = nodes.map((a) => ({
-        nodeType: a.nodeType,
-        nodeName: a.nodeName,
-        backendNodeId: this.getBackendNodeId(a),
-      }));
+    if (isDocument) {
+      const doc = this.lynxView.ownerDocument;
+      const lynxUrl = (this.lynxView as { url?: string }).url;
+      serialized.documentURL = lynxUrl
+        || this.lynxView.getAttribute('url')
+        || doc.URL;
+      serialized.baseURL = doc.baseURI;
+      serialized.xmlVersion = '';
+      return serialized;
     }
-    return out;
+    if (isShadowRoot) {
+      serialized.shadowRootType = (node as ShadowRoot).mode;
+      return serialized;
+    }
+    const element = node as Element;
+    const shadowRoot = (element as HTMLElement).shadowRoot;
+    serialized.attributes = [...element.attributes].flatMap((attr) => [
+      attr.name,
+      attr.value,
+    ]);
+    if (pierce && shadowRoot) {
+      serialized.shadowRoots = [
+        this.#serializeNode(shadowRoot, depth, pierce, nodeId),
+      ];
+    }
+    if (element.localName === 'slot') {
+      serialized.distributedNodes = (element as HTMLSlotElement)
+        .assignedNodes()
+        .map((assigned) => ({
+          nodeType: assigned.nodeType,
+          nodeName: assigned.nodeName,
+          backendNodeId: this.getNodeId(assigned),
+        }));
+    }
+    return serialized;
   }
-  #hit(root: Document | ShadowRoot, x: number, y: number, pe: boolean) {
-    let s: HTMLStyleElement | undefined;
-    if (pe) {
-      s = this.lynxView.ownerDocument.createElement('style');
-      s.setAttribute(STYLE_ATTR, 'true');
-      s.textContent = PE_CSS;
-      (root.nodeType === 9 ? (root as Document).head : root).appendChild(s);
+
+  #hitTest(
+    root: Document | ShadowRoot,
+    clientX: number,
+    clientY: number,
+    ignorePointerEvents: boolean,
+  ): Element | null {
+    let styleElement: HTMLStyleElement | undefined;
+    if (ignorePointerEvents) {
+      styleElement = this.lynxView.ownerDocument.createElement('style');
+      styleElement.setAttribute(CDP_INSPECTOR_STYLE_ATTRIBUTE, 'true');
+      styleElement.textContent = IGNORE_POINTER_EVENTS_CSS;
+      (root.nodeType === 9 ? (root as Document).head : root).appendChild(
+        styleElement,
+      );
     }
     try {
-      const lv = this.lynxView, isSR = root === lv.shadowRoot;
-      return root.elementsFromPoint(x, y).find((el) =>
-        el !== lv && !el.closest(`[${OVERLAY_ATTR}]`)
-        && !hidden(el, isSR && el.parentNode === root)
-        && (root.nodeType !== 11 || root.contains(el)) && inside(lv, el)
+      const isLynxShadow = root === this.lynxView.shadowRoot;
+      return root.elementsFromPoint(clientX, clientY).find((element) =>
+        element !== this.lynxView
+        && !element.closest(`[${CDP_OVERLAY_ATTRIBUTE}]`)
+        && !isHiddenElement(
+          element,
+          isLynxShadow && element.parentNode === root,
+        )
+        && (root.nodeType !== 11 || root.contains(element))
+        && isInsideLynxView(this.lynxView, element)
       ) ?? null;
     } finally {
-      s?.remove();
-      if (s) this.#observer?.takeRecords();
+      styleElement?.remove();
+      if (styleElement) this.#observer?.takeRecords();
     }
   }
 }

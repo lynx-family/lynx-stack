@@ -31,6 +31,10 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
     const result = await page.evaluate(async () => {
       await globalThis.__lynxCDPReady;
       const lynxView = document.querySelector('lynx-view') as LynxViewElement;
+      lynxView.style.marginLeft = '40px';
+      lynxView.style.marginTop = '30px';
+      lynxView.style.paddingLeft = '10px';
+      lynxView.style.paddingTop = '8px';
       lynxView.style.width = '375px';
       lynxView.style.height = '600px';
 
@@ -117,13 +121,13 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
         computedStyle.map((p) => [p.name, p.value]),
       );
 
-      // 3. DOM.getBoxModel & DOM.getNodeForLocation
+      // 3. DOM.getBoxModel & DOM.getNodeForLocation (content-viewport-relative & unified nodeId === backendNodeId)
       const { model } = await cdp.send('DOM.getBoxModel', {
         nodeId: boxNode.nodeId,
       });
       const locHit = await cdp.send('DOM.getNodeForLocation', {
-        x: model.border[2] - 2,
-        y: model.border[5] - 2,
+        x: model.border[0] + 5,
+        y: model.border[1] + 5,
       });
 
       // 4. Overlay.highlightNode + hideHighlight
@@ -134,8 +138,13 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
           contentColor: { r: 111, g: 168, b: 220, a: 0.66 },
         },
       });
+      const overlayEl = document.querySelector(
+        '[data-lynx-cdp-overlay="true"]',
+      ) as HTMLElement | null;
+      const overlayLeft = overlayEl?.style.left ?? '';
+      const overlayTop = overlayEl?.style.top ?? '';
       const hasOverlayBeforeHide = Boolean(
-        document.querySelector('[data-lynx-cdp-overlay="true"] svg path'),
+        overlayEl?.querySelector('svg path'),
       );
       const tooltipText = document.querySelector(
         '[data-lynx-cdp-tooltip="true"]',
@@ -168,6 +177,13 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
       });
 
       return {
+        unifiedIdsMatch: docRoot.nodeId === docRoot.backendNodeId
+          && boxNode.nodeId === boxNode.backendNodeId
+          && locHit.nodeId === locHit.backendNodeId,
+        boxRelativeLeft: model.border[0],
+        boxRelativeTop: model.border[1],
+        overlayLeft,
+        overlayTop,
         hasPiercedTextShadow: Boolean(textNode.shadowRoots?.length),
         hasSlotDistributedNodes: Boolean(slotNode?.distributedNodes?.length),
         locHitIsPositive: (locHit.nodeId ?? 0) > 0,
@@ -184,6 +200,12 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
       };
     });
 
+    expect(result.unifiedIdsMatch).toBe(true);
+    // Relative to <lynx-view> content viewport (despite margin 40/30 + padding 10/8 on host)
+    expect(result.boxRelativeLeft).toBe(0);
+    expect(result.boxRelativeTop).toBe(0);
+    expect(Number.parseFloat(result.overlayLeft)).toBeGreaterThanOrEqual(50);
+    expect(Number.parseFloat(result.overlayTop)).toBeGreaterThanOrEqual(38);
     expect(result.hasPiercedTextShadow).toBe(true);
     expect(result.hasSlotDistributedNodes).toBe(true);
     expect(result.locHitIsPositive).toBe(true);
