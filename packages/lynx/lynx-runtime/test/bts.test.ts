@@ -4,6 +4,8 @@
 
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
+import { bindScope } from '../src/bts/runtime.js';
+import { resolveCurrentHostScope } from '../src/bts/scope.js';
 import * as services from '../src/bts.js';
 import { bindPage } from '../src/bts.js';
 import type {
@@ -28,6 +30,17 @@ afterEach(() => {
 });
 
 describe('BTS runtime functions', () => {
+  it('binds the supplied scope even after the current app changes', () => {
+    hostGlobal.tt = { _params: { initData: { id: 1 } } };
+    const scope = resolveCurrentHostScope();
+    hostGlobal.tt = { _params: { initData: { id: 2 } } };
+
+    const runtime = bindScope(scope);
+    expect(runtime.getInitData()).toEqual({ id: 1 });
+    expect(bindScope(scope)).toBe(runtime);
+    expect(bindPage().getInitData()).toEqual({ id: 2 });
+  });
+
   it('has zero module-evaluation side effects on tt until bindPage is called', async () => {
     vi.resetModules();
     const onAppReload = vi.fn();

@@ -321,7 +321,15 @@ export function isDestroyed(): boolean {
  * @since Lynx 3.4 (safe no-op when host lacks `lynx.getNative()`)
  */
 export function onDestroy(listener: () => void): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
+  return hostOnDestroy(globalThis as unknown as HostGlobalScope, listener);
+}
+
+/** @internal */
+export function hostOnDestroy(
+  host: HostGlobalScope,
+  listener: () => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
   if (!state.hasDestroyProxy) {
     return noop;
   }

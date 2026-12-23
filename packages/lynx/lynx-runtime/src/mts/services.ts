@@ -39,7 +39,13 @@ function getJSContext(
 
 /** Read live host environment information without initializing MTS input bindings. */
 export function getSystemInfo(): Readonly<LynxSystemInfo> {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostGetSystemInfo(globalThis as unknown as HostGlobalScope);
+}
+
+/** @internal */
+export function hostGetSystemInfo(
+  host: HostGlobalScope,
+): Readonly<LynxSystemInfo> {
   if (!isMTSHostDestroyed(host) && host.lynx?.SystemInfo && !host.SystemInfo) {
     // Native UpdateScreenMetrics updates global `SystemInfo.pixelRatio` in place.
     host.SystemInfo = host.lynx.SystemInfo;
@@ -51,7 +57,14 @@ export function getSystemInfo(): Readonly<LynxSystemInfo> {
 export function createPipeline(
   options?: CreatePipelineOptions,
 ): CreatedPipelineOptions | undefined {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostCreatePipeline(globalThis as unknown as HostGlobalScope, options);
+}
+
+/** @internal */
+export function hostCreatePipeline(
+  host: HostGlobalScope,
+  options?: CreatePipelineOptions,
+): CreatedPipelineOptions | undefined {
   if (isMTSHostDestroyed(host)) return undefined;
   return createHostPipeline(host.lynx?.performance, options, 'mts');
 }
@@ -61,7 +74,19 @@ export function markTiming(
   pipeline: string | PipelineOptions | undefined,
   timingKey: string,
 ): void {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostMarkTiming(
+    globalThis as unknown as HostGlobalScope,
+    pipeline,
+    timingKey,
+  );
+}
+
+/** @internal */
+export function hostMarkTiming(
+  host: HostGlobalScope,
+  pipeline: string | PipelineOptions | undefined,
+  timingKey: string,
+): void {
   if (isMTSHostDestroyed(host)) return;
   markHostTiming(host.lynx?.performance, pipeline, timingKey);
 }
@@ -77,7 +102,15 @@ export function sendMessage<T = undefined>(
   ...args: undefined extends T ? [data?: T] : [data: T]
 ): void;
 export function sendMessage(type: string, data?: unknown): void {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostSendMessage(globalThis as unknown as HostGlobalScope, type, data);
+}
+
+/** @internal */
+export function hostSendMessage(
+  host: HostGlobalScope,
+  type: string,
+  data?: unknown,
+): void {
   const state = getAliveMTSState(host);
   getJSContext(host, state).dispatchEvent({ type, data });
 }
@@ -92,7 +125,19 @@ export function onMessage<T = unknown>(
   type: string,
   listener: (this: void, data: T) => void,
 ): Unsubscribe {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostOnMessage(
+    globalThis as unknown as HostGlobalScope,
+    type,
+    listener,
+  );
+}
+
+/** @internal */
+export function hostOnMessage<T = unknown>(
+  host: HostGlobalScope,
+  type: string,
+  listener: (this: void, data: T) => void,
+): Unsubscribe {
   const state = getAliveMTSState(host);
   const proxy = getJSContext(host, state);
   state.messages ??= new Map();
