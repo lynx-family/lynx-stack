@@ -196,7 +196,12 @@ export function pluginLynxDebugMetadata(): RsbuildPlugin {
           rsbuildEntry: environment.entry,
           getDevServerOrigin: () => devServerOrigin(api),
           isDev: !isProd,
-          lazyDebugInfo,
+          // In `DEBUG` mode, emit `bytecode-debug-info` eagerly into
+          // `debug-metadata.json` so both the on-disk intermediate asset and
+          // downstream upload plugins (e.g. Slardar upload forced via `DEBUG`)
+          // see the complete metadata instead of relying on the dev-server
+          // middleware's lazy hydration.
+          ...(isDebugMode() ? {} : { lazyDebugInfo }),
         }])
       })
 
