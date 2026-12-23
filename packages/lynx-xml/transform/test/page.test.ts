@@ -4,7 +4,11 @@
 
 import { describe, expect, it } from '@rstest/core';
 
-import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+import {
+  parseLynxXML,
+  parseLynxXMLResources,
+  validateLynxXMLPage,
+} from '@lynx-js/lynx-xml/parser';
 import {
   compileLynxXMLPage,
   lowerLynxXMLPage,
@@ -122,6 +126,115 @@ describe('lowerLynxXMLView', () => {
 });
 
 describe('compileLynxXMLPage', () => {
+  it('registers the page before ordered scripts and preserves external resources', () => {
+    const source = `<!doctype lynx>
+<lynx engine-version="3.9" config='{"name":"你好"}'>
+  <base href="https://example.org/scripts/"/>
+  <script thread="main" src="runtime.js"></script>
+  <style>.title { color: red; }</style>
+  <script thread="background" async src="worker.js"/>
+  <page><text>&lt;/script&gt;</text></page>
+  <style src="../theme.css"/>
+  <script thread="main">render(); // trailing comment</script>
+</lynx>`;
+    const original = parseLynxXMLResources(source);
+    const compiled = compileLynxXMLPage(source);
+    if (!original.success || !compiled.success) {
+      throw new Error('Expected valid XML');
+    }
+    const result = parseLynxXMLResources(compiled.xml);
+    if (!result.success) throw new Error(result.error.formattedMessage);
+    expect(result.page).toBeUndefined();
+    expect(result.config).toEqual(original.config);
+    const first = result.resources[0];
+    expect(first?.kind).toBe('main');
+    expect(first).toHaveProperty(
+      'content',
+      expect.stringContaining('__CreatePage("0", 0)'),
+    );
+    expect(result.resources.slice(1)).toEqual(original.resources);
+    expect(compiled.xml).toContain('src="runtime.js"');
+  });
+
+  it('preserves the entire validated source for hosts with native page support', () => {
+    const source = `<!doctype lynx>
+<lynx engine-version="3.9">
+  <base href="https://example.org/"/>
+  <script thread="main" src="runtime.js"></script>
+  <page><text>hello</text></page>
+  <script thread="main">render()</script>
+</lynx>`;
+    expect(compileLynxXMLPage(source, { preservePage: true })).toEqual({
+      success: true,
+      xml: source,
+    });
+    expect(
+      compileLynxXMLPage(source.replace('<text>hello</text>', 'bare'), {
+        preservePage: true,
+      }).success,
+    ).toBe(false);
+    expect(compileLynxXMLPage(source, { mergeResources: true })).toEqual({
+      success: false,
+      message:
+        'Resolve src before merging LynXML resources: https://example.org/runtime.js',
+    });
+  });
+
+  it('merges inline resources independently of page lowering and engine version', () => {
+    const source = `<lynx engine-version="4.2" config='{"flag":true}'>
+      <style>.a { color: red; }</style>
+      <script thread="main">const x = 1 // trailing comment</script>
+      <script thread="background">start()</script>
+      <page><text>hello</text></page>
+      <script thread="main">(use)(x)</script>
+      <style>.a { color: blue; }</style>
+      <script thread="background">listen()</script>
+    </lynx>`;
+    for (const preservePage of [false, true]) {
+      const result = compileLynxXMLPage(source, {
+        preservePage,
+        mergeResources: true,
+      });
+      if (!result.success) throw new Error(result.message);
+      const doc = parseLynxXML(result.xml);
+      if (!doc.success) throw new Error(doc.error.formattedMessage);
+      expect(doc.engineVersion).toBe('4.2');
+      expect(doc.config).toEqual({ flag: true });
+      expect(Boolean(doc.page)).toBe(preservePage);
+      expect(doc.mainThreadScript?.includes('__CreatePage')).toBe(
+        !preservePage,
+      );
+      expect(doc.mainThreadScript).toContain(
+        'const x = 1 // trailing comment\n;\n(use)(x)',
+      );
+      expect(doc.backgroundThreadScript).toBe('start()\n;\nlisten()');
+      expect(doc.style).toBe('.a { color: red; }\n.a { color: blue; }');
+    }
+  });
+
+  it('merges script-only input without synthesizing a page or a background script', () => {
+    const source =
+      '<lynx engine-version="4.2"><script thread="main">a()</script><script thread="main">b()</script></lynx>';
+    const result = compileLynxXMLPage(source, { mergeResources: true });
+    if (!result.success) throw new Error(result.message);
+    expect(parseLynxXML(result.xml)).toMatchObject({
+      success: true,
+      mainThreadScript: 'a()\n;\nb()',
+      backgroundThreadScript: undefined,
+    });
+  });
+
+  it('keeps repeated inline scripts separate with a self-closing page', () => {
+    const scripts = '<script thread="main">first()</script>'
+      + '<script thread="main">second()</script>';
+    const result = compileLynxXMLPage(
+      `<lynx engine-version="3.9"><page/>${scripts}</lynx>`,
+    );
+    if (!result.success) throw new Error(result.message);
+    expect(result.xml).toContain(scripts);
+    expect(result.xml).not.toContain('<page');
+  });
+
   it('creates a standalone main script and protects encoded closing tags', () => {
     const doc = standalone(
       '<lynx engine-version="4.2"><page><text>&lt;/script&gt;</text></page></lynx>',

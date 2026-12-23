@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
 import { createRslib } from '@rslib/core'
@@ -1584,6 +1584,70 @@ describe('without a DSL plugin', () => {
     )
   })
 
+  it('shares declarations within each LynXML thread and runs repeated src tags in order', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-scripts-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const card = path.join(root, 'card.lynxml')
+    await fs.promises.writeFile(
+      path.join(root, 'theme.css'),
+      '.title { width: 22px; }',
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'init.js'),
+      'steps.push("external") // end',
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'result.js'),
+      'function finish() { return steps.concat("last") }',
+    )
+    await fs.promises.writeFile(
+      card,
+      `<lynx engine-version="3.9">
+        <base href="${pathToFileURL(card).href}"/>
+        <script thread="main">const steps = ["main"] // end</script>
+        <script thread="background">const steps = ["background"]</script>
+        <script thread="main" src="./init.js"/>
+        <style>.title { width: 11px; }</style>
+        <style src="./theme.css"/>
+        <script thread="background" src="./init.js"/>
+        <style>.title { width: 33px; }</style>
+        <script thread="main" src="./result.js"></script>
+        <script thread="background" src="./result.js"></script>
+        <script thread="main" src="./init.js"/>
+        <script thread="main">(function () { module.exports = finish() })()</script>
+        <script thread="background">module.exports = finish()</script>
+      </lynx>`,
+    )
+    await build(defineExternalBundleRslibConfig({
+      id: 'resources',
+      source: { entry: { card } },
+      plugins: [pluginLynx()],
+      output: { minify: true, distPath: { root: path.join(root, 'dist') } },
+    }, { engineVersion: '3.9', enableJsBytecode: false }))
+    const decoded = await decodeTemplate(
+      path.join(root, 'dist/resources.lynx.bundle'),
+    )
+    const sections = decoded['custom-sections']
+    const host = createLynxmlHost()
+    expect(host.runMain(sections['card__main-thread']!)).toEqual([
+      'main',
+      'external',
+      'external',
+      'last',
+    ])
+    expect(host.runBackgroundModule(sections['card']!)).toEqual([
+      'background',
+      'external',
+      'last',
+    ])
+    expect(sections['card:CSS']).toBeDefined()
+    const css = await fs.promises.readFile(
+      path.join(root, 'dist/card/card.css'),
+      'utf8',
+    )
+    expect(css).toMatch(/11px[\s\S]*22px[\s\S]*33px/)
+  })
+
   it('compiles LynXML entries with optional background scripts and styles', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'lynxml-external-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -1602,9 +1666,11 @@ describe('without a DSL plugin', () => {
     const broken = path.join(root, 'broken.lynxml')
     await fs.promises.writeFile(
       broken,
-      `<lynx engine-version="3.9"><page/><script thread="main">
+      `<lynx engine-version="3.9"><page/>
+      <script thread="main">const failure = 'failed before saving root';</script>
+      <script thread="main">
         registerIsland(() => ({
-          render() { throw Error('failed before saving root'); },
+          render() { throw Error(failure); },
           dispose() { throw Error('cleanup failed'); }
         }));
       </script></lynx>`,
