@@ -33,7 +33,7 @@ export type MTSSingleOwnerKey = 'processData' | 'getPageData';
 /** @internal */
 export interface MTSHostState {
   destroyed: boolean;
-  hasDestroyProxy: boolean;
+  canObserveDestroy: boolean;
   destroyListeners: Map<() => void, Unsubscribe>;
   jsContext?: HostContextProxy | undefined;
   globalProps: Record<string, unknown>;
@@ -99,8 +99,14 @@ export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
   );
 }
 
-/** @internal */
-export function initMTSHostState(host: HostGlobalScope): MTSHostState {
+/**
+ * On first initialization, a host can capture the same teardown used by native destruction.
+ * @internal
+ */
+export function initMTSHostState(
+  host: HostGlobalScope,
+  registerDestroy?: (destroy: () => void) => void,
+): MTSHostState {
   const mtsStateMap = getMTSStateMap(host);
   const key = host.lynx ?? host;
   const existing = mtsStateMap.get(key);
@@ -109,7 +115,8 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
   const nativeProxy = host.lynx?.getNative?.();
   const state: MTSHostState = {
     destroyed: false,
-    hasDestroyProxy: nativeProxy !== undefined,
+    canObserveDestroy: nativeProxy !== undefined
+      || registerDestroy !== undefined,
     destroyListeners: new Map(),
     globalProps: {},
     initData: {},
@@ -219,8 +226,8 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     listen(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, onGlobalPropsInput);
   }
 
-  if (nativeProxy) {
-    const onNativeDestroy = (): void => {
+  if (state.canObserveDestroy) {
+    const destroy = (): void => {
       if (state.destroyed) return;
       state.globalProps = host.lynx?.__globalProps ?? state.globalProps;
       state.destroyed = true;
@@ -260,16 +267,14 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
           host.getPageData = defaultGetPageData;
         }
         state.slots.getPageData = undefined;
-        nativeProxy.removeEventListener(
+        nativeProxy?.removeEventListener(
           NATIVE_EVENT_DESTROY_LIFETIME,
-          onNativeDestroy,
+          destroy,
         );
       }
     };
-    nativeProxy.addEventListener(
-      NATIVE_EVENT_DESTROY_LIFETIME,
-      onNativeDestroy,
-    );
+    nativeProxy?.addEventListener(NATIVE_EVENT_DESTROY_LIFETIME, destroy);
+    registerDestroy?.(destroy);
   }
 
   return state;
@@ -330,7 +335,7 @@ export function hostOnDestroy(
   listener: () => void,
 ): Unsubscribe {
   const state = getAliveMTSState(host);
-  if (!state.hasDestroyProxy) {
+  if (!state.canObserveDestroy) {
     return noop;
   }
   return subscribeListener(state.destroyListeners, listener);

@@ -69,7 +69,10 @@ type HostBTSAppWithScope = HostBTSApp & {
   [BTS_SCOPE_SYMBOL]?: BTSPageScope;
 };
 
-function getOwnBTSScope(targetApp: HostBTSApp): BTSPageScope | undefined {
+/** @internal */
+export function getOwnBTSScope(
+  targetApp: HostBTSApp,
+): BTSPageScope | undefined {
   return Object.prototype.hasOwnProperty.call(targetApp, BTS_SCOPE_SYMBOL)
     ? (targetApp as HostBTSAppWithScope)[BTS_SCOPE_SYMBOL]
     : undefined;
@@ -183,7 +186,8 @@ export function scopeOnDestroy(
   return subscribeListener(scope.destroyListeners, listener);
 }
 
-function createBTSPageScope(
+/** @internal */
+export function createBTSPageScope(
   targetApp: HostBTSApp,
   host: HostGlobalScope,
   lexicalLynx: HostLynxObject | undefined,
