@@ -1012,7 +1012,7 @@ describe('@lynx-js/web-core/cdp', () => {
       return { ...f, box, setRect };
     }
 
-    test('Overlay.highlightNode anchors to <lynx-view> content viewport, renders relative SVG layers & tooltip, and clears on hideHighlight / disable', async () => {
+    test('Overlay.highlightNode anchors to <lynx-view> content viewport, renders reused polygon & text nodes, and clears on hideHighlight / disable', async () => {
       const { session } = setupOverlayBox();
       await expect(session.send('Overlay.enable')).resolves.toEqual({});
       const { node } = await queryNode(
@@ -1025,65 +1025,57 @@ describe('@lynx-js/web-core/cdp', () => {
         highlightConfig: {
           showInfo: true,
           contentColor: { r: 111, g: 168, b: 220, a: 0.66 },
-          paddingColor: { r: 147, g: 196, b: 125, a: 0.55 },
           borderColor: { r: 255, g: 229, b: 153, a: 0.66 },
-          marginColor: { r: 246, g: 178, b: 107, a: 0.66 },
         },
       });
 
-      const container = document.querySelector(
-        `[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
-      ) as HTMLElement;
-      expect(container.style).toMatchObject({
+      const svg = document.querySelector(
+        `svg[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
+      ) as SVGSVGElement;
+      expect(svg).not.toBeNull();
+      expect(svg.style).toMatchObject({
         position: 'fixed',
         left: '50px',
         top: '40px',
         width: '400px',
         height: '300px',
       });
-      const svg = container.querySelector('svg')!;
-      const layer = (k: string) =>
-        svg.querySelector(`path[data-lynx-cdp-layer="${k}"]`)!;
-      expect(layer('margin').getAttribute('fill')).toBe(
-        'rgba(246, 178, 107, 0.66)',
+      const [polygon, outline] = [...svg.querySelectorAll('polygon')];
+      expect(polygon?.getAttribute('fill')).toBe('rgba(111, 168, 220, 0.66)');
+      expect(polygon?.getAttribute('points')).toBe(
+        '58 68 162 68 162 132 58 132',
       );
-      expect(layer('border').getAttribute('fill')).toBe(
+      expect(outline?.getAttribute('fill')).toBe('none');
+      expect(outline?.getAttribute('stroke')).toBe(
         'rgba(255, 229, 153, 0.66)',
       );
-      expect(layer('padding').getAttribute('fill')).toBe(
-        'rgba(147, 196, 125, 0.55)',
+      expect(outline?.getAttribute('points')).toBe(
+        '50 60 170 60 170 140 50 140',
       );
-      expect(layer('content').getAttribute('fill')).toBe(
-        'rgba(111, 168, 220, 0.66)',
-      );
-      expect(layer('content').getAttribute('d')).toBe(
-        'M 58 68 L 162 68 L 162 132 L 58 132 Z',
-      );
-      const tooltip = svg.querySelector('[data-lynx-cdp-tooltip="true"]')!;
-      expect(tooltip.textContent).toContain('x-view#hero.card.active');
-      expect(tooltip.textContent).toContain('120 × 80');
+      const label = svg.querySelector('text');
+      expect(label?.textContent).toBe('x-view 120 × 80');
 
       await expect(session.send('Overlay.hideHighlight')).resolves.toEqual({});
       expect(document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}]`)).toBeNull();
 
-      // Highlight by backendNodeId and clear via Overlay.disable
+      // Highlight by backendNodeId without showInfo and clear via Overlay.disable
       await session.send('Overlay.highlightNode', {
         backendNodeId: node.backendNodeId,
         highlightConfig: { contentColor: { r: 20, g: 30, b: 40, a: 0.5 } },
       });
-      expect(
-        document
-          .querySelector(
-            `[${CDP_OVERLAY_ATTRIBUTE}] path[data-lynx-cdp-layer="content"]`,
-          )
-          ?.getAttribute('fill'),
-      ).toBe('rgba(20, 30, 40, 0.5)');
+      const nextSvg = document.querySelector(
+        `svg[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
+      )!;
+      expect(nextSvg.querySelector('polygon')?.getAttribute('fill')).toBe(
+        'rgba(20, 30, 40, 0.5)',
+      );
+      expect(nextSvg.querySelector('text')).toBeNull();
       await expect(session.send('Overlay.disable')).resolves.toEqual({});
       expect(document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}]`)).toBeNull();
     });
 
-    test('Overlay.highlightNode rAF dirty-check loop updates on element or <lynx-view> rect changes, clamps tooltip, and skips idle DOM writes', async () => {
-      const { view, session, setRect } = setupOverlayBox();
+    test('Overlay.highlightNode reuses SVG nodes across RAF frames, tracks padding/rect/viewport changes, and cleans up on detach', async () => {
+      const { view, box, session, setRect } = setupOverlayBox();
       const { node } = await queryNode(
         session,
         (n) => n.attributes?.includes('hero') === true,
@@ -1095,43 +1087,46 @@ describe('@lynx-js/web-core/cdp', () => {
           contentColor: { r: 111, g: 168, b: 220, a: 0.66 },
         },
       });
-      const container = document.querySelector(
-        `[${CDP_OVERLAY_ATTRIBUTE}]`,
-      ) as HTMLElement;
-      const svg = container.querySelector('svg')!;
-      const contentD = () =>
-        svg
-          .querySelector('path[data-lynx-cdp-layer="content"]')
-          ?.getAttribute('d');
+      const svg = document.querySelector(
+        `svg[${CDP_OVERLAY_ATTRIBUTE}="true"]`,
+      ) as SVGSVGElement;
+      const [polygon, outline] = [...svg.querySelectorAll('polygon')];
+      const label = svg.querySelector('text')!;
 
-      // Idle frame with unchanged rects must NOT rewrite SVG DOM
-      const initialFirstChild = svg.firstChild;
+      // Padding change without outer rect change is picked up on next frame while reusing nodes
+      box.style.padding = '10px';
       await waitNextFrame();
-      expect(svg.firstChild).toBe(initialFirstChild);
-
-      // Element rect moves -> updates SVG path on next rAF
-      setRect({ left: 100, top: 60, width: 120, height: 80 });
-      await waitNextFrame();
-      expect(contentD()).toBe('M 58 28 L 162 28 L 162 92 L 58 92 Z');
-
-      // Element near right edge clamps tooltip inside viewport.width = 400
-      setRect({ left: 360, top: 80, width: 140, height: 90 });
-      await waitNextFrame();
-      expect(contentD()).toBe('M 318 48 L 442 48 L 442 122 L 318 122 Z');
-      const tip = svg.querySelector('[data-lynx-cdp-tooltip="true"]')!;
-      expect(tip.textContent).toContain('140 × 90');
-      const tx = Number(
-        /translate\(([^,]+),/.exec(tip.getAttribute('transform') ?? '')![1],
+      expect(svg.querySelectorAll('polygon')[0]).toBe(polygon);
+      expect(svg.querySelectorAll('polygon')[1]).toBe(outline);
+      expect(svg.querySelector('text')).toBe(label);
+      expect(polygon?.getAttribute('points')).toBe(
+        '62 72 158 72 158 128 62 128',
       );
-      expect(tx + Number(tip.querySelector('rect')?.getAttribute('width')))
-        .toBeLessThanOrEqual(396);
 
-      // <lynx-view> rect shifts -> updates overlay container position & relative paths
+      // Element rect moves -> updates reused polygon & label attributes
+      setRect({ left: 100, top: 60, width: 140, height: 90 });
+      await waitNextFrame();
+      expect(polygon?.getAttribute('points')).toBe(
+        '62 32 178 32 178 98 62 98',
+      );
+      expect(outline?.getAttribute('points')).toBe(
+        '50 20 190 20 190 110 50 110',
+      );
+      expect(label.textContent).toBe('x-view 140 × 90');
+
+      // <lynx-view> rect shifts -> updates SVG viewport anchor & relative points
       stubRect(view, { left: 90, top: 60, width: 420, height: 320 });
       await waitNextFrame();
-      expect(container.style.left).toBe('100px');
-      expect(container.style.top).toBe('70px');
-      expect(contentD()).toBe('M 268 18 L 392 18 L 392 92 L 268 92 Z');
+      expect(svg.style.left).toBe('100px');
+      expect(svg.style.top).toBe('70px');
+      expect(outline?.getAttribute('points')).toBe(
+        '0 -10 140 -10 140 80 0 80',
+      );
+
+      // Disconnecting the target element automatically cleans up RAF and removes SVG
+      box.remove();
+      await waitNextFrame();
+      expect(document.querySelector(`[${CDP_OVERLAY_ATTRIBUTE}]`)).toBeNull();
     });
   });
 

@@ -120,9 +120,7 @@ export interface StyleDeclarationEdit {
 export interface HighlightConfig {
   showInfo?: boolean;
   contentColor?: RGBA;
-  paddingColor?: RGBA;
   borderColor?: RGBA;
-  marginColor?: RGBA;
 }
 
 export interface Viewport {

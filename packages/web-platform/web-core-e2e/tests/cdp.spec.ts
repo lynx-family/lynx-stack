@@ -139,16 +139,13 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
         },
       });
       const overlayEl = document.querySelector(
-        '[data-lynx-cdp-overlay="true"]',
-      ) as HTMLElement | null;
+        'svg[data-lynx-cdp-overlay="true"]',
+      ) as SVGSVGElement | null;
       const overlayLeft = overlayEl?.style.left ?? '';
       const overlayTop = overlayEl?.style.top ?? '';
-      const hasOverlayBeforeHide = Boolean(
-        overlayEl?.querySelector('svg path'),
-      );
-      const tooltipText = document.querySelector(
-        '[data-lynx-cdp-tooltip="true"]',
-      )?.textContent ?? '';
+      const hasOverlayBeforeHide =
+        (overlayEl?.querySelectorAll('polygon').length ?? 0) === 2;
+      const tooltipText = overlayEl?.querySelector('text')?.textContent ?? '';
       await cdp.send('Overlay.hideHighlight');
       const hasOverlayAfterHide = Boolean(
         document.querySelector('[data-lynx-cdp-overlay="true"]'),
@@ -215,7 +212,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
     expect(result.computedHeight).toBe('60px');
     expect(result.computedBg).toBe('rgb(0, 128, 0)');
     expect(result.hasOverlayBeforeHide).toBe(true);
-    expect(result.tooltipText).toContain('x-view#cdp-e2e-box.cdp-card');
+    expect(result.tooltipText).toBe('x-view 150 × 60');
     expect(result.hasOverlayAfterHide).toBe(false);
     expect(result.documentUpdatedCount).toBe(1);
     expect(result.staleIdRejected).toBe(true);

@@ -65,7 +65,9 @@ export class PageDomain {
     const stream = await this.#getStream();
     const lynxView = this.#dom.lynxView;
     const overlays = [
-      ...document.querySelectorAll<HTMLElement>(`[${CDP_OVERLAY_ATTRIBUTE}]`),
+      ...document.querySelectorAll<HTMLElement | SVGElement>(
+        `[${CDP_OVERLAY_ATTRIBUTE}]`,
+      ),
     ];
     const previousVisibility = overlays.map((overlay) => {
       const visibility = overlay.style.visibility;
