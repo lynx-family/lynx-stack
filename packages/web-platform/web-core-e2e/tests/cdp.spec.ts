@@ -93,11 +93,17 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
 
       // Override inline styles via CSS.setStyleTexts using Lynx rpx
       const inlineId = matched.inlineStyle!.styleSheetId!;
+      const inlineLines = (matched.inlineStyle!.cssText ?? '').split('\n');
       await cdp.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: inlineId,
-            range: matched.inlineStyle!.range!,
+            range: {
+              startLine: 0,
+              startColumn: 0,
+              endLine: inlineLines.length - 1,
+              endColumn: inlineLines[inlineLines.length - 1]!.length,
+            },
             text:
               'width: 300rpx; height: 120rpx; background-color: rgb(0, 128, 0);',
           },

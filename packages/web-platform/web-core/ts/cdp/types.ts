@@ -116,7 +116,6 @@ export type StyleSheetOrigin =
 
 export interface SelectorValue {
   text: string;
-  range?: SourceRange;
 }
 
 export interface SelectorList {
@@ -132,7 +131,6 @@ export interface CSSProperty {
   text?: string;
   parsedOk?: boolean;
   disabled?: boolean;
-  range?: SourceRange;
 }
 
 export interface ShorthandEntry {
@@ -146,7 +144,6 @@ export interface CSSStyle {
   cssProperties: CSSProperty[];
   shorthandEntries: ShorthandEntry[];
   cssText?: string;
-  range?: SourceRange;
 }
 
 export interface CSSRule {
@@ -161,27 +158,13 @@ export interface RuleMatch {
   matchingSelectors: number[];
 }
 
-export interface PseudoElementMatches {
-  pseudoType: string;
-  pseudoIdentifier?: string;
-  matches: RuleMatch[];
-}
-
-export interface InheritedStyleEntry {
-  inlineStyle?: CSSStyle;
-  matchedCSSRules: RuleMatch[];
-}
-
 export interface GetMatchedStylesForNodeParams {
   nodeId: number;
 }
 
 export interface GetMatchedStylesForNodeResult {
   inlineStyle?: CSSStyle;
-  attributesStyle?: CSSStyle;
   matchedCSSRules?: RuleMatch[];
-  pseudoElements?: PseudoElementMatches[];
-  inherited?: InheritedStyleEntry[];
 }
 
 export interface CreateStyleSheetParams {

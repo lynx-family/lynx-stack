@@ -50,6 +50,7 @@ const {
 type CDPNode = import('../ts/cdp/index.js').CDPNode;
 type CDPResponseMessage = import('../ts/cdp/index.js').CDPResponseMessage;
 type LynxCDPSessionType = import('../ts/cdp/index.js').LynxCDPSession;
+type SourceRange = import('../ts/cdp/index.js').SourceRange;
 const { LynxViewElement } = await import(
   '../ts/client/mainthread/LynxView.js'
 );
@@ -166,6 +167,36 @@ function findCDPNode(
 async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
+}
+
+function offsetToLineColumn(
+  text: string,
+  offset: number,
+): { line: number; column: number } {
+  const prefix = text.slice(0, offset);
+  const lastNewline = prefix.lastIndexOf('\n');
+  if (lastNewline < 0) {
+    return { line: 0, column: offset };
+  }
+  return {
+    line: prefix.split('\n').length - 1,
+    column: offset - lastNewline - 1,
+  };
+}
+
+function findRangeInText(text: string, needle: string): SourceRange {
+  const start = text.indexOf(needle);
+  if (start < 0) {
+    throw new Error(`Could not find "${needle}" in "${text}"`);
+  }
+  const s = offsetToLineColumn(text, start);
+  const e = offsetToLineColumn(text, start + needle.length);
+  return {
+    startLine: s.line,
+    startColumn: s.column,
+    endLine: e.line,
+    endColumn: e.column,
+  };
 }
 
 async function waitNextFrame(): Promise<void> {
@@ -892,7 +923,7 @@ describe('@lynx-js/web-core/cdp', () => {
         'CSS.createStyleSheet',
         {},
       );
-      expect(inspectorId).toMatch(/^inspector-sheet-\d+$/);
+      expect(inspectorId).toMatch(/^inspector-stylesheet-\d+$/);
 
       const inspectorEl = shadowRoot.querySelector(
         `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="inspector"]`,
@@ -977,7 +1008,7 @@ describe('@lynx-js/web-core/cdp', () => {
       const lazySheetId = lazyMatched.matchedCSSRules?.find((m) =>
         m.rule.selectorList.text.includes('.lazy-seed')
       )?.rule.styleSheetId!;
-      expect(lazySheetId).toMatch(/^regular-sheet-\d+$/);
+      expect(lazySheetId).toMatch(/^regular-stylesheet-\d+$/);
 
       await session.send('CSS.setStyleSheetText', {
         styleSheetId: lazySheetId,
@@ -1018,15 +1049,14 @@ describe('@lynx-js/web-core/cdp', () => {
       ).rejects.toMatchObject({ name: 'CDPProtocolError', code: -32000 });
     });
 
-    test('CSS.getMatchedStylesForNode indexes CSSOM rules with 0-based SourceRanges, inlineStyle, pseudoElements, and inherited rules', async () => {
+    test('CSS.getMatchedStylesForNode returns only inlineStyle and matchedCSSRules without SourceRange', async () => {
       const { view, shadowRoot, page } = createMountedLynxView();
 
       appendShadowStyle(
         shadowRoot,
         [
           '.ancestor:not([l-e-name]){font-size:16px;}',
-          '.field:not([l-e-name])::before{content:"*";}',
-          '.field:not([l-e-name])::part(input)::placeholder{color:gray;}',
+          '.field:not([l-e-name]){color:navy;}',
         ].join('\n'),
       );
 
@@ -1052,9 +1082,6 @@ describe('@lynx-js/web-core/cdp', () => {
           '  width: 240rpx;',
           '  display: linear;',
           '}',
-          '.field::placeholder {',
-          '  color: silver;',
-          '}',
         ].join('\n'),
       });
 
@@ -1068,24 +1095,38 @@ describe('@lynx-js/web-core/cdp', () => {
         nodeId: fieldNode.nodeId,
       });
 
-      // inlineStyle
+      // Contract: only inlineStyle and matchedCSSRules are returned (no pseudoElements/inherited/attributesStyle)
+      expect(Object.keys(matched).sort()).toEqual([
+        'inlineStyle',
+        'matchedCSSRules',
+      ]);
+
+      // inlineStyle (without range)
       expect(matched.inlineStyle?.styleSheetId).toBe(
         `inline:${fieldNode.backendNodeId}`,
       );
+      expect('range' in matched.inlineStyle!).toBe(false);
       expect(matched.inlineStyle?.cssProperties).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ name: 'margin-top', value: '8px' }),
         ]),
       );
+      for (const prop of matched.inlineStyle!.cssProperties) {
+        expect('range' in prop).toBe(false);
+      }
 
-      // Compiled CSSOM rule from inspector stylesheet with valid 0-based SourceRange
+      // Compiled CSSOM rule from inspector stylesheet matched via element.matches()
       const inspectorMatch = matched.matchedCSSRules?.find(
         (m) => m.rule.styleSheetId === inspectorId,
       );
       expect(inspectorMatch).toBeDefined();
+      expect(inspectorMatch!.matchingSelectors).toEqual([0]);
+      expect(inspectorMatch!.rule.selectorList).toEqual({
+        selectors: [{ text: inspectorMatch!.rule.selectorList.text }],
+        text: inspectorMatch!.rule.selectorList.text,
+      });
       expect(inspectorMatch!.rule.selectorList.text).toContain('.field');
-      expect(inspectorMatch!.rule.style.range?.startLine).toBe(0);
-      expect(inspectorMatch!.rule.style.range?.endLine).toBe(0);
+      expect('range' in inspectorMatch!.rule.style).toBe(false);
       expect(inspectorMatch!.rule.style.cssText).toMatch(
         /calc\(\s*240\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
@@ -1094,38 +1135,26 @@ describe('@lynx-js/web-core/cdp', () => {
           expect.objectContaining({
             name: 'display',
             value: 'flex',
-            range: expect.objectContaining({ startLine: 0, endLine: 0 }),
           }),
         ]),
       );
+      for (const prop of inspectorMatch!.rule.style.cssProperties) {
+        expect('range' in prop).toBe(false);
+      }
 
-      // pseudoElements: ::before and ::placeholder (including ::part(input)::placeholder)
-      const beforePseudo = matched.pseudoElements?.find(
-        (p) => p.pseudoType === 'before',
-      );
-      expect(beforePseudo).toBeDefined();
-      expect(beforePseudo!.matches).toHaveLength(1);
-
-      const placeholderPseudo = matched.pseudoElements?.find(
-        (p) => p.pseudoType === 'placeholder',
-      );
-      expect(placeholderPseudo).toBeDefined();
-      expect(placeholderPseudo!.matches.length).toBeGreaterThanOrEqual(2);
-
-      // inherited: includes ancestor inlineStyle and ancestor matchedCSSRules
-      expect(matched.inherited).toBeDefined();
-      expect(matched.inherited!.length).toBeGreaterThanOrEqual(1);
-      const firstAncestor = matched.inherited![0]!;
-      expect(firstAncestor.inlineStyle?.cssProperties).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: 'line-height', value: '24px' }),
-        ]),
-      );
+      // Regular bundle rule matching .field is included; ancestor-only rule is not
       expect(
-        firstAncestor.matchedCSSRules.some((m) =>
-          m.rule.selectorList.text.includes('.ancestor')
+        matched.matchedCSSRules?.some(
+          (m) =>
+            m.rule.origin === 'regular'
+            && m.rule.selectorList.text.includes('.field'),
         ),
       ).toBe(true);
+      expect(
+        matched.matchedCSSRules?.some((m) =>
+          m.rule.selectorList.text.includes('.ancestor')
+        ),
+      ).toBe(false);
     });
 
     test('CSS.setStyleTexts transforms Lynx CSS for inlineStyle and stylesheet rules without double-scoping, and validates transactionally', async () => {
@@ -1163,20 +1192,19 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(domStyleAfter1).toContain('--lynx-display:linear');
       expect(domStyleAfter1).toContain('display:flex');
 
-      // Splice inlineStyle using the returned SourceRange
-      const matchedAfterInline1 = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: boxNode.nodeId },
+      // Splice inlineStyle using SourceRange computed from element's style attribute
+      const widthDeclMatch = /width\s*:[^;]+;?/.exec(domStyleAfter1);
+      expect(widthDeclMatch).not.toBeNull();
+      const inlineWidthRange = findRangeInText(
+        domStyleAfter1,
+        widthDeclMatch![0],
       );
-      const inlineWidthProp = matchedAfterInline1.inlineStyle!.cssProperties
-        .find((p) => p.name === 'width')!;
-      expect(inlineWidthProp.range).toBeDefined();
 
       await session.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: inlineSheetId,
-            range: inlineWidthProp.range!,
+            range: inlineWidthRange,
             text: 'width: 300rpx;',
           },
         ],
@@ -1186,7 +1214,7 @@ describe('@lynx-js/web-core/cdp', () => {
       );
       expect(box.getAttribute('style')).toContain('--lynx-display:linear');
 
-      // 2. Edit a rule in an inspector stylesheet using SourceRange from getMatchedStylesForNode
+      // 2. Edit a rule in an inspector stylesheet using SourceRange computed from <style>.textContent
       const { styleSheetId: inspectorId } = await session.send(
         'CSS.createStyleSheet',
         {},
@@ -1195,19 +1223,23 @@ describe('@lynx-js/web-core/cdp', () => {
         styleSheetId: inspectorId,
         text: '.editable { height: 80rpx; }',
       });
-      const matchedForInspector = await session.send(
-        'CSS.getMatchedStylesForNode',
-        { nodeId: boxNode.nodeId },
-      );
-      const inspectorRule = matchedForInspector.matchedCSSRules!.find(
-        (m) => m.rule.styleSheetId === inspectorId,
+      const inspectorStyleEl = shadowRoot.querySelector(
+        `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="inspector"]`,
       )!;
+      const inspectorCss = inspectorStyleEl.textContent ?? '';
+      const inspectorBodyRange = findRangeInText(
+        inspectorCss,
+        inspectorCss.slice(
+          inspectorCss.indexOf('{') + 1,
+          inspectorCss.lastIndexOf('}'),
+        ),
+      );
 
       const editInspector = await session.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: inspectorId,
-            range: inspectorRule.rule.style.range!,
+            range: inspectorBodyRange,
             text: 'height: 160rpx;',
           },
         ],
@@ -1215,26 +1247,31 @@ describe('@lynx-js/web-core/cdp', () => {
       expect(editInspector.styles[0]!.cssText).toMatch(
         /calc\(\s*160\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
-      const inspectorStyleEl = shadowRoot.querySelector(
-        `style[${CDP_INSPECTOR_STYLE_ATTRIBUTE}="inspector"]`,
-      )!;
       expect(inspectorStyleEl.textContent).toMatch(
         /calc\(\s*160\s*\*\s*var\(--rpx-unit\)\s*\)/,
       );
 
       // 3. Edit a rule in a pre-existing bundle <style> element without double-scoping untouched rules
-      const bundleRuleMatch = matchedForInspector.matchedCSSRules!.find(
+      const matchedForBundle = await session.send(
+        'CSS.getMatchedStylesForNode',
+        { nodeId: boxNode.nodeId },
+      );
+      const bundleRuleMatch = matchedForBundle.matchedCSSRules!.find(
         (m) =>
           m.rule.origin === 'regular'
           && m.rule.selectorList.text.includes('.editable:not([l-e-name])'),
       )!;
       const bundleSheetId = bundleRuleMatch.rule.styleSheetId!;
+      const bundleRange = findRangeInText(
+        bundleStyle.textContent ?? '',
+        'width:10px;',
+      );
 
       await session.send('CSS.setStyleTexts', {
         edits: [
           {
             styleSheetId: bundleSheetId,
-            range: bundleRuleMatch.rule.style.range!,
+            range: bundleRange,
             text: 'width: 120rpx; display: linear;',
           },
         ],
