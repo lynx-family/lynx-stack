@@ -18,6 +18,7 @@ import type {
 } from '../src/common/host-types.js';
 import { NATIVE_EVENT_DESTROY_LIFETIME } from '../src/common/protocol.js';
 import type { LynxSystemInfo } from '../src/common/types.js';
+import { createBackgroundThreadScope } from '../src/scope.js';
 
 const hostGlobal = globalThis as unknown as HostGlobalScope;
 
@@ -1367,6 +1368,32 @@ describe('BTS global events', () => {
     expect(setModule.mock.calls).toEqual([['switchKeyBoardDetect', [true]]]);
     emitter.emit('keyboardstatuschanged', ['off']);
     expect(nextKeyboard).toHaveBeenCalledExactlyOnceWith('off');
+  });
+
+  it('keeps sibling scopes subscribed when a global event destroys its own scope', async () => {
+    const emitter = createHostEventEmitter();
+    hostGlobal.lynx = { getJSModule: () => emitter };
+    const a = createBackgroundThreadScope();
+    const b = createBackgroundThreadScope();
+    const stale = vi.fn();
+    const sibling = vi.fn();
+    const page = a.runtime.bindPage();
+    page.onGlobalEvent('shared', () => a.destroy());
+    page.onGlobalEvent('shared', stale);
+    b.runtime.bindPage().onGlobalEvent('shared', sibling);
+
+    emitter.emit('shared', [1]);
+    expect(sibling).toHaveBeenCalledExactlyOnceWith(1);
+    expect(emitter.removeListenerSpy).not.toHaveBeenCalled();
+    emitter.emit('shared', [2]);
+    expect(stale).not.toHaveBeenCalled();
+    expect(sibling).toHaveBeenCalledTimes(2);
+
+    await Promise.resolve();
+    expect(emitter.removeListenerSpy).toHaveBeenCalledOnce();
+    expect(emitter.count('shared')).toBe(1);
+    b.destroy();
+    expect(emitter.count('shared')).toBe(0);
   });
 
   it('keeps LynxGroup pages isolated across async subscriptions and unsubscribes all global events before onDestroy and app.destroy()', async () => {

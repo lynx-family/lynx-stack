@@ -12,11 +12,7 @@ import type {
   PipelineOptions,
 } from './types.js';
 
-/**
- * Minimal structural interfaces for Lynx host globals so `@lynx-js/lynx-runtime`
- * does not rely on ambient TypeScript global declarations (`declare global`).
- * @internal
- */
+/** Message exchanged with a runtime scope's peer thread. @public */
 export interface HostMessageEvent<T = unknown> {
   type: string;
   data: T;
@@ -24,9 +20,7 @@ export interface HostMessageEvent<T = unknown> {
   target?: string | undefined;
 }
 
-/**
- * @internal
- */
+/** Message transport supplied by a host or a scoped integration. @public */
 export interface HostContextProxy {
   dispatchEvent(event: { type: string; data: unknown }): void;
   addEventListener<T = unknown>(

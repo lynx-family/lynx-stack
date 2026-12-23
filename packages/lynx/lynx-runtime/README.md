@@ -23,6 +23,42 @@ owns rendering, mutable application state, entry replacement, and message protoc
 For a runnable Element PAPI example built with `@lynx-js/lynx-runtime/mts` and
 `@lynx-js/lynx-runtime/bts`, see `examples/vanilla` in the `lynx-stack` repository.
 
+## Isolated runtime scopes
+
+Use `@lynx-js/lynx-runtime/scope` in a host integration that drives multiple
+independent renderers. Give scripts only the scope's `runtime` and retain the
+scope to deliver inputs and release resources.
+
+```ts
+import { createMainThreadScope } from '@lynx-js/lynx-runtime/scope';
+
+const scope = createMainThreadScope();
+scope.runtime.onRenderPage((data, options) => draw(options.initPage, data));
+scope.runtime.onUpdateData(update);
+scope.runtime.onDestroy(cleanup);
+scope.runHostUpdate(() => scope.render(initialData, { initPage: root }));
+scope.runHostUpdate(() => scope.update(nextData, { resetPageData: true }));
+scope.destroy();
+```
+
+On the background thread, `createBackgroundThreadScope({ initData })` gives
+each renderer its own `runtime.bindPage()` handle. Pass a dedicated `context`
+on each thread to route messages independently. By default scopes share the
+host's native message transport. Main-thread scopes observe native GlobalProps
+changes. On a bound page, scopes receive those changes before the page's
+GlobalProps callbacks. Only the page receives native flush options. Older
+hosts may already have submitted, so scopes coalesce their GlobalProps flush
+requests into one optionless microtask. Deliver changes to background scopes
+with `updateGlobalProps`.
+
+Use `scope.runHostUpdate(draw)` when the host submits the tree after drawing.
+During the callback, `flushElementTree` and `requestNextFlush` leave submission
+to the host. This applies only to the current scope. Once the outermost callback
+returns or throws, independent work such as a later message can submit normally.
+
+Call `destroy()` even if setup fails. A host can use `onBackgroundPageDestroy`
+to release shared resources when an already bound page is destroyed.
+
 ## Contract at a glance
 
 | API                                                               | When and where                                                                             | Ownership and return meaning                                                                                                                             |
@@ -217,8 +253,10 @@ client `sendGlobalEvent`, `exposure` / `disexposure`, and `keyboardstatuschanged
   listeners on the page through `page.onGlobalEvent` rather than mixing raw
   `GlobalEventEmitter` calls.
 - Forwards all positional arguments emitted by the host with `undefined` `this`.
-  Does not replay events emitted before registration, and removes all listeners
-  before DSL `onDestroy` callbacks run.
+  Events emitted before registration are never replayed. Destruction clears
+  subscriber callbacks before DSL `onDestroy` runs. If a subscriber destroys
+  its isolated scope during dispatch, the runtime detaches the active host listener in
+  a microtask so sibling scopes still receive the current event.
 
 ## Registration lifetime
 

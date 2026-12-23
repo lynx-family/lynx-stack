@@ -50,6 +50,11 @@ export interface MTSHostState {
     (data: Record<string, unknown>, options: MTSReloadOptions) => void,
     Unsubscribe
   >;
+  // Older copies sharing this page through Symbol.for lack this phase.
+  scopeGlobalPropsListeners?: Map<
+    (props: Record<string, unknown>) => void,
+    Unsubscribe
+  >;
   globalPropsListeners: Map<
     (
       globalProps: Record<string, unknown>,
@@ -91,12 +96,17 @@ const noop = (): void => {
 };
 
 /** @internal */
-export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
-  return (
-    (host as HostWithMTSStateMap)[MTS_STATE_MAP_SYMBOL]?.get(
-      host.lynx ?? host,
-    )?.destroyed === true
+export function getMTSHostState(
+  host: HostGlobalScope,
+): MTSHostState | undefined {
+  return (host as HostWithMTSStateMap)[MTS_STATE_MAP_SYMBOL]?.get(
+    host.lynx ?? host,
   );
+}
+
+/** @internal */
+export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
+  return getMTSHostState(host)?.destroyed === true;
 }
 
 /**
@@ -123,6 +133,7 @@ export function initMTSHostState(
     renderListeners: new Map(),
     updateListeners: new Map(),
     reloadListeners: new Map(),
+    scopeGlobalPropsListeners: new Map(),
     globalPropsListeners: new Map(),
     slots: {},
   };
@@ -184,9 +195,20 @@ export function initMTSHostState(
     if (state.destroyed) return;
     rebindHost();
     const normalizedData = data ?? {};
-    dispatchListeners(state.globalPropsListeners, (listener) => {
-      listener(normalizedData, options);
+    const notifyPage = () =>
+      dispatchListeners(state.globalPropsListeners, listener => {
+        listener(normalizedData, options);
+      });
+    const scopes = state.scopeGlobalPropsListeners;
+    if (!scopes || scopes.size === 0) return notifyPage();
+
+    // Page callbacks may submit immediately. Finish all scoped draws first,
+    // even if one throws, and keep native submission options on the page.
+    const draws = [...scopes].map(([draw, registration]) => () => {
+      if (scopes.get(draw) === registration) draw(normalizedData);
     });
+    draws.push(notifyPage);
+    invokeAll(draws);
   };
 
   // Install global entrypoints and placeholders upfront so C++ GetAndCall (try_call = false)
@@ -251,6 +273,7 @@ export function initMTSHostState(
         state.renderListeners.clear();
         state.updateListeners.clear();
         state.reloadListeners.clear();
+        state.scopeGlobalPropsListeners?.clear();
         state.globalPropsListeners.clear();
         state.destroyListeners.clear();
         if (
