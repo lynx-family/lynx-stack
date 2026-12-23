@@ -209,6 +209,75 @@ describe('LynXML loader', () => {
     expect(parseLynxXMLResources).toHaveBeenCalledTimes(1)
   })
 
+  test('selects resources and transforms merged scripts independently', async () => {
+    const source = `<lynx engine-version="4.2"><page/>
+      <script thread="background" src="https://example.org/runtime.js"/>
+      <script thread="background" src="file:///app/helpers/setup.js"/>
+      <script thread="background">listen(value)</script>
+      <style>.card {}</style>
+    </lynx>`
+    const compilation = compilationWith()
+    const doc = await getLynxmlDocument(compilation, file, source)
+    const transformResources = rstest.fn(() => doc.sections.background.slice(1))
+    const transformScript = rstest.fn((body: string) =>
+      `setup(function () {\n${body}\n})`
+    )
+    const read = rstest.fn(async (request: string) =>
+      request.endsWith('setup.js') ? 'const value = 42' : 'init()'
+    )
+    const load = (
+      hooks: {
+        transformResources?: typeof transformResources
+        transformScript?: typeof transformScript
+      },
+      path = 'consumer.js',
+    ) =>
+      lynxmlLoader.call(
+        Object.assign(sectionContext(compilation, file, 'background'), {
+          lynxmlPage: {
+            loader: 'consumer.js',
+            transform: rstest.fn(),
+            ...hooks,
+          },
+          loaders: [{ path }, { path: 'lynxml-loader.js' }],
+          loaderIndex: 1,
+          getOptions: () => ({ section: 'background', includeStyle: true }),
+          importModule: read,
+        }),
+        source,
+      )
+
+    const business = 'const value = 42\n;\nlisten(value)'
+    const original = 'init()\n;\n' + business
+    const hooks = { transformResources, transformScript }
+    expect(await load(hooks, 'other.js')).toContain(original)
+    expect(transformResources).not.toHaveBeenCalled()
+    expect(transformScript).not.toHaveBeenCalled()
+
+    read.mockClear()
+    const output = await load(hooks)
+    expect(transformResources).toHaveBeenCalledExactlyOnceWith(
+      doc.sections.background,
+      'background',
+      file,
+    )
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      `${file}.webpack[asset/source]!=!!!file:///app/helpers/setup.js`,
+    )
+    expect(transformScript).toHaveBeenCalledExactlyOnceWith(
+      business,
+      'background',
+      doc.sections,
+      file,
+    )
+    expect(output).toContain('setup(')
+    expect(output).toContain('card.lynxml.css!=!')
+    expect(await load({ transformResources })).toMatch(/^const value = 42/)
+    expect(await load({ transformScript })).toContain(
+      'setup(function () {\n' + original,
+    )
+  })
+
   test('parses once for both thread scripts, style and metadata without reading the file', async () => {
     const compilation = compilationWith()
     const source = xml('4.2')

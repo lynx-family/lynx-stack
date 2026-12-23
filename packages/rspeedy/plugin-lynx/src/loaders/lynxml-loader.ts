@@ -101,6 +101,17 @@ type LynxmlLoaderContext =
   & {
     lynxmlPage?: {
       loader: string
+      transformResources?(
+        resources: readonly LynxXMLResource[],
+        section: 'main' | 'background',
+        file: string,
+      ): readonly LynxXMLResource[]
+      transformScript?(
+        script: string,
+        section: 'main' | 'background',
+        sections: Document['sections'],
+        file: string,
+      ): string
       transform(page: LynxXMLElementNode, script: string, file: string): string
     }
   }
@@ -115,7 +126,7 @@ export default async function lynxmlLoader(
     source,
   )
   const { section, includeStyle, index } = this.getOptions()
-  const blocks = parsed.sections[section]
+  let blocks: readonly LynxXMLResource[] = parsed.sections[section]
   if (index !== undefined) {
     const block = blocks[index]
     if (!block || block.src !== undefined) {
@@ -127,6 +138,15 @@ export default async function lynxmlLoader(
   }
   if (section === 'style') return parsed.style ?? ''
 
+  // Only a consumer in this request's loader chain can claim its page.
+  const handler = this.lynxmlPage
+  const handlesPage = parsed.page && handler
+    && this.loaders.slice(0, this.loaderIndex).some(loader =>
+      loader.path === handler.loader
+    )
+  if (handlesPage && handler.transformResources) {
+    blocks = handler.transformResources(blocks, section, this.resourcePath)
+  }
   // Read src as text so repeated tags run again and all scripts on a thread
   // can use earlier declarations.
   const scripts = await Promise.all(blocks.map(block => {
@@ -141,15 +161,16 @@ export default async function lynxmlLoader(
     )
   }))
   let script = mergeLynxXMLScripts(scripts)
+  if (handlesPage && handler.transformScript) {
+    script = handler.transformScript(
+      script,
+      section,
+      parsed.sections,
+      this.resourcePath,
+    )
+  }
   if (section === 'main' && parsed.page) {
-    // Only a consumer in this request's loader chain can claim its page.
-    const handler = this.lynxmlPage
-    if (
-      !handler
-      || !this.loaders.slice(0, this.loaderIndex).some(loader =>
-        loader.path === handler.loader
-      )
-    ) {
+    if (!handlesPage) {
       throw new Error(
         `${this.resourcePath}: <page> requires a LynXML page transform. Configure the build plugin for this entry.`,
       )
