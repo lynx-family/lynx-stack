@@ -5,6 +5,52 @@
 import type { LynxXMLResource } from '../parser/index.js';
 
 /**
+ * Options for rewriting external LynXML resource locations.
+ *
+ * @public
+ */
+export interface TransformLynxXMLResourcesOptions {
+  /**
+   * Map a resolved script or stylesheet URL to a new source for this consumer.
+   * Return the original URL to keep it unchanged.
+   *
+   * @defaultValue Keep all original URLs.
+   */
+  resolveSrc?: (
+    src: string,
+    resource: Readonly<Extract<LynxXMLResource, { src: string }>>,
+  ) => string;
+}
+
+/**
+ * Remaps external scripts and styles in document order without changing the parsed resources.
+ *
+ * Inline content, repeated declarations and async flags are preserved.
+ * The caller loads the returned sources.
+ *
+ * @example
+ * ```ts
+ * import { transformLynxXMLResources } from '@lynx-js/lynx-xml/transform';
+ *
+ * const resources = transformLynxXMLResources(doc.resources, {
+ *   resolveSrc: (src, resource) =>
+ *     resource.kind === 'style' ? src.replace('https://cdn.example/', './') : src,
+ * });
+ * ```
+ * @public
+ */
+export function transformLynxXMLResources(
+  resources: readonly LynxXMLResource[],
+  { resolveSrc }: TransformLynxXMLResourcesOptions = {},
+): LynxXMLResource[] {
+  return resources.map(resource => {
+    if (resource.src === undefined || !resolveSrc) return resource;
+    const src = resolveSrc(resource.src, resource);
+    return src === resource.src ? resource : { ...resource, src };
+  });
+}
+
+/**
  * Groups scripts by thread and styles by cascade order, retaining every occurrence.
  *
  * @public
