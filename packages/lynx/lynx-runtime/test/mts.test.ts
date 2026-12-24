@@ -25,6 +25,9 @@ import {
   NATIVE_EVENT_UPDATE_PAGE,
 } from '../src/common/protocol.js';
 import type { LynxSystemInfo, MTSFlushOptions } from '../src/common/types.js';
+import { hostGetInitData, hostOnRenderPage } from '../src/mts/data.js';
+import { hostRequestNextFlush } from '../src/mts/flush.js';
+import { hostOnDestroy, initMTSHostState } from '../src/mts/host.js';
 import {
   createPipeline,
   flushElementTree,
@@ -114,6 +117,72 @@ afterEach(() => {
 });
 
 describe('MTS runtime functions', () => {
+  it('lets a host without a native proxy trigger teardown and cancel a pending flush', () => {
+    const cancel = vi.fn();
+    const host: HostGlobalScope = {
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: cancel,
+    };
+    let destroy!: () => void;
+    const state = initMTSHostState(host, callback => {
+      destroy = callback;
+    });
+    const listener = vi.fn();
+    hostOnDestroy(host, listener);
+    hostRequestNextFlush(host);
+    destroy();
+    destroy();
+    expect(state.destroyed).toBe(true);
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(0);
+    expect(listener).toHaveBeenCalledOnce();
+    expect(() => hostRequestNextFlush(host)).toThrow(/destroyed/);
+  });
+
+  it.each(['native', 'host'])(
+    'tears down once when %s destruction runs first',
+    first => {
+      const native = createMockContextProxy();
+      const host: HostGlobalScope = { lynx: { getNative: () => native } };
+      let destroy!: () => void;
+      initMTSHostState(host, callback => {
+        destroy = callback;
+      });
+      const listener = vi.fn();
+      hostOnDestroy(host, listener);
+      if (first === 'host') destroy();
+      native.emit(NATIVE_EVENT_DESTROY_LIFETIME, undefined);
+      if (first === 'native') destroy();
+      expect(listener).toHaveBeenCalledOnce();
+      expect(native.hasEventListener(NATIVE_EVENT_DESTROY_LIFETIME)).toBe(
+        false,
+      );
+    },
+  );
+
+  it('keeps render data and deferred flushes on the supplied host', () => {
+    const frames: Array<() => void> = [];
+    const flush = vi.fn();
+    const host: HostGlobalScope = {
+      requestAnimationFrame: callback => frames.push(callback),
+      __FlushElementTree: flush,
+    };
+    hostGlobal.lynx = {};
+    hostGlobal.__FlushElementTree = vi.fn();
+    const render = vi.fn();
+    hostOnRenderPage(host, render);
+    host.renderPage!({ id: 1 });
+    hostRequestNextFlush(host);
+
+    onRenderPage(vi.fn());
+    hostGlobal.renderPage!({ id: 2 });
+    frames[0]!();
+    expect(render).toHaveBeenCalledExactlyOnceWith({ id: 1 }, {});
+    expect(hostGetInitData(host)).toEqual({ id: 1 });
+    expect(getInitData()).toEqual({ id: 2 });
+    expect(flush).toHaveBeenCalledOnce();
+    expect(hostGlobal.__FlushElementTree).not.toHaveBeenCalled();
+  });
+
   it('installs safe C++ entrypoints and Engine listeners upfront when only messaging, flush, or destroy is used without onGlobalPropsChanged', () => {
     const engineProxy = createMockContextProxy();
     const nativeProxy = createMockContextProxy();
