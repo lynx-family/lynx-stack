@@ -525,6 +525,8 @@ export type JSFrameworkInjectedHandlers = {
   processData?: ProcessDataCallback;
   ssrEncode?: () => string;
   ssrHydrate?: (encodeData?: string | null) => void;
+  __LYNX_SSR_HYDRATE_SUPPORTED__?: boolean;
+  __LYNX_SSR_HYDRATE__?: boolean;
   // DSL runtime binding
   processEvalResult?: (
     exports: unknown,

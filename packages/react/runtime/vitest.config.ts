@@ -117,6 +117,7 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       '**/__test__/element-template/**',
+      '**/__test__/server/**',
     ],
     server: {
       deps: {
@@ -135,11 +136,13 @@ export default defineConfig({
         'lepus/index.d.ts',
         'vitest.config.ts',
         '__test__/element-template/**',
+        '__test__/server/**',
         '__test__/snapshot/utils/**',
         '__test__/test-utils/**',
         'lib/**',
         'worklet-runtime/**',
         'src/element-template/**',
+        'src/server/**',
         'src/core/hooks/mainThread.ts',
         'src/core/hooks/mainThreadImpl.ts',
         'src/shared/profile.ts',

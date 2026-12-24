@@ -16,18 +16,22 @@
   ],
   "scripts": {
     "build": "tsc6 --build",
-    "test": "pnpm run test:snapshot && pnpm run test:et",
+    "test": "pnpm run test:snapshot && pnpm run test:et && pnpm run test:server",
     "test:et": "vitest run -c __test__/element-template/vitest.config.ts --coverage",
+    "test:server": "vitest run -c __test__/server/vitest.config.ts --coverage",
     "test:snapshot": "vitest run --coverage __test__/snapshot __test__/core __test__/shared __test__/worklet-runtime __test__/guardrails"
   },
   "devDependencies": {
     "@lynx-js/lynx-runtime": "workspace:*",
+    "@lynx-js/lynx-xml": "workspace:*",
     "@lynx-js/react": "workspace:*",
     "@lynx-js/react-signals": "workspace:*",
     "@lynx-js/react-transform": "workspace:*",
     "@lynx-js/types": "4.1.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.2.18",
+    "preact": "catalog:lynxjs",
+    "preact-render-to-string": "^6.8.4",
     "pretty-format": "^30.4.1"
   },
   "peerDependencies": {

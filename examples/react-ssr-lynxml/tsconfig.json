@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "@lynx-js/react",
+    "noEmit": true,
+    "isolatedDeclarations": false,
+    "types": ["node"],
+  },
+  "include": [
+    "src",
+    "rsbuild.config.client.ts",
+  ],
+  "references": [
+    { "path": "../../packages/react/tsconfig.json" },
+  ],
+}

@@ -1,0 +1,120 @@
+.ssr-page {
+  background-color: #f4f6fb;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  gap: 16px;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  border-radius: 16px;
+  background-color: #111827;
+  gap: 8px;
+}
+
+.badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.headline {
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.subtitle {
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.counter-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background-color: #ffffff;
+}
+
+.counter-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.counter-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+}
+
+.counter-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background-color: #2563eb;
+}
+
+.counter-btn-secondary {
+  background-color: #0f766e;
+}
+
+.counter-btn-text {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.feed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  gap: 6px;
+}
+
+.card-header {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.card-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.card-tag {
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.card-summary {
+  font-size: 13px;
+  color: #475569;
+}
+
+.footer {
+  font-size: 12px;
+  color: #64748b;
+}

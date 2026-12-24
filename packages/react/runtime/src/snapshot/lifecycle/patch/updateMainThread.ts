@@ -7,13 +7,23 @@ import type { ClosureValueType } from '@lynx-js/react/worklet-runtime/bindings';
 import { runRunOnMainThreadTask, setEomShouldFlushElementTree } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { PatchList, PatchOptions } from './commit.js';
+import {
+  applyHydrationPatchIntoMemory,
+  hydrateSnapshotTreeWithExistingPage,
+  isPendingBtsElementHydration,
+  setPendingBtsElementHydration,
+} from './hydrateExistingElements.js';
 import { setMainThreadHydrating } from './isMainThreadHydrating.js';
 import { snapshotPatchApply } from './snapshotPatchApply.js';
+import { clearServerMainThread } from './ssrMainThread.js';
 import { markMainThreadTiming } from '../../../core/performance.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
+import { __root } from '../../../root.js';
 import { prettyFormatSnapshotPatch } from '../../debug/formatPatch.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 import { __pendingListUpdates } from '../../list/pendingListUpdates.js';
+import { __page } from '../../snapshot/definition.js';
+import type { SnapshotInstance } from '../../snapshot/snapshot.js';
 import { applyRefQueue } from '../../snapshot/workletRef.js';
 import { isMtsEnabled } from '../../worklet/functionality.js';
 
@@ -64,15 +74,31 @@ function updateMainThread(
   if (patchOptions.isHydration) {
     setMainThreadHydrating(true);
   }
+  const useBtsElementHydration = patchOptions.isHydration === true
+    && isPendingBtsElementHydration()
+    && Boolean(__page);
+
   try {
-    for (const { snapshotPatch, id } of patchList) {
+    if (useBtsElementHydration) {
       __pendingListUpdates.clearAttachedLists();
-      if (snapshotPatch) {
-        snapshotPatchApply(snapshotPatch, id, patchOptions.isHydration === true);
+      try {
+        applyHydrationPatchIntoMemory(patchList);
+        hydrateSnapshotTreeWithExistingPage(__root as SnapshotInstance, __page);
+      } finally {
+        setPendingBtsElementHydration(false);
+        clearServerMainThread();
       }
       __pendingListUpdates.flush();
-      // console.debug('********** Lepus updatePatch:');
-      // printSnapshotInstance(snapshotInstanceManager.values.get(-1)!);
+    } else {
+      for (const { snapshotPatch, id } of patchList) {
+        __pendingListUpdates.clearAttachedLists();
+        if (snapshotPatch) {
+          snapshotPatchApply(snapshotPatch, id, patchOptions.isHydration === true);
+        }
+        __pendingListUpdates.flush();
+        // console.debug('********** Lepus updatePatch:');
+        // printSnapshotInstance(snapshotInstanceManager.values.get(-1)!);
+      }
     }
   } finally {
     markMainThreadTiming(patchOptions.pipelineOptions, 'patchChangesEnd');

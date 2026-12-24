@@ -37,6 +37,7 @@ type EventReactiveElement = HTMLElement & {
 export class WASMJSBinding implements RustMainthreadContextBinding {
   wasmContext: InstanceType<MainThreadWasmContext> | undefined;
   disposeWasmContext?: () => void;
+  adoptSSRPage?: (pageDom: DecoratedHTMLElement) => void;
   #addedEventListeners: Set<string> = new Set();
   #documentEventListeners: Set<string> = new Set();
   toBeEnabledElement: Set<HTMLElement> = new Set();

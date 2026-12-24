@@ -10,4 +10,5 @@
 
 // API Extractor accepts one entry point for the package report.
 export * from './lib/parser/index.js';
+export * from './lib/serializer/index.js';
 export * from './lib/transform/index.js';

@@ -6,5 +6,5 @@
     "outDir": "./lib",
     "rootDir": ".",
   },
-  "include": ["parser/*.ts", "transform/*.ts"],
+  "include": ["parser/*.ts", "serializer/*.ts", "transform/*.ts"],
 }

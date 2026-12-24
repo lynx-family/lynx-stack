@@ -143,15 +143,15 @@ export class SnapshotInstance {
     snapshotInstanceManager.values.set(id, this);
   }
 
-  ensureElements(): void {
-    const { create, slot, isListHolder, cssId } = this.__snapshot_def;
+  /** Bind newly created or hydrated elements in snapshot creation order and apply pending values. */
+  bindElements(elements: FiberElement[]): void {
+    const { cssId } = this.__snapshot_def;
     // FetchBundle intentionally removes CSS scope of entryName
     const useFetchBundle = typeof __LAZY_BUNDLE_FETCHER__ !== 'undefined'
       && __LAZY_BUNDLE_FETCHER__ === 'FetchBundle';
     const entryName = useFetchBundle
       ? undefined
       : this.__snapshot_def.entryName;
-    const elements = create!(this);
     this.__elements = elements;
     this.__element_root = elements[0];
 
@@ -190,6 +190,12 @@ export class SnapshotInstance {
         this.setAttribute('values', values);
       }
     });
+  }
+
+  ensureElements(): void {
+    const { create, slot, isListHolder } = this.__snapshot_def;
+    const elements = create!(this);
+    this.bindElements(elements);
 
     if (isListHolder) {
       // never recurse into list's children

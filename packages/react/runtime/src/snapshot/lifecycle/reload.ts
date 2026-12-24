@@ -10,6 +10,8 @@ import { flushElementTree } from '@lynx-js/lynx-runtime/mts';
 import type { MTSReloadOptions } from '@lynx-js/lynx-runtime/mts';
 
 import { clearFirstScreenEventIdSwap, firstScreenSync } from './event/firstScreenSync.js';
+import { setPendingBtsElementHydration } from './patch/hydrateExistingElements.js';
+import { clearServerMainThread } from './patch/ssrMainThread.js';
 import { renderMainThread } from './render.js';
 import {
   canReEvalMainThreadEntry,
@@ -34,6 +36,8 @@ function reloadMainThread(data: unknown, options: Readonly<MTSReloadOptions>): v
     profileStart('ReactLynx::reloadMainThread');
   }
 
+  setPendingBtsElementHydration(false);
+  clearServerMainThread();
   resetWorkletRuntimeForReload();
   resetFunctionCallReturnListener();
   increaseReloadVersion();

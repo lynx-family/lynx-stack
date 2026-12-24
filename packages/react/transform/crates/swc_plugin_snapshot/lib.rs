@@ -267,6 +267,7 @@ where
   runtime_id: Expr,
   parent_element: Option<Ident>,
   element_index: i32,
+  server: bool,
   element_ids: HashMap<i32, Ident>,
   static_stmts: Vec<RefCell<Stmt>>,
   si_id: Lazy<Ident>,
@@ -294,6 +295,7 @@ where
       runtime_id,
       parent_element: None,
       element_index: 0,
+      server: false,
       element_ids: HashMap::new(),
       static_stmts: vec![],
       si_id: Lazy::new(|| private_ident!("snapshotInstance")),
@@ -303,6 +305,47 @@ where
       key: None,
       enable_ui_source_map,
       node_index_fn,
+    }
+  }
+
+  // A mixed static/dynamic parent gets a wrapper for each contiguous dynamic
+  // run. Keep the same part numbers on both sides of the wire.
+  fn dynamic_slot(&mut self, mut children: Vec<JSXElementChild>) -> JSXElementChild {
+    children.visit_mut_with(self.dynamic_part_visitor);
+    let mut wrapper = WRAPPER_NODE_2.clone();
+    if self.server {
+      self.mark_server_part(&mut wrapper);
+      wrapper.children = children;
+    } else {
+      self.dynamic_parts.push(DynamicPart::Slot(
+        jsx_children_to_expr(children),
+        self.element_index,
+      ));
+      wrapper.visit_mut_with(self);
+    }
+    JSXElementChild::JSXElement(Box::new(wrapper))
+  }
+
+  fn mark_server_part(&mut self, node: &mut JSXElement) {
+    if self.element_index > 0 {
+      mark_attribute(node, "data-lynx-part", self.element_index.to_string());
+    }
+    self.element_index += 1;
+  }
+
+  fn visit_server_element(&mut self, node: &mut JSXElement) {
+    if self.element_index > 0 && jsx_has_dynamic_key(node) {
+      let child = JSXElementChild::JSXElement(Box::new(node.take()));
+      if let JSXElementChild::JSXElement(wrapper) = self.dynamic_slot(vec![child]) {
+        *node = *wrapper;
+      }
+      return;
+    }
+    self.mark_server_part(node);
+    if jsx_is_children_full_dynamic(node) {
+      node.children.visit_mut_with(self.dynamic_part_visitor);
+    } else {
+      node.children.visit_mut_with(self);
     }
   }
 
@@ -446,6 +489,14 @@ where
   }
 }
 
+fn mark_attribute(node: &mut JSXElement, name: &str, value: String) {
+  node.opening.attrs.push(JSXAttrOrSpread::JSXAttr(JSXAttr {
+    span: DUMMY_SP,
+    name: JSXAttrName::Ident(IdentName::new(name.into(), DUMMY_SP)),
+    value: Some(JSXAttrValue::Str(value.into())),
+  }));
+}
+
 impl<V, F> VisitMut for DynamicPartExtractor<'_, V, F>
 where
   V: VisitMut,
@@ -494,17 +545,21 @@ where
 
       if should_merge {
         if !current_chunk.is_empty() {
-          current_chunk.visit_mut_with(self.dynamic_part_visitor);
-          self.dynamic_parts.push(DynamicPart::Slot(
-            jsx_children_to_expr(current_chunk.take()),
-            self.element_index,
-          ));
-
-          let mut child = JSXElementChild::JSXElement(Box::new(WRAPPER_NODE_2.clone()));
-          child.visit_mut_with(self);
-          merged_children.push(child);
+          merged_children.push(self.dynamic_slot(current_chunk.take()));
         }
 
+        if self.server {
+          if let JSXElementChild::JSXText(text) = &child {
+            let value = jsx_text_to_str(&text.value);
+            if !value.is_empty() {
+              // Static raw text occupies an index in create() as well.
+              let mut raw = WRAPPER_NODE.clone();
+              raw.opening.name = JSXElementName::Ident(private_ident!("raw-text"));
+              mark_attribute(&mut raw, "text", value.to_string());
+              child = JSXElementChild::JSXElement(Box::new(raw));
+            }
+          }
+        }
         child.visit_mut_with(self);
         merged_children.push(child);
       } else {
@@ -513,21 +568,16 @@ where
     }
 
     if !current_chunk.is_empty() {
-      current_chunk.visit_mut_with(self.dynamic_part_visitor);
-      self.dynamic_parts.push(DynamicPart::Slot(
-        jsx_children_to_expr(current_chunk.take()),
-        self.element_index,
-      ));
-
-      let mut child = JSXElementChild::JSXElement(Box::new(WRAPPER_NODE_2.clone()));
-      child.visit_mut_with(self);
-      merged_children.push(child);
+      merged_children.push(self.dynamic_slot(current_chunk.take()));
     }
 
     *n = merged_children;
   }
 
   fn visit_mut_jsx_element(&mut self, n: &mut JSXElement) {
+    if self.server {
+      return self.visit_server_element(n);
+    }
     if !jsx_is_custom(n) {
       match Lazy::<Ident>::get(&self.page_id) {
         Some(_) => {}
@@ -1299,6 +1349,10 @@ where
     }
   }
 
+  fn is_server(&self) -> bool {
+    self.cfg.jsx_import_source.as_deref() == Some("@lynx-js/react/server")
+  }
+
   fn parse_directives(&mut self, span: Span) {
     self.comments.with_leading(span.lo, |comments| {
       for cmt in comments {
@@ -1352,6 +1406,9 @@ where
           if tag_str == "wrapper" {
             return node.visit_mut_children_with(self);
           }
+          if tag_str == "page" && self.is_server() {
+            return node.visit_mut_children_with(self);
+          }
           if tag_str == "page" {
             if self.runtime_components_module_item.is_none() {
               self.runtime_components_module_item = Some(quote!(
@@ -1396,6 +1453,10 @@ where
     }
 
     if matches!(self.cfg.legacy_slot, Some(true)) {
+      if self.is_server() {
+        // Legacy clients lack the SlotV2 layout. Leave SSR markup unmarked.
+        return node.visit_mut_children_with(self);
+      }
       // Frozen pre-SlotV2 codegen lives entirely in legacy_slot.rs; keep the
       // default (SlotV2) pipeline below free of legacy concerns.
       return legacy_slot::transform_jsx_element(self, node);
@@ -1471,6 +1532,7 @@ where
       }))
     };
 
+    let server = self.is_server();
     let mut dynamic_part_extractor = DynamicPartExtractor::new(
       creator_runtime_expr.clone(),
       self,
@@ -1478,6 +1540,13 @@ where
       node_index_fn,
     );
 
+    if server {
+      // Keep host JSX and use the same snapshot ID as the client registration.
+      dynamic_part_extractor.server = true;
+      node.visit_mut_with(&mut dynamic_part_extractor);
+      mark_attribute(node, "data-lynx-snapshot", snapshot_uid);
+      return;
+    }
     node.visit_mut_with(&mut dynamic_part_extractor);
 
     let mut snapshot_values: Vec<Option<ExprOrSpread>> = vec![];
@@ -1826,7 +1895,7 @@ where
     n.visit_mut_children_with(self);
 
     if let Expr::Ident(runtime_id) = &*self.runtime_id {
-      if self.snapshot_counter > 0 {
+      if self.snapshot_counter > 0 && !self.is_server() {
         prepend_stmt(
           &mut n.body,
           ModuleItem::ModuleDecl(ModuleDecl::Import(ImportDecl {

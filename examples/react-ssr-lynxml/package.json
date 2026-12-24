@@ -1,0 +1,29 @@
+{
+  "name": "@lynx-js/example-react-ssr-lynxml",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm run build:client && pnpm run build:server",
+    "build:client": "DEBUG=lynx rsbuild build --config rsbuild.config.client.ts",
+    "build:server": "tsc6 -p tsconfig.server.json && node scripts/compile-server.mjs",
+    "dev": "pnpm run build && pnpm run serve",
+    "preview": "pnpm run serve",
+    "serve": "node --conditions=lynx-server dist/server/server/index.js",
+    "test:type": "tsc6 --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.4",
+    "@lynx-js/lynx-xml": "workspace:*",
+    "@lynx-js/react": "workspace:*",
+    "@lynx-js/web-core": "workspace:*",
+    "hono": "5.0.3"
+  },
+  "devDependencies": {
+    "@lynx-js/react-rsbuild-plugin": "workspace:*",
+    "@lynx-js/types": "4.1.0",
+    "@rsbuild/core": "catalog:rsbuild",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.2.18"
+  }
+}
