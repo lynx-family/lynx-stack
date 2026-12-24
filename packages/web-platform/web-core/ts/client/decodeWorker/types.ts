@@ -4,6 +4,7 @@ import type { TransferredResponse } from '../../types/FetchEvent.js';
 export interface DecodeWorkerMessage {
   type: string;
   url: string;
+  decodeKey?: string;
 }
 
 export interface InitMessage extends DecodeWorkerMessage {

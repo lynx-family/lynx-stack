@@ -32,6 +32,7 @@ async function drive(appType: 'app' | 'DynamicComponent') {
     outputOptions: {},
     getAsset: (name: string) => ({ name, source: {}, info: {} }),
     hooks: {
+      runtimeModule: new SyncHook(['runtimeModule']),
       processAssets: {
         tap: (_options: unknown, callback: () => void) => {
           processAssets = callback;

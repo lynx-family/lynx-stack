@@ -38,4 +38,37 @@ describe('WebEncodePlugin: routes the sections of a bundle without a root', () =
     // Kept under its name too, for the `CustomSectionsStyleInfo` section.
     expect(customSections).toStrictEqual(sections);
   });
+
+  test('preserves structured metadata alongside legacy main-thread and CSS sections', () => {
+    const sections = {
+      'main-thread': { content: 'legacy mts source' },
+      background: { content: 'bts source' },
+      'remote:CSS': { encoding: 'CSS' as const, content: { ruleList: [] } },
+      metadata: { content: { dependencies: ['remote'] } },
+    };
+    expect(routeSections(sections)).toStrictEqual({
+      styleInfo: { 0: [] },
+      lepusCode: { 'main-thread': 'legacy mts source' },
+      manifest: { '/background': 'bts source' },
+      customSections: {
+        'remote:CSS': sections['remote:CSS'],
+        metadata: sections.metadata,
+      },
+    });
+  });
+
+  test('keeps an external background entry named main-thread in the manifest', () => {
+    expect(routeSections({
+      'main-thread': { content: 'background source' },
+      'main-thread__main-thread': {
+        encoding: 'JsBytecode',
+        content: 'main-thread source',
+      },
+    }, true)).toStrictEqual({
+      styleInfo: {},
+      manifest: { '/main-thread': 'background source' },
+      lepusCode: { 'main-thread__main-thread': 'main-thread source' },
+      customSections: {},
+    });
+  });
 });

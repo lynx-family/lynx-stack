@@ -35,12 +35,14 @@ import {
 } from '../endpoints.js';
 import type {
   Cloneable,
+  FetchBundleOptions,
   LynxGroupScope,
   NapiModulesMap,
   NativeModulesMap,
   TimingEntry,
   WorkerStartMessage,
 } from '../../types/index.js';
+import { DECODE_FAILED_TIMING_KEY } from '../../constants.js';
 import { LynxCrossThreadContext } from '../LynxCrossThreadContext.js';
 import type { LynxViewInstance } from './LynxViewInstance.js';
 import { acquirePageWorker, type PageWorker } from './pageWorkerGroup.js';
@@ -370,13 +372,13 @@ export class BackgroundThread implements AsyncDisposable {
     );
     this.#rpc.registerHandler(
       fetchExternalBundleEndpoint,
-      (url: string) => {
+      (url: string, options?: FetchBundleOptions) => {
         // `loadExternalBundle` decodes the bundle through the shared decode
         // worker; its `Manifest` section registers the bts chunks with the
         // worker (updateBTSChunk -> templateCache) and its `LepusCode` section
         // registers the mts chunks under `lepusCodeUrls`, so `lynx.loadScript`
         // can load either realm afterwards.
-        return this.#lynxViewInstance.loadExternalBundle(url);
+        return this.#lynxViewInstance.loadExternalBundle(url, options);
       },
     );
     registerReloadHandler(this.#rpc, this.#lynxViewInstance);
@@ -406,7 +408,10 @@ export class BackgroundThread implements AsyncDisposable {
   ): void {
     const resolvedTimeStamp = timeStamp
       ?? (performance.now() + performance.timeOrigin);
-    this.setupTiming[timingKey] ??= resolvedTimeStamp;
+    // `setupTiming` is published with the `load` event.
+    if (timingKey !== DECODE_FAILED_TIMING_KEY) {
+      this.setupTiming[timingKey] ??= resolvedTimeStamp;
+    }
     this.#caughtTimingInfo.push({
       timingKey,
       pipelineId,

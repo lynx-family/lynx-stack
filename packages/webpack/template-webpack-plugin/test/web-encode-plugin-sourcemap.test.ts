@@ -48,6 +48,7 @@ async function drive(assetsInfo: Map<string, AssetInfo>) {
       return info ? { name, source: {}, info } : undefined;
     },
     hooks: {
+      runtimeModule: new SyncHook(['runtimeModule']),
       processAssets: {
         tap: (_options: unknown, callback: () => void) => {
           processAssets = callback;

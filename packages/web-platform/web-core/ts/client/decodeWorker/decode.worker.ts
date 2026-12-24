@@ -23,9 +23,9 @@ const wasmModuleLoadedPromise: Promise<void> = new Promise((resolve) => {
 });
 
 import { loadStyleFromJSON } from './cssLoader.js';
+import { createLepusCodeBlob } from './createLepusCodeBlob.js';
+import { getCSSScopeEntry } from './getCSSScopeEntry.js';
 import { decodeBinaryMap } from '../../common/decodeUtils.js';
-
-import { MTS_CODE_WRAPPER_PREFIX } from '../../common/markupResource.js';
 
 /**
  * The bundle compiler, loaded only when a markup (buildless Lynx XML) card
@@ -148,11 +148,12 @@ function decodeJSONMap<T>(buffer: Uint8Array): Record<string, T> {
  * linear memory, and the CSS OG map as a transferred buffer.
  */
 function postStyleSheet(
+  send: (message: MainMessage, transfer?: Transferable[]) => void,
   url: string,
   styleSheet: DecodedStyleSheet,
   config: Partial<PageConfig>,
 ) {
-  postMessage(
+  send(
     {
       type: 'section',
       label: TemplateSectionLabel.StyleInfo,
@@ -160,9 +161,7 @@ function postStyleSheet(
       data: styleSheet,
       config,
     } as MainMessage,
-    {
-      transfer: styleSheet.cssOgMap ? [styleSheet.cssOgMap.buffer] : [],
-    },
+    styleSheet.cssOgMap ? [styleSheet.cssOgMap.buffer] : [],
   );
 }
 
@@ -185,6 +184,24 @@ function scheduleHeartbreak() {
     postHeartbreak();
   }, HEARTBREAK_INTERVAL_MS);
   unrefTimer(heartbreakTimer);
+}
+
+function mergeConfigWithRuntimeFallback(
+  config: Partial<PageConfig>,
+  overrideConfig?: Partial<PageConfig>,
+): Partial<PageConfig> {
+  if (!overrideConfig) {
+    return config;
+  }
+
+  const merged = { ...config, ...overrideConfig };
+  if (config.isExternalBundle !== undefined) {
+    merged.isExternalBundle = config.isExternalBundle;
+    if (config.isLazy !== undefined) {
+      merged.isLazy = config.isLazy;
+    }
+  }
+  return merged;
 }
 
 self.onmessage = async (
@@ -210,6 +227,9 @@ self.onmessage = async (
       transformSP,
       response: respondedResponse,
     } = data;
+    const send = (message: MainMessage, transfer?: Transferable[]) => {
+      postMessage({ ...message, decodeKey: data.decodeKey }, transfer ?? []);
+    };
     try {
       // A `fetch` event listener on the main thread may have answered the
       // request; its body is still read and decoded here.
@@ -232,10 +252,11 @@ self.onmessage = async (
         transformREM,
         transformSP,
         overrideConfig,
+        send,
       );
-      postMessage({ type: 'done', url } as MainMessage);
+      send({ type: 'done', url } as MainMessage);
     } catch (error) {
-      postMessage(
+      send(
         { type: 'error', url, error: (error as Error).message } as MainMessage,
       );
     }
@@ -248,7 +269,8 @@ async function handleStream(
   transformVH: boolean,
   transformREM: boolean,
   transformSP: boolean,
-  overrideConfig?: Partial<PageConfig>,
+  overrideConfig: Partial<PageConfig> | undefined,
+  send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
   const streamReader = new StreamReader(reader);
   let config: Partial<PageConfig> = {};
@@ -273,6 +295,7 @@ async function handleStream(
       transformREM,
       transformSP,
       overrideConfig,
+      send,
     );
     return;
   }
@@ -300,6 +323,7 @@ async function handleStream(
       transformREM,
       transformSP,
       overrideConfig,
+      send,
     );
     return;
   }
@@ -352,10 +376,11 @@ async function handleStream(
 
     switch (label) {
       case TemplateSectionLabel.Configurations: {
-        config = overrideConfig
-          ? { ...decodeJSONMap<string>(content), ...overrideConfig }
-          : decodeJSONMap<string>(content);
-        postMessage(
+        config = mergeConfigWithRuntimeFallback(
+          decodeJSONMap<string>(content),
+          overrideConfig,
+        );
+        send(
           { type: 'section', label, url, data: config } as MainMessage,
         );
         break;
@@ -363,10 +388,11 @@ async function handleStream(
       case TemplateSectionLabel.StyleInfo: {
         await wasmModuleLoadedPromise;
         postStyleSheet(
+          send,
           url,
           wasmInstance.decode_style_sheet(
             content,
-            config['isLazy'] === 'true' ? url : undefined,
+            getCSSScopeEntry(config, url),
             config['enableCSSSelector'] === 'true',
             transformVW,
             transformVH,
@@ -380,49 +406,33 @@ async function handleStream(
       case TemplateSectionLabel.LepusCode: {
         const codeMap = decodeBinaryMap(content);
         const isLazy = config['isLazy'] === 'true';
-        // An external bundle's mts chunk is CommonJS-style (it writes to
-        // `exports`), so give it a `module.exports`/`exports` env. A card's own
-        // lepus chunk is either side-effecting (non-lazy) or an expression
-        // assigned to `module.exports` (lazy component root).
-        const prefix = config['isExternalBundle'] === 'true'
-          ? 'var exports=(module.exports={}); '
-          : isLazy
-          ? 'module.exports='
-          : '';
+        const isExternalBundle = config['isExternalBundle'] === 'true';
         const blobMap: Record<string, string> = {};
         for (const [key, code] of Object.entries(codeMap)) {
-          const blob = new Blob([
-            MTS_CODE_WRAPPER_PREFIX,
-            prefix,
-            code as unknown as BlobPart,
-            ' \n })()\n//# sourceURL=',
-            url,
-            '/',
-            key,
-            '\n',
-          ], {
-            type: 'text/javascript; charset=utf-8',
-          });
+          const blob = createLepusCodeBlob(
+            code,
+            `${url}/${key}`,
+            isLazy,
+            isExternalBundle,
+          );
           blobMap[key] = URL.createObjectURL(blob);
         }
-        postMessage(
+        send(
           { type: 'section', label, url, data: blobMap, config } as MainMessage,
         );
         break;
       }
       case TemplateSectionLabel.ElementTemplates: {
-        postMessage(
+        send(
           { type: 'section', label, url, data: content } as MainMessage,
           [content.buffer],
         );
         break;
       }
       case TemplateSectionLabel.CustomSections: {
-        postMessage(
+        send(
           { type: 'section', label, url, data: content.buffer } as MainMessage,
-          {
-            transfer: [content.buffer],
-          },
+          [content.buffer],
         );
         break;
       }
@@ -441,8 +451,8 @@ async function handleStream(
           });
           blobMap[key] = URL.createObjectURL(blob);
         }
-        postMessage(
-          { type: 'section', label, url, data: blobMap } as MainMessage,
+        send(
+          { type: 'section', label, url, data: blobMap, config } as MainMessage,
         );
         break;
       }
@@ -524,7 +534,8 @@ async function handleMarkup(
   transformVH: boolean,
   transformREM: boolean,
   transformSP: boolean,
-  overrideConfig?: Partial<PageConfig>,
+  overrideConfig: Partial<PageConfig> | undefined,
+  send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
   const bytes = new Uint8Array(head.length + rest.length);
   bytes.set(head);
@@ -566,6 +577,7 @@ async function handleMarkup(
     transformREM,
     transformSP,
     overrideConfig,
+    send,
   );
 }
 
@@ -616,7 +628,8 @@ async function handleJSON(
   transformVH: boolean,
   transformREM: boolean,
   transformSP: boolean,
-  overrideConfig?: Partial<PageConfig>,
+  overrideConfig: Partial<PageConfig> | undefined,
+  send: (message: MainMessage, transfer?: Transferable[]) => void,
 ) {
   // Configurations
   let config: Partial<PageConfig> = {};
@@ -633,13 +646,11 @@ async function handleJSON(
     config.isLazy = (appType === 'card') ? 'false' : 'true';
   }
 
-  if (overrideConfig) {
-    config = { ...config, ...overrideConfig };
-  }
+  config = mergeConfigWithRuntimeFallback(config, overrideConfig);
   config = Object.fromEntries(
     Object.entries(config).map(([key, value]) => [key, value.toString()]),
   );
-  postMessage({
+  send({
     type: 'section',
     label: TemplateSectionLabel.Configurations,
     url,
@@ -650,6 +661,7 @@ async function handleJSON(
   if (json.styleInfo) {
     await wasmModuleLoadedPromise;
     postStyleSheet(
+      send,
       url,
       loadStyleFromJSON(
         json.styleInfo,
@@ -658,7 +670,7 @@ async function handleJSON(
         transformVH,
         transformREM,
         transformSP,
-        config['isLazy'] === 'true' ? url : undefined,
+        getCSSScopeEntry(config, url),
       ),
       config,
     );
@@ -671,16 +683,15 @@ async function handleJSON(
     const blobMap: Record<string, string> = {};
     for (const [key, code] of Object.entries(json.lepusCode)) {
       if (typeof code !== 'string') continue;
-      const prefix = `${MTS_CODE_WRAPPER_PREFIX}${
-        isLazy ? 'module.exports=' : ''
-      } `;
-      const suffix = ` \n })()\n//# sourceURL=${url}/${key}\n`;
-      const blob = new Blob([prefix, code, suffix], {
-        type: 'text/javascript; charset=utf-8',
-      });
+      const blob = createLepusCodeBlob(
+        code,
+        `${url}/${key}`,
+        isLazy,
+        config['isExternalBundle'] === 'true',
+      );
       blobMap[key] = URL.createObjectURL(blob);
     }
-    postMessage({
+    send({
       type: 'section',
       label: TemplateSectionLabel.LepusCode,
       url,
@@ -699,11 +710,12 @@ async function handleJSON(
       });
       blobMap[key] = URL.createObjectURL(blob);
     }
-    postMessage({
+    send({
       type: 'section',
       label: TemplateSectionLabel.Manifest,
       url,
       data: blobMap,
+      config,
     } as MainMessage);
   }
 
@@ -714,7 +726,7 @@ async function handleJSON(
     // But TemplateManager expects buffer?
     // TemplateManager: case CustomSections: #setCustomSection(url, data). data: any.
     // So passing object is fine!
-    postMessage({
+    send({
       type: 'section',
       label: TemplateSectionLabel.CustomSections,
       url,

@@ -58,7 +58,7 @@
     "@rsbuild/core": "catalog:rsbuild",
     "@rslib/core": "catalog:rslib",
     "@rstest/core": "catalog:rstest",
-    "@types/node": "^26.6.11"
+    "@types/node": "^24.13.3"
   },
   "peerDependencies": {
     "@lynx-js/react": ">=0.128.0 <1",
