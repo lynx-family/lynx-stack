@@ -607,6 +607,8 @@ export class LynxViewElement extends HTMLElement {
   }
 
   public injectStyleRules?: string[];
+  /** @internal */
+  public inspector?: { reset(notify?: boolean): void };
 
   #disposePromise?: Promise<void>;
 
@@ -637,6 +639,7 @@ export class LynxViewElement extends HTMLElement {
         this.shadowRoot.innerHTML = '';
         this.shadowRoot.adoptedStyleSheets = [];
       }
+      this.inspector?.reset(false);
     };
 
     this.#disposePromise = dispose();
