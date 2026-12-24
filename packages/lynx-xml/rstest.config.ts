@@ -5,7 +5,11 @@ import { defineConfig } from '@rstest/core';
 
 const config: ReturnType<typeof defineConfig> = defineConfig({
   name: 'lynx-xml',
-  include: ['parser/test/**/*.test.ts', 'transform/test/**/*.test.ts'],
+  include: [
+    'parser/test/**/*.test.ts',
+    'serializer/test/**/*.test.ts',
+    'transform/test/**/*.test.ts',
+  ],
 });
 
 export default config;
