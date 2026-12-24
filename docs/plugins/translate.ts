@@ -70,7 +70,7 @@ function translateText(
     missing?.add(entry);
     return text;
   }
-  return text.replace(source, withTargets(value, source));
+  return text.replace(source, () => withTargets(value, source));
 }
 
 function translateRow(
