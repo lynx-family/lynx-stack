@@ -24,6 +24,7 @@ type TemplateHost = Pick<
 
 const roots = new WeakMap<ElementTemplateHandle, LynxElement>();
 const templateIds = new WeakMap<Node, string>();
+const snapshotSlots = new WeakMap<Node, (element: RenderedElement) => void>();
 const eventHandlers = new WeakMap<EventListenerOrEventListenerObject, unknown>();
 
 interface RenderedElement {
@@ -39,7 +40,36 @@ export function getRenderedElement(handle: ElementTemplateHandle): LynxElement {
   return root;
 }
 
-function describeElement(node: Node): RenderedElement {
+interface CompiledElement {
+  kind: 'element';
+  children?: (CompiledElement | { kind: 'childSlot'; elementSlotIndex: number })[];
+}
+
+// Fixture snapshots display slot boundaries, including empty slots. Read the
+// contents in DOM order and use the logical tree only for the slot lengths.
+function groupSlots(
+  element: RenderedElement,
+  definition: CompiledElement,
+  slots: ReturnType<typeof __SerializeElementTemplate>['childSlots'],
+): void {
+  if (!definition.children?.length) return;
+  const children = element.children;
+  let cursor = 0;
+  element.children = definition.children.map(child => {
+    if (child.kind === 'childSlot') {
+      const index = child.elementSlotIndex;
+      const start = cursor;
+      cursor += slots?.[index]?.length ?? 0;
+      return { tag: 'slot', attributes: { 'slot-id': index }, children: children.slice(start, cursor) };
+    }
+    const nested = children[cursor++]!;
+    groupSlots(nested, child, slots);
+    return nested;
+  });
+  if (cursor !== children.length) throw new Error('Rendered children do not match the template slots');
+}
+
+function describeElement(node: Node, includeSlots: boolean): RenderedElement {
   const element = node as LynxElement;
   const raw = element.nodeType === 3;
   const tag = raw ? 'raw-text' : element.localName;
@@ -58,16 +88,22 @@ function describeElement(node: Node): RenderedElement {
     attributes['text'] = children.shift()!.textContent;
   }
   const templateId = templateIds.get(node);
-  return {
+  const rendered = {
     tag,
     attributes,
-    children: children.map(child => describeElement(child)),
+    children: children.map(child => describeElement(child, includeSlots)),
     ...(templateId ? { templateId } : {}),
   };
+  if (includeSlots) snapshotSlots.get(node)?.(rendered);
+  return rendered;
+}
+
+export function snapshotTree(handle: ElementTemplateHandle): RenderedElement {
+  return describeElement(getRenderedElement(handle), true);
 }
 
 export function renderedTree(handle: ElementTemplateHandle): RenderedElement {
-  return describeElement(getRenderedElement(handle));
+  return describeElement(getRenderedElement(handle), false);
 }
 
 function formatNode(handle: ElementTemplateHandle): string {
@@ -127,12 +163,19 @@ export function installMockNativePapi(
         key,
         url,
         attrs,
-        children?.map(slot => slot?.map(renderedTree)) ?? children,
+        children?.map(slot => slot?.map(snapshotTree)) ?? children,
         uid,
         options,
       ]);
       first = undefined;
-      return recordRoot(key, host.__CreateElementTemplate(key, url, attrs, children, uid, options));
+      const handle = recordRoot(key, host.__CreateElementTemplate(key, url, attrs, children, uid, options));
+      const definition = templateRepo[url == null ? key : url + ':' + key] as CompiledElement | undefined;
+      if (definition?.children?.length) {
+        snapshotSlots.set(getRenderedElement(handle), element => {
+          groupSlots(element, definition, host.__SerializeElementTemplate(handle).childSlots);
+        });
+      }
+      return handle;
     },
   );
   const mockCreateTypedElementTemplate = vi.fn<typeof __CreateTypedElementTemplate>(
@@ -141,7 +184,7 @@ export function installMockNativePapi(
         '__CreateTypedElementTemplate',
         type,
         attrs,
-        children?.map(slot => slot?.map(renderedTree)) ?? children,
+        children?.map(slot => slot?.map(snapshotTree)) ?? children,
         uid,
         options,
       ]);
@@ -193,7 +236,6 @@ export function installMockNativePapi(
     const key of [
       '__AddDataset',
       '__SetDataset',
-      '__SetAttribute',
       '__SetClasses',
       '__SetInlineStyles',
       '__SetID',
@@ -202,6 +244,22 @@ export function installMockNativePapi(
   ) {
     vi.stubGlobal(key, vi.fn(tree[key].bind(tree)));
   }
+  // Worklet refs forward data-* to __SetAttribute. The testing environment
+  // exposes dataset writes separately from ordinary attribute writes.
+  vi.stubGlobal(
+    '__SetAttribute',
+    vi.fn((element: LynxElement, name: string, value: unknown) => {
+      if (name.startsWith('data-')) {
+        tree.__AddDataset(
+          element,
+          name.slice(5).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
+          String(value),
+        );
+        return;
+      }
+      tree.__SetAttribute(element, name, value);
+    }),
+  );
   vi.stubGlobal('__SetAttributeOfElementTemplate', mockSetElementTemplateAttributeSlot);
   vi.stubGlobal('__SetListItemInfoOfTemplate', mockSetListItemInfoOfTemplate);
   vi.stubGlobal('__InsertNodeToElementTemplate', mockInsertElementTemplateNodeIntoSlot);

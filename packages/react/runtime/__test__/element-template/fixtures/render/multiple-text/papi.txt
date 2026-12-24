@@ -297,12 +297,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "A"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "A"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"
@@ -312,12 +320,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "B"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "B"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"
@@ -327,12 +343,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "C"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "C"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"
@@ -370,12 +394,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "A"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "A"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"
@@ -385,12 +417,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "B"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "B"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"
@@ -400,12 +440,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "C"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "C"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_895419ad7379"

@@ -50,12 +50,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "raw-text",
+              "tag": "slot",
               "attributes": {
-                "text": "X"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_builtin_raw_text"
+              "children": [
+                {
+                  "tag": "raw-text",
+                  "attributes": {
+                    "text": "X"
+                  },
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
+                }
+              ]
             }
           ],
           "templateId": "_et_955a06fee137"

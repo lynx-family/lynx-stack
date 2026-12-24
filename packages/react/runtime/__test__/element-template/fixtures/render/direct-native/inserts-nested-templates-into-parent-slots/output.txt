@@ -4,20 +4,36 @@ Object {
     "children": Array [
       Object {
         "attributes": Object {
-          "title": "inner",
+          "slot-id": 0,
         },
         "children": Array [
           Object {
             "attributes": Object {
-              "text": "X",
+              "title": "inner",
             },
-            "children": Array [],
-            "tag": "raw-text",
-            "templateId": "_et_builtin_raw_text",
+            "children": Array [
+              Object {
+                "attributes": Object {
+                  "slot-id": 0,
+                },
+                "children": Array [
+                  Object {
+                    "attributes": Object {
+                      "text": "X",
+                    },
+                    "children": Array [],
+                    "tag": "raw-text",
+                    "templateId": "_et_builtin_raw_text",
+                  },
+                ],
+                "tag": "slot",
+              },
+            ],
+            "tag": "view",
+            "templateId": "_et_inner",
           },
         ],
-        "tag": "view",
-        "templateId": "_et_inner",
+        "tag": "slot",
       },
     ],
     "tag": "view",

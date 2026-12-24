@@ -117,5 +117,5 @@ export function runCase<T>(runner: (context: CaseContext) => T): T {
   }
 }
 
-export { renderedTree } from '../../../test-utils/mock/mockNativePapi.js';
+export { renderedTree, snapshotTree } from '../../../test-utils/mock/mockNativePapi.js';
 export { elementTemplateRegistry, renderToElementTemplate };

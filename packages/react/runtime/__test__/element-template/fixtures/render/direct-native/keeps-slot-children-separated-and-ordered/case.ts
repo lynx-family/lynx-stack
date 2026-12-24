@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import { expect } from 'vitest';
-import { renderedTree, renderToElementTemplate, runCase } from '../_shared.js';
+import { snapshotTree, renderToElementTemplate, runCase } from '../_shared.js';
 
 export function run() {
   return runCase(({ root, nativeLog }) => {
@@ -13,7 +13,7 @@ export function run() {
 
     return {
       output: {
-        rootChild: renderedTree(root).children[0]!,
+        rootChild: snapshotTree(root).children[0]!,
       },
       files: {
         'native-log.txt': nativeLog,

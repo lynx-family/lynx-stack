@@ -2,18 +2,21 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { renderedTree } from '../mock/mockNativePapi.js';
+import { snapshotTree } from '../mock/mockNativePapi.js';
 
 export function serializeToJSX(handle: ElementTemplateHandle): string {
-  return serializeNode(renderedTree(handle), '');
+  return serializeNode(snapshotTree(handle), '');
 }
 
 export function serializeChildrenToJSX(handle: ElementTemplateHandle): string {
-  return renderedTree(handle).children.map(child => serializeNode(child, '')).join('\n');
+  return snapshotTree(handle).children.map(child => serializeNode(child, '')).join('\n');
 }
 
-function serializeNode(element: ReturnType<typeof renderedTree>, indent: string): string {
+function serializeNode(element: ReturnType<typeof snapshotTree>, indent: string): string {
   const { tag, attributes, children } = element;
+  if (tag === 'slot') {
+    return children.map(child => serializeNode(child, indent)).join('\n');
+  }
   const attrEntries = Object.entries(attributes).sort(([left], [right]) => left.localeCompare(right));
 
   const attrStr = attrEntries

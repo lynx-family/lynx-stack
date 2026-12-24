@@ -55,12 +55,20 @@
               "children": []
             },
             {
-              "tag": "text",
+              "tag": "slot",
               "attributes": {
-                "text": "child"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_d33ba201dffe"
+              "children": [
+                {
+                  "tag": "text",
+                  "attributes": {
+                    "text": "child"
+                  },
+                  "children": [],
+                  "templateId": "_et_d33ba201dffe"
+                }
+              ]
             }
           ],
           "templateId": "_et_49c2d60c49a6"

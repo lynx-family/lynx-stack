@@ -77,12 +77,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "text",
+              "tag": "slot",
               "attributes": {
-                "text": "Slot Content 1"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_1d658c77caa0"
+              "children": [
+                {
+                  "tag": "text",
+                  "attributes": {
+                    "text": "Slot Content 1"
+                  },
+                  "children": [],
+                  "templateId": "_et_1d658c77caa0"
+                }
+              ]
             }
           ],
           "templateId": "_et_955a06fee137"
@@ -92,12 +100,20 @@
           "attributes": {},
           "children": [
             {
-              "tag": "text",
+              "tag": "slot",
               "attributes": {
-                "text": "Slot Content 2"
+                "slot-id": 0
               },
-              "children": [],
-              "templateId": "_et_f4df0f2dba8f"
+              "children": [
+                {
+                  "tag": "text",
+                  "attributes": {
+                    "text": "Slot Content 2"
+                  },
+                  "children": [],
+                  "templateId": "_et_f4df0f2dba8f"
+                }
+              ]
             }
           ],
           "templateId": "_et_955a06fee137"

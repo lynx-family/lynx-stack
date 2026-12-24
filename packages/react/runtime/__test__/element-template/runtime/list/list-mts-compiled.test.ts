@@ -50,7 +50,7 @@ import {
   renderCompiledFixtureOnMainThread,
 } from '../../test-utils/debug/compiledThreadRunner.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
-import { lastMock } from '../../test-utils/mock/mockNativePapi.js';
+import { getRenderedElement, lastMock } from '../../test-utils/mock/mockNativePapi.js';
 
 const fixturePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -263,6 +263,8 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
       listInfo.componentAtIndex(listInfo.listUid, itemAUid);
       const preHydrateSetAttrAfter = vi.mocked(__SetAttribute).mock.calls.length;
       expect(preHydrateSetAttrAfter).toBe(preHydrateSetAttrBefore + 1);
+      const itemA = getRenderedElement(elementTemplateRegistry.get(itemAUid)!);
+      expect(itemA.querySelector('#badge-item-a')?.getAttribute('data-mounted')).toBe('item-a');
 
       delayedScroll = globalThis.runWorklet(preHydrateScroll, []) as Promise<unknown>;
       delayedGesture = globalThis.runWorklet(preHydrateGesture, []) as Promise<unknown>;
