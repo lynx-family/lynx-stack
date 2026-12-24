@@ -16,6 +16,7 @@ import type {
   IslandProps,
   IslandEntry as ReactIslandEntry,
 } from '@lynx-js/islands/react';
+import { createBackgroundIsland, createIsland } from '@lynx-js/islands/runtime';
 import type { ElementRef } from '@lynx-js/type-element-api';
 
 const entry: IslandEntry = {
@@ -171,3 +172,15 @@ const handleMetrics = (metrics: IslandMetrics) => {
     void this.ok;
   }}
 />;
+
+const makeRenderer: () => IslandRenderer<{ title: string }> = createIsland(
+  runtime => {
+    const api: typeof import('@lynx-js/lynx-runtime/mts') = runtime;
+    api.onRenderPage(({ title }) => void title);
+  },
+);
+void makeRenderer;
+createBackgroundIsland(runtime => {
+  const api: typeof import('@lynx-js/lynx-runtime/bts') = runtime;
+  api.bindPage().getInitData();
+}, 'card');

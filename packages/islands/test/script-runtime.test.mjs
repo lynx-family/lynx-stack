@@ -189,3 +189,122 @@ it.each(['mts', 'bts'])(
     expect(host['LynxIslandRuntime']).toBeTypeOf('function');
   },
 );
+
+it('leaves synchronous work to the host and restores independent flushes after nested updates and errors', async () => {
+  const flush = rstest.fn();
+  const frames = [];
+  rstest.stubGlobal('__FlushElementTree', flush);
+  rstest.stubGlobal('requestAnimationFrame', callback => frames.push(callback));
+  const instances = [];
+  const apis = [];
+  for (let i = 0; i < 3; i++) {
+    const renderer = islands.createIsland(runtime => {
+      apis.push(runtime);
+      runtime.flushElementTree();
+      runtime.onRenderPage(() => runtime.requestNextFlush());
+      runtime.onUpdateData(({ nest, fail }, options) => {
+        if (nest) instances[i].update({});
+        runtime.flushElementTree(options);
+        runtime.requestNextFlush();
+        if (fail) throw new Error('draw');
+      });
+    })();
+    instances.push(renderer);
+    renderer.render({ container: {} }, {});
+  }
+  for (const instance of instances) instance.update({ nest: true });
+  expect(() => instances[0].update({ fail: true })).toThrow('draw');
+  expect(flush).not.toHaveBeenCalled();
+  expect(frames).toHaveLength(0);
+  const options = { pipelineOptions: { pipelineID: 'host' } };
+  globalThis.__FlushElementTree(undefined, options);
+  expect(flush).toHaveBeenCalledExactlyOnceWith(undefined, options);
+  await Promise.resolve().then(() => apis[0].flushElementTree());
+  expect(flush).toHaveBeenCalledTimes(2);
+  apis[1].requestNextFlush();
+  apis[1].requestNextFlush();
+  expect(frames).toHaveLength(1);
+  frames[0]();
+  expect(flush).toHaveBeenCalledTimes(3);
+  for (const instance of instances) instance.dispose();
+});
+
+it.each([true, false])(
+  'shares GlobalProps submission across separately loaded scripts (page runtime: %s)',
+  async managed => {
+    const require = createRequire(import.meta.url);
+    const observers = new Set();
+    const engine = {
+      addEventListener(type, callback) {
+        if (type === '__UpdateGlobalProps') observers.add(callback);
+      },
+      removeEventListener(type, callback) {
+        if (type === '__UpdateGlobalProps') observers.delete(callback);
+      },
+    };
+    const order = [];
+    const flush = rstest.fn(() => order.push('flush'));
+    const host = vm.createContext({
+      lynx: { getEngine: () => engine },
+      __FlushElementTree: flush,
+    });
+    const options = {
+      nativeUpdateDataOrder: 7,
+      pipelineOptions: { pipelineID: 'native' },
+    };
+    const emit = () => {
+      for (const callback of observers) {
+        callback({
+          type: '__UpdateGlobalProps',
+          data: [{ theme: 'dark' }, options],
+        });
+      }
+    };
+    if (managed) {
+      const file = require.resolve('@lynx-js/lynx-runtime/iife/mts');
+      vm.runInContext(fs.readFileSync(file, 'utf8'), host);
+      host.LynxRuntime.onGlobalPropsChanged((_, context) => {
+        host.LynxRuntime.flushElementTree(context);
+      });
+    } else {
+      // An older host has already submitted before notifying the child scripts.
+      engine.addEventListener(
+        '__UpdateGlobalProps',
+        () => flush(undefined, options),
+      );
+    }
+    const source = fs.readFileSync(
+      require.resolve('../lib/iife/mts.js'),
+      'utf8',
+    );
+    const instances = ['a', 'b', 'c'].map(name => {
+      vm.runInContext(source, host);
+      const renderer = host.LynxIslandRuntime(runtime => {
+        runtime.onGlobalPropsChanged((props, context) => {
+          expect(props.theme).toBe('dark');
+          expect(context).toBeUndefined();
+          order.push(name);
+          runtime.flushElementTree(context);
+          runtime.requestNextFlush();
+        });
+      })();
+      renderer.render({ container: {} }, {});
+      return renderer;
+    });
+    emit();
+    expect(flush).toHaveBeenCalledExactlyOnceWith(undefined, options);
+    await Promise.resolve();
+    expect(order).toEqual(
+      managed
+        ? ['a', 'b', 'c', 'flush']
+        : ['flush', 'a', 'b', 'c', 'flush'],
+    );
+    if (!managed) expect(flush.mock.calls[1]).toEqual([]);
+    flush.mockClear();
+    emit();
+    for (const instance of instances) instance.dispose();
+    await Promise.resolve();
+    expect(flush).toHaveBeenCalledExactlyOnceWith(undefined, options);
+    expect(observers.size).toBe(1);
+  },
+);
