@@ -1065,3 +1065,57 @@ test('should not update a shown nested list-item when reusing an outer list-item
   expect(text(firstCell)).toBe('cell-1');
   expect(text(secondCell)).toBe('cell-0');
 });
+
+test('replaces the status of a recycled inner card after removing and reinserting its outer row', () => {
+  function Rewards({ version }) {
+    const claimable = version === 0;
+    const rowKey = `row-${version}`;
+    return (
+      <list>
+        {version !== null && (
+          <list-item key={rowKey} item-key={rowKey} reuse-identifier='reward-row'>
+            <list>
+              {[0, 1].map(index => {
+                const itemKey = `reward-${version}-${index}`;
+                return (
+                  <list-item key={itemKey} item-key={itemKey} reuse-identifier='reward-card'>
+                    <view key={claimable ? 'claim' : 'locked'}>
+                      <text>{(claimable ? 108 : 1888) + index}</text>
+                      {claimable ? <text>Claim</text> : <text>Locked</text>}
+                    </view>
+                  </list-item>
+                );
+              })}
+            </list>
+          </list-item>
+        )}
+      </list>
+    );
+  }
+
+  const { container, rerender } = render(<Rewards version={0} />, { enableMainThread: true });
+  const outer = container.firstChild;
+  const rowSign = elementTree.enterListItemAtIndex(outer, 0);
+  const inner = outer.querySelector('list');
+
+  // Scroll from 108 to 109 and back, leaving only 109 in the inner list's recycle pool.
+  const firstSign = elementTree.enterListItemAtIndex(inner, 0);
+  const secondSign = elementTree.enterListItemAtIndex(inner, 1);
+  elementTree.leaveListItem(inner, firstSign);
+  expect(elementTree.enterListItemAtIndex(inner, 0)).toBe(firstSign);
+  elementTree.leaveListItem(inner, secondSign);
+  const card = elementTree.__GetElementByUniqueId(secondSign);
+  expect(card.textContent).toBe('109Claim');
+
+  // Remove the row in a separate commit so the new row can reuse it and its inner list.
+  rerender(<Rewards version={null} />);
+  expect(JSON.parse(outer.getAttribute('update-list-info')).at(-1).removeAction).toEqual([0]);
+  elementTree.leaveListItem(outer, rowSign);
+  rerender(<Rewards version={1} />);
+  expect(elementTree.enterListItemAtIndex(outer, 0)).toBe(rowSign);
+  expect(outer.querySelector('list')).toBe(inner);
+
+  // On the same card, $0 updates the amount and $1 must replace the old status text.
+  expect(elementTree.enterListItemAtIndex(inner, 0)).toBe(secondSign);
+  expect(card.textContent).toBe('1888Locked');
+});
