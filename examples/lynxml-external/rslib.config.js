@@ -3,7 +3,7 @@ import { defineExternalBundleRslibConfig } from '@lynx-js/lynx-bundle-rslib-conf
 import { pluginLynx } from '@lynx-js/rsbuild-plugin';
 
 export default {
-  lib: ['math', 'label', 'counter'].map(name => {
+  lib: ['math', 'label', 'counter', 'greeting'].map(name => {
     const { lib: [lib], plugins } = defineExternalBundleRslibConfig({
       id: name,
       source: { entry: { [name]: `./xml/${name}.lynxml` } },

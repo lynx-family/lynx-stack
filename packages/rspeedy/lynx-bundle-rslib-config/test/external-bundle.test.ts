@@ -1730,6 +1730,7 @@ describe('without a DSL plugin', () => {
           card,
           missing,
           counter: path.join(example, 'counter.lynxml'),
+          greeting: path.join(example, 'greeting.lynxml'),
           math: path.join(example, 'math.lynxml'),
           label: path.join(example, 'label.lynxml'),
           minimal,
@@ -1752,6 +1753,9 @@ describe('without a DSL plugin', () => {
       'counter',
       'counter:CSS',
       'counter__main-thread',
+      'greeting',
+      'greeting:CSS',
+      'greeting__main-thread',
       'label',
       'label:CSS',
       'label__main-thread',
@@ -1794,7 +1798,7 @@ describe('without a DSL plugin', () => {
     rstest.stubGlobal('lynx', {
       fetchBundle: () => Promise.resolve({ code: 0, url: 'bundle' }),
       loadScript: (name: string) =>
-        name === 'paired'
+        name === 'paired' || name === 'greeting'
           ? counterHost.runBackgroundModule(sections[name]!)
           : counterHost.runMain(sections[name]!),
       reportError,
@@ -1825,6 +1829,32 @@ describe('without a DSL plugin', () => {
     staticCard.dispose()
     expect(counterHost.rows(container)).toEqual(['Count: 2'])
     second.dispose()
+    expect(container.children).toEqual([])
+
+    // The greeting uses the same declarative source as the standalone frame.
+    const greeting = mountIsland('bundle', 'greeting', container, {
+      name: 'Lynx',
+    })
+    expect(counterHost.rows(container)).toEqual(['Hello, Lynx!'])
+    await initializeIslandBackground('bundle', 'greeting')
+    greeting.onBackgroundReady?.({ name: 'Lynx' })
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual([
+      'Hello, Lynx! · BTS 4 letters',
+    ])
+    const beforeGreetingUpdate = counterHost.flush.mock.calls.length
+    greeting.update({ name: 'World' })
+    expect(counterHost.flush).toHaveBeenCalledTimes(beforeGreetingUpdate)
+    expect(counterHost.rows(container)).toEqual(['Hello, World!'])
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual([
+      'Hello, World! · BTS 5 letters',
+    ])
+    expect(counterHost.flush).toHaveBeenCalledTimes(beforeGreetingUpdate + 1)
+    expect(counterHost.flush.mock.calls.at(-1)).toEqual([])
+    expect(counterHost.runMain('__GetPageElement()')).toBe(page)
+    greeting.dispose()
+    counterHost.drain()
     expect(container.children).toEqual([])
 
     // The bundle caches the module, but each mount owns its script state.

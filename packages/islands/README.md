@@ -130,7 +130,9 @@ returns the native ID of that node. For element creation, use
 `__GetElementUniqueID(__GetPageElement())` as the page ID.
 
 For frames without native `<page>` support, use `compileLynxXMLPage` from
-`@lynx-js/lynx-xml/transform` on the frame output only. Pass the original XML to the Island build.
+`@lynx-js/lynx-xml/transform` on the frame output only. The
+[greeting example](../../examples/lynxml-external/xml/greeting.lynxml) sends
+the same source to both builds.
 
 ### Share background scripts with a standalone page
 
