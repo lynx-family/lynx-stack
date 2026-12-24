@@ -9,7 +9,6 @@ import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeC
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
-import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
 import { getReloadVersion } from '../../core/reload-version.js';
@@ -95,7 +94,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
 
     root.ownerDocument.takePatch();
     root.ownerDocument.removals.clear();
-    resetGlobalCommitContext();
+    root.ownerDocument.commit.reset();
     if (typeof __ALOG__ !== 'undefined' && __ALOG__) {
       console.alog?.(
         '[ReactLynxDebug] ElementTemplate MTS -> BTS hydrate:\n'
@@ -133,7 +132,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       takeMainThreadRefInitValuePatch();
       root.ownerDocument.takePatch();
       root.ownerDocument.removals.clear();
-      resetGlobalCommitContext();
+      root.ownerDocument.commit.reset();
     }
 
     if (didHydrateMatchedInstances) {
@@ -143,7 +142,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
         : undefined;
       const pipelineOptions = pageTiming.pipeline;
       if (pipelineOptions) {
-        globalCommitContext.flushOptions.pipelineOptions = pipelineOptions;
+        root.ownerDocument.commit.flushOptions.pipelineOptions = pipelineOptions;
       }
       const removedSubtreesAwaitingTeardown = root.ownerDocument.patch.length > 0
         ? root.ownerDocument.takeRemovals()
@@ -156,6 +155,7 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       try {
         sendMTRefInitValueToMainThread();
         hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
+          root.ownerDocument.commit.take(),
           root.ownerDocument.patch,
           delayedRunOnMainThreadPayload,
           true,
@@ -177,7 +177,6 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       }
       root.ownerDocument.takePatch();
       root.ownerDocument.removals.clear();
-      resetGlobalCommitContext();
       scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
 
       if (!hydrateUpdateEvent) {

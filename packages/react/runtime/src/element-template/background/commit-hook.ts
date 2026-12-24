@@ -10,7 +10,6 @@ import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEve
 import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
-import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { getCommitRoot } from '../../core/commit-root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
@@ -31,7 +30,6 @@ let previousCommit: typeof options[typeof COMMIT];
 export function resetElementTemplateCommitState(): void {
   pageElementTemplateRoot.reset();
   resetElementTemplateRenderScope();
-  resetGlobalCommitContext();
 }
 
 export function scheduleElementTemplateRemovedSubtreeCleanup(
@@ -61,9 +59,10 @@ export function cancelElementTemplateRemovedSubtreeCleanup(
 }
 
 function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
+  const pageTiming = pageElementTemplateRoot.timing!;
+  const commit = pageElementTemplateRoot.commit.take();
   const hasNativeOps = ops.length > 0;
   const hasDelayedRunOnMainThread = delayedRunOnMainThreadData.length > 0;
-  const pageTiming = pageElementTemplateRoot.timing!;
   pageTiming.markDiffVdomEnd();
 
   if (__PROFILE__) {
@@ -71,7 +70,7 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
   }
   pageTiming.markTiming('packChangesStart');
   if (pageTiming.pipeline) {
-    globalCommitContext.flushOptions.pipelineOptions = pageTiming.pipeline;
+    commit.flushOptions.pipelineOptions = pageTiming.pipeline;
   }
   pageTiming.markTiming('packChangesEnd');
   pageTiming.clearPipeline();
@@ -80,7 +79,7 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
   }
 
   if (!hasNativeOps && !hasDelayedRunOnMainThread) {
-    globalCommitContext.flushOptions.emptyPatch = true;
+    commit.flushOptions.emptyPatch = true;
   }
 
   const delayedRunOnMainThreadPayload = hasDelayedRunOnMainThread
@@ -88,7 +87,7 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
     : undefined;
 
   try {
-    const event = packElementTemplateCommitUpdateEvent(ops, delayedRunOnMainThreadPayload);
+    const event = packElementTemplateCommitUpdateEvent(commit, ops, delayedRunOnMainThreadPayload);
     bindPage().sendMessage(event.type, event.data);
   } catch (error) {
     dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
@@ -106,7 +105,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       root.refs.effects.clear();
       root.takePatch();
       scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
-      resetGlobalCommitContext();
+      root.commit.reset();
       root.timing!.clearPipeline();
       throw error;
     }
@@ -115,39 +114,41 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
   // Effects can use refs before hydration, but their selector operations must
   // wait until this root's first screen has provided stable native handles.
   if (!root.hydrated) {
+    root.commit.reset();
     if (hasPendingRefs(root.refs)) flushPendingRefs(root.refs);
     return;
   }
 
   const shouldDispatch = isHydration || root.patch.length > 0
-    || (page && (!isEmptyObject(globalCommitContext.flushOptions) || delayedRunOnMainThreadData.length > 0));
+    || !isEmptyObject(root.commit.flushOptions) || (page && delayedRunOnMainThreadData.length > 0);
   if (!shouldDispatch) {
+    root.commit.reset();
     root.timing?.clearPipeline();
-    if (!hasPendingRefs(root.refs)) return;
+    if (hasPendingRefs(root.refs)) flushPendingRefs(root.refs);
+    return;
   }
 
   const ops = root.takePatch();
   const removals = root.takeRemovals();
   try {
-    if (shouldDispatch) {
-      if (page) dispatchPagePatch(ops);
-      else {
-        sendMTRefInitValueToMainThread();
-        root.dispatchPatch!(
-          createElementTemplateUpdateEvent({
-            ops,
-            flushOptions: {},
-            reloadVersion: getReloadVersion(),
-            isRootHydration: isHydration || undefined,
-          }),
-        );
-      }
+    if (page) dispatchPagePatch(ops);
+    else {
+      const { flushOptions, flowIds } = root.commit.take();
+      sendMTRefInitValueToMainThread();
+      root.dispatchPatch!(
+        createElementTemplateUpdateEvent({
+          ops,
+          flushOptions,
+          flowIds,
+          reloadVersion: getReloadVersion(),
+          isRootHydration: isHydration || undefined,
+        }),
+      );
     }
   } catch (error) {
     root.refs.effects.clear();
     throw error;
   } finally {
-    if (page) resetGlobalCommitContext();
     scheduleElementTemplateRemovedSubtreeCleanup(removals);
   }
   // Dispatch before attaching refs so queries observe the inserted nodes.

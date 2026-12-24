@@ -49,6 +49,8 @@ function hydrateBackgroundSnapshotRoot(
     return undefined;
   }
 
+  // A failed pre-hydration render may skip the commit hook entirely.
+  root.commit.reset();
   const snapshotPatch = hydrate(frame, container);
   hooks?.afterHydrate?.(snapshotPatch);
   hooks?.beforeDispatch?.(snapshotPatch);

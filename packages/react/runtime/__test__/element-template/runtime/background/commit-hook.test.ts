@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkletEvents } from '@lynx-js/react/worklet-runtime/bindings';
-import { options } from 'preact';
+import { options, render } from 'preact';
+import type { ContainerNode } from 'preact';
+import {
+  createBackgroundElementTemplateRoot,
+  destroyBackgroundElementTemplateRoot,
+} from '../../../../src/element-template/background/root.js';
 import { commitPage } from '../../test-utils/debug/commit.js';
 import { Component, createElement } from 'preact/compat';
 
@@ -26,7 +31,6 @@ import {
   pageElementTemplateRoot,
 } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
-import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import { ElementTemplateUpdateOps } from '../../../../src/element-template/protocol/opcodes.js';
 import { ElementTemplateLifecycleConstant } from '../../../../src/element-template/protocol/lifecycle-constant.js';
 import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-template/protocol/update-event.js';
@@ -161,7 +165,7 @@ describe('ElementTemplate commit hook', () => {
   it('dispatches update after commit when hydrated', () => {
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
 
     commitPage();
 
@@ -179,7 +183,7 @@ describe('ElementTemplate commit hook', () => {
 
   it('dispatches flush-only update after commit when hydrated', () => {
     pageElementTemplateRoot.hydrated = true;
-    globalCommitContext.flushOptions = { triggerDataUpdated: true };
+    pageElementTemplateRoot.commit.flushOptions = { triggerDataUpdated: true };
 
     commitPage();
 
@@ -192,7 +196,7 @@ describe('ElementTemplate commit hook', () => {
       reloadVersion: getReloadVersion(),
     });
     envManager.switchToBackground();
-    expect(globalCommitContext.flushOptions).toEqual({});
+    expect(pageElementTemplateRoot.commit.flushOptions).toEqual({});
 
     commitPage();
     envManager.switchToMainThread();
@@ -341,6 +345,28 @@ describe('ElementTemplate commit hook', () => {
     expect(removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
     commitPage();
     expect(ref).not.toHaveBeenCalled();
+  });
+
+  it('attributes init data subscriptions to the independent document even after a page render', () => {
+    const dataChange = installDataChangeHarness();
+    const independent = createBackgroundElementTemplateRoot({ dispatchPatch: vi.fn() });
+    function Subscriber() {
+      useInitData();
+      return null;
+    }
+    try {
+      lynx.__initData = { msg: 'before' };
+      render(createElement(Subscriber, null), independent as unknown as ContainerNode);
+      root.render(createElement('view'));
+      lynx.__initData = { msg: 'after' };
+      dataChange.emitDataChanged();
+      expect(independent.ownerDocument.commit.flushOptions.triggerDataUpdated).toBe(true);
+      expect(pageElementTemplateRoot.commit.flushOptions.triggerDataUpdated).toBeUndefined();
+      dataChange.flushScheduledRenders();
+    } finally {
+      destroyBackgroundElementTemplateRoot(independent);
+      dataChange.restore();
+    }
   });
 
   it('dispatches triggerDataUpdated when useInitData observes a data change', () => {
@@ -520,7 +546,7 @@ describe('ElementTemplate commit hook', () => {
     installElementTemplateHydrationListener();
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'before');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 1 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 1 };
 
     envManager.switchToMainThread();
     lynx.getJSContext().dispatchEvent({
@@ -538,7 +564,7 @@ describe('ElementTemplate commit hook', () => {
     envManager.switchToBackground();
 
     pageElementTemplateRoot.patch.push(...createRawTextOps(1, 'after'));
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 2 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 2 };
 
     commitPage();
 
@@ -581,8 +607,8 @@ describe('ElementTemplate commit hook', () => {
 
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
-    globalCommitContext.flowIds = [101, 202];
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flowIds = [101, 202];
 
     commitPage();
 
@@ -601,7 +627,7 @@ describe('ElementTemplate commit hook', () => {
 
     pageElementTemplateRoot.hydrated = true;
     pageElementTemplateRoot.patch = createRawTextOps(1, 'hello');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 7 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 7 };
 
     commitPage();
 
@@ -762,7 +788,7 @@ describe('ElementTemplate commit hook', () => {
   it('dispatches data-updated payload while flushing ref-only effects', () => {
     const ref = vi.fn();
     pageElementTemplateRoot.hydrated = true;
-    globalCommitContext.flushOptions = { triggerDataUpdated: true };
+    pageElementTemplateRoot.commit.flushOptions = { triggerDataUpdated: true };
     queueRefAttrUpdate(null, ref, { ownerDocument: pageElementTemplateRoot, instanceId: -2 }, 0);
 
     commitPage();

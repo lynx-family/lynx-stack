@@ -1,6 +1,5 @@
 import { vi } from 'vitest';
 
-import { resetGlobalCommitContext } from '../../../../../src/core/commit-context.js';
 import {
   installElementTemplateHydrationListener,
   resetElementTemplateHydrationListener,
@@ -510,12 +509,12 @@ export function runCaseByName(name: string): unknown {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
     pageElementTemplateRoot.takePatch();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     const rawText = createTextNode('raw');
     rawText.emitCreate();
     const ops = pageElementTemplateRoot.takePatch();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     return { ops };
   });
@@ -526,12 +525,12 @@ export function runCaseByName(name: string): unknown {
     backgroundElementTemplateInstanceManager.clear();
     backgroundElementTemplateInstanceManager.nextId = 0;
     pageElementTemplateRoot.takePatch();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     const rawText = new BackgroundElementTemplateInstance(BUILTIN_RAW_TEXT_TEMPLATE_KEY);
     rawText.emitCreate();
     const ops = pageElementTemplateRoot.takePatch();
-    resetGlobalCommitContext();
+    pageElementTemplateRoot.commit.reset();
 
     return { ops };
   });

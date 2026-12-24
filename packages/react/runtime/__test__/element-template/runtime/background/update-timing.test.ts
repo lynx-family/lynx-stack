@@ -7,7 +7,6 @@ import {
   resetElementTemplateCommitState,
 } from '../../../../src/element-template/background/commit-hook.js';
 import { root } from '../../../../src/element-template/client/root.js';
-import { globalCommitContext } from '../../../../src/core/commit-context.js';
 import {
   BackgroundElementTemplateRoot,
   pageElementTemplateRoot,
@@ -103,7 +102,7 @@ describe('ElementTemplate update timing (background commit)', () => {
     pageElementTemplateRoot.timing!.markTimingLegacy('updateSetStateTrigger', 'flag');
 
     pageElementTemplateRoot.patch = createRawTextOps(1, 'payload');
-    globalCommitContext.flushOptions = { nativeUpdateDataOrder: 9 };
+    pageElementTemplateRoot.commit.flushOptions = { nativeUpdateDataOrder: 9 };
 
     commitPage();
 

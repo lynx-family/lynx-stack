@@ -9,6 +9,7 @@ import {
   queueRefAttributeSlotUpdates,
 } from './attr-slots.js';
 import { backgroundElementTemplateInstanceManager } from './manager.js';
+import { CommitContext } from '../../core/commit-context.js';
 import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
@@ -64,6 +65,7 @@ export class BackgroundElementTemplateRoot {
   readonly cleanupTimers: Set<ReturnType<typeof setTimeout>> = new Set();
   hydrated = false;
   disposed = false;
+  readonly commit: CommitContext = new CommitContext();
   profiledPatchLength = 0;
   patch: ElementTemplateUpdateCommandStream = [];
   readonly removals: Set<BackgroundElementTemplateInstance> = new Set();
@@ -104,6 +106,7 @@ export class BackgroundElementTemplateRoot {
   }
 
   reset(): void {
+    this.commit.reset();
     this.timing?.resetTimingState();
     this.hydrated = false;
     this.patch = [];

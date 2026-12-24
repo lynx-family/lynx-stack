@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { globalCommitContext } from '../../core/commit-context.js';
+import type { CommitContext } from '../../core/commit-context.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
@@ -20,6 +20,7 @@ export function dropDelayedRunOnMainThreadReturnIds(
 }
 
 export function packElementTemplateCommitUpdateEvent(
+  commit: Pick<CommitContext, 'flushOptions' | 'flowIds'>,
   ops: ElementTemplateUpdateCommandStream,
   delayedRunOnMainThreadData: RunWorkletCtxData[] | undefined,
   isHydration = false,
@@ -32,8 +33,8 @@ export function packElementTemplateCommitUpdateEvent(
         + JSON.stringify(
           {
             ops: formatElementTemplateUpdateCommands(ops),
-            flushOptions: globalCommitContext.flushOptions,
-            flowIds: globalCommitContext.flowIds,
+            flushOptions: commit.flushOptions,
+            flowIds: commit.flowIds,
             isHydration: isHydration || undefined,
             delayedRunOnMainThreadDataCount: delayedRunOnMainThreadData?.length,
           },
@@ -45,10 +46,10 @@ export function packElementTemplateCommitUpdateEvent(
 
   return createElementTemplateUpdateEvent({
     ops,
-    flushOptions: globalCommitContext.flushOptions,
+    flushOptions: commit.flushOptions,
     isHydration: isHydration || undefined,
     reloadVersion: getReloadVersion(),
-    flowIds: globalCommitContext.flowIds,
+    flowIds: commit.flowIds,
     delayedRunOnMainThreadData,
   });
 }

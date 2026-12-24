@@ -1,4 +1,3 @@
-import { globalCommitContext } from '../../../src/core/commit-context.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component, createElement, options, render } from 'preact';
 import type { ContainerNode } from 'preact';
@@ -151,7 +150,7 @@ describe('ElementTemplate performance timing (legacy api)', () => {
       render(createElement(Early, null), doc.createElement('view') as unknown as ContainerNode);
     }
     expect(nativeMarkTiming).not.toHaveBeenCalled();
-    expect(globalCommitContext.flushOptions.__lynx_timing_flag).toBeUndefined();
+    expect(pageElementTemplateRoot.commit.flushOptions.__lynx_timing_flag).toBeUndefined();
   });
 
   it('markTimingLegacy follows update timing flag flow', () => {

@@ -1,4 +1,3 @@
-import { resetGlobalCommitContext } from '../../../../../src/core/commit-context.js';
 import { resetElementTemplateCommitState } from '../../../../../src/element-template/background/commit-hook.js';
 import {
   BackgroundElementTemplateInstance,
@@ -19,4 +18,4 @@ export function runCase<T>(runner: () => T): T {
   }
 }
 
-export { BackgroundElementTemplateInstance, pageElementTemplateRoot, resetGlobalCommitContext };
+export { BackgroundElementTemplateInstance, pageElementTemplateRoot };
