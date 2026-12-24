@@ -68,6 +68,75 @@ describe('Element APIs', () => {
       true,
     );
   });
+  test('mounts only surviving list items when two flushes precede the microtask', async () => {
+    const api = mtsGlobalThis;
+    const a = api.__CreateElement('list-item', 0);
+    const b = api.__CreateElement('list-item', 0);
+    const rows = [a, b];
+    const mount = rstest.fn((_list: HTMLElement, _id: number, index: number) =>
+      api.__GetElementUniqueID(rows[index]!)
+    );
+    const recycle = rstest.fn();
+    const list = api.__CreateList(0, mount, recycle);
+    api.__SetAttribute(list, 'update-list-info', {
+      insertAction: [{ position: 0 }, { position: 1 }],
+      removeAction: [],
+    });
+    api.__FlushElementTree();
+    rows.shift();
+    api.__SetAttribute(list, 'update-list-info', {
+      insertAction: [],
+      removeAction: [0],
+    });
+    api.__FlushElementTree();
+    expect(mount).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect([...list.children]).toEqual([b]);
+    expect(list.firstElementChild).toBe(b);
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(recycle).not.toHaveBeenCalled();
+  });
+
+  test('merges removals and insertions against the correct list and final callback', async () => {
+    const api = mtsGlobalThis;
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(id => {
+      const row = api.__CreateElement('list-item', 0);
+      row.id = id;
+      return row;
+    });
+    const recycle = rstest.fn();
+    const list = api.__CreateList(0, rstest.fn(), recycle);
+    list.append(a!, b!, c!);
+    // [a,b,c] -> [b,x,c] -> [d,c,b]. The temporary x never mounts.
+    api.__SetAttribute(list, 'update-list-info', {
+      removeAction: [0],
+      insertAction: [{ position: 1 }],
+    });
+    const other = api.__CreateList(0, rstest.fn(), rstest.fn());
+    const otherRow = api.__CreateElement('list-item', 0);
+    other.append(otherRow);
+    api.__SetAttribute(other, 'update-list-info', {
+      removeAction: [0],
+      insertAction: [],
+    });
+    api.__SetAttribute(list, 'update-list-info', {
+      removeAction: [0, 1],
+      insertAction: [{ position: 0 }, { position: 2 }],
+    });
+    const mount = rstest.fn((_list: HTMLElement, _id: number, index: number) =>
+      api.__GetElementUniqueID([d, c, b][index]!)
+    );
+    api.__UpdateListCallbacks(list, mount, recycle);
+    await Promise.resolve();
+    expect([...list.children].map(row => row.id)).toEqual(['d', 'c', 'b']);
+    expect(mount.mock.calls.map(call => call[2])).toEqual([0, 2]);
+    expect(recycle.mock.calls.map(call => call[2])).toEqual([
+      api.__GetElementUniqueID(a!),
+      api.__GetElementUniqueID(b!),
+    ]);
+    expect(other.children).toHaveLength(0);
+  });
+
   test.each([true, false, undefined])(
     'creates a page with CSS inheritance config %s',
     (enabled) => {
