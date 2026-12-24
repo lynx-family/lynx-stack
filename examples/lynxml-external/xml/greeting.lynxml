@@ -1,0 +1,55 @@
+<!doctype lynx>
+<lynx engine-version="3.9">
+  <page>
+    <text class="greeting"/>
+  </page>
+  <style>
+    .greeting {
+      font-size: 18px;
+      font-weight: bold;
+      color: #243f7a;
+    }
+  </style>
+  <script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js"></script>
+  <script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/bts.js"></script>
+  <script thread="main">
+    let message;
+    let currentName;
+
+    function showGreeting(data) {
+      currentName = data.name || 'Lynx';
+      __SetAttribute(message, 'text', 'Hello, ' + currentName + '!');
+      LynxRuntime.sendMessage('greeting:measure', { name: currentName });
+    }
+
+    // The native background script may start after the first render.
+    LynxRuntime.onMessage('greeting:ready', () => {
+      if (message) LynxRuntime.sendMessage('greeting:measure', { name: currentName });
+    });
+
+    LynxRuntime.onMessage('greeting:result', ({ name, length }) => {
+      if (name !== currentName) return;
+      __SetAttribute(message, 'text', 'Hello, ' + name + '! · BTS ' + length + ' letters');
+      LynxRuntime.flushElementTree();
+    });
+
+    LynxRuntime.onRenderPage((data, options) => {
+      const root = options.initPage || __GetPageElement();
+      message = __CreateRawText('');
+      __AppendElement(__GetChildren(root)[0], message);
+      showGreeting(data);
+    });
+
+    LynxRuntime.onUpdateData((data, options) => {
+      showGreeting(data);
+      LynxRuntime.flushElementTree(options);
+    });
+  </script>
+  <script thread="background">
+    const page = LynxRuntime.bindPage();
+    page.onMessage('greeting:measure', ({ name }) => {
+      page.sendMessage('greeting:result', { name, length: name.length });
+    });
+    page.sendMessage('greeting:ready', {});
+  </script>
+</lynx>

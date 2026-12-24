@@ -1,6 +1,7 @@
 import { defineConfig } from '@rsbuild/core';
 
 import { pluginIslands } from '@lynx-js/islands/rsbuild';
+import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 
 const port = Number(process.env['PORT'] ?? 3487);
@@ -14,6 +15,12 @@ export default defineConfig(({ command }) => ({
     entry: { host: './src/index.jsx' },
     define: {
       __MATH_BUNDLE_URL__: JSON.stringify(mathBundleURL.href),
+      __GREETING_XML_URL__: JSON.stringify(
+        `http://localhost:${port}/greeting.frame.lynxml`,
+      ),
+      __GREETING_BUNDLE_URL__: JSON.stringify(
+        `http://localhost:${port}/greeting.lynx.bundle`,
+      ),
       __COUNTER_BUNDLE_URL__: JSON.stringify(
         `http://localhost:${port}/counter.lynx.bundle`,
       ),
@@ -35,6 +42,17 @@ export default defineConfig(({ command }) => ({
     pluginIslands({ inline: { format: './xml/format.lynxml' } }),
   ],
   environments: { lynx: {} },
+  output: {
+    copy: [{
+      from: './xml/greeting.lynxml',
+      to: 'greeting.frame.lynxml',
+      transform(source) {
+        const result = compileLynxXMLPage(source.toString('utf8'));
+        if (!result.success) throw new Error(result.message);
+        return result.xml;
+      },
+    }],
+  },
   server: {
     port,
     strictPort: true,
@@ -53,6 +71,7 @@ export default defineConfig(({ command }) => ({
       { name: 'dist-external-bundle/math' },
       { name: 'dist-external-bundle/label' },
       { name: 'dist-external-bundle/counter' },
+      { name: 'dist-external-bundle/greeting' },
     ],
   },
 }));

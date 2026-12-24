@@ -83,9 +83,8 @@ Enable `pluginIslands()` from `@lynx-js/islands/rsbuild` in the producer build.
 ### Share a script with a standalone page
 
 Load the main-thread Lynx Runtime IIFE as the first synchronous main script.
-The default `pluginIslands()` recognizes HTTP(S) URLs whose path ends in
-`/@lynx-js/lynx-runtime/dist/iife/mts.js`, including versions pinned with
-`@lynx-js/lynx-runtime@<version>`.
+The unversioned unpkg URLs below load the latest release by default.
+`pluginIslands()` recognizes both versioned and unversioned Runtime URLs.
 
 ```xml
 <lynx engine-version="4.2">
@@ -131,7 +130,9 @@ returns the native ID of that node. For element creation, use
 `__GetElementUniqueID(__GetPageElement())` as the page ID.
 
 For frames without native `<page>` support, use `compileLynxXMLPage` from
-`@lynx-js/lynx-xml/transform` on the frame output only. Pass the original XML to the Island build.
+`@lynx-js/lynx-xml/transform` on the frame output only. The
+[greeting example](../../examples/lynxml-external/xml/greeting.lynxml) sends
+the same source to both builds.
 
 ### Share background scripts with a standalone page
 

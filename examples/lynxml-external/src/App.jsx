@@ -1,4 +1,4 @@
-/* global __MATH_BUNDLE_URL__, __LABEL_BUNDLE_URL__, __COUNTER_BUNDLE_URL__, __SLOW_LABEL_BUNDLE_URL__, __MISSING_BUNDLE_URL__ */
+/* global __MATH_BUNDLE_URL__, __LABEL_BUNDLE_URL__, __COUNTER_BUNDLE_URL__, __SLOW_LABEL_BUNDLE_URL__, __MISSING_BUNDLE_URL__, __GREETING_XML_URL__, __GREETING_BUNDLE_URL__ */
 import { Island } from '@lynx-js/islands/react';
 import { useState } from '@lynx-js/react';
 
@@ -47,6 +47,7 @@ function formatMetrics(metrics) {
 export function App() {
   const [error, setError] = useState('');
   const [count, setCount] = useState(0);
+  const [name, setName] = useState('Lynx');
   const [formatEventStatus, setFormatEventStatus] = useState(
     'Waiting for inline Island event...',
   );
@@ -70,6 +71,30 @@ export function App() {
         />
         <view className='increment' bindtap={() => setCount(n => n + 1)}>
           <text className='increment-text'>+1</text>
+        </view>
+      </view>
+      <view className='island-section'>
+        <text className='section-title'>One XML, two renderers</text>
+        <text className='greeting-caption'>Frame · greeting.frame.lynxml</text>
+        <frame
+          id='greeting-frame'
+          src={__GREETING_XML_URL__}
+          data={{ name }}
+          style={{ width: '100%', height: '32px' }}
+        />
+        <text className='greeting-caption'>Island · greeting.lynx.bundle</text>
+        <Island
+          id='greeting-island'
+          entry={{ url: __GREETING_BUNDLE_URL__, name: 'greeting' }}
+          props={{ name }}
+          fallback={renderIslandFallback('Greeting Island')}
+          onError={setError}
+        />
+        <view
+          className='increment'
+          bindtap={() => setName(value => value === 'Lynx' ? 'World' : 'Lynx')}
+        >
+          <text className='increment-text'>Change name</text>
         </view>
       </view>
       <view className='island-section'>
