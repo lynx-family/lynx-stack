@@ -83,9 +83,8 @@ Enable `pluginIslands()` from `@lynx-js/islands/rsbuild` in the producer build.
 ### Share a script with a standalone page
 
 Load the main-thread Lynx Runtime IIFE as the first synchronous main script.
-The default `pluginIslands()` recognizes HTTP(S) URLs whose path ends in
-`/@lynx-js/lynx-runtime/dist/iife/mts.js`, including versions pinned with
-`@lynx-js/lynx-runtime@<version>`.
+The unversioned unpkg URLs below load the latest release by default.
+`pluginIslands()` recognizes both versioned and unversioned Runtime URLs.
 
 ```xml
 <lynx engine-version="4.2">
