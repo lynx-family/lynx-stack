@@ -171,7 +171,9 @@ function createInlineEntries(
     for (const thread of ['main', 'background'] as const) {
       // matchResource selects the plain script rule; !! excludes the host's
       // React transforms from the producer's ordinary Element PAPI script.
-      const registration = thread === 'main' ? `${registerLoader}!` : '';
+      const registration = thread === 'main'
+        ? `${registerLoader}!`
+        : `${registerLoader}?background!`;
       const request =
         `${file}.__island_${thread}!=!!!${registration}${xmlLoader}?${
           JSON.stringify({

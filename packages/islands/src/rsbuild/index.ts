@@ -10,6 +10,11 @@ import type { RsbuildPlugin } from '@rsbuild/core';
 
 import { configureInlineIslands } from './inline.js';
 import { transformIslandPage } from './page.js';
+import {
+  islandRuntimes,
+  transformIslandResources,
+  transformIslandScript,
+} from './runtime-scripts.js';
 
 /** Options for building Island resources. @public */
 export interface PluginIslandsOptions {
@@ -53,18 +58,28 @@ export function pluginIslands(
   return {
     name: 'lynx:islands',
     setup(api) {
+      const factories = Object.values(islandRuntimes);
       api.modifyEnvironmentConfig((config, { mergeEnvironmentConfig }) =>
         mergeEnvironmentConfig(config, {
-          source: { define: { __ISLAND__: 'true' } },
+          source: { define: { __ISLAND__: 'true' }, exclude: factories },
         })
       );
       const loader = fileURLToPath(
         new URL('./register-loader.js', import.meta.url),
       );
       api.modifyRspackConfig(config => {
+        // The prebuilt factories write to top-level `this` (module.exports).
+        config.module ??= {};
+        config.module.rules ??= [];
+        config.module.rules.push({
+          include: factories,
+          type: 'javascript/dynamic',
+        });
         config.loader ??= {};
         config.loader['lynxmlPage'] = {
           loader,
+          transformResources: transformIslandResources,
+          transformScript: transformIslandScript,
           transform: transformIslandPage,
         };
       });
@@ -73,23 +88,29 @@ export function pluginIslands(
         api.modifyRspackConfig({
           order: 'post',
           handler(config) {
-            const main =
-              api.useExposed<{ MAIN_THREAD: string }>(Symbol.for('LAYERS'))
-                ?.MAIN_THREAD
-                ?? 'lynx:main-thread';
+            const layers = api.useExposed<
+              { MAIN_THREAD: string; BACKGROUND: string }
+            >(
+              Symbol.for('LAYERS'),
+            );
+            const main = layers?.MAIN_THREAD ?? 'lynx:main-thread';
+            const background = layers?.BACKGROUND ?? 'lynx:background';
             if (!config.entry || typeof config.entry !== 'object') return;
             for (const entry of Object.values(config.entry)) {
               if (
                 typeof entry !== 'object' || !('import' in entry)
                 || !entry.import
-                || entry.layer !== main
+                || (entry.layer !== main && entry.layer !== background)
               ) continue;
+              const registration = entry.layer === main
+                ? loader
+                : loader + '?background';
               const imports = typeof entry.import === 'string'
                 ? [entry.import]
                 : entry.import;
               entry.import = imports.map(request =>
                 /\.lynxml(?:[?#].*)?$/.test(request)
-                  ? `${loader}!${request}`
+                  ? `${registration}!${request}`
                   : request
               );
             }
