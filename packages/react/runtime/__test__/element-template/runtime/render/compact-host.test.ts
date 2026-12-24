@@ -35,7 +35,7 @@ beforeEach(() => {
       compiledTemplate: {
         kind: 'element',
         type: 'view',
-        children: [{ kind: 'childSlot', type: 'slot', elementSlotIndex: 0 }],
+        children: [0, 1].map(elementSlotIndex => ({ kind: 'childSlot', type: 'slot', elementSlotIndex })),
       },
     },
     {
@@ -141,7 +141,7 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
       ]);
       expect(new Set(ids).size).toBe(2);
       expect(__SerializeElementTemplate(result.rootRefs[0]!)).toMatchObject({
-        childSlots: [[{ attributeSlots: ['provided:a'] }, { attributeSlots: ['provided:b'] }]],
+        childSlots: [[{ attributeSlots: ['provided:a'] }, { attributeSlots: ['provided:b'] }], []],
       });
     });
 

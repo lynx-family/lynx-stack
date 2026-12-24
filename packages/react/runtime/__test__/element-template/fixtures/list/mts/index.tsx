@@ -81,7 +81,7 @@ export function App({
     const fn = (el: { setAttribute?: (name: string, value: unknown) => void } | null) => {
       'main thread';
       if (el && typeof el.setAttribute === 'function') {
-        el.setAttribute('data-mounted', 'item-a');
+        el.setAttribute('mounted', 'item-a');
       }
       void runOnBackground(onItemRefReport)('mount', 'item-a', label);
       return () => {

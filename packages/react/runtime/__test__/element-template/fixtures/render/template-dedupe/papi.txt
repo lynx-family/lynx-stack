@@ -85,20 +85,12 @@
               "attributes": {},
               "children": [
                 {
-                  "tag": "slot",
+                  "tag": "raw-text",
                   "attributes": {
-                    "slot-id": 0
+                    "text": "Alpha"
                   },
-                  "children": [
-                    {
-                      "tag": "raw-text",
-                      "attributes": {
-                        "text": "Alpha"
-                      },
-                      "children": [],
-                      "templateId": "_et_builtin_raw_text"
-                    }
-                  ]
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
                 }
               ]
             }
@@ -114,20 +106,12 @@
               "attributes": {},
               "children": [
                 {
-                  "tag": "slot",
+                  "tag": "raw-text",
                   "attributes": {
-                    "slot-id": 0
+                    "text": "Beta"
                   },
-                  "children": [
-                    {
-                      "tag": "raw-text",
-                      "attributes": {
-                        "text": "Beta"
-                      },
-                      "children": [],
-                      "templateId": "_et_builtin_raw_text"
-                    }
-                  ]
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
                 }
               ]
             }

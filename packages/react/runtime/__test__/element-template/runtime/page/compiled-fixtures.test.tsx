@@ -41,6 +41,7 @@ import {
 } from '../../test-utils/debug/compiledThreadRunner.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 import { serializeToJSX } from '../../test-utils/debug/serializer.js';
+import { renderedTree } from '../../test-utils/mock/mockNativePapi.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -224,7 +225,7 @@ describe('Compiled authored ET page fixtures', () => {
         },
       ],
     });
-    expect(pageModule.__page).toMatchObject({
+    expect(renderedTree(pageModule.__page)).toMatchObject({
       attributes: expect.objectContaining({ id: 'background' }),
     });
     envManager.switchToBackground();
@@ -257,8 +258,8 @@ describe('Compiled authored ET page fixtures', () => {
     expect(__SerializeElementTemplate).toHaveBeenCalledWith(pageModule.__page);
 
     envManager.switchToMainThread();
-    expect(pageModule.__page).toMatchObject({
-      type: 'page',
+    expect(renderedTree(pageModule.__page)).toMatchObject({
+      tag: 'page',
       attributes: expect.objectContaining({
         id: 'screen',
         class: 'screen',
@@ -293,7 +294,7 @@ describe('Compiled authored ET page fixtures', () => {
         ref: '0-0',
       },
     ]);
-    expect(pageModule.__page).toMatchObject({
+    expect(renderedTree(pageModule.__page)).toMatchObject({
       attributes: expect.objectContaining({ id: 'next' }),
     });
     envManager.switchToBackground();
@@ -411,7 +412,7 @@ describe('Compiled authored ET page fixtures', () => {
       }));
       expect(mainThreadPageRef).not.toHaveBeenCalled();
       envManager.switchToMainThread();
-      expect(pageModule.__page).toMatchObject({
+      expect(renderedTree(pageModule.__page)).toMatchObject({
         attributes: expect.objectContaining({ ref: '0-0' }),
       });
       envManager.switchToBackground();
@@ -571,7 +572,7 @@ describe('Compiled authored ET page fixtures', () => {
         ref: null,
       },
     ]);
-    expect(pageModule.__page).toMatchObject({
+    expect(renderedTree(pageModule.__page)).toMatchObject({
       attributes: expect.objectContaining({ id: 'after-reload' }),
     });
     envManager.switchToBackground();

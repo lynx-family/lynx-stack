@@ -1,4 +1,4 @@
-import { renderToElementTemplate, runCase } from '../_shared.js';
+import { renderedTree, renderToElementTemplate, runCase } from '../_shared.js';
 
 export function run() {
   return runCase(({ root, nativeLog }) => {
@@ -7,7 +7,7 @@ export function run() {
 
     return {
       output: {
-        rootChildren: root.children ?? [],
+        rootChildren: renderedTree(root).children,
       },
       files: {
         'native-log.txt': nativeLog,

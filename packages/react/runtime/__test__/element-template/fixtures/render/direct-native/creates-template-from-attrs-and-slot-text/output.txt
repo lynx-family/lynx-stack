@@ -6,26 +6,11 @@ Object {
     "children": Array [
       Object {
         "attributes": Object {
-          "slot-id": 0,
+          "text": "Hello",
         },
         "children": Array [],
-        "tag": "slot",
-      },
-      Object {
-        "attributes": Object {
-          "slot-id": 1,
-        },
-        "children": Array [
-          Object {
-            "attributes": Object {
-              "text": "Hello",
-            },
-            "children": Array [],
-            "tag": "raw-text",
-            "templateId": "_et_builtin_raw_text",
-          },
-        ],
-        "tag": "slot",
+        "tag": "raw-text",
+        "templateId": "_et_builtin_raw_text",
       },
     ],
     "tag": "view",

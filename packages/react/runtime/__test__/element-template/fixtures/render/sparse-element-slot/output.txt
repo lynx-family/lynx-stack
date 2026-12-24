@@ -1,7 +1,5 @@
 <view>
-  <view id="header">
-
-  </view>
+  <view id="header" />
   <view id="body">
     <text>
       <raw-text text="body" />

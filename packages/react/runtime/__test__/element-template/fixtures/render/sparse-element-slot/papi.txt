@@ -51,20 +51,12 @@
           "attributes": {},
           "children": [
             {
-              "tag": "slot",
+              "tag": "raw-text",
               "attributes": {
-                "slot-id": 0
+                "text": "body"
               },
-              "children": [
-                {
-                  "tag": "raw-text",
-                  "attributes": {
-                    "text": "body"
-                  },
-                  "children": [],
-                  "templateId": "_et_builtin_raw_text"
-                }
-              ]
+              "children": [],
+              "templateId": "_et_builtin_raw_text"
             }
           ],
           "templateId": "_et_895419ad7379"

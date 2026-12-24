@@ -2,29 +2,18 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-export function serializeToJSX(element: any, indent: string = ''): string {
-  if (!element) return '';
-  if (element.type === 'rawText') {
-    return `${indent}<raw-text text="${element.text}" />`;
-  }
+import { renderedTree } from '../mock/mockNativePapi.js';
 
-  const tag = element.tag || element.type || 'unknown';
-  const attributes = { ...(element.attributes || element.parts || element.props || {}) };
-  const children = element.children || [];
-  const slots = element.slots || {};
+export function serializeToJSX(handle: ElementTemplateHandle): string {
+  return serializeNode(renderedTree(handle), '');
+}
 
-  const allChildren: any[] = [...children];
-  Object.keys(slots).sort().forEach(slotId => {
-    allChildren.push(...slots[slotId]);
-  });
+export function serializeChildrenToJSX(handle: ElementTemplateHandle): string {
+  return renderedTree(handle).children.map(child => serializeNode(child, '')).join('\n');
+}
 
-  if (tag === 'slot') {
-    return allChildren
-      .map((child) => serializeToJSX(child, indent))
-      .filter(Boolean)
-      .join('\n');
-  }
-
+function serializeNode(element: ReturnType<typeof renderedTree>, indent: string): string {
+  const { tag, attributes, children } = element;
   const attrEntries = Object.entries(attributes).sort(([left], [right]) => left.localeCompare(right));
 
   const attrStr = attrEntries
@@ -36,12 +25,12 @@ export function serializeToJSX(element: any, indent: string = ''): string {
     })
     .join('');
 
-  if (allChildren.length === 0) {
+  if (children.length === 0) {
     return `${indent}<${tag}${attrStr} />`;
   }
 
-  const childrenStr = allChildren
-    .map((child) => serializeToJSX(child, indent + '  '))
+  const childrenStr = children
+    .map((child) => serializeNode(child, indent + '  '))
     .join('\n');
 
   return `${indent}<${tag}${attrStr}>\n${childrenStr}\n${indent}</${tag}>`;

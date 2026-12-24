@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-export const templateRepo = new Map<string, any>();
+export const templateRepo = Object.create(null) as Record<string, unknown>;
 
 export const BUILTIN_RAW_TEXT_TEMPLATE_ID = '_et_builtin_raw_text';
 
@@ -23,21 +23,21 @@ const builtinRawTextTemplate = {
 };
 
 export function registerBuiltinRawTextTemplate(): void {
-  if (!templateRepo.has(BUILTIN_RAW_TEXT_TEMPLATE_ID)) {
-    templateRepo.set(
-      builtinRawTextTemplate.templateId,
-      builtinRawTextTemplate.compiledTemplate,
-    );
+  if (!(BUILTIN_RAW_TEXT_TEMPLATE_ID in templateRepo)) {
+    templateRepo[builtinRawTextTemplate.templateId] = builtinRawTextTemplate.compiledTemplate;
   }
 }
 
-export function registerTemplates(templates: any[]): void {
-  for (const t of templates) {
-    // The key is templateId, value is compiledTemplate
-    templateRepo.set(t.templateId, t.compiledTemplate);
+export function registerTemplates(templates: unknown[], entry?: string): void {
+  for (const template of templates) {
+    const { templateId, compiledTemplate } = template as { templateId: string; compiledTemplate: unknown };
+    templateRepo[templateId] = compiledTemplate;
+    if (entry && entry !== '__Card__' && templateId !== BUILTIN_RAW_TEXT_TEMPLATE_ID) {
+      templateRepo[entry + ':' + templateId] = compiledTemplate;
+    }
   }
 }
 
 export function clearTemplates(): void {
-  templateRepo.clear();
+  for (const key of Object.keys(templateRepo)) delete templateRepo[key];
 }

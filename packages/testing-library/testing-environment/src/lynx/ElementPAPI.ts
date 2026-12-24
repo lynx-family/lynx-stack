@@ -170,7 +170,8 @@ export const initElementTree = () => {
         || key === 'className'
         || key === 'key'
         || key === 'id'
-        || key === 'ref'
+        // Element Template refs reach PAPI as selector tokens, never as JS refs.
+        || (key === 'ref' && value !== null && typeof value !== 'string')
         || (/^data-/.exec(key))
         || (/^(bind|catch|global-bind|capture-bind|capture-catch)[A-Za-z]/.exec(
           key,

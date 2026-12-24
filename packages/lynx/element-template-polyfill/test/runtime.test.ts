@@ -1,0 +1,315 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { initElementTree } from '@lynx-js/testing-environment';
+import type { LynxElement } from '@lynx-js/testing-environment';
+
+import { installElementTemplatePolyfill } from '../src/index.js';
+import type { ElementPAPI } from '../src/papi.js';
+import type { TemplateAPI } from '../src/runtime.js';
+
+const templates = {
+  card: {
+    kind: 'element',
+    type: 'view',
+    attributesArray: [
+      { kind: 'static', key: 'class', value: 'base' },
+      { kind: 'slot', key: 'id', attrSlotIndex: 0 },
+      { kind: 'spread', attrSlotIndex: 1 },
+      { kind: 'slot', key: 'data-count', attrSlotIndex: 2 },
+    ],
+    children: [{
+      kind: 'element',
+      type: 'text',
+      attributesArray: [
+        { kind: 'slot', key: 'main-thread:ref', attrSlotIndex: 3 },
+        { kind: 'slot', key: 'bindtap', attrSlotIndex: 4 },
+      ],
+      children: [
+        { kind: 'childSlot', type: 'slot', elementSlotIndex: 0 },
+        { kind: 'childSlot', type: 'slot', elementSlotIndex: 1 },
+        {
+          kind: 'element',
+          type: 'raw-text',
+          attributesArray: [{ kind: 'static', key: 'text', value: '!' }],
+        },
+      ],
+    }],
+  },
+  'lazy:card': {
+    kind: 'element',
+    type: 'image',
+    attributesArray: [{ kind: 'slot', key: 'src', attrSlotIndex: 0 }],
+  },
+  item: { kind: 'element', type: 'list-item' },
+};
+
+function setup(input: string | Record<string, unknown> = templates) {
+  vi.stubGlobal('lynxTestingEnv', { env: { window } });
+  const tree = initElementTree();
+  installElementTemplatePolyfill(input, tree);
+  const api = tree as unknown as ElementPAPI & TemplateAPI;
+  const page = api.__CreateTypedElementTemplate('page', null, null, 0);
+  const text = (uid: number, value: string) =>
+    api.__CreateElementTemplate('_et_builtin_raw_text', null, [value], [], uid);
+  return { api, tree, page, text };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+it('renders JSON definitions, diffs spreads and resolves stable nested refs', () => {
+  const { api, page, tree } = setup(JSON.stringify(templates));
+  api.__SetAttributeOfElementTemplate(page, 0, { id: 'root' });
+  const attrs = [
+    'a',
+    { class: 'override', style: 'color:red', 'data-count': 0, hidden: true },
+    3,
+    null,
+    '-1:4:',
+  ];
+  const card = api.__CreateElementTemplate('card', null, attrs, null, -1);
+  api.__InsertNodeToElementTemplate(page, 0, card);
+  const view = api.__GetElementByAttrSlot(card, 0) as LynxElement;
+  const nested = api.__GetElementByAttrSlot(card, 3) as LynxElement;
+  expect(tree.root?.id).toBe('root');
+  expect(tree.root?.firstChild).toBe(view);
+  expect(view.firstChild).toBe(nested);
+  expect(view.className).toBe('override');
+  expect(view.style.color).toBe('red');
+  expect(view.dataset['count']).toBe('3');
+  expect(nested.eventMap?.['bindEvent:tap']).toBeDefined();
+  api.__SetAttributeOfElementTemplate(card, 1, null);
+  api.__SetAttributeOfElementTemplate(card, 0, 'b');
+  api.__SetAttributeOfElementTemplate(card, 4, null);
+  expect(view.className).toBe('base');
+  expect(view.id).toBe('b');
+  expect(view.hasAttribute('hidden')).toBe(false);
+  expect(view.style.color).toBe('');
+  expect(nested.eventMap?.['bindEvent:tap']).toBeUndefined();
+  expect(api.__GetElementByAttrSlot(card, 3)).toBe(nested);
+  expect(api.__GetElementByAttrSlot(card, 9)).toBeNull();
+  expect(attrs[0]).toBe('a');
+});
+
+it('moves, inserts and removes across adjacent slots without wrapper elements', () => {
+  const { api, tree, page, text } = setup();
+  const a = text(-2, 'A');
+  const b = text(-3, 'B');
+  const c = text(1, 'C');
+  const card = api.__CreateElementTemplate('card', null, [], [[a], [b]], -1);
+  api.__InsertNodeToElementTemplate(page, 0, card);
+  const nested = tree.root!.firstChild.firstChild;
+  expect(nested.textContent).toBe('AB!');
+  expect(nested.childNodes).toHaveLength(3);
+  api.__InsertNodeToElementTemplate(card, 1, a, null);
+  expect(nested.textContent).toBe('BA!');
+  api.__InsertNodeToElementTemplate(card, 0, c);
+  expect(nested.textContent).toBe('CBA!');
+  api.__InsertNodeToElementTemplate(card, 1, a, b);
+  api.__SetAttributeOfElementTemplate(b, 0, 'D');
+  const serialized = api.__SerializeElementTemplate(page);
+  expect(nested.textContent).toBe('CAD!');
+  expect(serialized).toMatchObject({
+    tag: 'page',
+    uid: 0,
+    childSlots: [[{
+      templateKey: 'card',
+      uid: -1,
+      childSlots: [[{ uid: 1 }], [{ uid: -2 }, {
+        uid: -3,
+        attributeSlots: ['D'],
+      }]],
+    }]],
+  });
+  api.__RemoveNodeFromElementTemplate(card, 1, a);
+  api.__InsertNodeToElementTemplate(page, 0, b, card);
+  expect(tree.root?.textContent).toBe('DC!');
+  expect(api.__SerializeElementTemplate(card)).toMatchObject({
+    childSlots: [[{ uid: 1 }], []],
+  });
+  api.__RemoveNodeFromElementTemplate(page, 0, card);
+  expect(tree.root?.textContent).toBe('D');
+});
+
+it('selects lazy bundle definitions and preserves CSS scope and identity', () => {
+  const { api } = setup();
+  const image = api.__CreateElementTemplate(
+    'card',
+    'lazy',
+    ['source'],
+    null,
+    -1,
+  );
+  const element = api.__GetElementByAttrSlot(image, 0) as LynxElement;
+  expect(element.tagName).toBe('IMAGE');
+  expect(element.cssId).toBe('lazy:0');
+  expect(api.__SerializeElementTemplate(image)).toMatchObject({
+    templateKey: 'card',
+    bundleUrl: 'lazy',
+  });
+});
+
+it('rejects mixing in both directions, including via a resolved ref', () => {
+  const { api, page, tree } = setup();
+  const card = api.__CreateElementTemplate('card', null, null, null, 1);
+  const view = api.__GetElementByAttrSlot(card, 0)!;
+  const ordinary = tree.__CreateView(0);
+  expect(() => api.__CreateElementTemplate('card', null, [], [[ordinary]], 2))
+    .toThrow(/handle/);
+  expect(() => api.__CreateTypedElementTemplate('list', {}, [[ordinary]], 2))
+    .toThrow(/handle/);
+  expect(() => api.__InsertNodeToElementTemplate(page, 0, ordinary)).toThrow(
+    /handle/,
+  );
+  expect(() => api.__InsertNodeToElementTemplate(ordinary, 0, card)).toThrow(
+    /handle/,
+  );
+  expect(() => api.__InsertNodeToElementTemplate(page, 0, card, ordinary))
+    .toThrow(/handle/);
+  expect(() => api.__AppendElement(ordinary, card)).toThrow(/mix/);
+  expect(() => api.__AppendElement(view, ordinary)).toThrow(/mix/);
+  expect(() => api.__InsertElementBefore(ordinary, view)).toThrow(/mix/);
+  expect(() => api.__ReplaceElement(card, ordinary)).toThrow(/mix/);
+  const child = tree.__CreateText(0);
+  api.__AppendElement(ordinary, child);
+  expect(ordinary.firstChild).toBe(child);
+});
+
+it('rejects unsupported input and invalid tree operations before detaching a child', () => {
+  expect(() => setup(new Uint8Array(1) as unknown as Record<string, unknown>))
+    .toThrow(/JSON/);
+  const { api, page, text, tree } = setup();
+  expect(() => api.__CreateTypedElementTemplate('view', null, null, 1)).toThrow(
+    /Unsupported/,
+  );
+  expect(() => api.__CreateElementTemplate('missing', null, [], [], 1)).toThrow(
+    /Unknown/,
+  );
+  const card = api.__CreateElementTemplate('card', null, [], null, 1);
+  api.__InsertNodeToElementTemplate(page, 0, card);
+  const a = text(2, 'A');
+  api.__InsertNodeToElementTemplate(card, 1, a);
+  expect(() => api.__InsertNodeToElementTemplate(card, 0, card)).toThrow(
+    /Cyclic/,
+  );
+  expect(() => api.__InsertNodeToElementTemplate(page, 0, card, a)).toThrow(
+    /reference/,
+  );
+  expect(() => api.__SetAttributeOfElementTemplate(card, 5, false)).toThrow(
+    /slot/,
+  );
+  expect(() => api.__RemoveNodeFromElementTemplate(card, 0, a)).toThrow(
+    /child/,
+  );
+  expect(() => api.__InsertNodeToElementTemplate(card, 2, a)).toThrow(/slot/);
+  expect(tree.root?.textContent).toBe('A!');
+});
+
+it('submits logical list changes once per flush and forwards item UIDs instead of signs', () => {
+  const { api, page } = setup();
+  const callback = vi.fn();
+  const recycle = vi.fn();
+  const options = { __listItemPlatformInfo: { 'item-key': 'a' } };
+  const a = api.__CreateElementTemplate('item', null, [], [], -2, options);
+  const b = api.__CreateElementTemplate('item', null, [], [], -3);
+  const list = api.__CreateTypedElementTemplate(
+    'list',
+    {
+      'component-at-index': callback,
+      'enqueue-component': recycle,
+      id: 'list',
+    },
+    [[a, b]],
+    -1,
+  );
+  api.__InsertNodeToElementTemplate(page, 0, list);
+  const root = api.__GetElementByAttrSlot(list, 0) as LynxElement & {
+    componentAtIndex: (...args: unknown[]) => number;
+    enqueueComponent: (...args: unknown[]) => void;
+  };
+  const changes = () =>
+    JSON.parse(root.getAttribute('update-list-info')!) as unknown[];
+  expect(root.children.length).toBe(0);
+  const snapshot = api.__SerializeElementTemplate(page);
+  expect(snapshot).toMatchObject({
+    childSlots: [[{
+      tag: 'list',
+      attributes: { id: 'list' },
+      childSlots: [[{ uid: -2, options }, { uid: -3 }]],
+    }]],
+  });
+  expect(changes()).toEqual([{
+    insertAction: [{ position: 0, type: 'item', 'item-key': 'a' }, {
+      position: 1,
+      type: 'item',
+    }],
+    removeAction: [],
+    updateAction: [],
+  }]);
+  const sign = root.componentAtIndex(root, 23, 0, 17);
+  expect(callback).toHaveBeenCalledWith(-1, -2);
+  root.enqueueComponent(root, 23, sign);
+  expect(recycle).toHaveBeenCalledWith(-1, -2);
+  api.__SetListItemInfoOfTemplate(a, { 'item-key': 'next' });
+  api.__RemoveNodeFromElementTemplate(list, 0, b);
+  api.__FlushElementTree();
+  expect(changes()).toHaveLength(2);
+  expect(changes()[1]).toEqual({
+    removeAction: [1],
+    insertAction: [],
+    updateAction: [{
+      type: 'item',
+      from: 0,
+      to: 0,
+      flush: false,
+      'item-key': 'next',
+    }],
+  });
+  expect(api.__SerializeElementTemplate(a)).toMatchObject({
+    options: { __listItemPlatformInfo: { 'item-key': 'next' } },
+  });
+});
+
+it('applies prepared main-thread event and gesture slots', () => {
+  const { api } = setup();
+  const event = { type: 'worklet', value: { _wkltId: 'handler' } };
+  const gesture = {
+    type: 'gesture',
+    value: [{ id: 7, type: 2, callbacks: [], config: {}, relationMap: {} }],
+  };
+  const card = api.__CreateElementTemplate(
+    'card',
+    null,
+    [null, { 'main-thread:bindtap': event, 'main-thread:gesture': gesture }],
+    [],
+    -1,
+  );
+  const view = api.__GetElementByAttrSlot(card, 1) as LynxElement;
+  expect(view.gesture).toMatchObject({ id: 7, type: 2 });
+  expect(view.eventMap?.['bindEvent:tap']).toBeDefined();
+  api.__SetAttributeOfElementTemplate(card, 1, {});
+  expect(view.gesture).toBeUndefined();
+  expect(view.eventMap?.['bindEvent:tap']).toBeUndefined();
+});
+
+it('keeps ordinary ref selector tokens separate from main-thread element lookup', () => {
+  const { api } = setup();
+  const card = api.__CreateElementTemplate(
+    'card',
+    null,
+    [null, { ref: '-1-1' }],
+    null,
+    -1,
+  );
+  const root = api.__GetElementByAttrSlot(card, 1) as LynxElement;
+  expect(root.getAttribute('ref')).toBe('-1-1');
+  expect(root.firstChild).toBe(api.__GetElementByAttrSlot(card, 3));
+  api.__SetAttributeOfElementTemplate(card, 1, {});
+  expect(root.hasAttribute('ref')).toBe(false);
+  expect(() => api.__SetAttribute(root, 'ref', vi.fn())).toThrow();
+});

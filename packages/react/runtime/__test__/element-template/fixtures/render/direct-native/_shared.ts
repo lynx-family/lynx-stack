@@ -6,13 +6,8 @@ import { elementTemplateRegistry } from '../../../../../src/element-template/run
 import { installMockNativePapi } from '../../../test-utils/mock/mockNativePapi.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../../test-utils/debug/registry.js';
 
-export interface RootNode extends ElementTemplateHandle {
-  type: 'page';
-  children?: unknown[];
-}
-
 export interface CaseContext {
-  root: RootNode;
+  root: ElementTemplateHandle;
   nativeLog: unknown[];
 }
 
@@ -105,9 +100,10 @@ function setup(): CaseContext {
   const installed = installMockNativePapi({ clearTemplatesOnCleanup: false });
   registerBuiltinRawTextTemplate();
   registerTemplates(templates);
+  registerTemplates([{ ...templates[1], templateId: 'dynamic-entry:_et_foo' }]);
 
   return {
-    root: __CreateTypedElementTemplate('page', null, null, 0, null) as RootNode,
+    root: __CreateTypedElementTemplate('page', null, null, 0, null),
     nativeLog: installed.nativeLog,
   };
 }
@@ -121,4 +117,5 @@ export function runCase<T>(runner: (context: CaseContext) => T): T {
   }
 }
 
+export { renderedTree } from '../../../test-utils/mock/mockNativePapi.js';
 export { elementTemplateRegistry, renderToElementTemplate };

@@ -19,16 +19,11 @@ import {
 } from './fixtureRunner.js';
 import { installMockNativePapi } from '../mock/mockNativePapi.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from './registry.js';
-import { serializeToJSX } from './serializer.js';
+import { serializeChildrenToJSX } from './serializer.js';
 
 declare global {
   var __USE_ELEMENT_TEMPLATE__: boolean | undefined;
   var globDynamicComponentEntry: string | undefined;
-}
-
-interface RootNode extends ElementTemplateHandle {
-  type: 'page';
-  children?: unknown[];
 }
 
 interface TransformResult {
@@ -160,7 +155,7 @@ async function runCompiledRenderFixture(options: {
   const installed = installMockNativePapi({ clearTemplatesOnCleanup: true });
   const nativeLog = installed.nativeLog as unknown[];
   const cleanup = installed.cleanup;
-  const root = __CreateTypedElementTemplate('page', null, null, 0, null) as RootNode;
+  const root = __CreateTypedElementTemplate('page', null, null, 0, null);
   if (fixtureConfig.dynamicComponentEntry !== undefined) {
     globalThis.globDynamicComponentEntry = fixtureConfig.dynamicComponentEntry;
   }
@@ -227,10 +222,11 @@ async function runCompiledRenderFixture(options: {
     }
 
     if (update && outputTemplates) {
-      registerCompiledRenderTemplates(outputTemplates);
+      registerCompiledRenderTemplates(outputTemplates, fixtureConfig.dynamicComponentEntry);
     } else if (fs.existsSync(templatesPath)) {
       registerCompiledRenderTemplates(
         fs.readFileSync(templatesPath, 'utf8'),
+        fixtureConfig.dynamicComponentEntry,
       );
     }
 
@@ -245,7 +241,7 @@ async function runCompiledRenderFixture(options: {
 
       assertOrUpdateTextFile({
         path: expectedPath,
-        actual: serializeToJSX(root.children?.[0]),
+        actual: serializeChildrenToJSX(root),
         update,
         fixtureName,
         label: 'jsx output',
@@ -314,10 +310,11 @@ function readCompiledRenderFixtureConfig(
 
 function registerCompiledRenderTemplates(
   serializedTemplates: string,
+  entry?: string,
 ): void {
   registerBuiltinRawTextTemplate();
   const templates = JSON.parse(serializedTemplates) as RegisteredTemplateFixture[];
-  registerTemplates(templates);
+  registerTemplates(templates, entry);
 }
 
 function normalizeCaseFixtureResult(result: unknown): CaseFixtureResult {

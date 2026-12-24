@@ -54,19 +54,11 @@ Array [
           "children": Array [
             Object {
               "attributes": Object {
-                "slot-id": 0,
+                "text": "X",
               },
-              "children": Array [
-                Object {
-                  "attributes": Object {
-                    "text": "X",
-                  },
-                  "children": Array [],
-                  "tag": "raw-text",
-                  "templateId": "_et_builtin_raw_text",
-                },
-              ],
-              "tag": "slot",
+              "children": Array [],
+              "tag": "raw-text",
+              "templateId": "_et_builtin_raw_text",
             },
           ],
           "tag": "view",

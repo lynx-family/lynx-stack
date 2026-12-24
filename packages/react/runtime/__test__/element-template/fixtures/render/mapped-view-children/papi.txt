@@ -124,20 +124,12 @@
               "attributes": {},
               "children": [
                 {
-                  "tag": "slot",
+                  "tag": "raw-text",
                   "attributes": {
-                    "slot-id": 0
+                    "text": "A"
                   },
-                  "children": [
-                    {
-                      "tag": "raw-text",
-                      "attributes": {
-                        "text": "A"
-                      },
-                      "children": [],
-                      "templateId": "_et_builtin_raw_text"
-                    }
-                  ]
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
                 }
               ]
             }
@@ -155,20 +147,12 @@
               "attributes": {},
               "children": [
                 {
-                  "tag": "slot",
+                  "tag": "raw-text",
                   "attributes": {
-                    "slot-id": 0
+                    "text": "B"
                   },
-                  "children": [
-                    {
-                      "tag": "raw-text",
-                      "attributes": {
-                        "text": "B"
-                      },
-                      "children": [],
-                      "templateId": "_et_builtin_raw_text"
-                    }
-                  ]
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
                 }
               ]
             }
@@ -186,20 +170,12 @@
               "attributes": {},
               "children": [
                 {
-                  "tag": "slot",
+                  "tag": "raw-text",
                   "attributes": {
-                    "slot-id": 0
+                    "text": "C"
                   },
-                  "children": [
-                    {
-                      "tag": "raw-text",
-                      "attributes": {
-                        "text": "C"
-                      },
-                      "children": [],
-                      "templateId": "_et_builtin_raw_text"
-                    }
-                  ]
+                  "children": [],
+                  "templateId": "_et_builtin_raw_text"
                 }
               ]
             }
