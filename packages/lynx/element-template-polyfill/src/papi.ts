@@ -23,7 +23,7 @@ export interface ElementPAPI {
   __SetAttribute(element: Element, key: string, value: unknown): void;
   __SetID(element: Element, value: unknown): void;
   __SetClasses(element: Element, value: unknown): void;
-  __SetCSSId(element: Element, id: number, entry?: string): void;
+  __SetCSSId(elements: Element[], id: number, entry?: string): void;
   __SetInlineStyles(element: Element, styles: unknown): void;
   __SetDataset(element: Element, dataset: Attributes): void;
   __AddEvent(

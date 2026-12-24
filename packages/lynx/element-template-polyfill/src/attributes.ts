@@ -75,7 +75,7 @@ export function applyAttributes(
         api.__SetInlineStyles(element, value ?? '');
         break;
       case 'css-id':
-        api.__SetCSSId(element, Number(value ?? 0), bundle);
+        api.__SetCSSId([element], Number(value ?? 0), bundle);
         break;
       case 'main-thread:ref':
         // ReactLynx resolves this slot through __GetElementByAttrSlot.

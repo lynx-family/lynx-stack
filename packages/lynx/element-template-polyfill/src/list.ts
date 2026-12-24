@@ -21,7 +21,7 @@ function itemInfo(item: Item): Attributes {
 export class List<T extends Item> {
   readonly root: Element;
   readonly items: T[] = [];
-  private committed: Item[] = [];
+  private committed: T[] = [];
   private moved = new Set<Item>();
   private updated = new Set<Item>();
   private callbacks: Attributes = {};
@@ -34,8 +34,8 @@ export class List<T extends Item> {
         | undefined;
       if (typeof callback === 'function') callback(uid, itemUid);
     };
-    const mount = (index: number) => {
-      const item = this.items[index];
+    // A host can request cells after the next edit but before its flush.
+    const mount = (item: T | undefined) => {
       if (!item) throw new Error('Invalid list index');
       const sign = api.__GetElementUniqueID(item.root);
       mounted.set(sign, item.uid);
@@ -45,8 +45,9 @@ export class List<T extends Item> {
     this.root = api.__CreateList(
       pageId,
       (_, listID, index, operationID) => {
-        const elementID = mount(index);
-        api.__FlushElementTree(this.items[index]!.root, {
+        const item = this.committed[index]!;
+        const elementID = mount(item);
+        api.__FlushElementTree(item.root, {
           triggerLayout: true,
           operationID,
           elementID,
@@ -63,10 +64,12 @@ export class List<T extends Item> {
       },
       {},
       (list, listID, indexes, operationIDs, _reuse, asyncFlush) => {
+        const items = this.committed;
         const elementIDs = indexes.map(index => {
-          const sign = mount(index);
+          const item = items[index]!;
+          const sign = mount(item);
           if (asyncFlush) {
-            api.__FlushElementTree(this.items[index]!.root, { asyncFlush });
+            api.__FlushElementTree(item.root, { asyncFlush });
           }
           return sign;
         });

@@ -214,7 +214,7 @@ export function createRuntime(
       node.bindings[index] = binding;
     }
     if (node.bundleUrl && !('css-id' in values)) {
-      api.__SetCSSId(element, 0, node.bundleUrl);
+      api.__SetCSSId([element], 0, node.bundleUrl);
     }
     applyAttributes(api, element, previous, values, node.bundleUrl);
   }

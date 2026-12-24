@@ -138,6 +138,7 @@ it('moves, inserts and removes across adjacent slots without wrapper elements', 
 
 it('selects lazy bundle definitions and preserves CSS scope and identity', () => {
   const { api } = setup();
+  const setCSSId = vi.spyOn(api, '__SetCSSId');
   const image = api.__CreateElementTemplate(
     'card',
     'lazy',
@@ -147,11 +148,28 @@ it('selects lazy bundle definitions and preserves CSS scope and identity', () =>
   );
   const element = api.__GetElementByAttrSlot(image, 0) as LynxElement;
   expect(element.tagName).toBe('IMAGE');
+  expect(setCSSId).toHaveBeenCalledWith([element], 0, 'lazy');
   expect(element.cssId).toBe('lazy:0');
   expect(api.__SerializeElementTemplate(image)).toMatchObject({
     templateKey: 'card',
     bundleUrl: 'lazy',
   });
+});
+
+it('passes element arrays for explicit CSS scopes on creation and update', () => {
+  const { api } = setup();
+  const setCSSId = vi.spyOn(api, '__SetCSSId');
+  const card = api.__CreateElementTemplate(
+    'card',
+    null,
+    [null, { 'css-id': 3 }],
+    [],
+    1,
+  );
+  const element = api.__GetElementByAttrSlot(card, 1)!;
+  expect(setCSSId).toHaveBeenCalledWith([element], 3, undefined);
+  api.__SetAttributeOfElementTemplate(card, 1, { 'css-id': 5 });
+  expect(setCSSId).toHaveBeenLastCalledWith([element], 5, undefined);
 });
 
 it('rejects mixing in both directions, including via a resolved ref', () => {
@@ -257,7 +275,13 @@ it('submits logical list changes once per flush and forwards item UIDs instead o
   expect(recycle).toHaveBeenCalledWith(-1, -2);
   api.__SetListItemInfoOfTemplate(a, { 'item-key': 'next' });
   api.__RemoveNodeFromElementTemplate(list, 0, b);
+  // A delayed cell request still addresses the submitted list until flush.
+  root.componentAtIndex(root, 23, 1, 18);
+  expect(callback).toHaveBeenLastCalledWith(-1, -3);
   api.__FlushElementTree();
+  expect(() => root.componentAtIndex(root, 23, 1, 19)).toThrow(
+    /Invalid list index/,
+  );
   expect(changes()).toHaveLength(2);
   expect(changes()[1]).toEqual({
     removeAction: [1],
