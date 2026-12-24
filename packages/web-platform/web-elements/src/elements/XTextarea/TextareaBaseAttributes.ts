@@ -21,6 +21,7 @@ export class TextareaBaseAttributes
     'ios-spell-check',
     'spell-check',
     'show-soft-input-onfocus',
+    'autocapitalize',
   ];
   #dom: HTMLElement;
 
@@ -65,6 +66,12 @@ export class TextareaBaseAttributes
     this.#getTextareaElement,
     'virtualkeyboardpolicy',
     (value) => (value === null ? 'manual' : 'auto'),
+  );
+
+  @registerAttributeHandler('autocapitalize', true)
+  _handleAutocapitalize = bindToAttribute(
+    this.#getTextareaElement,
+    'autocapitalize',
   );
 
   constructor(dom: HTMLElement) {
