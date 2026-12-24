@@ -22,9 +22,14 @@ import { SnapshotInstance, snapshotCreatorMap, snapshotInstanceManager } from '.
 /**
  * Applies a patch of snapshot operations to the main thread.
  * This is the counterpart to the patch generation in the background thread.
- * Each operation in the patch is processed sequentially to update the DOM.
+ * When adopting an SSR page, defer host operations until Parts are bound.
  */
-export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: number, isHydration: boolean): void {
+export function snapshotPatchApply(
+  snapshotPatch: SnapshotPatch,
+  commitId: number,
+  isHydration: boolean,
+  deferElements = false,
+): void {
   const length = snapshotPatch.length;
   for (let i = 0; i < length; ++i) {
     switch (snapshotPatch[i]) {
@@ -53,7 +58,8 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
           });
         } else {
           child.__slotIndex = __slotIndex;
-          parent.insertBefore(child, existingNode);
+          if (deferElements) parent.__insertBefore(child, existingNode);
+          else parent.insertBefore(child, existingNode);
         }
         break;
       }
@@ -72,7 +78,8 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
             missingNode: parent ? 2 : (child ? 1 : 3),
           });
         } else {
-          parent.removeChild(child);
+          if (deferElements) parent.__removeChild(child);
+          else parent.removeChild(child);
         }
         break;
       }
@@ -81,6 +88,7 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
         const childId = snapshotPatch[++i] as number;
         const beforeId = snapshotPatch[++i] as number | undefined;
         const child = snapshotInstanceManager.values.get(childId);
+        if (deferElements) break;
         if (child) {
           applyNodesRefInsertBefore(identifier, child, beforeId);
         } else {
@@ -96,6 +104,7 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
         const identifier = snapshotPatch[++i] as string;
         const childId = snapshotPatch[++i] as number;
         const child = snapshotInstanceManager.values.get(childId);
+        if (deferElements) break;
         if (child) {
           applyNodesRefRemoveChild(identifier, child);
         } else {
@@ -109,11 +118,17 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
       }
       case SnapshotOperation.SetAttribute: {
         const id = snapshotPatch[++i] as number;
-        const dynamicPartIndex = snapshotPatch[++i] as number;
+        const dynamicPartIndex = snapshotPatch[++i] as number | string;
         const value = snapshotPatch[++i];
         const si = snapshotInstanceManager.values.get(id);
         if (si) {
-          si.setAttribute(dynamicPartIndex, value);
+          if (deferElements && typeof dynamicPartIndex === 'number') {
+            (si.__values ??= [])[dynamicPartIndex] = value;
+          } else if (deferElements && dynamicPartIndex === 'values') {
+            si.__values = value as unknown[];
+          } else {
+            si.setAttribute(dynamicPartIndex, value);
+          }
         } else {
           sendCtxNotFoundEventToBackground(id, { operation: 'SetAttribute', commitId, isHydration });
         }
@@ -124,7 +139,8 @@ export function snapshotPatchApply(snapshotPatch: SnapshotPatch, commitId: numbe
         const values = snapshotPatch[++i];
         const si = snapshotInstanceManager.values.get(id);
         if (si) {
-          si.setAttribute('values', values);
+          if (deferElements) si.__values = values as unknown[];
+          else si.setAttribute('values', values);
         } else {
           sendCtxNotFoundEventToBackground(id, { operation: 'SetAttributes', commitId, isHydration });
         }

@@ -99,10 +99,74 @@ export function createElementAPI(
     config_enable_css_selector,
   );
   let page: DecoratedHTMLElement | undefined = undefined;
+  let hasDispatchedNativeReady = false;
   const timingFlags: string[] = [];
   let disposed = false;
 
   mtsBinding.wasmContext = wasmContext;
+  mtsBinding.adoptSSRPage = (pageDom: DecoratedHTMLElement) => {
+    const pageUid = wasmContext.create_element_common(
+      0,
+      pageDom,
+      new WeakRef(pageDom),
+      0,
+      '0',
+    );
+    pageDom[uniqueIdSymbol] = pageUid;
+    wasmContext.set_page_element_unique_id(pageUid);
+    if (config_default_overflow_visible) {
+      pageDom.setAttribute(lynxDefaultOverflowVisibleAttribute, 'true');
+    }
+    if (!config_default_display_linear) {
+      pageDom.setAttribute(lynxDefaultDisplayLinearAttribute, 'false');
+    }
+    if (config_enable_css_inheritance) {
+      pageDom.setAttribute(lynxEnableCSSInheritanceAttribute, 'true');
+    }
+    const syncDataset = (el: DecoratedHTMLElement, uid: number) => {
+      for (const attr of el.getAttributeNames()) {
+        if (
+          attr.startsWith('data-') && attr !== 'data-lynx-snapshot'
+          && attr !== 'data-lynx-mts'
+        ) {
+          const val = el.getAttribute(attr);
+          if (val !== null) {
+            wasmContext.add_dataset(uid, attr.slice(5), val);
+          }
+        }
+      }
+    };
+    syncDataset(pageDom, pageUid);
+
+    const registerDescendants = (parent: Element) => {
+      for (const child of parent.children) {
+        const el = child as DecoratedHTMLElement;
+        const parentUid = el.tagName.toLowerCase() === 'raw-text'
+          ? -1
+          : pageUid;
+        const uid = wasmContext.create_element_common(
+          parentUid,
+          el,
+          new WeakRef(el),
+        );
+        el[uniqueIdSymbol] = uid;
+        // Recreate the host's scoped Part markers only after assigning the
+        // client UID. LynXML cannot author the reserved l-template/dirtyID.
+        if (el.hasAttribute('data-lynx-snapshot')) {
+          __MarkTemplateElement(el);
+        }
+        const part = el.getAttribute('data-lynx-part');
+        if (part !== null && /^[1-9]\d*$/.test(part)) {
+          __MarkPartElement(el, part);
+          el.removeAttribute('data-lynx-part');
+        }
+        syncDataset(el, uid);
+        registerDescendants(el);
+      }
+    };
+    registerDescendants(pageDom);
+    page = pageDom;
+  };
   mtsBinding.disposeWasmContext = () => {
     if (disposed) return;
     disposed = true;
@@ -112,6 +176,7 @@ export function createElementAPI(
       wasmContext = null;
     }
     page = undefined;
+    hasDispatchedNativeReady = false;
     timingFlags.length = 0;
   };
 
@@ -649,9 +714,10 @@ export function createElementAPI(
       const pipelineId = options?.pipelineOptions?.pipelineID;
       const backgroundThread = mtsBinding.lynxViewInstance.backgroundThread;
       if (
-        page && !page.parentNode
+        page && !hasDispatchedNativeReady
         && page.getAttribute(lynxDisposedAttribute) !== ''
       ) {
+        hasDispatchedNativeReady = true;
         backgroundThread.markTiming('dispatch_start', pipelineId);
         backgroundThread.jsContext.dispatchEvent({
           type: '__OnNativeAppReady',
@@ -659,7 +725,9 @@ export function createElementAPI(
         });
         backgroundThread.markTiming('layout_start', pipelineId);
         backgroundThread.markTiming('ui_operation_flush_start', pipelineId);
-        rootDom.appendChild(page);
+        if (!page.parentNode) {
+          rootDom.appendChild(page);
+        }
         (rootDom.host as HTMLElement).style.display = 'flex';
         backgroundThread.markTiming('ui_operation_flush_end', pipelineId);
         backgroundThread.markTiming('layout_end', pipelineId);

@@ -202,27 +202,33 @@ export function useMainThreadObject<I, O extends object>(
   objectType: MainThreadObjectType<I, O>,
   initialValue: I,
 ): O {
-  return useMemo(() => {
-    const definition = mainThreadObjectTypeDefinitions.get(objectType);
-    if (definition === undefined) {
-      throw new Error(
-        `Invalid MainThreadObject type token for "${objectType.type}". Create it with defineMainThreadObjectType().`,
-      );
-    }
-    // A library module normally registers its type while the MTS bundle is
-    // evaluated. Register again at the first hook use so runtimes that retain
-    // the module but reset their per-page worklet registry remain correct.
-    // The registry treats an equivalent duplicate as an idempotent lookup.
-    registerMainThreadObjectDefinition(definition);
-    const handle = new MainThreadObjectHandleImpl<I, O>(initialValue, objectType.type);
-    return guardBackgroundMainThreadObjectAccess(handle, objectType.type) as unknown as O;
-  }, []);
+  return useMemo(() => createMainThreadObjectHandle(objectType, initialValue), []);
+}
+
+/** @internal */
+export function createMainThreadObjectHandle<I, O extends object>(
+  objectType: MainThreadObjectType<I, O>,
+  initialValue: I,
+): O {
+  const definition = mainThreadObjectTypeDefinitions.get(objectType);
+  if (definition === undefined) {
+    throw new Error(
+      `Invalid MainThreadObject type token for "${objectType.type}". Create it with defineMainThreadObjectType().`,
+    );
+  }
+  // A library module normally registers its type while the MTS bundle is
+  // evaluated. Register again at the first hook use so runtimes that retain
+  // the module but reset their per-page worklet registry remain correct.
+  // The registry treats an equivalent duplicate as an idempotent lookup.
+  registerMainThreadObjectDefinition(definition);
+  const handle = new MainThreadObjectHandleImpl<I, O>(initialValue, objectType.type);
+  return guardBackgroundMainThreadObjectAccess(handle, objectType.type) as unknown as O;
 }
 
 function registerMainThreadObjectDefinition<I, O extends object>(
   definition: MainThreadObjectTypeDefinition<I, O>,
 ): void {
-  if (__JS__) {
+  if (!__LEPUS__) {
     return;
   }
 

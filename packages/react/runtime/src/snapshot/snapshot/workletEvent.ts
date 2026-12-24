@@ -4,6 +4,7 @@
 import { onWorkletCtxUpdate, retainWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
 import type { Worklet } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { takeBinding } from './ssrBindings.js';
 import { describeInvalidValue } from '../debug/describeInvalidValue.js';
 import { isMainThreadHydrating } from '../lifecycle/patch/isMainThreadHydrating.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
@@ -61,12 +62,16 @@ function updateWorkletEvent(
   }
 
   if (workletType === 'main-thread') {
-    onWorkletCtxUpdate(value, oldValue, isMainThreadHydrating, snapshot.__elements[elementIndex]!);
+    const element = snapshot.__elements[elementIndex]!;
+    const previous = oldValue ?? (isMainThreadHydrating
+      ? takeBinding<Worklet>(element, formatEventAttribute(workletType, eventType, eventName))
+      : undefined);
+    onWorkletCtxUpdate(value, previous, isMainThreadHydrating, element);
     const event = {
       type: 'worklet',
       value,
     };
-    __AddEvent(snapshot.__elements[elementIndex]!, eventType, eventName, event);
+    __AddEvent(element, eventType, eventName, event);
   }
 }
 

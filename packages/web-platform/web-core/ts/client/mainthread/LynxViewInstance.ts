@@ -377,7 +377,15 @@ export class LynxViewInstance implements AsyncDisposable {
     this.backgroundThread.markTiming('data_processor_end');
     this.#startWebWorker(processedData);
     if (this.isSSR) {
-      this.rootDom.querySelector('[part="page"]')?.remove();
+      const ssrPage = this.rootDom.querySelector(
+        '[part="page"]',
+      ) as HTMLElement | null;
+      if (ssrPage && this.mainThreadGlobalThis.__LYNX_SSR_HYDRATE_SUPPORTED__) {
+        this.mtsWasmBinding.adoptSSRPage?.(ssrPage as any);
+        this.mainThreadGlobalThis.__LYNX_SSR_HYDRATE__ = true;
+      } else {
+        ssrPage?.remove();
+      }
     }
     this.#dispatchEngineEvent(
       EngineMessageEventType.RenderPage,

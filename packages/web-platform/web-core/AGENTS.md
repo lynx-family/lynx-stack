@@ -64,6 +64,12 @@ Runs the application logic (BTS).
 - **`createAnimationFrame.ts`**: Implements `requestAnimationFrame`. Shared workers have no animation frames, so there it uses those of the card's page via RPC.
 - **`createBackgroundLynx.ts`**: Sets up the global `lynx` object in the worker.
 
+#### SSR page adoption
+
+When adopting a ReactLynx declarative shadow tree, assign each client element UID before calling `__MarkTemplateElement` for `data-lynx-snapshot` or `__MarkPartElement` for `data-lynx-part`. Nested template roots scope the part IDs returned by `__GetTemplateParts`. Keep these transport markers out of the user dataset. ReactLynx owns snapshot compatibility checks and BTS reconciliation.
+
+Keep `data-lynx-mts` readable through the element attribute API and exclude it from the application dataset. ReactLynx consumes the binding data before the first background render.
+
 ### 3. Server Runtime (`ts/server`)
 
 TypeScript bindings for Server-Side Rendering (SSR).

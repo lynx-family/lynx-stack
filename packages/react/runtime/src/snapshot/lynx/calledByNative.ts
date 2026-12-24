@@ -23,6 +23,8 @@ import {
   resetFirstScreenTreeReady,
   syncFirstScreen,
 } from '../lifecycle/event/firstScreenSync.js';
+import { setPendingBtsElementHydration } from '../lifecycle/patch/hydrateExistingElements.js';
+import { bindServerMainThread, clearServerMainThread } from '../lifecycle/patch/ssrMainThread.js';
 import { reloadMainThread } from '../lifecycle/reload.js';
 import { renderMainThread } from '../lifecycle/render.js';
 import { __pendingListUpdates } from '../list/pendingListUpdates.js';
@@ -94,6 +96,8 @@ function injectCalledByNative(): void {
   const unsubGlobalProps = onGlobalPropsChanged(updateGlobalProps);
   const unsubPageDataGetter = setPageDataGetter(() => null);
   registerDestroyTask(() => {
+    setPendingBtsElementHydration(false);
+    clearServerMainThread();
     unsubRenderPage();
     unsubUpdateData();
     unsubReload();
@@ -103,12 +107,31 @@ function injectCalledByNative(): void {
 
   Object.assign(globalThis, {
     ...(__ENABLE_SSR__ ? { ssrEncode, ssrHydrate } : {}),
+    __LYNX_SSR_HYDRATE_SUPPORTED__: true,
     [LifecycleConstant.firstScreenSyncReady]: onFirstScreenSyncReady,
   });
 }
 
 function renderPage(data: Readonly<Record<string, unknown>> | undefined): void {
   lynx.__initData = { ...data };
+
+  const isBtsElementHydrate = Boolean(
+    (globalThis as Record<string, unknown>)['__LYNX_SSR_HYDRATE__'],
+  );
+  const existingPage = isBtsElementHydrate ? __GetPageElement() : undefined;
+  if (existingPage) {
+    setupPage(existingPage);
+    // Install first-screen interactions without rendering the app on MTS.
+    // BTS still owns the SnapshotInstance tree.
+    bindServerMainThread(existingPage);
+    setPendingBtsElementHydration(true);
+    if (__FIRST_SCREEN_SYNC_TIMING__ === 'immediately') {
+      syncFirstScreen();
+    } else {
+      onFirstScreenTreeReady();
+    }
+    return;
+  }
 
   setupPage(__CreatePage('0', 0));
   (__root as SnapshotInstance).ensureElements();

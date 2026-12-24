@@ -10,6 +10,7 @@ import {
 } from '@lynx-js/react/worklet-runtime/bindings';
 import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { takeBinding } from './ssrBindings.js';
 import { isMainThreadHydrating } from '../lifecycle/patch/isMainThreadHydrating.js';
 import type { SnapshotInstance } from '../snapshot/snapshot.js';
 
@@ -59,6 +60,22 @@ export function updateWorkletRef(
 
   if (!snapshot.__elements) {
     return;
+  }
+
+  if (isMainThreadHydrating && workletType === 'main-thread' && !oldValue) {
+    const element = snapshot.__elements[elementIndex]!;
+    const previous = takeBinding<WorkletRefImpl<Element> | Worklet>(element, 'main-thread:ref');
+    if (previous && '_wkltId' in previous) {
+      if (value && '_wkltId' in value && previous._wkltId === value._wkltId) {
+        // A callback ref has already mounted. Migrate captured state and
+        // transfer its cleanup without invoking the callback a second time.
+        onWorkletCtxUpdate(value, previous, true, element);
+        if (previous._unmount) value._unmount = previous._unmount;
+        (snapshot.__worklet_ref_set ??= new Set()).add(value);
+        return;
+      }
+      workletUnRef(previous);
+    }
   }
 
   if (oldValue && snapshot.__worklet_ref_set?.has(oldValue)) {

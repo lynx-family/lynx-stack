@@ -11,6 +11,7 @@
   "exports": {
     ".": {
       "types": "./types/react.d.ts",
+      "lynx-server": "./runtime/lib/server/runtime.js",
       "lazy": "./runtime/lazy/react.js",
       "default": "./runtime/lib/index.js"
     },
@@ -59,6 +60,7 @@
     },
     "./jsx-runtime": {
       "types": "./runtime/jsx-runtime/index.d.ts",
+      "lynx-server": "./runtime/lib/server/jsx-runtime.js",
       "lazy": "./runtime/lazy/jsx-runtime.js",
       "default": "./runtime/jsx-runtime/index.js"
     },
@@ -68,6 +70,7 @@
     },
     "./jsx-dev-runtime": {
       "types": "./runtime/jsx-dev-runtime/index.d.ts",
+      "lynx-server": "./runtime/lib/server/jsx-dev-runtime.js",
       "lazy": "./runtime/lazy/jsx-dev-runtime.js",
       "default": "./runtime/jsx-dev-runtime/index.js"
     },
@@ -77,6 +80,7 @@
     },
     "./hooks": {
       "types": "./runtime/lib/core/hooks/react.d.ts",
+      "lynx-server": "./runtime/lib/server/hooks.js",
       "default": "./runtime/lib/core/hooks/react.js"
     },
     "./lepus/hooks": {
@@ -136,6 +140,22 @@
     "./testing-library/rstest-config": {
       "types": "./testing-library/dist/rstest-config.d.ts",
       "default": "./testing-library/dist/rstest-config.js"
+    },
+    "./server": {
+      "types": "./runtime/lib/server/index.d.ts",
+      "default": "./runtime/lib/server/index.js"
+    },
+    "./server/runtime": {
+      "types": "./runtime/lib/server/runtime.d.ts",
+      "default": "./runtime/lib/server/runtime.js"
+    },
+    "./server/jsx-runtime": {
+      "types": "./runtime/lib/server/jsx-runtime.d.ts",
+      "default": "./runtime/lib/server/jsx-runtime.js"
+    },
+    "./server/jsx-dev-runtime": {
+      "types": "./runtime/lib/server/jsx-dev-runtime.d.ts",
+      "default": "./runtime/lib/server/jsx-dev-runtime.js"
     },
     "./package.json": "./package.json"
   },
@@ -201,6 +221,18 @@
       ],
       "legacy-react-runtime": [
         "./runtime/lib/core/compat/legacy-react-runtime.d.ts"
+      ],
+      "server": [
+        "./runtime/lib/server/index.d.ts"
+      ],
+      "server/runtime": [
+        "./runtime/lib/server/runtime.d.ts"
+      ],
+      "server/jsx-runtime": [
+        "./runtime/lib/server/jsx-runtime.d.ts"
+      ],
+      "server/jsx-dev-runtime": [
+        "./runtime/lib/server/jsx-dev-runtime.d.ts"
       ]
     }
   },
@@ -222,7 +254,9 @@
   },
   "dependencies": {
     "@lynx-js/lynx-runtime": "workspace:*",
-    "preact": "catalog:lynxjs"
+    "@lynx-js/lynx-xml": "workspace:*",
+    "preact": "catalog:lynxjs",
+    "preact-render-to-string": "^6.8.4"
   },
   "devDependencies": {
     "@lynx-js/types": "4.1.0",
