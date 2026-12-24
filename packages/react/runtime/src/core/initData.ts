@@ -69,7 +69,7 @@ export function factory<Data>(
   };
 
   const useChanged = (callback: (__: Data) => void) => {
-    if (!__LEPUS__) {
+    if (__JS__) {
       useListener(eventName, callback);
     }
   };
@@ -150,7 +150,7 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
         ...lynx.__initData,
       };
 
-      if (!__LEPUS__) {
+      if (__JS__) {
         this.h = bindPage().onGlobalEvent('onDataChanged', (...args: unknown[]) => {
           const [newData] = args as [S];
           globalCommitContext.flushOptions.triggerDataUpdated = true;
@@ -161,7 +161,7 @@ export function withInitDataInState<P, S>(App: ComponentClass<P, S>): ComponentC
 
     override componentWillUnmount(): void {
       super.componentWillUnmount?.();
-      if (!__LEPUS__) {
+      if (__JS__) {
         this.h?.();
         this.h = undefined;
       }
