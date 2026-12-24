@@ -141,7 +141,7 @@ describe.each([['compact', undefined], ['plain', true]] as const)(
       ]);
       expect(new Set(ids).size).toBe(2);
       expect(__SerializeElementTemplate(result.rootRefs[0]!)).toMatchObject({
-        childSlots: [[{ attributeSlots: ['provided:a'] }, { attributeSlots: ['provided:b'] }], []],
+        childSlots: [[{ attributeSlots: ['provided:a'] }, { attributeSlots: ['provided:b'] }]],
       });
     });
 

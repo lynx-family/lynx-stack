@@ -41,6 +41,9 @@ interface Instance {
   bundleUrl?: string;
   options: Attributes | null;
   slots: Slot[];
+  // Native serializes supplied slots, including holes and explicit empty
+  // arrays. Insertions also populate slots that were initially absent.
+  childSlots: (Instance[] | null)[] | null;
   parent: Slot | null;
   values: unknown[];
   bindings: Binding[];
@@ -108,9 +111,11 @@ function serialize(node: Instance): Attributes {
     ...identity,
     uid: node.uid,
     ...(node.options == null ? {} : { options: node.options }),
-    childSlots: node.tag === 'page' && node.slots[0]!.children.length === 0
-      ? null
-      : node.slots.map(slot => slot.children.map(child => serialize(child))),
+    childSlots:
+      node.childSlots?.map(group =>
+        group?.map(child => serialize(child)) ?? null
+      )
+        ?? null,
   };
 }
 
@@ -278,7 +283,13 @@ export function createRuntime(
     child.parent = null;
   }
 
-  function insert(slot: Slot, child: Instance, before?: Instance): void {
+  function insert(
+    parentNode: Instance,
+    index: number,
+    child: Instance,
+    before?: Instance,
+  ): void {
+    const slot = getSlot(parentNode, index);
     if (before && before.parent !== slot) {
       throw new Error('Invalid reference in child slot');
     }
@@ -307,6 +318,13 @@ export function createRuntime(
       child,
     );
     child.parent = slot;
+    parentNode.childSlots ??= [];
+    parentNode.childSlots[index] = slot.children;
+  }
+
+  function initialSlots(children: Children): Instance['childSlots'] {
+    // insert() links non-empty groups to their live slot after validation.
+    return children?.map(group => group?.length === 0 ? [] : null) ?? null;
   }
 
   function validateChildren(
@@ -333,7 +351,7 @@ export function createRuntime(
 
   function finish(node: Instance, initial: [number, Instance][]): Element {
     for (const [index] of initial) getSlot(node, index);
-    for (const [index, child] of initial) insert(node.slots[index]!, child);
+    for (const [index, child] of initial) insert(node, index, child);
     const handle = {};
     handles.set(handle, node);
     owned.add(handle);
@@ -360,6 +378,7 @@ export function createRuntime(
         templateKey: key,
         options: null,
         slots: [],
+        childSlots: initialSlots(children),
         parent: null,
         bindings: [],
         values: values?.slice() ?? [],
@@ -395,6 +414,7 @@ export function createRuntime(
         parent: null,
         options: options ?? null,
         slots: [],
+        childSlots: initialSlots(children),
         bindings: [],
         values: [
           list ? list.setAttributes(attributes ?? {}) : attributes ?? null,
@@ -440,7 +460,8 @@ export function createRuntime(
     },
     __InsertNodeToElementTemplate(parent, index, child, before) {
       insert(
-        getSlot(instance(parent), index),
+        instance(parent),
+        index,
         instance(child),
         before == null ? undefined : instance(before),
       );

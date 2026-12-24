@@ -1,7 +1,7 @@
 Array [
   Object {
     "attributeSlots": Array [],
-    "childSlots": Array [],
+    "childSlots": null,
     "templateKey": "_et_845cad5012d7",
     "uid": -1,
   },

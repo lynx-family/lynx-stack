@@ -190,7 +190,7 @@ describe('direct first-screen materialization', () => {
 
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0]?.[3]).toStrictEqual(childSlots);
-    expect(__SerializeElementTemplate(result.rootRefs[0]!)).toMatchObject({ childSlots: [[]] });
+    expect(__SerializeElementTemplate(result.rootRefs[0]!)).toMatchObject({ childSlots });
   });
 
   it.each([null, undefined, true, false])('preserves sparse slots and omits a trailing %s slot', (trailing) => {

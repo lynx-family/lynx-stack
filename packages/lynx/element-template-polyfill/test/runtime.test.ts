@@ -96,6 +96,37 @@ it('renders JSON definitions, diffs spreads and resolves stable nested refs', ()
   expect(attrs[0]).toBe('a');
 });
 
+it('serializes nested slots by input index and preserves the raw text UID on update', () => {
+  const { api, text } = setup();
+  const raw = text(-1, '1');
+  const card = api.__CreateElementTemplate('card', null, [], [[raw]], -2);
+  const before = api.__SerializeElementTemplate(card);
+  api.__SetAttributeOfElementTemplate(raw, 0, '2');
+  expect(before).toMatchObject({
+    childSlots: [[{ uid: -1, attributeSlots: ['1'] }]],
+  });
+  expect(api.__SerializeElementTemplate(card)).toMatchObject({
+    childSlots: [[{ uid: -1, attributeSlots: ['2'] }]],
+  });
+});
+
+it('distinguishes absent, sparse and emptied child slots', () => {
+  const { api, text } = setup();
+  const card = api.__CreateElementTemplate('card', null, [], null, -1);
+  const raw = text(-2, 'A');
+  expect(api.__SerializeElementTemplate(card)).toMatchObject({
+    childSlots: null,
+  });
+  api.__InsertNodeToElementTemplate(card, 1, raw);
+  expect(api.__SerializeElementTemplate(card)).toMatchObject({
+    childSlots: [null, [{ uid: -2 }]],
+  });
+  api.__RemoveNodeFromElementTemplate(card, 1, raw);
+  expect(api.__SerializeElementTemplate(card)).toMatchObject({
+    childSlots: [null, []],
+  });
+});
+
 it('moves, inserts and removes across adjacent slots without wrapper elements', () => {
   const { api, tree, page, text } = setup();
   const a = text(-2, 'A');
