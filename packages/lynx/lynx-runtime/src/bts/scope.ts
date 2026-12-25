@@ -298,7 +298,11 @@ export function resolveCurrentHostScope(): BTSPageScope {
   const lexicalLynx = typeof lynx === 'undefined' ? undefined : lynx;
   const resolved = resolveOptionalHostApp(host, lexicalLynx);
   if (!resolved) {
-    throw new Error('[lynx-runtime/bts] Unable to resolve BTS App');
+    throw new Error(
+      '[lynx-runtime/bts] Unable to resolve BTS App: the host provides none of '
+        + '`lynx.getApp()`, `multiApps[currentAppId]` or a global `tt` '
+        + '(@lynx-js/testing-environment provides `lynx.getApp()` from 0.3.4)',
+    );
   }
   return createBTSPageScope(resolved, host, lexicalLynx);
 }
