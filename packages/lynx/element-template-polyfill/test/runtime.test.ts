@@ -255,13 +255,61 @@ it('rejects mixing in both directions, including via a resolved ref', () => {
   expect(ordinary.firstChild).toBe(child);
 });
 
+it('creates typed elements with their own tag and a single root slot', () => {
+  const { api, text, page, tree } = setup();
+  const a = text(1, 'A');
+  const view = api.__CreateTypedElementTemplate(
+    'view',
+    { id: 'first' },
+    [[a]],
+    2,
+  );
+  api.__InsertNodeToElementTemplate(page, 0, view);
+  const root = api.__GetElementByAttrSlot(view, 0) as LynxElement;
+  expect(tree.root?.firstChild).toBe(root);
+  expect(root.localName).toBe('view');
+  expect(root.textContent).toBe('A');
+  api.__SetAttributeOfElementTemplate(view, 0, { id: 'second' });
+  expect(root.id).toBe('second');
+  expect(() => api.__InsertNodeToElementTemplate(view, 1, a)).toThrow(/slot/);
+  expect(api.__SerializeElementTemplate(view)).toMatchObject({
+    tag: 'view',
+    attributes: { id: 'second' },
+    childSlots: [[{ uid: 1 }]],
+  });
+});
+
+it('keeps list metadata on raw text without writing element attributes', () => {
+  const { api, page, tree } = setup();
+  const options = { __listItemPlatformInfo: { 'item-key': 'a' } };
+  const raw = api.__CreateElementTemplate(
+    '_et_builtin_raw_text',
+    'lazy',
+    ['A'],
+    [],
+    1,
+    options,
+  );
+  api.__InsertNodeToElementTemplate(page, 0, raw);
+  expect(api.__SerializeElementTemplate(raw)).toMatchObject({
+    options,
+    bundleUrl: 'lazy',
+  });
+  api.__SetListItemInfoOfTemplate(raw, { 'item-key': 'b' });
+  expect(api.__SerializeElementTemplate(raw)).toMatchObject({
+    options: { __listItemPlatformInfo: { 'item-key': 'b' } },
+  });
+  expect(tree.root?.textContent).toBe('A');
+});
+
 it('rejects unsupported input and invalid tree operations before detaching a child', () => {
   expect(() => setup(new Uint8Array(1) as unknown as Record<string, unknown>))
     .toThrow(/JSON/);
   const { api, page, text, tree } = setup();
-  expect(() => api.__CreateTypedElementTemplate('view', null, null, 1)).toThrow(
-    /Unsupported/,
-  );
+  expect(() => api.__CreateTypedElementTemplate('raw-text', null, null, 1))
+    .toThrow(
+      /Unsupported/,
+    );
   expect(() => api.__CreateElementTemplate('missing', null, [], [], 1)).toThrow(
     /Unknown/,
   );

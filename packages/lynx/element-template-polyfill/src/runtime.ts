@@ -36,6 +36,7 @@ interface Slot {
 
 interface Instance {
   root: Element;
+  rawText?: boolean;
   uid: number;
   tag?: string;
   templateKey?: string;
@@ -147,6 +148,8 @@ function setPlatformInfo(
     | Attributes
     | undefined;
   node.options = { ...node.options, __listItemPlatformInfo: info };
+  // Raw text participates in the logical tree but has no element attributes.
+  if (node.rawText) return;
   const values = { ...old, ...info };
   for (const key of Object.keys(values)) {
     if (key !== 'reuse-identifier' && key !== 'recyclable') {
@@ -377,6 +380,7 @@ export function createRuntime(
       if (!definition) throw new Error('Unknown Element Template ' + id);
       const node: Instance = {
         root: {},
+        rawText: definition.type === 'raw-text',
         uid,
         templateKey: key,
         options: null,
@@ -404,14 +408,16 @@ export function createRuntime(
       return finish(node, initial);
     },
     __CreateTypedElementTemplate(tag, attributes, children, uid, options) {
-      if (tag !== 'page' && tag !== 'list') {
+      if (typeof tag !== 'string' || !tag || tag === 'raw-text') {
         throw new Error('Unsupported typed element ' + tag);
       }
       const initial = validateChildren(children, uid);
       const list = tag === 'list'
         ? new List<Instance>(api, uid, pageId)
         : undefined;
-      const root = list?.root ?? api.__CreatePage('0', 0);
+      const root = list?.root ?? (tag === 'page'
+        ? api.__CreatePage('0', 0)
+        : api.__CreateElement(tag, pageId));
       if (tag === 'page') pageId = api.__GetElementUniqueID(root);
       const node: Instance = {
         root,
