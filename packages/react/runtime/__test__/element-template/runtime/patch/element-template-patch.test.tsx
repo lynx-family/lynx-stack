@@ -309,8 +309,8 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('resolves page target id 0 and uses the generic attr and root patch paths', () => {
     envManager.switchToMainThread();
-    const pageRef = createMockElementTemplateHandle('page');
-    const childRef = createMockElementTemplateHandle('root');
+    const pageRef = __CreateTypedElementTemplate('page', null, null, 0);
+    const childRef = createPatchNode(10);
     setupPage(pageRef);
     elementTemplateRegistry.set(10, childRef);
 
@@ -403,9 +403,9 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('records MTEvent state after setMainThreadEvent PAPI succeeds', () => {
     const targetId = 101;
-    const nativeRef = {};
+    const nativeRef = createPatchNode(targetId);
     const ctx = { _wkltId: 'tap' };
-    elementTemplateRegistry.set(targetId, nativeRef as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, nativeRef);
 
     envManager.switchToMainThread();
     installElementTemplatePatchListener();
@@ -437,7 +437,7 @@ describe('ElementTemplate patch stream (apply)', () => {
       _hydrateCtx: hydrateCtx,
       _refImpl: createMainThreadRefImplMock(),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
 
     try {
       envManager.switchToMainThread();
@@ -462,9 +462,9 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('passes wrapper-shaped ordinary attribute values through without MTRef attr-plan eligibility', () => {
     const targetId = 125;
-    const nativeRef = {};
+    const nativeRef = createPatchNode(targetId);
     const ordinaryValue = { type: 'main-thread-ref', value: { _wvid: 12 } };
-    elementTemplateRegistry.set(targetId, nativeRef as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, nativeRef);
 
     envManager.switchToMainThread();
     installElementTemplatePatchListener();
@@ -623,7 +623,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     const parentId = 126;
     const ref = { _wvid: 70 };
     const { updateWorkletRef, restore } = installWorkletRefRuntime();
-    const parentRef = {} as ElementTemplateHandle;
+    const parentRef = createPatchNode(parentId);
     elementTemplateRegistry.set(parentId, parentRef);
     setEtAttrPlan('__Card__:view', [0, adaptMTRefAttrSlot]);
     registerTemplates([{
@@ -741,8 +741,8 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('deletes MTEvent state after a slot clear patch succeeds', () => {
     const targetId = 103;
-    const nativeRef = {};
-    elementTemplateRegistry.set(targetId, nativeRef as ElementTemplateHandle);
+    const nativeRef = createPatchNode(targetId);
+    elementTemplateRegistry.set(targetId, nativeRef);
     seedMTEventState(targetId, 0, { _wkltId: 'old' });
 
     envManager.switchToMainThread();
@@ -1038,7 +1038,7 @@ describe('ElementTemplate patch stream (apply)', () => {
       _hydrateCtx: hydrateCtx,
       _refImpl: createMainThreadRefImplMock(),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -1084,7 +1084,7 @@ describe('ElementTemplate patch stream (apply)', () => {
         runDelayedBackgroundFunctions,
       },
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -1151,7 +1151,7 @@ describe('ElementTemplate patch stream (apply)', () => {
         callOrder.push('runOnMainThread');
       }),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -1307,7 +1307,7 @@ describe('ElementTemplate patch stream (apply)', () => {
         runDelayedBackgroundFunctions,
       },
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -1332,9 +1332,9 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('keeps MTEvent state when update flush throws after its PAPI succeeds', () => {
     const targetId = 102;
-    const nativeRef = {};
+    const nativeRef = createPatchNode(targetId);
     const ctx = { _wkltId: 'tap' };
-    elementTemplateRegistry.set(targetId, nativeRef as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, nativeRef);
 
     envManager.switchToMainThread();
     installElementTemplatePatchListener();
@@ -1368,7 +1368,7 @@ describe('ElementTemplate patch stream (apply)', () => {
       _hydrateCtx: hydrateCtx,
       _refImpl: createMainThreadRefImplMock(),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -1821,7 +1821,7 @@ describe('ElementTemplate patch stream (apply)', () => {
       _hydrateCtx: hydrateCtx,
       _refImpl: createMainThreadRefImplMock(),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId));
     seedMTEventState(targetId, 0, oldCtx);
 
     try {
@@ -2517,7 +2517,7 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('sets typed slot 0 attributes through the standard attr-slot PAPI', () => {
     envManager.switchToMainThread();
-    const targetRef = createMockElementTemplateHandle('typed-target');
+    const targetRef = __CreateTypedElementTemplate('view', null, null, 31);
     elementTemplateRegistry.set(31, targetRef);
     mockSetAttribute.mockClear();
     mockSetElementTemplateAttributeSlot.mockClear();
@@ -2540,7 +2540,7 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('keeps list callbacks when hydrated list attributes update through slot 0', () => {
     envManager.switchToMainThread();
-    const listRef = createMockElementTemplateHandle('typed-list', 95);
+    const listRef = createList(29);
     elementTemplateRegistry.set(29, listRef);
     const state = createElementTemplateListState();
     registerElementTemplateListState(29, state, listRef);
@@ -2584,7 +2584,7 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('clears typed slot 0 attributes through the standard attr-slot PAPI', () => {
     envManager.switchToMainThread();
-    const targetRef = createMockElementTemplateHandle('typed-target');
+    const targetRef = __CreateTypedElementTemplate('view', null, null, 32);
     elementTemplateRegistry.set(32, targetRef);
     mockSetAttribute.mockClear();
     mockSetElementTemplateAttributeSlot.mockClear();
@@ -2892,8 +2892,8 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('forwards List item platform info updates to native', () => {
     envManager.switchToMainThread();
-    const listRef = createMockElementTemplateHandle('typed-list', 145);
-    const itemRef = createMockElementTemplateHandle('item', 146);
+    const itemRef = createPatchNode(82);
+    const listRef = createList(81, [itemRef]);
     elementTemplateRegistry.set(81, listRef);
     elementTemplateRegistry.set(82, itemRef);
     const platformInfo = { 'item-key': 'a', 'reuse-identifier': 'next' };
