@@ -50,9 +50,10 @@ export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> 
         return items;
       }
 
-      if (value instanceof Number || value instanceof Boolean || value instanceof String) {
-        return value.valueOf();
-      }
+      // Match JSON's numeric/string conversion and internal Boolean unboxing.
+      if (value instanceof Number) return Number(value);
+      if (value instanceof String) return String(value);
+      if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
 
       const result = Object.create(null) as Record<string, unknown>;
       for (const name of Object.keys(value)) {

@@ -147,7 +147,7 @@ describe('background-function core primitives', () => {
   });
 
   it('keeps boxed primitives and array elements consistent with JSON transport', () => {
-    const values = [Object(7), Object(false), Object('s')];
+    const values = [Object(7), Object.assign(Object(false), { valueOf: null }), Object('s')];
     const ctx = { _wkltId: 'ctx', _c: { values } };
     new BackgroundFunctionExecMap().add(ctx, 'call');
     expect(JSON.parse(JSON.stringify(ctx))._c.values).toEqual([7, false, 's']);
