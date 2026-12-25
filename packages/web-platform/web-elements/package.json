@@ -147,7 +147,7 @@
     "test:update": "playwright test --ui --update-snapshots"
   },
   "dependencies": {
-    "dompurify": "^3.5.1",
+    "dompurify": "^3.5.2",
     "markdown-it": "^15.2.0"
   },
   "devDependencies": {
