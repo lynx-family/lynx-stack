@@ -47,13 +47,15 @@ test('subscribes to a late-mounted value after its delayed initialization', asyn
   const page = render(<Page mounted={false} onValue={onValue} />);
   const nativeApp = lynxTestingEnv.backgroundThread.lynx.getNativeApp();
   const callLepusMethod = nativeApp.callLepusMethod;
+  let initializer: { worklet: unknown; params: unknown[] } | undefined;
   let applyInitialization: (() => void) | undefined;
   const spy = vi.spyOn(nativeApp, 'callLepusMethod').mockImplementation(
     (...args) => {
-      if (
-        args[0] === 'rLynxChange'
-        && JSON.parse(args[1].data).delayedRunOnMainThreadData?.length
-      ) {
+      const tasks = args[0] === 'rLynxChange'
+        ? JSON.parse(args[1].data).delayedRunOnMainThreadData
+        : undefined;
+      if (tasks?.length) {
+        initializer = tasks[0];
         applyInitialization = () => callLepusMethod.apply(nativeApp, args);
         return;
       }
@@ -64,6 +66,12 @@ test('subscribes to a late-mounted value after its delayed initialization', asyn
   try {
     await act(() => page.rerender(<Page mounted onValue={onValue} />));
     expect(applyInitialization).toBeTypeOf('function');
+    // The runtime may keep the worklet after dropping its invocation arguments.
+    expect(initializer?.params).toEqual([
+      0,
+      expect.objectContaining({ _wvid: expect.any(Number) }),
+    ]);
+    expect(JSON.stringify(initializer?.worklet)).not.toContain('"_wvid"');
 
     await act(async () => {
       applyInitialization?.();
