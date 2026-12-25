@@ -100,6 +100,23 @@ describe('lynxml check', () => {
 });
 
 describe('lynxml build', () => {
+  it('can preserve native pages or merge resources for older hosts', () => {
+    const xml = source.replace(
+      '</lynx>',
+      '<script thread="main">first()</script><script thread="main">second()</script></lynx>',
+    );
+    const native = run(['--target', 'lynx', '--preserve-page', '-'], xml);
+    expect(native.status).toBe(0);
+    expect(native.stdout).toBe(xml);
+    const merged = run(['--target', 'lynx', '--merge-resources', '-'], xml);
+    expect(merged.status).toBe(0);
+    expect(merged.stdout).toContain('__CreatePage');
+    expect(merged.stdout).toContain('first()\n;\nsecond()');
+    for (const flag of ['--merge-resources', '--preserve-page']) {
+      expect(runCommand('check', [flag, '-'], xml).status).toBe(1);
+    }
+  });
+
   it('requires a supported target before reading a page', () => {
     for (const args of [['-'], ['--target', 'native', '-']]) {
       const result = run(args, source);

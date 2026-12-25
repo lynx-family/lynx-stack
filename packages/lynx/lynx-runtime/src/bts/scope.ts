@@ -69,7 +69,10 @@ type HostBTSAppWithScope = HostBTSApp & {
   [BTS_SCOPE_SYMBOL]?: BTSPageScope;
 };
 
-function getOwnBTSScope(targetApp: HostBTSApp): BTSPageScope | undefined {
+/** @internal */
+export function getOwnBTSScope(
+  targetApp: HostBTSApp,
+): BTSPageScope | undefined {
   return Object.prototype.hasOwnProperty.call(targetApp, BTS_SCOPE_SYMBOL)
     ? (targetApp as HostBTSAppWithScope)[BTS_SCOPE_SYMBOL]
     : undefined;
@@ -84,11 +87,19 @@ export function assertScopeAlive(
   }
 }
 
-/** @internal */
-export function resolveHostLynx(
-  app: HostBTSApp,
+/** Resolve host services without binding the owning App. @internal */
+export function resolveBTSOwnerLynx(
+  app: HostBTSApp | undefined,
   host: HostGlobalScope,
+  candidate: HostLynxObject | undefined,
 ): HostLynxObject | undefined {
+  // Standalone scopes may have a message transport but no page App.
+  if (!app) return candidate ?? host.lynx;
+  const owner = app.lynx;
+  if (owner) return owner;
+  if (candidate && (!candidate.getApp || candidate.getApp() === app)) {
+    return candidate;
+  }
   const hostLynx = host.lynx;
   if (
     hostLynx
@@ -106,16 +117,11 @@ export function getScopeLynx(scope: BTSPageScope): HostLynxObject | undefined {
   if (!app) {
     return undefined;
   }
-  if (app.lynx) {
-    return app.lynx;
-  }
-  if (
-    scope.lynx
-    && (!scope.lynx.getApp || scope.lynx.getApp() === app)
-  ) {
-    return scope.lynx;
-  }
-  return resolveHostLynx(app, globalThis as unknown as HostGlobalScope);
+  return resolveBTSOwnerLynx(
+    app,
+    globalThis as unknown as HostGlobalScope,
+    scope.lynx,
+  );
 }
 
 function mergeBTSInitData(
@@ -183,25 +189,19 @@ export function scopeOnDestroy(
   return subscribeListener(scope.destroyListeners, listener);
 }
 
-function createBTSPageScope(
+/** @internal */
+export function createBTSPageScope(
   targetApp: HostBTSApp,
   host: HostGlobalScope,
   lexicalLynx: HostLynxObject | undefined,
+  sharesGlobalEmitter = false,
 ): BTSPageScope {
   const existing = getOwnBTSScope(targetApp);
   if (existing) {
     return existing;
   }
 
-  let boundLynx = targetApp.lynx;
-  if (
-    !boundLynx
-    && lexicalLynx
-    && (!lexicalLynx.getApp || lexicalLynx.getApp() === targetApp)
-  ) {
-    boundLynx = lexicalLynx;
-  }
-  boundLynx ??= resolveHostLynx(targetApp, host);
+  const boundLynx = resolveBTSOwnerLynx(targetApp, host, lexicalLynx);
 
   const params = targetApp._params;
   const rawInitData = params?.initData
@@ -238,7 +238,9 @@ function createBTSPageScope(
     scope.destroyed = true;
     scope.systemInfo = getScopeLynx(scope)?.SystemInfo;
     if (scope.globalEvents) {
-      clearMultiplexed(scope.globalEvents);
+      // A page must detach before its modules are destroyed. An isolated
+      // scope leaves the emitter alive for sibling scopes on the same page.
+      clearMultiplexed(scope.globalEvents, sharesGlobalEmitter);
       scope.globalEvents = undefined;
     }
     if (scope.messages) {
@@ -274,7 +276,8 @@ function createBTSPageScope(
   return scope;
 }
 
-function resolveOptionalHostApp(
+/** @internal */
+export function resolveOptionalHostApp(
   host: HostGlobalScope,
   lexicalLynx: HostLynxObject | undefined,
 ): HostBTSApp | undefined {

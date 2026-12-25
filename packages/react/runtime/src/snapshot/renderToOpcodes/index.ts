@@ -336,6 +336,11 @@ function _renderToString(
   if (process.env['NODE_ENV'] === 'test' && isValidElement(vnode) && typeof vnode.type === 'string') {
     vnode = Object.assign(new SnapshotInstance(type), vnode, { $$typeof: undefined });
   }
+  if (!(vnode instanceof SnapshotInstance)) {
+    throw new Error(
+      `Objects are not valid as a child. Encountered an object with the keys {${Object.keys(vnode).join(', ')}}.`,
+    );
+  }
   // already inserted
   if (vnode.__parent) {
     vnode = new SnapshotInstance(type);

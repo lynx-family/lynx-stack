@@ -13,19 +13,24 @@ import {
 } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+import {
+  parseLynxXMLResources,
+  validateLynxXMLPage,
+} from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 const usage = `Usage:
   lynxml check <file|->
-  lynxml build --target lynx [file.page.lynxml|-] [-o <file|->]
+  lynxml build --target lynx [--preserve-page] [--merge-resources] [file.page.lynxml|-] [-o <file|->]
 
 Commands:
   check   Validate Lynx XML syntax and declarative <page> semantics without executing scripts.
-  build   Compile a declarative <page> into a script-only Lynx XML document for hosts that do not support <page> natively.
+  build   Prepare standalone Lynx XML for the target host. By default, compile <page> into a main-thread script.
 
 Options for build:
-  --target lynx       Required target for standalone script-only output.
+  --target lynx       Required target for standalone Lynx XML output.
+  --preserve-page     Keep <page> when the host supports it.
+  --merge-resources   Merge inline scripts per thread and styles in declaration order.
   -o, --output <path> Output path or - for stdout. Omit the input when the current directory contains one .page.lynxml file.`;
 
 function findPage() {
@@ -41,11 +46,14 @@ function findPage() {
 }
 
 function runCheck(file, values) {
-  if (!file || values.target !== undefined || values.output !== undefined) {
+  if (
+    !file || values.target !== undefined || values.output !== undefined
+    || values['preserve-page'] || values['merge-resources']
+  ) {
     throw new Error(usage);
   }
   const source = readFileSync(file === '-' ? 0 : file, 'utf8');
-  const parsed = parseLynxXML(source);
+  const parsed = parseLynxXMLResources(source);
   if (!parsed.success) {
     throw new Error(parsed.error.formattedMessage);
   }
@@ -99,6 +107,10 @@ function runBuild(file, values) {
 
   const result = compileLynxXMLPage(
     readFileSync(input === '-' ? 0 : input, 'utf8'),
+    {
+      preservePage: values['preserve-page'],
+      mergeResources: values['merge-resources'],
+    },
   );
   if (!result.success) throw new Error(result.message);
   if (output === '-') {
@@ -114,6 +126,8 @@ function main() {
     options: {
       help: { type: 'boolean', short: 'h' },
       target: { type: 'string' },
+      'preserve-page': { type: 'boolean' },
+      'merge-resources': { type: 'boolean' },
       output: { type: 'string', short: 'o' },
     },
   });

@@ -29,6 +29,10 @@
       "types": "./dist/bts.d.ts",
       "default": "./dist/bts.js"
     },
+    "./scope": {
+      "types": "./dist/scope.d.ts",
+      "default": "./dist/scope.js"
+    },
     "./iife/mts": "./dist/iife/mts.js",
     "./iife/bts": "./dist/iife/bts.js",
     "./skill": "./skills/lynx-runtime/SKILL.md",

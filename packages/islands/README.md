@@ -40,9 +40,124 @@ Both threads request the resource during render. The background thread shares th
 
 Prop updates reuse the same renderer. Changing `entry.url` or `entry.name` disposes the previous renderer and mounts the new one in the same host view when its resource is ready. When `fallback` is provided, switching between fallback content and the mounted island replaces the host `<view>`, rebinding `ref` and `main-thread:ref`. Changing only `entry.mode` preserves the mounted renderer. Unmounting releases the current instance.
 
+## Script runtimes
+
+Use `@lynx-js/islands/runtime` to write a producer in JavaScript or TypeScript.
+Compilers can generate the same module. Each mount runs setup once with its own
+main-thread API, initial data, listeners and pending flush.
+
+```ts
+import { createIsland } from '@lynx-js/islands/runtime';
+
+export const create = createIsland(runtime => {
+  runtime.onRenderPage((props, options) => {
+    // The host supplies the mount container as options.initPage.
+    draw(options.initPage, props);
+  });
+  runtime.onUpdateData(update);
+  runtime.onDestroy(dispose);
+});
+```
+
+The factory implements the standard `IslandRenderer` lifecycle. The producer
+owns the nodes it adds to the container and removes them on destroy. A page
+adapter can supply a dedicated root. Each update replaces the previous props.
+
+The host submits the tree after synchronous setup, render and prop updates.
+A custom host must submit its batch after updating all renderers. During that
+work the scoped `flushElementTree` and `requestNextFlush` calls leave submission
+to the host. Later message callbacks and other independent updates can flush
+normally. Use the scoped API in shared scripts, since a direct native
+`__FlushElementTree` call bypasses this coordination.
+
+For a paired background entry, pass a shared channel name to
+`createIsland(setup, channel)` and call `createBackgroundIsland(setup, channel)`
+in the background module. Use a distinct channel for each producer. The
+background setup function receives the standard `bindPage()` API for its mount.
+The host signals background readiness before queued messages are delivered.
+
 ## Declarative LynXML
 
 Enable `pluginIslands()` from `@lynx-js/islands/rsbuild` in the producer build.
+
+### Share a script with a standalone page
+
+Load the main-thread Lynx Runtime IIFE as the first synchronous main script.
+The unversioned unpkg URLs below load the latest release by default.
+`pluginIslands()` recognizes both versioned and unversioned Runtime URLs.
+
+```xml
+<lynx engine-version="4.2">
+  <page><text/></page>
+  <script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js"></script>
+  <script thread="main">
+    let count = 0;
+    let label;
+    function draw(data) {
+      __SetAttribute(label, 'text', data.title + ' ' + ++count);
+    }
+    LynxRuntime.onRenderPage((data, options) => {
+      const root = options.initPage || __GetPageElement();
+      label = __GetChildren(root)[0];
+      draw(data);
+    });
+    LynxRuntime.onUpdateData((data, options) => {
+      draw(data);
+      LynxRuntime.flushElementTree(options);
+    });
+  </script>
+</lynx>
+```
+
+The standalone page loads the URL directly. For inline and external Islands,
+the plugin replaces the page runtime URLs with the main or background script
+prebuilt by `@lynx-js/islands`. Both scripts bundle the corresponding factory
+from `@lynx-js/lynx-runtime/scope`.
+Each prebuilt script provides one factory on its module's exports object.
+A version in the URL governs the standalone page.
+On each thread, the loader merges the following scripts in document order
+into one function. Each mount runs that function with its own `LynxRuntime`.
+Later scripts can use earlier declarations, including those from external
+scripts. Avoid duplicate top-level `let` and `const` names within a thread.
+Callbacks retain the mount's scope. Bundled dependencies remain shared.
+
+Initial props, replacement props and cleanup reach `onRenderPage`, `onUpdateData` and
+`onDestroy` respectively. Use the free `LynxRuntime` identifier in these
+scripts. The adapter passes the mounted view through `options.initPage`
+on first render. Save the nodes needed by subsequent updates.
+`__GetPageElement()` still returns the host page and `__GetElementUniqueID(node)`
+returns the native ID of that node. For element creation, use
+`__GetElementUniqueID(__GetPageElement())` as the page ID.
+
+For frames without native `<page>` support, use `compileLynxXMLPage` from
+`@lynx-js/lynx-xml/transform` on the frame output only. The
+[greeting example](../../examples/lynxml-external/xml/greeting.lynxml) sends
+the same source to both builds.
+
+### Share background scripts with a standalone page
+
+Include both runtime URLs as the first synchronous script on each thread.
+The [paired example](./test/fixtures/paired.lynxml) exercises two mounts
+that use the same message names. Business code uses the regular BTS API.
+
+```xml
+<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/bts.js"></script>
+<script thread="background">
+  const page = LynxRuntime.bindPage();
+  page.onMessage('read', () => page.sendMessage('reply', page.getInitData()));
+</script>
+```
+
+The host loads the background module once per resource. Its setup function
+runs for each live mount when the host signals background readiness. Initial
+props, replacement props and messages are delivered in order. Disposing a
+mount releases its subscriptions. The native page event handler stays with
+the host. For a custom host, call `initializeIslandBackground` and signal
+`onBackgroundReady` as described below.
+
+### Custom renderers
+
+Pages without the runtime script use the existing renderer contract.
 A static `<page>` needs no script. For interaction, set `module.exports.create`
 or call `registerIsland(factory)` in the main script. An ESM declaration such as
 `export function create()` is unsupported in declarative LynXML. If the main

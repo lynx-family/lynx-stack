@@ -2,9 +2,7 @@
 
 This package provides the React DOM playground for `@lynx-js/genui`, supporting
 A2UI, OpenUI, MCP Apps, ReactLynx, ReactWeb, Lynx XML, and HTML. Keep shared UI in the Web
-shell and protocol rendering in its preview runtime. Detailed feature conventions
-live in
-[the Playground instructions](../../../.github/genui-playground.instructions.md).
+shell and protocol rendering in its preview runtime.
 
 ## Runtime Architecture
 
@@ -115,8 +113,7 @@ The TOS bucket must allow public reads and CORS from the Playground origin.
 Keep Web URLs on the current Playground host. This protocol has no Lynx runtime
 or native output. Its native-profile Bench adapter compiles source to self-contained
 HTML and uses the shared browser Element Capture flow without TOS publication
-or a screenshot sidecar. See
-[ReactWeb instructions](../../../.github/genui-reactweb.instructions.md).
+or a screenshot sidecar.
 
 ## HTML
 

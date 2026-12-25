@@ -1591,6 +1591,17 @@ describe('cloneElement', () => {
 });
 
 describe('renderMainThread', () => {
+  beforeAll(() => {
+    globalEnvManager.switchToMainThread();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    globalEnvManager.resetEnv();
+    elementTree.clear();
+    snapshotInstanceManager.clear();
+  });
+
   it('should not throw if error - instead it will render an empty page', () => {
     function App() {
       undefined();
@@ -1609,5 +1620,70 @@ describe('renderMainThread', () => {
         cssId="default-entry-from-native:0"
       />
     `);
+  });
+
+  it('should report invalid child object without aborting renderPage or first-screen sync', () => {
+    function BadChild() {
+      return { foo: 'bar', baz: 1 };
+    }
+
+    __root.__jsx = (
+      <view>
+        <text>Hello World</text>
+        <BadChild />
+      </view>
+    );
+
+    const reportErrorSpy = vi.spyOn(lynx, 'reportError');
+    expect(() => renderPage()).not.toThrow();
+    expect(reportErrorSpy).toHaveBeenCalledTimes(1);
+    expect(reportErrorSpy.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(reportErrorSpy.mock.calls[0][0].message).toContain(
+      'Objects are not valid as a child',
+    );
+    expect(reportErrorSpy.mock.calls[0][0].message).toContain('foo');
+    expect(__root.childNodes).toEqual([]);
+    expect(__root.__element_root).toMatchInlineSnapshot(`
+      <page
+        cssId="default-entry-from-native:0"
+      />
+    `);
+    expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledWith([
+      'rLynxFirstScreen',
+      expect.anything(),
+    ]);
+  });
+
+  it('should not insert a non-SnapshotInstance object when a sibling throws', () => {
+    const shallowCopiedElement = Object.assign({}, <text>copied</text>);
+    function BadTree() {
+      return (
+        <>
+          {shallowCopiedElement}
+          <Thrower />
+        </>
+      );
+    }
+    function Thrower() {
+      throw new Error('sibling boom');
+    }
+
+    __root.__jsx = (
+      <view>
+        <BadTree />
+      </view>
+    );
+
+    const reportErrorSpy = vi.spyOn(lynx, 'reportError');
+    expect(() => renderPage()).not.toThrow();
+    expect(reportErrorSpy).toHaveBeenCalledTimes(1);
+    expect(reportErrorSpy.mock.calls[0][0].message).toContain(
+      'Objects are not valid as a child',
+    );
+    expect(__root.childNodes).toEqual([]);
+    expect(globalThis.__OnLifecycleEvent).toHaveBeenCalledWith([
+      'rLynxFirstScreen',
+      expect.anything(),
+    ]);
   });
 });

@@ -607,6 +607,8 @@ export class LynxViewElement extends HTMLElement {
   }
 
   public injectStyleRules?: string[];
+  /** @internal */
+  public inspector?: { reset(notify?: boolean): void };
 
   #disposePromise?: Promise<void>;
 
@@ -637,6 +639,7 @@ export class LynxViewElement extends HTMLElement {
         this.shadowRoot.innerHTML = '';
         this.shadowRoot.adoptedStyleSheets = [];
       }
+      this.inspector?.reset(false);
     };
 
     this.#disposePromise = dispose();
@@ -685,6 +688,12 @@ export class LynxViewElement extends HTMLElement {
           ).then(({ LynxViewInstance }) => {
             const isSSR = this.hasAttribute('ssr');
             if (isSSR) {
+              // Keep the SSR host visible while the client bundle loads; without
+              // the `ssr` attribute, `lynx-view` falls back to `display: none`
+              // until the first `__FlushElementTree()`.
+              if (!this.style.display) {
+                this.style.display = 'flex';
+              }
               this.removeAttribute('ssr');
             }
 

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
 import { createRslib } from '@rslib/core'
@@ -22,7 +22,7 @@ import {
 } from '@rstest/core'
 
 import { pluginLynxConfig } from '@lynx-js/config-rsbuild-plugin'
-import { mountIsland } from '@lynx-js/islands'
+import { initializeIslandBackground, mountIsland } from '@lynx-js/islands'
 import { pluginIslands } from '@lynx-js/islands/rsbuild'
 import { LAYERS, pluginReactLynx } from '@lynx-js/react-rsbuild-plugin'
 import { pluginLynx } from '@lynx-js/rsbuild-plugin'
@@ -1584,6 +1584,70 @@ describe('without a DSL plugin', () => {
     )
   })
 
+  it('shares declarations within each LynXML thread and runs repeated src tags in order', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'lynxml-scripts-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const card = path.join(root, 'card.lynxml')
+    await fs.promises.writeFile(
+      path.join(root, 'theme.css'),
+      '.title { width: 22px; }',
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'init.js'),
+      'steps.push("external") // end',
+    )
+    await fs.promises.writeFile(
+      path.join(root, 'result.js'),
+      'function finish() { return steps.concat("last") }',
+    )
+    await fs.promises.writeFile(
+      card,
+      `<lynx engine-version="3.9">
+        <base href="${pathToFileURL(card).href}"/>
+        <script thread="main">const steps = ["main"] // end</script>
+        <script thread="background">const steps = ["background"]</script>
+        <script thread="main" src="./init.js"/>
+        <style>.title { width: 11px; }</style>
+        <style src="./theme.css"/>
+        <script thread="background" src="./init.js"/>
+        <style>.title { width: 33px; }</style>
+        <script thread="main" src="./result.js"></script>
+        <script thread="background" src="./result.js"></script>
+        <script thread="main" src="./init.js"/>
+        <script thread="main">(function () { module.exports = finish() })()</script>
+        <script thread="background">module.exports = finish()</script>
+      </lynx>`,
+    )
+    await build(defineExternalBundleRslibConfig({
+      id: 'resources',
+      source: { entry: { card } },
+      plugins: [pluginLynx()],
+      output: { minify: true, distPath: { root: path.join(root, 'dist') } },
+    }, { engineVersion: '3.9', enableJsBytecode: false }))
+    const decoded = await decodeTemplate(
+      path.join(root, 'dist/resources.lynx.bundle'),
+    )
+    const sections = decoded['custom-sections']
+    const host = createLynxmlHost()
+    expect(host.runMain(sections['card__main-thread']!)).toEqual([
+      'main',
+      'external',
+      'external',
+      'last',
+    ])
+    expect(host.runBackgroundModule(sections['card']!)).toEqual([
+      'background',
+      'external',
+      'last',
+    ])
+    expect(sections['card:CSS']).toBeDefined()
+    const css = await fs.promises.readFile(
+      path.join(root, 'dist/card/card.css'),
+      'utf8',
+    )
+    expect(css).toMatch(/11px[\s\S]*22px[\s\S]*33px/)
+  })
+
   it('compiles LynXML entries with optional background scripts and styles', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'lynxml-external-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -1602,9 +1666,11 @@ describe('without a DSL plugin', () => {
     const broken = path.join(root, 'broken.lynxml')
     await fs.promises.writeFile(
       broken,
-      `<lynx engine-version="3.9"><page/><script thread="main">
+      `<lynx engine-version="3.9"><page/>
+      <script thread="main">const failure = 'failed before saving root';</script>
+      <script thread="main">
         registerIsland(() => ({
-          render() { throw Error('failed before saving root'); },
+          render() { throw Error(failure); },
           dispose() { throw Error('cleanup failed'); }
         }));
       </script></lynx>`,
@@ -1620,13 +1686,51 @@ describe('without a DSL plugin', () => {
       __dirname,
       '../../../../examples/lynxml-external/xml',
     )
+    const shared = path.join(root, 'shared.lynxml')
+    await fs.promises.writeFile(
+      shared,
+      `<lynx engine-version="3.9">
+        <base href="${pathToFileURL(shared).href}"/>
+        <page><text/></page>
+        <script thread="main" src="https://cdn.jsdelivr.net/npm/@lynx-js/lynx-runtime@1.2.3/dist/iife/mts.js?cache=1"/>
+        <script thread="main">let count = 0;</script>
+        <script thread="main" src="./helpers/setup.js"/>
+        <script thread="main">LynxRuntime.onUpdateData(draw);</script>
+        <style>text { font-size: 12px; }</style>
+      </lynx>`,
+    )
+    await fs.promises.mkdir(path.join(root, 'helpers'))
+    await fs.promises.writeFile(
+      path.join(root, 'helpers/setup.js'),
+      `let label;
+      function draw() {
+        __SetAttribute(label, 'text', LynxRuntime.getInitData().name + '/' + ++count);
+      }
+      LynxRuntime.onRenderPage((data, options) => {
+        label = __GetChildren(options.initPage || __GetPageElement())[0];
+        draw();
+        Promise.resolve().then(() => {
+          __SetClasses(label, LynxRuntime.getInitData().name);
+        });
+      });`,
+    )
     await build(defineExternalBundleRslibConfig({
       source: {
         entry: {
+          shared,
+          paired: path.resolve(
+            __dirname,
+            '../../../islands/test/fixtures/paired.lynxml',
+          ),
+          runtime: path.resolve(
+            __dirname,
+            '../../../islands/test/fixtures/runtime.lynxml',
+          ),
           broken,
           card,
           missing,
           counter: path.join(example, 'counter.lynxml'),
+          greeting: path.join(example, 'greeting.lynxml'),
           math: path.join(example, 'math.lynxml'),
           label: path.join(example, 'label.lynxml'),
           minimal,
@@ -1649,6 +1753,9 @@ describe('without a DSL plugin', () => {
       'counter',
       'counter:CSS',
       'counter__main-thread',
+      'greeting',
+      'greeting:CSS',
+      'greeting__main-thread',
       'label',
       'label:CSS',
       'label__main-thread',
@@ -1659,6 +1766,14 @@ describe('without a DSL plugin', () => {
       'minimal__main-thread',
       'missing',
       'missing__main-thread',
+      'paired',
+      'paired:CSS',
+      'paired__main-thread',
+      'runtime',
+      'runtime__main-thread',
+      'shared',
+      'shared:CSS',
+      'shared__main-thread',
     ])
     expect(sections['math:CSS']).toEqual(
       expect.arrayContaining([expect.any(Number)]),
@@ -1681,10 +1796,15 @@ describe('without a DSL plugin', () => {
     })
     const reportError = rstest.fn()
     rstest.stubGlobal('lynx', {
-      loadScript: (name: string) => counterHost.runMain(sections[name]!),
+      fetchBundle: () => Promise.resolve({ code: 0, url: 'bundle' }),
+      loadScript: (name: string) =>
+        name === 'paired' || name === 'greeting'
+          ? counterHost.runBackgroundModule(sections[name]!)
+          : counterHost.runMain(sections[name]!),
       reportError,
     })
-    rstest.stubGlobal('__GetPageElement', () => ({ id: 1 }))
+    const page = counterHost.runMain('__CreatePage("0", 0)')
+    rstest.stubGlobal('__GetPageElement', () => page)
     rstest.stubGlobal('__GetElementUniqueID', () => 1)
     const container = { ...counterHost.node() }
     expect(() => mountIsland('bundle', 'missing', container, {}))
@@ -1710,6 +1830,115 @@ describe('without a DSL plugin', () => {
     expect(counterHost.rows(container)).toEqual(['Count: 2'])
     second.dispose()
     expect(container.children).toEqual([])
+
+    // The greeting uses the same declarative source as the standalone frame.
+    const greeting = mountIsland('bundle', 'greeting', container, {
+      name: 'Lynx',
+    })
+    expect(counterHost.rows(container)).toEqual(['Hello, Lynx!'])
+    await initializeIslandBackground('bundle', 'greeting')
+    greeting.onBackgroundReady?.({ name: 'Lynx' })
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual([
+      'Hello, Lynx! · BTS 4 letters',
+    ])
+    const beforeGreetingUpdate = counterHost.flush.mock.calls.length
+    greeting.update({ name: 'World' })
+    expect(counterHost.flush).toHaveBeenCalledTimes(beforeGreetingUpdate)
+    expect(counterHost.rows(container)).toEqual(['Hello, World!'])
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual([
+      'Hello, World! · BTS 5 letters',
+    ])
+    expect(counterHost.flush).toHaveBeenCalledTimes(beforeGreetingUpdate + 1)
+    expect(counterHost.flush.mock.calls.at(-1)).toEqual([])
+    expect(counterHost.runMain('__GetPageElement()')).toBe(page)
+    greeting.dispose()
+    counterHost.drain()
+    expect(container.children).toEqual([])
+
+    // The bundle caches the module, but each mount owns its script state.
+    const before = counterHost.flush.mock.calls.length
+    counterHost.runMain('globalThis.LynxRuntime = "host"')
+    expect(sections['runtime__main-thread']).not.toContain('unpkg.com')
+    expect(sections['shared__main-thread']).not.toContain('cdn.jsdelivr.net')
+    const a = mountIsland('bundle', 'runtime', container, { title: 'a' })
+    const b = mountIsland('bundle', 'runtime', container, { title: 'b' })
+    expect(counterHost.rows(container)).toEqual(['1/1/a', '1/1/b'])
+    for (const root of container.children) {
+      expect(root.className).toBe('ready-' + root.id)
+      const label = root.children[0]!
+      expect(label.className).toBe(String(label.id))
+    }
+    a.update({ title: 'next' })
+    expect(counterHost.rows(container)).toEqual(['1/2/next', '1/1/b'])
+    a.dispose()
+    a.dispose()
+    b.update({ title: 'last' })
+    expect(counterHost.rows(container)).toEqual(['1/2/last'])
+    expect(counterHost.flush).toHaveBeenCalledTimes(before + 1)
+    expect(() => mountIsland('bundle', 'runtime', container, { fail: true }))
+      .toThrow('render failed')
+    expect(counterHost.flush).toHaveBeenCalledTimes(before + 2)
+    expect(counterHost.rows(container)).toEqual(['1/2/last'])
+    b.dispose()
+    expect(container.children).toEqual([])
+    expect(counterHost.runMain('LynxRuntime')).toBe('host')
+    expect(counterHost.runMain('typeof renderPage')).toBe('undefined')
+
+    // Inline and external scripts share declarations within each mount.
+    const left = mountIsland('bundle', 'shared', container, { name: 'left' })
+    const right = mountIsland('bundle', 'shared', container, { name: 'right' })
+    right.update({ name: 'updated' })
+    expect(counterHost.rows(container)).toEqual(['left/1', 'right/2'])
+    await Promise.resolve()
+    expect(container.children.map(root => root.children[0]!.className))
+      .toEqual(['left', 'right'])
+    expect(counterHost.runMain('LynxRuntime')).toBe('host')
+    left.dispose()
+    right.dispose()
+
+    // Two mounts reuse a single background module. Messages emitted before
+    // background readiness must retain their original order and destination.
+    expect(sections['paired']).not.toContain('unpkg.com')
+    counterHost.runBackground(
+      'globalThis.retired = []; globalThis.LynxRuntime = "host"',
+    )
+    const one = mountIsland('bundle', 'paired', container, { title: 'one' })
+    const two = mountIsland('bundle', 'paired', container, { title: 'two' })
+    one.update({ title: 'early' })
+    expect(counterHost.pending).toHaveLength(0)
+    await initializeIslandBackground('paired-url', 'paired')
+    await initializeIslandBackground('paired-url', 'paired')
+    // An older host ignores BTS exports. A second URL can also evaluate
+    // the same artifact in this page without installing a second responder.
+    counterHost.runBackgroundModule(sections['paired']!)
+    const alias = mountIsland('other-url', 'paired', container, {
+      title: 'alias',
+    })
+    alias.onBackgroundReady?.({ title: 'alias' })
+    two.onBackgroundReady?.({ title: 'two' })
+    one.onBackgroundReady?.({ title: 'early' })
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual([
+      'one/early/2',
+      'two/two/1',
+      'alias/alias/1',
+    ])
+    alias.dispose()
+    one.dispose()
+    two.update({ title: 'late' })
+    counterHost.drain()
+    expect(counterHost.rows(container)).toEqual(['two/late/2'])
+    expect(counterHost.runBackground('retired')).toEqual(['alias', 'one'])
+    two.dispose()
+    counterHost.drain()
+    expect(counterHost.runBackground('retired')).toEqual([
+      'alias',
+      'one',
+      'two',
+    ])
+    expect(counterHost.runBackground('LynxRuntime')).toBe('host')
 
     const script = sections['math__main-thread']!
     const math = runInNewContext(script, host) as {
@@ -1801,8 +2030,9 @@ describe('without a DSL plugin', () => {
     await fs.promises.writeFile(
       entry,
       `<lynx engine-version="3.9">
-      <script thread="main">require('./probe.js');</script>
-      <script thread="background">require('./probe.js');</script>
+      <base href="${pathToFileURL(entry).href}"/>
+      <script thread="main" src="./probe.js"></script>
+      <script thread="background" src="./probe.js"></script>
     </lynx>`,
     )
     await fs.promises.writeFile(
@@ -1904,10 +2134,16 @@ describe('without a DSL plugin', () => {
       await fs.promises.writeFile(
         entry,
         `<lynx engine-version="3.9">
-<script thread="main">
-const { mountIsland } = require(${JSON.stringify(runtime)});
-module.exports.owner = ${JSON.stringify(owner)};
-registerIsland(() => {
+  <base href="${pathToFileURL(entry).href}"/>
+  <script thread="main" src="./${owner}-main.js"></script>
+  <script thread="background" src="./${owner}-background.js"></script>
+</lynx>`,
+      )
+      await fs.promises.writeFile(
+        path.join(root, `${owner}-main.js`),
+        `import { mountIsland } from ${JSON.stringify(runtime)};
+export const owner = ${JSON.stringify(owner)};
+export function create() {
   let child;
   return {
     render(context, props) {
@@ -1917,15 +2153,14 @@ registerIsland(() => {
     onBackgroundReady(props) { child.onBackgroundReady(props); },
     dispose() { child.dispose(); },
   };
-});
-</script>
-<script thread="background">
-const { initializeIslandBackground } = require(${JSON.stringify(runtime)});
-module.exports.owner = ${JSON.stringify(owner)};
-module.exports.ready = initializeIslandBackground(undefined, 'badge');
-module.exports.initializeAgain = () => initializeIslandBackground('default', 'badge');
-</script>
-</lynx>`,
+}`,
+      )
+      await fs.promises.writeFile(
+        path.join(root, `${owner}-background.js`),
+        `import { initializeIslandBackground } from ${JSON.stringify(runtime)};
+export const owner = ${JSON.stringify(owner)};
+export const ready = initializeIslandBackground(undefined, 'badge');
+export const initializeAgain = () => initializeIslandBackground('default', 'badge');`,
       )
       const config = defineExternalBundleRslibConfig({
         id: owner,

@@ -36,7 +36,10 @@ if (doc.page) {
 Use `lynxml build --target lynx` when a runtime requires a main-thread script to
 create the page. The command replaces the `<page>` section with code that
 creates its elements on the first render. It keeps the original scripts,
-stylesheet, engine version and configuration in a single Lynx XML document.
+stylesheets, engine version and configuration in a single Lynx XML document.
+For repeated sections or external resources, the generated page registration
+uses a separate main script before the original scripts. The compiler preserves
+their order and leaves `src` references for the host to load.
 
 ```sh
 # Build the only .page.lynxml file in the current directory
@@ -51,6 +54,23 @@ lynxml build --target lynx card.page.lynxml -o preview.lynxml
 # Read stdin and write only the compiled XML to stdout
 lynxml build --target lynx - < card.page.lynxml
 ```
+
+Choose compatibility settings for the target SDK. The compiler does not infer
+support from the document's `engine-version`.
+
+| Host support                             | CLI flags after `--target lynx`     | `compileLynxXMLPage` options                   |
+| ---------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| Native page and multiple resources       | `--preserve-page`                   | `{ preservePage: true }`                       |
+| Multiple resources only                  | None (default)                      | `{}`                                           |
+| Native page only                         | `--preserve-page --merge-resources` | `{ preservePage: true, mergeResources: true }` |
+| One script per thread and one stylesheet | `--merge-resources`                 | `{ mergeResources: true }`                     |
+
+With `--preserve-page` alone, the compiler validates the document and returns
+the original XML unchanged. With `--merge-resources`, scripts share one scope
+per thread and styles concatenate in declaration order. Merging requires
+inline resources. Resolve any `src` references in the build tool first.
+Both options also accept script-only input. External bundles still require one
+JavaScript entry per thread.
 
 For automation, pass `-` as the input or output path to use a pipe.
 Errors go to stderr with a nonzero exit code. A failed conversion leaves an
@@ -115,6 +135,25 @@ For documents with repeated blocks or external resources, use
 result includes `resources` in document order. Each entry has a `kind`
 (`main`, `background`, or `style`) and either inline `content` or a resolved
 `src` URL and an `async` flag. Parsing performs no network requests.
+
+Pass the resource list to `transformLynxXMLResources` to remap external
+scripts or styles for one consumer. The resolver receives each URL after
+`<base>` resolution. Inline blocks, declaration order and async flags are
+preserved. The parsed document stays available to other consumers.
+
+```ts
+import { parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
+import { transformLynxXMLResources } from '@lynx-js/lynx-xml/transform';
+
+const doc = parseLynxXMLResources(source);
+if (!doc.success) throw new Error(doc.error.formattedMessage);
+const resources = transformLynxXMLResources(doc.resources, {
+  resolveSrc: (src, resource) =>
+    resource.kind === 'main' && src === 'https://example.org/runtime.js'
+      ? './runtime.js'
+      : src,
+});
+```
 
 Both parse functions expose zero-based UTF-16 half-open source offsets for the
 root `<lynx ...>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) and

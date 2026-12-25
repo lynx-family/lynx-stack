@@ -210,17 +210,31 @@ export class TemplateManager {
     );
   }
 
+  decodeMarkupStyles(
+    sources: MarkupStylesMessage['sources'],
+    enableCSSSelector: boolean,
+    transforms: MarkupStylesMessage['transforms'],
+    entryName?: string,
+  ) {
+    return this.#requestMarkup<DecodedStyleSheet>({
+      type: 'markupStyles',
+      sources,
+      entryName,
+      enableCSSSelector,
+      transforms,
+    });
+  }
+
   async compileMarkupStyles(
     sources: MarkupStylesMessage['sources'],
     enableCSSSelector: boolean,
     transforms: MarkupStylesMessage['transforms'],
   ) {
-    const sheet = await this.#requestMarkup<DecodedStyleSheet>({
-      type: 'markupStyles',
+    const sheet = await this.decodeMarkupStyles(
       sources,
       enableCSSSelector,
       transforms,
-    });
+    );
     const { wasmInstance } = await wasm;
     return wasmInstance.StyleSheetResource.fromDecodedStyleSheet(
       sheet.styleContent,

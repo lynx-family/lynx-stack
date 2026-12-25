@@ -16,7 +16,17 @@ import type { MTSFlushOptions } from '../common/types.js';
  * There is no completion Promise.
  */
 export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostFlushElementTree(
+    globalThis as unknown as HostGlobalScope,
+    options,
+  );
+}
+
+/** @internal */
+export function hostFlushElementTree(
+  host: HostGlobalScope,
+  options?: Readonly<MTSFlushOptions>,
+): void {
   getAliveMTSState(host);
   const flush = host.__FlushElementTree!;
   if (options === undefined) {
@@ -57,7 +67,11 @@ export function flushElementTree(options?: Readonly<MTSFlushOptions>): void {
  * single flush per display frame, or signal layout/paint completion.
  */
 export function requestNextFlush(): void {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostRequestNextFlush(globalThis as unknown as HostGlobalScope);
+}
+
+/** @internal */
+export function hostRequestNextFlush(host: HostGlobalScope): void {
   const state = getAliveMTSState(host);
   if (state.pendingFlush) return;
   const cancel = (): void => {
@@ -66,7 +80,7 @@ export function requestNextFlush(): void {
   const id = host.requestAnimationFrame!(() => {
     if (state.pendingFlush !== cancel) return;
     state.pendingFlush = undefined;
-    flushElementTree();
+    hostFlushElementTree(host);
   });
   state.pendingFlush = cancel;
 }

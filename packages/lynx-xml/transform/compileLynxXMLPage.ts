@@ -3,7 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { lowerLynxXMLPage } from './lowerLynxXMLPage.js';
-import { parseLynxXML } from '../parser/index.js';
+import { groupLynxXMLResources, mergeLynxXMLScripts } from './resources.js';
+import {
+  parseLynxXML,
+  parseLynxXMLResources,
+  validateLynxXMLPage,
+} from '../parser/index.js';
 
 /**
  * A standalone Lynx XML document or a conversion error.
@@ -15,13 +20,35 @@ export type CompileLynxXMLPageResult =
   | { success: false; message: string };
 
 /**
- * Converts a declarative `<page>` document to standalone Lynx XML for runtimes that require a main-thread script.
+ * Selects the compatibility transforms for a standalone Lynx XML document.
  *
- * The generated script registers page creation before the original main-thread
- * script runs. The document retains its engine version, configuration, background
- * script and styles.
+ * @public
+ */
+export interface CompileLynxXMLPageOptions {
+  /**
+   * Keep the declarative `<page>` when the host can create it natively.
+   *
+   * @defaultValue `false`
+   */
+  preservePage?: boolean;
+  /**
+   * Combine inline scripts per thread and styles in declaration order for hosts
+   * that accept only one block of each kind. Resolve external resources first.
+   *
+   * @defaultValue `false`
+   */
+  mergeResources?: boolean;
+}
+
+/**
+ * Prepares a standalone Lynx XML document for the target host.
  *
- * @param source - A Lynx XML document containing a `<page>` section.
+ * By default, the generated script registers page creation before the original
+ * main-thread script runs. Set `preservePage` to keep the original document
+ * unchanged, or `mergeResources` to combine inline resources.
+ *
+ * @param source - A Lynx XML document. Script-only input requires an explicit compatibility option.
+ * @param options - Host compatibility settings, independent of the declared engine version.
  * @returns The converted XML or a message describing the parse or transform error.
  * @example
  * ```ts
@@ -35,40 +62,83 @@ export type CompileLynxXMLPageResult =
  * ```
  * @public
  */
-export function compileLynxXMLPage(source: string): CompileLynxXMLPageResult {
-  const doc = parseLynxXML(source);
+export function compileLynxXMLPage(
+  source: string,
+  options: CompileLynxXMLPageOptions = {},
+): CompileLynxXMLPageResult {
+  const { preservePage = false, mergeResources = false } = options;
+  const doc = parseLynxXMLResources(source);
   if (!doc.success) {
     return { success: false, message: doc.error.formattedMessage };
   }
-  if (!doc.page) {
+  if (!doc.page && !preservePage && !mergeResources) {
     return { success: false, message: 'Expected a <page> section.' };
   }
 
-  const lowered = lowerLynxXMLPage(doc.page);
-  if (!lowered.success) return lowered;
+  let createPage: string | undefined;
+  if (preservePage) {
+    if (doc.page) {
+      const validated = validateLynxXMLPage(doc.page);
+      if (!validated.success) return validated;
+    }
+    if (!mergeResources) return { success: true, xml: source };
+  } else if (doc.page) {
+    const lowered = lowerLynxXMLPage(doc.page);
+    if (!lowered.success) return lowered;
+    // A decoded text node or attribute can contain a literal closing script tag.
+    createPage = lowered.script
+      .replaceAll('</script>', '<\\/script>')
+      .replaceAll('\n', '\n    ');
+  }
 
-  // A decoded text node or attribute can contain a literal closing script tag.
-  const createPage = lowered.script
-    .replaceAll('</script>', '<\\/script>')
-    .replaceAll('\n', '\n    ');
+  const groups = groupLynxXMLResources(
+    doc.resources.filter(resource => resource.src === undefined),
+  );
+  const external = doc.resources.find(resource => resource.src !== undefined);
+  if (mergeResources && external) {
+    return {
+      success: false,
+      message: `Resolve src before merging LynXML resources: ${external.src}`,
+    };
+  }
+  if (
+    !mergeResources && doc.page
+    && (external || Object.values(groups).some(group => group.length > 1))
+  ) {
+    // Preserve base URLs and script boundaries. Register the page before
+    // the original scripts even when they precede the page.
+    const start = doc.rootOpenTagEndOffset;
+    const xml = source.slice(0, start)
+      + `\n  <script thread="main">\n    ${createPage}\n  </script>`
+      + source.slice(start, doc.page.offset)
+      + source.slice(doc.page.endOffset);
+    return { success: true, xml };
+  }
+
+  // All remaining resources are inline. Keep empty sections distinct from absent ones.
+  const scripts = (thread: 'main' | 'background') =>
+    mergeLynxXMLScripts(groups[thread].map(block => block.content));
+  const sections: string[] = [];
+  if (doc.page && preservePage) {
+    sections.push('  ' + source.slice(doc.page.offset, doc.page.endOffset));
+  }
+  if (groups.style.length > 0) {
+    const css = groups.style.map(block => block.content).join('\n');
+    sections.push(`  <style>${css}</style>`);
+  }
+  if (createPage !== undefined || groups.main.length > 0) {
+    const prefix = createPage === undefined ? '' : `\n    ${createPage}\n`;
+    const main = groups.main.length > 0 ? scripts('main') : '  ';
+    sections.push(`  <script thread="main">${prefix}${main}</script>`);
+  }
+  if (groups.background.length > 0) {
+    sections.push(
+      `  <script thread="background">${scripts('background')}</script>`,
+    );
+  }
   const config = doc.config
     ? ` config='${JSON.stringify(doc.config).replaceAll('\'', '\\u0027')}'`
     : '';
-  const sections: string[] = [];
-  if (doc.style !== undefined) {
-    sections.push(`  <style>${doc.style}</style>`);
-  }
-  sections.push(
-    `  <script thread="main">
-    ${createPage}
-${doc.mainThreadScript ?? '  '}</script>`,
-  );
-  if (doc.backgroundThreadScript !== undefined) {
-    sections.push(
-      `  <script thread="background">${doc.backgroundThreadScript}</script>`,
-    );
-  }
-
   const quote = doc.engineVersion.includes('"') ? '\'' : '"';
   const xml = `<!doctype lynx>
 <lynx engine-version=${quote}${doc.engineVersion}${quote}${config}>

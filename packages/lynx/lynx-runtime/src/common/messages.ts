@@ -9,7 +9,7 @@ import type { Unsubscribe } from './types.js';
 /** @internal */
 export interface MultiplexEntry<TCallback> {
   listeners: Map<TCallback, Unsubscribe>;
-  unsubscribeHost: Unsubscribe;
+  unsubscribeHost: (deferDuringDispatch: boolean) => void;
   releaseIfEmpty: () => void;
 }
 
@@ -57,7 +57,11 @@ export function subscribeMultiplexed<
     };
     const created: MultiplexEntry<TCallback> = {
       listeners,
-      unsubscribeHost,
+      unsubscribeHost: deferDuringDispatch => {
+        if (!deferDuringDispatch || dispatching === 0) return unsubscribeHost();
+        // Teardown clears the map immediately, so detach without a membership check.
+        void Promise.resolve().then(unsubscribeHost);
+      },
       releaseIfEmpty: () => {
         if (dispatching === 0) {
           detachIfEmpty();
@@ -92,10 +96,11 @@ export function subscribeMultiplexed<
 /** @internal */
 export function clearMultiplexed<TCallback>(
   subscriptions: MultiplexMap<TCallback>,
+  deferDuringDispatch = false,
 ): void {
   for (const entry of subscriptions.values()) {
     entry.listeners.clear();
-    entry.unsubscribeHost();
+    entry.unsubscribeHost(deferDuringDispatch);
   }
   subscriptions.clear();
 }

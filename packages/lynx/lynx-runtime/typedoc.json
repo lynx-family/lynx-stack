@@ -1,0 +1,9 @@
+{
+  "entryPoints": [
+    "./src/index.ts",
+    "./src/mts.ts",
+    "./src/bts.ts",
+    "./src/scope.ts"
+  ],
+  "tsconfig": "./tsconfig.build.json"
+}

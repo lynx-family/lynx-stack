@@ -8,6 +8,9 @@
     "jsxImportSource": "@lynx-js/react",
     "types": ["@lynx-js/types", "@lynx-js/type-element-api"],
   },
-  "references": [{ "path": "../lynx-xml/tsconfig.build.json" }],
+  "references": [
+    { "path": "../lynx/lynx-runtime/tsconfig.build.json" },
+    { "path": "../lynx-xml/tsconfig.build.json" },
+  ],
   "include": ["src"],
 }
