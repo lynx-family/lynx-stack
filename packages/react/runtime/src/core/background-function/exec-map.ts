@@ -20,9 +20,16 @@ export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> 
   add(worklet: Worklet, kind: 'binding' | 'call' = 'binding'): number | undefined {
     let functions: BackgroundFunctions | undefined;
 
-    function collect(value: unknown): unknown {
+    // Read every capture once. Method getters can mint a new handle on each
+    // read, and a custom toJSON can hide fields or supply different callbacks.
+    function collect(value: unknown, key: string): unknown {
       if (value === null || typeof value !== 'object' || '_wvid' in value) {
         return value;
+      }
+      const { toJSON } = value as { toJSON?: (key: string) => unknown };
+      if (typeof toJSON === 'function') {
+        value = toJSON.call(value, key);
+        if (value === null || typeof value !== 'object') return value;
       }
       if ('_jsFnId' in value) {
         const handle = value as JsFnHandle;
@@ -31,43 +38,26 @@ export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> 
         }
         return value;
       }
-
       if (Array.isArray(value)) {
         const items: unknown[] = value.slice();
         for (let i = 0; i < items.length; i++) {
-          if (typeof items[i] === 'object') items[i] = collect(items[i]);
+          if (typeof items[i] === 'object') items[i] = collect(items[i], String(i));
         }
         return items;
       }
 
-      // A compiled method getter can generate a new handle on each read.
-      // Materialize it once for the wire, copying only the affected path.
-      const source = value as Record<string, unknown>;
-      let result = source;
-      for (const key of Object.keys(source)) {
-        if (result === source && Object.getOwnPropertyDescriptor(source, key)!.get) {
-          result = copyCapture(source);
-        }
-        const child = result[key];
-        const prepared = collect(child);
-        if (prepared !== child) {
-          if (result === source) result = copyCapture(source);
-          result[key] = prepared;
-        }
+      const result = Object.create(null) as Record<string, unknown>;
+      for (const name of Object.keys(value)) {
+        result[name] = collect((value as Record<string, unknown>)[name], name);
       }
       return result;
     }
 
-    const prepared = collect(worklet);
-    if (prepared !== worklet) Object.assign(worklet, prepared);
+    Object.assign(worklet, collect(worklet, ''));
     if (!functions && kind === 'call') return;
     const execId = ++this.counter.lastIndex;
     worklet._execId = execId;
     if (functions) this.set(execId, functions);
     return execId;
   }
-}
-
-function copyCapture(value: Record<string, unknown>): Record<string, unknown> {
-  return Object.assign(Object.create(null), value) as Record<string, unknown>;
 }

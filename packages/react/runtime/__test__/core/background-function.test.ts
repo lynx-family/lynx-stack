@@ -128,6 +128,24 @@ describe('background-function core primitives', () => {
     expect(Object.getOwnPropertyDescriptor(source, 'method')?.get).toBe(getter);
   });
 
+  it('registers only callbacks exposed by the JSON representation of a capture', () => {
+    const map = new BackgroundFunctionExecMap();
+    const hidden = createBackgroundFunctionHandle(vi.fn());
+    const visible = createBackgroundFunctionHandle(vi.fn());
+    class Capture {
+      private data = [1];
+      internal = hidden;
+      toJSON(key: string) {
+        return { key, data: this.data, callback: visible, date: new Date(0) };
+      }
+    }
+    const value = new Capture();
+    const ctx = { _wkltId: 'ctx', _c: { value } };
+    const id = map.add(ctx);
+    expect(JSON.parse(JSON.stringify(ctx))._c).toEqual(JSON.parse(JSON.stringify({ value })));
+    expect(map.get(id!)).toEqual(new Map([[visible._jsFnId, visible._fn]]));
+  });
+
   it('dispatches a background function call and resolves the returned value', async () => {
     const { coreContext, jsContext } = createCrossThreadLynxMock();
     const fn = vi.fn((value: string) => `${value}-from-background`);

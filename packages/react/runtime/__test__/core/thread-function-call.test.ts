@@ -12,6 +12,10 @@ import {
   onFunctionCall,
   resetFunctionCallReturnListener,
 } from '../../src/core/thread-function-call/return-value.js';
+import {
+  resetBackgroundFunctionRuntime,
+  runBackgroundFunction,
+} from '../../src/core/background-function/run-on-background.js';
 import { clearMtsConfigCacheForTesting } from '../../src/core/mts-capability.js';
 
 function createLynxMock() {
@@ -48,6 +52,7 @@ describe('thread-function-call main-thread primitives', () => {
   afterEach(() => {
     takeDelayedRunOnMainThreadData();
     resetFunctionCallReturnListener();
+    resetBackgroundFunctionRuntime();
     clearMtsConfigCacheForTesting();
     vi.unstubAllGlobals();
   });
@@ -117,6 +122,23 @@ describe('thread-function-call main-thread primitives', () => {
     expect(first!.worklet._execId).toEqual(expect.any(Number));
     expect(second!.worklet._execId).toBeGreaterThan(first!.worklet._execId!);
     expect(worklet).not.toHaveProperty('_execId');
+  });
+
+  it('uses the nested callback sent at flush when a queued capture changes', () => {
+    createLynxMock();
+    const runOnMainThread = createRunOnMainThread({ shouldDispatchRunOnMainThreadDirectly: () => false });
+    const oldFn = vi.fn();
+    const newFn = vi.fn();
+    const container = { method: { _wkltId: 'inner', _jsFn: { cb: { _jsFnId: 1, _fn: oldFn } } } };
+    const outer = { _wkltId: 'outer', _c: { container } };
+    void runOnMainThread(outer as unknown as () => void)();
+    container.method = { _wkltId: 'inner', _jsFn: { cb: { _jsFnId: 2, _fn: newFn } } };
+
+    const [{ worklet }] = JSON.parse(JSON.stringify(takeDelayedRunOnMainThreadData()));
+    const handle = worklet._c.container.method._jsFn.cb;
+    runBackgroundFunction({ obj: { ...handle, _execId: worklet._execId }, params: [], resolveId: 1 });
+    expect(newFn).toHaveBeenCalledOnce();
+    expect(oldFn).not.toHaveBeenCalled();
   });
 
   it('queues delayed main-thread calls with the shared payload shape', () => {
