@@ -36,19 +36,30 @@ export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> 
         if (typeof handle._fn === 'function') {
           (functions ??= new Map()).set(handle._jsFnId!, handle._fn);
         }
-        return value;
+        // Preserve compiler-generated handle identity across hydration.
+        if (!('toJSON' in value)) return value;
       }
       if (Array.isArray(value)) {
-        const items: unknown[] = value.slice();
+        // JSON reads array indices directly, regardless of overridden methods.
+        const items: unknown[] = [];
+        items.length = value.length;
         for (let i = 0; i < items.length; i++) {
-          if (typeof items[i] === 'object') items[i] = collect(items[i], String(i));
+          const item: unknown = value[i];
+          items[i] = typeof item === 'object' ? collect(item, String(i)) : item;
         }
         return items;
       }
 
+      if (value instanceof Number || value instanceof Boolean || value instanceof String) {
+        return value.valueOf();
+      }
+
       const result = Object.create(null) as Record<string, unknown>;
       for (const name of Object.keys(value)) {
-        result[name] = collect((value as Record<string, unknown>)[name], name);
+        const child = (value as Record<string, unknown>)[name];
+        // JSON applies toJSON only once per property, even if it returns itself.
+        if (name === 'toJSON' && typeof child === 'function') continue;
+        result[name] = collect(child, name);
       }
       return result;
     }

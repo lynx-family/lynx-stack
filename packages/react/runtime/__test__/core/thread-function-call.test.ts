@@ -141,6 +141,19 @@ describe('thread-function-call main-thread primitives', () => {
     expect(oldFn).not.toHaveBeenCalled();
   });
 
+  it('serializes a queued batch without calling user-defined array methods', () => {
+    createLynxMock();
+    const runOnMainThread = createRunOnMainThread({ shouldDispatchRunOnMainThreadDirectly: () => false });
+    const values = Object.assign([1, 2], { slice: null });
+    for (const data of [values, [3]]) {
+      const worklet = { _wkltId: 'array', _c: { data } };
+      void runOnMainThread(worklet as unknown as () => void)();
+    }
+    const batch = JSON.parse(JSON.stringify(takeDelayedRunOnMainThreadData()));
+    expect(batch[0].worklet._c.data).toEqual([1, 2]);
+    expect(batch[1].worklet._c.data).toEqual([3]);
+  });
+
   it('queues delayed main-thread calls with the shared payload shape', () => {
     createLynxMock();
     const worklet = { _wkltId: 'delayed-main-thread-function' };

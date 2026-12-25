@@ -146,6 +146,28 @@ describe('background-function core primitives', () => {
     expect(map.get(id!)).toEqual(new Map([[visible._jsFnId, visible._fn]]));
   });
 
+  it('keeps boxed primitives and array elements consistent with JSON transport', () => {
+    const values = [Object(7), Object(false), Object('s')];
+    const ctx = { _wkltId: 'ctx', _c: { values } };
+    new BackgroundFunctionExecMap().add(ctx, 'call');
+    expect(JSON.parse(JSON.stringify(ctx))._c.values).toEqual([7, false, 's']);
+  });
+
+  it('does not reapply toJSON to its result or register callbacks from a second projection', () => {
+    const map = new BackgroundFunctionExecMap();
+    const visible = createBackgroundFunctionHandle(vi.fn());
+    const unexpected = createBackgroundFunctionHandle(vi.fn());
+    const second = vi.fn(() => ({ callback: unexpected }));
+    const value = { toJSON: () => ({ callback: visible, toJSON: second }) };
+    const direct = { toJSON: () => ({ ...visible, toJSON: second }) };
+    const ctx = { _wkltId: 'ctx', _c: { value, direct } };
+    const id = map.add(ctx, 'call');
+    const sent = JSON.parse(JSON.stringify(ctx));
+    expect(second).not.toHaveBeenCalled();
+    expect(sent._c.direct._jsFnId).toBe(visible._jsFnId);
+    expect(map.get(id!)?.get(sent._c.value.callback._jsFnId)).toBe(visible._fn);
+  });
+
   it('dispatches a background function call and resolves the returned value', async () => {
     const { coreContext, jsContext } = createCrossThreadLynxMock();
     const fn = vi.fn((value: string) => `${value}-from-background`);
