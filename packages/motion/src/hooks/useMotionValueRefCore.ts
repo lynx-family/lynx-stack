@@ -5,8 +5,8 @@ import { runOnMainThread, useMainThreadRef, useMemo } from '@lynx-js/react';
 import type { MainThreadRef } from '@lynx-js/react';
 import { runWorkletCtx } from '@lynx-js/react/worklet-runtime/bindings';
 import type {
+  ClosureValueType,
   Worklet,
-  WorkletRef,
 } from '@lynx-js/react/worklet-runtime/bindings';
 
 export function useMotionValueRefCore<T, MV>(
@@ -16,19 +16,22 @@ export function useMotionValueRefCore<T, MV>(
   const motionValueRef = useMainThreadRef<MV>();
 
   useMemo(() => {
-    function setMotionValue(value: T) {
+    // ReactLynx can retain the initializer after it runs (#4677). Pass the
+    // per-instance ref as an argument so the closure only captures the factory.
+    function setMotionValue(value: T, target: MainThreadRef<MV | undefined>) {
       'main thread';
-      if (motionValueRef == null) {
+      if (target == null) {
         return;
       }
-      motionValueRef.current ??= make(value);
+      target.current ??= make(value);
     }
     if (__BACKGROUND__) {
-      void runOnMainThread(setMotionValue)(value);
+      void runOnMainThread(setMotionValue)(value, motionValueRef);
     } else {
       // Type assertion needed to bridge between worklet runtime and motion value types
       runWorkletCtx(setMotionValue as unknown as Worklet, [
-        value as WorkletRef<unknown>,
+        value as ClosureValueType,
+        motionValueRef,
       ]);
     }
   }, []);
