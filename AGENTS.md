@@ -48,7 +48,7 @@ pnpm turbo api-extractor -- --local
 ```
 
 Translate new strings in `docs/i18n/zh.json`. Commit changes to that file and
-`etc/*.api.md` reports. Leave generated API pages untracked.
+`packages/**/etc/*.api.md` reports. Leave generated API pages untracked.
 See [docs/README.md](docs/README.md) for the generation and translation workflow.
 
 For changes that require a release, run `pnpm changeset` and commit the resulting
