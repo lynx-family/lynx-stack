@@ -1,5 +1,19 @@
 # @lynx-js/react
 
+## 0.130.2
+
+### Patch Changes
+
+- Validate that host elements in `renderToOpcodes` are `SnapshotInstance` objects before inserting them into the main-thread snapshot tree, and traverse `SnapshotInstance` children via the sibling linked list in `unref`. This prevents invalid child objects from entering the live tree and triggering a secondary `childNodes.forEach` error during cleanup that would mask the original render error and abort first-screen sync (`rLynxFirstScreen`). ([#4650](https://github.com/lynx-family/lynx-stack/pull/4650))
+
+- Register the `'root'` snapshot's spread attribute updater statically in `snapshotManager` instead of lazily patching `snapshotManager.values.get('root').update[0]` inside `<page>`'s `/* @__PURE__ */` IIFE. This fixes a main-thread `TypeError` when `<page>` is rendered only on the background thread (such as inside `<background-only>` or a lazy chunk) and its module is not evaluated on the main thread. ([#4654](https://github.com/lynx-family/lynx-stack/pull/4654))
+
+- Content-hash the `background` custom section of `FetchBundle` lazy bundles (`background.<8-char-sha256>`) and resolve it directly via `lynx.getCustomSectionSync('__sectionMap', bundleName)` in `loadBackgroundBundle`, preventing stale `LynxGroup`-scoped `loadScript` / bytecode cache hits after in-place lazy bundle updates at the same URL. ([#4638](https://github.com/lynx-family/lynx-stack/pull/4638))
+
+- Route background hydration, commits, and teardown through each Snapshot or Element Template root. Keep Snapshot portal updates and Element Template ref operations with their owning root. ([#4542](https://github.com/lynx-family/lynx-stack/pull/4542))
+- Updated dependencies [[`b642f0a`](https://github.com/lynx-family/lynx-stack/commit/b642f0a809a7c37c6e80db3f130f2fe883ce32cc), [`ad4eb81`](https://github.com/lynx-family/lynx-stack/commit/ad4eb81b994d0bced61a6e5c993c009a5312a6cd), [`3f84577`](https://github.com/lynx-family/lynx-stack/commit/3f845773d9b8b8957d24e23006834d2031374de9)]:
+  - @lynx-js/lynx-runtime@0.0.5
+
 ## 0.130.1
 
 ### Patch Changes

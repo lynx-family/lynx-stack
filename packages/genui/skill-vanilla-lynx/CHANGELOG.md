@@ -1,5 +1,16 @@
 # @lynx-js/skill-vanilla-lynx
 
+## 0.2.10
+
+### Patch Changes
+
+- Document host callback reentrancy rules and next-frame flush coalescing across Vanilla Lynx, Lynx Runtime, and GenUI Lynx XML guidance: ([#4634](https://github.com/lynx-family/lynx-stack/pull/4634))
+
+  - `@lynx-js/skill-vanilla-lynx`: Forbid synchronous tree-membership mutations and synchronous flushes inside main-thread scroll, animation, and transition callbacks across `SKILL.md` and `references/{element-events,main-thread,event,lynxml}.md`, add next-frame coalescing and `requestAnimationFrame` deferral patterns (including `0`-based rAF ID checks and teardown cancellation), and add a corresponding outcome eval.
+  - `@lynx-js/genui`: Propagate the shared `element-events.md` callback-reentrancy contract and document `LynxRuntime.requestNextFlush()` for optionless callback-driven UI flushes in the Lynx XML system prompt.
+  - `@lynx-js/lynx-runtime`: Clarify flush routing by update origin (`flushElementTree(options)` vs. `requestNextFlush()`) and synchronous scroll/animation callback non-reentrancy in `skills/lynx-runtime/SKILL.md`.
+- Unify `scripts/check-lynxml.mjs` envelope and `<page>` validation onto `@lynx-js/lynx-xml/parser` (`parseLynxXML` and `validateLynxXMLPage`). The bundled static checker now validates both declarative `<page>` and script-only `.lynxml` documents, aligns section ordering and optional doctype handling with `@lynx-js/lynx-xml/parser` (while standalone Native documents should still start with `<!doctype lynx>`), keeps Native-compatible checks for whitespace-only `engine-version` and literal closing tags with whitespace (such as `</script >` / `</style >`), and retains JavaScript AST, thread-global, and forbidden PAPI checks with mapped `line:column` diagnostics. ([#4623](https://github.com/lynx-family/lynx-stack/pull/4623))
+
 ## 0.2.9
 
 ### Patch Changes
