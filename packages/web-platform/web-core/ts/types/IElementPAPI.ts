@@ -97,6 +97,13 @@ export type AddEventListenerPAPI = (
 
 export type RemoveEventListenerPAPI = AddEventListenerPAPI;
 
+/**
+ * Removes every event binding on one element: handler names and worklets bound
+ * through `__AddEvent`, callbacks bound through `__AddEventListener`, and
+ * global-bind handlers. Descendants are not affected.
+ */
+export type RemoveEventListenersPAPI = (element: HTMLElement) => void;
+
 export type AppendElementPAPI = (
   parent: HTMLElement,
   child: HTMLElement,
@@ -428,6 +435,7 @@ export interface ElementPAPIs {
   __AddEvent: AddEventPAPI;
   __AddEventListener: AddEventListenerPAPI;
   __RemoveEventListener: RemoveEventListenerPAPI;
+  __RemoveEventListeners: RemoveEventListenersPAPI;
   __GetEvent: GetEventPAPI;
   __GetEvents: GetEventsPAPI;
   __SetEvents: SetEventsPAPI;
