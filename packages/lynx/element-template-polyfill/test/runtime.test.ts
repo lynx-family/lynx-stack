@@ -110,14 +110,14 @@ it('serializes nested slots by input index and preserves the raw text UID on upd
   });
 });
 
-it('distinguishes absent, sparse and emptied child slots', () => {
+it('keeps empty groups for declared slots and preserves explicit sparse inputs', () => {
   const { api, text } = setup();
-  const card = api.__CreateElementTemplate('card', null, [], null, -1);
-  const raw = text(-2, 'A');
-  expect(api.__SerializeElementTemplate(card)).toMatchObject({
-    childSlots: null,
+  const empty = api.__CreateElementTemplate('card', null, [], null, -1);
+  expect(api.__SerializeElementTemplate(empty)).toMatchObject({
+    childSlots: [[], []],
   });
-  api.__InsertNodeToElementTemplate(card, 1, raw);
+  const raw = text(-2, 'A');
+  const card = api.__CreateElementTemplate('card', null, [], [null, [raw]], -3);
   expect(api.__SerializeElementTemplate(card)).toMatchObject({
     childSlots: [null, [{ uid: -2 }]],
   });

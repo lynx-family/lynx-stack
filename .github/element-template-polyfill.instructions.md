@@ -6,4 +6,4 @@ Use the JSON definitions emitted by ReactLynx's Element Template transform. Veri
 
 Pass an array to `__SetCSSId` even for one element. The testing environment also accepts single elements, while Web Core requires arrays. Resolve list cell requests against the order submitted in the last flush because Web can defer those requests to a microtask.
 
-Preserve the shape of the child slots passed to Element Template creation during hydration. Follow Native's InitializeChildSlots and SerializeChildSlots when distinguishing sparse entries, explicit empty groups, and slots nested under static elements. Keep any slot wrappers used for ReactLynx fixture snapshots in the test serializer.
+Use the existing ReactLynx fixture outputs as the compatibility baseline. Check hydration commands and the resulting element tree separately. Headless SDK versions can expose different slot names and empty values, so record the runtime version when comparing traces.

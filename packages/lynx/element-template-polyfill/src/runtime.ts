@@ -41,8 +41,7 @@ interface Instance {
   bundleUrl?: string;
   options: Attributes | null;
   slots: Slot[];
-  // Native serializes supplied slots, including holes and explicit empty
-  // arrays. Insertions also populate slots that were initially absent.
+  // Keep explicit slot arrays sparse. Typed hosts can omit child slots.
   childSlots: (Instance[] | null)[] | null;
   parent: Slot | null;
   values: unknown[];
@@ -385,6 +384,9 @@ export function createRuntime(
       };
       if (bundle != null) node.bundleUrl = bundle;
       node.root = build(node, definition);
+      // ReactLynx serializes an empty group for each declared child slot
+      // when a compiled template is created without a child array.
+      node.childSlots ??= node.slots.map(slot => slot.children);
       if (options) {
         node.options = options;
         if ('__listItemPlatformInfo' in options) {
