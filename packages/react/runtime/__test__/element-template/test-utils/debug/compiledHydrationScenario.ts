@@ -9,7 +9,8 @@ import type {
 } from '../../../../src/element-template/protocol/types.js';
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
-import { getRenderedElement, installMockNativePapi } from '../mock/mockNativePapi.js';
+import { serializeToJSX } from './serializer.js';
+import { installMockNativePapi } from '../mock/mockNativePapi.js';
 import type { CompiledFixtureTarget } from './compiledFixtureCompiler.js';
 import { loadCompiledFixturePair } from './compiledFixtureModule.js';
 import { ElementTemplateEnvManager } from './envManager.js';
@@ -28,7 +29,7 @@ export interface CompiledHydrationScenarioResult {
   after: BackgroundElementTemplateInstance;
   before: SerializedEtNode;
   stream: ElementTemplateUpdateCommandStream;
-  renderedText: string | null;
+  renderedJSX: string;
 }
 
 export async function runCompiledHydrationScenario(
@@ -75,7 +76,7 @@ export async function runCompiledHydrationScenario(
     const stream = hydrateBackground(before, after);
     envManager.switchToMainThread();
     applyElementTemplateUpdateCommands(stream, true);
-    return { after, before, stream, renderedText: getRenderedElement(handle).textContent };
+    return { after, before, stream, renderedJSX: serializeToJSX(handle) };
   } finally {
     envManager.switchToBackground();
     lynx.getCoreContext().removeEventListener(ElementTemplateLifecycleConstant.hydrate, onHydrate);

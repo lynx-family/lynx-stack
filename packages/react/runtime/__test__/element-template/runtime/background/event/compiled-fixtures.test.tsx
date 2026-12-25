@@ -476,7 +476,7 @@ describe('Compiled direct event background updates', () => {
     });
 
     updateEvents = [];
-    vi.mocked(__SetAttributeOfElementTemplate).mockClear();
+    lastMock!.mockSetElementTemplateAttributeSlot.mockClear();
     envManager.switchToBackground();
     renderCompiledFixtureOnBackground(backgroundModule, envManager, { label: 'second' });
 

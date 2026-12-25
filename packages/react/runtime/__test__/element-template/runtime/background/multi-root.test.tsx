@@ -26,7 +26,7 @@ import { parseElementTemplateUpdateEventPayload } from '../../../../src/element-
 import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
 import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
-import { registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
+import { registerBuiltinRawTextTemplate } from '../../test-utils/debug/registry.js';
 import { serializeToJSX } from '../../test-utils/debug/serializer.js';
 
 const env = new ElementTemplateEnvManager();
@@ -55,16 +55,8 @@ function createHost(dispatchPatch = vi.fn<(event: ElementTemplateUpdateEvent) =>
 it('hydrates B and applies a setState insertion to B while A waits for its first screen', () => {
   const page = manager.get(0);
   env.switchToMainThread();
-  registerTemplates([{
-    templateId: '_et_container',
-    compiledTemplate: {
-      kind: 'element',
-      type: 'view',
-      children: [{ kind: 'childSlot', type: 'slot', elementSlotIndex: 0 }],
-    },
-  }]);
-  const nativeA = __CreateElementTemplate('_et_container', null, [], null, -1);
-  const nativeB = __CreateElementTemplate('_et_container', null, [], null, -2);
+  const nativeA = __CreateTypedElementTemplate('view', {}, null, -1, null);
+  const nativeB = __CreateTypedElementTemplate('view', {}, null, -2, null);
   elementTemplateRegistry.set(-1, nativeA);
   elementTemplateRegistry.set(-2, nativeB);
   env.switchToBackground();

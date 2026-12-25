@@ -2,12 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { afterEach, vi } from 'vitest';
+import { afterEach, vi, type MockedFunction } from 'vitest';
 
 import { installElementTemplatePolyfill } from '@lynx-js/element-template-polyfill';
 import { initElementTree } from '@lynx-js/testing-environment';
 import type { LynxElement } from '@lynx-js/testing-environment';
 
+import { trackHandle } from './mockNativePapi/identity.js';
 import { clearTemplates, templateRepo } from '../debug/registry.js';
 
 type TemplateHost = Pick<
@@ -69,7 +70,7 @@ function groupSlots(
   if (cursor !== children.length) throw new Error('Rendered children do not match the template slots');
 }
 
-function describeElement(node: Node, includeSlots: boolean): RenderedElement {
+function describeElement(node: Node, includeChildren = true): RenderedElement {
   const element = node as LynxElement;
   const raw = element.nodeType === 3;
   const tag = raw ? 'raw-text' : element.localName;
@@ -91,19 +92,15 @@ function describeElement(node: Node, includeSlots: boolean): RenderedElement {
   const rendered = {
     tag,
     attributes,
-    children: children.map(child => describeElement(child, includeSlots)),
+    children: includeChildren ? children.map(child => describeElement(child)) : [],
     ...(templateId ? { templateId } : {}),
   };
-  if (includeSlots) snapshotSlots.get(node)?.(rendered);
+  if (includeChildren) snapshotSlots.get(node)?.(rendered);
   return rendered;
 }
 
-export function snapshotTree(handle: ElementTemplateHandle): RenderedElement {
-  return describeElement(getRenderedElement(handle), true);
-}
-
-export function renderedTree(handle: ElementTemplateHandle): RenderedElement {
-  return describeElement(getRenderedElement(handle), false);
+function snapshotTree(handle: ElementTemplateHandle): RenderedElement {
+  return describeElement(getRenderedElement(handle));
 }
 
 function formatNode(handle: ElementTemplateHandle): string {
@@ -112,6 +109,13 @@ function formatNode(handle: ElementTemplateHandle): string {
 
 export interface MockNativePapi {
   nativeLog: any[];
+  mockCreateCompiledElementTemplate: MockedFunction<typeof __CreateElementTemplate>;
+  mockCreateTypedElementTemplate: MockedFunction<typeof __CreateTypedElementTemplate>;
+  mockSetAttribute: MockedFunction<typeof __SetAttribute>;
+  mockSetElementTemplateAttributeSlot: MockedFunction<typeof __SetAttributeOfElementTemplate>;
+  mockInsertElementTemplateNodeIntoSlot: MockedFunction<typeof __InsertNodeToElementTemplate>;
+  mockRemoveElementTemplateNodeFromSlot: MockedFunction<typeof __RemoveNodeFromElementTemplate>;
+  mockFlushElementTree: MockedFunction<typeof __FlushElementTree>;
   cleanup: () => void;
 }
 
@@ -134,7 +138,7 @@ export function installMockNativePapi(
   const host = tree as typeof tree & TemplateHost;
 
   // The first element allocated by a create call is its physical root. Observe
-  // Element PAPI without adding test fields to the opaque template handles.
+  // Element PAPI to expose the rendered output to fixture assertions.
   let first: LynxElement | undefined;
   const countElement = tree.countElement.bind(tree);
   tree.countElement = (element, parentId) => {
@@ -149,11 +153,49 @@ export function installMockNativePapi(
     if (listener) eventHandlers.set(listener, handler);
   };
 
-  function recordRoot(name: string, handle: ElementTemplateHandle): ElementTemplateHandle {
+  // Resolve serialized slots without depending on the runtime registry under test.
+  const handlesByUid = new Map<number, ElementTemplateHandle>();
+  // Hydration omits callbacks. Retain list inputs for worklet assertions.
+  const listInputs = new WeakMap<ElementTemplateHandle, Record<string, unknown> | null>();
+
+  function recordRoot(
+    name: string,
+    handle: ElementTemplateHandle,
+    uid: number,
+    typedAttributes?: Record<string, unknown> | null,
+  ): ElementTemplateHandle {
     if (!first) throw new Error('No element created for ' + name);
+    handlesByUid.set(uid, handle);
+    if (name === 'list') listInputs.set(handle, typedAttributes ?? null);
     roots.set(handle, first);
     templateIds.set(first, name);
-    return handle;
+    // Existing fixtures inspect handles directly. Project the rendered tree
+    // and logical slots on demand without maintaining a second tree.
+    const root = first;
+    const serialized = () => host.__SerializeElementTemplate(handle);
+    const attributes = () => {
+      const attrs = describeElement(root, false).attributes;
+      if (name === 'list') {
+        const callbacks = listInputs.get(handle);
+        for (const key of ['component-at-index', 'enqueue-component', 'component-at-indexes']) {
+          if (callbacks?.[key] != null) attrs[key] = callbacks[key];
+        }
+      }
+      return attrs;
+    };
+    Object.defineProperties(handle, {
+      tag: { value: root.nodeType === 3 ? 'raw-text' : root.localName },
+      type: { value: name },
+      attributes: { get: attributes },
+      children: { get: () => snapshotTree(handle).children },
+      __handleId: { value: uid },
+      __options: { get: () => serialized().options },
+      __attributeSlots: { get: () => name === 'list' ? [listInputs.get(handle)] : serialized().attributeSlots },
+      __childSlots: {
+        get: () => serialized().childSlots?.map(group => group?.map(child => handlesByUid.get(child.uid))),
+      },
+    });
+    return trackHandle(handle);
   }
 
   const mockCreateCompiledElementTemplate = vi.fn<typeof __CreateElementTemplate>(
@@ -168,7 +210,7 @@ export function installMockNativePapi(
         options,
       ]);
       first = undefined;
-      const handle = recordRoot(key, host.__CreateElementTemplate(key, url, attrs, children, uid, options));
+      const handle = recordRoot(key, host.__CreateElementTemplate(key, url, attrs, children, uid, options), uid);
       const definition = templateRepo[url == null ? key : url + ':' + key] as CompiledElement | undefined;
       if (definition?.children?.length) {
         snapshotSlots.set(getRenderedElement(handle), element => {
@@ -189,12 +231,13 @@ export function installMockNativePapi(
         options,
       ]);
       first = undefined;
-      return recordRoot(type, host.__CreateTypedElementTemplate(type, attrs, children, uid, options));
+      return recordRoot(type, host.__CreateTypedElementTemplate(type, attrs, children, uid, options), uid, attrs);
     },
   );
   const mockSetElementTemplateAttributeSlot = vi.fn<typeof __SetAttributeOfElementTemplate>((handle, index, value) => {
     nativeLog.push(['__SetAttributeOfElementTemplate', formatNode(handle), index, value]);
     host.__SetAttributeOfElementTemplate(handle, index, value);
+    if (index === 0 && listInputs.has(handle)) listInputs.set(handle, value as Record<string, unknown> | null);
   });
   const mockSetListItemInfoOfTemplate = vi.fn<typeof __SetListItemInfoOfTemplate>((handle, info) => {
     nativeLog.push(['__SetListItemInfoOfTemplate', formatNode(handle), info]);
@@ -249,6 +292,7 @@ export function installMockNativePapi(
   vi.stubGlobal(
     '__SetAttribute',
     vi.fn((element: LynxElement, name: string, value: unknown) => {
+      nativeLog.push(['__SetAttribute', '<' + element.localName + ' />', name, value]);
       if (name.startsWith('data-')) {
         tree.__AddDataset(
           element,
@@ -282,6 +326,13 @@ export function installMockNativePapi(
 
   const result: MockNativePapi = {
     nativeLog,
+    mockCreateCompiledElementTemplate,
+    mockCreateTypedElementTemplate,
+    mockSetAttribute: vi.mocked(globalThis.__SetAttribute),
+    mockSetElementTemplateAttributeSlot,
+    mockInsertElementTemplateNodeIntoSlot,
+    mockRemoveElementTemplateNodeFromSlot,
+    mockFlushElementTree,
     cleanup: (): void => {
       const errorCalls = mockReportError.mock.calls;
       if (clearTemplatesOnCleanup) {

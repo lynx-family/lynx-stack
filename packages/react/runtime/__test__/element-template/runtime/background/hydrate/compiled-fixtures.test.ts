@@ -24,13 +24,13 @@ describe('Compiled background hydrate fixtures', () => {
 
   it('updates nested raw text in place during hydration', async () => {
     const sourcePath = path.join(FIXTURES_DIR, 'children.non-string-raw-text-key-on-main', 'index.tsx');
-    const { before, stream, renderedText } = await runCompiledHydrationScenario({ sourcePath });
+    const { before, stream, renderedJSX } = await runCompiledHydrationScenario({ sourcePath });
     const text = before.childSlots![0]![0]!;
     expect(text.attributeSlots).toEqual(['1']);
     expect(formatElementTemplateUpdateCommands(stream)).toEqual([
       { op: 'setAttribute', targetId: text.uid, attrSlotIndex: 0, value: '2' },
     ]);
-    expect(renderedText).toBe('2');
+    expect(renderedJSX).toBe('<view>\n  <text>\n    <raw-text text="2" />\n  </text>\n</view>');
   });
 
   runFixtureTests({

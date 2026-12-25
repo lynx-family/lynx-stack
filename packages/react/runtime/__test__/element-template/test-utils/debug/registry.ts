@@ -31,10 +31,8 @@ export function registerBuiltinRawTextTemplate(): void {
 export function registerTemplates(templates: unknown[], entry?: string): void {
   for (const template of templates) {
     const { templateId, compiledTemplate } = template as { templateId: string; compiledTemplate: unknown };
-    templateRepo[templateId] = compiledTemplate;
-    if (entry && entry !== '__Card__' && templateId !== BUILTIN_RAW_TEXT_TEMPLATE_ID) {
-      templateRepo[entry + ':' + templateId] = compiledTemplate;
-    }
+    const scoped = entry && entry !== '__Card__' && templateId !== BUILTIN_RAW_TEXT_TEMPLATE_ID;
+    templateRepo[scoped ? entry + ':' + templateId : templateId] = compiledTemplate;
   }
 }
 

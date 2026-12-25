@@ -2,21 +2,29 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { snapshotTree } from '../mock/mockNativePapi.js';
-
-export function serializeToJSX(handle: ElementTemplateHandle): string {
-  return serializeNode(snapshotTree(handle), '');
-}
-
-export function serializeChildrenToJSX(handle: ElementTemplateHandle): string {
-  return snapshotTree(handle).children.map(child => serializeNode(child, '')).join('\n');
-}
-
-function serializeNode(element: ReturnType<typeof snapshotTree>, indent: string): string {
-  const { tag, attributes, children } = element;
-  if (tag === 'slot') {
-    return children.map(child => serializeNode(child, indent)).join('\n');
+export function serializeToJSX(element: any, indent: string = ''): string {
+  if (!element) return '';
+  if (element.type === 'rawText') {
+    return `${indent}<raw-text text="${element.text}" />`;
   }
+
+  const tag = element.tag || element.type || 'unknown';
+  const attributes = { ...(element.attributes || element.parts || element.props || {}) };
+  const children = element.children || [];
+  const slots = element.slots || {};
+
+  const allChildren: any[] = [...children];
+  Object.keys(slots).sort().forEach(slotId => {
+    allChildren.push(...slots[slotId]);
+  });
+
+  if (tag === 'slot') {
+    return allChildren
+      .map((child) => serializeToJSX(child, indent))
+      .filter(Boolean)
+      .join('\n');
+  }
+
   const attrEntries = Object.entries(attributes).sort(([left], [right]) => left.localeCompare(right));
 
   const attrStr = attrEntries
@@ -28,12 +36,12 @@ function serializeNode(element: ReturnType<typeof snapshotTree>, indent: string)
     })
     .join('');
 
-  if (children.length === 0) {
+  if (allChildren.length === 0) {
     return `${indent}<${tag}${attrStr} />`;
   }
 
-  const childrenStr = children
-    .map((child) => serializeNode(child, indent + '  '))
+  const childrenStr = allChildren
+    .map((child) => serializeToJSX(child, indent + '  '))
     .join('\n');
 
   return `${indent}<${tag}${attrStr}>\n${childrenStr}\n${indent}</${tag}>`;

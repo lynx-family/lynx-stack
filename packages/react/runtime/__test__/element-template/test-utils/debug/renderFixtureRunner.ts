@@ -19,11 +19,16 @@ import {
 } from './fixtureRunner.js';
 import { installMockNativePapi } from '../mock/mockNativePapi.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from './registry.js';
-import { serializeChildrenToJSX } from './serializer.js';
+import { serializeToJSX } from './serializer.js';
 
 declare global {
   var __USE_ELEMENT_TEMPLATE__: boolean | undefined;
   var globDynamicComponentEntry: string | undefined;
+}
+
+interface RootNode extends ElementTemplateHandle {
+  type: 'page';
+  children?: unknown[];
 }
 
 interface TransformResult {
@@ -155,7 +160,7 @@ async function runCompiledRenderFixture(options: {
   const installed = installMockNativePapi({ clearTemplatesOnCleanup: true });
   const nativeLog = installed.nativeLog as unknown[];
   const cleanup = installed.cleanup;
-  const root = __CreateTypedElementTemplate('page', null, null, 0, null);
+  const root = __CreateTypedElementTemplate('page', null, null, 0, null) as RootNode;
   if (fixtureConfig.dynamicComponentEntry !== undefined) {
     globalThis.globDynamicComponentEntry = fixtureConfig.dynamicComponentEntry;
   }
@@ -241,7 +246,7 @@ async function runCompiledRenderFixture(options: {
 
       assertOrUpdateTextFile({
         path: expectedPath,
-        actual: serializeChildrenToJSX(root),
+        actual: (root.children ?? []).map(child => serializeToJSX(child)).join('\n'),
         update,
         fixtureName,
         label: 'jsx output',

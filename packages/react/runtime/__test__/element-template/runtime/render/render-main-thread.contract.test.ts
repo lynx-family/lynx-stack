@@ -14,7 +14,7 @@ import {
   registerBuiltinRawTextTemplate,
   registerTemplates,
 } from '../../test-utils/debug/registry.js';
-import { installMockNativePapi, lastMock, renderedTree } from '../../test-utils/mock/mockNativePapi.js';
+import { installMockNativePapi, lastMock } from '../../test-utils/mock/mockNativePapi.js';
 
 describe('renderMainThread contract', () => {
   beforeEach(() => {
@@ -101,7 +101,7 @@ describe('renderMainThread contract', () => {
       uid: -2,
     });
 
-    expect(renderedTree(elementTemplateRegistry.get(-2)!)).toMatchObject({
+    expect(elementTemplateRegistry.get(-2)).toMatchObject({
       attributes: {
         id: 'main',
       },

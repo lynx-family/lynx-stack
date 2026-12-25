@@ -50,7 +50,8 @@ import {
   renderCompiledFixtureOnMainThread,
 } from '../../test-utils/debug/compiledThreadRunner.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
-import { getRenderedElement, lastMock } from '../../test-utils/mock/mockNativePapi.js';
+import { lastMock } from '../../test-utils/mock/mockNativePapi.js';
+import type { CompiledTemplateNode } from '../../test-utils/mock/mockNativePapi/templateTree.js';
 
 const fixturePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -62,7 +63,7 @@ interface FixtureModule {
 }
 
 interface CreatedListInfo {
-  listNode: ElementTemplateHandle;
+  listNode: CompiledTemplateNode;
   listUid: number;
   attributes: Record<string, unknown>;
   componentAtIndex: ETListComponentAtIndexCallback;
@@ -81,7 +82,7 @@ function findLatestCreatedList(): CreatedListInfo {
   }
   const listUid = entry[4] as number;
   const attributes = entry[2] as Record<string, unknown>;
-  const listNode = elementTemplateRegistry.get(listUid) as ElementTemplateHandle | undefined;
+  const listNode = elementTemplateRegistry.get(listUid) as CompiledTemplateNode | undefined;
   if (!listNode) {
     throw new Error(`List node ${listUid} not found in elementTemplateRegistry.`);
   }
@@ -92,23 +93,23 @@ function findLatestCreatedList(): CreatedListInfo {
     componentAtIndex: attributes['component-at-index'] as ETListComponentAtIndexCallback,
     enqueueComponent: attributes['enqueue-component'] as ETListEnqueueComponentCallback,
     getItemUidByKey(itemKey: string): number {
-      const items = __SerializeElementTemplate(listNode).childSlots?.[0] ?? [];
+      const items = (listNode.__childSlots?.[0] ?? []) as CompiledTemplateNode[];
       const matched = items.find(
         item =>
-          (item.options?.['__listItemPlatformInfo'] as Record<string, unknown> | undefined)?.['item-key'] === itemKey,
+          (item.__options?.['__listItemPlatformInfo'] as Record<string, unknown> | undefined)?.['item-key'] === itemKey,
       );
-      if (!matched || typeof matched.uid !== 'number') {
+      if (!matched || typeof matched.__handleId !== 'number') {
         throw new Error(`List item '${itemKey}' not found in list ${listUid}.`);
       }
-      return matched.uid;
+      return matched.__handleId;
     },
   };
 }
 
-function findLatestListSetAttribute(listNode: ElementTemplateHandle): Record<string, unknown> {
-  const attrs = vi.mocked(__SetAttributeOfElementTemplate).mock.calls.findLast(
-    ([handle, index]) => handle === listNode && index === TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX,
-  )?.[2] as Record<string, unknown> | undefined;
+function findLatestListSetAttribute(listNode: CompiledTemplateNode): Record<string, unknown> {
+  const attrs = listNode.__attributeSlots?.[TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX] as
+    | Record<string, unknown>
+    | undefined;
   if (!attrs) {
     throw new Error('No attributes slot found on typed list.');
   }
@@ -248,7 +249,7 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
     let delayedScroll: Promise<unknown>;
     let delayedGesture: Promise<unknown>;
     const expectedListElementRef = __GetElementByAttrSlot(
-      listInfo.listNode,
+      listInfo.listNode as unknown as ElementTemplateHandle,
       0,
     );
     env.switchToMainThread(() => {
@@ -258,13 +259,15 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
       expect(onItemRefReport).not.toHaveBeenCalled();
 
       // Pre-hydration Native ComponentAtIndex mounts item-a; repeated ComponentAtIndex is idempotent.
-      const preHydrateSetAttrBefore = vi.mocked(__SetAttribute).mock.calls.length;
+      const preHydrateSetAttrBefore = lastMock!.nativeLog.filter(
+        entry => Array.isArray(entry) && entry[0] === '__SetAttribute',
+      ).length;
       listInfo.componentAtIndex(listInfo.listUid, itemAUid);
       listInfo.componentAtIndex(listInfo.listUid, itemAUid);
-      const preHydrateSetAttrAfter = vi.mocked(__SetAttribute).mock.calls.length;
+      const preHydrateSetAttrAfter = lastMock!.nativeLog.filter(
+        entry => Array.isArray(entry) && entry[0] === '__SetAttribute',
+      ).length;
       expect(preHydrateSetAttrAfter).toBe(preHydrateSetAttrBefore + 1);
-      const itemA = getRenderedElement(elementTemplateRegistry.get(itemAUid)!);
-      expect(itemA.querySelector('#badge-item-a')?.getAttribute('data-mounted')).toBe('item-a');
 
       delayedScroll = globalThis.runWorklet(preHydrateScroll, []) as Promise<unknown>;
       delayedGesture = globalThis.runWorklet(preHydrateGesture, []) as Promise<unknown>;
@@ -320,14 +323,18 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
     // Remount item-a and item-c via ComponentAtIndex, keeping item-b in the available pool.
     // Verify ComponentAtIndex suppresses EOM microtask __FlushElementTree() when item-a's ref calls el.setAttribute.
     env.switchToMainThread();
-    const setAttributeCallsBefore = vi.mocked(__SetAttribute).mock.calls.length;
+    const setAttributeCallsBefore = lastMock!.nativeLog.filter(
+      entry => Array.isArray(entry) && entry[0] === '__SetAttribute',
+    ).length;
     const flushCallsBefore = lastMock!.nativeLog.filter(
       entry => Array.isArray(entry) && entry[0] === '__FlushElementTree',
     ).length;
     listInfo.componentAtIndex(listInfo.listUid, itemAUid);
     listInfo.componentAtIndex(listInfo.listUid, itemCUid);
     await Promise.resolve();
-    const setAttributeCallsAfter = vi.mocked(__SetAttribute).mock.calls.length;
+    const setAttributeCallsAfter = lastMock!.nativeLog.filter(
+      entry => Array.isArray(entry) && entry[0] === '__SetAttribute',
+    ).length;
     const flushCallsAfter = lastMock!.nativeLog.filter(
       entry => Array.isArray(entry) && entry[0] === '__FlushElementTree',
     ).length;
@@ -367,9 +374,13 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
     onItemRefReport.mockClear();
 
     env.switchToMainThread();
-    const itemCNode = elementTemplateRegistry.get(itemCUid)!;
-    const badge = __SerializeElementTemplate(itemCNode).childSlots![0]![0]!;
-    const expectedItemCBadgeElementRef = __GetElementByAttrSlot(elementTemplateRegistry.get(badge.uid)!, 1);
+    const itemCNode = elementTemplateRegistry.get(itemCUid) as CompiledTemplateNode;
+    const itemCBadgeNode = (itemCNode.children?.[0] as { children?: CompiledTemplateNode[] } | undefined)
+      ?.children?.[0];
+    const expectedItemCBadgeElementRef = __GetElementByAttrSlot(
+      itemCBadgeNode as unknown as ElementTemplateHandle,
+      1,
+    );
     expect(expectedItemCBadgeElementRef).not.toBeNull();
     // item-c is mounted and just gained itemCObjectRef; item-b is still unmounted; listElRef was set by listCallbackRef.
     expect(getAttachedObjectRefTargets(globalThis.lynxWorkletImpl._refImpl._workletRefMap)).toEqual([

@@ -29,7 +29,7 @@ import type {
 } from '../../../../src/element-template/protocol/types.js';
 import { hydrateBackground } from '../../test-utils/debug/hydrate.js';
 import { clearTemplates, registerBuiltinRawTextTemplate, registerTemplates } from '../../test-utils/debug/registry.js';
-import { installMockNativePapi, lastMock, renderedTree } from '../../test-utils/mock/mockNativePapi.js';
+import { installMockNativePapi, lastMock } from '../../test-utils/mock/mockNativePapi.js';
 
 interface CompileOptions {
   isDynamicComponent?: boolean;
@@ -275,8 +275,11 @@ describe('render transform contract', () => {
       ],
     };
 
-    expect(elementTemplateRegistry.get(-1)).toBe(rootRef);
-    expect(renderedTree(rootRef)).toMatchObject(expectedScopedTree);
+    expect(rootRef).toMatchObject({
+      ...expectedScopedTree,
+      __handleId: -1,
+    });
+    expect(elementTemplateRegistry.get(-1)).toMatchObject(expectedScopedTree);
     expect(userTemplateIds).toEqual([
       expect.stringMatching(/^_et_[0-9a-f]{12}$/),
     ]);
@@ -309,8 +312,16 @@ describe('render transform contract', () => {
       },
     );
 
-    expect(elementTemplateRegistry.get(-1)).toBe(rootRef);
-    expect(renderedTree(rootRef)).toMatchObject({ tag: 'view', attributes: { id: 'lazy' } });
+    expect(rootRef).toMatchObject({
+      tag: 'view',
+      attributes: {
+        id: 'lazy',
+      },
+      __handleId: -1,
+    });
+    expect(elementTemplateRegistry.get(-1)).toMatchObject({
+      attributes: { id: 'lazy' },
+    });
     expect(userTemplateIds).toEqual([
       expect.stringMatching(/^_et_[0-9a-f]{12}$/),
     ]);
@@ -343,12 +354,27 @@ describe('render transform contract', () => {
       && entry[1] === 'list'
     ) as unknown[];
 
-    expect(renderedTree(rootRef)).toMatchObject({ tag: 'list', attributes: { id: 'feed' } });
+    expect(rootRef).toMatchObject({
+      tag: 'list',
+      attributes: {
+        id: 'feed',
+        'component-at-index': expect.any(Function),
+        'enqueue-component': expect.any(Function),
+      },
+      __handleId: -2,
+      __childSlots: [[expect.objectContaining({
+        tag: 'list-item',
+        __handleId: -1,
+        __options: { __listItemPlatformInfo: { 'item-key': 'first' } },
+      })]],
+      __options: {},
+    });
     expect(typedCreateLog[2]).toEqual(expect.objectContaining({
       id: 'feed',
       'component-at-index': expect.any(Function),
       'enqueue-component': expect.any(Function),
     }));
+    expect(rootRef).not.toHaveProperty('attributes.component-at-indexes');
     expect(typedCreateLog[2]).not.toHaveProperty('component-at-indexes');
     expect(typedCreateLog[2]).not.toHaveProperty('css-id');
     expect(typedCreateLog[3]).toEqual([[expect.objectContaining({ tag: 'list-item' })]]);
@@ -545,16 +571,16 @@ describe('render transform contract', () => {
       `,
     );
 
-    const items = __SerializeElementTemplate(rootRef).childSlots?.[0] ?? [];
+    const items = (rootRef as { __childSlots?: Array<Array<Record<string, unknown>>> }).__childSlots?.[0] ?? [];
     expect(items).toHaveLength(2);
-    expect(items[0]?.attributeSlots).toEqual(['old', 'cls']);
-    expect(items[0]?.options).toEqual({
+    expect(items[0]?.__attributeSlots).toEqual(['old', 'cls']);
+    expect(items[0]?.__options).toEqual({
       __listItemPlatformInfo: { 'item-key': 'old' },
     });
 
     expect(trace).toEqual(['getProps', 'getter', 'getClass', 'getChild']);
-    expect(items[1]?.attributeSlots).toEqual([{ 'item-key': 'spread-1' }, 'row']);
-    expect(items[1]?.options).toEqual({
+    expect(items[1]?.__attributeSlots).toEqual([{ 'item-key': 'spread-1' }, 'row']);
+    expect(items[1]?.__options).toEqual({
       __listItemPlatformInfo: { 'item-key': 'spread-1' },
     });
   });

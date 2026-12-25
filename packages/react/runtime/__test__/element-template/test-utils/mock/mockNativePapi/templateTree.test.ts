@@ -48,7 +48,7 @@ describe('Element Template polyfill over Element PAPI', () => {
       'list',
       {
         'component-at-index': callback,
-        id: 'feed',
+        'update-list-info': { insertAction: [] },
       },
       [[child]],
       1,
@@ -56,7 +56,7 @@ describe('Element Template polyfill over Element PAPI', () => {
     );
     expect(__SerializeElementTemplate(list)).toEqual({
       tag: 'list',
-      attributes: { id: 'feed' },
+      attributes: { 'update-list-info': { insertAction: [] } },
       childSlots: [[{ templateKey: '_et_builtin_raw_text', attributeSlots: ['row'], childSlots: [], uid: 2 }]],
       uid: 1,
       options: { estimatedHeight: 80 },
