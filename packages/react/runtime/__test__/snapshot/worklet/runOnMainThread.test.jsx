@@ -114,7 +114,9 @@ describe('runOnMainThread', () => {
 
     runOnMainThread(worklet)();
 
-    expect(worklet._execId).toEqual(expect.any(Number));
+    const sent = JSON.parse(lynx.getCoreContext().dispatchEvent.mock.calls.at(-1)[0].data);
+    expect(sent.worklet._execId).toEqual(expect.any(Number));
+    expect(worklet).not.toHaveProperty('_execId');
   });
 
   it('should get return value', async () => {

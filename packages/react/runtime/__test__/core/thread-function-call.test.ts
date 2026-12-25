@@ -94,7 +94,7 @@ describe('thread-function-call main-thread primitives', () => {
     });
   });
 
-  it('registers background function handles in main-thread function ctx', () => {
+  it('keeps a separate execution id for each queued call of the same function', () => {
     createLynxMock();
     const worklet = {
       _wkltId: 'main-thread-function-with-background-function',
@@ -109,9 +109,14 @@ describe('thread-function-call main-thread primitives', () => {
       shouldDispatchRunOnMainThreadDirectly: () => false,
     });
 
-    void runOnMainThread(worklet as unknown as () => void)();
+    const invoke = runOnMainThread(worklet as unknown as () => void);
+    void invoke();
+    void invoke();
 
-    expect(worklet._execId).toEqual(expect.any(Number));
+    const [first, second] = takeDelayedRunOnMainThreadData();
+    expect(first!.worklet._execId).toEqual(expect.any(Number));
+    expect(second!.worklet._execId).toBeGreaterThan(first!.worklet._execId!);
+    expect(worklet).not.toHaveProperty('_execId');
   });
 
   it('queues delayed main-thread calls with the shared payload shape', () => {

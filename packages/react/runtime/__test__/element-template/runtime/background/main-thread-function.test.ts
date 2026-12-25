@@ -226,6 +226,7 @@ describe('ElementTemplate runOnMainThread', () => {
 
   it('registers background function handles inside main-thread function ctx', () => {
     pageElementTemplateRoot.hydrated = true;
+    const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
     const worklet = {
       _wkltId: 'with-background-function',
       _jsFn: {
@@ -238,7 +239,9 @@ describe('ElementTemplate runOnMainThread', () => {
 
     void runOnMainThread(worklet as unknown as () => void)();
 
-    expect(worklet._execId).toEqual(expect.any(Number));
+    const sent = JSON.parse(dispatch.mock.calls.at(-1)![0].data);
+    expect(sent.worklet._execId).toEqual(expect.any(Number));
+    expect(worklet).not.toHaveProperty('_execId');
   });
 
   it('clears the return listener when background function runtime resets', () => {
