@@ -17,6 +17,7 @@ mkdirSync(new URL('../etc/', import.meta.url), { recursive: true });
 const reports = {
   index: 'islands',
   'react/index': 'islands-react',
+  'runtime/index': 'islands-runtime',
   'rsbuild/index': 'islands-rsbuild',
 };
 for (const [entry, name] of Object.entries(reports)) {

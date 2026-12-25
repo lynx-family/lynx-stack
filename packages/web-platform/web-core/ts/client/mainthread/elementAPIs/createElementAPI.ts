@@ -62,6 +62,38 @@ const {
   set_inline_styles_in_key_value_vec,
 } = wasmInstance;
 
+// List callbacks address the last submitted order. If several updates arrive
+// before the microtask, only mount rows that survive at their final positions.
+function mergeListUpdates(
+  childCount: number,
+  updates: UpdateListInfoAttributeValue[],
+): UpdateListInfoAttributeValue {
+  if (updates.length === 1) return updates[0]!;
+
+  // Each entry is an original DOM index, or null for a pending insertion.
+  let rows: (number | null)[] = Array.from({ length: childCount }, (_, i) => i);
+  for (const { removeAction, insertAction } of updates) {
+    const removed = new Set(removeAction);
+    const retained = rows.filter((_, i) => !removed.has(i));
+    const inserted = new Set(insertAction.map(action => action.position));
+    let next = 0;
+    rows = Array.from(
+      { length: retained.length + inserted.size },
+      (_, i) => inserted.has(i) ? null : retained[next++]!,
+    );
+  }
+  const retained = new Set(rows);
+  const removeAction: number[] = [];
+  const insertAction: { position: number }[] = [];
+  for (let i = 0; i < childCount; i++) {
+    if (!retained.has(i)) removeAction.push(i);
+  }
+  rows.forEach((row, position) => {
+    if (row === null) insertAction.push({ position });
+  });
+  return { removeAction, insertAction };
+}
+
 function dispatchLynxViewLoadEvent(
   host: HTMLElement & { url?: string },
   timing?: Record<string, number>,
@@ -99,6 +131,10 @@ export function createElementAPI(
     config_enable_css_selector,
   );
   let page: DecoratedHTMLElement | undefined = undefined;
+  const pendingListUpdates = new WeakMap<
+    HTMLElement,
+    UpdateListInfoAttributeValue[]
+  >();
   const timingFlags: string[] = [];
   let disposed = false;
 
@@ -467,9 +503,21 @@ export function createElementAPI(
     },
     __SetAttribute(element, name, value) {
       if (name === 'update-list-info') {
-        const { insertAction, removeAction } =
-          value as UpdateListInfoAttributeValue;
+        const update = value as UpdateListInfoAttributeValue;
+        const pending = pendingListUpdates.get(element);
+        if (pending) {
+          pending.push(update);
+          return;
+        }
+        const updates = [update];
+        pendingListUpdates.set(element, updates);
         queueMicrotask(() => {
+          pendingListUpdates.delete(element);
+          if (disposed) return;
+          const { insertAction, removeAction } = mergeListUpdates(
+            element.children.length,
+            updates,
+          );
           const componentAtIndex =
             (element as DecoratedHTMLElement).componentAtIndex;
           const enqueueComponent =

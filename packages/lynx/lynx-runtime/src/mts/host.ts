@@ -33,7 +33,7 @@ export type MTSSingleOwnerKey = 'processData' | 'getPageData';
 /** @internal */
 export interface MTSHostState {
   destroyed: boolean;
-  hasDestroyProxy: boolean;
+  canObserveDestroy: boolean;
   destroyListeners: Map<() => void, Unsubscribe>;
   jsContext?: HostContextProxy | undefined;
   globalProps: Record<string, unknown>;
@@ -48,6 +48,11 @@ export interface MTSHostState {
   >;
   reloadListeners: Map<
     (data: Record<string, unknown>, options: MTSReloadOptions) => void,
+    Unsubscribe
+  >;
+  // Older copies sharing this page through Symbol.for lack this phase.
+  scopeGlobalPropsListeners?: Map<
+    (props: Record<string, unknown>) => void,
     Unsubscribe
   >;
   globalPropsListeners: Map<
@@ -91,16 +96,27 @@ const noop = (): void => {
 };
 
 /** @internal */
-export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
-  return (
-    (host as HostWithMTSStateMap)[MTS_STATE_MAP_SYMBOL]?.get(
-      host.lynx ?? host,
-    )?.destroyed === true
+export function getMTSHostState(
+  host: HostGlobalScope,
+): MTSHostState | undefined {
+  return (host as HostWithMTSStateMap)[MTS_STATE_MAP_SYMBOL]?.get(
+    host.lynx ?? host,
   );
 }
 
 /** @internal */
-export function initMTSHostState(host: HostGlobalScope): MTSHostState {
+export function isMTSHostDestroyed(host: HostGlobalScope): boolean {
+  return getMTSHostState(host)?.destroyed === true;
+}
+
+/**
+ * On first initialization, a host can capture the same teardown used by native destruction.
+ * @internal
+ */
+export function initMTSHostState(
+  host: HostGlobalScope,
+  registerDestroy?: (destroy: () => void) => void,
+): MTSHostState {
   const mtsStateMap = getMTSStateMap(host);
   const key = host.lynx ?? host;
   const existing = mtsStateMap.get(key);
@@ -109,13 +125,15 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
   const nativeProxy = host.lynx?.getNative?.();
   const state: MTSHostState = {
     destroyed: false,
-    hasDestroyProxy: nativeProxy !== undefined,
+    canObserveDestroy: nativeProxy !== undefined
+      || registerDestroy !== undefined,
     destroyListeners: new Map(),
     globalProps: {},
     initData: {},
     renderListeners: new Map(),
     updateListeners: new Map(),
     reloadListeners: new Map(),
+    scopeGlobalPropsListeners: new Map(),
     globalPropsListeners: new Map(),
     slots: {},
   };
@@ -177,9 +195,20 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     if (state.destroyed) return;
     rebindHost();
     const normalizedData = data ?? {};
-    dispatchListeners(state.globalPropsListeners, (listener) => {
-      listener(normalizedData, options);
+    const notifyPage = () =>
+      dispatchListeners(state.globalPropsListeners, listener => {
+        listener(normalizedData, options);
+      });
+    const scopes = state.scopeGlobalPropsListeners;
+    if (!scopes || scopes.size === 0) return notifyPage();
+
+    // Page callbacks may submit immediately. Finish all scoped draws first,
+    // even if one throws, and keep native submission options on the page.
+    const draws = [...scopes].map(([draw, registration]) => () => {
+      if (scopes.get(draw) === registration) draw(normalizedData);
     });
+    draws.push(notifyPage);
+    invokeAll(draws);
   };
 
   // Install global entrypoints and placeholders upfront so C++ GetAndCall (try_call = false)
@@ -219,8 +248,8 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
     listen(NATIVE_EVENT_UPDATE_GLOBAL_PROPS, onGlobalPropsInput);
   }
 
-  if (nativeProxy) {
-    const onNativeDestroy = (): void => {
+  if (state.canObserveDestroy) {
+    const destroy = (): void => {
       if (state.destroyed) return;
       state.globalProps = host.lynx?.__globalProps ?? state.globalProps;
       state.destroyed = true;
@@ -244,6 +273,7 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
         state.renderListeners.clear();
         state.updateListeners.clear();
         state.reloadListeners.clear();
+        state.scopeGlobalPropsListeners?.clear();
         state.globalPropsListeners.clear();
         state.destroyListeners.clear();
         if (
@@ -260,16 +290,14 @@ export function initMTSHostState(host: HostGlobalScope): MTSHostState {
           host.getPageData = defaultGetPageData;
         }
         state.slots.getPageData = undefined;
-        nativeProxy.removeEventListener(
+        nativeProxy?.removeEventListener(
           NATIVE_EVENT_DESTROY_LIFETIME,
-          onNativeDestroy,
+          destroy,
         );
       }
     };
-    nativeProxy.addEventListener(
-      NATIVE_EVENT_DESTROY_LIFETIME,
-      onNativeDestroy,
-    );
+    nativeProxy?.addEventListener(NATIVE_EVENT_DESTROY_LIFETIME, destroy);
+    registerDestroy?.(destroy);
   }
 
   return state;
@@ -321,8 +349,16 @@ export function isDestroyed(): boolean {
  * @since Lynx 3.4 (safe no-op when host lacks `lynx.getNative()`)
  */
 export function onDestroy(listener: () => void): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
-  if (!state.hasDestroyProxy) {
+  return hostOnDestroy(globalThis as unknown as HostGlobalScope, listener);
+}
+
+/** @internal */
+export function hostOnDestroy(
+  host: HostGlobalScope,
+  listener: () => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
+  if (!state.canObserveDestroy) {
     return noop;
   }
   return subscribeListener(state.destroyListeners, listener);

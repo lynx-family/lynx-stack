@@ -11,6 +11,7 @@
 
 export {
   compileLynxXMLPage,
+  type CompileLynxXMLPageOptions,
   type CompileLynxXMLPageResult,
 } from './compileLynxXMLPage.js';
 export {
@@ -18,3 +19,9 @@ export {
   type LowerLynxXMLPageResult,
   lowerLynxXMLView,
 } from './lowerLynxXMLPage.js';
+export {
+  type TransformLynxXMLResourcesOptions,
+  groupLynxXMLResources,
+  mergeLynxXMLScripts,
+  transformLynxXMLResources,
+} from './resources.js';

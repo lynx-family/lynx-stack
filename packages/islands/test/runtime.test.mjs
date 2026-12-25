@@ -9,6 +9,7 @@ import { afterEach, beforeEach, rstest, test } from '@rstest/core';
 let initializeIslandBackground;
 let mountIsland;
 let requestIslandBundle;
+let registerInlineIsland;
 
 function loadRuntime() {
   rstest.resetModules();
@@ -35,6 +36,7 @@ beforeEach(async () => {
   ({
     initializeIslandBackground,
     mountIsland,
+    registerInlineIsland,
     requestIslandBundle,
   } = await loadRuntime());
   const page = { id: 0 };
@@ -660,4 +662,28 @@ test('mountIsland passes emit into render context and resolves sync, async, and 
     },
   );
   assert.deepEqual(await asyncEmit({ type: 'ping' }), { echoed: 'ping' });
+});
+
+test('mounts a plain JavaScript producer with the host container as its root', async () => {
+  const { createIsland } = await import('@lynx-js/islands/runtime');
+  const container = {};
+  const calls = [];
+  const create = createIsland(runtime => {
+    runtime.onRenderPage((data, options) =>
+      calls.push([options.initPage, data])
+    );
+    runtime.onUpdateData(data => calls.push(data));
+    runtime.onDestroy(() => calls.push('disposed'));
+  });
+  registerInlineIsland('plain-script', () => ({ create }));
+  const renderer = mountIsland('default', 'plain-script', container, {
+    title: 'one',
+  });
+  renderer.update({ title: 'two' });
+  renderer.dispose();
+  assert.deepEqual(calls, [
+    [container, { title: 'one' }],
+    { title: 'two' },
+    'disposed',
+  ]);
 });

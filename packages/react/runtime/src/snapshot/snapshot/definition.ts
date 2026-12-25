@@ -67,7 +67,16 @@ export const snapshotManager: {
           /* v8 ignore stop */
           return [__page!];
         },
-        update: [],
+        update: [
+          (ctx, index, oldValue) => {
+            /* v8 ignore start */
+            if (__JS__ && !__DEV__) {
+              return;
+            }
+            /* v8 ignore stop */
+            updateSpread(ctx, index, oldValue as Record<string, unknown> | null | undefined, 0, false);
+          },
+        ],
         slot: __DynamicPartChildren_0,
         isListHolder: false,
         cssId: 0,

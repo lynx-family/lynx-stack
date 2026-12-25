@@ -1,16 +1,17 @@
 # Inline and external LynXML Islands in a ReactLynx host
 
-The [ReactLynx host](./src/App.jsx) shows six Islands with the same renderer
+The [ReactLynx host](./src/App.jsx) shows seven Islands with the same renderer
 contract, `fallback` handling (`loading` and `error` states with `retry`), and different resource locations:
 
-| Island    | Resource                         | Loading                                                                                                      |
-| --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `counter` | `counter.lynx.bundle`            | Uses `<page>` for the initial UI and updates a text node when the host increments the count                  |
-| `format`  | Compiled into `host.lynx.bundle` | Available with the host; emits one-way `context.emit` events to `onEvent` and renders host state via `props` |
-| `label`   | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                                                |
-| `math`    | `math.lynx.bundle`               | Default `async`, emitting `context.emit` events and awaiting the async `onEvent` return value                |
-| `slow`    | `/slow/label.lynx.bundle`        | Default `async` delayed by 2.5s in the dev server to showcase the `loading` fallback                         |
-| `missing` | `missing.lynx.bundle` (404)      | Demonstrates `fallback` transitioning from `loading` to `error` with `retry()`                               |
+| Island     | Resource                         | Loading                                                                                                      |
+| ---------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `counter`  | `counter.lynx.bundle`            | Uses `<page>` for the initial UI and updates a text node when the host increments the count                  |
+| `greeting` | `greeting.lynx.bundle`           | Uses the same XML as the adjacent native frame and receives the same name                                    |
+| `format`   | Compiled into `host.lynx.bundle` | Available with the host; emits one-way `context.emit` events to `onEvent` and renders host state via `props` |
+| `label`    | `label.lynx.bundle`              | Explicit `mode: 'sync'`, waiting up to five seconds on Native                                                |
+| `math`     | `math.lynx.bundle`               | Default `async`, emitting `context.emit` events and awaiting the async `onEvent` return value                |
+| `slow`     | `/slow/label.lynx.bundle`        | Default `async` delayed by 2.5s in the dev server to showcase the `loading` fallback                         |
+| `missing`  | `missing.lynx.bundle` (404)      | Demonstrates `fallback` transitioning from `loading` to `error` with `retry()`                               |
 
 The [host build](./rsbuild.config.js) declares `format.lynxml` as an inline
 resource. Application code references its name without importing the XML file:
@@ -33,14 +34,15 @@ executes, `onBackgroundReady` requests an uppercase title. Host resources do not
 use the external `mode` policy.
 
 The [resource build](./rslib.config.js) uses
-`defineExternalBundleRslibConfig` for the three external resources. Each bundle
+`defineExternalBundleRslibConfig` for the four external resources. Each bundle
 takes its engine version from its XML entry.
 
-| Bundle                | Main-thread section                            | Background section         | Stylesheet    |
-| --------------------- | ---------------------------------------------- | -------------------------- | ------------- |
-| `counter.lynx.bundle` | `counter__main-thread` exports `create`        | Empty entry                | `counter:CSS` |
-| `math.lynx.bundle`    | `math__main-thread` exports `create` and `add` | `math` exports `multiply`  | `math:CSS`    |
-| `label.lynx.bundle`   | `label__main-thread` exports `create`          | Handles uppercase requests | `label:CSS`   |
+| Bundle                 | Main-thread section                                 | Background section         | Stylesheet     |
+| ---------------------- | --------------------------------------------------- | -------------------------- | -------------- |
+| `counter.lynx.bundle`  | `counter__main-thread` exports `create`             | Empty entry                | `counter:CSS`  |
+| `greeting.lynx.bundle` | `greeting__main-thread` binds the runtime per mount | Counts letters in the name | `greeting:CSS` |
+| `math.lynx.bundle`     | `math__main-thread` exports `create` and `add`      | `math` exports `multiply`  | `math:CSS`     |
+| `label.lynx.bundle`    | `label__main-thread` exports `create`               | Handles uppercase requests | `label:CSS`    |
 
 The label can participate in the host's first frame if its synchronous load
 succeeds within the wait budget. A timeout continues asynchronously. The math
@@ -53,8 +55,26 @@ To rebuild external resources, run
 `pnpm --filter @lynx-js/example-lynxml-external dev:resources` alongside the host
 `dev` command. Changes to the inline format resource are watched by the host
 build itself. Reload the host after editing a resource. Production output contains
-`host.lynx.bundle`, `counter.lynx.bundle`, `math.lynx.bundle` and `label.lynx.bundle`.
+`host.lynx.bundle`, `counter.lynx.bundle`, `greeting.frame.lynxml`, `greeting.lynx.bundle`, `math.lynx.bundle` and `label.lynx.bundle`.
 Format stays inside the host bundle.
+
+## Compare a frame and an Island
+
+In **One XML, two renderers**, tap **Change name**. Both greetings switch
+between `Hello, Lynx! · BTS 4 letters` and `Hello, World! · BTS 5 letters`.
+Both use [greeting.lynxml](./xml/greeting.lynxml).
+
+- The native `<frame>` loads `greeting.frame.lynxml` and receives `data={{ name }}`.
+  The [host build](./rsbuild.config.js) uses `compileLynxXMLPage` to generate
+  page creation code for hosts that do not support `<page>` yet.
+  Use a host with native LynXML and external script support and network access to unpkg.
+- The `<Island>` loads the compiled `greeting.lynx.bundle` and receives
+  `props={{ name }}`. The default `pluginIslands()` recognizes both runtime
+  URLs and supplies a separate runtime per mount.
+
+The main thread renders the greeting immediately and sends the name to the
+background thread. When the reply arrives, the main thread appends the letter
+count only if the name still matches. Both renderers use the same scripts.
 
 ## Inspect the compiled counter
 
@@ -81,7 +101,7 @@ user cleanup. A static `<page>` can omit the main script entirely.
 
 The [label entry](./xml/label.lynxml) calls `registerIsland(factory)` in its
 main script when `__ISLAND__` is true. The Rslib configuration applies
-`pluginIslands()` from `@lynx-js/islands/rsbuild` to all three external bundles,
+`pluginIslands()` from `@lynx-js/islands/rsbuild` to all four external bundles,
 and the host Rsbuild configuration applies `pluginIslands({ inline })` to the
 inline format entry. The plugin defines the `__ISLAND__` boolean flag at build
 time for both threads.

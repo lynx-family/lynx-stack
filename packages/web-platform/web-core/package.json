@@ -16,6 +16,11 @@
       "import": "./dist/animax.js",
       "default": "./dist/animax.js"
     },
+    "./cdp": {
+      "types": "./dist/cdp/index.d.ts",
+      "import": "./dist/cdp/index.js",
+      "default": "./dist/cdp/index.js"
+    },
     "./encode": {
       "types": "./dist/encode/index.d.ts",
       "browser": "./dist/encode/index.js",

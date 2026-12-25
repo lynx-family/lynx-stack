@@ -1,0 +1,32 @@
+<lynx engine-version="3.9">
+  <page><text/></page>
+  <style>text { color: blue; }</style>
+  <script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js"></script>
+  <script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/bts.js"></script>
+  <script thread="main">
+    let label;
+    LynxRuntime.onMessage('reply', value => __SetAttribute(label, 'text', value));
+    LynxRuntime.onRenderPage((props, options) => {
+      label = __GetChildren(options.initPage || __GetPageElement())[0];
+      LynxRuntime.sendMessage('read', {});
+    });
+    LynxRuntime.onUpdateData(() => LynxRuntime.sendMessage('read', {}));
+  </script>
+  <script thread="background">
+    const page = LynxRuntime.bindPage();
+    let current = page.getInitData().title;
+    let count = 0;
+    page.onUpdateData((props, options) => {
+      if (!options.resetPageData) throw Error('expected replacement props');
+      current = props.title;
+    });
+    page.onMessage('read', () => {
+      page.sendMessage('reply', [page.getInitData().title, current, ++count].join('/'));
+    });
+  </script>
+  <script thread="background">
+    page.onDestroy(() => {
+      globalThis.retired.push(page.getInitData().title);
+    });
+  </script>
+</lynx>

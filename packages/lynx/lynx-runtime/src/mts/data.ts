@@ -23,11 +23,11 @@ function registerSingleOwnerSlot<
   K extends MTSSingleOwnerKey,
   TFn extends NonNullable<HostGlobalScope[K]>,
 >(
+  host: HostGlobalScope,
   slotKey: K,
   defaultFn: TFn,
   handler: TFn,
 ): Unsubscribe {
-  const host = globalThis as unknown as HostGlobalScope;
   const state = getAliveMTSState(host);
   state.slots[slotKey] = handler;
   host[slotKey] = handler;
@@ -52,7 +52,14 @@ function registerSingleOwnerSlot<
  * Remains readable after destruction.
  */
 export function getInitData<T = Record<string, unknown>>(): T {
-  const state = initMTSHostState(globalThis as unknown as HostGlobalScope);
+  return hostGetInitData(globalThis as unknown as HostGlobalScope);
+}
+
+/** @internal */
+export function hostGetInitData<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+): T {
+  const state = initMTSHostState(host);
   return copyHostData(state.initData) as T;
 }
 
@@ -64,7 +71,13 @@ export function getInitData<T = Record<string, unknown>>(): T {
  * During and after destruction, read the captured final properties.
  */
 export function getGlobalProps<T = Record<string, unknown>>(): Readonly<T> {
-  const host = globalThis as unknown as HostGlobalScope;
+  return hostGetGlobalProps(globalThis as unknown as HostGlobalScope);
+}
+
+/** @internal */
+export function hostGetGlobalProps<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+): Readonly<T> {
   const state = initMTSHostState(host);
   if (state.destroyed) {
     return state.globalProps as Readonly<T>;
@@ -80,7 +93,15 @@ export function getGlobalProps<T = Record<string, unknown>>(): Readonly<T> {
 export function onRenderPage<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSRenderOptions>) => void,
 ): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
+  return hostOnRenderPage(globalThis as unknown as HostGlobalScope, listener);
+}
+
+/** @internal */
+export function hostOnRenderPage<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+  listener: (data: Readonly<T>, options: Readonly<MTSRenderOptions>) => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
   return subscribeListener(
     state.renderListeners,
     listener as (
@@ -100,7 +121,15 @@ export function onRenderPage<T = Record<string, unknown>>(
 export function onUpdateData<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSUpdateOptions>) => void,
 ): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
+  return hostOnUpdateData(globalThis as unknown as HostGlobalScope, listener);
+}
+
+/** @internal */
+export function hostOnUpdateData<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+  listener: (data: Readonly<T>, options: Readonly<MTSUpdateOptions>) => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
   return subscribeListener(
     state.updateListeners,
     listener as (
@@ -120,7 +149,15 @@ export function onUpdateData<T = Record<string, unknown>>(
 export function onReload<T = Record<string, unknown>>(
   listener: (data: Readonly<T>, options: Readonly<MTSReloadOptions>) => void,
 ): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
+  return hostOnReload(globalThis as unknown as HostGlobalScope, listener);
+}
+
+/** @internal */
+export function hostOnReload<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+  listener: (data: Readonly<T>, options: Readonly<MTSReloadOptions>) => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
   return subscribeListener(
     state.reloadListeners,
     listener as (
@@ -142,7 +179,21 @@ export function onGlobalPropsChanged<T = Record<string, unknown>>(
     options?: Readonly<MTSFlushContext>,
   ) => void,
 ): Unsubscribe {
-  const state = getAliveMTSState(globalThis as unknown as HostGlobalScope);
+  return hostOnGlobalPropsChanged(
+    globalThis as unknown as HostGlobalScope,
+    listener,
+  );
+}
+
+/** @internal */
+export function hostOnGlobalPropsChanged<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+  listener: (
+    globalProps: Readonly<T>,
+    options?: Readonly<MTSFlushContext>,
+  ) => void,
+): Unsubscribe {
+  const state = getAliveMTSState(host);
   return subscribeListener(
     state.globalPropsListeners,
     listener as (
@@ -171,7 +222,25 @@ export function setDataProcessor<
     processorName?: string,
   ) => TOutput & ({ then?: never } | null | undefined),
 ): Unsubscribe {
+  return hostSetDataProcessor(
+    globalThis as unknown as HostGlobalScope,
+    processor,
+  );
+}
+
+/** @internal */
+export function hostSetDataProcessor<
+  TInput = Record<string, unknown>,
+  TOutput = Record<string, unknown>,
+>(
+  host: HostGlobalScope,
+  processor: (
+    data: TInput,
+    processorName?: string,
+  ) => TOutput & ({ then?: never } | null | undefined),
+): Unsubscribe {
   return registerSingleOwnerSlot(
+    host,
     'processData',
     defaultProcessData,
     (data: unknown, processorName?: string): unknown =>
@@ -192,7 +261,19 @@ export function setDataProcessor<
 export function setPageDataGetter<T = Record<string, unknown>>(
   getter: (keys?: string[]) => (T & { then?: never }) | null,
 ): Unsubscribe {
+  return hostSetPageDataGetter(
+    globalThis as unknown as HostGlobalScope,
+    getter,
+  );
+}
+
+/** @internal */
+export function hostSetPageDataGetter<T = Record<string, unknown>>(
+  host: HostGlobalScope,
+  getter: (keys?: string[]) => (T & { then?: never }) | null,
+): Unsubscribe {
   return registerSingleOwnerSlot(
+    host,
     'getPageData',
     defaultGetPageData,
     (keys?: string[]): unknown => getter(keys),

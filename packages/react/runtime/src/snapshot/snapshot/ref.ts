@@ -3,6 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 import type { Element, Worklet, WorkletRefImpl } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { traverseSnapshotInstance } from './utils.js';
 import { workletUnRef } from './workletRef.js';
 import { OrdinaryRefEffectQueue, normalizeRefValue } from '../../core/ref.js';
 import type { OrdinaryRef } from '../../core/ref.js';
@@ -20,18 +21,20 @@ type Ref = OrdinaryRef<RefProxy> & {
   __ref?: { value: number };
 };
 
-function unref(snapshot: SnapshotInstance, recursive: boolean): void {
+function unrefOne(snapshot: SnapshotInstance): void {
   snapshot.__worklet_ref_set?.forEach(v => {
     if (v) {
       workletUnRef(v as Worklet | WorkletRefImpl<Element>);
     }
   });
   snapshot.__worklet_ref_set?.clear();
+}
 
+function unref(snapshot: SnapshotInstance, recursive: boolean): void {
   if (recursive) {
-    snapshot.childNodes.forEach(it => {
-      unref(it, recursive);
-    });
+    traverseSnapshotInstance(snapshot, unrefOne);
+  } else {
+    unrefOne(snapshot);
   }
 }
 

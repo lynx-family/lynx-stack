@@ -587,7 +587,7 @@ async function handleMarkupRequest(
       port.postMessage(await response.blob());
       return;
     }
-    const { sources, enableCSSSelector, transforms } = data;
+    const { sources, entryName, enableCSSSelector, transforms } = data;
     const { encodeMarkupStyles } = await loadMarkupEncoder();
     const texts = await Promise.all(
       sources.map(source =>
@@ -597,7 +597,7 @@ async function handleMarkupRequest(
     await wasmModuleLoadedPromise;
     const sheet = wasmInstance.decode_style_sheet(
       encodeMarkupStyles(texts),
-      undefined,
+      entryName,
       enableCSSSelector,
       ...transforms,
     );

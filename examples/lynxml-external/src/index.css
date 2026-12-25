@@ -28,6 +28,13 @@
   color: #152536;
 }
 
+.greeting-caption {
+  margin-top: 12px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: #52647a;
+}
+
 .increment {
   align-self: flex-start;
   margin-top: 10px;

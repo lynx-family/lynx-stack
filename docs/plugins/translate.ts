@@ -22,14 +22,16 @@ function key(text: string): string {
   return text.replace(TARGET, '$1$3');
 }
 
-/** Puts the links of the page back into the translation, in their order. */
+/** Fills empty link targets from the source, matching links by position. */
 function withTargets(value: string, source: string): string {
   const targets = [...source.matchAll(TARGET)].map(match => match[2]);
   let index = 0;
   return value.replace(
     TARGET,
-    (match, open: string, _: string, close: string) =>
-      index < targets.length ? `${open}${targets[index++]}${close}` : match,
+    (_, open: string, target: string, close: string) => {
+      const sourceTarget = targets[index++] ?? '';
+      return `${open}${target || sourceTarget}${close}`;
+    },
   );
 }
 
@@ -68,7 +70,7 @@ function translateText(
     missing?.add(entry);
     return text;
   }
-  return text.replace(source, withTargets(value, source));
+  return text.replace(source, () => withTargets(value, source));
 }
 
 function translateRow(

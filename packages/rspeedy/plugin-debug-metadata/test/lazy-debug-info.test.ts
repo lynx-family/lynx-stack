@@ -4,8 +4,8 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { Rspack } from '@rsbuild/core'
-import { describe, expect, test, vi } from 'vitest'
+import type { RsbuildPlugin, Rspack } from '@rsbuild/core'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type {
   DebugMetadataAsset,
@@ -16,7 +16,9 @@ import type { LynxTemplatePlugin as LynxTemplatePluginClass } from '@lynx-js/tem
 import * as bytecodeDebugInfo from '../src/collectors/bytecode-debug-info.js'
 import type { LazyDebugInfoMap } from '../src/collectors/bytecode-debug-info.js'
 import { LynxDebugMetadataPlugin } from '../src/LynxDebugMetadataPlugin.js'
+import type { LynxDebugMetadataPluginOptions } from '../src/LynxDebugMetadataPlugin.js'
 import { createDebugMetadataMiddleware } from '../src/middleware.js'
+import { pluginLynxDebugMetadata } from '../src/pluginLynxDebugMetadata.js'
 
 const makeBody = (name: string): LepusNGDebugInfoBody => ({
   function_source: `function ${name}(){}`,
@@ -369,5 +371,75 @@ describe('LynxDebugMetadataPlugin single serialization and dev lazy debugInfo', 
     )
     expect(resB?.status).toBe(200)
     expect(resB?.body).toEqual({ lepusNG_debug_info: makeBody('entryBFn') })
+  })
+})
+
+function captureDevOptions(): LynxDebugMetadataPluginOptions | undefined {
+  let captured: LynxDebugMetadataPluginOptions | undefined
+  const chain = {
+    plugin() {
+      return {
+        use: (_Plugin: unknown, args: [LynxDebugMetadataPluginOptions]) => {
+          captured = args[0]
+        },
+      }
+    },
+  }
+  const api = {
+    onAfterCreateCompiler: () => undefined,
+    onBeforeStartDevServer: () => undefined,
+    useExposed: () => ({ LynxTemplatePlugin: class {} }),
+    getNormalizedConfig: () => ({ dev: { assetPrefix: '' } }),
+    context: {},
+    modifyBundlerChain: (
+      callback: (
+        chain: unknown,
+        utils: {
+          environment: { name: string, entry: unknown }
+          isProd: boolean
+        },
+      ) => void,
+    ) => {
+      callback(chain, {
+        environment: { name: 'lynx', entry: {} },
+        isProd: false,
+      })
+    },
+  } as unknown as Parameters<RsbuildPlugin['setup']>[0]
+
+  void pluginLynxDebugMetadata().setup(api)
+  return captured
+}
+
+describe('pluginLynxDebugMetadata dev lazyDebugInfo under DEBUG', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  test('passes lazyDebugInfo in dev when DEBUG is unset', () => {
+    vi.stubEnv('DEBUG', '')
+
+    const options = captureDevOptions()
+    expect(options?.isDev).toBe(true)
+    expect(options?.lazyDebugInfo).toBeDefined()
+  })
+
+  test('disables lazyDebugInfo in dev when DEBUG is set so bytecode-debug-info is emitted eagerly', () => {
+    vi.stubEnv('DEBUG', 'lynx,rslib,rsbuild')
+
+    const options = captureDevOptions()
+    expect(options?.isDev).toBe(true)
+    expect(options?.lazyDebugInfo).toBeUndefined()
+
+    const { assets, runRound } = setup(true, options?.lazyDebugInfo)
+    runRound(JSON.stringify({ lepusNG_debug_info: makeBody('debugDevFn') }))
+
+    const emitted = JSON.parse(
+      assets.get('.rspeedy/main/debug-metadata.json')!.source,
+    ) as DebugMetadataAsset
+    expect(emitted.artifacts[0]?.debugSources.map(d => d.kind)).toEqual([
+      'bytecode-debug-info',
+      'source-map',
+    ])
   })
 })

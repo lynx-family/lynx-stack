@@ -85,16 +85,42 @@ Explicit `output.externals` still override preset-provided mappings.
 
 Use a `.lynxml` file as a logical entry with `pluginLynx()`. For an entry named
 `math`, the main and background scripts become the `math__main-thread` and
-`math` modules. A missing background script yields an empty module. A
-`<style>` block is compiled into the `math:CSS` section. Scripts can export
-values and functions for callers of `lynx.loadScript`.
+`math` modules. A missing background script yields an empty module. All
+`<style>` blocks contribute to `math:CSS` in declaration order.
+
+Each thread runs its scripts in declaration order. Inline scripts and scripts
+loaded with `src` share top-level declarations within that thread. Each tag
+runs once, even if the same URL appears twice. For example, if `setup.js`
+defines `function add(a, b) { return a + b }`, a later script can call `add`
+directly. Replace the base URL with your scripts directory.
+
+```xml
+<lynx engine-version="4.2">
+  <base href="file:///project/scripts/"/>
+  <style>.title { color: red; }</style>
+  <script thread="main" src="./setup.js"></script>
+  <script thread="background" src="./listeners.js"></script>
+  <style>.title { color: blue; }</style>
+  <script thread="main">console.log(add(1, 2))</script>
+</lynx>
+```
+
+For `script src` and `style src`, use absolute URLs or declare a preceding
+`<base href="..." />` for relative URLs. Rspack must support the URL scheme
+at build time. Synchronous bundles reject `async` scripts with `src`.
+
+The build combines each thread's scripts into one module. Its exports are
+available through `lynx.loadScript`. Unlike separate classic scripts in HTML,
+declarations can be hoisted across tags and a syntax error fails the build.
+Relative module imports resolve from the XML entry. Stylesheets retain their
+own base URLs.
 
 For a single-entry external bundle, use the root `config` attribute to
 override page defaults on Native and Web.
 
 ```xml
 <lynx engine-version="3.9" config='{"enableNewGesture":true}'>
-  <script thread="main">module.exports = {};</script>
+  <script thread="main" src="file:///project/scripts/math.js"></script>
 </lynx>
 ```
 

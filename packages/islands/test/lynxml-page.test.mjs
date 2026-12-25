@@ -3,13 +3,183 @@
 // LICENSE file in the root directory of this source tree.
 
 import { readFile } from 'node:fs/promises';
-import { runInNewContext } from 'node:vm';
+import { createRequire } from 'node:module';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 import { expect, rstest, test } from '@rstest/core';
 
-import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
+import { parseLynxXML, parseLynxXMLResources } from '@lynx-js/lynx-xml/parser';
+import {
+  groupLynxXMLResources,
+  mergeLynxXMLScripts,
+} from '@lynx-js/lynx-xml/transform';
 
 import { transformIslandPage } from '../lib/rsbuild/page.js';
+import {
+  transformIslandResources,
+  transformIslandScript,
+} from '../lib/rsbuild/runtime-scripts.js';
+
+test('the same runtime fixture works on a standalone page with the installed IIFE', async () => {
+  const source = await readFile(
+    new URL('./fixtures/runtime.lynxml', import.meta.url),
+    'utf8',
+  );
+  const doc = parseLynxXMLResources(source);
+  if (!doc.success || !doc.page) throw new Error('Expected a runtime page');
+  const root = {};
+  const label = {};
+  const host = createContext({
+    lynx: {},
+    __GetPageElement: () => root,
+    __GetElementUniqueID: node => node === root ? 7 : 42,
+    __SetClasses: (node, value) => node.className = value,
+    __GetChildren: node => node === root ? [label] : [],
+    __SetAttribute: (node, name, value) => node[name] = value,
+  });
+  const runtimeFile = createRequire(import.meta.url).resolve(
+    '@lynx-js/lynx-runtime/iife/mts',
+  );
+  for (const block of doc.resources) {
+    if (block.kind !== 'main') continue;
+    runInContext(
+      block.src ? await readFile(runtimeFile, 'utf8') : block.content,
+      host,
+    );
+  }
+  host.renderPage(host.processData({ title: 'initial' }));
+  expect(host.getPageData()).toEqual({ title: 'initial', processed: true });
+  expect(root.className).toBe('ready-7');
+  expect(label.className).toBe('42');
+  expect(label.text).toBe('7/1/initial');
+  host.updatePage(host.processData({ title: 'updated' }));
+  expect(label.text).toBe('7/2/updated');
+});
+
+async function loadPage(body, section = 'main') {
+  const doc = parseLynxXMLResources(
+    `<lynx engine-version="4.2"><page/>${body}</lynx>`,
+  );
+  if (!doc.success) throw new Error(doc.error.formattedMessage);
+  const sections = groupLynxXMLResources(doc.resources);
+  const scripts = transformIslandResources(
+    sections[section],
+    section,
+    'card.lynxml',
+  );
+  const source = mergeLynxXMLScripts(
+    scripts.map(block => block.content ?? 'external()'),
+  );
+  return transformIslandScript(source, section, sections, 'card.lynxml');
+}
+
+test('only scopes LynxRuntime and keeps the original host APIs in scripts', async () => {
+  const source = await loadPage(`
+    <script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js"/>
+    <script thread="main">
+      LynxRuntime.onRenderPage(() => globalThis.capture(lynx, __GetPageElement));
+    </script>
+  `);
+  const capture = rstest.fn();
+  const host = createContext({
+    capture,
+    lynx: {},
+    __GetPageElement: () => ({}),
+    module: { exports: {} },
+  });
+  const file = createRequire(import.meta.url).resolve(
+    '../lib/iife/mts.js',
+  );
+  runInContext(await readFile(file, 'utf8'), host);
+  host.require = rstest.fn(() => host);
+  runInContext(source, host);
+  expect(host.require).toHaveBeenCalledExactlyOnceWith(file);
+  expect(source).not.toContain('__webpack_hash__');
+  const renderer = host.module.exports.create();
+  renderer.render({ container: {} }, {});
+  expect(capture.mock.calls[0][0]).toBe(host.lynx);
+  expect(capture.mock.calls[0][1]).toBe(host.__GetPageElement);
+  renderer.dispose();
+});
+
+test('the two threads share a channel per file regardless of processing order', () => {
+  const doc = parseLynxXMLResources(`
+    <lynx engine-version="4.2">
+      <page/>
+      <script thread="main" src="https://cdn.example/@lynx-js/lynx-runtime/dist/iife/mts.js"/>
+      <script thread="main">render()</script>
+      <script thread="background" src="https://cdn.example/@lynx-js/lynx-runtime@1.0.0/dist/iife/bts.js"/>
+      <script thread="background">listen()</script>
+    </lynx>
+  `);
+  if (!doc.success) throw new Error(doc.error.formattedMessage);
+  const sections = groupLynxXMLResources(doc.resources);
+  for (const resource of doc.resources) Object.freeze(resource);
+  for (const scripts of Object.values(sections)) Object.freeze(scripts);
+  function channel(thread, file) {
+    const blocks = transformIslandResources(sections[thread], thread, file);
+    expect(blocks).toEqual(sections[thread].slice(1));
+    const script = transformIslandScript(
+      blocks[0].content,
+      thread,
+      sections,
+      file,
+    );
+    const factory = rstest.fn();
+    runInNewContext(script, {
+      module: { exports: {} },
+      require: () => ({ LynxIslandRuntime: factory }),
+      __webpack_hash__: 'build',
+    });
+    return factory.mock.calls[0][1];
+  }
+  const background = channel('background', 'card.lynxml');
+  expect(background).toMatch(/^@lynx-js\/islands:[a-f0-9]+:build$/);
+  expect(channel('main', 'card.lynxml')).toBe(background);
+  expect(channel('main', 'other.lynxml')).not.toBe(background);
+});
+
+test('only claims pages with the main-thread runtime package script first', async () => {
+  const src = 'https://unpkg.com/@lynx-js/lynx-runtime/dist/iife/mts.js';
+  const runtime = `<script thread="main" src="${src}"/>`;
+  const inline = '<script thread="main">draw()</script>';
+  const bts = runtime.replace('main', 'background').replace('mts.js', 'bts.js');
+  await expect(loadPage(bts, 'background')).rejects.toThrow(
+    'requires a main-thread runtime',
+  );
+  await expect(loadPage(runtime + inline)).resolves.toContain(
+    'function (LynxRuntime) {\ndraw()\n}',
+  );
+  const main = await loadPage(runtime + bts);
+  const background = await loadPage(runtime + bts, 'background');
+  expect(background).not.toContain('module.exports');
+  expect(main).toContain('module.exports.create');
+  expect(background).toContain('__webpack_hash__');
+  expect(main.slice(main.indexOf('@lynx-js/islands:'))).toBe(
+    background.slice(background.indexOf('@lynx-js/islands:')),
+  );
+  for (
+    const other of [
+      src.replace('mts.js', 'bts.js'),
+      src.replace('lynx-runtime', 'lynx-runtime-extra'),
+      src.replace('/iife', ''),
+      'https://example.org/mts.js',
+      'https://example.org/other.js?url=' + src,
+    ]
+  ) {
+    await expect(loadPage(runtime.replace(src, other) + inline))
+      .resolves.toBe('external()\n;\ndraw()');
+  }
+  await expect(loadPage(inline + runtime)).rejects.toThrow(
+    'first synchronous',
+  );
+  await expect(loadPage(runtime.replace(' src=', ' async src=')))
+    .rejects.toThrow('first synchronous');
+  const versioned = runtime.replace('lynx-runtime/', 'lynx-runtime@1.2.3/');
+  await expect(loadPage(runtime + versioned)).rejects.toThrow(
+    'duplicate runtime',
+  );
+});
 
 function compile(source) {
   const doc = parseLynxXML(source);

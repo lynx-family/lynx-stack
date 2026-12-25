@@ -2948,6 +2948,26 @@ test.describe('web-elements test suite', () => {
     );
 
     test(
+      'attribute-autocapitalize',
+      async ({ page }, { titlePath }) => {
+        const title = getTitle(titlePath);
+        await gotoWebComponentPage(page, title);
+        const host = page.locator('#target');
+        const input = host.locator('#input');
+
+        await expect(input).toHaveAttribute('autocapitalize', 'none');
+
+        await host.evaluate((dom) =>
+          dom.setAttribute('autocapitalize', 'words')
+        );
+        await expect(input).toHaveAttribute('autocapitalize', 'words');
+
+        await host.evaluate((dom) => dom.removeAttribute('autocapitalize'));
+        await expect(input).not.toHaveAttribute('autocapitalize');
+      },
+    );
+
+    test(
       'type-value-do-not-show-input',
       async ({ page }, { titlePath, title: simpleTitle }) => {
         const title = getTitle(titlePath);
@@ -4290,6 +4310,26 @@ test.describe('web-elements test suite', () => {
           'spellcheck',
         );
         expect(spellcheck).toBe('true');
+      },
+    );
+
+    test(
+      'attribute-autocapitalize',
+      async ({ page }, { titlePath }) => {
+        const title = getTitle(titlePath);
+        await gotoWebComponentPage(page, title);
+        const host = page.locator('#target');
+        const textarea = host.locator('#textarea');
+
+        await expect(textarea).toHaveAttribute('autocapitalize', 'none');
+
+        await host.evaluate((dom) =>
+          dom.setAttribute('autocapitalize', 'words')
+        );
+        await expect(textarea).toHaveAttribute('autocapitalize', 'words');
+
+        await host.evaluate((dom) => dom.removeAttribute('autocapitalize'));
+        await expect(textarea).not.toHaveAttribute('autocapitalize');
       },
     );
 
