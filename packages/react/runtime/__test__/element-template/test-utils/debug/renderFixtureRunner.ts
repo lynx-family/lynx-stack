@@ -227,10 +227,11 @@ async function runCompiledRenderFixture(options: {
     }
 
     if (update && outputTemplates) {
-      registerCompiledRenderTemplates(outputTemplates);
+      registerCompiledRenderTemplates(outputTemplates, fixtureConfig.dynamicComponentEntry);
     } else if (fs.existsSync(templatesPath)) {
       registerCompiledRenderTemplates(
         fs.readFileSync(templatesPath, 'utf8'),
+        fixtureConfig.dynamicComponentEntry,
       );
     }
 
@@ -245,7 +246,7 @@ async function runCompiledRenderFixture(options: {
 
       assertOrUpdateTextFile({
         path: expectedPath,
-        actual: serializeToJSX(root.children?.[0]),
+        actual: (root.children ?? []).map(child => serializeToJSX(child)).join('\n'),
         update,
         fixtureName,
         label: 'jsx output',
@@ -314,10 +315,11 @@ function readCompiledRenderFixtureConfig(
 
 function registerCompiledRenderTemplates(
   serializedTemplates: string,
+  entry?: string,
 ): void {
   registerBuiltinRawTextTemplate();
   const templates = JSON.parse(serializedTemplates) as RegisteredTemplateFixture[];
-  registerTemplates(templates);
+  registerTemplates(templates, entry);
 }
 
 function normalizeCaseFixtureResult(result: unknown): CaseFixtureResult {

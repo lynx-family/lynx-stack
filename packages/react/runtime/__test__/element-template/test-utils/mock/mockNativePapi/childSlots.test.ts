@@ -52,3 +52,31 @@ it('preserves sparse logical children even when their slot has no mount point', 
   __InsertNodeToElementTemplate(root, 0, child);
   expect(__SerializeElementTemplate(root).childSlots).toMatchObject([[{ uid: 1 }], []]);
 });
+
+it('distinguishes identical-looking template handles in nested PAPI arguments', () => {
+  const a = __CreateElementTemplate('_et_builtin_raw_text', null, ['A'], [], 1);
+  const b = __CreateElementTemplate('_et_builtin_raw_text', null, ['A'], [], 2);
+  expect([[a]]).not.toEqual([[b]]);
+  expect([[a]]).toEqual([[a]]);
+});
+
+it('resolves a compiled template in its own bundle when IDs overlap', () => {
+  const register = (entry: string, index: number) => {
+    registerTemplates([{
+      templateId: '_et_shared',
+      compiledTemplate: {
+        kind: 'element',
+        type: 'view',
+        attributesArray: [{ kind: 'slot', key: 'id', attrSlotIndex: index }],
+      },
+    }], entry);
+  };
+  register('__Card__', 2);
+  register('first', 0);
+  register('second', 1);
+  const main = __CreateElementTemplate('_et_shared', null, ['a', 'b', 'c'], [], 2);
+  expect(__GetElementByAttrSlot(main, 2)).not.toBeNull();
+  const first = __CreateElementTemplate('_et_shared', 'first', ['a', 'b'], [], 1);
+  expect(__GetElementByAttrSlot(first, 0)).not.toBeNull();
+  expect(__GetElementByAttrSlot(first, 1)).toBeNull();
+});

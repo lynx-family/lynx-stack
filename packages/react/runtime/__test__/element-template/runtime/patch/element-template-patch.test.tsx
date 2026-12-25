@@ -80,6 +80,14 @@ interface PageWithChildren {
 type HydrateEvent = { data: ElementTemplateHydrateCommitContext };
 type HydrateInstances = SerializedEtNode[];
 
+function createPatchNode(uid: number, children: ElementTemplateHandle[] = []): ElementTemplateHandle {
+  return __CreateElementTemplate('_et_patch_node', null, [], [children], uid);
+}
+
+function createList(uid: number, children: ElementTemplateHandle[] = []): ElementTemplateHandle {
+  return __CreateTypedElementTemplate('list', null, [children], uid);
+}
+
 function createMockElementTemplateHandle(id: string, nativeId?: number): ElementTemplateHandle {
   const handle = { __isNativeRef: true, id, __mockNativeId: nativeId };
   return handle as unknown as ElementTemplateHandle;
@@ -218,6 +226,15 @@ describe('ElementTemplate patch stream (apply)', () => {
       .mockRemoveElementTemplateNodeFromSlot as unknown as ReportErrorMock;
     mockFlushElementTree = lastMock!.mockFlushElementTree as unknown as ReportErrorMock;
     registerBuiltinRawTextTemplate();
+    registerTemplates([{
+      templateId: '_et_patch_node',
+      compiledTemplate: {
+        kind: 'element',
+        type: 'view',
+        attributesArray: [{ kind: 'slot', key: 'value', attrSlotIndex: 0 }],
+        children: [{ kind: 'childSlot', type: 'slot', elementSlotIndex: 0 }],
+      },
+    }]);
     clearMainThreadDynamicAttrState();
     clearEtAttrPlanMap();
 
@@ -524,7 +541,7 @@ describe('ElementTemplate patch stream (apply)', () => {
         }],
         children: [],
       },
-    }]);
+    }], 'lazy-entry');
 
     envManager.switchToMainThread();
     installElementTemplatePatchListener();
@@ -961,8 +978,9 @@ describe('ElementTemplate patch stream (apply)', () => {
   it('deletes main-thread dynamic attr state for a removed subtree after patch succeeds', () => {
     const targetId = 104;
     const childId = 105;
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
-    elementTemplateRegistry.set(childId, {} as ElementTemplateHandle);
+    const child = createPatchNode(childId);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId, [child]));
+    elementTemplateRegistry.set(childId, child);
     seedMTEventState(childId, 0, { _wkltId: 'child' });
 
     envManager.switchToMainThread();
@@ -981,13 +999,14 @@ describe('ElementTemplate patch stream (apply)', () => {
   it('cleans object MTRef for a removed subtree after patch succeeds', () => {
     const targetId = 126;
     const childId = 127;
-    const targetRef = {};
-    const childRef = {};
+    const childRef = createPatchNode(childId);
+    const targetRef = createPatchNode(targetId, [childRef]);
+
     const ref = { _wvid: 10 };
     const { updateWorkletRef, restore } = installWorkletRefRuntime();
-    elementTemplateRegistry.set(targetId, targetRef as ElementTemplateHandle);
-    elementTemplateRegistry.set(childId, childRef as ElementTemplateHandle);
-    seedMTRefState(childId, 0, ref, childRef as ElementTemplateHandle);
+    elementTemplateRegistry.set(targetId, targetRef);
+    elementTemplateRegistry.set(childId, childRef);
+    seedMTRefState(childId, 0, ref, childRef);
 
     try {
       envManager.switchToMainThread();
@@ -1854,8 +1873,9 @@ describe('ElementTemplate patch stream (apply)', () => {
       _hydrateCtx: hydrateCtx,
       _refImpl: createMainThreadRefImplMock(),
     };
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
-    elementTemplateRegistry.set(childId, {} as ElementTemplateHandle);
+    const child = createPatchNode(childId);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId, [child]));
+    elementTemplateRegistry.set(childId, child);
     seedMTEventState(childId, 0, { _wkltId: 'removed' });
 
     try {
@@ -1900,8 +1920,9 @@ describe('ElementTemplate patch stream (apply)', () => {
   it('cleans removed MTEvent state when flush throws after remove succeeds', () => {
     const targetId = 118;
     const childId = 119;
-    elementTemplateRegistry.set(targetId, {} as ElementTemplateHandle);
-    elementTemplateRegistry.set(childId, {} as ElementTemplateHandle);
+    const child = createPatchNode(childId);
+    elementTemplateRegistry.set(targetId, createPatchNode(targetId, [child]));
+    elementTemplateRegistry.set(childId, child);
     seedMTEventState(childId, 0, { _wkltId: 'removed' });
 
     envManager.switchToMainThread();
@@ -2138,7 +2159,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     envManager.switchToMainThread();
     elementTemplateRegistry.clear();
 
-    const slotChildRef = createMockElementTemplateHandle('slot-child');
+    const slotChildRef = createPatchNode(11);
     elementTemplateRegistry.set(11, slotChildRef);
     mockCreateTypedElementTemplate.mockClear();
 
@@ -2157,7 +2178,10 @@ describe('ElementTemplate patch stream (apply)', () => {
     expect(mockCreateTypedElementTemplate.mock.calls).toHaveLength(1);
     expect(mockCreateTypedElementTemplate.mock.calls[0]?.[0]).toBe('typed-host');
     expect(mockCreateTypedElementTemplate.mock.calls[0]?.[1]).toEqual({ id: 'typed-list' });
-    expect(mockCreateTypedElementTemplate.mock.calls[0]?.[2]).toEqual([[slotChildRef]]);
+    const slots = vi.mocked(__CreateTypedElementTemplate).mock.calls[0]![2]!;
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toHaveLength(1);
+    expect(slots[0]![0]).toBe(slotChildRef);
     expect(mockCreateTypedElementTemplate.mock.calls[0]?.[3]).toBe(21);
     expect(mockCreateTypedElementTemplate.mock.calls[0]?.[4]).toEqual({
       metadata: { itemCount: 1 },
@@ -2170,7 +2194,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     envManager.switchToMainThread();
     elementTemplateRegistry.clear();
 
-    const itemRef = createMockElementTemplateHandle('logical-child', 101);
+    const itemRef = createPatchNode(12);
     elementTemplateRegistry.set(12, itemRef);
     mockCreateTypedElementTemplate.mockClear();
 
@@ -2224,7 +2248,7 @@ describe('ElementTemplate patch stream (apply)', () => {
     try {
       envManager.switchToMainThread();
       elementTemplateRegistry.clear();
-      const itemRef = createMockElementTemplateHandle('logical-child');
+      const itemRef = createPatchNode(12);
       elementTemplateRegistry.set(12, itemRef);
       mockCreateTypedElementTemplate.mockClear();
 
@@ -2582,9 +2606,10 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('inserts logical List items through the standard child-slot PAPI', () => {
     envManager.switchToMainThread();
-    const listRef = createMockElementTemplateHandle('typed-list', 100);
-    const firstRef = createMockElementTemplateHandle('first', 101);
-    const secondRef = createMockElementTemplateHandle('second', 102);
+    const firstRef = createPatchNode(32);
+    const secondRef = createPatchNode(33);
+    const listRef = createList(31, [firstRef]);
+
     elementTemplateRegistry.set(31, listRef);
     elementTemplateRegistry.set(32, firstRef);
     elementTemplateRegistry.set(33, secondRef);
@@ -2628,8 +2653,9 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('keeps list callbacks stable after removing a logical item', () => {
     envManager.switchToMainThread();
-    const listRef = createMockElementTemplateHandle('typed-list', 110);
-    const itemRef = createMockElementTemplateHandle('item', 111);
+    const itemRef = createPatchNode(42);
+    const listRef = createList(41, [itemRef]);
+
     elementTemplateRegistry.set(41, listRef);
     elementTemplateRegistry.set(42, itemRef);
     const state = createElementTemplateListState();
@@ -2735,6 +2761,7 @@ describe('ElementTemplate patch stream (apply)', () => {
       const itemBRef = __CreateElementTemplate('_et_item', null, null, [[]], 711, null)!;
       const childCbRef = __CreateElementTemplate('_et_item_ref', null, [null], [], 712, null)!;
       const childObjRef = __CreateElementTemplate('_et_item_ref', null, [null], [], 713, null)!;
+      __InsertNodeToElementTemplate(itemARef, 0, childObjRef);
       const listRef = __CreateTypedElementTemplate('list', null, [[itemARef, itemBRef]], 700, {})!;
       elementTemplateRegistry.set(700, listRef);
       elementTemplateRegistry.set(710, itemARef);
@@ -2834,10 +2861,11 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('releases removed List item subtrees after the native child-slot remove succeeds', () => {
     envManager.switchToMainThread();
-    const outerListRef = createMockElementTemplateHandle('outer-list', 300);
-    const itemRef = createMockElementTemplateHandle('item', 301);
-    const nestedListRef = createMockElementTemplateHandle('nested-list', 302);
-    const nestedItemRef = createMockElementTemplateHandle('nested-item', 303);
+    const nestedItemRef = createPatchNode(303);
+    const nestedListRef = createList(302, [nestedItemRef]);
+    const itemRef = createPatchNode(301, [nestedListRef]);
+    const outerListRef = createList(300, [itemRef]);
+
     elementTemplateRegistry.set(300, outerListRef);
     elementTemplateRegistry.set(301, itemRef);
     elementTemplateRegistry.set(302, nestedListRef);
@@ -3023,10 +3051,11 @@ describe('ElementTemplate patch stream (apply)', () => {
     envManager.switchToMainThread();
     elementTemplateRegistry.clear();
 
-    const targetRef = createMockElementTemplateHandle('target');
-    const beforeRef = createMockElementTemplateHandle('before');
-    const childRef = createMockElementTemplateHandle('child');
-    const descendantRef = createMockElementTemplateHandle('descendant');
+    const beforeRef = createPatchNode(10);
+    const targetRef = createPatchNode(1, [beforeRef]);
+    const descendantRef = createPatchNode(12);
+    const childRef = createPatchNode(11, [descendantRef]);
+
     elementTemplateRegistry.set(1, targetRef);
     elementTemplateRegistry.set(10, beforeRef);
     elementTemplateRegistry.set(11, childRef);
@@ -3061,9 +3090,9 @@ describe('ElementTemplate patch stream (apply)', () => {
 
   it('cleans all mounted list-item refs and releases the subtree when a callback cleanup throws', () => {
     envManager.switchToMainThread();
-    const listRef = createMockElementTemplateHandle('list');
+    const listRef = createList(71);
     const subtree = [72, 73, 74];
-    elementTemplateRegistry.set(70, createMockElementTemplateHandle('parent'));
+    elementTemplateRegistry.set(70, createPatchNode(70, [listRef]));
     elementTemplateRegistry.set(71, listRef);
     const state = createElementTemplateListState(new Map([[72, subtree]]));
     registerElementTemplateListState(71, state, listRef);
@@ -3112,10 +3141,11 @@ describe('ElementTemplate patch stream (apply)', () => {
     envManager.switchToMainThread();
     elementTemplateRegistry.clear();
 
-    const targetRef = createMockElementTemplateHandle('target');
-    const childRef = createMockElementTemplateHandle('child');
-    const listRef = createMockElementTemplateHandle('typed-list', 132);
-    const itemRef = createMockElementTemplateHandle('item', 131);
+    const itemRef = createPatchNode(73);
+    const listRef = createList(72, [itemRef]);
+    const childRef = createPatchNode(71, [listRef]);
+    const targetRef = createPatchNode(70, [childRef]);
+
     elementTemplateRegistry.set(70, targetRef);
     elementTemplateRegistry.set(71, childRef);
     elementTemplateRegistry.set(72, listRef);
