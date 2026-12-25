@@ -1,10 +1,23 @@
 Object {
   "ops": Array [
     Object {
-      "attrSlotIndex": 0,
-      "op": "setAttribute",
-      "targetId": -1,
-      "value": "2",
+      "attributeSlots": Array [
+        "2",
+      ],
+      "bundleUrl": null,
+      "childSlots": Array [],
+      "handleId": 3,
+      "op": "createTemplate",
+      "options": null,
+      "templateKey": "_et_builtin_raw_text",
+    },
+    Object {
+      "attachedSubtreeHandleIds": null,
+      "childId": 3,
+      "childSlotIndex": 0,
+      "op": "insertNode",
+      "referenceId": 0,
+      "targetId": -2,
     },
   ],
 }

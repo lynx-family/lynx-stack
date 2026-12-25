@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { beforeEach, describe } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { formatElementTemplateUpdateCommands } from '../../../../../src/element-template/debug/alog.js';
 import { clearTemplates } from '../../../test-utils/debug/registry.js';
@@ -22,6 +22,17 @@ describe('Compiled background hydrate fixtures', () => {
     clearTemplates();
   });
 
+  it('hydrates nested raw text in place when the main thread supplies the full slot tree', async () => {
+    const sourcePath = path.join(FIXTURES_DIR, 'children.non-string-raw-text-key-on-main', 'index.tsx');
+    const { before, stream, renderedText } = await runCompiledHydrationScenario({ sourcePath, mode: 'apply-patch' });
+    const text = before.childSlots![0]![0]!;
+    expect(text.attributeSlots).toEqual(['1']);
+    expect(formatElementTemplateUpdateCommands(stream)).toEqual([
+      { op: 'setAttribute', targetId: text.uid, attrSlotIndex: 0, value: '2' },
+    ]);
+    expect(renderedText).toBe('2');
+  });
+
   runFixtureTests({
     fixturesRoot: FIXTURES_DIR,
     async run({ fixtureDir, fixtureName, update }) {
@@ -30,7 +41,7 @@ describe('Compiled background hydrate fixtures', () => {
         throw new Error(`Missing index.tsx for compiled hydration fixture "${fixtureName}".`);
       }
 
-      const { stream } = await runCompiledHydrationScenario({ sourcePath });
+      const { stream } = await runCompiledHydrationScenario({ sourcePath, mode: 'root-slot-golden' });
       assertOrUpdateTextFile({
         path: path.join(fixtureDir, 'output.txt'),
         actual: formatFixtureOutput({ ops: formatElementTemplateUpdateCommands(stream) }),

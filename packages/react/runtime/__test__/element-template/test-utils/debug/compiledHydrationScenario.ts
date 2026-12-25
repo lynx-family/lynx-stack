@@ -7,7 +7,9 @@ import type {
   ElementTemplateUpdateCommandStream,
   SerializedEtNode,
 } from '../../../../src/element-template/protocol/types.js';
-import { installMockNativePapi } from '../mock/mockNativePapi.js';
+import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
+import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
+import { getRenderedElement, installMockNativePapi, snapshotTree } from '../mock/mockNativePapi.js';
 import type { CompiledFixtureTarget } from './compiledFixtureCompiler.js';
 import { loadCompiledFixturePair } from './compiledFixtureModule.js';
 import { ElementTemplateEnvManager } from './envManager.js';
@@ -20,12 +22,29 @@ interface RunCompiledHydrationScenarioOptions {
   mainProps?: Record<string, unknown>;
   mainTarget?: CompiledFixtureTarget;
   sourcePath: string;
+  mode: 'root-slot-golden' | 'apply-patch';
 }
 
 export interface CompiledHydrationScenarioResult {
   after: BackgroundElementTemplateInstance;
   before: SerializedEtNode;
   stream: ElementTemplateUpdateCommandStream;
+  renderedText?: string | null;
+}
+
+// The original background fixtures hydrate from slots directly on the
+// rendered root. Keep that input contract separate from live DOM updates,
+// which must retain children nested under static elements.
+function rootSlotsForGolden(before: SerializedEtNode, handle: ElementTemplateHandle): SerializedEtNode {
+  if (!('templateKey' in before)) return before;
+  const childSlots: SerializedEtNode[][] = [];
+  for (const child of snapshotTree(handle).children) {
+    const index = child.attributes['slot-id'];
+    if (child.tag === 'slot' && typeof index === 'number') {
+      childSlots[index] = before.childSlots?.[index] ?? [];
+    }
+  }
+  return { ...before, childSlots };
 }
 
 export async function runCompiledHydrationScenario(
@@ -68,11 +87,16 @@ export async function runCompiledHydrationScenario(
       throw new Error('Missing compiled background root child.');
     }
 
-    return {
-      after,
-      before,
-      stream: hydrateBackground(before, after),
-    };
+    const handle = elementTemplateRegistry.get(before.uid)!;
+    if (options.mode === 'root-slot-golden') {
+      const input = rootSlotsForGolden(before, handle);
+      return { after, before: input, stream: hydrateBackground(input, after) };
+    }
+
+    const stream = hydrateBackground(before, after);
+    envManager.switchToMainThread();
+    applyElementTemplateUpdateCommands(stream, true);
+    return { after, before, stream, renderedText: getRenderedElement(handle).textContent };
   } finally {
     envManager.switchToBackground();
     lynx.getCoreContext().removeEventListener(ElementTemplateLifecycleConstant.hydrate, onHydrate);
