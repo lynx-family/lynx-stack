@@ -35,7 +35,7 @@ beforeEach(() => {
       compiledTemplate: {
         kind: 'element',
         type: 'view',
-        children: [0, 1].map(elementSlotIndex => ({ kind: 'childSlot', type: 'slot', elementSlotIndex })),
+        children: [{ kind: 'childSlot', type: 'slot', elementSlotIndex: 0 }],
       },
     },
     {

@@ -8,7 +8,7 @@ import { initElementTree } from '@lynx-js/testing-environment';
 import type { LynxElement } from '@lynx-js/testing-environment';
 
 import { installElementTemplatePolyfill } from '../src/index.js';
-import type { ElementPAPI } from '../src/papi.js';
+import type { Element, ElementPAPI } from '../src/papi.js';
 import type { TemplateAPI } from '../src/runtime.js';
 
 const templates = {
@@ -125,6 +125,32 @@ it('keeps empty groups for declared slots and preserves explicit sparse inputs',
   expect(api.__SerializeElementTemplate(card)).toMatchObject({
     childSlots: [null, []],
   });
+});
+
+it('keeps logical children without a mount point and mounts them only in declared slots', () => {
+  const { api, page, text, tree } = setup();
+  const a = text(-1, 'A');
+  const b = text(-2, 'B');
+  const children: Element[][] = [];
+  children[2] = [a];
+  const card = api.__CreateElementTemplate('card', null, [], children, -3);
+  api.__InsertNodeToElementTemplate(page, 0, card);
+  const slots = () => api.__SerializeElementTemplate(card)['childSlots'];
+  expect(slots()).toMatchObject([null, null, [{ uid: -1 }]]);
+  expect(tree.root?.textContent).toBe('!');
+
+  api.__InsertNodeToElementTemplate(card, 0, a);
+  api.__InsertNodeToElementTemplate(card, 1, b);
+  expect(tree.root?.textContent).toBe('AB!');
+  api.__InsertNodeToElementTemplate(card, 2, a);
+  api.__InsertNodeToElementTemplate(card, 2, b, a);
+  expect(tree.root?.textContent).toBe('!');
+  expect(slots()).toMatchObject([[], [], [{ uid: -2 }, { uid: -1 }]]);
+
+  api.__RemoveNodeFromElementTemplate(card, 2, b);
+  api.__InsertNodeToElementTemplate(page, 0, a);
+  expect(slots()).toEqual([[], [], []]);
+  expect(tree.root?.textContent).toBe('!A');
 });
 
 it('moves, inserts and removes across adjacent slots without wrapper elements', () => {
@@ -255,7 +281,8 @@ it('rejects unsupported input and invalid tree operations before detaching a chi
   expect(() => api.__RemoveNodeFromElementTemplate(card, 0, a)).toThrow(
     /child/,
   );
-  expect(() => api.__InsertNodeToElementTemplate(card, 2, a)).toThrow(/slot/);
+  expect(() => api.__InsertNodeToElementTemplate(card, -1, a)).toThrow(/slot/);
+  expect(() => api.__InsertNodeToElementTemplate(page, 1, a)).toThrow(/slot/);
   expect(tree.root?.textContent).toBe('A!');
 });
 

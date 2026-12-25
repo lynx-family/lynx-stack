@@ -26,7 +26,8 @@ interface Binding {
 
 interface Slot {
   owner: Instance;
-  container: Element;
+  // A compiled template can receive logical children without a mount point.
+  container?: Element;
   children: Instance[];
   // Adjacent empty slots must still precede the next static sibling.
   next?: Slot;
@@ -126,12 +127,15 @@ function afterSlot(slot: Slot): Element | undefined {
   return slot.anchor;
 }
 
-function getSlot(node: Instance, index: number): Slot {
-  const slot = node.slots[index];
-  if (!Number.isInteger(index) || !slot) {
+function getOrCreateSlot(node: Instance, index: number): Slot {
+  // Only array indices survive serialization. Typed hosts support slot 0 only.
+  if (
+    !Number.isInteger(index) || index < 0 || index >= 0xffffffff
+    || (node.tag && index !== 0)
+  ) {
     throw new Error('Unknown child slot ' + index);
   }
-  return slot;
+  return node.slots[index] ??= { owner: node, children: [] };
 }
 
 function setPlatformInfo(
@@ -277,7 +281,7 @@ export function createRuntime(
     if (child.parent !== slot) throw new Error('Not a child of this slot');
     const list = slot.owner.list;
     if (list) changeList(list, child, true);
-    else detach(slot.container, child.root);
+    else if (slot.container) detach(slot.container, child.root);
     slot.children.splice(slot.children.indexOf(child), 1);
     child.parent = null;
   }
@@ -288,7 +292,7 @@ export function createRuntime(
     child: Instance,
     before?: Instance,
   ): void {
-    const slot = getSlot(parentNode, index);
+    const slot = getOrCreateSlot(parentNode, index);
     if (before && before.parent !== slot) {
       throw new Error('Invalid reference in child slot');
     }
@@ -306,7 +310,7 @@ export function createRuntime(
     const list = slot.owner.list;
     if (list) {
       changeList(list, child, true);
-    } else {
+    } else if (slot.container) {
       const anchor = before?.root ?? afterSlot(slot);
       if (anchor) insertBefore(slot.container, child.root, anchor);
       else append(slot.container, child.root);
@@ -349,7 +353,7 @@ export function createRuntime(
   }
 
   function finish(node: Instance, initial: [number, Instance][]): Element {
-    for (const [index] of initial) getSlot(node, index);
+    for (const [index] of initial) getOrCreateSlot(node, index);
     for (const [index, child] of initial) insert(node, index, child);
     const handle = {};
     handles.set(handle, node);
@@ -469,7 +473,11 @@ export function createRuntime(
       );
     },
     __RemoveNodeFromElementTemplate(parent, index, child) {
-      remove(getSlot(instance(parent), index), instance(child));
+      const slot = instance(parent).slots[index];
+      if (!Number.isInteger(index) || !slot) {
+        throw new Error('Unknown child slot ' + index);
+      }
+      remove(slot, instance(child));
     },
     __SerializeElementTemplate(handle) {
       const node = instance(handle);
