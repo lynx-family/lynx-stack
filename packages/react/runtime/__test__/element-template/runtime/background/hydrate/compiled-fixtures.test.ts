@@ -22,9 +22,9 @@ describe('Compiled background hydrate fixtures', () => {
     clearTemplates();
   });
 
-  it('hydrates nested raw text in place when the main thread supplies the full slot tree', async () => {
+  it('updates nested raw text in place during hydration', async () => {
     const sourcePath = path.join(FIXTURES_DIR, 'children.non-string-raw-text-key-on-main', 'index.tsx');
-    const { before, stream, renderedText } = await runCompiledHydrationScenario({ sourcePath, mode: 'apply-patch' });
+    const { before, stream, renderedText } = await runCompiledHydrationScenario({ sourcePath });
     const text = before.childSlots![0]![0]!;
     expect(text.attributeSlots).toEqual(['1']);
     expect(formatElementTemplateUpdateCommands(stream)).toEqual([
@@ -41,7 +41,7 @@ describe('Compiled background hydrate fixtures', () => {
         throw new Error(`Missing index.tsx for compiled hydration fixture "${fixtureName}".`);
       }
 
-      const { stream } = await runCompiledHydrationScenario({ sourcePath, mode: 'root-slot-golden' });
+      const { stream } = await runCompiledHydrationScenario({ sourcePath });
       assertOrUpdateTextFile({
         path: path.join(fixtureDir, 'output.txt'),
         actual: formatFixtureOutput({ ops: formatElementTemplateUpdateCommands(stream) }),
