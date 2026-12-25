@@ -15,7 +15,7 @@ export interface Section {
   /** The output directory under `content/<locale>`. */
   out: string;
   /** The typedoc-plugin-markdown router. */
-  router: 'group' | 'member';
+  router: 'group' | 'react-group' | 'member';
   /** The package directories, converted with TypeDoc's `packages` strategy. */
   packages: string[];
   /** The project name shown on the section index page. */
@@ -45,11 +45,11 @@ export function lynxStackSections(): Section[] {
   return [
     {
       out: 'api/react/testing-library',
-      router: 'group',
+      router: 'react-group',
       packages: [join(REACT, 'testing-library')],
       readme: join(REACT, 'testing-library/README.md'),
     },
-    { out: 'api/react', router: 'group', packages: [REACT] },
+    { out: 'api/react', router: 'react-group', packages: [REACT] },
     genui(),
   ];
 }

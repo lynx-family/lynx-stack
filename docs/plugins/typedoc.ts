@@ -22,6 +22,7 @@ import ts from 'typescript';
 
 import { escapeEsmLines } from './mdx.ts';
 import { withPackageLinks } from './packages.ts';
+import { defineReactGroupRouter } from './react-group-router.ts';
 import { rewritePackageReferences } from './references.ts';
 import type { Section } from './sections.ts';
 import type { Site } from './site.ts';
@@ -43,6 +44,7 @@ export function pluginApiSection(
   packages: WorkspacePackage[],
   translations: Translations,
   site: Site,
+  groupNames: Map<string, string>,
   extend?: (app: Application) => void,
 ): RspressPlugin {
   const name = `${locale}/${section.out}`;
@@ -62,6 +64,9 @@ export function pluginApiSection(
         readme: 'none',
       });
       if (section.name) app.options.setValue('name', section.name);
+      if (section.router === 'react-group') {
+        defineReactGroupRouter(app, groupNames);
+      }
       app.options.setValue('router', section.router);
       app.options.setValue('fileExtension', '.mdx');
       app.options.setValue('sanitizeComments', true);

@@ -103,33 +103,39 @@ type SidebarItem =
  * section itself, a section with its own entry is not listed by its parent,
  * and the `@document` pages are listed one by one instead of as a group.
  */
-function sidebarItems(item: SidebarItem, dir: string): SidebarItem[] {
+function sidebarItems(
+  item: SidebarItem,
+  dir: string,
+  groups: ReadonlyMap<string, string>,
+): SidebarItem[] {
   if (typeof item === 'string') return item === 'index' ? [] : [item];
   if (OWN_SIDEBAR_ENTRY.includes(item.name ?? '')) return [];
-  if (item.name !== DOCUMENTS) {
+  const group = item.name && groups.get(item.name);
+  if (!item.name || (group ?? item.name) !== DOCUMENTS) {
     return [
       item.type === 'dir'
         ? {
           ...item,
           // A group directory is its name with the spaces written as `_`.
-          ...item.label ? { label: item.label.replaceAll('_', ' ') } : {},
+          ...item.label
+            ? { label: (group ?? item.label).replaceAll('_', ' ') }
+            : {},
           collapsible: true,
           collapsed: true,
         }
         : item,
     ];
   }
-  return readdirSync(join(dir, DOCUMENTS)).filter(file => file !== '_meta.json')
+  return readdirSync(join(dir, item.name)).filter(file => file !== '_meta.json')
     .sort().map(file => ({
       type: 'file',
-      name: `${DOCUMENTS}/${basename(file, extname(file))}`,
+      name: `${item.name}/${basename(file, extname(file))}`,
     }));
 }
 
-/** Whether a sidebar entry is a `@document` page, which comes first. */
+/** The only individual files listed at a group section's root are its `@document` pages. */
 function isDocument(item: SidebarItem): boolean {
-  return typeof item !== 'string'
-    && (item.name?.startsWith(`${DOCUMENTS}/`) ?? false);
+  return typeof item !== 'string' && item.type === 'file';
 }
 
 /**
@@ -251,8 +257,12 @@ function writeGroupMeta(dir: string): void {
 /**
  * The sidebar of a section, with the `@document` pages before the API groups.
  */
-function sidebar(items: SidebarItem[], dir: string): SidebarItem[] {
-  const entries = items.flatMap(item => sidebarItems(item, dir));
+function sidebar(
+  items: SidebarItem[],
+  dir: string,
+  groups: ReadonlyMap<string, string>,
+): SidebarItem[] {
+  const entries = items.flatMap(item => sidebarItems(item, dir, groups));
   return [
     ...entries.filter(item => isDocument(item)),
     ...entries.filter(item => !isDocument(item)),
@@ -271,7 +281,10 @@ export function pluginApiReference(site: Site = LYNX_STACK): RspressPlugin[] {
   );
   const all = publicPackages(site.root);
   const packages = site.packages?.(all) ?? all;
-  const rendered = referenceSections(site, packages);
+  const rendered = referenceSections(site, packages).map(section => ({
+    section,
+    groupNames: new Map<string, string>(),
+  }));
   const generated = generatedPackageNames(site);
   const published = packages.filter(pkg =>
     generated.has(pkg.name) || pkg.name in site.ownSections
@@ -290,13 +303,14 @@ export function pluginApiReference(site: Site = LYNX_STACK): RspressPlugin[] {
       },
     },
     ...LOCALES.flatMap(locale =>
-      rendered.map(section =>
+      rendered.map(({ section, groupNames }) =>
         pluginApiSection(
           section,
           locale,
           all,
           translations,
           site,
+          groupNames,
           section.out === 'api/packages' && site.configReference
             ? app =>
               renderConfigReference(
@@ -316,17 +330,17 @@ export function pluginApiReference(site: Site = LYNX_STACK): RspressPlugin[] {
       config(config, _utils, isProd) {
         assertLocaleRoutes(content);
         for (const locale of LOCALES) {
-          for (const section of rendered) {
+          for (const { section, groupNames } of rendered) {
             const dir = join(content, locale, section.out);
             const meta = join(dir, '_meta.json');
-            if (section.router === 'group') {
+            if (section.router !== 'member') {
               writeGroupMeta(dir);
               const items = JSON.parse(
                 readFileSync(meta, 'utf8'),
               ) as SidebarItem[];
               writeFileSync(
                 meta,
-                `${JSON.stringify(sidebar(items, dir), null, 2)}\n`,
+                json(sidebar(items, dir, groupNames)),
               );
             } else if (section.out === 'api/packages') {
               // The sidebar of the section itself lists the packages.
