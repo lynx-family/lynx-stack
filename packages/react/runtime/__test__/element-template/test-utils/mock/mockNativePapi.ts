@@ -2,42 +2,120 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { afterEach, vi } from 'vitest';
+import { afterEach, vi, type MockedFunction } from 'vitest';
+
+import { installElementTemplatePolyfill } from '@lynx-js/element-template-polyfill';
+import { initElementTree } from '@lynx-js/testing-environment';
+import type { LynxElement } from '@lynx-js/testing-environment';
 
 import { trackHandle } from './mockNativePapi/identity.js';
-
-import {
-  formatNode,
-  instantiateCompiledTemplate,
-  isRecordForMock,
-  insertNodeIntoTemplateInstance,
-  removeNodeFromTemplateInstance,
-  serializeTemplateInstance,
-  setAttributeSlotOnTemplateInstance,
-} from './mockNativePapi/templateTree.js';
-import type { CompiledTemplateNode } from './mockNativePapi/templateTree.js';
 import { clearTemplates, templateRepo } from '../debug/registry.js';
 
-const isRecord = isRecordForMock;
+type TemplateHost = Pick<
+  typeof globalThis,
+  | '__CreateElementTemplate'
+  | '__CreateTypedElementTemplate'
+  | '__SetAttributeOfElementTemplate'
+  | '__SetListItemInfoOfTemplate'
+  | '__InsertNodeToElementTemplate'
+  | '__RemoveNodeFromElementTemplate'
+  | '__SerializeElementTemplate'
+  | '__GetElementByAttrSlot'
+>;
+
+const roots = new WeakMap<ElementTemplateHandle, LynxElement>();
+const templateIds = new WeakMap<Node, string>();
+const snapshotSlots = new WeakMap<Node, (element: RenderedElement) => void>();
+const eventHandlers = new WeakMap<EventListenerOrEventListenerObject, unknown>();
+
+interface RenderedElement {
+  tag: string;
+  attributes: Record<string, unknown>;
+  children: RenderedElement[];
+  templateId?: string;
+}
+
+export function getRenderedElement(handle: ElementTemplateHandle): LynxElement {
+  const root = roots.get(handle);
+  if (!root) throw new Error('No rendered element for this template handle');
+  return root;
+}
+
+interface CompiledElement {
+  kind: 'element';
+  children?: (CompiledElement | { kind: 'childSlot'; elementSlotIndex: number })[];
+}
+
+// Fixture snapshots display slot boundaries, including empty slots. Read the
+// contents in DOM order and use the logical tree only for the slot lengths.
+function groupSlots(
+  element: RenderedElement,
+  definition: CompiledElement,
+  slots: ReturnType<typeof __SerializeElementTemplate>['childSlots'],
+): void {
+  if (!definition.children?.length) return;
+  const children = element.children;
+  let cursor = 0;
+  element.children = definition.children.map(child => {
+    if (child.kind === 'childSlot') {
+      const index = child.elementSlotIndex;
+      const start = cursor;
+      cursor += slots?.[index]?.length ?? 0;
+      return { tag: 'slot', attributes: { 'slot-id': index }, children: children.slice(start, cursor) };
+    }
+    const nested = children[cursor++]!;
+    groupSlots(nested, child, slots);
+    return nested;
+  });
+  if (cursor !== children.length) throw new Error('Rendered children do not match the template slots');
+}
+
+function describeElement(node: Node, includeChildren = true): RenderedElement {
+  const element = node as LynxElement;
+  const raw = element.nodeType === 3;
+  const tag = raw ? 'raw-text' : element.localName;
+  const attributes: Record<string, unknown> = raw
+    ? { text: element.textContent }
+    : Object.fromEntries(Array.from(element.attributes, attr => [attr.name, attr.value]));
+  for (const [key, listener] of Object.entries(element.eventMap ?? {})) {
+    const [type, name] = key.split(':');
+    attributes[type!.replace(/Event$/, '') + name] = eventHandlers.get(listener);
+  }
+  const children = Array.from(element.childNodes);
+  if (element.cssId) attributes['css-id'] = Number(element.cssId.split(':').at(-1));
+  // Setting the text attribute in Element PAPI creates an untracked DOM text
+  // node, unlike __CreateRawText which assigns the node its own UI sign.
+  if (tag === 'text' && children[0]?.nodeType === 3 && (children[0] as LynxElement).$$uiSign == null) {
+    attributes['text'] = children.shift()!.textContent;
+  }
+  const templateId = templateIds.get(node);
+  const rendered = {
+    tag,
+    attributes,
+    children: includeChildren ? children.map(child => describeElement(child)) : [],
+    ...(templateId ? { templateId } : {}),
+  };
+  if (includeChildren) snapshotSlots.get(node)?.(rendered);
+  return rendered;
+}
+
+function snapshotTree(handle: ElementTemplateHandle): RenderedElement {
+  return describeElement(getRenderedElement(handle));
+}
+
+function formatNode(handle: ElementTemplateHandle): string {
+  return '<' + templateIds.get(roots.get(handle)!) + ' />';
+}
 
 export interface MockNativePapi {
   nativeLog: any[];
-  mockCreateCompiledElementTemplate: any;
-  mockCreateTypedElementTemplate: any;
-  mockSetClasses: any;
-  mockSetInlineStyles: any;
-  mockSetID: any;
-  mockAddDataset: any;
-  mockSetDataset: any;
-  mockSetAttribute: any;
-  mockSerializeElementTemplate: any;
-  mockSetElementTemplateAttributeSlot: any;
-  mockSetListItemInfoOfTemplate: any;
-  mockInsertElementTemplateNodeIntoSlot: any;
-  mockRemoveElementTemplateNodeFromSlot: any;
-  mockReportError: any;
-  mockFlushElementTree: any;
-  mockGetElementByAttrSlot: any;
+  mockCreateCompiledElementTemplate: MockedFunction<typeof __CreateElementTemplate>;
+  mockCreateTypedElementTemplate: MockedFunction<typeof __CreateTypedElementTemplate>;
+  mockSetAttribute: MockedFunction<typeof __SetAttribute>;
+  mockSetElementTemplateAttributeSlot: MockedFunction<typeof __SetAttributeOfElementTemplate>;
+  mockInsertElementTemplateNodeIntoSlot: MockedFunction<typeof __InsertNodeToElementTemplate>;
+  mockRemoveElementTemplateNodeFromSlot: MockedFunction<typeof __RemoveNodeFromElementTemplate>;
+  mockFlushElementTree: MockedFunction<typeof __FlushElementTree>;
   cleanup: () => void;
 }
 
@@ -53,90 +131,141 @@ export function installMockNativePapi(
 ): MockNativePapi {
   const { clearTemplatesOnCleanup = false } = options;
   const nativeLog: any[] = [];
-  let nextElementId = 1;
-  // context setup moved to installThreadContexts
 
-  const attachMockNativeId = (node: unknown): void => {
-    if (!isRecord(node)) {
-      return;
-    }
+  vi.stubGlobal('lynxTestingEnv', { env: { window } });
+  const tree = initElementTree();
+  installElementTemplatePolyfill(templateRepo, tree);
+  const host = tree as typeof tree & TemplateHost;
 
-    Object.defineProperty(node, '__mockNativeId', {
-      value: nextElementId,
-      writable: true,
-      configurable: true,
-    });
-    nextElementId += 1;
+  // The first element allocated by a create call is its physical root. Observe
+  // Element PAPI to expose the rendered output to fixture assertions.
+  let first: LynxElement | undefined;
+  const countElement = tree.countElement.bind(tree);
+  tree.countElement = (element, parentId) => {
+    countElement(element, parentId);
+    first ??= element;
+  };
+  // The DOM stores the listener, while JSX snapshots show the Lynx handler.
+  const addEvent = tree.__AddEvent.bind(tree);
+  tree.__AddEvent = (element, type, name, handler) => {
+    addEvent(element, type, name, handler);
+    const listener = element.eventMap?.[type + ':' + name];
+    if (listener) eventHandlers.set(listener, handler);
   };
 
-  const getElementUniqueID = (node: unknown): number => {
-    if (!isRecord(node) || typeof node['__mockNativeId'] !== 'number') {
-      throw new Error('MockNativePapi: element does not have a native id.');
-    }
-    return node['__mockNativeId'];
-  };
+  // Resolve serialized slots without depending on the runtime registry under test.
+  const handlesByUid = new Map<number, ElementTemplateHandle>();
+  // Hydration omits callbacks. Retain list inputs for worklet assertions.
+  const listInputs = new WeakMap<ElementTemplateHandle, Record<string, unknown> | null>();
 
-  const mockCreateCompiledElementTemplate = vi.fn().mockImplementation((
-    templateKey: string,
-    bundleUrl: string | null | undefined,
-    attributeSlots: unknown[] | null | undefined,
-    childSlots: Array<unknown[] | null | undefined> | null | undefined,
-    handleId: number,
-    options?: unknown,
-  ) => {
-    nativeLog.push([
-      '__CreateElementTemplate',
-      templateKey,
-      bundleUrl,
-      attributeSlots,
-      childSlots,
-      handleId,
-      options,
-    ]);
+  function recordRoot(
+    name: string,
+    handle: ElementTemplateHandle,
+    uid: number,
+    typedAttributes?: Record<string, unknown> | null,
+  ): ElementTemplateHandle {
+    if (!first) throw new Error('No element created for ' + name);
+    handlesByUid.set(uid, handle);
+    if (name === 'list') listInputs.set(handle, typedAttributes ?? null);
+    roots.set(handle, first);
+    templateIds.set(first, name);
+    // Existing fixtures inspect handles directly. Project the rendered tree
+    // and logical slots on demand without maintaining a second tree.
+    const root = first;
+    const serialized = () => host.__SerializeElementTemplate(handle);
+    const attributes = () => {
+      const attrs = describeElement(root, false).attributes;
+      if (name === 'list') {
+        const callbacks = listInputs.get(handle);
+        for (const key of ['component-at-index', 'enqueue-component', 'component-at-indexes']) {
+          if (callbacks?.[key] != null) attrs[key] = callbacks[key];
+        }
+      }
+      return attrs;
+    };
+    Object.defineProperties(handle, {
+      tag: { value: root.nodeType === 3 ? 'raw-text' : root.localName },
+      type: { value: name },
+      attributes: { get: attributes },
+      children: { get: () => snapshotTree(handle).children },
+      __handleId: { value: uid },
+      __options: { get: () => serialized().options },
+      __attributeSlots: { get: () => name === 'list' ? [listInputs.get(handle)] : serialized().attributeSlots },
+      __childSlots: {
+        get: () => serialized().childSlots?.map(group => group?.map(child => handlesByUid.get(child.uid))),
+      },
+    });
+    return trackHandle(handle);
+  }
 
-    const key = bundleUrl == null || templateKey === '_et_builtin_raw_text'
-      ? templateKey
-      : bundleUrl + ':' + templateKey;
-    if (!Object.hasOwn(templateRepo, key)) {
-      throw new Error(
-        `ElementTemplate: Template '${key}' not found in registry. Please register it using __REGISTER_ELEMENT_TEMPLATES__ before rendering.`,
-      );
-    }
-
-    const template = templateRepo[key];
-    const element = instantiateCompiledTemplate(template, attributeSlots, childSlots);
-    attachMockNativeId(element);
-    element.templateId = templateKey;
-    Object.defineProperty(element, '__compiledTemplate', {
-      value: template,
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__attributeSlots', {
-      value: attributeSlots ?? null,
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__options', {
-      value: isRecord(options) ? options : null,
-      writable: true,
-      configurable: true,
-    });
-    if (typeof bundleUrl === 'string') {
-      Object.defineProperty(element, '__bundleUrl', {
-        value: bundleUrl,
-        writable: true,
-        configurable: true,
-      });
-    }
-    Object.defineProperty(element, '__handleId', {
-      value: handleId,
-      writable: true,
-      configurable: true,
-    });
-    return trackHandle(element);
+  const mockCreateCompiledElementTemplate = vi.fn<typeof __CreateElementTemplate>(
+    (key, url, attrs, children, uid, options) => {
+      nativeLog.push([
+        '__CreateElementTemplate',
+        key,
+        url,
+        attrs,
+        children?.map(slot => slot?.map(snapshotTree)) ?? children,
+        uid,
+        options,
+      ]);
+      first = undefined;
+      const handle = recordRoot(key, host.__CreateElementTemplate(key, url, attrs, children, uid, options), uid);
+      const definition = templateRepo[url == null ? key : url + ':' + key] as CompiledElement | undefined;
+      if (definition?.children?.length) {
+        snapshotSlots.set(getRenderedElement(handle), element => {
+          groupSlots(element, definition, host.__SerializeElementTemplate(handle).childSlots);
+        });
+      }
+      return handle;
+    },
+  );
+  const mockCreateTypedElementTemplate = vi.fn<typeof __CreateTypedElementTemplate>(
+    (type, attrs, children, uid, options) => {
+      nativeLog.push([
+        '__CreateTypedElementTemplate',
+        type,
+        attrs,
+        children?.map(slot => slot?.map(snapshotTree)) ?? children,
+        uid,
+        options,
+      ]);
+      first = undefined;
+      return recordRoot(type, host.__CreateTypedElementTemplate(type, attrs, children, uid, options), uid, attrs);
+    },
+  );
+  const mockSetElementTemplateAttributeSlot = vi.fn<typeof __SetAttributeOfElementTemplate>((handle, index, value) => {
+    nativeLog.push(['__SetAttributeOfElementTemplate', formatNode(handle), index, value]);
+    host.__SetAttributeOfElementTemplate(handle, index, value);
+    if (index === 0 && listInputs.has(handle)) listInputs.set(handle, value as Record<string, unknown> | null);
   });
-
+  const mockSetListItemInfoOfTemplate = vi.fn<typeof __SetListItemInfoOfTemplate>((handle, info) => {
+    nativeLog.push(['__SetListItemInfoOfTemplate', formatNode(handle), info]);
+    host.__SetListItemInfoOfTemplate(handle, info);
+  });
+  const mockInsertElementTemplateNodeIntoSlot = vi.fn<typeof __InsertNodeToElementTemplate>(
+    (handle, index, child, before) => {
+      nativeLog.push([
+        '__InsertNodeToElementTemplate',
+        formatNode(handle),
+        index,
+        formatNode(child),
+        before == null ? null : formatNode(before),
+      ]);
+      host.__InsertNodeToElementTemplate(handle, index, child, before);
+    },
+  );
+  const mockRemoveElementTemplateNodeFromSlot = vi.fn<typeof __RemoveNodeFromElementTemplate>(
+    (handle, index, child) => {
+      nativeLog.push(['__RemoveNodeFromElementTemplate', formatNode(handle), index, formatNode(child)]);
+      host.__RemoveNodeFromElementTemplate(handle, index, child);
+    },
+  );
+  const mockFlushElementTree = vi.fn((...args: Parameters<typeof __FlushElementTree>) => {
+    nativeLog.push(['__FlushElementTree', String(args[0]), args[1]]);
+    (host.__FlushElementTree as typeof __FlushElementTree)(...args);
+  });
+  const mockCreateJSObjectDestructionObserver = vi.fn(() => ({}));
   const mockReportError = vi.fn().mockImplementation((error: Error) => {
     const g = globalThis as unknown as { __LYNX_REPORT_ERROR_CALLS?: Error[] };
     g.__LYNX_REPORT_ERROR_CALLS ??= [];
@@ -144,278 +273,44 @@ export function installMockNativePapi(
     nativeLog.push(['lynx.reportError', error]);
   });
 
-  const mockCreateTypedElementTemplate = vi.fn().mockImplementation((
-    type: string,
-    attributes: unknown,
-    childSlots: Array<unknown[] | null | undefined> | null | undefined,
-    handleId: number,
-    options: unknown,
-  ) => {
-    nativeLog.push(['__CreateTypedElementTemplate', type, attributes, childSlots, handleId, options]);
-    const element: CompiledTemplateNode = {
-      tag: type,
-      type,
-      attributes: isRecord(attributes) ? { ...attributes } : {},
-      children: [...(childSlots?.[0] ?? [])],
-    };
-    attachMockNativeId(element);
-    Object.defineProperty(element, '__handleId', {
-      value: handleId,
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__typedElementType', {
-      value: type,
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__attributeSlots', {
-      value: attributes == null ? null : [attributes],
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__childSlots', {
-      value: childSlots ?? null,
-      writable: true,
-      configurable: true,
-    });
-    Object.defineProperty(element, '__options', {
-      value: isRecord(options) ? options : null,
-      writable: true,
-      configurable: true,
-    });
-    return trackHandle(element);
-  });
-
-  const mockSerializeElementTemplate = vi.fn().mockImplementation((templateInstance: unknown) => {
-    return serializeTemplateInstance(templateInstance);
-  });
-
-  const mockCreateJSObjectDestructionObserver = vi.fn().mockImplementation(() => ({}));
-  const mockSetAttribute = vi.fn().mockImplementation((element: unknown, name: string, value: unknown) => {
-    nativeLog.push(['__SetAttribute', formatNode(element), name, value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const attributes = element['attributes'];
-    if (isRecord(attributes)) {
-      if (value === undefined || value === null) {
-        delete attributes[name];
-        return;
-      }
-      attributes[name] = value;
-      return;
-    }
-
-    if (value !== undefined && value !== null) {
-      element['attributes'] = { [name]: value };
-    }
-  });
-
-  const mockSetClasses = vi.fn().mockImplementation((element: unknown, value: unknown) => {
-    nativeLog.push(['__SetClasses', formatNode(element), value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const attributes = element['attributes'];
-    if (isRecord(attributes)) {
-      attributes['class'] = value;
-      return;
-    }
-
-    element['attributes'] = { class: value };
-  });
-
-  const mockSetInlineStyles = vi.fn().mockImplementation((element: unknown, value: unknown) => {
-    nativeLog.push(['__SetInlineStyles', formatNode(element), value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const attributes = element['attributes'];
-    if (isRecord(attributes)) {
-      attributes['style'] = value;
-      return;
-    }
-
-    element['attributes'] = { style: value };
-  });
-
-  const mockSetID = vi.fn().mockImplementation((element: unknown, value: unknown) => {
-    nativeLog.push(['__SetID', formatNode(element), value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const attributes = element['attributes'];
-    if (isRecord(attributes)) {
-      if (value === undefined || value === null) {
-        delete attributes['id'];
-        return;
-      }
-      attributes['id'] = value;
-      return;
-    }
-
-    if (value !== undefined && value !== null) {
-      element['attributes'] = { id: value };
-    }
-  });
-
-  const mockAddDataset = vi.fn().mockImplementation((element: unknown, key: string, value: unknown) => {
-    nativeLog.push(['__AddDataset', formatNode(element), key, value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const datasetKey = `data-${key}`;
-    const attributes = element['attributes'];
-    if (isRecord(attributes)) {
-      attributes[datasetKey] = value;
-      return;
-    }
-
-    element['attributes'] = { [datasetKey]: value };
-  });
-
-  const mockSetDataset = vi.fn().mockImplementation((element: unknown, value: unknown) => {
-    nativeLog.push(['__SetDataset', formatNode(element), value]);
-    if (!isRecord(element)) {
-      return;
-    }
-
-    const nextDataset = isRecord(value) ? value : {};
-    const attributes = isRecord(element['attributes']) ? element['attributes'] : {};
-
-    Object.keys(attributes)
-      .filter((key) => key.startsWith('data-'))
-      .forEach((key) => {
-        delete attributes[key];
-      });
-
-    Object.entries(nextDataset).forEach(([key, datasetValue]) => {
-      attributes[`data-${key}`] = datasetValue;
-    });
-
-    element['attributes'] = attributes;
-  });
-
-  const mockSetElementTemplateAttributeSlot = vi.fn().mockImplementation(
-    (nativeRef: unknown, attrSlotIndex: number, value: unknown) => {
-      nativeLog.push([
-        '__SetAttributeOfElementTemplate',
-        formatNode(nativeRef),
-        attrSlotIndex,
-        value,
-      ]);
-      if (isRecord(nativeRef)) {
-        setAttributeSlotOnTemplateInstance(nativeRef as CompiledTemplateNode, attrSlotIndex, value);
-      }
-    },
-  );
-
-  const mockInsertElementTemplateNodeIntoSlot = vi.fn().mockImplementation(
-    (nativeRef: unknown, childSlotIndex: number, node: unknown, referenceNode: unknown) => {
-      nativeLog.push([
-        '__InsertNodeToElementTemplate',
-        formatNode(nativeRef),
-        childSlotIndex,
-        formatNode(node),
-        referenceNode == null ? null : formatNode(referenceNode),
-      ]);
-      if (isRecord(nativeRef)) {
-        insertNodeIntoTemplateInstance(
-          nativeRef as CompiledTemplateNode,
-          childSlotIndex,
-          node,
-          referenceNode,
-        );
-      }
-    },
-  );
-
-  const mockSetListItemInfoOfTemplate = vi.fn().mockImplementation(
-    (nativeRef: unknown, platformInfo: unknown) => {
-      nativeLog.push(['__SetListItemInfoOfTemplate', formatNode(nativeRef), platformInfo]);
-      if (isRecord(nativeRef)) {
-        const options = isRecord(nativeRef['__options']) ? nativeRef['__options'] : {};
-        nativeRef['__options'] = { ...options, __listItemPlatformInfo: platformInfo };
-      }
-    },
-  );
-
-  const mockRemoveElementTemplateNodeFromSlot = vi.fn().mockImplementation(
-    (nativeRef: unknown, childSlotIndex: number, node: unknown) => {
-      nativeLog.push([
-        '__RemoveNodeFromElementTemplate',
-        formatNode(nativeRef),
-        childSlotIndex,
-        formatNode(node),
-      ]);
-      if (isRecord(nativeRef)) {
-        removeNodeFromTemplateInstance(nativeRef as CompiledTemplateNode, childSlotIndex, node);
-      }
-    },
-  );
-
-  const mockFlushElementTree = vi.fn().mockImplementation((element: unknown, flushOptions?: FlushOptions) => {
-    nativeLog.push(['__FlushElementTree', formatNode(element), flushOptions]);
-  });
-
-  const rootTargets = new WeakMap<object, object>();
-  const getOrCreateRootTarget = (targetHandle: CompiledTemplateNode): object => {
-    let target = rootTargets.get(targetHandle);
-    if (!target) {
-      target = Object.create(targetHandle) as object;
-      attachMockNativeId(target);
-      rootTargets.set(targetHandle, target);
-    }
-    return target;
-  };
-  const mockGetElementByAttrSlot = vi.fn((handle: CompiledTemplateNode, slot: number) => {
-    if (typeof handle.__typedElementType === 'string') {
-      return slot === 0 ? getOrCreateRootTarget(handle) : null;
-    }
-    function findTarget(definition: unknown, element: unknown): object | null {
-      if (!isRecord(definition) || !isRecord(element)) return null;
-      const descriptors = definition['attributesArray'] as Array<{ kind: string; attrSlotIndex?: number }> | undefined;
-      if (descriptors?.some(descriptor => descriptor.kind !== 'static' && descriptor.attrSlotIndex === slot)) {
-        if (element !== handle) {
-          if (typeof element['__mockNativeId'] !== 'number') attachMockNativeId(element);
-          return element;
-        }
-        // Even a root target is an ElementRef distinct from the ET handle.
-        return getOrCreateRootTarget(handle);
-      }
-      const definitions = definition['children'] as unknown[] | undefined;
-      const elements = element['children'] as unknown[] | undefined;
-      for (const [index, child] of (definitions ?? []).entries()) {
-        const target = findTarget(child, elements?.[index]);
-        if (target) return target;
-      }
-      return null;
-    }
-    return findTarget(handle.__compiledTemplate, handle);
-  });
-
   vi.stubGlobal('__CreateElementTemplate', mockCreateCompiledElementTemplate);
   vi.stubGlobal('__CreateTypedElementTemplate', mockCreateTypedElementTemplate);
-  vi.stubGlobal('__AddDataset', mockAddDataset);
-  vi.stubGlobal('__SetDataset', mockSetDataset);
-  vi.stubGlobal('__SetAttribute', mockSetAttribute);
-  vi.stubGlobal('__SetClasses', mockSetClasses);
-  vi.stubGlobal('__SetInlineStyles', mockSetInlineStyles);
-  vi.stubGlobal('__SetID', mockSetID);
-  vi.stubGlobal('__GetElementUniqueID', vi.fn().mockImplementation(getElementUniqueID));
+  for (
+    const key of [
+      '__AddDataset',
+      '__SetDataset',
+      '__SetClasses',
+      '__SetInlineStyles',
+      '__SetID',
+      '__GetElementUniqueID',
+    ] as const
+  ) {
+    vi.stubGlobal(key, vi.fn(tree[key].bind(tree)));
+  }
+  // Worklet refs forward data-* to __SetAttribute. The testing environment
+  // exposes dataset writes separately from ordinary attribute writes.
+  vi.stubGlobal(
+    '__SetAttribute',
+    vi.fn((element: LynxElement, name: string, value: unknown) => {
+      nativeLog.push(['__SetAttribute', '<' + element.localName + ' />', name, value]);
+      if (name.startsWith('data-')) {
+        tree.__AddDataset(
+          element,
+          name.slice(5).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
+          String(value),
+        );
+        return;
+      }
+      tree.__SetAttribute(element, name, value);
+    }),
+  );
   vi.stubGlobal('__SetAttributeOfElementTemplate', mockSetElementTemplateAttributeSlot);
   vi.stubGlobal('__SetListItemInfoOfTemplate', mockSetListItemInfoOfTemplate);
   vi.stubGlobal('__InsertNodeToElementTemplate', mockInsertElementTemplateNodeIntoSlot);
   vi.stubGlobal('__RemoveNodeFromElementTemplate', mockRemoveElementTemplateNodeFromSlot);
-  vi.stubGlobal('__SerializeElementTemplate', mockSerializeElementTemplate);
+  vi.stubGlobal('__SerializeElementTemplate', vi.fn(host.__SerializeElementTemplate));
   vi.stubGlobal('__FlushElementTree', mockFlushElementTree);
-  vi.stubGlobal('__GetElementByAttrSlot', mockGetElementByAttrSlot);
+  vi.stubGlobal('__GetElementByAttrSlot', vi.fn(host.__GetElementByAttrSlot));
   const currentLynx = (globalThis as unknown as { lynx?: any }).lynx;
   const baseLynx = (currentLynx && typeof currentLynx === 'object') ? currentLynx : {};
   const baseGetNativeApp = typeof baseLynx.getNativeApp === 'function'
@@ -430,23 +325,14 @@ export function installMockNativePapi(
   });
 
   const result: MockNativePapi = {
-    nativeLog: nativeLog,
-    mockCreateCompiledElementTemplate: mockCreateCompiledElementTemplate,
-    mockCreateTypedElementTemplate: mockCreateTypedElementTemplate,
-    mockSetClasses: mockSetClasses,
-    mockSetInlineStyles: mockSetInlineStyles,
-    mockSetID: mockSetID,
-    mockAddDataset: mockAddDataset,
-    mockSetDataset: mockSetDataset,
-    mockSetAttribute: mockSetAttribute,
-    mockSerializeElementTemplate: mockSerializeElementTemplate,
-    mockSetElementTemplateAttributeSlot: mockSetElementTemplateAttributeSlot,
-    mockSetListItemInfoOfTemplate,
-    mockInsertElementTemplateNodeIntoSlot: mockInsertElementTemplateNodeIntoSlot,
-    mockRemoveElementTemplateNodeFromSlot: mockRemoveElementTemplateNodeFromSlot,
-    mockReportError: mockReportError,
-    mockFlushElementTree: mockFlushElementTree,
-    mockGetElementByAttrSlot,
+    nativeLog,
+    mockCreateCompiledElementTemplate,
+    mockCreateTypedElementTemplate,
+    mockSetAttribute: vi.mocked(globalThis.__SetAttribute),
+    mockSetElementTemplateAttributeSlot,
+    mockInsertElementTemplateNodeIntoSlot,
+    mockRemoveElementTemplateNodeFromSlot,
+    mockFlushElementTree,
     cleanup: (): void => {
       const errorCalls = mockReportError.mock.calls;
       if (clearTemplatesOnCleanup) {

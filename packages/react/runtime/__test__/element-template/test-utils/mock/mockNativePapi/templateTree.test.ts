@@ -1,194 +1,116 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
 import { describe, expect, it } from 'vitest';
 
-import {
-  instantiateCompiledTemplate,
-  insertNodeIntoTemplateInstance,
-  serializeTemplateInstance,
-  setAttributeSlotOnTemplateInstance,
-} from './templateTree.js';
-import type { CompiledTemplateNode } from './templateTree.js';
+import type { RuntimeOptions } from '../../../../../src/element-template/protocol/types.js';
 import { registerTemplates } from '../../debug/registry.js';
+import { getRenderedElement } from '../mockNativePapi.js';
 
-type CompiledElementTemplate = NonNullable<CompiledTemplateNode['__compiledTemplate']>;
+function registerView(attributesArray: unknown[], templateId = 'view'): void {
+  registerTemplates([{
+    templateId,
+    compiledTemplate: {
+      kind: 'element',
+      type: 'view',
+      attributesArray,
+      children: [0, 1].map(elementSlotIndex => ({ kind: 'childSlot', type: 'slot', elementSlotIndex })),
+    },
+  }]);
+}
 
-describe('mock native template tree spread slots', () => {
+describe('Element Template polyfill over Element PAPI', () => {
   it('expands spread slots in descriptor order', () => {
-    const template = {
-      kind: 'element',
-      type: 'view',
-      attributesArray: [
-        { kind: 'static', key: 'id', value: 'static-id' },
-        { kind: 'spread', attrSlotIndex: 0 },
-        { kind: 'slot', key: 'id', attrSlotIndex: 1 },
-      ],
-      children: [],
-    } satisfies CompiledElementTemplate;
-
-    const root = instantiateCompiledTemplate(
-      template,
-      [{ id: 'spread-id', class: 'primary' }, 'slot-id'],
-      [],
-    );
-
-    expect(root.attributes).toEqual({
-      id: 'slot-id',
-      class: 'primary',
-    });
+    registerView([
+      { kind: 'static', key: 'id', value: 'static-id' },
+      { kind: 'spread', attrSlotIndex: 0 },
+      { kind: 'slot', key: 'id', attrSlotIndex: 1 },
+    ]);
+    const root = __CreateElementTemplate('view', null, [{ id: 'spread-id', class: 'primary' }, 'slot-id'], [], 1);
+    expect(getRenderedElement(root)).toMatchObject({ id: 'slot-id', className: 'primary' });
   });
 
-  it('replaces the whole spread slot when setAttribute updates a template instance', () => {
-    const template = {
-      kind: 'element',
-      type: 'view',
-      attributesArray: [
-        { kind: 'spread', attrSlotIndex: 0 },
-      ],
-      children: [],
-    } satisfies CompiledElementTemplate;
-    const initialSpread = { id: 'cta', class: 'primary' };
-    const root = instantiateCompiledTemplate(template, [initialSpread], []);
-    root.__compiledTemplate = template;
-    root.__attributeSlots = [initialSpread];
-
-    setAttributeSlotOnTemplateInstance(root, 0, { id: 'cta-next' });
-
-    expect(root.__attributeSlots).toEqual([{ id: 'cta-next' }]);
-    expect(root.attributes).toEqual({ id: 'cta-next' });
+  it('replaces a whole spread slot without replacing its element', () => {
+    registerView([{ kind: 'spread', attrSlotIndex: 0 }]);
+    const root = __CreateElementTemplate('view', null, [{ id: 'cta', class: 'primary' }], [], 1);
+    const element = __GetElementByAttrSlot(root, 0);
+    __SetAttributeOfElementTemplate(root, 0, { id: 'cta-next' });
+    expect(__GetElementByAttrSlot(root, 0)).toBe(element);
+    expect(element).toMatchObject({ id: 'cta-next', className: '' });
+    expect(__SerializeElementTemplate(root).attributeSlots).toEqual([{ id: 'cta-next' }]);
   });
 
-  it('serializes typed nodes with native tag/attributes and omits function fields', () => {
-    const child = {
-      templateId: '_et_builtin_raw_text',
-      attributes: { text: 'row' },
-      children: [],
-      __handleId: 2,
-    } satisfies CompiledTemplateNode;
-    const componentAtIndex = () => child;
-    const root = {
-      tag: 'list',
-      attributes: {},
-      children: [child],
-      __typedElementType: 'list',
-      __handleId: 1,
-      __attributeSlots: [{
-        'component-at-index': componentAtIndex,
+  it('serializes logical list items, omitting callbacks from attributes and options', () => {
+    const child = __CreateElementTemplate('_et_builtin_raw_text', null, ['row'], [], 2);
+    const callback = () => child;
+    const list = __CreateTypedElementTemplate(
+      'list',
+      {
+        'component-at-index': callback,
         'update-list-info': { insertAction: [] },
-      }],
-      __childSlots: [[child]],
-      __options: {
-        estimatedHeight: 80,
-        callback: componentAtIndex,
       },
-    } satisfies CompiledTemplateNode;
-
-    const serializedChild = {
-      templateKey: '_et_builtin_raw_text',
-      attributeSlots: ['row'],
-      childSlots: [],
-      uid: 2,
-    };
-
-    expect(serializeTemplateInstance(root)).toEqual({
-      tag: 'list',
-      attributes: { 'update-list-info': { insertAction: [] } },
-      childSlots: [[serializedChild]],
-      uid: 1,
-      options: {
-        estimatedHeight: 80,
-      },
-    });
-  });
-
-  it('serializes compiled node bundleUrl when native create stored one', () => {
-    const root = {
-      templateId: '_et_test',
-      attributes: {},
-      children: [],
-      __handleId: 1,
-      __compiledTemplate: {
-        kind: 'element',
-        type: 'view',
-        attributesArray: [],
-        children: [],
-      },
-      __attributeSlots: null,
-      __bundleUrl: 'dynamic-entry',
-    } satisfies CompiledTemplateNode;
-
-    expect(serializeTemplateInstance(root)).toEqual({
-      templateKey: '_et_test',
-      bundleUrl: 'dynamic-entry',
-      attributeSlots: [],
-      childSlots: [],
-      uid: 1,
-    });
-  });
-
-  it('keeps generic create and update values in baseline mock storage', () => {
-    registerTemplates([{
-      templateId: '_et_mock_generic_values',
-      compiledTemplate: {
-        kind: 'element',
-        type: 'view',
-        attributesArray: [{ kind: 'spread', attrSlotIndex: 0 }],
-        children: [{ kind: 'childSlot', type: 'slot', elementSlotIndex: 0 }],
-      },
-    }]);
-    const createTyped = __CreateTypedElementTemplate as (...args: unknown[]) => unknown;
-    const createCompiled = __CreateElementTemplate as (...args: unknown[]) => unknown;
-    const child = createTyped('view', { text: 'child' }, null, 2, null) as CompiledTemplateNode;
-    const sparse = new Array<unknown>(2);
-    sparse[1] = child;
-    const attributes = { child, invalidNumber: Number.NaN, sparse };
-    const options = { child, invalidNumber: Number.NaN, sparse };
-    const root = createCompiled(
-      '_et_mock_generic_values',
-      null,
-      [attributes],
       [[child]],
       1,
-      options,
-    ) as CompiledTemplateNode;
-
-    expect(root.__attributeSlots?.[0]).toBe(attributes);
-    expect(root.__options).toBe(options);
-    expect(root.attributes).toEqual(attributes);
-
-    const updated = { child, invalidNumber: Number.NaN, sparse };
-    (__SetAttributeOfElementTemplate as (...args: unknown[]) => unknown)(
-      root,
-      0,
-      updated,
+      { estimatedHeight: 80, callback } as unknown as RuntimeOptions,
     );
-
-    expect(root.__attributeSlots?.[0]).toBe(updated);
-    expect(root.attributes).toEqual(updated);
+    expect(__SerializeElementTemplate(list)).toEqual({
+      tag: 'list',
+      attributes: { 'update-list-info': { insertAction: [] } },
+      childSlots: [[{ templateKey: '_et_builtin_raw_text', attributeSlots: ['row'], childSlots: [], uid: 2 }]],
+      uid: 1,
+      options: { estimatedHeight: 80 },
+    });
   });
 
-  it('moves typed children between child slots instead of duplicating them', () => {
-    const child = { tag: 'view' };
-    const root = {
-      tag: 'list',
-      attributes: {},
-      children: [child],
-      __typedElementType: 'list',
-      __handleId: 1,
-      __attributeSlots: null,
-      __childSlots: [[child], []],
-    } satisfies CompiledTemplateNode;
+  it('serializes the bundle URL of a compiled node', () => {
+    registerView([], 'dynamic-entry:view');
+    const root = __CreateElementTemplate('view', 'dynamic-entry', null, null, 1);
+    expect(__SerializeElementTemplate(root)).toMatchObject({ templateKey: 'view', bundleUrl: 'dynamic-entry', uid: 1 });
+  });
 
-    insertNodeIntoTemplateInstance(root, 1, child, null);
+  it('round-trips generic values across updates and isolates the hydration snapshot', () => {
+    registerView([{ kind: 'spread', attrSlotIndex: 0 }]);
+    const initial = { title: 'first', values: [1, null] };
+    const root = __CreateElementTemplate('view', null, [initial], [], 1, { metadata: initial });
+    const before = __SerializeElementTemplate(root);
+    initial.values[0] = 2;
+    __SetAttributeOfElementTemplate(root, 0, { title: 'second' });
+    expect(before.attributeSlots).toEqual([{ title: 'first', values: [1, null] }]);
+    expect(before.options).toEqual({ metadata: { title: 'first', values: [1, null] } });
+    expect(__SerializeElementTemplate(root).attributeSlots).toEqual([{ title: 'second' }]);
+    expect(getRenderedElement(root).title).toBe('second');
+  });
 
-    expect(root.__childSlots).toEqual([[], [child]]);
-    expect(root.children).toEqual([]);
+  it('preserves sparse slot indices and orders children by slot after insertion', () => {
+    registerView([]);
+    const b = __CreateElementTemplate('_et_builtin_raw_text', null, ['B'], [], 2);
+    const root = __CreateElementTemplate('view', null, [], [, [b]], 1);
+    expect(__SerializeElementTemplate(root).childSlots).toMatchObject([null, [{ attributeSlots: ['B'] }]]);
+
+    const a = __CreateElementTemplate('_et_builtin_raw_text', null, ['A'], [], 3);
+    __InsertNodeToElementTemplate(root, 0, a, null);
+    expect(__SerializeElementTemplate(root).childSlots).toMatchObject([
+      [{ attributeSlots: ['A'] }],
+      [{ attributeSlots: ['B'] }],
+    ]);
+    expect(getRenderedElement(root).textContent).toBe('AB');
+  });
+
+  it('moves a child across compiled slots without duplicating its element', () => {
+    registerView([]);
+    const child = __CreateElementTemplate('_et_builtin_raw_text', null, ['row'], [], 2);
+    const root = __CreateElementTemplate('view', null, [], [[child]], 1);
+    __InsertNodeToElementTemplate(root, 1, child, null);
+    expect(__SerializeElementTemplate(root).childSlots).toEqual([[], [__SerializeElementTemplate(child)]]);
+    expect(getRenderedElement(root).childNodes).toHaveLength(1);
+    expect(getRenderedElement(root).firstChild).toBe(getRenderedElement(child));
   });
 
   it('materializes a stable distinct ElementRef only for slot 0 on typed templates', () => {
-    const createTyped = __CreateTypedElementTemplate as (...args: unknown[]) => ElementTemplateHandle;
-    const listHandle = createTyped('list', null, [[]], 9, {});
+    const listHandle = __CreateTypedElementTemplate('list', null, [[]], 9, {});
     const el0 = __GetElementByAttrSlot(listHandle, 0);
-
-    expect(el0).not.toBeNull();
+    expect(el0).toBe(getRenderedElement(listHandle));
     expect(el0).not.toBe(listHandle);
     expect(__GetElementByAttrSlot(listHandle, 0)).toBe(el0);
     expect(__GetElementByAttrSlot(listHandle, 1)).toBeNull();

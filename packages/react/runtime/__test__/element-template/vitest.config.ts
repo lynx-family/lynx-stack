@@ -109,6 +109,7 @@ const config: UserConfigExport = defineConfig({
   },
   test: {
     name: 'react/runtime-et',
+    environment: path.resolve(__dirname, 'test-utils/environment.ts'),
     root: path.resolve(__dirname, '../..'),
     include: ['**/__test__/element-template/**/*.{test,spec}.{js,ts,jsx,tsx}'],
     coverage: {

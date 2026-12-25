@@ -1,0 +1,42 @@
+{
+  "name": "@lynx-js/element-template-polyfill",
+  "version": "0.0.0",
+  "description": "ReactLynx Element Template support on top of Element PAPI.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lynx-family/lynx-stack.git",
+    "directory": "packages/lynx/element-template-polyfill"
+  },
+  "license": "Apache-2.0",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "README.md",
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "rslib",
+    "dev": "rslib --watch",
+    "test": "vitest run",
+    "test:type": "tsc --noEmit -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@lynx-js/testing-environment": "workspace:*",
+    "@rslib/core": "catalog:rslib",
+    "rsbuild-plugin-publint": "1.0.0",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

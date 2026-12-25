@@ -2022,6 +2022,21 @@ importers:
         specifier: workspace:^
         version: link:../../rspeedy/core
 
+  packages/lynx/element-template-polyfill:
+    devDependencies:
+      '@lynx-js/testing-environment':
+        specifier: workspace:*
+        version: link:../../testing-library/testing-environment
+      '@rslib/core':
+        specifier: catalog:rslib
+        version: 1.0.7(@microsoft/api-extractor@7.60.1(@types/node@26.6.11))(core-js@3.50.0)(typescript@6.0.3)
+      rsbuild-plugin-publint:
+        specifier: 1.0.0
+        version: 1.0.0(@rsbuild/core@2.3.3(core-js@3.50.0))
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   packages/lynx/gesture-runtime:
     devDependencies:
       '@lynx-js/react':
@@ -2152,6 +2167,9 @@ importers:
 
   packages/react/runtime:
     devDependencies:
+      '@lynx-js/element-template-polyfill':
+        specifier: workspace:*
+        version: link:../../lynx/element-template-polyfill
       '@lynx-js/lynx-runtime':
         specifier: workspace:*
         version: link:../../lynx/lynx-runtime
@@ -2164,6 +2182,9 @@ importers:
       '@lynx-js/react-transform':
         specifier: workspace:*
         version: link:../transform
+      '@lynx-js/testing-environment':
+        specifier: workspace:*
+        version: link:../../testing-library/testing-environment
       '@lynx-js/types':
         specifier: 4.1.0
         version: 4.1.0

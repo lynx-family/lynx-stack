@@ -21,10 +21,12 @@
     "test:snapshot": "vitest run --coverage __test__/snapshot __test__/core __test__/shared __test__/worklet-runtime __test__/guardrails"
   },
   "devDependencies": {
+    "@lynx-js/element-template-polyfill": "workspace:*",
     "@lynx-js/lynx-runtime": "workspace:*",
     "@lynx-js/react": "workspace:*",
     "@lynx-js/react-signals": "workspace:*",
     "@lynx-js/react-transform": "workspace:*",
+    "@lynx-js/testing-environment": "workspace:*",
     "@lynx-js/types": "4.1.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.2.18",
