@@ -3,11 +3,15 @@ import { vi } from 'vitest';
 import { renderToElementTemplate } from '../../../../../src/element-template/runtime/render/render-direct.js';
 import { resetTemplateId } from '../../../../../src/element-template/runtime/template/handle.js';
 import { elementTemplateRegistry } from '../../../../../src/element-template/runtime/template/registry.js';
-import { installMockNativePapi } from '../../../test-utils/mock/mockNativePapi.js';
+import { installMockNativePapi, snapshotTree } from '../../../test-utils/mock/mockNativePapi.js';
 import { registerBuiltinRawTextTemplate, registerTemplates } from '../../../test-utils/debug/registry.js';
 
+export interface RootNode extends ElementTemplateHandle {
+  readonly children: ReturnType<typeof snapshotTree>['children'];
+}
+
 export interface CaseContext {
-  root: ElementTemplateHandle;
+  root: RootNode;
   nativeLog: unknown[];
 }
 
@@ -102,10 +106,13 @@ function setup(): CaseContext {
   registerTemplates(templates);
   registerTemplates([{ ...templates[1], templateId: 'dynamic-entry:_et_foo' }]);
 
-  return {
-    root: __CreateTypedElementTemplate('page', null, null, 0, null),
-    nativeLog: installed.nativeLog,
-  };
+  const root = __CreateTypedElementTemplate('page', null, null, 0, null) as RootNode;
+  // Keep the page handle's identity for PAPI calls. Read a fresh snapshot
+  // only when a fixture inspects the children after mounting its templates.
+  Object.defineProperty(root, 'children', {
+    get: () => snapshotTree(root).children,
+  });
+  return { root, nativeLog: installed.nativeLog };
 }
 
 export function runCase<T>(runner: (context: CaseContext) => T): T {
@@ -117,5 +124,4 @@ export function runCase<T>(runner: (context: CaseContext) => T): T {
   }
 }
 
-export { renderedTree, snapshotTree } from '../../../test-utils/mock/mockNativePapi.js';
 export { elementTemplateRegistry, renderToElementTemplate };

@@ -82,6 +82,21 @@ describe('Element Template polyfill over Element PAPI', () => {
     expect(getRenderedElement(root).title).toBe('second');
   });
 
+  it('preserves sparse slot indices and orders children by slot after insertion', () => {
+    registerView([]);
+    const b = __CreateElementTemplate('_et_builtin_raw_text', null, ['B'], [], 2);
+    const root = __CreateElementTemplate('view', null, [], [, [b]], 1);
+    expect(__SerializeElementTemplate(root).childSlots).toMatchObject([null, [{ attributeSlots: ['B'] }]]);
+
+    const a = __CreateElementTemplate('_et_builtin_raw_text', null, ['A'], [], 3);
+    __InsertNodeToElementTemplate(root, 0, a, null);
+    expect(__SerializeElementTemplate(root).childSlots).toMatchObject([
+      [{ attributeSlots: ['A'] }],
+      [{ attributeSlots: ['B'] }],
+    ]);
+    expect(getRenderedElement(root).textContent).toBe('AB');
+  });
+
   it('moves a child across compiled slots without duplicating its element', () => {
     registerView([]);
     const child = __CreateElementTemplate('_et_builtin_raw_text', null, ['row'], [], 2);

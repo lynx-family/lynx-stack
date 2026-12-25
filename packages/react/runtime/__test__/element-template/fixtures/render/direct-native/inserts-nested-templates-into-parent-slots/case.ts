@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { snapshotTree, renderToElementTemplate, runCase } from '../_shared.js';
+import { renderToElementTemplate, runCase } from '../_shared.js';
 
 export function run() {
   return runCase(({ root, nativeLog }) => {
@@ -10,7 +10,7 @@ export function run() {
 
     return {
       output: {
-        rootChild: snapshotTree(root).children[0]!,
+        rootChild: root.children?.[0],
       },
       files: {
         'native-log.txt': nativeLog,
