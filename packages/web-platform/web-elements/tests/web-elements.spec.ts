@@ -2790,6 +2790,62 @@ test.describe('web-elements test suite', () => {
         await diffScreenShot(page, title, 'insert');
       },
     );
+    test(
+      'scaled-waterfall',
+      async ({ page }, { titlePath }) => {
+        // An ancestor scales the lists with `transform: scale(0.5)`.
+        // Items must still be stacked by their layout size, so no two
+        // items of a list may overlap on screen.
+        const title = getTitle(titlePath);
+        await gotoWebComponentPage(page, title);
+        const getOverlaps = () => {
+          const result: string[] = [];
+          for (const list of Array.from(document.querySelectorAll('x-list'))) {
+            const rects = Array.from(list.children).map((item) => ({
+              key: item.getAttribute('item-key'),
+              rect: item.getBoundingClientRect(),
+            }));
+            for (let i = 0; i < rects.length; i++) {
+              for (let j = i + 1; j < rects.length; j++) {
+                const a = rects[i]!.rect;
+                const b = rects[j]!.rect;
+                const x = Math.min(a.right, b.right)
+                  - Math.max(a.left, b.left);
+                const y = Math.min(a.bottom, b.bottom)
+                  - Math.max(a.top, b.top);
+                if (x > 0.5 && y > 0.5) {
+                  result.push(
+                    `${list.id}: ${rects[i]!.key} & ${rects[j]!.key}`,
+                  );
+                }
+              }
+            }
+          }
+          return result;
+        };
+        await wait(500);
+        expect(await page.evaluate(getOverlaps)).toEqual([]);
+        // Growing only the border box (padding on a content-box item)
+        // must also re-measure the item.
+        const setItemStyle = (name: string, value: string) =>
+          page.evaluate(([name, value]) => {
+            for (
+              const item of Array.from(
+                document.querySelectorAll<HTMLElement>(
+                  'list-item[item-key="1"]',
+                ),
+              )
+            ) {
+              item.style.setProperty(name!, value!);
+            }
+          }, [name, value]);
+        await setItemStyle('box-sizing', 'content-box');
+        await wait(500);
+        await setItemStyle('padding-bottom', '40px');
+        await wait(500);
+        expect(await page.evaluate(getOverlaps)).toEqual([]);
+      },
+    );
 
     test(
       'need-visible-item-info',
