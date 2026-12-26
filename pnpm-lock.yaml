@@ -1695,8 +1695,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       xml-formatter:
-        specifier: ^3.7.1
-        version: 3.7.1
+        specifier: ^3.8.1
+        version: 3.8.1
     devDependencies:
       '@lynx-js/config-rsbuild-plugin':
         specifier: workspace:*
@@ -13486,16 +13486,16 @@ packages:
       utf-8-validate:
         optional: true
 
-  xml-formatter@3.7.1:
-    resolution: {integrity: sha512-km3zE1tfiz7NE+5+h9jK2VvYsumFa6yBlTUZwnJ62IIK/wmZv2nUgu61yFsodOrRCTpjacLb7DqEabGnWlVfng==}
+  xml-formatter@3.8.1:
+    resolution: {integrity: sha512-JK68IKST2AlvPLv5C7nI8scLnXeAtIOnCtuf3FRpIv9C4JykvDCO+oLoEioDupGeZvHAlHOt7IFpnbMjv3DGvw==}
     engines: {node: '>= 20'}
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
     engines: {node: '>=18'}
 
-  xml-parser-xo@4.1.6:
-    resolution: {integrity: sha512-mXbSNSM+rIwndoxSwmFa83bOdeP8G/cOGr7XvxA67X7ebCzoAuVez9JYDCDub3zRDNBZxIbfjuXLSsamr7NfwQ==}
+  xml-parser-xo@4.1.8:
+    resolution: {integrity: sha512-hNMTgv5LcTWg9gVhvbQbLNN2lP6wVnKreKylaSU9T9Ga23WuNuJoSUaFKqrPMgorioaVUfChNwUSxLtwUb//4w==}
     engines: {node: '>= 20'}
 
   xmlchars@2.2.0:
@@ -24359,13 +24359,13 @@ snapshots:
 
   ws@8.21.3: {}
 
-  xml-formatter@3.7.1:
+  xml-formatter@3.8.1:
     dependencies:
-      xml-parser-xo: 4.1.6
+      xml-parser-xo: 4.1.8
 
   xml-name-validator@5.0.0: {}
 
-  xml-parser-xo@4.1.6: {}
+  xml-parser-xo@4.1.8: {}
 
   xmlchars@2.2.0: {}
 
