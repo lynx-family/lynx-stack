@@ -92,6 +92,12 @@ capabilities. The compatibility boundary is:
 | MTS without `lynx.getNative()`       | SDK 2.14–3.3: `onDestroy` returns a no-op disposer; `isDestroyed()` stays false | Earlier hosts without `getNative()` use same fallback |
 | MTS `requestNextFlush()`             | Lynx SDK 3.0+ (global `requestAnimationFrame`)                                  | Hosts with global `requestAnimationFrame`             |
 
+`bindPage()` resolves the page's App through `lynx.getApp()` (falling back to
+`multiApps[currentAppId]` and a global `tt`) and throws when none is present.
+Test hosts must provide it as well: `@lynx-js/testing-environment` exposes
+`lynx.getApp()` from 0.3.4; earlier versions only expose the App as
+`lynxCoreInject.tt`, so `bindPage()` throws there.
+
 These boundaries describe supported paths and fallbacks, not a device-validation
 matrix. Peer messaging still requires the corresponding host ContextProxy.
 
