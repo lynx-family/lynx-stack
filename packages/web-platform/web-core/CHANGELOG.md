@@ -1,5 +1,26 @@
 # @lynx-js/web-core
 
+## 0.32.0
+
+### Minor Changes
+
+- Add opt-in browser-side mocked Chrome DevTools Protocol support via `@lynx-js/web-core/cdp` with zero bundle overhead when not imported. ([#4643](https://github.com/lynx-family/lynx-stack/pull/4643))
+
+  - `DOM`: `DOM.enable`, `DOM.disable`, `DOM.getDocument` (`depth`, `pierce`, `slot` distributed nodes, `attributes`), `DOM.getNodeForLocation`, `DOM.getBoxModel` (`content`, `padding`, `border`, `margin` quads in `<lynx-view>` content-viewport-relative coordinates), and `DOM.documentUpdated` on `<lynx-view>` reload with unified monotonic node ID invalidation.
+  - `CSS`: `CSS.enable`, `CSS.disable`, `CSS.getComputedStyleForNode`, `CSS.getMatchedStylesForNode` (with lazy CSSOM rule materialization and incremental mutation caching), `CSS.createStyleSheet`, `CSS.setStyleSheetText` (reusing `TemplateManager.decodeMarkupStyles` on the decode worker), and `CSS.setStyleTexts` (via `wasmInstance.set_inline_styles_in_str`).
+  - `Overlay`: `Overlay.enable`, `Overlay.disable`, `Overlay.highlightNode` (SVG box model quads and `showInfo` tooltip anchored to `<lynx-view>`'s content viewport, tracking scroll and layout changes), and `Overlay.hideHighlight`.
+  - `Page`: `Page.enable`, `Page.disable`, and `Page.captureScreenshot` (`png` / `jpeg` / `webp`, `quality`, `clip`) cropped to `<lynx-view>` via Region Capture (`CropTarget.fromElement` + `track.cropTo`).
+
+### Patch Changes
+
+- Preserve `lynx-view` visibility when removing the `ssr` attribute before the client bundle finishes loading. Previously, `LynxView` removed `ssr` as soon as `LynxViewInstance` loaded, causing `lynx-view` to fall back to `display: none` and flash blank until the first `__FlushElementTree()`. ([#4666](https://github.com/lynx-family/lynx-stack/pull/4666))
+
+- Fix list rendering when multiple updates arrive before the next microtask. Web now mounts surviving rows at their final indices and recycles each removed DOM row once. ([#4669](https://github.com/lynx-family/lynx-stack/pull/4669))
+- Updated dependencies [[`c63a187`](https://github.com/lynx-family/lynx-stack/commit/c63a187555a33cce35fb3206f15299a0bd86f24f), [`0600351`](https://github.com/lynx-family/lynx-stack/commit/0600351107bf9b5e38eb0191e46327d941b2b215), [`c4627e2`](https://github.com/lynx-family/lynx-stack/commit/c4627e202fe00f2f81b79aadd30ca8112c2b338c), [`4235a73`](https://github.com/lynx-family/lynx-stack/commit/4235a733f740adf923271702e8e6b30295d4983d), [`4c74064`](https://github.com/lynx-family/lynx-stack/commit/4c74064dff0578d52a926c949ab75d943a17fe44), [`95c3408`](https://github.com/lynx-family/lynx-stack/commit/95c3408e483db0ad335badebc96914314e756f93), [`be0c8a0`](https://github.com/lynx-family/lynx-stack/commit/be0c8a03de76c5844caa8bc6398429cc19902ca0), [`c3a9e97`](https://github.com/lynx-family/lynx-stack/commit/c3a9e97cbf74737b448025e2cb947beb9a243aea)]:
+  - @lynx-js/web-elements@0.12.23
+  - @lynx-js/lynx-xml@0.5.0
+  - @lynx-js/web-worker-rpc@0.32.0
+
 ## 0.31.0
 
 ### Minor Changes

@@ -1,5 +1,24 @@
 # @lynx-js/islands
 
+## 0.3.0
+
+### Minor Changes
+
+- Enable `pluginIslands()` to build inline and external LynXML Islands with a declarative `<page>`. A static page needs no script. Main scripts must assign `module.exports.create` or call `registerIsland(factory)`. The generic LynXML loader reports an error for pages without a configured transform. The generated renderer passes the instance's view as `context.root` to the LynXML render method and removes it on disposal, including after a failed mount. Existing hosts can load rebuilt bundles without a runtime upgrade. ([#4637](https://github.com/lynx-family/lynx-stack/pull/4637))
+
+### Patch Changes
+
+- Update the Lynx Islands skill with separate guides for producers and consumers. Show how to share one LynXML document between a native page and an Island, mount it in ReactLynx and implement custom renderers and host adapters. ([#4662](https://github.com/lynx-family/lynx-stack/pull/4662))
+
+- Bind standard Lynx Runtime scripts in declarative LynXML to individual mounts. Inline and external Islands can share scripts with standalone pages and route messages between the main and background threads of each mount. Scripts on each thread share declarations in document order within a mount. ([#4658](https://github.com/lynx-family/lynx-stack/pull/4658))
+
+  Use `createIsland` and `createBackgroundIsland` from `@lynx-js/islands/runtime` to create script renderers directly. The Islands plugin ships prebuilt factories for both threads.
+
+  The host submits synchronous renderer updates. Scoped flush requests from later asynchronous work still submit independently.
+- Updated dependencies [[`b642f0a`](https://github.com/lynx-family/lynx-stack/commit/b642f0a809a7c37c6e80db3f130f2fe883ce32cc), [`ad4eb81`](https://github.com/lynx-family/lynx-stack/commit/ad4eb81b994d0bced61a6e5c993c009a5312a6cd), [`0600351`](https://github.com/lynx-family/lynx-stack/commit/0600351107bf9b5e38eb0191e46327d941b2b215), [`c4627e2`](https://github.com/lynx-family/lynx-stack/commit/c4627e202fe00f2f81b79aadd30ca8112c2b338c), [`4235a73`](https://github.com/lynx-family/lynx-stack/commit/4235a733f740adf923271702e8e6b30295d4983d), [`4c74064`](https://github.com/lynx-family/lynx-stack/commit/4c74064dff0578d52a926c949ab75d943a17fe44), [`3f84577`](https://github.com/lynx-family/lynx-stack/commit/3f845773d9b8b8957d24e23006834d2031374de9), [`c3a9e97`](https://github.com/lynx-family/lynx-stack/commit/c3a9e97cbf74737b448025e2cb947beb9a243aea)]:
+  - @lynx-js/lynx-runtime@0.0.5
+  - @lynx-js/lynx-xml@0.5.0
+
 ## 0.2.1
 
 ### Patch Changes

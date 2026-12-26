@@ -1,5 +1,11 @@
 # @lynx-js/debug-metadata-rsbuild-plugin
 
+## 0.2.6
+
+### Patch Changes
+
+- Emit `bytecode-debug-info` eagerly into `debug-metadata.json` during dev builds when `DEBUG` is enabled (e.g. `DEBUG=lynx`, `DEBUG=rsbuild`, `DEBUG=rspeedy`), instead of deferring it to the dev-server middleware's lazy hydration. This ensures both on-disk intermediate `debug-metadata.json` and downstream upload plugins forced on via `DEBUG` receive complete main-thread debug info. ([#4652](https://github.com/lynx-family/lynx-stack/pull/4652))
+
 ## 0.2.5
 
 ### Patch Changes

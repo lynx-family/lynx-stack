@@ -1,5 +1,13 @@
 # @lynx-js/template-webpack-plugin
 
+## 0.17.1
+
+### Patch Changes
+
+- Content-hash the `background` custom section of `FetchBundle` lazy bundles (`background.<8-char-sha256>`) and resolve it directly via `lynx.getCustomSectionSync('__sectionMap', bundleName)` in `loadBackgroundBundle`, preventing stale `LynxGroup`-scoped `loadScript` / bytecode cache hits after in-place lazy bundle updates at the same URL. ([#4638](https://github.com/lynx-family/lynx-stack/pull/4638))
+- Updated dependencies [[`626ef4f`](https://github.com/lynx-family/lynx-stack/commit/626ef4ff6bcd92f89a0c493b940961b77a9de2ca), [`4774366`](https://github.com/lynx-family/lynx-stack/commit/4774366f06509d42bcfd5e44c4a0ef17419c52e5), [`921a826`](https://github.com/lynx-family/lynx-stack/commit/921a8261a93a7d7eced6baaaf9cb51216cce251f)]:
+  - @lynx-js/web-core@0.32.0
+
 ## 0.17.0
 
 ### Minor Changes
