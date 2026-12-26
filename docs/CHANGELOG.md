@@ -1,5 +1,11 @@
 # @lynx-js/lynx-stack-docs
 
+## 0.0.14
+
+### Patch Changes
+
+- Update the API reference for this release.
+
 ## 0.0.13
 
 ### Patch Changes
