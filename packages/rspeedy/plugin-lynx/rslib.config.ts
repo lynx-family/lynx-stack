@@ -13,6 +13,7 @@ export default defineConfig({
   ],
   source: {
     entry: {
+      'internal/devtool': './src/utils/devtool.ts',
       'loaders/lynxml-loader': './src/loaders/lynxml-loader.ts',
       index: './src/index.ts',
     },
