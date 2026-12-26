@@ -52,10 +52,13 @@ export function createRunOnMainThread(
     return async (...params: Parameters<Fn>): Promise<R> => {
       return new Promise((resolve) => {
         if (isRuntimeDestroyed(page)) return;
-        const worklet = fn as unknown as Worklet;
-        prepareMainThreadFunctionCtx(worklet);
+        // Queued captures can change before flush. Register what the transport
+        // actually reads, once per invocation, even if it reads the payload twice.
+        let worklet: Worklet | undefined;
         const data = {
-          worklet,
+          get worklet() {
+            return worklet ??= prepareMainThreadFunctionCtx(fn as unknown as Worklet);
+          },
           params,
           resolveId: onFunctionCall(resolve, page),
         } as RunWorkletCtxData;
@@ -75,10 +78,13 @@ function isRunOnBackgroundSupported(): boolean {
   return isSdkVersionGt(2, 15);
 }
 
-function prepareMainThreadFunctionCtx(worklet: unknown): void {
+function prepareMainThreadFunctionCtx(worklet: Worklet): Worklet {
   if (isMainThreadFunction(worklet) && isRunOnBackgroundSupported()) {
-    registerBackgroundFunctionCtx(worklet);
+    // A later call can reuse the same function before the queue is serialized.
+    worklet = Object.assign({}, worklet);
+    registerBackgroundFunctionCtx(worklet, 'call');
   }
+  return worklet;
 }
 
 function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData, page: BTSPageRuntime | undefined): void {

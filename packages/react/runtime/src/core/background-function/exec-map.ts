@@ -2,52 +2,74 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { IndexMap } from '../../shared/index-map.js';
 import type { JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { cardLifetime } from '../card-lifetime.js';
 
+const createCounter = () => ({ lastIndex: 0 });
+
+type BackgroundFunctions = Map<number, NonNullable<JsFnHandle['_fn']>>;
+
 /**
- * Keeps the background-thread worklet ctx alive while main thread still holds
- * a handle to one of its background functions.
+ * Every committed worklet needs an identity (including for ref reconciliation).
+ * Only its callable background functions need to outlive serialization. Keeping
+ * the capture graph here can pin a MainThreadRef that owns the callback on MTS.
  */
-export class BackgroundFunctionExecMap extends IndexMap<Worklet> {
-  constructor() {
-    super(cardLifetime('backgroundFunctionCtxId', () => ({ lastIndex: 0 })));
-  }
+export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> {
+  private readonly counter = cardLifetime('backgroundFunctionCtxId', createCounter);
 
-  public clear(): void {
-    this.indexMap.clear();
-  }
+  add(worklet: Worklet, kind: 'binding' | 'call' = 'binding'): number | undefined {
+    let functions: BackgroundFunctions | undefined;
 
-  public override add(worklet: Worklet): number {
-    const execId = super.add(worklet);
-    worklet._execId = execId;
-    return execId;
-  }
-
-  public findJsFnHandle(execId: number, fnId: number): JsFnHandle | undefined {
-    const worklet = this.get(execId);
-    if (!worklet) {
-      return undefined;
-    }
-
-    return this.findJsFnHandleInValue(worklet, fnId);
-  }
-
-  private findJsFnHandleInValue(value: unknown, fnId: number): JsFnHandle | undefined {
-    if (value === null || typeof value !== 'object') {
-      return undefined;
-    }
-    const obj = value as Record<string, unknown>;
-    if ('_jsFnId' in obj && obj['_jsFnId'] === fnId) {
-      return obj as JsFnHandle;
-    }
-    for (const i in obj) {
-      const result = this.findJsFnHandleInValue(obj[i], fnId);
-      if (result) {
-        return result;
+    // Read every capture once. Method getters can mint a new handle on each
+    // read, and a custom toJSON can hide fields or supply different callbacks.
+    function collect(value: unknown, key: string): unknown {
+      if (value === null || typeof value !== 'object' || '_wvid' in value) {
+        return value;
       }
+      const { toJSON } = value as { toJSON?: (key: string) => unknown };
+      if (typeof toJSON === 'function') {
+        value = toJSON.call(value, key);
+        if (value === null || typeof value !== 'object') return value;
+      }
+      if ('_jsFnId' in value) {
+        const handle = value as JsFnHandle;
+        if (typeof handle._fn === 'function') {
+          (functions ??= new Map()).set(handle._jsFnId!, handle._fn);
+        }
+        // Preserve compiler-generated handle identity across hydration.
+        if (!('toJSON' in value)) return value;
+      }
+      if (Array.isArray(value)) {
+        // JSON reads array indices directly, regardless of overridden methods.
+        const items: unknown[] = [];
+        items.length = value.length;
+        for (let i = 0; i < items.length; i++) {
+          const item: unknown = value[i];
+          items[i] = typeof item === 'object' ? collect(item, String(i)) : item;
+        }
+        return items;
+      }
+
+      // Match JSON's numeric/string conversion and internal Boolean unboxing.
+      if (value instanceof Number) return Number(value);
+      if (value instanceof String) return String(value);
+      if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
+
+      const result = Object.create(null) as Record<string, unknown>;
+      for (const name of Object.keys(value)) {
+        const child = (value as Record<string, unknown>)[name];
+        // JSON applies toJSON only once per property, even if it returns itself.
+        if (name === 'toJSON' && typeof child === 'function') continue;
+        result[name] = collect(child, name);
+      }
+      return result;
     }
-    return undefined;
+
+    Object.assign(worklet, collect(worklet, ''));
+    if (!functions && kind === 'call') return;
+    const execId = ++this.counter.lastIndex;
+    worklet._execId = execId;
+    if (functions) this.set(execId, functions);
+    return execId;
   }
 }

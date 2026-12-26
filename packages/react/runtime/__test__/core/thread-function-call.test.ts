@@ -12,6 +12,10 @@ import {
   onFunctionCall,
   resetFunctionCallReturnListener,
 } from '../../src/core/thread-function-call/return-value.js';
+import {
+  resetBackgroundFunctionRuntime,
+  runBackgroundFunction,
+} from '../../src/core/background-function/run-on-background.js';
 import { clearMtsConfigCacheForTesting } from '../../src/core/mts-capability.js';
 
 function createLynxMock() {
@@ -48,6 +52,7 @@ describe('thread-function-call main-thread primitives', () => {
   afterEach(() => {
     takeDelayedRunOnMainThreadData();
     resetFunctionCallReturnListener();
+    resetBackgroundFunctionRuntime();
     clearMtsConfigCacheForTesting();
     vi.unstubAllGlobals();
   });
@@ -94,7 +99,7 @@ describe('thread-function-call main-thread primitives', () => {
     });
   });
 
-  it('registers background function handles in main-thread function ctx', () => {
+  it('keeps a separate execution id for each queued call of the same function', () => {
     createLynxMock();
     const worklet = {
       _wkltId: 'main-thread-function-with-background-function',
@@ -109,9 +114,44 @@ describe('thread-function-call main-thread primitives', () => {
       shouldDispatchRunOnMainThreadDirectly: () => false,
     });
 
-    void runOnMainThread(worklet as unknown as () => void)();
+    const invoke = runOnMainThread(worklet as unknown as () => void);
+    void invoke();
+    void invoke();
 
-    expect(worklet._execId).toEqual(expect.any(Number));
+    const [first, second] = takeDelayedRunOnMainThreadData();
+    expect(first!.worklet._execId).toEqual(expect.any(Number));
+    expect(second!.worklet._execId).toBeGreaterThan(first!.worklet._execId!);
+    expect(worklet).not.toHaveProperty('_execId');
+  });
+
+  it('uses the nested callback sent at flush when a queued capture changes', () => {
+    createLynxMock();
+    const runOnMainThread = createRunOnMainThread({ shouldDispatchRunOnMainThreadDirectly: () => false });
+    const oldFn = vi.fn();
+    const newFn = vi.fn();
+    const container = { method: { _wkltId: 'inner', _jsFn: { cb: { _jsFnId: 1, _fn: oldFn } } } };
+    const outer = { _wkltId: 'outer', _c: { container } };
+    void runOnMainThread(outer as unknown as () => void)();
+    container.method = { _wkltId: 'inner', _jsFn: { cb: { _jsFnId: 2, _fn: newFn } } };
+
+    const [{ worklet }] = JSON.parse(JSON.stringify(takeDelayedRunOnMainThreadData()));
+    const handle = worklet._c.container.method._jsFn.cb;
+    runBackgroundFunction({ obj: { ...handle, _execId: worklet._execId }, params: [], resolveId: 1 });
+    expect(newFn).toHaveBeenCalledOnce();
+    expect(oldFn).not.toHaveBeenCalled();
+  });
+
+  it('serializes a queued batch without calling user-defined array methods', () => {
+    createLynxMock();
+    const runOnMainThread = createRunOnMainThread({ shouldDispatchRunOnMainThreadDirectly: () => false });
+    const values = Object.assign([1, 2], { slice: null });
+    for (const data of [values, [3]]) {
+      const worklet = { _wkltId: 'array', _c: { data } };
+      void runOnMainThread(worklet as unknown as () => void)();
+    }
+    const batch = JSON.parse(JSON.stringify(takeDelayedRunOnMainThreadData()));
+    expect(batch[0].worklet._c.data).toEqual([1, 2]);
+    expect(batch[1].worklet._c.data).toEqual([3]);
   });
 
   it('queues delayed main-thread calls with the shared payload shape', () => {

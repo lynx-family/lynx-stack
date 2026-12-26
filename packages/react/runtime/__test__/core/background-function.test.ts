@@ -78,26 +78,94 @@ describe('background-function core primitives', () => {
     expect(invalid._error).toBe('Argument of runOnBackground should be a function, but got [number] instead');
   });
 
-  it('keeps background function ctx by exec id and finds nested handles', () => {
+  it('allocates execution identities without retaining callback-free captures', () => {
     const map = new BackgroundFunctionExecMap();
-    const handle = {
-      _jsFnId: 233,
-    };
+    const call = { _wkltId: 'plain', _c: { data: [1, 2, 3] } };
+    expect(map.add(call, 'call')).toBeUndefined();
+    expect(call).not.toHaveProperty('_execId');
+    expect(map.size).toBe(0);
+
+    const first = map.add({ _wkltId: 'plain', _c: { data: [1, 2, 3] } });
+    const second = map.add({ _wkltId: 'plain', _c: { ref: { _wvid: 1 } } });
+
+    expect(second).toBeGreaterThan(first);
+    expect(map.size).toBe(0);
+  });
+
+  it('retains only the functions of an execution, including nested handles', () => {
+    const map = new BackgroundFunctionExecMap();
+    const first = createBackgroundFunctionHandle(vi.fn());
+    const second = createBackgroundFunctionHandle(vi.fn());
     const ctx = {
       _wkltId: 'ctx',
-      nested: {
-        handle,
+      _c: {
+        ref: { _wvid: 1, _initValue: { _jsFnId: 3, _fn: vi.fn() } },
+        nested: [null, { _wkltId: 'nested', _jsFn: { second } }],
+        first,
       },
     };
 
     const execId = map.add(ctx);
-
     expect(ctx._execId).toBe(execId);
-    expect(map.findJsFnHandle(execId, 233)).toBe(handle);
-    expect(map.findJsFnHandle(execId, 234)).toBeUndefined();
+    expect(map.get(execId!)).toEqual(new Map([[first._jsFnId, first._fn], [second._jsFnId, second._fn]]));
+    map.delete(execId!);
+    expect(map.size).toBe(0);
+  });
 
-    map.remove(execId);
-    expect(map.findJsFnHandle(execId, 233)).toBeUndefined();
+  it('sends the same handle that a captured method getter produced at registration', () => {
+    const map = new BackgroundFunctionExecMap();
+    const fn = vi.fn();
+    const getter = vi.fn(() => ({ _wkltId: 'method', _jsFn: { cb: createBackgroundFunctionHandle(fn) } }));
+    const source = Object.defineProperty({}, 'method', { enumerable: true, get: getter });
+
+    for (let i = 0; i < 2; i++) {
+      const ctx = { _wkltId: 'ctx', _c: { source } };
+      const id = map.add(ctx);
+      const sent = JSON.parse(JSON.stringify(ctx));
+      expect(map.get(id!)?.get(sent._c.source.method._jsFn.cb._jsFnId)).toBe(fn);
+    }
+    expect(getter).toHaveBeenCalledTimes(2);
+    expect(Object.getOwnPropertyDescriptor(source, 'method')?.get).toBe(getter);
+  });
+
+  it('registers only callbacks exposed by the JSON representation of a capture', () => {
+    const map = new BackgroundFunctionExecMap();
+    const hidden = createBackgroundFunctionHandle(vi.fn());
+    const visible = createBackgroundFunctionHandle(vi.fn());
+    class Capture {
+      private data = [1];
+      internal = hidden;
+      toJSON(key: string) {
+        return { key, data: this.data, callback: visible, date: new Date(0) };
+      }
+    }
+    const value = new Capture();
+    const ctx = { _wkltId: 'ctx', _c: { value } };
+    const id = map.add(ctx);
+    expect(JSON.parse(JSON.stringify(ctx))._c).toEqual(JSON.parse(JSON.stringify({ value })));
+    expect(map.get(id!)).toEqual(new Map([[visible._jsFnId, visible._fn]]));
+  });
+
+  it('keeps boxed primitives and array elements consistent with JSON transport', () => {
+    const values = [Object(7), Object.assign(Object(false), { valueOf: null }), Object('s')];
+    const ctx = { _wkltId: 'ctx', _c: { values } };
+    new BackgroundFunctionExecMap().add(ctx, 'call');
+    expect(JSON.parse(JSON.stringify(ctx))._c.values).toEqual([7, false, 's']);
+  });
+
+  it('does not reapply toJSON to its result or register callbacks from a second projection', () => {
+    const map = new BackgroundFunctionExecMap();
+    const visible = createBackgroundFunctionHandle(vi.fn());
+    const unexpected = createBackgroundFunctionHandle(vi.fn());
+    const second = vi.fn(() => ({ callback: unexpected }));
+    const value = { toJSON: () => ({ callback: visible, toJSON: second }) };
+    const direct = { toJSON: () => ({ ...visible, toJSON: second }) };
+    const ctx = { _wkltId: 'ctx', _c: { value, direct } };
+    const id = map.add(ctx, 'call');
+    const sent = JSON.parse(JSON.stringify(ctx));
+    expect(second).not.toHaveBeenCalled();
+    expect(sent._c.direct._jsFnId).toBe(visible._jsFnId);
+    expect(map.get(id!)?.get(sent._c.value.callback._jsFnId)).toBe(visible._fn);
   });
 
   it('dispatches a background function call and resolves the returned value', async () => {
