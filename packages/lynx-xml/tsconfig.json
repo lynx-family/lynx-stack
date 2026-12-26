@@ -4,5 +4,5 @@
     "rootDir": ".",
     "noEmit": true,
   },
-  "include": ["parser", "transform", "api.d.ts", "rstest.config.ts"],
+  "include": ["parser", "serializer", "transform", "api.d.ts", "rstest.config.ts"],
 }

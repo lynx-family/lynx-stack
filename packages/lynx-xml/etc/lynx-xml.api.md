@@ -123,6 +123,17 @@ export interface LynxXMLResourceDocument {
 }
 
 // @public
+export interface LynxXMLScriptResource {
+    async?: boolean | undefined;
+    src: string;
+}
+
+// @public
+export interface LynxXMLStyleResource {
+    src: string;
+}
+
+// @public
 export interface LynxXMLTextNode {
     offset: number;
     // (undocumented)
@@ -138,6 +149,21 @@ export function parseLynxXML(source: string): LynxXMLParseResult;
 
 // @public
 export function parseLynxXMLResources(source: string): LynxXMLResourceDocument | LynxXMLParseFailure;
+
+// @public
+export function serializeLynxXML(input: SerializeLynxXMLOptions): string;
+
+// @public
+export interface SerializeLynxXMLOptions {
+    backgroundScripts?: Array<string | LynxXMLScriptResource> | undefined;
+    baseHref?: string | undefined;
+    config?: Record<string, unknown> | undefined;
+    engineVersion?: string | undefined;
+    mainScripts?: Array<string | LynxXMLScriptResource> | undefined;
+    page: string;
+    pageAttributes?: Record<string, string | boolean> | undefined;
+    styles?: Array<string | LynxXMLStyleResource> | undefined;
+}
 
 // @public
 export function transformLynxXMLResources(resources: readonly LynxXMLResource[], input?: TransformLynxXMLResourcesOptions): LynxXMLResource[];
