@@ -252,6 +252,9 @@ export function applyEntry(
 
             experimental_isLazyBundle,
             lazyBundleFetcher,
+            // On web the `JsBytecode` tag only says which section is the main
+            // thread one, so a development build needs it too.
+            ...(isWeb ? { enableSectionBytecode: true } : {}),
             cssPlugins: [],
           }])
           .end()
