@@ -4,29 +4,31 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-use super::css_property::ParsedDeclaration;
-
-#[cfg(feature = "encode")]
-use super::style_info_decoder::StyleInfoDecoder;
+use crate::css_property::ParsedDeclaration;
 use fnv::FnvHashMap;
 #[cfg(feature = "encode")]
 use rkyv::Serialize;
 use rkyv::{Archive, Deserialize};
+#[cfg(feature = "wasm-bindgen")]
 use wasm_bindgen::prelude::*;
 
 #[derive(Clone, Default, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
-#[wasm_bindgen]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 pub struct RawStyleInfo {
-  pub(super) css_id_to_style_sheet: FnvHashMap<i32, StyleSheet>,
-  pub(super) style_content_str_size_hint: usize,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub css_id_to_style_sheet: FnvHashMap<i32, StyleSheet>,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub style_content_str_size_hint: usize,
 }
 
 #[derive(Clone, Default, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 pub struct StyleSheet {
-  pub(super) imports: Vec<i32>,
-  pub(super) rules: Vec<Rule>,
+  pub imports: Vec<i32>,
+  pub rules: Vec<Rule>,
 }
 
 #[derive(Clone, Archive, Deserialize)]
@@ -35,19 +37,35 @@ pub struct StyleSheet {
   serialize = "__S: rkyv::ser::Serializer + rkyv::ser::ScratchSpace",
   deserialize = "__D: rkyv::de::SharedDeserializeRegistry"
 ))]
-#[wasm_bindgen]
+#[cfg_attr(
+  feature = "validation",
+  archive_attr(
+    derive(rkyv::bytecheck::CheckBytes),
+    check_bytes(
+      crate = "rkyv::bytecheck",
+      bound = "__C: rkyv::validation::ArchiveContext, <__C as rkyv::Fallible>::Error: std::error::Error"
+    )
+  )
+)]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 pub struct Rule {
-  pub(super) rule_type: RuleType,
-  pub(super) prelude: RulePrelude,
-  pub(super) declaration_block: DeclarationBlock,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub rule_type: RuleType,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub prelude: RulePrelude,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub declaration_block: DeclarationBlock,
   #[omit_bounds]
-  pub(super) nested_rules: Vec<Rule>,
+  #[cfg_attr(feature = "validation", archive_attr(omit_bounds))]
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub nested_rules: Vec<Rule>,
 }
 
 #[derive(Clone, PartialEq, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 #[repr(i32)]
-pub(super) enum RuleType {
+pub enum RuleType {
   Declaration = 1,
   FontFace = 2,
   KeyFrames = 3,
@@ -55,7 +73,8 @@ pub(super) enum RuleType {
 
 #[derive(Clone, Default, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
-#[wasm_bindgen]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 /**
  * Either SelectorList or KeyFramesPrelude
  * Depending on the RuleType
@@ -64,30 +83,35 @@ pub(super) enum RuleType {
  * If the parent is FontFace, then selectors is empty
  */
 pub struct RulePrelude {
-  pub(super) selector_list: Vec<Selector>,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub selector_list: Vec<Selector>,
 }
 
 #[derive(Clone, Default, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
-#[wasm_bindgen]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 pub struct Selector {
-  pub(super) simple_selectors: Vec<OneSimpleSelector>,
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(skip))]
+  pub simple_selectors: Vec<OneSimpleSelector>,
 }
 
 #[derive(Clone, PartialEq, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
-pub(crate) struct OneSimpleSelector {
-  pub(crate) selector_type: OneSimpleSelectorType,
-  pub(crate) value: String,
+#[cfg_attr(feature = "validation", archive(check_bytes))]
+pub struct OneSimpleSelector {
+  pub selector_type: OneSimpleSelectorType,
+  pub value: String,
 }
 
 #[derive(Clone, PartialEq, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 #[repr(i32)]
 /**
  * All possible OneSimpleSelector types
  */
-pub(crate) enum OneSimpleSelectorType {
+pub enum OneSimpleSelectorType {
   ClassSelector = 1,
   IdSelector = 2,
   AttributeSelector = 3,
@@ -101,13 +125,14 @@ pub(crate) enum OneSimpleSelectorType {
 
 #[derive(Clone, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
-pub(crate) struct DeclarationBlock {
-  pub(crate) declarations: Vec<ParsedDeclaration>,
+#[cfg_attr(feature = "validation", archive(check_bytes))]
+pub struct DeclarationBlock {
+  pub declarations: Vec<ParsedDeclaration>,
 }
 
-#[wasm_bindgen]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 impl RawStyleInfo {
-  #[wasm_bindgen(constructor)]
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(constructor))]
   pub fn new() -> Self {
     Self::default()
   }
@@ -134,30 +159,22 @@ impl RawStyleInfo {
     let style_sheet = self.css_id_to_style_sheet.entry(css_id).or_default();
     style_sheet.rules.push(rule);
   }
-
-  /**
-   * Encodes the RawStyleInfo into a Uint8Array using rkyv serialization.
-   * @returns A Uint8Array containing the serialized RawStyleInfo.
-   */
-  #[cfg(feature = "encode")]
-  pub fn encode(&mut self) -> Result<js_sys::Uint8Array, JsError> {
-    self.update_style_content_str_size_hint()?;
-    let serialized = rkyv::to_bytes::<_, 1024>(self)
-      .map_err(|e| JsError::new(&format!("Failed to encode RawStyleInfo: {e:?}")))?;
-    Ok(js_sys::Uint8Array::from(serialized.as_slice()))
-  }
 }
 
 #[cfg(feature = "encode")]
 impl RawStyleInfo {
-  pub(super) fn update_style_content_str_size_hint(&mut self) -> Result<(), JsError> {
-    let decoded_style_info =
-      StyleInfoDecoder::new(self.clone(), None, true, false, false, false, false)?;
-    self.style_content_str_size_hint = decoded_style_info.style_content.len();
-    Ok(())
+  /// Serializes the style info into the bytes of a `StyleInfo` section.
+  ///
+  /// `style_content_str_size_hint` is written as it is: set it first.
+  // Inlined so that the serializers are instantiated in the calling crate, and
+  // not a second time next to the ones it already has: it keeps the Wasm small.
+  #[inline]
+  pub fn to_bytes(&self) -> Result<rkyv::AlignedVec, crate::SerializeError> {
+    rkyv::to_bytes::<_, 1024>(self)
   }
 }
 
+#[cfg(feature = "wasm-bindgen")]
 #[wasm_bindgen]
 impl Rule {
   /**
@@ -185,7 +202,10 @@ impl Rule {
       nested_rules: vec![],
     })
   }
+}
 
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
+impl Rule {
   /**
    * Sets the prelude for the rule.
    * @param prelude - The prelude to set (SelectorList or KeyFramesPrelude).
@@ -216,9 +236,9 @@ impl Rule {
   }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 impl RulePrelude {
-  #[wasm_bindgen(constructor)]
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(constructor))]
   pub fn new() -> Self {
     Self {
       selector_list: vec![],
@@ -234,15 +254,19 @@ impl RulePrelude {
   }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(feature = "wasm-bindgen", wasm_bindgen)]
 impl Selector {
-  #[wasm_bindgen(constructor)]
+  #[cfg_attr(feature = "wasm-bindgen", wasm_bindgen(constructor))]
   pub fn new() -> Self {
     Self {
       simple_selectors: vec![],
     }
   }
+}
 
+#[cfg(feature = "wasm-bindgen")]
+#[wasm_bindgen]
+impl Selector {
   /**
    * Pushes a selector section to the selector.
    * @param selector_type - The type of the selector section (e.g., "ClassSelector", "IdSelector").
@@ -279,7 +303,7 @@ impl Selector {
 }
 
 impl Selector {
-  pub(crate) fn generate_to_string_buf(&self, buf: &mut String) {
+  pub fn generate_to_string_buf(&self, buf: &mut String) {
     for selector in self.simple_selectors.iter() {
       match selector.selector_type {
         OneSimpleSelectorType::TypeSelector => {

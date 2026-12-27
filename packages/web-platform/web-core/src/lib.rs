@@ -5,7 +5,6 @@
  */
 
 mod constants;
-pub mod css_tokenizer;
 #[cfg(feature = "client")]
 mod js_binding;
 mod main_thread;
@@ -14,6 +13,8 @@ mod style_transformer;
 
 mod template;
 pub mod utils;
+
+pub use web_core_style_info::css_tokenizer;
 
 #[cfg(feature = "client")]
 pub use main_thread::{
@@ -31,6 +32,11 @@ pub use template::template_sections::style_info::{
   raw_style_info::{RawStyleInfo, Rule, RulePrelude, Selector, StyleSheet},
   raw_style_info_map::RawStyleInfoMap,
   style_info_decoder::StyleInfoDecoder,
+};
+
+#[cfg(feature = "encode")]
+pub use template::template_sections::style_info::style_info_encoder::{
+  encode_style_info, encode_style_info_map,
 };
 
 #[cfg(feature = "client")]

@@ -13,6 +13,7 @@ import {
   get_style_content,
   get_font_face_content,
   decode_style_info,
+  encode_style_info,
 } from '../binary/encode/encode.js';
 import { encode, TasmJSONInfo } from '../ts/encode/webEncoder.js';
 import { TemplateSectionLabel } from '../ts/constants.js';
@@ -55,7 +56,7 @@ describe('RawStyleInfo', () => {
 
     rawStyleInfo.push_rule(1, rule);
 
-    const buffer = rawStyleInfo.encode();
+    const buffer = encode_style_info(rawStyleInfo);
     expect(buffer).toBeInstanceOf(Uint8Array);
     expect(buffer.length).toBeGreaterThan(0);
   });
@@ -68,7 +69,7 @@ describe('RawStyleInfo', () => {
 
     rawStyleInfo.push_rule(1, rule);
 
-    const buffer = rawStyleInfo.encode();
+    const buffer = encode_style_info(rawStyleInfo);
     expect(buffer).toBeInstanceOf(Uint8Array);
     expect(buffer.length).toBeGreaterThan(0);
   });
@@ -77,7 +78,7 @@ describe('RawStyleInfo', () => {
     const rawStyleInfo = new RawStyleInfo();
     rawStyleInfo.append_import(1, 2);
     rawStyleInfo.push_rule(2, new Rule('StyleRule'));
-    const buffer = rawStyleInfo.encode();
+    const buffer = encode_style_info(rawStyleInfo);
     expect(buffer).toBeInstanceOf(Uint8Array);
     expect(buffer.length).toBeGreaterThan(0);
   });

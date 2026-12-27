@@ -1,5 +1,7 @@
 import * as CSS from '@lynx-js/css-serializer';
 import {
+  encode_style_info,
+  encode_style_info_map,
   RawStyleInfo,
   RawStyleInfoMap,
   Rule,
@@ -36,7 +38,7 @@ function restoreCSSVarValue(decl: CSS.Declaration): string {
 export function encodeCSS(
   cssMap: Record<string, CSS.LynxStyleNode[]>,
 ): Uint8Array {
-  return createRawStyleInfo(cssMap).encode();
+  return encode_style_info(createRawStyleInfo(cssMap));
 }
 
 /**
@@ -50,7 +52,7 @@ export function encodeCSSMap(
     // A custom section is a single style sheet, the way `cssMap[0]` is.
     rawStyleInfoMap.insert(name, createRawStyleInfo({ '0': ruleList }));
   }
-  return rawStyleInfoMap.encode();
+  return encode_style_info_map(rawStyleInfoMap);
 }
 
 function createRawStyleInfo(

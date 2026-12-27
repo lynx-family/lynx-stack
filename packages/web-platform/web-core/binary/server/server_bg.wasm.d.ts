@@ -2,11 +2,6 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_mainthreadservercontext_free: (a: number, b: number) => void;
-export const __wbg_rawstyleinfo_free: (a: number, b: number) => void;
-export const __wbg_rawstyleinfomap_free: (a: number, b: number) => void;
-export const __wbg_rule_free: (a: number, b: number) => void;
-export const __wbg_ruleprelude_free: (a: number, b: number) => void;
-export const __wbg_selector_free: (a: number, b: number) => void;
 export const __wbg_stylesheetresource_free: (a: number, b: number) => void;
 export const decode_style_info: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const get_font_face_content: (a: any) => [number, number, number, number];
@@ -35,6 +30,12 @@ export const mainthreadservercontext_set_inline_styles_in_key_value_vec: (a: num
 export const mainthreadservercontext_set_inline_styles_in_str: (a: number, b: number, c: number, d: number) => number;
 export const mainthreadservercontext_set_inline_styles_number_key: (a: number, b: number, c: number, d: number, e: number) => void;
 export const mainthreadservercontext_update_css_og_style: (a: number, b: number, c: number, d: number) => [number, number];
+export const stylesheetresource_new: (a: any, b: any) => [number, number, number];
+export const __wbg_rawstyleinfo_free: (a: number, b: number) => void;
+export const __wbg_rawstyleinfomap_free: (a: number, b: number) => void;
+export const __wbg_rule_free: (a: number, b: number) => void;
+export const __wbg_ruleprelude_free: (a: number, b: number) => void;
+export const __wbg_selector_free: (a: number, b: number) => void;
 export const rawstyleinfo_append_import: (a: number, b: number, c: number) => void;
 export const rawstyleinfo_new: () => number;
 export const rawstyleinfo_push_rule: (a: number, b: number, c: number) => void;
@@ -47,7 +48,6 @@ export const rule_set_prelude: (a: number, b: number) => void;
 export const ruleprelude_new: () => number;
 export const ruleprelude_push_selector: (a: number, b: number) => void;
 export const selector_push_one_selector_section: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-export const stylesheetresource_new: (a: any, b: any) => [number, number, number];
 export const selector_new: () => number;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

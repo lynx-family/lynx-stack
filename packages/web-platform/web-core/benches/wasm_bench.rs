@@ -4,7 +4,8 @@ use wasm_bindgen_test::{wasm_bindgen_bench, wasm_bindgen_test_configure, Criteri
 
 use web_core::css_tokenizer::tokenize::{self, Parser};
 use web_core::{
-  Generator, RawStyleInfo, Rule, RulePrelude, Selector, StyleInfoDecoder, StyleTransformer,
+  encode_style_info, Generator, RawStyleInfo, Rule, RulePrelude, Selector, StyleInfoDecoder,
+  StyleTransformer,
 };
 
 wasm_bindgen_test_configure!(run_in_node_experimental);
@@ -61,9 +62,7 @@ fn transform_css(input: &str) -> (usize, usize, usize) {
 #[cfg(feature = "encode")]
 fn build_style_info_bytes() -> js_sys::Uint8Array {
   let mut raw = build_sample_style_info();
-  raw
-    .encode()
-    .expect("RawStyleInfo encode should succeed in benchmarks")
+  encode_style_info(&mut raw).expect("RawStyleInfo encode should succeed in benchmarks")
 }
 
 #[cfg(feature = "encode")]

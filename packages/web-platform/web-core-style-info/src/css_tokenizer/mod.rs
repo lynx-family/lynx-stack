@@ -13,7 +13,7 @@
 /// - `tokenize`: Contains functions to consume different types of tokens (numeric, ident-like, etc.).
 /// - `token_types`: Defines constants for different token types.
 /// - `char_code_definitions`: Utility macros and functions for character classification.
-pub(crate) mod char_code_definitions;
+pub mod char_code_definitions;
 pub mod token_types;
 pub mod tokenize;
 mod utils;

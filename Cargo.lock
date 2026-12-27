@@ -5416,8 +5416,19 @@ dependencies = [
  "rkyv",
  "wasm-bindgen",
  "wasm-bindgen-test",
+ "web-core-style-info",
  "web-sys",
  "web_elements",
+]
+
+[[package]]
+name = "web-core-style-info"
+version = "0.0.0"
+dependencies = [
+ "fnv",
+ "lazy_static",
+ "rkyv",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -5,59 +5,45 @@
  */
 
 use super::raw_style_info::RawStyleInfo;
-use fnv::FnvHashMap;
-#[cfg(feature = "encode")]
-use rkyv::Serialize;
-use rkyv::{Archive, Deserialize};
+use super::raw_style_info_map::RawStyleInfoMap;
+use super::style_info_decoder::StyleInfoDecoder;
 use wasm_bindgen::prelude::*;
 
-/**
- * The style sheets carried by the custom sections of a template.
- * Each custom section whose encoding is `CSS` is keyed by its section name.
- */
-#[derive(Clone, Default, Archive, Deserialize)]
-#[cfg_attr(feature = "encode", derive(Serialize))]
+/// Encodes a `RawStyleInfo` into the bytes of a `StyleInfo` section.
 #[wasm_bindgen]
-pub struct RawStyleInfoMap {
-  pub(super) name_to_style_info: FnvHashMap<String, RawStyleInfo>,
+pub fn encode_style_info(style_info: &mut RawStyleInfo) -> Result<js_sys::Uint8Array, JsError> {
+  update_style_content_str_size_hint(style_info)?;
+  let serialized = style_info
+    .to_bytes()
+    .map_err(|e| JsError::new(&format!("Failed to encode RawStyleInfo: {e:?}")))?;
+  Ok(js_sys::Uint8Array::from(serialized.as_slice()))
 }
 
+/// Encodes a `RawStyleInfoMap` into the bytes of a `CustomSectionsStyleInfo`
+/// section.
 #[wasm_bindgen]
-impl RawStyleInfoMap {
-  #[wasm_bindgen(constructor)]
-  pub fn new() -> Self {
-    Self::default()
+pub fn encode_style_info_map(
+  style_info_map: &mut RawStyleInfoMap,
+) -> Result<js_sys::Uint8Array, JsError> {
+  for style_info in style_info_map.name_to_style_info.values_mut() {
+    update_style_content_str_size_hint(style_info)?;
   }
-
-  /**
-   * Sets the style info of the custom section identified by `name`.
-   * An existing style info with the same name is replaced.
-   * @param name - The name of the custom section.
-   * @param style_info - The style info of the custom section.
-   */
-  pub fn insert(&mut self, name: String, style_info: RawStyleInfo) {
-    self.name_to_style_info.insert(name, style_info);
-  }
-
-  /**
-   * Encodes the RawStyleInfoMap into a Uint8Array using rkyv serialization.
-   * @returns A Uint8Array containing the serialized RawStyleInfoMap.
-   */
-  #[cfg(feature = "encode")]
-  pub fn encode(&mut self) -> Result<js_sys::Uint8Array, JsError> {
-    for style_info in self.name_to_style_info.values_mut() {
-      style_info.update_style_content_str_size_hint()?;
-    }
-    let serialized = rkyv::to_bytes::<_, 1024>(self)
-      .map_err(|e| JsError::new(&format!("Failed to encode RawStyleInfoMap: {e:?}")))?;
-    Ok(js_sys::Uint8Array::from(serialized.as_slice()))
-  }
+  let serialized = style_info_map
+    .to_bytes()
+    .map_err(|e| JsError::new(&format!("Failed to encode RawStyleInfoMap: {e:?}")))?;
+  Ok(js_sys::Uint8Array::from(serialized.as_slice()))
 }
 
-#[cfg(all(test, feature = "encode"))]
+fn update_style_content_str_size_hint(style_info: &mut RawStyleInfo) -> Result<(), JsError> {
+  let decoded_style_info =
+    StyleInfoDecoder::new(style_info.clone(), None, true, false, false, false, false)?;
+  style_info.style_content_str_size_hint = decoded_style_info.style_content.len();
+  Ok(())
+}
+
+#[cfg(test)]
 mod tests {
   use super::super::raw_style_info::{Rule, RulePrelude, Selector};
-  use super::super::style_info_decoder::StyleInfoDecoder;
   use super::*;
   use wasm_bindgen_test::*;
 
@@ -84,7 +70,7 @@ mod tests {
     // the later one wins
     map.insert("foo".to_string(), build_style_info("foo", "blue"));
 
-    let bytes = map.encode().expect("Should encode");
+    let bytes = encode_style_info_map(&mut map).expect("Should encode");
     let mut buf = vec![0u8; bytes.length() as usize];
     bytes.copy_to(&mut buf);
     let mut decoded = unsafe { rkyv::from_bytes_unchecked::<RawStyleInfoMap>(&buf) }

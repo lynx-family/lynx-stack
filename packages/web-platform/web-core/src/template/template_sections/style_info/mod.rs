@@ -4,14 +4,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-pub(crate) mod css_property;
 pub(crate) mod decoded_style_data;
 pub(crate) mod flattened_style_info;
-pub(crate) mod raw_style_info;
-pub(crate) mod raw_style_info_map;
 pub(crate) mod style_info_decoder;
+#[cfg(feature = "encode")]
+pub(crate) mod style_info_encoder;
 use fnv::FnvHashMap;
 use raw_style_info::RawStyleInfo;
+pub(crate) use web_core_style_info::{css_property, raw_style_info, raw_style_info_map};
 type CssOgClassSelectorNameToDeclarationsMap = FnvHashMap<String, String>;
 type CssOgCssIdToClassSelectorNameToDeclarationsMap =
   FnvHashMap<i32, CssOgClassSelectorNameToDeclarationsMap>;
