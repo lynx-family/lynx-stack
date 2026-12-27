@@ -21,6 +21,16 @@
       "import": "./dist/cdp/index.js",
       "default": "./dist/cdp/index.js"
     },
+    "./decode-worker": {
+      "types": "./dist/client/decodeWorker/decode.worker.d.ts",
+      "import": "./dist/client/decodeWorker/decode.worker.js",
+      "default": "./dist/client/decodeWorker/decode.worker.js"
+    },
+    "./decode-worker/client": {
+      "types": "./dist/client/decodeWorker/client.d.ts",
+      "import": "./dist/client/decodeWorker/client.js",
+      "default": "./dist/client/decodeWorker/client.js"
+    },
     "./encode": {
       "types": "./dist/encode/index.d.ts",
       "browser": "./dist/encode/index.js",

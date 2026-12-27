@@ -54,6 +54,15 @@ Handles DOM rendering and user interaction.
 - **`elementAPIs/createElementAPI.ts`**: A JavaScript facade over the Wasm `MainThreadWasmContext`. It provides methods like `__CreateElement` and `__SetAttribute` that bridge JS calls to the underlying Rust logic.
 - **`elementAPIs/WASMJSBinding.ts`**: Mocks or proxies the Wasm binding for testing or non-Wasm environments.
 
+#### Decode Worker (`ts/client/decodeWorker`)
+
+Loads template bundles and posts their sections to the main thread.
+
+- **`decode.worker.ts`**: The worker. `handleStream` reads a binary bundle section by section; JSON artifacts and Lynx XML have their own functions.
+- **`types.ts`**: The messages between the page and the worker. `MainMessage<Raw>` takes the labels a load lists in `rawSections`, whose `data` is then a `Uint8Array`.
+
+The worker is also published, as an experimental API, for another package that brings its own page side. `@lynx-js/web-core/decode-worker` is the worker entry, to be imported as the body of a module `Worker`. `@lynx-js/web-core/decode-worker/client` (`decodeWorker/client.ts`) has the messages, the section labels and the dispatch of the `fetch` event (see "Fetch event" below); it does not import `TemplateManager` or the Wasm module. `LoadTemplateMessage.rawSections` lists the sections to post as their bytes with the configuration read so far. The `init` message, which gives the worker its Wasm module, is not exported, so a load from such a package must list `StyleInfo`. A JSON artifact has no section bytes and fails with `rawSections`.
+
 #### Background Thread (`ts/client/background`)
 
 Runs the application logic (BTS).
@@ -76,7 +85,7 @@ TypeScript bindings for Server-Side Rendering (SSR).
 Build-time utilities.
 
 - **`encodeCSS.ts`**: Uses the `encode` feature of the Wasm module to serialize CSS ASTs into binary format during the build process.
-- **`webEncoder.ts`**: Assembles the sections of a web bundle. A custom section tagged `encoding: 'CSS'` is taken out of the JSON `CustomSections` section and encoded by `encodeCSSMap` into the `CustomSectionsStyleInfo` section (label `7`): an `rkyv` `RawStyleInfoMap` (`raw_style_info_map.rs`) keyed by section name, each value a `RawStyleInfo` holding the rule list under css id `0`. The section is only written when such a custom section exists. The decoders (`decode.worker.ts`, `ts/server/decode.ts`) accept the label but do not consume it yet.
+- **`webEncoder.ts`**: Assembles the sections of a web bundle. A custom section tagged `encoding: 'CSS'` is taken out of the JSON `CustomSections` section and encoded by `encodeCSSMap` into the `CustomSectionsStyleInfo` section (label `7`): an `rkyv` `RawStyleInfoMap` (`raw_style_info_map.rs`) keyed by section name, each value a `RawStyleInfo` holding the rule list under css id `0`. The section is only written when such a custom section exists. The decoders (`decode.worker.ts`, `ts/server/decode.ts`) accept the label but do not consume it yet; `decode.worker.ts` posts its bytes when the load lists it in `rawSections`.
 
 ## Data Flow
 
