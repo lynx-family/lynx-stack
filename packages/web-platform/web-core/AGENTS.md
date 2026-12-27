@@ -64,6 +64,8 @@ Runs the application logic (BTS).
 - **`createAnimationFrame.ts`**: Implements `requestAnimationFrame`. Shared workers have no animation frames, so there it uses those of the card's page via RPC.
 - **`createBackgroundLynx.ts`**: Sets up the global `lynx` object in the worker.
 
+The worker is also published for other runtimes that bring their own main thread. `@lynx-js/web-core/background` is the worker entry (`background/index.ts`), to be imported as the body of a module `Worker`; it needs the `@lynx-js/lynx-core` peer dependency. `@lynx-js/web-core/endpoints` (`ts/client/endpoints.ts`) has the RPC endpoints and, as types only, their payloads and the `WorkerStartMessage` to post to the worker. The page talks to it with `Rpc` from `@lynx-js/web-worker-rpc`. Neither entry imports the code of `ts/client/mainthread`.
+
 ### 3. Server Runtime (`ts/server`)
 
 TypeScript bindings for Server-Side Rendering (SSR).

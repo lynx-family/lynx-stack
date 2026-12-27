@@ -16,6 +16,11 @@
       "import": "./dist/animax.js",
       "default": "./dist/animax.js"
     },
+    "./background": {
+      "types": "./dist/client/background/index.d.ts",
+      "import": "./dist/client/background/index.js",
+      "default": "./dist/client/background/index.js"
+    },
     "./cdp": {
       "types": "./dist/cdp/index.d.ts",
       "import": "./dist/cdp/index.js",
@@ -31,6 +36,11 @@
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js",
       "default": "./dist/client/index.js"
+    },
+    "./endpoints": {
+      "types": "./dist/client/endpoints.d.ts",
+      "import": "./dist/client/endpoints.js",
+      "default": "./dist/client/endpoints.js"
     },
     "./plugins/scroll-view-mouse-drag": {
       "types": "./dist/client/plugins/scroll-view-mouse-drag.d.ts",
