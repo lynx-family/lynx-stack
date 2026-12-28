@@ -446,6 +446,33 @@ fn truncation_content_wider_than_the_container_is_hidden() {
 }
 
 #[test]
+fn a_box_the_line_limit_removes_from_the_truncation_content_is_hidden() {
+  let style = ahem_style();
+  let items = [run(&style, "aaaa aaaa")];
+  let tail = [
+    atom(1, 10.0, 10.0, VerticalAlign::Baseline),
+    run(&style, "X\n"),
+    atom(2, 10.0, 10.0, VerticalAlign::Baseline),
+  ];
+  let mut context = text_context();
+  let block = laid_out(
+    &mut context,
+    BlockStyle {
+      max_lines: core::num::NonZeroU32::new(1),
+      ..BlockStyle::default()
+    },
+    &items,
+    Some(&tail),
+    Some(50.0),
+  );
+
+  assert!(block.truncation_visible());
+  assert_eq!(visible_box(&block, 1).0, 0);
+  assert_eq!(block.boxes().len(), 2, "{:?}", block.boxes());
+  assert_hidden(&block, 2);
+}
+
+#[test]
 fn retreating_across_a_box_hides_it() {
   let style = ahem_style();
   let items = [

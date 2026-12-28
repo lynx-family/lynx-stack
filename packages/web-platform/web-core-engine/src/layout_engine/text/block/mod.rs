@@ -951,11 +951,13 @@ fn assemble(
   }
 
   let mut line_boxes = shape::line_boxes(final_layout);
+  let mut on_lines = 0;
   for (index, line) in final_layout.lines().enumerate() {
     let count = line_boxes.on(&line).len();
     if count == 0 {
       continue;
     }
+    on_lines += count;
     let placed = line.items().filter_map(|item| match item {
       PositionedLayoutItem::InlineBox(inline_box) => Some(inline_box),
       PositionedLayoutItem::GlyphRun(_) => None,
@@ -971,6 +973,11 @@ fn assemble(
       });
     }
   }
+  boxes.extend(
+    slot_specs[on_lines..]
+      .iter()
+      .map(|spec| PlacedBox::Hidden { id: spec.id }),
+  );
   boxes.extend(hidden);
 
   let height = if used_fallback || lines.len() < final_layout.len() {
