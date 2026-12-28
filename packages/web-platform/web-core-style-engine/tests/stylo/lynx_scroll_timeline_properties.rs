@@ -10,16 +10,28 @@
 // `animation-timeline` and `animation-range-start`/`-end` were already
 // content-enabled; they are covered here for the `scroll()`/`view()` surface.
 
+use crate::lynx_anchor_positioning::Env;
+use crate::support::test_element::TestElement;
 use cssparser::Parser as CssParser;
-use stylo::context::QuirksMode;
+use stylo::context::{
+  QuirksMode, RegisteredSpeculativePainter, RegisteredSpeculativePainters, SharedStyleContext,
+  StyleContext, StyleSystemOptions, ThreadLocalStyleContext,
+};
 use stylo::parser::{Parse, ParserContext};
 use stylo::properties::declaration_block::{parse_one_declaration_into, parse_style_attribute};
 use stylo::properties::{
   longhands, style_structs, ComputedValues, LonghandId, PropertyDeclaration,
   PropertyDeclarationBlock, PropertyDeclarationId, PropertyId, SourcePropertyDeclaration,
 };
+use stylo::selector_parser::SnapshotMap;
+use stylo::servo::animation::{Animation, AnimationState, ElementAnimationSet};
+use stylo::shared_lock::StylesheetGuards;
+use stylo::style_resolver::{PseudoElementResolution, StyleResolverForElement};
 use stylo::stylesheets::{CssRuleType, Origin, UrlExtraData};
+use stylo::stylist::RuleInclusion;
 use stylo::substitution::AttrTaint;
+use stylo::thread_state::{self, ThreadState};
+use stylo::traversal_flags::TraversalFlags;
 use stylo::values::generics::position::TreeScoped;
 use stylo::values::specified::animation::TimelineIdent;
 use stylo::values::specified::position::{ScopedName, ScopedNameList};
@@ -488,5 +500,77 @@ fn keyframe_selectors_accept_named_timeline_ranges() {
       !keyframe_selectors_parse(selector),
       "`{selector}` must not parse"
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The end of an animation on the document timeline.
+
+struct NoPainters;
+
+impl RegisteredSpeculativePainters for NoPainters {
+  fn get(&self, _: &Atom) -> Option<&dyn RegisteredSpeculativePainter> {
+    None
+  }
+}
+
+/// A one second animation with `iterations` as its iteration count, running
+/// since time 0.
+fn running_animation(iterations: &str) -> Animation {
+  thread_state::initialize(ThreadState::LAYOUT);
+  let env = Env::new("@keyframes empty { from {} to {} }");
+  let style = env.style(&format!(
+    "animation: empty 1s linear; animation-iteration-count: {iterations}"
+  ));
+  let author = env.lock.read();
+  let user_agent = env.user_agent_lock.read();
+  let shared = SharedStyleContext {
+    stylist: &env.stylist,
+    visited_styles_enabled: false,
+    options: StyleSystemOptions::default(),
+    guards: StylesheetGuards {
+      author: &author,
+      ua_or_user: &user_agent,
+    },
+    current_time_for_animations: 0.0,
+    traversal_flags: TraversalFlags::empty(),
+    snapshot_map: &SnapshotMap::new(),
+    animations: Default::default(),
+    registered_speculative_painters: &NoPainters,
+  };
+  let mut context = StyleContext {
+    shared: &shared,
+    thread_local: &mut ThreadLocalStyleContext::new(),
+  };
+  let mut resolver = StyleResolverForElement::new(
+    TestElement::div(),
+    &mut context,
+    RuleInclusion::All,
+    PseudoElementResolution::IfApplicable,
+  );
+  let mut set = ElementAnimationSet::default();
+  set.update_animations_for_new_style(TestElement::div(), &shared, &style, &mut resolver);
+  let mut animation = set.animations.remove(0);
+  animation.state = AnimationState::Running;
+  animation
+}
+
+#[test]
+fn an_animation_expires_only_at_a_time_it_has_ended_at() {
+  for (iterations, expected) in [
+    ("1", Some(1.0)),
+    ("2.5", Some(2.5)),
+    ("1000000", Some(1e6)),
+    ("infinite", None),
+    // More iterations than `iterate_to` can reach the end of.
+    ("1e16", None),
+  ] {
+    let mut animation = running_animation(iterations);
+    let expires_at = animation.expires_at();
+    assert_eq!(expires_at, expected, "{iterations}");
+    if let Some(end) = expires_at {
+      animation.iterate_to(end);
+      assert!(animation.has_ended(end), "{iterations}");
+    }
   }
 }

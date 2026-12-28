@@ -216,7 +216,7 @@ index 69505d631ccb..722eeecac983 100644
  spec = "https://drafts.csswg.org/scroll-animations-1/#animation-range"
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
 diff --git a/servo/animation.rs b/servo/animation.rs
-index a5bf56c10603..2831b9cd11b9 100644
+index a5bf56c10603..217857dcbc74 100644
 --- a/servo/animation.rs
 +++ b/servo/animation.rs
 @@ -26,13 +26,16 @@ use crate::rule_tree::{CascadeLevel, CascadeOrigin, RuleCascadeFlags};
@@ -1442,7 +1442,7 @@ index a5bf56c10603..2831b9cd11b9 100644
      }
  
      /// The duration of the current iteration of this animation which may be less
-@@ -699,30 +1140,132 @@ impl Animation {
+@@ -699,30 +1140,136 @@ impl Animation {
      /// Whether or not the current iteration is over. Note that this method assumes that
      /// the animation is still running.
      fn iteration_over(&self, time: f64) -> bool {
@@ -1496,7 +1496,8 @@ index a5bf56c10603..2831b9cd11b9 100644
 +    /// [`Self::progress_at`] iterates it, has ended at: it contributes at the
 +    /// instant before, and `has_ended` holds from it on after `iterate_to`.
 +    /// `None` for one that never ends on its own: infinite, paused, finished,
-+    /// canceled or progress-driven.
++    /// canceled or progress-driven, or with more iterations than `iterate_to`
++    /// reaches the end of.
 +    pub fn expires_at(&self) -> Option<f64> {
 +        // Rounding puts that instant within a few ulps of the estimate.
 +        const ULPS: usize = 8;
@@ -1523,6 +1524,9 @@ index a5bf56c10603..2831b9cd11b9 100644
 +                break;
 +            }
 +            end = end.next_up();
++        }
++        if !self.run_ended_at(end) {
++            return None;
 +        }
 +        for _ in 0..ULPS {
 +            if !self.run_ended_at(end.next_down()) {
@@ -1589,7 +1593,7 @@ index a5bf56c10603..2831b9cd11b9 100644
      }
  
      /// Updates the appropiate state from other animation.
-@@ -740,6 +1283,21 @@ impl Animation {
+@@ -740,6 +1287,21 @@ impl Animation {
              self, other
          );
  
@@ -1611,7 +1615,7 @@ index a5bf56c10603..2831b9cd11b9 100644
          // NB: We shall not touch the started_at field, since we don't want to
          // restart the animation.
          let old_started_at = self.started_at;
-@@ -841,174 +1399,89 @@ impl Animation {
+@@ -841,174 +1403,89 @@ impl Animation {
      /// Fill in an `AnimationValueMap` with values calculated from this animation at
      /// the given time value.
      fn get_property_declaration_at_time(&self, now: f64, map: &mut AnimationValueMap) {
@@ -1845,7 +1849,7 @@ index a5bf56c10603..2831b9cd11b9 100644
          }
      }
  }
-@@ -1024,6 +1497,8 @@ impl fmt::Debug for Animation {
+@@ -1024,6 +1501,8 @@ impl fmt::Debug for Animation {
              .field("state", &self.state)
              .field("direction", &self.direction)
              .field("current_direction", &self.current_direction)
@@ -1854,7 +1858,7 @@ index a5bf56c10603..2831b9cd11b9 100644
              .field("cascade_style", &())
              .finish()
      }
-@@ -1245,22 +1720,23 @@ impl ElementAnimationSet {
+@@ -1245,22 +1724,23 @@ impl ElementAnimationSet {
      }
  
      /// Whether or not this state needs animation ticks for its transitions
@@ -1882,7 +1886,7 @@ index a5bf56c10603..2831b9cd11b9 100644
              .count()
              + self
                  .transitions
-@@ -1826,8 +2302,15 @@ pub fn maybe_start_animations<E>(
+@@ -1826,8 +2306,15 @@ pub fn maybe_start_animations<E>(
          };
  
          debug!("maybe_start_animations: name={}", name);
@@ -1899,7 +1903,7 @@ index a5bf56c10603..2831b9cd11b9 100644
              continue;
          }
  
-@@ -1840,7 +2323,16 @@ pub fn maybe_start_animations<E>(
+@@ -1840,7 +2327,16 @@ pub fn maybe_start_animations<E>(
          // NB: This delay may be negative, meaning that the animation may be created
          // in a state where we have advanced one or more iterations or even that the
          // animation begins in a finished state.
@@ -1917,7 +1921,7 @@ index a5bf56c10603..2831b9cd11b9 100644
  
          let iteration_count = style.animation_iteration_count_mod(i);
          let iteration_state = if iteration_count.0.is_infinite() {
-@@ -1863,9 +2355,10 @@ pub fn maybe_start_animations<E>(
+@@ -1863,9 +2359,10 @@ pub fn maybe_start_animations<E>(
          let now = context.current_time_for_animations;
          let started_at = now + delay;
          let starting_progress = (now - started_at) / duration;
@@ -1931,7 +1935,7 @@ index a5bf56c10603..2831b9cd11b9 100644
          };
  
          // Determine the set of animating properties. This is not equivalent to the set of changed properties
-@@ -1881,7 +2374,7 @@ pub fn maybe_start_animations<E>(
+@@ -1881,7 +2378,7 @@ pub fn maybe_start_animations<E>(
              }
          }
  
@@ -1940,7 +1944,7 @@ index a5bf56c10603..2831b9cd11b9 100644
              element,
              &keyframe_animation,
              context,
-@@ -1889,14 +2382,13 @@ pub fn maybe_start_animations<E>(
+@@ -1889,14 +2386,13 @@ pub fn maybe_start_animations<E>(
              style.animation_timing_function_mod(i),
              style.animation_composition_mod(i),
              resolver,
@@ -1957,7 +1961,7 @@ index a5bf56c10603..2831b9cd11b9 100644
              started_at,
              duration,
              fill_mode: style.animation_fill_mode_mod(i),
-@@ -1907,11 +2399,15 @@ pub fn maybe_start_animations<E>(
+@@ -1907,11 +2403,15 @@ pub fn maybe_start_animations<E>(
              current_direction: initial_direction,
              number_of_animating_properties,
              is_new: true,
@@ -1974,7 +1978,7 @@ index a5bf56c10603..2831b9cd11b9 100644
  
          animation_state.dirty = true;
  
-@@ -1922,8 +2418,14 @@ pub fn maybe_start_animations<E>(
+@@ -1922,8 +2422,14 @@ pub fn maybe_start_animations<E>(
              }
  
              if new_animation.name == existing_animation.name {

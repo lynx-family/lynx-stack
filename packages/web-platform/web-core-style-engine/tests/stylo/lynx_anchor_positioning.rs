@@ -2510,14 +2510,14 @@ fn stylesheet_of(lock: &SharedRwLock, css: &str, origin: Origin) -> Stylesheet {
 
 /// A stylist holding a user-agent sheet and an author sheet, each under a lock
 /// of its own.
-struct Env {
-  user_agent_lock: SharedRwLock,
-  lock: SharedRwLock,
-  stylist: Stylist,
+pub(crate) struct Env {
+  pub(crate) user_agent_lock: SharedRwLock,
+  pub(crate) lock: SharedRwLock,
+  pub(crate) stylist: Stylist,
 }
 
 impl Env {
-  fn new(sheet: &str) -> Self {
+  pub(crate) fn new(sheet: &str) -> Self {
     Self::with_user_agent_sheet("", sheet)
   }
 
@@ -2550,7 +2550,7 @@ impl Env {
 
   /// The test element's style with `declarations` as its only author
   /// declarations (an inline-style-like block at author normal).
-  fn style(&self, declarations: &str) -> Arc<ComputedValues> {
+  pub(crate) fn style(&self, declarations: &str) -> Arc<ComputedValues> {
     let block = parse_style_attribute(
       declarations,
       &url_data(),
