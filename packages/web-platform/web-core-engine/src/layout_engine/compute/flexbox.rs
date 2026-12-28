@@ -28,12 +28,12 @@ use super::util::{
   Axis, BaselineSet, ItemGeometry, OrderedItem, PendingLayoutItem, ResolvedContainerBox,
   accumulate_scrollable_overflow, apply_border_box_ratio, axis_has_intrinsic_style,
   axis_sizing_is_stable, clamp_axis, container_content_independence, debug_assert_tree_order,
-  edges_depend_on_inline_basis, is_scroll_container, mirror_ratio_definiteness,
+  edges_depend_on_inline_basis, fit_content_size, is_scroll_container, mirror_ratio_definiteness,
   normalize_content_alignment, normalize_item_alignment_with_last_baseline,
   own_scrollable_overflow, padding_box_end, ratio_project, relative_offset, resolve_container_box,
-  resolve_gap, resolve_gap_axis, resolve_insets, resolve_item_geometry, resolve_length_percentage,
-  resolve_max_sizes, resolve_size, resolve_style_size, sort_and_assign_layout_order,
-  store_committed_child, style_size_behaves_auto, style_size_depends_on_basis,
+  resolve_gap, resolve_gap_axis, resolve_insets, resolve_item_geometry, resolve_max_sizes,
+  resolve_size, resolve_style_size, sort_and_assign_layout_order, store_committed_child,
+  style_size_behaves_auto, style_size_depends_on_basis,
 };
 use super::{AbsoluteContainingBlock, compute_absolute_layout_in};
 use crate::layout_engine::geometry::{Edges, Point, Size};
@@ -359,6 +359,8 @@ where
   definite_dimensions: Size<bool>,
   parent_size: Size<Option<f32>>,
   available_space: Size<AvailableSpace>,
+  main_inset: f32,
+  box_sizing: box_sizing::T,
   values: [f32; 3],
   measured: u8,
 }
@@ -418,6 +420,8 @@ where
       definite_dimensions: known_is_definite,
       parent_size: contribution_parent_size,
       available_space,
+      main_inset: axes.main.size(inset_size),
+      box_sizing: item.box_sizing,
       values: [0.0; 3],
       measured: 0,
     }
@@ -504,8 +508,14 @@ where
   fn fit_content(&mut self, limit: &LengthPercentage, percentage_basis: Option<f32>) -> f32 {
     let min_content = self.min_content();
     let max_content = self.max_content();
-    let limit = resolve_length_percentage(limit, percentage_basis).unwrap_or(max_content);
-    max_content.min(limit.max(min_content))
+    fit_content_size(
+      limit,
+      Some(min_content),
+      Some(max_content),
+      percentage_basis,
+      self.main_inset,
+      self.box_sizing,
+    )
   }
 
   fn resolve_size(&mut self, value: &StyleSize, percentage_basis: Option<f32>) -> Option<f32> {
@@ -2647,6 +2657,8 @@ mod tests {
       definite_dimensions: Size::new(false, false),
       parent_size: Size::NONE,
       available_space: Size::new(available_main, AvailableSpace::MaxContent),
+      main_inset: 0.0,
+      box_sizing: box_sizing::T::ContentBox,
       values: [0.0; 3],
       measured: 0,
     }

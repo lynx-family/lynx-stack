@@ -959,7 +959,7 @@ pub(super) fn style_size_behaves_auto(value: &StyleSize) -> bool {
 }
 
 #[inline]
-fn fit_content_size(
+pub(super) fn fit_content_size(
   limit: &LengthPercentage,
   min_content: Option<f32>,
   max_content: Option<f32>,

@@ -3700,3 +3700,58 @@ fn a_measurement_reading_no_baseline_agrees_with_the_full_pipeline() {
     }
   }
 }
+
+#[test]
+fn a_fit_content_limit_counts_the_box_that_box_sizing_names() {
+  fn content(input: LeafMeasureInput) -> LeafMetrics {
+    let width = match input.available_space.width {
+      AvailableSpace::MinContent => 20.0,
+      _ => 80.0,
+    };
+    LeafMetrics::new(Size::new(width, 10.0))
+  }
+  let padding = Edges {
+    left: npx(10.0),
+    right: npx(10.0),
+    top: npx(0.0),
+    bottom: npx(0.0),
+  };
+  let basis = TestStyle {
+    flex_basis: basis_fit_content_px(50.0),
+    ..TestStyle::default()
+  };
+  let preferred = TestStyle {
+    size: Size::new(size_fit_content_px(50.0), size_auto()),
+    ..TestStyle::default()
+  };
+  let maximum = TestStyle {
+    max_size: Size::new(max_fit_content_px(50.0), max_none()),
+    ..TestStyle::default()
+  };
+  for (name, style) in [
+    ("flex-basis", basis),
+    ("width", preferred),
+    ("max-width", maximum),
+  ] {
+    for (box_sizing, expected) in [
+      (box_sizing::T::ContentBox, 70.0),
+      (box_sizing::T::BorderBox, 50.0),
+    ] {
+      let mut tree = TestTree::default();
+      let item = tree.push_measured_leaf(
+        TestStyle {
+          padding: padding.clone(),
+          box_sizing,
+          ..style.clone()
+        },
+        content,
+      );
+      let root = flex_container(&mut tree, TestStyle::default(), &[item]);
+      definite_layout(&tree, root, 200.0, 20.0);
+      assert_eq!(
+        (name, box_sizing, tree.layout(item).size.width),
+        (name, box_sizing, expected)
+      );
+    }
+  }
+}
