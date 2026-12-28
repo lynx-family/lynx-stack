@@ -17,6 +17,7 @@ import type {
   InvokeCallbackRes,
   FieldsCallbackRes,
   ElementAnimationOptions,
+  ElementSetPropertyOptions,
   ExternalBundleResponse,
   ContextCrossThreadEvent,
   LynxIntersectionObserverCommand,
@@ -34,6 +35,7 @@ export type {
   InvokeCallbackRes,
   FieldsCallbackRes,
   ElementAnimationOptions,
+  ElementSetPropertyOptions,
   ExternalBundleResponse,
   ContextCrossThreadEvent,
   LynxIntersectionObserverCommand,
@@ -261,10 +263,15 @@ export const dispatchDevtoolEventOnMainThreadEndpoint = createRpcEndpoint<
 >('dispatchDevtoolEventOnMainThread', false, false);
 
 export const triggerElementMethodEndpoint = createRpcEndpoint<
-  [
-    method: string,
+  | [
+    method: 'animate',
     id: string,
     options: ElementAnimationOptions,
+  ]
+  | [
+    method: 'setProperty',
+    id: string,
+    options: ElementSetPropertyOptions,
   ],
   void
 >('__triggerElementMethod', false, false);
