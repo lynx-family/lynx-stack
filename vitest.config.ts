@@ -68,6 +68,7 @@ export default defineConfig({
         'packages/webpack/template-webpack-plugin/src/LynxTemplatePlugin.ts',
         'packages/rspeedy/plugin-lynx/**',
         'packages/web-platform/web-core-e2e/**',
+        'packages/web-platform/web-core-wasm-e2e/**',
         'packages/webpack/test-tools/**',
         'packages/testing-library/test-environment/**',
         'packages/react/testing-library/**',

@@ -12,9 +12,11 @@
 // ENOTEMPTY after every check had passed.
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export interface DevToolsEvent {
   method: string;
@@ -117,6 +119,27 @@ function hostFlags(): string[] {
   );
 }
 
+const REMOVE_ATTEMPTS = 20;
+const REMOVE_DELAY_MS = 100;
+
+/**
+ * Removes `directory` and what is in it while other processes may still write
+ * there. Each attempt lists the directory again, so a file written after the
+ * last listing is removed too. `rmSync` of Node 22 does not do that: its
+ * `maxRetries` repeats only the `rmdir` of a directory it has emptied.
+ */
+async function removeDirectory(directory: string): Promise<void> {
+  for (let attempt = 1;; attempt += 1) {
+    try {
+      await rm(directory, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === REMOVE_ATTEMPTS) throw error;
+    }
+    await delay(REMOVE_DELAY_MS);
+  }
+}
+
 /**
  * Starts headless Chrome on `about:blank` with a new profile directory,
  * `flags` and then `hostFlags()`. `stop` ends the browser and removes the
@@ -127,13 +150,6 @@ export function launch(
   flags: string[],
 ): Promise<{ port: number; stop: () => Promise<void> }> {
   const profile = mkdtempSync(path.join(tmpdir(), 'web-core-wasm-chrome-'));
-  const remove = (): void =>
-    rmSync(profile, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 100,
-    });
   let stopped: () => Promise<void> = () => Promise.resolve();
   return new Promise((resolve, reject) => {
     const browser = spawn(
@@ -144,6 +160,10 @@ export function launch(
         `--user-data-dir=${profile}`,
         '--no-first-run',
         '--no-default-browser-check',
+        // A classic scrollbar, which Chrome draws on Linux, takes room from the
+        // viewport, and `elementFromPoint` answers `null` over it. macOS lays
+        // it over the page. Playwright gives headless Chromium this flag too.
+        '--hide-scrollbars',
         ...flags,
         ...hostFlags(),
         'about:blank',
@@ -160,8 +180,9 @@ export function launch(
       }
     });
     browser.on('error', (error) => {
-      remove();
       reject(error);
+      // Chrome never started, which is the error to report.
+      removeDirectory(profile).catch(() => undefined);
     });
     const exited = new Promise<void>((done) =>
       browser.on('exit', () => done())
@@ -173,7 +194,7 @@ export function launch(
     stopped = async () => {
       browser.kill();
       await exited;
-      remove();
+      await removeDirectory(profile);
     };
   });
 }
