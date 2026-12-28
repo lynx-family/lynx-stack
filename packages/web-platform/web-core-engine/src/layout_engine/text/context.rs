@@ -821,6 +821,28 @@ mod tests {
   }
 
   #[test]
+  fn arabic_shapes_as_one_run_per_line_and_breaks_only_at_spaces() {
+    let mut context = TextContext::new();
+    assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
+    let mut block = one_run(&mut context, "Ahem", 400.0, "مرحبا بالعالم");
+    let size = RunStyle::default().font_size;
+    let widest_word = block.min_content_width(&mut context, 0.0);
+    assert_eq!(widest_word.to_bits(), (7.0 * size).to_bits());
+
+    block.commit(&mut context, BlockConstraint::new(Some(widest_word), 0.0));
+    let lines: Vec<_> = block
+      .lines()
+      .iter()
+      .map(|line| (line.source_start, line.source_end))
+      .collect();
+    assert_eq!(lines, [(0, 5), (6, 13)]);
+    let runs: Vec<_> = glyph_runs(&block)
+      .map(|run| (run.run().is_rtl(), run.glyphs().count()))
+      .collect();
+    assert_eq!(runs, [(true, 6), (true, 7)]);
+  }
+
+  #[test]
   fn deterministic_context_registers_embedded_fonts() {
     let mut context = TextContext::new();
     assert!(
