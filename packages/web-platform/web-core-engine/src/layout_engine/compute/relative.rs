@@ -121,7 +121,7 @@ struct RelativeItem<N> {
   center: relative_center::T,
   position: PositionProperty,
   intrinsic_preferred_size: Size<Option<f32>>,
-  intrinsic_sizes_ready: bool,
+  intrinsic_sizes_constraint: Option<Size<Option<f32>>>,
   inset: Edges<Option<f32>>,
   direction: direction::T,
   positions: Size<Line<f32>>,
@@ -190,7 +190,7 @@ where
     center: style.relative_center(),
     position: style.position(),
     intrinsic_preferred_size: Size::NONE,
-    intrinsic_sizes_ready: false,
+    intrinsic_sizes_constraint: None,
     inset: super::util::resolve_insets(style.inset(), size_percentage_basis),
     direction: style.direction(),
     positions: Size::new(Line::new(0.0, 0.0), Line::new(0.0, 0.0)),
@@ -588,31 +588,60 @@ fn intrinsic_probe<T>(
   item: &RelativeItem<T::NodeId>,
   axis: Axis,
   intrinsic_space: AvailableSpace,
+  constrained: Size<Option<f32>>,
   parent_size: Size<Option<f32>>,
   available_content: Size<AvailableSpace>,
 ) -> f32
 where
   T: LayoutTree,
 {
+  let other = axis.other();
+  let constrained_other = other.size(constrained);
+  let known_other = constrained_other
+    .or_else(|| other.size(item.preferred_size))
+    .or_else(|| other.size(item.intrinsic_preferred_size))
+    .map(|known| clamped_item_axis(item, other, known, item.box_floor()));
   let mut available = available_content;
   axis.set_size(&mut available, intrinsic_space);
-  let mut input = LayoutInput::measure(Size::NONE, parent_size, available, axis.requested());
+  if let Some(known) = known_other {
+    other.set_size(&mut available, AvailableSpace::Definite(known));
+  }
+  let mut input = LayoutInput::measure(
+    axis.pack(None, known_other),
+    parent_size,
+    available,
+    axis.requested(),
+  );
+  input.definite_dimensions = axis.pack(
+    false,
+    constrained_other.is_some() || other.size(item.preferred_definite),
+  );
   input.sizing_mode = SizingMode::IgnoreSizeStyles;
   axis.size(tree.compute_layout(state, item.key.node, input).size)
 }
 
+#[allow(clippy::too_many_lines)]
 fn prepare_intrinsic_sizes<T>(
   tree: &T,
   state: &mut T::State,
   item: &mut RelativeItem<T::NodeId>,
+  constraints: Size<Line<Option<f32>>>,
   parent_size: Size<Option<f32>>,
   available_content: Size<AvailableSpace>,
 ) where
   T: LayoutTree,
 {
-  if item.intrinsic_sizes_ready {
+  if !item.intrinsic.has_intrinsic() {
     return;
   }
+  let constrained = Size::new(
+    constrained_border_size(constraints.width, item.margin.horizontal_sum()),
+    constrained_border_size(constraints.height, item.margin.vertical_sum()),
+  );
+  if item.intrinsic_sizes_constraint == Some(constrained) {
+    return;
+  }
+  item.intrinsic_preferred_size = Size::NONE;
 
   let style = tree.style(item.key.node);
   let full_raw_size = style.size();
@@ -635,6 +664,7 @@ fn prepare_intrinsic_sizes<T>(
         item,
         axis,
         AvailableSpace::MinContent,
+        constrained,
         parent_size,
         available_content,
       )
@@ -646,6 +676,7 @@ fn prepare_intrinsic_sizes<T>(
         item,
         axis,
         AvailableSpace::MaxContent,
+        constrained,
         parent_size,
         available_content,
       )
@@ -703,7 +734,7 @@ fn prepare_intrinsic_sizes<T>(
       );
     }
   }
-  item.intrinsic_sizes_ready = true;
+  item.intrinsic_sizes_constraint = Some(constrained);
 }
 
 #[inline]
@@ -992,14 +1023,15 @@ fn measure_one<T>(
 where
   T: LayoutTree,
 {
+  let constraints = all_constraints(&items[index], parent_size, items, allow_item_references);
   prepare_intrinsic_sizes(
     tree,
     state,
     &mut items[index],
+    constraints,
     parent_size,
     available_content,
   );
-  let constraints = all_constraints(&items[index], parent_size, items, allow_item_references);
   let input = measurement_input(
     tree,
     &items[index],
@@ -1196,7 +1228,7 @@ fn refresh_item_bases<'tree, T>(
     refreshed.content_independent = item.content_independent;
     if item.fixed_measurement_matches(&refreshed) {
       refreshed.intrinsic_preferred_size = item.intrinsic_preferred_size;
-      refreshed.intrinsic_sizes_ready = item.intrinsic_sizes_ready;
+      refreshed.intrinsic_sizes_constraint = item.intrinsic_sizes_constraint;
       refreshed.last_measure = item.last_measure;
       refreshed.size_is_definite = item.size_is_definite;
       refreshed.reuse_fixed_measurement = true;

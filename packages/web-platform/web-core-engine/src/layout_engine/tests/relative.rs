@@ -1578,3 +1578,75 @@ fn a_dependent_is_sized_from_the_final_position_of_its_anchor() {
     }
   }
 }
+
+#[test]
+fn an_intrinsic_height_is_measured_at_the_used_width() {
+  fn height_from_width(
+    input: crate::layout_engine::compute::LeafMeasureInput,
+  ) -> crate::layout_engine::compute::LeafMetrics {
+    let width = input.known_dimensions.width.unwrap_or(10.0);
+    crate::layout_engine::compute::LeafMetrics::new(Size::new(width, 100.0 / width))
+  }
+  let measured = |style: TestStyle| {
+    let mut tree = TestTree::default();
+    let item = tree.push_measured_leaf(
+      TestStyle {
+        size: Size::new(style.size.width.clone(), size_max_content()),
+        ..style
+      },
+      height_from_width,
+    );
+    let root = relative_container(&mut tree, TestStyle::default(), &[item]);
+    definite_layout(&tree, root, 100.0, 100.0);
+    tree.layout(item).size
+  };
+
+  assert_size(
+    measured(preferred_width(size_px(20.0))),
+    Size::new(20.0, 5.0),
+  );
+  assert_size(
+    measured(width_constraints(size_px(20.0), size_px(50.0), max_none())),
+    Size::new(50.0, 2.0),
+  );
+  let mut anchored = TestStyle::default();
+  anchored.relative_align.left = RELATIVE_PARENT;
+  anchored.relative_align.right = RELATIVE_PARENT;
+  assert_size(measured(anchored), Size::new(100.0, 1.0));
+}
+
+#[test]
+fn an_intrinsic_height_follows_a_width_set_by_a_sibling() {
+  fn height_from_width(
+    input: crate::layout_engine::compute::LeafMeasureInput,
+  ) -> crate::layout_engine::compute::LeafMetrics {
+    let width = input.known_dimensions.width.unwrap_or(10.0);
+    crate::layout_engine::compute::LeafMetrics::new(Size::new(width, 100.0 / width))
+  }
+  for layout_once in [
+    relative_layout_once::T::True,
+    relative_layout_once::T::False,
+  ] {
+    let mut tree = TestTree::default();
+    let sibling = relative_leaf(&mut tree, 80.0, 10.0, 1);
+    let mut style = TestStyle {
+      size: Size::new(size_auto(), size_max_content()),
+      ..TestStyle::default()
+    };
+    style.relative_adjacent.right = id(1);
+    style.relative_align.right = RELATIVE_PARENT;
+    let item = tree.push_measured_leaf(style, height_from_width);
+    let root = relative_container(
+      &mut tree,
+      TestStyle {
+        relative_layout_once: layout_once,
+        ..TestStyle::default()
+      },
+      &[sibling, item],
+    );
+
+    definite_layout(&tree, root, 100.0, 100.0);
+
+    assert_size(tree.layout(item).size, Size::new(20.0, 5.0));
+  }
+}
