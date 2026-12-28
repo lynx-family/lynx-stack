@@ -3,9 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Compiled ReactLynx cards in a real Chrome: `LynxViewElement` fetches the
-// card's `.web.bundle`, the engine boots its main-thread script in the view's
-// hidden frame, the BTS Worker runs its app code, and what the card changes
-// reaches the page.
+// card's `.web.bundle`, the engine's Worker boots its main-thread script, the BTS
+// Worker runs its app code, and what the card changes reaches the page.
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
 //   node scripts/card-check.ts [--chrome <path>] [--card <name>] [--verbose]
@@ -20,9 +19,11 @@
 // Worker, each card with its own `lynx` and errors, one store of
 // shared data, and what the first view's removal ends and leaves.
 //
-// And the page's warm-up (`ts/runtime/warm-up.ts`): that its Worker runs the
-// sample before there is a view and ends, that a card is drawn where that
-// Worker fails, and that a page without `Worker` starts nothing.
+// And the warm-up of the engine's Worker (`ts/engine-worker/warm-up.ts`): that
+// it runs the sample before there is a view and frees it, that a card which
+// comes before, during or after it has the same first flush, that a card is drawn
+// where the page's first engine Worker fails, and that a page without `Worker`
+// starts nothing.
 //
 // And three lists of 10,000 rows (`long-list-card.ts`): only a built row has an
 // element, a jump of ten scrollports shows built rows where the engine has
@@ -34,11 +35,10 @@
 // which checks its load, its two realms and that it reports no `error` event.
 //
 // The server sends no `Cross-Origin-Opener-Policy` or
-// `Cross-Origin-Embedder-Policy` header. The check attaches to the
-// BTS Worker over the DevTools protocol, reaches the engine's realm by its
-// frame (`engine-tap.ts`), and asserts in each that it is not cross-origin
-// isolated and has no `SharedArrayBuffer`, and that
-// the Worker ends and the frame is gone when the view is removed. A card
+// `Cross-Origin-Embedder-Policy` header. The check attaches to the BTS Worker and
+// to the engine's (`engine-tap.ts`) over the DevTools protocol, and asserts in each
+// that it is not cross-origin isolated and has no `SharedArrayBuffer`, and that
+// the BTS Worker ends and the engine is freed when the view is removed. A card
 // that reports an `error` event fails, with the event's message.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -58,7 +58,14 @@ import {
   waitFor,
   wav,
 } from './chrome-check.ts';
-import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+import {
+  ENGINE_TAP,
+  engineRecord,
+  engineWorkers,
+  inEngine,
+  inWorker as inEngineWorker,
+  tapEngineWorkers,
+} from './engine-tap.ts';
 import { longListCard, ROWS } from './long-list-card.ts';
 
 const crate = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,14 +174,14 @@ const SCROLLER = ':has(> [l-extent])';
 
 /** Left, top, width and height of the rows at `positions` of the card's list, against the list's box; `undefined` for one that is not there. */
 const cellBoxes = (selector: string, positions: number[]): string =>
-  `(() => { const rows = rowsOf(${JSON.stringify(selector)}); return ${
-    JSON.stringify(positions)
-  }.map((at) => rows[at]?.box) })()`;
+  `(async () => { const rows = await rowsOf(${
+    JSON.stringify(selector)
+  }); return ${JSON.stringify(positions)}.map((at) => rows[at]?.box) })()`;
 /** Whether `holds`, over the list, its scroller and its rows, comes to hold. */
 const listComesTo = (selector: string, holds: string): string =>
-  `waitUntil(() => { const list = target(${
+  `waitUntil(async () => { const list = target(${
     JSON.stringify(selector)
-  }), rows = rowsOf(${
+  }), rows = await rowsOf(${
     JSON.stringify(selector)
   }); return list !== null && (${holds}) })`;
 
@@ -650,7 +657,7 @@ const CARDS: Record<string, Step[]> = {
     {
       kind: 'call',
       expression:
-        `[...new Set(rowsOf('#list').map(({ box }) => box[3]))].sort((a, b) => a - b)`,
+        `[...new Set((await rowsOf('#list')).map(({ box }) => box[3]))].sort((a, b) => a - b)`,
       result: [60, 100],
     },
     { kind: 'call', expression: `target('#cell-60')`, result: null },
@@ -796,7 +803,7 @@ const CARDS: Record<string, Step[]> = {
       {
         kind: 'call',
         expression:
-          `(() => { const list = target('#list'), rows = rowsOf('#list').map(({ box: [, top, , height], element }, at) => [at, top, height, element]); return [list.scrollTop, rows.filter(([, top, height, element]) => element && top < list.offsetHeight && top + height > 0).map(([at, top, height]) => [at, top, height]), rows.filter(([, , height]) => height !== 80).length] })()`,
+          `(async () => { const list = target('#list'), rows = (await rowsOf('#list')).map(({ box: [, top, , height], element }, at) => [at, top, height, element]); return [list.scrollTop, rows.filter(([, top, height, element]) => element && top < list.offsetHeight && top + height > 0).map(([at, top, height]) => [at, top, height]), rows.filter(([, , height]) => height !== 80).length] })()`,
         result: [
           top,
           [0, 1, 2].map((next) => Math.floor(top / 80) + next).map((
@@ -1140,7 +1147,7 @@ window.inFrame = async (holds) => {
 }
 window.waitUntil = async (holds) => {
   for (const deadline = performance.now() + 5000; performance.now() < deadline; await new Promise(requestAnimationFrame)) {
-    if (holds()) return true
+    if (await holds()) return true
   }
   return false
 }
@@ -1164,26 +1171,31 @@ window.runsOf = (root) => [...root?.querySelectorAll('[l-run], [l-loose]') ?? []
 // and height of the row against the list's box, scrolled as the list is;
 // element draws the row, and box is that element's place, or laidOut for
 // a row without one: an unbuilt row that is not a snap area.
-window.rowsOf = (selector) => {
-  const list = target(selector), { engine, frame } = engineOf('view'), realm = frame.contentWindow
+window.rowsOf = async (selector) => {
+  if (target(selector) === null) return []
+  const { card, run } = engineOf('view')
+  const { box, rows } = await run('tap.handle(tap.engineOf(' + card + ')).then((engine) => {' +
+    'const id = __GetElementUniqueID(__QuerySelector(__GetPageElement(), ' + JSON.stringify(selector) + ', {}));' +
+    'return { box: engine.laidOutRect(id), rows: [...new Float64Array(engine.childElementIds(id).slice().buffer)].map((row) =>' +
+    '({ rect: engine.laidOutRect(row), placeholder: typeof engine.getAttribute(row, "l-list-placeholder") === "string" })) } })')
+  const list = target(selector)
   if (list === null) return []
-  const rectOf = (id) => {
+  const rectOf = (record) => {
     const fields = []
-    for (let record = engine.laidOutRect(id); record !== '';) {
+    while (record !== '') {
       const colon = record.indexOf(':'), end = colon + 1 + Number(record.slice(0, colon))
       fields.push(Number(record.slice(colon + 1, end)))
       record = record.slice(end)
     }
     return fields.slice(1)
   }
-  const id = realm.__GetElementUniqueID(realm.__QuerySelector(realm.__GetPageElement(), selector, {}))
-  const rows = [...new Float64Array(engine.childElementIds(id).slice().buffer)], elements = childrenOf(list)
-  const having = elements.length === rows.length ? rows : rows.filter((row) => typeof engine.getAttribute(row, 'l-list-placeholder') !== 'string')
+  const elements = childrenOf(list)
+  const having = elements.length === rows.length ? rows : rows.filter(({ placeholder }) => !placeholder)
   if (having.length !== elements.length) return []
   const elementOf = new Map(having.map((row, at) => [row, elements[at]]))
-  const [x, y] = rectOf(id), at = list.getBoundingClientRect()
+  const [x, y] = rectOf(box), at = list.getBoundingClientRect()
   return rows.map((row) => {
-    const [rowLeft, rowTop, ...size] = rectOf(row), laidOut = [rowLeft - x - list.scrollLeft, rowTop - y - list.scrollTop, ...size]
+    const [rowLeft, rowTop, ...size] = rectOf(row.rect), laidOut = [rowLeft - x - list.scrollLeft, rowTop - y - list.scrollTop, ...size]
     const element = elementOf.get(row)
     if (element === undefined) return { laidOut, box: laidOut }
     const { left, top, width, height } = element.getBoundingClientRect()
@@ -1209,22 +1221,31 @@ const page = `<!doctype html>
 <script type="module">${pageScript}</script>
 </body></html>`;
 
-/** A page of its own per case, in a frame of the check page, since a page warms up once. */
+/**
+ * A page of its own per case, in a frame of the check page, since a page warms up
+ * once. `none` has no `Worker`, and in `fail` the first engine Worker does not
+ * load. In `first` a card is there before the client entry, and in `during` one
+ * comes with the first message of the engine's Worker, which it sends as it has
+ * its instance and before it runs the sample.
+ */
 const warmUpPage = `<!doctype html>
 <html><head><meta charset="utf-8">
 <style>body { margin: 0 } ${lynxViewTag} { position: absolute; width: 400px; height: 400px }</style>
 <script>
   const mode = new URLSearchParams(location.search).get('mode')
-  window.warmUps = 0
   window.errors = []
-  const NativeWorker = Worker
   if (mode === 'none') delete window.Worker
-  else window.Worker = class extends NativeWorker {
+  else {
+${ENGINE_TAP}
+  let started = 0
+  window.Worker = class extends Worker {
     constructor(url, options) {
-      const warmUp = String(url).includes('/dist/warm-up/')
-      if (warmUp) warmUps += 1
-      super(warmUp && mode === 'fail' ? '/none.js' : url, options)
+      const engine = String(url).includes('/dist/engine-worker/')
+      if (engine) started += 1
+      super(engine && started === 1 && mode === 'fail' ? '/none.js' : url, options)
+      if (engine && mode === 'during') this.addEventListener('message', () => { drawing ??= open('basic-bindtap') }, { once: true })
     }
+  }
   }
   addEventListener('error', (event) => errors.push(String(event.message ?? event.detail?.error)), true)
   addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)))
@@ -1235,11 +1256,18 @@ const warmUpPage = `<!doctype html>
     document.body.append(view)
     await loaded
     view.remove()
+    return [...new Uint8Array(engines[0].received.find(({ type }) => type === 'flush').buffer)].join()
+  }
+  let drawing
+  window.draw = async () => {
+    while (mode === 'during' && drawing === undefined) await new Promise((resolve) => setTimeout(resolve, 5))
+    return drawing ??= open('basic-bindtap')
   }
 </script></head><body>
 <script type="module">
   import { addEngineFont } from '/dist/runtime/fonts.js'
   await addEngineFont('Roboto', '/fonts/Roboto-Regular.ttf')
+  if (new URLSearchParams(location.search).get('mode') === 'first') draw()
   await import('/dist/client/index.js')
   window.ready = true
 </script>
@@ -1482,7 +1510,7 @@ async function runStep(card: string, step: Step): Promise<void> {
     }
     case 'call': {
       const result = await evaluate<unknown>(
-        `((view) => ${step.expression})(document.getElementById('view'))`,
+        `(async (view) => (${step.expression}))(document.getElementById('view'))`,
       );
       check(
         JSON.stringify(result) === JSON.stringify(step.result),
@@ -2143,10 +2171,13 @@ async function checkBrowserAnimations(): Promise<void> {
   const during = async (
     ms: number,
   ): Promise<{ ticks: number; flushes: number }> => {
-    const counted = (): Promise<{ ticks: number; flushes: number }> =>
-      evaluate(
-        `(({ ticks, received }) => ({ ticks, flushes: received.filter(({ type }) => type === 'flush').length }))(engineOf('view'))`,
-      );
+    const engine = await engineRecord();
+    const counted = async (): Promise<{ ticks: number; flushes: number }> => ({
+      ticks: await inEngineWorker(`${engine}.ticks`),
+      flushes: await evaluate(
+        `engineOf('view').received.filter(({ type }) => type === 'flush').length`,
+      ),
+    });
     const before = await counted();
     await sleep(ms);
     const after = await counted();
@@ -2446,11 +2477,11 @@ async function checkLongLists(): Promise<void> {
   };
   // The rows in the window: which one, its top, whether it is drawn where the engine has it, and whether its contents are.
   const shown =
-    `rowsOf('#list').flatMap(({ box, laidOut, element }, at) => box[1] < 400 && box[1] + box[3] > 0 ? [[at, box[1], String(box) === String(laidOut), element?.querySelector('#cell-' + at)?.offsetHeight === box[3]]] : [])`;
+    `(await rowsOf('#list')).flatMap(({ box, laidOut, element }, at) => box[1] < 400 && box[1] + box[3] > 0 ? [[at, box[1], String(box) === String(laidOut), element?.querySelector('#cell-' + at)?.offsetHeight === box[3]]] : [])`;
   const rows = (top: number): [number, number, boolean, boolean][] =>
     [0, 1, 2, 3].map((at) => [top / 100 + at, at * 100, true, true]);
   const elements =
-    `[target('#list').childElementCount, rowsOf('#list').filter(({ element }) => element).length + 1, target('#list').scrollHeight]`;
+    `[target('#list').childElementCount, (await rowsOf('#list')).filter(({ element }) => element).length + 1, target('#list').scrollHeight]`;
 
   await open(LONG_LIST);
   for (const top of [0, 4000]) {
@@ -2465,7 +2496,9 @@ async function checkLongLists(): Promise<void> {
       expression: `[target('#list').scrollTop, ${shown}]`,
       result: [top, rows(top)],
     });
-    const [count = 0, built = 0, extent] = await evaluate<number[]>(elements);
+    const [count = 0, built = 0, extent] = await evaluate<number[]>(
+      `(async () => ${elements})()`,
+    );
     same(
       [count, extent],
       [built, ROWS * 100],
@@ -2485,7 +2518,7 @@ async function checkLongLists(): Promise<void> {
   });
   const fling = async (): Promise<void> => {
     const built = await evaluate<number>(
-      `rowsOf('#list').findLastIndex(({ element }, at) => element?.querySelector('#cell-' + at))`,
+      `rowsOf('#list').then((rows) => rows.findLastIndex(({ element }, at) => element?.querySelector('#cell-' + at)))`,
     );
     const late = await swipe(200, 300, 0, -250, 12_000);
     await step({ kind: 'still', ...list });
@@ -2547,7 +2580,8 @@ async function checkLongLists(): Promise<void> {
   }
 
   // Rows shorter than their estimate, so that every row on the way to the target changes size.
-  const first = `rowsOf('#list').findIndex(({ box }) => box[1] + box[3] > 0)`;
+  const first =
+    `(await rowsOf('#list')).findIndex(({ box }) => box[1] + box[3] > 0)`;
   for (const smooth of [false, true]) {
     await open(SHORT_ROWS_LIST);
     await step(position({ position: 500, smooth }));
@@ -2555,7 +2589,7 @@ async function checkLongLists(): Promise<void> {
     await step({
       kind: 'call',
       expression:
-        `[${first}, rowsOf('#list')[500].box[1], rowsOf('#list')[500].box[3], drawn('#cell-500')]`,
+        `[${first}, (await rowsOf('#list'))[500].box[1], (await rowsOf('#list'))[500].box[3], drawn('#cell-500')]`,
       result: [500, 0, SHORT_ROW, true],
     });
   }
@@ -2563,9 +2597,6 @@ async function checkLongLists(): Promise<void> {
 }
 
 async function checkWarmUp(): Promise<void> {
-  const others = new Set(workers);
-  const ours = (): WorkerTarget[] =>
-    workers.filter((worker) => !others.has(worker));
   const open = async (mode: string): Promise<boolean> => {
     await evaluate(
       `(() => { window.frame = document.createElement('iframe'); frame.style.cssText = 'width: 400px; height: 400px'; frame.src = '/warm-up?mode=${mode}'; document.body.append(frame) })()`,
@@ -2575,50 +2606,91 @@ async function checkWarmUp(): Promise<void> {
       `warm-up: the page (${mode})`,
     );
   };
-  const draw = async (state: string): Promise<void> => {
-    const drawn = await evaluate(
-      `Promise.race([frame.contentWindow.open('basic-bindtap').then(() => true), new Promise((resolve) => setTimeout(resolve, 5000, false))])`,
+  /** The first flush of the page's card. */
+  const draw = async (state: string): Promise<string | undefined> => {
+    const flush = await evaluate<string | undefined>(
+      `Promise.race([frame.contentWindow.draw(), new Promise((resolve) => setTimeout(resolve, 5000))])`,
     );
     same(
-      [
-        drawn,
-        await evaluate(`frame.contentWindow.warmUps`),
-        await evaluate(`frame.contentWindow.errors`),
-      ],
-      [true, 1, []],
-      `warm-up: a card is drawn ${state}, and no other Worker is started for the sample`,
+      [flush === undefined, await evaluate(`frame.contentWindow.errors`)],
+      [false, []],
+      `warm-up: a card is drawn ${state}`,
     );
+    return flush;
   };
-  logs = [];
-  if (await open('run')) {
+  /** Whether each engine of the frame's Worker is a card's, and how often it was freed. */
+  const engines = async (settled: string): Promise<[boolean, number][]> => {
+    let found: [boolean, number][] = [];
     const deadline = Date.now() + 5000;
-    while (!ours().some((worker) => worker.detached) && Date.now() < deadline) {
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const [, worker] = engineWorkers;
+      if (worker === undefined) continue;
+      found = await inEngineWorker(
+        `tap.engines.map(({ card, freed }) => [card !== undefined, freed])`,
+        worker,
+      );
+    } while (found.join() !== settled && Date.now() < deadline);
+    return found;
+  };
+  const close = async (): Promise<void> => {
+    await evaluate(`frame.remove()`);
+    const deadline = Date.now() + 5000;
+    while (engineWorkers.length > 1 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+  };
+  logs = [];
+  const flushes: (string | undefined)[] = [];
+  if (await open('run')) {
     same(
-      ours().map((worker) => [new URL(worker.url).pathname, worker.detached]),
-      [['/dist/warm-up/index.js', true]],
-      'warm-up: a page without a view starts one Worker, which ends',
+      await engines('false,1'),
+      [[false, 1]],
+      'warm-up: a page without a view runs the sample once and frees its engine',
     );
     same(logs, [], 'warm-up: the sample logs nothing');
-    await draw('after the sample');
-    await evaluate(`frame.remove()`);
+    flushes.push(await draw('after the sample'));
+    await close();
   }
+  if (await open('during')) {
+    flushes.push(await draw('that comes with the instance'));
+    same(
+      await engines('false,1,true,1'),
+      [[false, 1], [true, 1]],
+      'warm-up: a card that comes with the instance starts after the sample',
+    );
+    await close();
+  }
+  if (await open('first')) {
+    flushes.push(await draw('that was there first'));
+    same(
+      await engines('true,1'),
+      [[true, 1]],
+      'warm-up: the sample is left out when a card waits for the instance',
+    );
+    await close();
+  }
+  check(
+    flushes.length === 3 && new Set(flushes).size === 1,
+    `warm-up: the first flush is the same after the sample as without it: ${
+      flushes.map((flush) => String(flush?.length)).join()
+    }`,
+  );
   if (await open('fail')) {
-    await draw('where its Worker fails to load');
-    await evaluate(`frame.remove()`);
+    await draw('where the first engine Worker fails to load');
+    await close();
   }
   if (await open('none')) {
     const files =
-      `frame.contentWindow.performance.getEntriesByType('resource').filter((entry) => /\\.wasm$|\\/warm-up\\/|\\/engine-realm\\//.test(entry.name)).length`;
+      `frame.contentWindow.performance.getEntriesByType('resource').filter((entry) => /\\.wasm$|\\/engine-worker\\//.test(entry.name)).length`;
     same(
       await evaluate(
-        `[frame.contentWindow.warmUps, ${files}, frame.contentWindow.customElements.get('${lynxViewTag}') !== undefined]`,
+        `[${files}, frame.contentWindow.customElements.get('${lynxViewTag}') !== undefined]`,
       ),
-      [0, 0, true],
+      [0, true],
       'warm-up: a page without Worker evaluates the client entry and starts and downloads nothing',
     );
-    await evaluate(`frame.remove()`);
+    await close();
   }
 }
 
@@ -2646,9 +2718,9 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
   check(background !== undefined, `${card}: a BTS Worker runs`);
   const isolation = `[self.crossOriginIsolated, typeof SharedArrayBuffer]`;
   same(
-    await inEngine(isolation),
+    await inEngineWorker(isolation),
     [false, 'undefined'],
-    `${card}: the engine's realm is not cross-origin isolated and has no SharedArrayBuffer`,
+    `${card}: the engine's Worker is not cross-origin isolated and has no SharedArrayBuffer`,
   );
   if (background !== undefined) {
     // A Worker is attached before Chrome has filled its global scope.
@@ -2665,7 +2737,7 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
       `${card}: nor is the BTS Worker`,
     );
   }
-  await evaluate(`void (window.engineFrame = engineOf('view').frame)`);
+  const engine = await engineRecord();
   const lazy = card === 'basic-lazy-component';
   // Without its component the card has nothing the rest looks at.
   if (!lazy || (await checkGrowth())) {
@@ -2678,7 +2750,7 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
     );
     check(
       globals === 'object,function',
-      `the engine's realm keeps its own navigator and postMessage: ${globals}`,
+      `the engine's Worker keeps its own navigator and postMessage: ${globals}`,
     );
   }
   if (card === 'api-updateData') {
@@ -2719,8 +2791,8 @@ async function runCard(card: string, steps: Step[]): Promise<void> {
   }
   check(
     ours().length > 0 && ours().every((worker) => worker.detached)
-      && (await evaluate<boolean>(`!engineFrame.isConnected`)),
-    `${card}: the BTS Workers end and the engine's frame is gone when the view is removed: ${
+      && (await inEngineWorker<number>(`${engine}.freed`)) === 1,
+    `${card}: the BTS Workers end and the engine is freed when the view is removed: ${
       JSON.stringify(ours().map((w) => [w.url, w.detached]))
     }`,
   );
@@ -3359,11 +3431,7 @@ await runCheckPage({
   },
   async prepare() {
     session.listen(watchWorkers);
-    await session.send('Target.setAutoAttach', {
-      autoAttach: true,
-      waitForDebuggerOnStart: false,
-      flatten: true,
-    });
+    await tapEngineWorkers();
   },
   async run() {
     check(
