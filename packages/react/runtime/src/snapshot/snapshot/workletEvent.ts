@@ -42,14 +42,20 @@ function updateWorkletEvent(
   eventName: string,
 ): void {
   const rawValue = snapshot.__values![expIndex];
-  if (__DEV__ && rawValue !== null && rawValue !== undefined && typeof rawValue !== 'object') {
+  if (rawValue === null || rawValue === undefined) {
+    if (snapshot.__elements && workletType === 'main-thread') {
+      __AddEvent(snapshot.__elements[elementIndex]!, eventType, eventName, undefined);
+    }
+    return;
+  }
+  if (__DEV__ && typeof rawValue !== 'object') {
     if (!snapshot.__elements) {
       return;
     }
     reportInvalidWorkletValue(snapshot, elementIndex, workletType, eventType, eventName, rawValue);
     return;
   }
-  const value = (rawValue ?? {}) as Worklet;
+  const value = rawValue as Worklet;
   value._workletType = workletType;
 
   if (workletType === 'main-thread') {
