@@ -5,10 +5,11 @@
 //! Reusable Parley font and layout contexts.
 //!
 //! A character that no family of its run covers is set in a fallback family,
-//! found one of two ways. Natively the platform is asked for the script's
-//! list, once per (script, language) for the process. A host without
-//! platform fonts, such as a browser page that reads system fonts through
-//! the Local Font Access API, may instead answer the misses itself: the
+//! found one of two ways. On the platform path fontique is asked for the
+//! script's list, once per (script, language) for the process. The workspace
+//! builds fontique without its system font back ends, so that list is empty.
+//! A host, such as a browser page that reads system fonts through the Local
+//! Font Access API, may instead answer the misses itself: the
 //! context then raises one request per (script, bold) the first time a
 //! shaping misses a character of that script, and records a wait for every
 //! shaping that missed one while the request is unanswered. The shaping goes
@@ -1884,50 +1885,11 @@ mod tests {
     }
   }
 
-  #[cfg(target_os = "macos")]
-  #[test]
-  fn the_platform_han_fallback_follows_the_locale() {
-    let family_names = |context: &mut TextContext, tag: Option<&str>| -> Vec<String> {
-      let ids = fallback_of(context, "Hani", tag);
-      ids
-        .iter()
-        .filter_map(|id| context.font.collection.family_name(*id).map(str::to_owned))
-        .collect()
-    };
-    let mut traditional = system_context_with_ahem("zh-Hant");
-    cover_in_ahem(&mut traditional, "今");
-    let mut japanese = system_context_with_ahem("ja");
-    cover_in_ahem(&mut japanese, "今");
-    let traditional_han = family_names(&mut traditional, Some("zh-Hant"));
-    let japanese_han = family_names(&mut japanese, Some("ja"));
-    if traditional_han.is_empty() || japanese_han.is_empty() {
-      return;
-    }
-    assert_ne!(traditional_han, japanese_han);
-    assert_eq!(family_names(&mut traditional, None), traditional_han);
-  }
-
   #[test]
   fn default_context_uses_the_system_constructor() {
     let context = TextContext::default();
     assert_eq!(context.shape_count(), 0);
     assert!(format!("{context:?}").starts_with("TextContext"));
-  }
-
-  #[test]
-  fn every_system_context_clones_one_template() {
-    let families_from_another_thread =
-      std::thread::spawn(|| TextContext::new().font.collection.family_names().count())
-        .join()
-        .expect("the other thread finishes");
-
-    let mut context = TextContext::new();
-
-    assert_eq!(
-      context.font.collection.family_names().count(),
-      families_from_another_thread,
-      "a context built on another thread sees the same families"
-    );
   }
 
   #[test]

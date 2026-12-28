@@ -36,7 +36,7 @@ lazy_static = "1.5.0"
 napi = { version = "=2.10.4", default-features = false, features = ["napi4"] }
 napi-derive = "=2.9.3"
 once_cell = "1.21.4"
-parley = { version = "0.14", default-features = false, features = ["std", "system"] }
+parley = { version = "0.14", default-features = false, features = ["std"] }
 parley_emoji = { version = "0.14", default-features = false }
 regex = "1.13.1"
 rustc-hash = "2.1.3"

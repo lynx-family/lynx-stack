@@ -11,9 +11,7 @@
 //!
 //! Most benchmarks shape over a context with only Ahem registered. The
 //! `*_view_context` ones repeat three of them over the context a view stages,
-//! with the system collection and fallback on a miss, so they also measure
-//! the coverage scan. Their numbers depend on the fonts installed on the host,
-//! so they compare only within one runner.
+//! with fallback on a miss, so they also measure the coverage scan.
 
 use core::num::NonZeroU32;
 
