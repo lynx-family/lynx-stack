@@ -185,8 +185,8 @@ go to the engine with `start`.
 - **The blob URLs** belong to the view and are revoked when it has been disposed.
 
 **A synchronous `wait` on a pending load answers the timeout at once.** The
-answer arrives only after the running job ends, since the main thread cannot
-block on a fetch, so no wait could see it arrive.
+answer is a message of the page to the engine's Worker, which arrives only after
+the running job ends, so no wait could see it arrive.
 `waitFuture` therefore answers `false`, the contract's timeout, whatever timeout
 it was given; `lynx.fetchBundle(url).wait(n)` is then native Lynx's timeout record:
 `code: -2`, `ResponsePromise wait timeout after n seconds for url: <url>`. As

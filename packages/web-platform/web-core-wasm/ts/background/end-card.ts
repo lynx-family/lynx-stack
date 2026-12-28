@@ -22,6 +22,15 @@
 // card.
 //
 // A card is forgotten as it ends, or when the other end of its channel is gone.
+//
+// For who changes `@lynx-js/web-core`: this module reads and writes the messages
+// themselves, not through an `Rpc`. It relies on the exported endpoints
+// `BackgroundThreadStartEndpoint` and `disposeEndpoint` and their `name`, on the
+// form `{ name, data, sync }` of a call without a return id (`Rpc` of
+// `@lynx-js/web-worker-rpc`), and on `mainThreadMessagePort` in the start message.
+// When one of them changes its form, nothing fails here: the card of a removed
+// frame is no longer ended in a shared Worker and its script runs on there.
+// `scripts/engine-worker-check.ts` has the case (`checkSharedByFrames`).
 
 import {
   BackgroundThreadStartEndpoint,

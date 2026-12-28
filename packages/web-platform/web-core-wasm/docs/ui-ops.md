@@ -492,7 +492,7 @@ Per node the engine keeps the inline declarations the element holds, as
 An animation or a transition of `opacity` and `transform` runs in the browser,
 as Web Animations on the element, on the document's clock or on a scroll or
 view progress timeline: each frame shows the value of its own instant or
-offset, also while the engine or the card's script keeps the main thread busy.
+offset, also while the engine or a card's script keeps the engine's Worker busy.
 `src/engine/animation.rs` holds the choice. An element's effects of the two go
 together, and stay with the engine where one of them has: a progress timeline
 the browser lacks (the `start` message says which it has), a keyframe offset
