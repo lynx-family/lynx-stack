@@ -4668,3 +4668,33 @@ fn a_ratio_item_is_stretched_and_transfers_its_used_size() {
   }
   assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_ratio_item_transfers_the_cross_size_of_the_probe_it_reads() {
+  for (min_height, height) in [
+    (size_auto(), 100.0),
+    (StyleSize::MinContent, 100.0),
+    (support::size_fit_content_px(0.0), 100.0),
+  ] {
+    let mut tree = TestTree::default();
+    let style = TestStyle {
+      min_size: Size::new(size_auto(), min_height.clone()),
+      aspect_ratio: support::ratio(2.0),
+      ..TestStyle::default()
+    };
+    let item = tree.push_measured_leaf(style, support::vertical_text);
+    let container = TestStyle {
+      flex_direction: flex_direction::T::Column,
+      align_items: items(AlignFlags::START),
+      ..TestStyle::default()
+    };
+    let root = flex_container(&mut tree, container, &[item]);
+    let available = Size::new(AvailableSpace::Definite(300.0), AvailableSpace::MinContent);
+    let output = perform_layout(&tree, root, Size::new(Some(300.0), None), available);
+    assert_eq!(
+      (tree.layout(item).size.height, output.size.height),
+      (height, height),
+      "{min_height:?}"
+    );
+  }
+}

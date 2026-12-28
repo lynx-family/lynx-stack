@@ -357,6 +357,12 @@ where
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct MainAxisProbe {
+  main: f32,
+  used_cross: Option<f32>,
+}
+
 struct MainAxisProbes<'tree, 'state, T>
 where
   T: LayoutTree,
@@ -373,10 +379,9 @@ where
   cross_inset: f32,
   cross_min: Option<f32>,
   cross_max: Option<f32>,
-  used_cross: f32,
   aspect_ratio: Option<f32>,
   box_sizing: box_sizing::T,
-  values: [f32; 3],
+  values: [MainAxisProbe; 3],
   measured: u8,
 }
 
@@ -460,10 +465,9 @@ where
       cross_inset,
       cross_min,
       cross_max,
-      used_cross: 0.0,
       aspect_ratio,
       box_sizing: item.box_sizing,
-      values: [0.0; 3],
+      values: [MainAxisProbe::default(); 3],
       measured: 0,
     }
   }
@@ -477,24 +481,32 @@ where
     clippy::float_cmp,
     reason = "the clamp returns its input unless a limit applies"
   )]
-  fn measure(&mut self, available_main: AvailableSpace) -> f32 {
+  fn measure(&mut self, available_main: AvailableSpace) -> MainAxisProbe {
     let axes = self.axes;
     let cross_is_bounded = axes.cross.size(self.known_dimensions).is_none()
       && (self.aspect_ratio.is_some() || self.cross_min.is_some() || self.cross_max.is_some());
     if !cross_is_bounded {
       let size = self.measure_at(self.known_dimensions, available_main, axes.main.requested());
-      return axes.main.size(size);
+      return MainAxisProbe {
+        main: axes.main.size(size),
+        used_cross: None,
+      };
     }
     let size = self.measure_at(self.known_dimensions, available_main, RequestedAxis::Both);
     let cross = axes.cross.size(size);
-    self.used_cross = clamp_axis(cross, self.cross_min, self.cross_max, self.cross_inset);
-    if self.used_cross == cross || (self.aspect_ratio.is_some() && axes.main == Axis::Horizontal) {
-      return axes.main.size(size);
+    let used_cross = clamp_axis(cross, self.cross_min, self.cross_max, self.cross_inset);
+    let keeps_measured_main =
+      used_cross == cross || (self.aspect_ratio.is_some() && axes.main == Axis::Horizontal);
+    let size = if keeps_measured_main {
+      size
+    } else {
+      let known = axes.main.pack(None, Some(used_cross));
+      self.measure_at(known, available_main, axes.main.requested())
+    };
+    MainAxisProbe {
+      main: axes.main.size(size),
+      used_cross: Some(used_cross),
     }
-    let known = axes.main.pack(None, Some(self.used_cross));
-    axes
-      .main
-      .size(self.measure_at(known, available_main, axes.main.requested()))
   }
 
   fn measure_at(
@@ -546,16 +558,16 @@ where
     })
   }
 
-  fn automatic_main(&self, content: f32) -> f32 {
-    match self.aspect_ratio {
-      Some(ratio) if self.axes.main == Axis::Vertical && self.known_dimensions.width.is_none() => {
-        self.main_from_cross(ratio, self.used_cross)
+  fn automatic_main(&self, content: MainAxisProbe) -> f32 {
+    match (self.aspect_ratio, content.used_cross) {
+      (Some(ratio), Some(cross)) if self.axes.main == Axis::Vertical => {
+        self.main_from_cross(ratio, cross)
       }
-      _ => self.within_cross_limits(content),
+      _ => self.within_cross_limits(content.main),
     }
   }
 
-  fn probe(&mut self, slot: usize, available_main: AvailableSpace) -> f32 {
+  fn probe(&mut self, slot: usize, available_main: AvailableSpace) -> MainAxisProbe {
     #[cfg(debug_assertions)]
     {
       let expected = match slot {
@@ -587,7 +599,7 @@ where
       .filter(|_| self.axes.cross.size(self.definite_dimensions))
   }
 
-  fn min_content(&mut self) -> f32 {
+  fn min_content(&mut self) -> MainAxisProbe {
     self.probe(0, AvailableSpace::MinContent)
   }
 
@@ -595,11 +607,11 @@ where
     self.measured & 1 != 0
   }
 
-  fn max_content(&mut self) -> f32 {
+  fn max_content(&mut self) -> MainAxisProbe {
     self.probe(1, AvailableSpace::MaxContent)
   }
 
-  fn available_content(&mut self) -> f32 {
+  fn available_content(&mut self) -> MainAxisProbe {
     let available_main = self.axes.main.size(self.available_space);
     if !available_main.is_definite() {
       return self.max_content();
@@ -608,8 +620,8 @@ where
   }
 
   fn fit_content(&mut self, limit: &LengthPercentage, percentage_basis: Option<f32>) -> f32 {
-    let min_content = self.min_content();
-    let max_content = self.max_content();
+    let min_content = self.min_content().main;
+    let max_content = self.max_content().main;
     fit_content_size(
       limit,
       Some(min_content),
@@ -622,8 +634,8 @@ where
 
   fn resolve_size(&mut self, value: &StyleSize, percentage_basis: Option<f32>) -> Option<f32> {
     match value {
-      StyleSize::MinContent => Some(self.min_content()),
-      StyleSize::MaxContent => Some(self.max_content()),
+      StyleSize::MinContent => Some(self.min_content().main),
+      StyleSize::MaxContent => Some(self.max_content().main),
       StyleSize::FitContentFunction(limit) => Some(self.fit_content(&limit.0, percentage_basis)),
       _ => None,
     }
@@ -631,8 +643,8 @@ where
 
   fn resolve_max_size(&mut self, value: &MaxSize, percentage_basis: Option<f32>) -> Option<f32> {
     match value {
-      MaxSize::MinContent => Some(self.min_content()),
-      MaxSize::MaxContent => Some(self.max_content()),
+      MaxSize::MinContent => Some(self.min_content().main),
+      MaxSize::MaxContent => Some(self.max_content().main),
       MaxSize::FitContentFunction(limit) => Some(self.fit_content(&limit.0, percentage_basis)),
       _ => None,
     }
@@ -782,12 +794,14 @@ fn determine_flex_base_sizes<'tree, T>(
       };
       match content_basis {
         StyleSize::Auto if let Some(transferred) = ratio_content => transferred,
-        StyleSize::MinContent => probes.min_content(),
-        StyleSize::MaxContent => probes.max_content(),
+        StyleSize::MinContent => probes.min_content().main,
+        StyleSize::MaxContent => probes.max_content().main,
         StyleSize::FitContentFunction(limit) => {
           probes.fit_content(&limit.0, flex_basis_percentage_basis)
         }
-        StyleSize::LengthPercentage(lp) if lp.0.to_percentage().is_none() => probes.max_content(),
+        StyleSize::LengthPercentage(lp) if lp.0.to_percentage().is_none() => {
+          probes.max_content().main
+        }
         StyleSize::Auto | StyleSize::LengthPercentage(_) => {
           let content = if available_main == AvailableSpace::MinContent {
             probes.min_content()
@@ -798,9 +812,9 @@ fn determine_flex_base_sizes<'tree, T>(
         }
         StyleSize::FitContent | StyleSize::Stretch | StyleSize::WebkitFillAvailable => {
           if available_main == AvailableSpace::MinContent {
-            probes.min_content()
+            probes.min_content().main
           } else {
-            probes.available_content()
+            probes.available_content().main
           }
         }
         StyleSize::AnchorSizeFunction(_) | StyleSize::AnchorContainingCalcFunction(_) => {
@@ -825,7 +839,7 @@ fn determine_flex_base_sizes<'tree, T>(
       let transferred_suggestion = (item.aspect_ratio.is_some() && !cross_is_auto)
         .then_some(preferred_main)
         .flatten();
-      let content = probes.min_content();
+      let content = probes.min_content().main;
       let mut content_suggestion = probes.within_cross_limits(content);
       if let Some(transferred) = transferred_suggestion {
         content_suggestion = content_suggestion.max(transferred);
@@ -2773,10 +2787,9 @@ mod tests {
       cross_inset: 0.0,
       cross_min: None,
       cross_max: None,
-      used_cross: 0.0,
       aspect_ratio: None,
       box_sizing: box_sizing::T::ContentBox,
-      values: [0.0; 3],
+      values: [MainAxisProbe::default(); 3],
       measured: 0,
     }
   }
@@ -2871,20 +2884,20 @@ mod tests {
     TEST_MEASURE_CALLS.set(0);
     let mut definite = probes(&tree, &mut state, AvailableSpace::Definite(37.0));
     assert_eq!(TEST_MEASURE_CALLS.get(), 0);
-    assert_eq!(definite.min_content(), 11.0);
-    assert_eq!(definite.min_content(), 11.0);
+    assert_eq!(definite.min_content().main, 11.0);
+    assert_eq!(definite.min_content().main, 11.0);
     assert_eq!(TEST_MEASURE_CALLS.get(), 1);
-    assert_eq!(definite.max_content(), 23.0);
-    assert_eq!(definite.max_content(), 23.0);
+    assert_eq!(definite.max_content().main, 23.0);
+    assert_eq!(definite.max_content().main, 23.0);
     assert_eq!(TEST_MEASURE_CALLS.get(), 2);
-    assert_eq!(definite.available_content(), 37.0);
-    assert_eq!(definite.available_content(), 37.0);
+    assert_eq!(definite.available_content().main, 37.0);
+    assert_eq!(definite.available_content().main, 37.0);
     assert_eq!(TEST_MEASURE_CALLS.get(), 3);
 
     TEST_MEASURE_CALLS.set(0);
     let mut intrinsic = probes(&tree, &mut state, AvailableSpace::MinContent);
-    assert_eq!(intrinsic.available_content(), 23.0);
-    assert_eq!(intrinsic.available_content(), 23.0);
+    assert_eq!(intrinsic.available_content().main, 23.0);
+    assert_eq!(intrinsic.available_content().main, 23.0);
     assert_eq!(TEST_MEASURE_CALLS.get(), 1);
   }
 
