@@ -1830,6 +1830,27 @@ fn resolve_position_try_applies_the_named_rule_in_the_fallback_origin() {
 }
 
 #[test]
+fn a_user_agent_position_try_rule_resolves_with_a_lock_of_its_own() {
+  let env = Env::with_user_agent_sheet(
+    "
+        @position-try --ua { top: 1px }
+        @position-try --both { top: 2px }
+        ",
+    "@position-try --both { top: 3px }",
+  );
+  let style = env.style("position: absolute; left: 9px");
+  let ua = env.resolve(&style, "--ua").unwrap();
+  assert_eq!(value_of(&ua, "top"), "1px");
+  assert_eq!(value_of(&ua, "left"), "9px");
+  assert_eq!(
+    value_of(&env.resolve(&style, "--both").unwrap(), "top"),
+    "3px"
+  );
+  // The option's rule node holds the user-agent block.
+  assert_eq!(value_of(&env.resolve(&ua, "--ua").unwrap(), "top"), "1px");
+}
+
+#[test]
 fn position_try_rules_cascade_by_name_like_keyframes() {
   let env = Env::new(
     "
@@ -2470,10 +2491,14 @@ fn with_context<R>(f: impl FnOnce(&Context) -> R) -> R {
 }
 
 fn stylesheet(lock: &SharedRwLock, css: &str) -> Stylesheet {
+  stylesheet_of(lock, css, Origin::Author)
+}
+
+fn stylesheet_of(lock: &SharedRwLock, css: &str, origin: Origin) -> Stylesheet {
   Stylesheet::from_str(
     css,
     url_data(),
-    Origin::Author,
+    origin,
     Arc::new(lock.wrap(MediaList::empty())),
     lock.clone(),
     None,
@@ -2483,23 +2508,44 @@ fn stylesheet(lock: &SharedRwLock, css: &str) -> Stylesheet {
   )
 }
 
-/// A stylist holding one author sheet.
+/// A stylist holding a user-agent sheet and an author sheet, each under a lock
+/// of its own.
 struct Env {
+  user_agent_lock: SharedRwLock,
   lock: SharedRwLock,
   stylist: Stylist,
 }
 
 impl Env {
   fn new(sheet: &str) -> Self {
+    Self::with_user_agent_sheet("", sheet)
+  }
+
+  fn with_user_agent_sheet(user_agent_sheet: &str, sheet: &str) -> Self {
+    let user_agent_lock = SharedRwLock::new();
     let lock = SharedRwLock::new();
     let mut stylist = Stylist::new(device(), QuirksMode::NoQuirks);
+    let user_agent_sheet = DocumentStyleSheet(Arc::new(stylesheet_of(
+      &user_agent_lock,
+      user_agent_sheet,
+      Origin::UserAgent,
+    )));
     let sheet = DocumentStyleSheet(Arc::new(stylesheet(&lock, sheet)));
     {
-      let guard = lock.read();
-      stylist.append_stylesheet(sheet, &guard);
-      stylist.flush(&StylesheetGuards::same(&guard));
+      let user_agent = user_agent_lock.read();
+      let author = lock.read();
+      stylist.append_stylesheet(user_agent_sheet, &user_agent);
+      stylist.append_stylesheet(sheet, &author);
+      stylist.flush(&StylesheetGuards {
+        author: &author,
+        ua_or_user: &user_agent,
+      });
     }
-    Self { lock, stylist }
+    Self {
+      user_agent_lock,
+      lock,
+      stylist,
+    }
   }
 
   /// The test element's style with `declarations` as its only author
@@ -2513,8 +2559,12 @@ impl Env {
       CssRuleType::Style,
     );
     let block = Arc::new(self.lock.wrap(block));
-    let guard = self.lock.read();
-    let guards = StylesheetGuards::same(&guard);
+    let author = self.lock.read();
+    let user_agent = self.user_agent_lock.read();
+    let guards = StylesheetGuards {
+      author: &author,
+      ua_or_user: &user_agent,
+    };
     let rules = self
       .stylist
       .rule_tree()
@@ -2558,10 +2608,14 @@ impl Env {
     };
     let item: &PositionTryFallbacksItem = &fallbacks.value.0[0];
     let scope = base.slow_clone_position_try_fallbacks().scope;
-    let guard = self.lock.read();
+    let author = self.lock.read();
+    let user_agent = self.user_agent_lock.read();
     self.stylist.resolve_position_try(
       base,
-      &StylesheetGuards::same(&guard),
+      &StylesheetGuards {
+        author: &author,
+        ua_or_user: &user_agent,
+      },
       scope,
       TestElement::div(),
       item,
