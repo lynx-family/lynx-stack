@@ -69,4 +69,4 @@ opt-level = "s"
 # stylo 0.25.0 plus commits, see
 # packages/web-platform/web-core-style-engine/README.md. `rev` pins the commit.
 [patch.crates-io]
-stylo = { git = "https://github.com/PupilTong/stylo", rev = "f00b496084b3adf67e0862420e8fef1363b126ab" }
+stylo = { git = "https://github.com/PupilTong/stylo", rev = "44f294209f2b4f4b5f535c65a3671a98270ad14e" }
