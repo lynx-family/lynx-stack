@@ -33,7 +33,7 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
       if (!group) groups.set(exec, group = new Map<number, Fn>());
       group.set(id, fn);
     }
-    const json = collectHandles(payload, (id, fn, exec) => {
+    let json = collectHandles(payload, (id, fn, exec) => {
       if (exec === undefined) (nested ??= new Map()).set(id, fn);
       else record(exec, id, fn);
     });
@@ -41,25 +41,42 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
     // A nested getter can create a new handle per read. Inspect the wire
     // representation only when a handle has no known owner. A reentrant
     // JSON.stringify inside a user serializer can expose unsent candidates.
-    function visit(value: unknown, root?: number): void {
-      if (!value || typeof value !== 'object') return;
-      const obj = value as Record<string, unknown>;
-      // transformWorkletInner treats these descriptors as opaque.
-      if (
-        'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
-          && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
-      ) return;
-      if (root === undefined && obj['_wkltId'] && typeof obj['_execId'] === 'number') root = obj['_execId'];
-      const id = obj['_jsFnId'];
-      if (root !== undefined && typeof id === 'number') {
-        const fn = nested!.get(id);
-        if (fn) record(root, id, fn);
-      }
-      for (const key of Object.keys(obj)) visit(obj[key], root);
+    if (nested) {
+      const wire: unknown = JSON.parse(json);
+      let changed = false;
+      const visit = (value: unknown, root?: Worklet): void => {
+        if (!value || typeof value !== 'object') return;
+        const obj = value as Record<string, unknown>;
+        // transformWorkletInner treats these descriptors as opaque.
+        if (
+          'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
+            && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
+        ) return;
+        if (!root && obj['_wkltId'] && typeof obj['_execId'] === 'number') root = value as Worklet;
+        const id = obj['_jsFnId'];
+        if (root !== undefined && typeof id === 'number') {
+          const fn = nested!.get(id);
+          if (fn) {
+            const owner = root._execId!;
+            const previous = this.get(owner);
+            // A gesture or spread can resend a prepared binding. A getter may
+            // now emit a new handle while MTS still holds the old callback.
+            if (previous && !previous.has(id)) {
+              root._execId = ++this.counter.lastIndex;
+              if (groups) groups.set(root._execId, new Map(groups.get(owner)));
+              changed = true;
+            }
+            record(root._execId!, id, fn);
+          }
+        }
+        for (const key of Object.keys(obj)) visit(obj[key], root);
+      };
+      visit(wire);
+      if (changed) json = JSON.stringify(wire);
     }
-    if (nested) visit(JSON.parse(json));
     if (groups) {
       for (const [id, group] of groups) {
+        if (this.has(id)) continue;
         this.set(id, group);
         this.batch?.push(id);
       }

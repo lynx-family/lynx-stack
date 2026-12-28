@@ -9,6 +9,7 @@ import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeC
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
 import { hydratePageRootIntoContext } from './page-root-hydrate.js';
+import { dispatchWorklets } from '../../core/background-function/run-on-background.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { takeMainThreadRefInitValuePatch } from '../../core/main-thread-ref-init-value.js';
 import { PerformanceTimingFlags, PipelineOrigins } from '../../core/performance.js';
@@ -148,43 +149,43 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
       const removedSubtreesAwaitingTeardown = root.ownerDocument.patch.length > 0
         ? root.ownerDocument.takeRemovals()
         : [];
-      let hydrateUpdateEvent: ElementTemplateUpdateEvent | undefined;
       if (__PROFILE__) {
         profileStart('ReactLynx::commitChanges');
       }
       pageTiming.markTiming('packChangesStart');
       try {
-        sendMTRefInitValueToMainThread();
-        hydrateUpdateEvent = packElementTemplateCommitUpdateEvent(
-          root.ownerDocument.patch,
-          delayedRunOnMainThreadPayload,
-          true,
-        );
+        dispatchWorklets(() => {
+          let event: ElementTemplateUpdateEvent;
+          try {
+            sendMTRefInitValueToMainThread();
+            event = packElementTemplateCommitUpdateEvent(
+              root.ownerDocument.patch,
+              delayedRunOnMainThreadPayload,
+              true,
+            );
+          } finally {
+            pageTiming.markTiming('packChangesEnd');
+            pageTiming.clearPipeline();
+            if (__PROFILE__) {
+              profileEnd();
+            }
+            root.ownerDocument.takePatch();
+            root.ownerDocument.removals.clear();
+            resetGlobalCommitContext();
+            scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
+          }
+          bindPage().sendMessage(event.type, event.data);
+        });
       } catch (error) {
         dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
         // Do not expose refs or replay delayed selector ops if the hydrate
-        // patch failed to serialize; selectors may still point at stale
-        // pre-hydration ids in that case.
+        // patch did not reach MTS. Selectors may still point at stale ids.
         clearPendingEvents();
         clearPendingRefs();
         clearDelayedRefUiOps();
         lynx.reportError(error as Error);
-      }
-      pageTiming.markTiming('packChangesEnd');
-      pageTiming.clearPipeline();
-      if (__PROFILE__) {
-        profileEnd();
-      }
-      root.ownerDocument.takePatch();
-      root.ownerDocument.removals.clear();
-      resetGlobalCommitContext();
-      scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
-
-      if (!hydrateUpdateEvent) {
         return;
       }
-
-      bindPage().sendMessage(hydrateUpdateEvent.type, hydrateUpdateEvent.data);
       flushPendingEvents();
       // Ordinary refs attach on Preact commit boundaries; hydration only releases
       // delayed selector ops after ids have been rebound to stable native handles.

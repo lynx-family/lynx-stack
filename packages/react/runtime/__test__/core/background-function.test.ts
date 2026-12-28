@@ -135,6 +135,41 @@ describe('background-function core primitives', () => {
     });
   });
 
+  it('keeps a delivered binding live when a later dispatch of it fails', () => {
+    const map = new BackgroundFunctionExecMap();
+    const cb = createBackgroundFunctionHandle(vi.fn());
+    const ctx = { _wkltId: 'event', _jsFn: { cb } };
+    const id = map.add(ctx);
+    map.dispatch(() => map.serialize(ctx));
+    expect(() =>
+      map.dispatch(() => {
+        map.serialize(ctx);
+        throw new Error('dispatch failed');
+      })
+    ).toThrow('dispatch failed');
+    expect(map.get(id)?.get(cb._jsFnId!)).toBe(cb._fn);
+  });
+
+  it.each([true, false])('isolates refreshed nested handles on resend (top-level callback %s)', (withTop) => {
+    const map = new BackgroundFunctionExecMap();
+    const top = createBackgroundFunctionHandle(vi.fn());
+    const source = { cb: createBackgroundFunctionHandle(vi.fn()) };
+    const ctx = { _wkltId: 'binding', _c: { source }, ...withTop ? { _jsFn: { top } } : {} };
+    const id = map.add(ctx);
+    const first = JSON.parse(map.serialize(ctx));
+    expect(JSON.parse(map.serialize(ctx))._execId).toBe(id);
+    const old = source.cb;
+    source.cb = createBackgroundFunctionHandle(vi.fn());
+    const next = JSON.parse(map.serialize(ctx));
+    expect(next._execId).not.toBe(first._execId);
+    expect(map.get(id)?.get(old._jsFnId!)).toBe(old._fn);
+    expect(map.get(next._execId)?.get(source.cb._jsFnId!)).toBe(source.cb._fn);
+    expect(map.get(next._execId)?.has(old._jsFnId!)).toBe(false);
+    if (withTop) expect(map.get(next._execId)?.get(top._jsFnId!)).toBe(top._fn);
+    map.delete(id);
+    expect(map.size).toBe(1);
+  });
+
   it('ignores opaque descriptor contents and keeps invalid handle diagnostics on the wire', () => {
     const map = new BackgroundFunctionExecMap();
     const hidden = createBackgroundFunctionHandle(vi.fn());

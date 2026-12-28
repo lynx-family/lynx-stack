@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkletEvents } from '@lynx-js/react/worklet-runtime/bindings';
 
+import { createBackgroundFunctionHandle } from '../../../../src/core/background-function/handle.js';
+import { runBackgroundFunction } from '../../../../src/core/background-function/run-on-background.js';
 import { MainThreadRef, clearMainThreadRefLastIdForTesting } from '../../../../src/core/main-thread-ref.js';
 import { takeMainThreadRefInitValuePatch } from '../../../../src/core/main-thread-ref-init-value.js';
 import { clearMtsConfigCacheForTesting } from '../../../../src/core/mts-capability.js';
@@ -610,7 +612,8 @@ describe('ElementTemplate hydration listener', () => {
     }
   });
 
-  it.each(['update', 'ref', 'circular-ref', 'dispatch'])('resets hydrate commit state when %s fails', (failure) => {
+  const failures = ['update', 'ref', 'circular-ref', 'dispatch', 'update-dispatch'];
+  it.each(failures)('resets hydrate commit state when %s fails', (failure) => {
     SystemInfo.lynxSdkVersion = '4.0';
     const serializeError = new Error('hydrate update serialization failed');
     const oldReportError = lynx.reportError;
@@ -653,10 +656,23 @@ describe('ElementTemplate hydration listener', () => {
       new ElementTemplateRefProxy(after.instanceId, 2).setNativeProps({ opacity: 1 }).exec();
       const circularValue: { self?: unknown } = {};
       circularValue.self = circularValue;
-      new MainThreadRef(
-        failure === 'ref' ? throwingValue : failure === 'circular-ref' ? circularValue : 'failed-serialize-init',
-      );
-      void runOnMainThread({ _wkltId: 'failed-serialize-main-thread-function' } as unknown as () => void)();
+      if (failure !== 'update-dispatch') {
+        new MainThreadRef(
+          failure === 'ref' ? throwingValue : failure === 'circular-ref' ? circularValue : 'failed-serialize-init',
+        );
+      }
+      const cb = createBackgroundFunctionHandle(vi.fn());
+      let failedId: number | undefined;
+      if (failure === 'update-dispatch') {
+        dispatch.mockImplementationOnce(event => {
+          const payload = parseElementTemplateUpdateEventPayload(event.data);
+          failedId = payload.delayedRunOnMainThreadData![0]!.worklet._execId;
+          throw serializeError;
+        });
+      }
+      void runOnMainThread(
+        { _wkltId: 'failed-serialize-main-thread-function', _jsFn: { cb } } as unknown as () => void,
+      )();
 
       envManager.switchToMainThread();
       dispatchHydrate([
@@ -667,6 +683,16 @@ describe('ElementTemplate hydration listener', () => {
       ]);
 
       expect(() => envManager.switchToBackground()).not.toThrow();
+      if (failure === 'update-dispatch') {
+        expect(failedId).toEqual(expect.any(Number));
+        expect(() =>
+          runBackgroundFunction({
+            obj: { _execId: failedId!, _jsFnId: cb._jsFnId! },
+            params: [],
+            resolveId: 1,
+          })
+        ).toThrow('JS function not found');
+      }
       expect(reportError).toHaveBeenCalledExactlyOnceWith(
         failure === 'circular-ref' ? expect.any(TypeError) : serializeError,
       );
