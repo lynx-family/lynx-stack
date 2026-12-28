@@ -417,17 +417,6 @@ const CARDS: Record<string, Step[]> = {
       result: true,
     },
   ],
-  // The page's rules lay the card out, in the order `insertRule` leaves them,
-  // and each declaration applies once.
-  'api-inject-style-rules': [
-    { kind: 'color', color: GREEN },
-    {
-      kind: 'call',
-      expression:
-        `((t, s) => [t.offsetLeft, t.offsetTop, t.offsetWidth, s.marginLeft, s.opacity, s.scrollbarWidth, s.mixBlendMode, s.paddingTop, getComputedStyle(view).outlineWidth])(target(), getComputedStyle(target()))`,
-      result: [30, 17, 100, '0px', '0.5', 'none', 'multiply', '4px', '3px'],
-    },
-  ],
   // Weights 500, 600, 700 and 900 over a regular file: the browser may
   // synthesize bold from 600 up, as it does on any page.
   // Animations of `opacity` and `transform` run in the browser from one
@@ -1092,16 +1081,6 @@ window.openCard = (name, { id = 'view', group, scope, frames = 0, label = 'æ°´ç
   })
   if (name === 'basic-vw-vh-unit') Object.assign(view, { transformVW: true, transformVH: true }).setAttribute('height', 'auto')
   if (name === 'basic-element-image-src') view.resolveResource = (src) => '/resolved/' + src.split('/').pop()
-  if (name === 'api-inject-style-rules') {
-    view.injectStyleRules = [
-      '.injected-style-rules { background: green; margin: 10px 0 0 20px !important; opacity: 0.5; scrollbar-width: none; mix-blend-mode: multiply; --top: 4px }',
-      '.injected-style-rules { padding: var(--top) 0 }',
-      '.injected-style-rules { opacity: 0.25 }',
-      '@media (min-width: 1px) { x-view.injected-style-rules { margin-left: 30px !important } }',
-      '[part="page"] { padding-top: 7px }',
-      ':host { outline: 3px solid red }',
-    ]
-  }
   if (name === 'api-frame-inner' || frames > 0) {
     view.initData = { label }
     view.globalProps = { message: 'latin' }

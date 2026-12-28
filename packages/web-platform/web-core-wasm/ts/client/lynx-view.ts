@@ -55,7 +55,7 @@ const lynxDisposedAttribute = 'l-disposed';
  * @property {"auto" | null} width [optional] (attribute: "width") set it to "auto" for width auto-sizing
  * @property {NapiModulesMap} napiModulesMap [optional] the napiModule which is called in lynx-core. key is module-name, value is esm url.
  * @property {NapiModulesCall} onNapiModulesCall [optional] the NapiModule value handler.
- * @property {string[]} injectStyleRules [optional] the css rules which will be injected into shadowroot. Each items will be inserted by `insertRule` method. @see https://developer.mozilla.org/docs/Web/API/CSSStyleSheet/insertRule
+ * @property {string[]} injectStyleRules [optional] not applied by this runtime, which logs a warning at a render that finds rules in it. Declared because web-core has it
  * @property {number} lynxGroupId [optional] (attribute: "lynx-group-id") the background shared context id, which is used to share webworker between different lynx cards
  * @property {"document" | "page"} lynxGroupScope [optional] (attribute: "lynx-group-scope") how far views with the same lynxGroupId share a webworker. "document" (default) shares it within one document, "page" also shares it between the same-origin frames of the top-level page
  * @property {InitI18nResources} initI18nResources [optional] the complete set of i18nResources that on the container side, which can be obtained synchronously by _I18nResourceTranslation
@@ -670,6 +670,10 @@ export class LynxViewElement extends HTMLElement {
     }
   }
 
+  /**
+   * The CSS rules web-core adds to the shadow root. This runtime does not
+   * apply them: a render that finds rules here logs one warning.
+   */
   public injectStyleRules?: string[];
   /** @internal */
   declare inspector?: InspectorHook;
@@ -739,21 +743,16 @@ export class LynxViewElement extends HTMLElement {
         await this.#disposeInstance();
       }
       queueMicrotask(async () => {
-        let injectedStyleSheet: CSSStyleSheet | undefined;
-        if (this.injectStyleRules && this.injectStyleRules.length > 0) {
-          const styleSheet = new CSSStyleSheet();
-          for (const rule of this.injectStyleRules) {
-            styleSheet.insertRule(rule);
-          }
-          this.shadowRoot!.adoptedStyleSheets = this.shadowRoot!
-            .adoptedStyleSheets.concat(styleSheet);
-          injectedStyleSheet = styleSheet;
-        }
         if (!this.#connected) {
           this.#rendering = false;
           return;
         }
         if (this.#url) {
+          if (this.injectStyleRules && this.injectStyleRules.length > 0) {
+            console.warn(
+              `[${lynxViewTag}] this runtime does not apply injectStyleRules`,
+            );
+          }
           const factory = await lynxViewInstanceFactory();
           if (!this.#connected) {
             this.#rendering = false;
@@ -782,7 +781,6 @@ export class LynxViewElement extends HTMLElement {
             mouseDragScroll: this.mouseDragScroll,
             browserConfig: this.browserConfig,
             isProfiling: this.isProfiling,
-            injectedStyleSheet,
             ssr: isSSR,
           });
           if (!this.#connected) {

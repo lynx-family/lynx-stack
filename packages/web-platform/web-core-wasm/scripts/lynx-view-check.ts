@@ -13,10 +13,12 @@
 // assertion states an observable behaviour of that file: definition and the
 // duplicate-definition error, attribute and property reflection, the
 // `"false"` removal, property upgrade, the one render per task, the wait for
-// a factory registered late, the dispose order, `injectStyleRules`, the
-// cached native-module calls, the forwarding of each method to the instance
-// with web-core's argument shapes, `reload()`, the inspector's `reset`, and the
-// document-level rules inserted once, ahead of the page's sheets.
+// a factory registered late, the dispose order, the cached native-module
+// calls, the forwarding of each method to the instance with web-core's
+// argument shapes, `reload()`, the inspector's `reset`, and the
+// document-level rules inserted once, ahead of the page's sheets. Where the two
+// differ it states this package's: rules in `injectStyleRules` are not applied
+// and a render that finds some warns once.
 //
 // The runtime module the entry imports dynamically is mapped, through an
 // import map, to a module that exports nothing, so the fake factory is the
@@ -46,6 +48,8 @@ import {
 const webPlatform = path.resolve(import.meta.dirname, '../..');
 const webCoreClient = path.join(webPlatform, 'web-core/dist/client_prod');
 const CARD = '/basic-bindtap.web.bundle';
+const INJECT_WARNING =
+  `[${lynxViewTag}] this runtime does not apply injectStyleRules`;
 
 /** A page with web-core's client and this one, and a view of each. */
 const bothPage = `<!doctype html>
@@ -61,11 +65,23 @@ console.error = (...args) => {
   window.consoleErrors.push(args.map(String).join(' '))
   originalError(...args)
 }
+window.consoleWarnings = []
+const originalWarn = console.warn
+console.warn = (...args) => {
+  window.consoleWarnings.push(args.map(String).join(' '))
+  originalWarn(...args)
+}
 await import('/web-core/static/js/client.js')
 await import('/dist/client/index.js')
 for (const tag of ['lynx-view', '${lynxViewTag}']) {
   const view = document.createElement(tag)
   view.url = '${CARD}'
+  if (tag === '${lynxViewTag}') {
+    view.injectStyleRules = [
+      '#target { background-color: rgb(1, 2, 3) !important }',
+      '#target { margin-top: 9px !important }',
+    ]
+  }
   document.body.append(view)
 }
 window.target = (tag) => document.querySelector(tag).shadowRoot?.getElementById('target')
@@ -90,6 +106,12 @@ const originalError = console.error
 console.error = (...args) => {
   window.consoleErrors.push(args.map(String).join(' '))
   originalError(...args)
+}
+window.consoleWarnings = []
+const originalWarn = console.warn
+console.warn = (...args) => {
+  window.consoleWarnings.push(args.map(String).join(' '))
+  originalWarn(...args)
 }
 window.settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms))
 window.log = []
@@ -293,7 +315,7 @@ async function run(): Promise<void> {
       browserConfig: { pixelRatio: 2 },
       isProfiling: true,
       ssr: false,
-      keys: 20,
+      keys: 19,
     },
     'init of the early view',
   );
@@ -397,7 +419,7 @@ async function run(): Promise<void> {
   // One render per task.
   await evaluate(`(() => {
     window.view = document.createElement('${lynxViewTag}')
-    view.injectStyleRules = ['.injected { color: rgb(1, 2, 3) }']
+    view.injectStyleRules = ['.injected { color: rgb(1, 2, 3) }', '.injected { margin: 1px }']
     view.nativeModulesMap = { M: '/m.js' }
     view.nativeModulesInitData = { M: { k: 1 } }
     view.napiModulesMap = { N: '/n.js' }
@@ -424,11 +446,12 @@ async function run(): Promise<void> {
     }, 4],
     'init values of the view',
   );
-  check(
-    await evaluate<boolean>(
-      `view.shadowRoot.adoptedStyleSheets.length === 1 && view.shadowRoot.adoptedStyleSheets[0].cssRules[0].cssText.includes('rgb(1, 2, 3)')`,
+  same(
+    await evaluate(
+      `[view.injectStyleRules.length, view.shadowRoot.adoptedStyleSheets.length, consoleWarnings]`,
     ),
-    'injectStyleRules are adopted on the shadow root',
+    [2, 0, [INJECT_WARNING]],
+    'injectStyleRules are kept on the element and not adopted, and the render warns once',
   );
 
   // Forwarding to the instance.
@@ -468,18 +491,22 @@ async function run(): Promise<void> {
   }], 'element keeps the last data and globalProps');
 
   // Changing url disposes the old instance before the new one is created.
-  await evaluate(`view.url = 'b.web.bundle'`);
+  await evaluate(`(() => {
+    view.shadowRoot.adoptedStyleSheets = [new CSSStyleSheet()]
+    view.url = 'b.web.bundle'
+  })()`);
   await evaluate(`settle()`);
   same(
     await takeLog(),
     [['dispose', 2, true], ['create', 3, 'b.web.bundle']],
     'url change: dispose (with l-disposed) then create',
   );
-  check(
-    await evaluate<boolean>(
-      `view.shadowRoot.adoptedStyleSheets.length === 1 && view.shadowRoot.querySelectorAll('[part="page"]').length === 1`,
+  same(
+    await evaluate(
+      `[view.shadowRoot.adoptedStyleSheets.length, view.shadowRoot.querySelectorAll('[part="page"]').length, consoleWarnings]`,
     ),
-    'the shadow root was emptied and the injected sheet adopted again',
+    [0, 1, [INJECT_WARNING, INJECT_WARNING]],
+    'the shadow root and its adopted sheets were emptied, and the second render warns again',
   );
 
   // Disconnect and reconnect.
@@ -598,6 +625,13 @@ async function bothRuntimes(): Promise<void> {
     ),
     [true, []],
     'each client defines its own element and none reports an error',
+  );
+  same(
+    await evaluate(
+      `consoleWarnings.filter((text) => text.includes('injectStyleRules'))`,
+    ),
+    [INJECT_WARNING],
+    `<${lynxViewTag}> showed its card without its injectStyleRules and warned once`,
   );
 }
 

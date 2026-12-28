@@ -229,6 +229,10 @@ const UNSUPPORTED: readonly (readonly [card: RegExp, reason: string])[] = [
     /^(basic-lazy-component|config)-css-selector-false-(exchange-class|inline-remove-css-remove-inline|remove-all|remove-css-and-reuse-css|remove-inline-style-and-reuse-css)$|^basic-lazy-component-css-selector-false-(inline-css-change-same-time|multi-level-selector)$|^config-mixed-01$/,
     'web-core-wasm does not support enableCSSSelector: false (owner, 2026-10-13)',
   ],
+  [
+    /^api-inject-style-rules$/,
+    'web-core-wasm does not apply injectStyleRules (owner, 2026-12-28)',
+  ],
   [/^basic-ppx-unit$/, 'web-core-wasm has no ppx unit (owner, 2026-10-20)'],
   [
     /^basic-element-text-set-native-props-(text-do-not-change-inline-text|with-setData|with-maxlength)$/,

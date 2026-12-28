@@ -291,9 +291,6 @@ async function start(message: StartMessage): Promise<void> {
     bundle.lepusCode,
     bundle.customSections,
   );
-  if (message.injectedStyle !== '') {
-    created.adoptInjectedStyle(message.injectedStyle);
-  }
   context.cardUrl = message.cardUrl;
   context.fetched.add(message.cardUrl);
   context.baseUrl = message.baseUrl;

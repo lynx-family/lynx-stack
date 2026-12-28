@@ -173,8 +173,6 @@ export interface StartMessage {
   transformSP: boolean;
   isProfiling: boolean;
   ssr: boolean;
-  /** What the engine decides of `injectStyleRules`, as style sheet text (`injected-style.ts`). */
-  injectedStyle: string;
 }
 
 export interface ResizeMessage {

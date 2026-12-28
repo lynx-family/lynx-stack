@@ -43,7 +43,6 @@ const groups: Group[] = [
       'api-frame-data-update',
       'api-frame-inner',
       'api-global-disallowed-vars',
-      'api-inject-style-rules',
       'api-invoke-fail',
       'api-invoke-success',
       'api-nativemodules-bridge-call',

@@ -380,13 +380,13 @@ arrives as `SetLayout`, `SetStyle` and `SetText`. So an attribute is sent, at
 `Create` and at each change, only where something on the main thread reads it
 (`src/engine/attributes.rs`):
 
-| node                   | attributes                                                 | read by                                                                                                                   |
-| ---------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| an element of the card | `id`, `class`, `data-*`                                    | a rule of `injectStyleRules` that stays in the browser, and a page's own query, a test tool's by `data-testid` among them |
-| every node             | `exposure-*`                                               | `ts/runtime/exposure-services.ts`                                                                                         |
-| Picture                | `crossorigin`, `referrerpolicy`                            | the `<img>`; the sources are `SetPicture`'s                                                                               |
-| Video                  | `src`                                                      | the element, which loads it                                                                                               |
-| Frame                  | all but `style`, `part`, `inert`, `slot`, `l-frame-height` | the nested `<lynx-view-exp>`, whose attributes are its interface                                                          |
+| node                   | attributes                                                 | read by                                                          |
+| ---------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
+| an element of the card | `id`, `class`, `data-*`                                    | a page's own query, a test tool's by `data-testid` among them    |
+| every node             | `exposure-*`                                               | `ts/runtime/exposure-services.ts`                                |
+| Picture                | `crossorigin`, `referrerpolicy`                            | the `<img>`; the sources are `SetPicture`'s                      |
+| Video                  | `src`                                                      | the element, which loads it                                      |
+| Frame                  | all but `style`, `part`, `inert`, `slot`, `l-frame-height` | the nested `<lynx-view-exp>`, whose attributes are its interface |
 
 The `id`, `class` and `data-*` of a component's own shadow boxes are withheld: the boxes
 are ordinary children in the browser, where a page's query would find them by
@@ -1047,8 +1047,7 @@ several files is several aliases.
 
 `ts/engine-layout.ts` is the one sheet of the engine in a view's shadow root,
 beside the document-level `<lynx-view-exp>` rules (`ts/client/document-style.ts`),
-which it follows, so that a nested view is styled there too. Rules of
-`injectStyleRules` that stay in the browser come after both. There are no
+which it follows, so that a nested view is styled there too. There are no
 cascade layers. It holds:
 
 - `*`: `position: absolute`, `box-sizing: border-box`, a solid border of width

@@ -7,14 +7,12 @@
 //! The components act on their attributes in the engine, and what they decide
 //! arrives as `SetLayout`, `SetStyle` and `SetText`, so an attribute is
 //! forwarded only where something on the main thread reads it: the exposure
-//! observer (`ts/runtime/exposure-services.ts`), a rule of `injectStyleRules`
-//! that stays in the browser and a page's own query, by class, id or `data-*`
-//! (`ts/runtime/injected-style.ts`; a test tool finds a card's elements by
-//! `data-testid`), and the elements that act by themselves:
-//! a video loads its source, a picture is requested with its `crossorigin` and
-//! `referrerpolicy` (what it shows is `picture.rs`'s), and a frame is a
-//! `LynxViewElement`, whose attributes are its interface. A control's attributes
-//! are its field's, a box above it.
+//! observer (`ts/runtime/exposure-services.ts`), a page's own query, by class,
+//! id or `data-*` (a test tool finds a card's elements by `data-testid`), and
+//! the elements that act by themselves: a video loads its source, a picture is
+//! requested with its `crossorigin` and `referrerpolicy` (what it shows is
+//! `picture.rs`'s), and a frame is a `LynxViewElement`, whose attributes are its
+//! interface. A control's attributes are its field's, a box above it.
 //!
 //! The attributes a web view and a sound act on are the interface of the
 //! component on the main thread and mean something else on the element it is
@@ -22,8 +20,8 @@
 //! no attribute.
 //!
 //! The ids, classes and datasets of a component's own shadow boxes are withheld: the
-//! boxes are ordinary children in the browser, where a page's query or an
-//! injected rule would find them by a name the component chose.
+//! boxes are ordinary children in the browser, where a page's query would
+//! find them by a name the component chose.
 //!
 //! `inert` is the engine's to send (`mod.rs`), so a card's is withheld.
 //!

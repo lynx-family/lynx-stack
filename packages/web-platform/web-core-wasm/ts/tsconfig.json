@@ -36,7 +36,6 @@
     "runtime/audio-player.ts",
     "runtime/media-elements.ts",
     "runtime/main-thread-methods.ts",
-    "runtime/injected-style.ts",
     "engine/web_core_wasm.d.ts",
     "runtime/engine-module.ts",
     "runtime/engine-instance.ts",

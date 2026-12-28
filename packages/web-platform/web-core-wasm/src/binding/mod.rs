@@ -254,11 +254,6 @@ impl Engine {
     Ok(())
   }
 
-  #[wasm_bindgen(js_name = adoptInjectedStyle)]
-  pub fn adopt_injected_style(&mut self, css: &str) {
-    self.inner.document_mut().add_adopted_stylesheet(css);
-  }
-
   #[must_use]
   pub fn flush(&mut self) -> Option<Vec<u8>> {
     self.inner.flush()

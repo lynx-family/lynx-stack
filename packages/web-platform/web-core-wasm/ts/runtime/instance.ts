@@ -91,7 +91,6 @@ import {
 import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
-import { takeEngineRules } from './injected-style.ts';
 import { LongPress, madeByPointer } from './long-press.ts';
 import { pressScrolled, ScrollInput } from './scroll-input.ts';
 import { MediaElements } from './media-elements.ts';
@@ -436,9 +435,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       transformSP: init.transformSP,
       isProfiling: init.isProfiling,
       ssr: init.ssr,
-      injectedStyle: init.injectedStyleSheet === undefined
-        ? ''
-        : takeEngineRules(init.injectedStyleSheet),
     } as const;
     Promise.all([
       engineFonts(),

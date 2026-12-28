@@ -151,7 +151,7 @@ test that looks into the view's shadow root sees something else:
 | `initI18nResources`                         | —                                              | same in the runtime                                              | JSON string or array, read when the instance starts and given to the engine with the card, so the main-thread script's `_I18nResourceTranslation(options)` finds them from its first line, compared by `locale`, `channel` and `fallback_url` (`I18n.ts:17-67`). Each look-up gives the BTS the match, or `undefined`: `lynx.getNativeLynx().getI18nResource()` answers it, after an `onI18nResourceReady` event of `GlobalEventEmitter`.                                                                                                                                                                                                                                     |
 | `lynxGroupId`                               | `lynx-group-id`                                | same in the runtime                                              | Views of the document with one id run their background scripts in one BTS Worker (`Background.ts:177-191`) and share its global and `lynx.getSharedData`; each keeps its own engine. Read once per render. Differences: "When a view joins its group" below.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `lynxGroupScope`                            | `lynx-group-scope`                             | same in the runtime                                              | `'document'` (the default), or `'page'`: also shared between the same-origin frames of the top-level page, in a Worker the page owns or, where it cannot, a `SharedWorker` (`pageWorkerGroup.ts`), whose cards take their animation frames from their pages. An unknown value, a missing `lynx-group-id` and a frame that cannot share warn on the console with web-core's text and act as `'document'`. A page that also runs web-core keeps the two runtimes' groups apart.                                                                                                                                                                                                 |
-| `injectStyleRules`                          | —                                              | same, with the limits in "Injected rules" below                  | Adopted as a constructed sheet on the shadow root on each render, as in web-core (`LynxView.ts:669-677`; `insertRule` puts each rule before the last, so the first of the array wins a tie). What the engine decides moves to the engine.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `injectStyleRules`                          | —                                              | differs                                                          | Declared, so that a page written for web-core can assign it, and not applied: nothing is adopted on the shadow root or given to the engine, and a render that finds rules in it logs one `console.warn`. web-core adopts the rules as a constructed sheet on each render (`LynxView.ts:669-677`), where they lay out and paint its elements. Here the engine lays the page out, and a rule in the browser would not reach it. Checked by `scripts/lynx-view-check.ts`.                                                                                                                                                                                                        |
 | —                                           | `ssr`                                          | differs                                                          | Removed at the first render and by `reload()`, and reported to the runtime as `ssr: true`, as in web-core. Server-rendered markup is not hydrated (no `./server` yet).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | —                                           | `width="auto"`, `height="auto"`, `auto-height` | same in the runtime, with the differences in "Auto sizing" below | The document-level rules read them as in web-core (`contain: content` in place of `strict`). An auto height comes from the page: the instance reports `autoHeight` with the browser viewport's height as `height` (the basis of `vh`), the engine lays the page out with an indefinite height (`Document::set_indefinite_viewport_height`), and the host takes the page root's `SetLayout` height. An auto width needs nothing: web-core's host keeps `width: 100%` and inline-size containment, so its width never comes from the page; `autoWidth` is reported and unread. Checked by `scripts/runtime-check.ts` and the engine tests in `src/engine/tests/auto_height.rs`. |
 
@@ -206,41 +206,17 @@ Differences that remain:
   | 500 × 500 px, `height="auto"`, `transformVW` and `transformVH` | 250 × 250     | 250 × 250       |
   | 300 × 200 px, no attribute                                     | 196.5 × 363.5 | 150.17 × 100    |
 
-## Injected rules
+## CSS the engine does not apply
 
-In web-core one cascade in the shadow root decides layout and paint. Here a
-declaration applied by both sides could give two results: a margin on an
-element the engine has placed moves it a second time, and a value the card
-overrides with the initial one, which the engine does not forward, would come
-back from the browser's rule. So the instance splits the adopted sheet
-(`ts/runtime/injected-style.ts`) and sends the engine's part as text in
-`start` (`injectedStyle`); the engine mounts it after every sheet of the card,
-those adopted later included (`Document::add_adopted_stylesheet`),
-the position `adoptedStyleSheets` has after web-core's `<style>` elements.
-
-- To the engine: every declaration of a style rule, also inside `@media` and
-  other grouping rules, and `@keyframes`. An element name of web-core's
-  (`x-view`) selects the document tags it draws, `[part="page"]` the page.
-  In the browser's half a name selects nothing, since the elements are plain:
-  `x-view:hover` does not apply, `.card:hover` does.
-- To the browser: rules with `:host`, a pseudo-element or a pointer or focus
-  pseudo-class, and the properties the engine does not decide
-  (`BROWSER_PROPERTIES`, none of which moves a box). Custom properties go to
-  both.
-
-A property has one owner. The engine decides what stylo's Lynx build parses,
-and the browser what it does not: `translate`, `rotate`, `scale`,
-`mix-blend-mode`, `isolation`, `outline-offset`, `offset-anchor`,
-`offset-position`; and `touch-action`, `scrollbar-*`, `caret-color`,
-`accent-color`, `background-blend-mode`, `-webkit-text-stroke-*` and the rest.
-The test `src/engine/tests/injected_style.rs` compares the browser's list with
-`FORWARDED` and with what the document parses.
-
-A card's own rule reaches the engine alone, so in a card the browser's
-properties have no effect, where web-core's browser applies them. Neither has a card's
+A card's rules reach the engine alone, so a property the engine does not parse
+has no effect, where web-core's browser applies it: `translate`, `rotate`,
+`scale`, `mix-blend-mode`, `isolation`, `outline-offset`, `offset-anchor`,
+`offset-position`, `touch-action`, `scrollbar-*`, `caret-color`,
+`accent-color`, `background-blend-mode`, `-webkit-text-stroke-*`, `float`,
+`margin-block-start`, `text-transform` and others. Neither has a card's
 `text-stroke`: the engine parses that name (not the `-webkit-` one) and
 `SetText` does not carry it. Nor has a value the engine does not parse for a
-property it does, in a card or an injected rule:
+property it does:
 `background-attachment: local`, `mask-clip` and `mask-origin` with an SVG box
 or `no-clip`, `transform-box: content-box` and `stroke-box`, `image-rendering`
 other than `auto`, `pixelated` and `crisp-edges`, and as an image
@@ -264,15 +240,8 @@ A `list`, a viewpager and a `scroll-view` are their own scrollers here, so each 
 these properties acts on them. A swiper and the scroller of `x-refresh-view`
 scroll a box of their shadow tree, which takes none of them from the host.
 
-What differs from web-core: a layout property in a `:hover`, `:active` or
-`:focus` rule does not reach layout and the element is painted moved; a
-property neither the engine supports nor the list names (`float`,
-`margin-block-start`, `text-transform`) is dropped; `@media` and the viewport units are evaluated
-against the host's box (see `vw` above); `@font-face` registers no face with
-the engine (`addEngineFont` does); a Lynx tag name (`view`) matches too.
-
-This section is about `injectStyleRules`. A card's own `:hover` and `:active`
-rules are matched by the engine and reach layout ("Pointer states" below).
+`@media` and the viewport units are evaluated against the host's box (see `vw`
+above).
 
 ## Pointer states
 
@@ -304,7 +273,7 @@ The engine states what an element looks like ("Forwarded values" in
   (`in_shadow.css:15-18`, or `--lynx-host-font-family`), and a page's
   `letter-spacing` or `direction` applies. Here the engine has measured the
   text without them. A host page that wants them in a card puts them in the
-  card or in `injectStyleRules`.
+  card.
 - **A page's `visibility`, `cursor`, `pointer-events`, `user-select`,
   `image-rendering` and `paint-order`** do not reach an element either: each
   has the engine's value. On `<lynx-view-exp>` itself `visibility: hidden` therefore
@@ -413,8 +382,7 @@ page has only what the engine draws, so the card is read from the engine
   the margin, the border and the padding from the engine.
 - **Matched rules** are in cascade order, the strongest last, and have those of the
   engine's own sheet, with the origin `user-agent`. `matchingSelectors` has the
-  selectors that match. The part of `injectStyleRules` the browser applies
-  ("Injected rules" above) is not among them.
+  selectors that match.
 - **Declared values** are as the card wrote them: `150rpx`, `display: linear`.
 - **Editing.** An inline style and the sheets a session creates can be edited. A
   rule of the card has no `styleSheetId`, since the engine keeps no text of its
@@ -545,9 +513,8 @@ page has only what the engine draws, so the card is read from the engine
     (80 % of 393 px, 314.4 px) is therefore 1/64 px off in places.
 - **Sheets in the shadow root.** web-core links its `in_shadow.css`
   (`LynxViewInstance.ts:53-58, 137`), skipped for `ssr`. Here the view adopts
-  the document-level rules, the engine's sheet (`docs/ui-ops.md`, "The sheet")
-  and then the rules the element adopted for `injectStyleRules`, for `ssr`
-  views too, since server-rendered markup is not hydrated and the engine
+  the document-level rules and then the engine's sheet (`docs/ui-ops.md`, "The
+  sheet"), for `ssr` views too, since server-rendered markup is not hydrated and the engine
   renders the page. web-core's `lynx-default-display-linear` and
   `--lynx-display` rules have no counterpart: layout is the engine's.
 - **Input.** web-core's main thread plans and runs each dispatch itself

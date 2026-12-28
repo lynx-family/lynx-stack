@@ -139,7 +139,7 @@ An edit changes the page, so it goes through the engine's program:
 `RealmCalls.createInspectorSheet`, `replaceInspectorSheet`,
 `removeInspectorSheet` and `setInlineStyleText`, which sets the `style`
 attribute or, for a blank text, removes it, each flush after the change. An inspector sheet stands after the
-sheets mounted before it and before the injected style.
+sheets mounted before it.
 
 ## Loads
 

@@ -5,7 +5,6 @@ export class Engine {
     free(): void;
     [Symbol.dispose](): void;
     addFallbackFont(key: number, alias: string, file: FontFile): void;
-    adoptInjectedStyle(css: string): void;
     adoptScrolls(reports: Float64Array): boolean;
     adoptSelection(target: number | null | undefined, anchor_run: number, anchor_offset: number, focus_run: number, focus_offset: number): void;
     adoptStyleSheet(url: string): void;
@@ -127,7 +126,6 @@ export interface InitOutput {
     readonly __wbg_engine_free: (a: number, b: number) => void;
     readonly __wbg_fontfile_free: (a: number, b: number) => void;
     readonly engine_addFallbackFont: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly engine_adoptInjectedStyle: (a: number, b: number, c: number) => void;
     readonly engine_adoptScrolls: (a: number, b: number, c: number) => number;
     readonly engine_adoptSelection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly engine_adoptStyleSheet: (a: number, b: number, c: number) => [number, number];

@@ -33,11 +33,11 @@
 // against the view; a click on a text run reported for the run's own
 // node; a scroll of the list reported to the engine, whose scroll-view fires
 // the `scroll` the card hears; a key outside the view reaching a global
-// listener; a wheel turn; `load`, resize, `injectStyleRules`, a second view,
-// a view with `height="auto"` (its height the page root's, one flush and no
-// resize after it, not clipped when the page is taller than the browser
-// viewport, the attribute removed and added again), the `error` event,
-// removal, a page whose engine module fails to load, and the loose texts of
+// listener; a wheel turn; `load`, resize, a second view, a view with
+// `height="auto"` (its height the page root's, one flush and no resize after
+// it, not clipped when the page is taller than the browser viewport, the
+// attribute removed and added again), the `error` event, removal, a page whose
+// engine module fails to load, and the loose texts of
 // `loose-text-card.ts` against their strict twins: lines, pointer targets and
 // selections, by a mouse drag too. It prints the time from `start` to the
 // first flush.
@@ -389,7 +389,6 @@ await Promise.all([addEngineFont('Roboto', '/fonts/Roboto-Regular.ttf'), addEngi
 await import('/dist/client/index.js')
 const a = document.createElement('${lynxViewTag}')
 a.id = 'a'
-a.injectStyleRules = ['[part="page"] { outline: 3px solid rgb(1, 2, 3) }']
 a.url = '/card-a.web.bundle'
 document.body.append(a)
 window.a = a
@@ -872,17 +871,6 @@ async function run(): Promise<void> {
     ),
     ['Roboto', '400', 'none', 'normal'],
     'a run is drawn in the registered face with synthesis off',
-  );
-
-  // injectStyleRules next to the engine-layout sheet.
-  same(
-    await evaluate(`(() => {
-      const sheets = a.shadowRoot.adoptedStyleSheets
-      const page = [...a.shadowRoot.children].find((e) => e.hasAttribute('l-root'))
-      return [sheets.length, sheets.some((s) => [...s.cssRules].some((r) => r.cssText.startsWith('* {'))), getComputedStyle(page).outlineColor]
-    })()`),
-    [3, true, 'rgb(1, 2, 3)'],
-    'injectStyleRules stay adopted beside the engine-layout sheet and apply',
   );
 
   // A view in another view's shadow tree, which the document's own sheets do

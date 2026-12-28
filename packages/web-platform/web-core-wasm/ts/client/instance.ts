@@ -60,8 +60,6 @@ export interface LynxViewInstanceInit {
   mouseDragScroll: boolean;
   browserConfig: BrowserConfig | undefined;
   isProfiling: boolean;
-  /** The sheet of `injectStyleRules` the element adopted on the shadow root for this render. */
-  injectedStyleSheet: CSSStyleSheet | undefined;
   /** Whether the element carried the `ssr` attribute; the element has removed it. */
   ssr: boolean;
 }
