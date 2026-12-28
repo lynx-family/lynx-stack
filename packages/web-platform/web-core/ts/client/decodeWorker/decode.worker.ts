@@ -1,3 +1,13 @@
+/**
+ * The body of the bundle loading worker. It fetches a bundle for each
+ * `LoadTemplateMessage` posted to it and posts its sections back. The messages
+ * are in `@lynx-js/web-core/decode-worker/client`.
+ *
+ * @experimental The messages of this worker may change in a minor release.
+ *
+ * @packageDocumentation
+ */
+
 import {
   TemplateSectionLabel,
   MagicHeader0,
@@ -7,6 +17,7 @@ import {
 import { reviveResponse } from '../transferredResponse.js';
 import type {
   InitMessage,
+  LoadTemplateMessage,
   WorkerMessage,
   MarkupStylesMessage,
   MarkupSourceMessage,
@@ -252,6 +263,7 @@ self.onmessage = async (
       transformREM,
       transformSP,
       response: respondedResponse,
+      rawSections,
     } = data;
     try {
       // A `fetch` event listener on the main thread may have answered the
@@ -275,6 +287,7 @@ self.onmessage = async (
         transformREM,
         transformSP,
         overrideConfig,
+        rawSections,
       );
       postMessage({ type: 'done', url } as MainMessage);
     } catch (error) {
@@ -292,6 +305,7 @@ async function handleStream(
   transformREM: boolean,
   transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
+  rawSections?: LoadTemplateMessage['rawSections'],
 ) {
   const streamReader = new StreamReader(reader);
   let config: Partial<PageConfig> = {};
@@ -304,6 +318,11 @@ async function handleStream(
 
   // Check if JSON (starts with {)
   if (headerBytes[0] === 123) {
+    if (rawSections?.length) {
+      throw new Error(
+        `Cannot post raw sections of ${url}: it is a JSON artifact, which has no section bytes.`,
+      );
+    }
     const rest = await streamReader.readRest();
     const decoder = new TextDecoder();
     const jsonStr = decoder.decode(headerBytes) + decoder.decode(rest);
@@ -343,6 +362,7 @@ async function handleStream(
       transformREM,
       transformSP,
       overrideConfig,
+      rawSections,
     );
     return;
   }
@@ -393,11 +413,25 @@ async function handleStream(
       );
     }
 
+    // Read even when it is posted raw, as the other sections depend on it.
+    if (label === TemplateSectionLabel.Configurations) {
+      config = overrideConfig
+        ? { ...decodeJSONMap<string>(content), ...overrideConfig }
+        : decodeJSONMap<string>(content);
+    }
+
+    if (rawSections?.includes(label as TemplateSectionLabel)) {
+      postMessage(
+        { type: 'section', label, url, data: content, config } as MainMessage<
+          TemplateSectionLabel
+        >,
+        [content.buffer],
+      );
+      continue;
+    }
+
     switch (label) {
       case TemplateSectionLabel.Configurations: {
-        config = overrideConfig
-          ? { ...decodeJSONMap<string>(content), ...overrideConfig }
-          : decodeJSONMap<string>(content);
         postMessage(
           { type: 'section', label, url, data: config } as MainMessage,
         );
@@ -558,6 +592,7 @@ async function handleMarkup(
   transformREM: boolean,
   transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
+  rawSections?: LoadTemplateMessage['rawSections'],
 ) {
   const bytes = new Uint8Array(head.length + rest.length);
   bytes.set(head);
@@ -599,6 +634,7 @@ async function handleMarkup(
     transformREM,
     transformSP,
     overrideConfig,
+    rawSections,
   );
 }
 

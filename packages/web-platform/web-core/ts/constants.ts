@@ -78,6 +78,7 @@ export const templateAcceptHeader =
 export const MagicHeader0 = /*#__PURE__*/ 0x41524453; // 'SDRA'
 export const MagicHeader1 = /*#__PURE__*/ 0x464F5257; // 'WROF'
 
+/** The label of each section in a web bundle. */
 export const TemplateSectionLabel = /*#__PURE__*/ {
   Manifest: 1,
   StyleInfo: 2,
@@ -87,6 +88,9 @@ export const TemplateSectionLabel = /*#__PURE__*/ {
   Configurations: 6,
   CustomSectionsStyleInfo: 7,
 } as const;
+/** The label of a section in a web bundle. */
+export type TemplateSectionLabel =
+  typeof TemplateSectionLabel[keyof typeof TemplateSectionLabel];
 
 /**
  * const enum will be shakedown in Typescript Compiler
