@@ -11,8 +11,11 @@
 //!
 //! Most benchmarks shape over a context with only Ahem registered. The
 //! `*_view_context` ones repeat three of them over the context a view stages,
-//! which requests a fallback on a miss (`TextContext::request_fallbacks`), so
-//! they also measure the coverage scan.
+//! which requests a fallback on a miss (`TextContext::request_fallbacks`). Each
+//! batch builds that context anew. The label and the plain paragraph, which
+//! Ahem covers, are scanned for coverage in the first block of a batch and
+//! found in the notes of covered characters afterwards. The CJK announcement
+//! has characters Ahem lacks, so it is scanned in every block.
 
 use core::num::NonZeroU32;
 
