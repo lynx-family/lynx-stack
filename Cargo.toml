@@ -41,9 +41,9 @@ serde_json = "1.0.151"
 servo_arc = "0.6.0"
 sha-1 = "0.10.1"
 sha2 = "0.11.0"
-# Pinned exactly: `packages/web-platform/vendor/stylo` replaces this version, see
-# `[patch.crates-io]`. `package` makes the key the crate's name in Rust; the
-# library is named `style`.
+# Pinned exactly: the git source in `[patch.crates-io]` replaces exactly this
+# version. `package` makes the key the crate's name in Rust; the library is
+# named `style`.
 stylo = { version = "=0.25.0", package = "stylo", features = ["lynx"] }
 stylo_dom = "=0.25.0"
 stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
@@ -65,8 +65,8 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 
-# Only the manifest in `packages/web-platform/vendor/stylo` is committed. The
-# sources are written by
-# packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh.
+# The branch `web-core` of https://github.com/PupilTong/stylo is the published
+# stylo 0.25.0 plus commits, see
+# packages/web-platform/web-core-style-engine/README.md. `rev` pins the commit.
 [patch.crates-io]
-stylo = { path = "packages/web-platform/vendor/stylo" }
+stylo = { git = "https://github.com/PupilTong/stylo", rev = "f00b496084b3adf67e0862420e8fef1363b126ab" }

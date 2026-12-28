@@ -405,9 +405,9 @@
     // See comments in packages/web-platform/web-style-transformer/scripts/wasm-bindgen
     "wasm-bindgen",
 
-    // `packages/web-platform/vendor/stylo` holds patched sources of one stylo
-    // version, and the other crates have to be the versions that stylo depends
-    // on. Update them together, see
+    // `[patch.crates-io]` in the root `Cargo.toml` replaces `stylo` with a git
+    // source of one stylo version, and the other crates have to be the versions
+    // that stylo depends on. Update them together, see
     // packages/web-platform/web-core-style-engine/README.md
     "app_units",
     "cssparser",

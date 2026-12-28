@@ -3740,6 +3740,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.25.0"
+source = "git+https://github.com/PupilTong/stylo?rev=f00b496084b3adf67e0862420e8fef1363b126ab#f00b496084b3adf67e0862420e8fef1363b126ab"
 dependencies = [
  "app_units",
  "arrayvec",

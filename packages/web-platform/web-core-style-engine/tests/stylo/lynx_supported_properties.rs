@@ -12,6 +12,7 @@ use stylo::context::QuirksMode;
 use stylo::properties::declaration_block::parse_style_attribute;
 use stylo::properties::{
   LonghandId, NonCustomPropertyId, PropertyDeclarationBlock, PropertyId, ShorthandId,
+  LYNX_PROPERTY_LIST,
 };
 use stylo::stylesheets::{CssRuleType, UrlExtraData};
 
@@ -21,8 +22,6 @@ fn is_content_enabled(name: &str) -> bool {
   PropertyId::parse_enabled_for_all_content(name).is_ok()
 }
 
-const LYNX_PROPERTY_SEEDS: &str =
-  include_str!("../../../vendor/stylo/properties/lynx_properties.txt");
 const OMITTED_PROPERTIES: &[&str] = &[
   "-x-auto-font-size",
   "-x-auto-font-size-line-ranges",
@@ -43,7 +42,7 @@ const OMITTED_PROPERTIES: &[&str] = &[
 ];
 
 fn lynx_property_seeds() -> impl Iterator<Item = &'static str> {
-  LYNX_PROPERTY_SEEDS.lines().filter_map(|raw| {
+  LYNX_PROPERTY_LIST.lines().filter_map(|raw| {
     let name = raw.split('#').next().unwrap().trim();
     (!name.is_empty()).then_some(name)
   })

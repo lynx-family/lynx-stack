@@ -3,4 +3,5 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The style engine of the experimental web runtime: stylo 0.25.0 with the
-//! patches in `patches/stylo`, and, later, the code around it.
+//! commits of the git source in the root `Cargo.toml`, and, later, the code
+//! around it.
