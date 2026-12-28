@@ -1,0 +1,31 @@
+.box {
+  width: 200px;
+  height: 40px;
+  background-color: green;
+}
+
+.box:active {
+  background-color: red;
+}
+
+.box:hover {
+  opacity: 0.5;
+}
+
+.scroller {
+  width: 200px;
+  height: 80px;
+}
+
+.button {
+  width: 200px;
+  height: 20px;
+}
+
+.heard {
+  background-color: blue;
+}
+
+.tall {
+  height: 400px;
+}

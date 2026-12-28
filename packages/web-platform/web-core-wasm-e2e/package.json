@@ -1,0 +1,24 @@
+{
+  "name": "@lynx-js/web-core-wasm-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Playwright suite of web-core-e2e, run against web-core-wasm",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "reference:update": "playwright test --project=web-core --update-snapshots",
+    "test": "playwright test --project=web-core-wasm",
+    "test:reference": "playwright test --project=web-core",
+    "test:type": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@lynx-js/playwright-fixtures": "workspace:*",
+    "@lynx-js/web-core": "workspace:*",
+    "@lynx-js/web-core-e2e": "workspace:*",
+    "@lynx-js/web-core-wasm": "workspace:*",
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.1",
+    "typescript": "catalog:"
+  }
+}

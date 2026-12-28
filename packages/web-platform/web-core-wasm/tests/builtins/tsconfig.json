@@ -1,0 +1,12 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The Rstest program of the built-ins. It runs on Node and
+  // imports the sources by relative path; the `paths` it inherits resolve
+  // the sources' own `web-core-wasm:*` imports, and `native.d.ts`
+  // declares the host module.
+  "extends": "../../ts/builtins/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+  },
+  "include": ["*.ts", "../../ts/builtins/*.d.ts", "../../rstest.config.ts"],
+}

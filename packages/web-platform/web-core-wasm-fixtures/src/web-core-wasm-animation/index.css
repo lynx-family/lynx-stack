@@ -1,0 +1,43 @@
+.box {
+  width: 40px;
+  height: 20px;
+  background-color: teal;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(0px);
+  }
+  to {
+    transform: translateX(100px);
+  }
+}
+
+@keyframes grow {
+  from {
+    width: 40px;
+  }
+  to {
+    width: 140px;
+  }
+}
+
+@keyframes mixed {
+  from {
+    transform: translateX(0px);
+    width: 40px;
+  }
+  to {
+    transform: translateX(100px);
+    width: 140px;
+  }
+}

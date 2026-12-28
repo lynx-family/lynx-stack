@@ -1,0 +1,27 @@
+{
+  "name": "@lynx-js/web-core-wasm-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The cards the tests and the Chrome checks of @lynx-js/web-core-wasm run",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm run build:cards && pnpm run build:web-core-e2e",
+    "build:cards": "cross-env NODE_ENV=production DEBUG=lynx rsbuild build --no-env --mode production",
+    "build:web-core-e2e": "cross-env NODE_ENV=production node scripts/build-web-core-e2e.ts",
+    "test:type": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lynx-js/react": "workspace:*"
+  },
+  "devDependencies": {
+    "@lynx-js/react-rsbuild-plugin": "workspace:*",
+    "@lynx-js/template-webpack-plugin": "workspace:*",
+    "@lynx-js/types": "4.1.0",
+    "@rsbuild/core": "catalog:rsbuild",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.2.18",
+    "cross-env": "^10.1.0",
+    "typescript": "catalog:"
+  }
+}

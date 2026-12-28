@@ -1,0 +1,18 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The suite (Playwright loads it as TypeScript), its fixtures and
+  // configuration, the server (Node runs it as written) and the shell page
+  // script.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": false,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+  },
+  "include": ["*.ts", "tests/*.ts", "shell-project/*.ts"],
+}
