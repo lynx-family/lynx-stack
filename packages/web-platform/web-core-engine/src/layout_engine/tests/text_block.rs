@@ -1856,6 +1856,34 @@ fn an_atomic_box_is_its_object_in_the_offset_map() {
 }
 
 #[test]
+fn the_offset_map_of_a_cut_between_trailing_boxes_is_truncated() {
+  let mut context = text_context();
+  let style = ahem_style();
+  let boxes = [1, 2].map(|id| atom(id, 10.0, 10.0, VerticalAlign::Baseline));
+  let text = [run(&style, "a"), boxes[0], boxes[1]];
+  for (items, max_chars, truncated, cut) in [
+    (&boxes[..], 1, true, 3),
+    (&boxes[..], 2, false, 6),
+    (&text[..], 2, true, 4),
+  ] {
+    let block = laid_out(
+      &mut context,
+      BlockStyle {
+        max_chars: Some(max_chars),
+        ..BlockStyle::default()
+      },
+      items,
+      None,
+      None,
+    );
+    let map = block.offset_map();
+    assert_eq!(block.truncated(), truncated);
+    assert_eq!(map.truncated(), truncated);
+    assert_eq!(map.cut_byte(), cut);
+  }
+}
+
+#[test]
 fn a_first_line_offset_map_shows_no_unit_past_its_line() {
   let mut context = text_context();
   let style = ahem_style();

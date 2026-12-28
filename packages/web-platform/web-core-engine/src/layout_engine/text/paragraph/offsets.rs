@@ -75,7 +75,7 @@ impl<'a> OffsetMap<'a> {
 
   #[must_use]
   pub const fn truncated(&self) -> bool {
-    self.cut_byte < self.text.len()
+    self.cut_byte < self.text.len() || self.shown_boxes < self.boxes.len()
   }
 
   #[must_use]
