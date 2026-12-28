@@ -1668,7 +1668,7 @@ fn position_try_rule_parses_per_wpt() {
     assert!(position_try_rules(invalid).is_empty(), "{invalid}");
   }
   for ignored in [
-    "@position-try --foo { backround-color: green; }",
+    "@position-try --foo { background-color: green; }",
     "@position-try --foo { @keyframes bar {} }",
     "@position-try --foo { @font-face {} }",
     "@position-try --foo { @media print {} }",
