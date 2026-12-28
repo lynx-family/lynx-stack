@@ -29,7 +29,7 @@
 //!
 //! The reads change nothing and may be called at any time; they answer from the
 //! last flush. The three calls for sheets change the page, so they are called
-//! through the engine's program, which flushes after them (`RealmCalls` in
+//! through the engine's program, which flushes after them (`CardRequests` in
 //! `ts/runtime/protocol.ts`).
 
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};

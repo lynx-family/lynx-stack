@@ -4,9 +4,9 @@
 
 //! The engine side of the web-core-wasm browser runtime.
 //!
-//! A page has one instance of the module, and each view has an `Engine` of it.
+//! A page has one instance of the module, in a Worker, and each view has an `Engine` of it.
 //! The engine holds the element tree, the cascade, box and text layout, beside
-//! the view's main-thread script in a hidden frame on the page's thread, and
+//! the views' main-thread scripts in a Worker of the page, and
 //! turns the result into UI ops: a stream of create, insert, update-props and
 //! layout records that the applier carries out on plain elements. The document
 //! and the built-in elements are `web-core-engine`'s. A flush of ops is one

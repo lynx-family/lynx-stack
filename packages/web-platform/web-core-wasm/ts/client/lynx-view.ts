@@ -13,7 +13,7 @@
 // web-core's element is a shell over a `LynxViewInstance` that it builds
 // from an iframe realm for the main-thread script and a bundle fetched by
 // its template manager. Here the main-thread script runs beside the
-// engine in a hidden frame of the view, and the bundle is the runtime's to
+// engine in a Worker of the page, and the bundle is the runtime's to
 // fetch, so those three calls become one call of the factory registered
 // through `instance.ts`; every other line of the render and dispose sequence is
 // kept, including the re-checks of the connected state after each await. The

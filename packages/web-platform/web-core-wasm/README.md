@@ -5,8 +5,8 @@ with the interface of `@lynx-js/web-core`'s `<lynx-view>`. The decode worker of
 `@lynx-js/web-core` fetches the card's `.web.bundle` and takes it apart. An engine
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
-elements. The card's main-thread script runs in a hidden frame of the view,
-whose globals the Lynx names are, and its background script in the Worker of
+elements. The engine runs in one Worker of the page, with the main-thread script
+of every view, and a card's background script in the Worker of
 `@lynx-js/web-core`, on `@lynx-js/lynx-core`. The package is private and not published.
 
 A card's `tap` is the browser's `click`, as in web-core. Its `longpress`, which
@@ -21,7 +21,8 @@ of a shown card (`ts/runtime/entry-style.ts`), not that of a lazy bundle.
 The `./cdp` entry (`ts/cdp/`) inspects the card a view shows through methods of the
 Chrome DevTools Protocol, with the interface of `@lynx-js/web-core/cdp`. It is a
 program of its own, which the client does not import, and reads the card from the
-engine:
+engine. It cannot reach a card while the engine is in a Worker
+(`docs/lynx-view-compat.md`, "The `./cdp` entry"):
 
 ```ts
 import { getCDPSession } from '@lynx-js/web-core-wasm/cdp';

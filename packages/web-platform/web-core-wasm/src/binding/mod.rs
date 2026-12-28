@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The wasm-bindgen surface the engine's program (`ts/engine-realm/`) calls:
-//! an `Engine` class, and `FontFile`, the bytes of a font the page holds for
-//! every engine of the instance that registers it.
+//! an `Engine` class, and `FontFile`, the bytes of a font, which
+//! every engine that registers it shares.
 //!
 //! Compiled only for wasm32, so the engine itself stays plain Rust that
 //! native `cargo test` runs. Each method that can change the page returns a
@@ -18,8 +18,8 @@
 //! The module never calls JavaScript: every call goes from the program into
 //! wasm and returns. One instance holds the engines of every view of a page. A
 //! call that trapped leaves its `Engine` borrowed, by which `check_intact`, an
-//! empty call, tells the page that the instance is no longer to be used
-//! (`ts/runtime/engine-instance.ts`). The class is split by topic: this file holds the life of
+//! empty call, tells the Worker that the instance is no longer to be used
+//! (`ts/engine-worker/instance.ts`). The class is split by topic: this file holds the life of
 //! a card (built for the viewport the view measured, the fonts, the
 //! bundle, the containers fetched later, the boot text and the function
 //! bodies the realms load, resize, animation ticks); `members.rs` holds the

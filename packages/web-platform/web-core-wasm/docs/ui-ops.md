@@ -12,18 +12,15 @@ and the UI thread applies a whole flush at once.
 
 ## Transport
 
-One flush is one `ArrayBuffer`, copied once out of the engine's memory. The
-engine is on the main thread (`ts/runtime/engine-instance.ts`), called by the
-program in the view's hidden frame (`ts/runtime/engine-realm.ts`), whose
-`flush` message is delivered to the view's instance as the object it is, in a microtask
-(`ts/runtime/microtask-delivery.ts`): nothing is serialized or transferred.
-No `SharedArrayBuffer` and no `Atomics`. The applier applies a flush
-synchronously, never inside a call into the engine, and every flush posted in
-a task is applied before the task ends, so the browser renders neither part
-of one nor a page behind the last flush.
+One flush is one `ArrayBuffer`, copied once out of the engine's memory and
+transferred to the page. The engine is in a Worker (`ts/engine-worker/`), one for
+the page, and the card's program there posts a `flush` message with the number of
+its card (`ts/runtime/protocol.ts`). No `SharedArrayBuffer` and no `Atomics`. The
+applier applies each flush in the task that delivers it, whole, so the browser
+renders no part of one, and nothing holds a flush back.
 
 In the rest of this document "the main thread" is the page's side of a view, its
-instance and applier, and "the engine" the program in the hidden frame with
+instance and applier, and "the engine" the card's program in the Worker with
 its `Engine`.
 
 ## Layout of a flush
@@ -170,10 +167,8 @@ A reader reports an unknown kind as a malformed op.
 
 The engine receives each face as a `font` message (`ts/runtime/protocol.ts`:
 alias and bytes) before `start`, and registers it
-with the engine before the first layout (`Engine::register_font`). The bytes are
-copied into the engine's memory once per page: the page keeps a `FontFile` for
-each `ArrayBuffer` (`EnginePage.fontFile`), whose bytes every engine that
-registers it shares, and makes it again in an instance that replaces one. The
+with the engine before the first layout (`Engine::register_font`). Each view's
+message has a copy of the bytes, and each engine one in its memory. The
 first face is the engine's default for `sans-serif`, `serif` and
 `system-ui`, and it ends every style's family list
 (`Document::set_last_font_family`), so a text whose families match nothing
@@ -524,10 +519,10 @@ layout computes them for the instant and the offset it knows, and the engine
 keeps that to itself. The empty set that ends an export comes with both as
 they are then.
 
-The times are the page's `performance.now()`, in milliseconds, which is the
-engine's clock too: the program in the view's frame reads the page's
-`performance` (`ts/engine-realm/page-clock.ts`), and so does the module's glue,
-which runs in the page's realm. A new animation has no
+The times are in milliseconds on the base of every time in a message,
+`performance.timeOrigin + performance.now()` (`ts/shared/message-time.ts`), which
+is the engine's clock too. The page takes a start time to its own
+`performance.now()` (`onPageClock` in `ts/runtime/exported-animations.ts`). A new animation has no
 start before the first tick after it was made, so its first flush states the
 value it starts with and the next frame's flush carries the set.
 
@@ -735,8 +730,9 @@ that loads (`src/engine/picture.rs`, `ts/runtime/picture-loader.ts`):
   engine lays the box out, `ready` once the picture can be drawn, `failed`.
   Each changes the document when it arrives. The flush is the next animation
   frame's, one for every answer that came before it, and the `load` and `error`
-  events are dispatched after it, in the order of the answers. A hidden page has
-  no frames, so there each answer is flushed at once.
+  events are dispatched after it, in the order of the answers. In a hidden page,
+  which has no frames, a timer of 100 ms stands for the frame
+  (`ts/engine-worker/frame-clock.ts`).
 - `SetPicture` is sent for a node when what its box shows (`Document::picture`)
   differs from what was last sent of it.
 - `ForgetPicture` ends a name of markup once no element has it, at the end of

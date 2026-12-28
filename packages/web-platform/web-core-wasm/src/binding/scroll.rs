@@ -5,11 +5,11 @@
 //! The input the engine scrolls by, what it hears of the browser's own
 //! scrolling, and the clock of the autoplays.
 //!
-//! The view calls the pointer and wheel methods inside its listeners, because
-//! the answer decides there whether the browser's default runs. A press is
-//! answered with two bits: the engine follows it, and it scrolled something or
-//! stopped a scroll, after which it makes no `tap`. Times are the events' own,
-//! in milliseconds.
+//! The view sends each pointer and wheel event as a message, which the program
+//! passes on here. A press is answered with two bits: the engine follows it, and
+//! it scrolled something or stopped a scroll, after which it makes no `tap`. The
+//! program asks for a frame by the answer. Times are the events' own, in
+//! milliseconds on the engine's clock.
 //!
 //! The browser's moves arrive as the reports of `ts/scroll/scrollers.ts`, one
 //! flat array for a whole message. The program waits for the autoplay deadlines

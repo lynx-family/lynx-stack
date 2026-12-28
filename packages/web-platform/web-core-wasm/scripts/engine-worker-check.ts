@@ -25,6 +25,8 @@
 // - A turn of the wheel is taken in its listener, over a scroller and only on
 //   its axis, and scrolls.
 // - After a trap the next view runs on a second instance of the same Worker.
+// - A Worker that cannot be loaded is the error of the view that needs it, and
+//   the next view starts another.
 
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import path from 'node:path';
@@ -184,8 +186,8 @@ WebAssembly.instantiate = async (module, imports) => {
 }
 `;
 
-const html =
-  `<!doctype html><html><head><meta charset="utf-8"><style>body { margin: 0; height: 3000px }</style></head><body><script type="module">
+const page = (before: string): string =>
+  `<!doctype html><html><head><meta charset="utf-8"><style>body { margin: 0; height: 3000px }</style></head><body><script type="module">${before}
 window.errors = []
 window.loads = []
 document.addEventListener('error', (event) => {
@@ -209,6 +211,16 @@ window.boxOf = (id, inside) => {
 }
 window.ready = true
 </script></body></html>`;
+
+/** Asks for a file that is not there in the place of the first two engine Workers, the entry's and the first view's. */
+const MISSING = `
+let missing = 2
+const { Worker } = window
+window.Worker = class extends Worker {
+  constructor(url, options) {
+    super(String(url).includes('/dist/engine-worker/') && missing-- > 0 ? '/missing.js' : url, options)
+  }
+}`;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -424,6 +436,32 @@ async function checkRetirement(): Promise<void> {
   await close('traps', 'next');
 }
 
+async function checkMissingWorker(): Promise<void> {
+  await evaluate(
+    `(() => { window.frame = document.createElement('iframe'); frame.src = '/missing-worker'; document.body.append(frame) })()`,
+  );
+  await waitFor(`frame.contentWindow.ready === true`, 'the second page');
+  await sleep(200);
+  await evaluate(`frame.contentWindow.openCard('first', 'plain')`);
+  await waitFor(
+    `frame.contentWindow.errors.length > 0`,
+    'the view whose Worker is missing reports it',
+  );
+  await evaluate(`frame.contentWindow.openCard('second', 'plain')`);
+  await waitFor(
+    `frame.contentWindow.loads.includes('second')`,
+    'the next view starts another Worker',
+  );
+  same(
+    await evaluate(
+      `frame.contentWindow.errors.map(([id, error]) => [id, error])`,
+    ),
+    [['first', 'Error: the engine\'s Worker failed to load']],
+    'a missing Worker is the error of one view',
+  );
+  await evaluate(`frame.remove()`);
+}
+
 await runCheckPage({
   name: 'engine worker check',
   needs: [
@@ -433,9 +471,12 @@ await runCheckPage({
     'engine/web_core_wasm.js',
     'engine/web_core_wasm_bg.wasm',
   ],
-  html,
+  html: page(''),
   metrics: { width: 800, height: 800 },
   serve(url) {
+    if (url.pathname === '/missing-worker') {
+      return { text: page(MISSING), type: 'text/html' };
+    }
     if (url.pathname === '/react.web.bundle') return { file: react };
     const text = cards[/^\/(\w+)\.web\.bundle$/.exec(url.pathname)?.[1] ?? ''];
     return text && { text, type: 'application/octet-stream' };
@@ -455,5 +496,6 @@ await runCheckPage({
     await checkEnd();
     await checkWheel();
     await checkRetirement();
+    await checkMissingWorker();
   },
 });

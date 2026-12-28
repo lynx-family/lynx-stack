@@ -122,22 +122,18 @@ ends a composition. One with the same `version` applies if `seen` is the last
 `seq` sent and nothing is being composed; if not, the answer to the newer
 report comes. The engine must therefore answer every `edit` that it corrected.
 
-**Why the two counters stay on one thread.** A report is handled in the task of
-its DOM event, and a flush applied in the task that sent it. But both sides can
-post in one task before either message is handled, because each waits for the
-running script to return (`ts/runtime/microtask-delivery.ts`):
+**Why there are two counters.** The page and the engine are two threads, and each
+can post before it has the other's message:
 
 - `version`: a script blurs a field that is composing, flushes, writes its value
   and flushes again. Applying the first flush ends the composition, which the
   control reports with the old version while the second flush is already sent.
   Without the version the engine would take the composed text over the
   script's value, and the control would show the script's.
-- `seq`: a page's script makes several edits in one task
-  (`document.execCommand`). The correction of the first arrives after the last
-  was made. Without `seen` it would replace the text of the last one, which the
-  engine has accepted and does not send again.
-
-`check:engine-realm` runs both.
+- `seq`: the user, or a page's script (`document.execCommand`), makes several
+  edits before the correction of the first arrives. Without `seen` it would
+  replace the text of the last one, which the engine has accepted and does not
+  send again.
 
 **Text properties.** The browser's inner tree inherits from the control and
 matches none of the view's rules. A control has its own value for most text
@@ -153,11 +149,9 @@ not run here), and the applier does not do that yet. `input`, `focus` and
 
 ## The late answer
 
-A correction is applied after the browser has changed the control, but in the
-task of the `input` event, so no frame paints a refused character.
-`scripts/engine-realm-check.ts --measure` counts the edits a frame painted, in a
-field whose `input-filter` refuses every character: a key, five characters at
-once (`Input.insertText`, not a real paste) and the end of a composition.
+A correction is applied after the browser has changed the control, and after the
+engine's Worker has answered the edit. A frame drawn between the two shows the
+refused character.
 
 The browser enforces `maxlength` as well, by one attribute, with the engine's limit and its
 default of 140. In Chrome it agrees with the component on every case tried:
@@ -166,9 +160,8 @@ already over the limit kept, a composition cut at its end. What it still gives
 is undo: a correction writes the control's value, and Chrome then has nothing
 to undo.
 
-A correction that a card's own `input` listener makes with `setValue` comes
-after the task of the edit: before the next frame from the main-thread script,
-later from the BTS.
+A correction that a card's own `input` listener makes with `setValue` comes in
+a message of its own, later still from the BTS.
 
 ### `RegExp` and `regex-lite`
 

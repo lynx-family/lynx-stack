@@ -5,7 +5,7 @@
 //! The engine's side of the main-thread script realm: what the host members
 //! of `web-core-wasm-internal:host` need beyond the document the engine holds.
 //!
-//! The realm is the global of the view's hidden frame, running the built-ins of
+//! The realm is the card's scope in the engine's Worker, running the built-ins of
 //! `ts/builtins` (the `core` and `main-thread` layers). Its host
 //! members are TypeScript functions over the wasm `Engine`'s exports
 //! (`crate::binding`), each a thin wrapper over one `Document` call
