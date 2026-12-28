@@ -710,6 +710,52 @@ impl Normalizer {
 }
 
 impl NormalizedBlock {
+  pub(in crate::layout_engine::text) fn cut_at(&mut self, unit: u32) {
+    let end = self
+      .map
+      .unit_to_byte(&self.text, unit)
+      .expect("a cut lies inside the shown text");
+    let segments = &mut self.map.segments;
+    segments.truncate(segments.partition_point(|segment| segment.units.start < unit));
+    if let Some(split) = segments.pop_if(|last| last.units.end > unit)
+      && split.norm.start < end
+    {
+      let mut kept = split;
+      kept.units.end = split.units.start + split.units_before(&self.text, end);
+      kept.norm.end = end;
+      segments.push(kept);
+    }
+    self.map.shown_len = segments.last().map_or(0, |segment| segment.units.end);
+    self.text.truncate(end as usize);
+    self.ranges.retain_mut(|range| {
+      range.bytes.end = range.bytes.end.min(end);
+      range.bytes.start < end
+    });
+    self.tabs.retain(|&tab| tab < end);
+    let boxes = self.boxes.partition_point(|entry| entry.unit < unit);
+    let dropped = self.boxes.drain(boxes..).map(|entry| entry.item);
+    self.dropped_boxes.splice(0..0, dropped);
+  }
+
+  pub(in crate::layout_engine::text) fn append_inserted(&mut self, text: &str, item: u32) {
+    let start = u32::try_from(self.text.len()).expect("text fits u32");
+    self.text.push_str(text);
+    let end = u32::try_from(self.text.len()).expect("text fits u32");
+    self.ranges.push(StyledRange {
+      bytes: start..end,
+      item,
+    });
+    let unit = self.map.shown_len;
+    self.map.segments.push(Segment {
+      norm: Range2 { start, end },
+      units: Range2 {
+        start: unit,
+        end: unit,
+      },
+      kind: SegmentKind::Inserted,
+    });
+  }
+
   pub(in crate::layout_engine::text) fn splice(
     &mut self,
     insertions: Vec<Insertion>,
@@ -1588,6 +1634,49 @@ mod tests {
         first_line_only: true,
       },
     );
+  }
+
+  #[test]
+  fn a_length_cut_keeps_the_units_before_it_and_an_appended_text_has_none() {
+    let style = RunStyle::default();
+    let items = [
+      run(&style, "aé😀x"),
+      atom(0),
+      atom(1),
+      masked(&style, "b😀c"),
+      run(&style, " d"),
+    ];
+    let verbatim = WhiteSpaceProcessing::Verbatim {
+      first_line_only: false,
+    };
+    let whole = super::normalize(&items, verbatim).0;
+    let source_len = whole.map.source_len();
+    for unit in 0..source_len {
+      let end = whole.map.unit_to_byte(&whole.text, unit).unwrap();
+      let mut cut = super::normalize(&items, verbatim).0;
+      cut.cut_at(unit);
+      assert_eq!(cut.text, whole.text[..end as usize]);
+      assert_eq!(cut.boxes.len() + cut.dropped_boxes.len(), 2);
+      assert!(cut.boxes.iter().all(|entry| entry.unit < unit));
+      cut.append_inserted("...", 9);
+      let kept = cut.map.shown_len();
+      let inside_a_pair = [3, 9].contains(&unit);
+      assert_eq!(kept, unit - u32::from(inside_a_pair), "cut at {unit}");
+      assert_eq!(cut.map.source_len(), source_len);
+      assert_eq!(cut.map.unit_to_byte(&cut.text, kept), None);
+      for byte in (0..end).filter(|&at| whole.text.is_char_boundary(at as usize)) {
+        let expected = whole.map.byte_to_unit(&whole.text, byte);
+        assert_eq!(cut.map.byte_to_unit(&cut.text, byte), expected);
+        assert_eq!(
+          cut.map.unit_to_byte(&cut.text, expected),
+          whole.map.unit_to_byte(&whole.text, expected)
+        );
+      }
+      for dot in 0..3 {
+        assert_eq!(cut.map.byte_to_unit(&cut.text, end + dot), kept);
+        assert_eq!(cut.map.unit_before(&cut.text, end + dot + 1), kept);
+      }
+    }
   }
 
   #[test]

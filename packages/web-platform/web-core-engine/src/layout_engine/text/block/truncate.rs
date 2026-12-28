@@ -5,12 +5,15 @@
 //! Cut computation for `text-maxline` / `text-maxlength` truncation.
 //!
 //! The algorithm is the web reference implementation's slow path
-//! (`XTextTruncation.ts`), verified against its source, including how the
-//! maxline and maxlength candidates combine and which marker shows. All cut
-//! arithmetic runs against the line's *visible* end, matching the web's
-//! rect-derived line ranges. Retreat works at cluster granularity rather than
-//! the web's raw UTF-16 stepping, so a cut never splits a surrogate pair or
-//! grapheme, which deviates from the web.
+//! (`XTextTruncation.ts`), verified against its source, including which marker
+//! shows. All cut arithmetic runs against the line's *visible* end, matching
+//! the web's rect-derived line ranges. Retreat works at cluster granularity
+//! rather than the web's raw UTF-16 stepping, so a cut never splits a surrogate
+//! pair or grapheme, which deviates from the web.
+//!
+//! `text-maxlength` follows native Lynx instead: the text is cut, and its dots
+//! appended, before the paragraph is shaped, so every cut here is one of that
+//! text. The web counts the lines of the uncut text.
 
 use parley::Layout;
 
@@ -52,6 +55,7 @@ pub(in crate::layout_engine::text::block) fn plan(
   ranges: &[StyledRange],
   slots: &[BoxAt],
   style: &BlockStyle,
+  content_end: u32,
   maxline_overflow: bool,
   has_truncation: bool,
   truncation_width: Option<f32>,
@@ -59,7 +63,9 @@ pub(in crate::layout_engine::text::block) fn plan(
   width: Option<f32>,
 ) -> Option<CutPlan> {
   let last = *natural_lines.last()?;
-  let consumed_end = last.consumed_end;
+  let dots_on_last = last
+    .end_byte
+    .saturating_sub(content_end.max(last.start_byte));
 
   let mut truncation_visible = false;
   let mut maxline_dots = None;
@@ -81,13 +87,13 @@ pub(in crate::layout_engine::text::block) fn plan(
         )
       }
     } else if style.overflow == TextOverflow::Ellipsis {
-      let units = last.end_unit - last.start_unit;
+      let units = last.end_unit - last.start_unit + dots_on_last;
       if units < ELLIPSIS_UNITS {
         maxline_dots = Some(units);
         last.start_unit
       } else {
         maxline_dots = Some(ELLIPSIS_UNITS);
-        last.end_unit - ELLIPSIS_UNITS
+        last.end_unit + dots_on_last - ELLIPSIS_UNITS
       }
     } else {
       last.end_unit
@@ -96,23 +102,16 @@ pub(in crate::layout_engine::text::block) fn plan(
     None
   };
 
-  let maxchars_cut = style
-    .max_chars
-    .filter(|&max_chars| max_chars < consumed_end);
-
   let overflow_cut = overflow_cut.map(|cut| {
     truncation_visible |= cut.truncation_visible;
     cut.unit
   });
 
-  let cut_unit = [maxline_cut, maxchars_cut, overflow_cut]
-    .into_iter()
-    .flatten()
-    .min()?;
+  let cut_unit = [maxline_cut, overflow_cut].into_iter().flatten().min()?;
 
   let cut_byte = map
     .unit_to_byte(text, cut_unit)
-    .unwrap_or_else(|| u32::try_from(text.len()).expect("text fits u32"));
+    .unwrap_or_else(|| content_end.max(last.start_byte));
 
   let tail = if truncation_visible {
     Tail::Truncation
@@ -130,13 +129,7 @@ pub(in crate::layout_engine::text::block) fn plan(
 
   let cut_line = natural_lines
     .iter()
-    .position(|line| {
-      if tail == Tail::None && maxchars_cut == Some(cut_unit) {
-        line.consumed_end >= cut_unit
-      } else {
-        line.consumed_end > cut_unit
-      }
-    })
+    .position(|line| line.consumed_end > cut_unit)
     .unwrap_or(natural_lines.len() - 1);
 
   Some(CutPlan {

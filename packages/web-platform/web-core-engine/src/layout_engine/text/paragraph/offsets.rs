@@ -23,6 +23,7 @@ pub struct OffsetMap<'a> {
   cut_byte: usize,
   boxes: &'a [BoxAt],
   shown_boxes: usize,
+  length_cut: bool,
 }
 
 impl core::fmt::Debug for OffsetMap<'_> {
@@ -50,7 +51,13 @@ impl<'a> OffsetMap<'a> {
       cut_byte,
       boxes,
       shown_boxes: shown_boxes.min(boxes.len()),
+      length_cut: false,
     }
+  }
+
+  pub(in crate::layout_engine::text) const fn cut_for_length(mut self, cut: bool) -> Self {
+    self.length_cut = cut;
+    self
   }
 
   #[must_use]
@@ -75,7 +82,7 @@ impl<'a> OffsetMap<'a> {
 
   #[must_use]
   pub const fn truncated(&self) -> bool {
-    self.cut_byte < self.text.len() || self.shown_boxes < self.boxes.len()
+    self.length_cut || self.cut_byte < self.text.len() || self.shown_boxes < self.boxes.len()
   }
 
   #[must_use]

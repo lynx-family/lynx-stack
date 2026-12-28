@@ -27,14 +27,7 @@ impl TextBlock {
   }
 
   fn displayed(&self) -> Displayed<'_, LineInfo> {
-    let block = &self.paragraph.content.block;
-    let (cut_byte, content_slots) = self
-      .expect_result()
-      .display
-      .as_ref()
-      .map_or((block.text.len(), block.boxes.len()), |part| {
-        (part.cut_byte as usize, part.content_slots)
-      });
+    let (cut_byte, content_slots) = self.shown_content();
     Displayed {
       layout: self.display(),
       lines: self.lines(),

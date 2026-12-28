@@ -318,9 +318,325 @@ fn maxlength_cuts_without_backing_off_and_keeps_three_dots() {
   assert!(block.truncated());
   let lines = block.lines();
   assert_eq!(lines.len(), 1);
-  assert_eq!((lines[0].source_start, lines[0].source_end), (0, 9));
-  assert_eq!(lines[0].ellipsis_count, 5);
+  assert_eq!((lines[0].source_start, lines[0].source_end), (0, 4));
+  assert_eq!(lines[0].ellipsis_count, 0);
   assert_close(block.size().width, 70.0);
+}
+
+fn shown_lines(block: &TextBlock) -> Vec<String> {
+  use crate::layout_engine::text::paragraph::LineItem;
+  let lines = block.laid_out();
+  lines
+    .lines()
+    .map(|line| {
+      line
+        .items()
+        .map(|item| match item {
+          LineItem::Run(run) => run.text(),
+          LineItem::Box(_) => "#",
+        })
+        .collect()
+    })
+    .collect()
+}
+
+fn reported_lines(block: &TextBlock) -> Vec<(u32, u32, u32)> {
+  block
+    .lines()
+    .iter()
+    .map(|line| (line.source_start, line.source_end, line.ellipsis_count))
+    .collect()
+}
+
+type LengthCutCase = (
+  &'static str,
+  u32,
+  Option<u32>,
+  TextOverflow,
+  f32,
+  &'static [&'static str],
+  &'static [(u32, u32, u32)],
+);
+
+const LENGTH_CUTS: [LengthCutCase; 11] = [
+  (
+    "a b cccccccccccc",
+    3,
+    None,
+    TextOverflow::Ellipsis,
+    40.0,
+    &["a ", "b..."],
+    &[(0, 1, 0), (2, 3, 0)],
+  ),
+  (
+    "a b cccccccccccc",
+    3,
+    None,
+    TextOverflow::Ellipsis,
+    60.0,
+    &["a b..."],
+    &[(0, 3, 0)],
+  ),
+  (
+    "a b cccccccccccc",
+    3,
+    None,
+    TextOverflow::Clip,
+    10.0,
+    &["a ", "b"],
+    &[(0, 1, 0), (2, 3, 0)],
+  ),
+  (
+    "a b cccccccccccc",
+    3,
+    Some(1),
+    TextOverflow::Ellipsis,
+    40.0,
+    &["."],
+    &[(0, 1, 1)],
+  ),
+  (
+    "a b cccccccccccc",
+    3,
+    Some(2),
+    TextOverflow::Ellipsis,
+    40.0,
+    &["a ", "b..."],
+    &[(0, 1, 0), (2, 3, 0)],
+  ),
+  (
+    "aaaaaabbbb",
+    6,
+    Some(2),
+    TextOverflow::Ellipsis,
+    40.0,
+    &["aaaa", "a..."],
+    &[(0, 4, 0), (4, 6, 1)],
+  ),
+  (
+    "aaaabbbb",
+    4,
+    None,
+    TextOverflow::Ellipsis,
+    40.0,
+    &["aaaa", "..."],
+    &[(0, 4, 0), (4, 4, 0)],
+  ),
+  (
+    "aaaabbbb",
+    4,
+    Some(5),
+    TextOverflow::Ellipsis,
+    10.0,
+    &["a", "a", "a", "a", "."],
+    &[(0, 1, 0), (1, 2, 0), (2, 3, 0), (3, 4, 0), (4, 4, 0)],
+  ),
+  (
+    "aaaabbbb",
+    4,
+    Some(6),
+    TextOverflow::Ellipsis,
+    10.0,
+    &["a", "a", "a", "a", ".", "."],
+    &[
+      (0, 1, 0),
+      (1, 2, 0),
+      (2, 3, 0),
+      (3, 4, 0),
+      (4, 4, 0),
+      (4, 4, 0),
+    ],
+  ),
+  (
+    "aa bbbb",
+    3,
+    None,
+    TextOverflow::Clip,
+    40.0,
+    &["aa "],
+    &[(0, 2, 0)],
+  ),
+  (
+    "a\u{1F642}b",
+    2,
+    None,
+    TextOverflow::Ellipsis,
+    100.0,
+    &["a..."],
+    &[(0, 1, 0)],
+  ),
+];
+
+#[test]
+fn a_text_cut_for_length_shows_the_whole_cut_text_at_every_width() {
+  let style = ahem_style();
+  let mut context = text_context();
+  for (text, max_chars, max_lines, overflow, width, shown, reported) in LENGTH_CUTS {
+    let block = laid_out(
+      &mut context,
+      BlockStyle {
+        max_chars: Some(max_chars),
+        max_lines: max_lines.and_then(core::num::NonZeroU32::new),
+        overflow,
+        ..BlockStyle::default()
+      },
+      &[run(&style, text)],
+      None,
+      Some(width),
+    );
+    let case = format!("{text:?} cut at {max_chars}, {max_lines:?} lines, {width} wide");
+    assert_eq!(shown_lines(&block), shown, "{case}");
+    assert_eq!(reported_lines(&block), reported, "{case}");
+  }
+}
+
+#[test]
+fn a_text_cut_for_length_lays_out_as_the_text_it_shows() {
+  let style = ahem_style();
+  let mut context = text_context();
+  for text in [
+    "a b cccccccccccc",
+    "aaaa aaaa bb cccc",
+    "aaaaaaaaaaaa",
+    "a\nbb cc\ndd e",
+  ] {
+    for max_chars in 1..u32::try_from(text.len()).expect("fits") {
+      for (overflow, dots) in [(TextOverflow::Clip, ""), (TextOverflow::Ellipsis, "...")] {
+        for text_wrap in [TextWrap::Wrap, TextWrap::NoWrap] {
+          if text_wrap == TextWrap::NoWrap && text.contains('\n') {
+            continue;
+          }
+          for max_lines in [None, Some(1), Some(2), Some(3)] {
+            let plain = BlockStyle {
+              max_lines: max_lines.and_then(core::num::NonZeroU32::new),
+              overflow,
+              text_wrap,
+              ..BlockStyle::default()
+            };
+            let limited = BlockStyle {
+              max_chars: Some(max_chars),
+              ..plain.clone()
+            };
+            let shown = format!("{}{dots}", &text[..max_chars as usize]);
+            let mut cut = TextBlock::new(&mut context, limited, &[run(&style, text)], None);
+            let mut whole = TextBlock::new(&mut context, plain, &[run(&style, &shown)], None);
+            let case = format!("{shown:?} {text_wrap:?} {max_lines:?} {overflow:?}");
+            for indent in [0.0, 5.0] {
+              let widths =
+                [&mut cut, &mut whole].map(|block| block.min_content_width(&mut context, indent));
+              assert!(
+                (widths[0] - widths[1]).abs() <= EPSILON,
+                "{case}: {widths:?}"
+              );
+              for width in [
+                None,
+                Some(10.0),
+                Some(30.0),
+                Some(40.0),
+                Some(70.0),
+                Some(500.0),
+              ] {
+                let at = BlockConstraint::new(width, indent);
+                let case = format!("{case} {width:?} {indent}");
+                assert_eq!(
+                  cut.commit(&mut context, at),
+                  whole.commit(&mut context, at),
+                  "{case}"
+                );
+                assert_eq!(shown_lines(&cut), shown_lines(&whole), "{case}");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn a_source_range_of_a_text_cut_for_length_has_a_box_on_each_line_that_shows_it() {
+  let style = ahem_style();
+  let mut context = text_context();
+  let block = laid_out(
+    &mut context,
+    BlockStyle {
+      max_chars: Some(3),
+      overflow: TextOverflow::Ellipsis,
+      ..BlockStyle::default()
+    },
+    &[run(&style, "a b cccccccccccc")],
+    None,
+    Some(40.0),
+  );
+  let on = |top| Rect::new(Point::new(0.0, top), Size::new(10.0, 10.0));
+  assert_eq!(block.range_boxes(0, 16), Some(vec![on(0.0), on(10.0)]));
+  assert_eq!(block.range_boxes(3, 16), Some(Vec::new()));
+  assert_eq!(block.range_boxes(3, 17), None);
+  let map = block.offset_map();
+  assert!(map.truncated());
+  assert_eq!((map.source_len(), map.cut_byte()), (16, 3));
+  assert_eq!([2, 3, 5].map(|byte| map.byte_to_unit(byte)), [2, 3, 3]);
+  assert_eq!(
+    [2, 3, 4].map(|unit| map.unit_to_byte_or_end(unit)),
+    [Some(2), Some(3), None]
+  );
+}
+
+#[test]
+fn a_min_content_width_of_a_text_cut_for_length_covers_boxes_and_dots() {
+  let small = ahem_style();
+  let large = RunStyle {
+    font_size: 20.0,
+    ..ahem_style()
+  };
+  let mut context = text_context();
+  let items = [
+    run(&small, "a "),
+    atom(1, 55.0, 10.0, VerticalAlign::Baseline),
+    run(&small, " "),
+    run(&large, "bccccccccc"),
+  ];
+  let style = |max_chars, max_lines| BlockStyle {
+    max_chars,
+    max_lines: core::num::NonZeroU32::new(max_lines),
+    overflow: TextOverflow::Ellipsis,
+    ..BlockStyle::default()
+  };
+  for (max_chars, max_lines, min) in [
+    (None, 0, 200.0),
+    (Some(5), 0, 80.0),
+    (Some(5), 1, 80.0),
+    (Some(2), 0, 30.0),
+    (Some(14), 0, 200.0),
+  ] {
+    let mut block = TextBlock::new(&mut context, style(max_chars, max_lines), &items, None);
+    assert_close(block.min_content_width(&mut context, 0.0), min);
+  }
+  let mut block = TextBlock::new(&mut context, style(Some(3), 0), &items, None);
+  block.min_content_width(&mut context, 0.0);
+  block.set_box_size(1, Size::new(75.0, 10.0), None);
+  assert_close(block.min_content_width(&mut context, 0.0), 75.0);
+}
+
+#[test]
+fn truncation_content_shows_only_when_the_text_cut_for_length_exceeds_the_lines() {
+  let style = ahem_style();
+  let mut context = text_context();
+  for (max_chars, shown) in [(3, &["a b"][..]), (12, &["aXX"][..])] {
+    let block = laid_out(
+      &mut context,
+      BlockStyle {
+        max_chars: Some(max_chars),
+        max_lines: core::num::NonZeroU32::new(1),
+        ..BlockStyle::default()
+      },
+      &[run(&style, "a b cccccccccccc")],
+      Some(&[run(&style, "XX")]),
+      Some(40.0),
+    );
+    assert_eq!(shown_lines(&block), shown);
+    assert_eq!(block.truncation_visible(), max_chars == 12);
+  }
 }
 
 #[test]
@@ -364,7 +680,7 @@ fn the_earlier_of_maxlength_and_maxline_wins() {
     Some(50.0),
   );
   assert_eq!(maxlength_wins.lines().len(), 1);
-  assert_eq!(maxlength_wins.lines()[0].ellipsis_count, 2);
+  assert_eq!(reported_lines(&maxlength_wins), [(0, 2, 0)]);
 
   let maxline_wins = laid_out(
     &mut context,
@@ -844,7 +1160,6 @@ fn max_chars_zero_cuts_everything() {
   );
   assert!(ellipsis.truncated());
   assert_eq!(ellipsis.lines().len(), 1);
-  assert_eq!(ellipsis.lines()[0].ellipsis_count, 4);
   assert_close(ellipsis.size().width, 30.0);
 
   let clip = laid_out(
@@ -858,9 +1173,8 @@ fn max_chars_zero_cuts_everything() {
     None,
   );
   assert!(clip.truncated());
-  assert_eq!(clip.lines().len(), 1);
-  assert_close(clip.size().width, 0.0);
-  assert_close(clip.lines()[0].height, 10.0);
+  assert_eq!(clip.lines(), []);
+  assert_eq!(clip.size(), Size::new(0.0, 0.0));
 
   let beyond = laid_out(
     &mut context,
@@ -893,10 +1207,9 @@ fn a_maxlength_cut_inside_a_surrogate_pair_rounds_down() {
   );
 
   assert!(block.truncated());
-  assert_eq!(block.lines()[0].ellipsis_count, 2);
   assert_eq!(
     (block.lines()[0].source_start, block.lines()[0].source_end),
-    (0, 4)
+    (0, 1)
   );
 }
 
@@ -999,7 +1312,7 @@ fn a_cut_between_adjacent_boxes_keeps_the_earlier_one() {
   let (_, origin, _) = visible_box(&block, 1);
   assert_close(origin.x, 10.0);
   assert_hidden(&block, 2);
-  assert_eq!(block.lines()[0].ellipsis_count, 1);
+  assert_eq!(reported_lines(&block), [(0, 2, 0)]);
 }
 
 #[test]
@@ -1025,7 +1338,7 @@ fn a_box_directly_before_the_cut_survives_it() {
 
   let (_, origin, _) = visible_box(&block, 9);
   assert_close(origin.x, 20.0);
-  assert_eq!(block.lines()[0].ellipsis_count, 2);
+  assert_eq!(reported_lines(&block), [(0, 3, 0)]);
   assert!(
     !block
       .boxes()
@@ -1233,7 +1546,7 @@ fn the_strut_line_is_only_for_empty_content() {
     Some(50.0),
   );
   assert_eq!(block.lines().len(), 2);
-  for keeps in [true, false] {
+  for (keeps, lines, height) in [(true, 1, 10.0), (false, 0, 0.0)] {
     let block = laid_out(
       &mut context,
       BlockStyle {
@@ -1246,8 +1559,8 @@ fn the_strut_line_is_only_for_empty_content() {
       Some(50.0),
     );
     assert!(block.truncated());
-    assert_eq!(block.lines().len(), 1, "keeps {keeps}");
-    assert_eq!(block.size(), Size::new(0.0, 10.0), "keeps {keeps}");
+    assert_eq!(block.lines().len(), lines, "keeps {keeps}");
+    assert_eq!(block.size(), Size::new(0.0, height), "keeps {keeps}");
   }
 
   let block = laid_out(
@@ -1372,10 +1685,8 @@ fn a_maxlength_cut_on_a_wrapped_box_keeps_the_dots() {
 
   assert!(block.truncated());
   assert_hidden(&block, 5);
-  let lines = block.lines();
-  assert_eq!(lines.len(), 2);
-  assert_eq!((lines[1].source_start, lines[1].source_end), (2, 3));
-  assert_eq!(lines[1].ellipsis_count, 1);
+  assert_eq!(shown_lines(&block), ["aa", "..", "."]);
+  assert_eq!(reported_lines(&block), [(0, 2, 0), (2, 2, 0), (2, 2, 0)]);
   let display = block.display();
   let styles = 0..u16::try_from(display.styles().len()).expect("fits");
   assert!(

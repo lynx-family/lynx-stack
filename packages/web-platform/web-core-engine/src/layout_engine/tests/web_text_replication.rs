@@ -352,7 +352,7 @@ fn maxlength_cuts_the_flattened_run_and_tails_it_with_three_dots() {
 
     let block = laid_out(&mut context, style(TextOverflow::Clip), &items, None, None);
     assert_eq!(block.truncated(), max_chars < source_len, "row {row}");
-    assert_eq!(block.lines().len(), 1, "row {row}");
+    assert_eq!(block.lines().len(), usize::from(max_chars > 0), "row {row}");
     assert!(
       !has_ellipsis(&sources(&block)),
       "row {row} appends no dots without `text-overflow: ellipsis`",
@@ -394,10 +394,6 @@ fn tail_color_convert_false_splices_the_dots_into_the_cut_run() {
 
     let block = laid_out(&mut context, style(TextOverflow::Clip), &items, None, None);
     assert_close(block.size().width, untailed);
-    assert_close(
-      block.line_advance(0),
-      if row == 'i' { 50.0 } else { untailed },
-    );
     assert!(
       !has_ellipsis(&sources(&block)),
       "row {row} splices in no dots without `text-overflow: ellipsis`",

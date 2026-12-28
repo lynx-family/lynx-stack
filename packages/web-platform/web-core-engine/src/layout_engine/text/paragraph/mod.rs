@@ -297,18 +297,6 @@ impl<S: Copy> ParagraphRoot<S> {
 }
 
 impl<S: Copy, A: Additions> Paragraph<S, A> {
-  pub(in crate::layout_engine::text) fn new(
-    context: &mut TextContext,
-    breaking: RunBreaking<'_>,
-    processing: WhiteSpaceProcessing,
-    items: &[InlineItem<'_>],
-    source: fn(u32) -> S,
-    root: ParagraphRoot<S>,
-  ) -> Self {
-    let (flow, _) = Flow::build(items, processing);
-    Self::from_flow(context, breaking, processing, flow, source, root)
-  }
-
   pub(in crate::layout_engine::text) fn from_flow(
     context: &mut TextContext,
     breaking: RunBreaking<'_>,

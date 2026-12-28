@@ -64,6 +64,8 @@ impl BlockStyle {
     built_strut: Option<&RunStyle>,
   ) -> bool {
     self.text_wrap == built.text_wrap
+      && self.max_chars == built.max_chars
+      && (self.max_chars.is_none() || self.overflow == built.overflow)
       && self.word_break == built.word_break
       && self.strut_line_when_empty == built.strut_line_when_empty
       && match &self.strut {

@@ -19,7 +19,8 @@
 //! re-shaping, except where a preserved tab moves to a different stop. A
 //! truncating layout shapes one extra display layout. Changed text or styles
 //! mean a new [`TextBlock`]; there is no in-place path, matching parley's own
-//! mutability contract.
+//! mutability contract. A changed `text-maxlength` changes the text: the
+//! content is cut to it, with its dots appended, before it is shaped.
 
 mod range;
 mod style;
@@ -122,9 +123,16 @@ pub struct TextBlock {
   style: BlockStyle,
   paragraph: Paragraph<SourceItem>,
   truncation: Option<Box<TruncationFlow>>,
+  length_cut: Option<LengthCut>,
   result: Option<LayoutResult>,
   memo: BreakMemo,
   dots_width: Option<(u32, f32)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LengthCut {
+  content_end: u32,
+  dots_of: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -157,11 +165,13 @@ impl TextBlock {
       direction: parley::BaseDirection::Auto,
       strut_line_when_empty: block_style.strut_line_when_empty,
     };
-    let paragraph = Paragraph::new(
+    let (mut flow, _) = Flow::build(items, block_style.processing(true));
+    let length_cut = cut_for_length(&mut flow, &block_style, truncation.is_some());
+    let paragraph = Paragraph::from_flow(
       context,
       RunBreaking::Uniform(block_style.breaking()),
       block_style.processing(true),
-      items,
+      flow,
       SourceItem::Content,
       root,
     );
@@ -197,6 +207,7 @@ impl TextBlock {
       style: block_style,
       paragraph,
       truncation,
+      length_cut,
       result: None,
       memo: BreakMemo::new(),
       dots_width: None,
@@ -223,10 +234,8 @@ impl TextBlock {
     style: &BlockStyle,
     runs: impl IntoIterator<Item = &'a RunStyle>,
   ) -> bool {
-    let built = self
-      .paragraph
-      .content
-      .items
+    let content = &self.paragraph.content;
+    let built = content.items[..content.block.item_units.len()]
       .iter()
       .chain(
         self
@@ -470,11 +479,7 @@ impl TextBlock {
         width - metrics.indent,
       )
     };
-    let length_cut = self
-      .style
-      .max_chars
-      .filter(|&units| units < line.consumed_end && self.truncation.is_none());
-    if length_cut.is_none() && visible_advance <= width + shape::FIT_SLACK {
+    if visible_advance <= width + shape::FIT_SLACK {
       return None;
     }
 
@@ -519,7 +524,7 @@ impl TextBlock {
     if self.style.overflow != TextOverflow::Ellipsis {
       return None;
     }
-    let mut unit = length_cut.map_or(fit, |cut| cut.min(fit));
+    let mut unit = fit;
     let mut item = self.dots_item_at(unit)?;
     loop {
       let dots = self.measure_dots(context, item);
@@ -549,7 +554,7 @@ impl TextBlock {
     let cut_byte = block
       .map
       .unit_to_byte(&block.text, unit)
-      .unwrap_or_else(|| u32::try_from(block.text.len()).expect("text fits u32"));
+      .unwrap_or_else(|| self.content_end());
     truncate::dots_item(&block.ranges, cut_byte)
   }
 
@@ -745,17 +750,29 @@ impl TextBlock {
       .map_or(&self.paragraph.natural, |part| &part.layout)
   }
 
+  fn content_end(&self) -> u32 {
+    self.length_cut.map_or_else(
+      || u32::try_from(self.paragraph.content.block.text.len()).expect("text fits u32"),
+      |cut| cut.content_end,
+    )
+  }
+
+  fn shown_content(&self) -> (usize, usize) {
+    let display = self.expect_result().display.as_ref();
+    let end = self.content_end();
+    display.map_or(
+      (end as usize, self.paragraph.content.block.boxes.len()),
+      |part| (part.cut_byte.min(end) as usize, part.content_slots),
+    )
+  }
+
   #[must_use]
   pub fn offset_map(&self) -> OffsetMap<'_> {
     let block = &self.paragraph.content.block;
-    let (cut_byte, shown_boxes) = self
-      .expect_result()
-      .display
-      .as_ref()
-      .map_or((block.text.len(), block.boxes.len()), |part| {
-        (part.cut_byte as usize, part.content_slots)
-      });
-    OffsetMap::new(&block.text, &block.map, cut_byte, &block.boxes, shown_boxes)
+    let (cut_byte, shown_boxes) = self.shown_content();
+    let text = &block.text[..self.content_end() as usize];
+    OffsetMap::new(text, &block.map, cut_byte, &block.boxes, shown_boxes)
+      .cut_for_length(self.length_cut.is_some())
   }
 
   #[must_use]
@@ -775,7 +792,16 @@ impl TextBlock {
       .display
       .as_ref()
       .map_or(&self.paragraph.natural_sources, |part| &part.sources);
-    sources[usize::from(style_index)]
+    let dots = u32::try_from(self.paragraph.content.block.item_units.len());
+    match (sources[usize::from(style_index)], self.length_cut) {
+      (
+        SourceItem::Content(item) | SourceItem::Ellipsis { item },
+        Some(LengthCut {
+          dots_of: Some(of), ..
+        }),
+      ) if dots == Ok(item) => SourceItem::Ellipsis { item: of },
+      (source, _) => source,
+    }
   }
 
   #[must_use]
@@ -854,9 +880,12 @@ impl Retained for TextBlock {
       return;
     }
 
-    let more_content = natural_lines
-      .last()
-      .is_some_and(|line| line.consumed_end < self.paragraph.content.block.map.shown_len());
+    let block = &self.paragraph.content.block;
+    let content_end = self.content_end();
+    let more_content = natural_lines.last().is_some_and(|line| {
+      line.consumed_end < block.map.shown_len()
+        || (self.length_cut.is_some() && (line.end_byte as usize) < block.text.len())
+    });
 
     let truncation_width = if more_content && self.truncation.is_some() {
       Some(self.measure_truncation(context))
@@ -874,6 +903,7 @@ impl Retained for TextBlock {
       &self.paragraph.content.block.ranges,
       &self.paragraph.content.block.boxes,
       &self.style,
+      content_end,
       more_content,
       self.truncation.is_some(),
       truncation_width,
@@ -902,6 +932,34 @@ impl Retained for TextBlock {
     (result.constraint.max_advance().is_none() && result.display.is_none())
       .then(|| self.paragraph.natural.width())
   }
+}
+
+fn cut_for_length(
+  content: &mut Flow,
+  style: &BlockStyle,
+  has_truncation: bool,
+) -> Option<LengthCut> {
+  let max_chars = style.max_chars?;
+  let content_end = content
+    .block
+    .map
+    .unit_to_byte(&content.block.text, max_chars)?;
+  let dots_of = (!has_truncation && style.overflow == TextOverflow::Ellipsis)
+    .then(|| truncate::dots_item(&content.block.ranges, content_end))
+    .flatten();
+  content.block.cut_at(max_chars);
+  if let Some(item) = dots_of {
+    let dots = u32::try_from(content.items.len()).expect("item count fits u32");
+    content.items.push(OwnedItem::Run {
+      style: content.run_style(item).clone(),
+      hanging: parley::WhiteSpaceCollapse::Collapse,
+    });
+    content.block.append_inserted(DOTS, dots);
+  }
+  Some(LengthCut {
+    content_end,
+    dots_of,
+  })
 }
 
 fn reported_line<'a>(
@@ -1030,7 +1088,7 @@ impl TextBlock {
 #[cfg(test)]
 impl TextBlock {
   pub(crate) fn truncated(&self) -> bool {
-    self.expect_result().display.is_some()
+    self.length_cut.is_some() || self.expect_result().display.is_some()
   }
 
   pub(crate) fn truncation_visible(&self) -> bool {
@@ -1305,25 +1363,6 @@ mod tests {
   fn a_truncated_max_content_answer_is_no_other_widths_answer() {
     let mut context = text_context();
     let style = ahem_style();
-    let items = [ahem_run("aaaa aaaa", &style)];
-
-    let maxlength = BlockStyle {
-      max_chars: Some(4),
-      overflow: TextOverflow::Ellipsis,
-      ..BlockStyle::default()
-    };
-    let mut block = TextBlock::new(&mut context, maxlength, &items, None);
-    let max_content = block.probe(&mut context, BlockConstraint::new(None, 0.0));
-    assert!(block.truncated());
-    assert!(max_content.size.width < 90.0);
-    block.probe(
-      &mut context,
-      BlockConstraint::new(Some(max_content.size.width), 0.0),
-    );
-    assert_eq!(block.break_count(), 2);
-    block.commit(&mut context, BlockConstraint::new(Some(200.0), 0.0));
-    assert_eq!(block.break_count(), 3);
-
     let first_line = [ahem_run("Hi\nthere", &style)];
     let tail = [ahem_run("XXXX", &style)];
     let maxline = BlockStyle {
@@ -1339,6 +1378,40 @@ mod tests {
     );
     assert_eq!(block.break_count(), 2);
     assert!(!block.truncation_visible());
+  }
+
+  #[test]
+  fn a_text_cut_for_length_is_shaped_once() {
+    let mut context = text_context();
+    let style = ahem_style();
+    let block = |context: &mut TextContext, max_chars| {
+      TextBlock::new(
+        context,
+        BlockStyle {
+          max_chars,
+          overflow: TextOverflow::Ellipsis,
+          ..BlockStyle::default()
+        },
+        &[ahem_run("aaaa aaaa", &style)],
+        None,
+      )
+    };
+    for (max_chars, cut, width) in [
+      (Some(4), true, 70.0),
+      (Some(9), false, 90.0),
+      (None, false, 90.0),
+    ] {
+      let shapes = context.shape_count();
+      let mut block = block(&mut context, max_chars);
+      let max_content = block.probe(&mut context, BlockConstraint::new(None, 0.0));
+      assert!((max_content.size.width - width).abs() < f32::EPSILON);
+      assert_eq!(block.truncated(), cut);
+      block.commit(&mut context, BlockConstraint::new(Some(width), 0.0));
+      assert_eq!(block.break_count(), 1, "{max_chars:?}");
+      block.commit(&mut context, BlockConstraint::new(Some(40.0), 0.0));
+      block.min_content_width(&mut context, 0.0);
+      assert_eq!(context.shape_count() - shapes, 1, "{max_chars:?}");
+    }
   }
 
   #[test]
