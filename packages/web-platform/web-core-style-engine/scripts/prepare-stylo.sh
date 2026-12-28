@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Writes the patched stylo sources next to the committed manifest in
-# vendor/stylo, where the root Cargo.toml's [patch.crates-io] entry reads them.
+# packages/web-platform/vendor/stylo, where the root Cargo.toml's
+# [patch.crates-io] entry reads them.
 #
 #   prepare-stylo.sh           do nothing when the sources are current
 #   prepare-stylo.sh --force   write them again
@@ -26,7 +27,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 crate_dir="$(dirname "$script_dir")"
 root="$(cd "$crate_dir/../../.." && pwd -P)"
 patches="$crate_dir/patches/stylo"
-out="$root/vendor/stylo"
+out="$root/packages/web-platform/vendor/stylo"
 stamp="$out/.stamp"
 lock="$out/.lock"
 work="$out/.work.$$"
@@ -62,7 +63,7 @@ is_current() {
 }
 
 if [ "$#" -eq 0 ] && is_current; then
-  echo "prepare-stylo: vendor/stylo is current"
+  echo "prepare-stylo: packages/web-platform/vendor/stylo is current"
   exit 0
 fi
 
@@ -94,7 +95,7 @@ locked=1
 echo "$$" > "$lock/pid"
 
 if [ "$#" -eq 0 ] && is_current; then
-  echo "prepare-stylo: vendor/stylo is current"
+  echo "prepare-stylo: packages/web-platform/vendor/stylo is current"
   exit 0
 fi
 
@@ -143,8 +144,9 @@ source_sha256="${source_sha256%% *}"
 [ "$source_sha256" = "$SOURCE_SHA256" ] \
   || die "the files of stylo $VERSION in $(dirname "$source_manifest") have hash $source_sha256, expected $SOURCE_SHA256; if that directory was edited, delete it and run again"
 
-# Without the ceiling, git finds the repository around vendor/stylo, takes the
-# paths in a patch as relative to its root and skips them without an error.
+# Without the ceiling, git finds the repository around
+# packages/web-platform/vendor/stylo, takes the paths in a patch as relative
+# to its root and skips them without an error.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 export GIT_CEILING_DIRECTORIES="$work"
 for name in "${patch_files[@]}"; do
@@ -155,7 +157,7 @@ done
 
 if ! cmp -s "$work/tree/Cargo.toml" "$out/Cargo.toml"; then
   diff -u "$out/Cargo.toml" "$work/tree/Cargo.toml" >&2 || true
-  die "vendor/stylo/Cargo.toml differs from the patched manifest (diff above); correct the committed file or the patch"
+  die "packages/web-platform/vendor/stylo/Cargo.toml differs from the patched manifest (diff above); correct the committed file or the patch"
 fi
 
 # Cargo reads neither file of a path dependency, and a second lock file would
@@ -172,4 +174,4 @@ find "$work/tree" -mindepth 1 -maxdepth 1 -exec mv {} "$out/" \;
 printf '%s\n' "$wanted" > "$work/stamp"
 mv "$work/stamp" "$stamp"
 
-echo "prepare-stylo: wrote stylo $VERSION with ${#patch_files[@]} patches to vendor/stylo"
+echo "prepare-stylo: wrote stylo $VERSION with ${#patch_files[@]} patches to packages/web-platform/vendor/stylo"

@@ -14,7 +14,7 @@ fn is_content_enabled(name: &str) -> bool {
 }
 
 const LYNX_PROPERTY_SEEDS: &str =
-  include_str!("../../../../../vendor/stylo/properties/lynx_properties.txt");
+  include_str!("../../../vendor/stylo/properties/lynx_properties.txt");
 const OMITTED_PROPERTIES: &[&str] = &[
   "-x-auto-font-size",
   "-x-auto-font-size-line-ranges",

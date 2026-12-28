@@ -41,8 +41,9 @@ serde_json = "1.0.151"
 servo_arc = "0.6.0"
 sha-1 = "0.10.1"
 sha2 = "0.11.0"
-# Pinned exactly: `vendor/stylo` replaces this version, see `[patch.crates-io]`.
-# `package` makes the key the crate's name in Rust; the library is named `style`.
+# Pinned exactly: `packages/web-platform/vendor/stylo` replaces this version, see
+# `[patch.crates-io]`. `package` makes the key the crate's name in Rust; the
+# library is named `style`.
 stylo = { version = "=0.25.0", package = "stylo", features = ["lynx"] }
 stylo_dom = "=0.25.0"
 stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
@@ -64,7 +65,8 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 
-# Only the manifest in `vendor/stylo` is committed. The sources are written by
+# Only the manifest in `packages/web-platform/vendor/stylo` is committed. The
+# sources are written by
 # packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh.
 [patch.crates-io]
-stylo = { path = "vendor/stylo" }
+stylo = { path = "packages/web-platform/vendor/stylo" }

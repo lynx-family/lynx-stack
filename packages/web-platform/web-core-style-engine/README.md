@@ -8,8 +8,8 @@ document.
 ## How cargo finds the patched stylo
 
 `[patch.crates-io]` in the root `Cargo.toml` replaces `stylo` with
-`vendor/stylo`. Only `vendor/stylo/Cargo.toml` and its `.gitignore` are
-committed. The sources next to them are generated:
+`packages/web-platform/vendor/stylo`. Only the `Cargo.toml` and the `.gitignore` in
+that directory are committed. The sources next to them are generated:
 
 ```sh
 packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh
@@ -77,7 +77,7 @@ done
 
 Run `prepare-stylo.sh` and the tests afterwards. When a patch changes the
 crate's `Cargo.toml`, copy `Cargo.toml` from the repository above to
-`vendor/stylo/Cargo.toml` as well.
+`packages/web-platform/vendor/stylo/Cargo.toml` as well.
 
 ### Moving to another stylo version
 
@@ -87,7 +87,8 @@ crate's `Cargo.toml`, copy `Cargo.toml` from the repository above to
    Renovate ignores these crates.
 2. Rebase the commits of the repository above onto the new published files and
    write the patches.
-3. Copy the patched `Cargo.toml` to `vendor/stylo/Cargo.toml`.
+3. Copy the patched `Cargo.toml` to
+   `packages/web-platform/vendor/stylo/Cargo.toml`.
 4. Run the script. It stops and prints the hash of the new files. Compare the
    crate with the release it claims to be, then put the hash into
    `SOURCE_SHA256`.

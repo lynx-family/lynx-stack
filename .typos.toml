@@ -10,9 +10,9 @@ extend-exclude = [
   "biome.jsonc",
   "docs/content/*/api/**",
   "packages/lynx/headless-rust-test-runner/fixtures/**",
+  "packages/web-platform/vendor/stylo/**",
   "packages/web-platform/web-core-style-engine/patches/**",
   "packages/web-platform/web-explorer/preinstalled/homepage.json",
-  "vendor/stylo/**",
 ]
 
 [default]
