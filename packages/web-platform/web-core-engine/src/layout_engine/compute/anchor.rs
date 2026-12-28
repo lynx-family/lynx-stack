@@ -724,27 +724,21 @@ impl AnchoredGeometry {
         top: substitute_margin(raw_margin.top, vertical, &mut anchors),
         bottom: substitute_margin(raw_margin.bottom, vertical, &mut anchors),
       },
-      inset: Edges {
-        left: substitute_inset(
-          raw_inset.left,
-          Property::Inset(PhysicalSide::Left),
-          &mut anchors,
-        ),
-        right: substitute_inset(
-          raw_inset.right,
-          Property::Inset(PhysicalSide::Right),
-          &mut anchors,
-        ),
-        top: substitute_inset(
-          raw_inset.top,
-          Property::Inset(PhysicalSide::Top),
-          &mut anchors,
-        ),
-        bottom: substitute_inset(
-          raw_inset.bottom,
-          Property::Inset(PhysicalSide::Bottom),
-          &mut anchors,
-        ),
+      inset: {
+        let mut substitute = |value: &Inset, side: PhysicalSide| {
+          let compensates = anchors.compensates;
+          let inset = substitute_inset(value, Property::Inset(side), &mut anchors);
+          if matches!(inset, Inset::Auto) {
+            anchors.compensates = compensates;
+          }
+          inset
+        };
+        Edges {
+          left: substitute(raw_inset.left, PhysicalSide::Left),
+          right: substitute(raw_inset.right, PhysicalSide::Right),
+          top: substitute(raw_inset.top, PhysicalSide::Top),
+          bottom: substitute(raw_inset.bottom, PhysicalSide::Bottom),
+        }
       },
       placement: AbsolutePlacement {
         area,

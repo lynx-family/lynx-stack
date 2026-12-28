@@ -1700,6 +1700,50 @@ fn compensation_follows_the_three_conditions() {
 }
 
 #[test]
+fn a_failed_inset_calculation_does_not_compensate() {
+  let clamped = |second: &str| {
+    let side = |name: &str| {
+      CalcNode::Anchor(Box::new(GenericAnchorFunction {
+        target_element: scoped(name),
+        side: GenericAnchorSide::Keyword(Side::Right),
+        fallback: Optional::None,
+      }))
+    };
+    Inset::AnchorContainingCalcFunction(LengthPercentage::new_calc(
+      CalcNode::Clamp {
+        min: Box::new(side("")),
+        center: Box::new(side(second)),
+        max: Box::new(CalcNode::Leaf(ComputedLeaf::Length(Length::new(100.0)))),
+      },
+      AllowedNumericType::All,
+    ))
+  };
+  let run = |left: Inset, right: Inset| {
+    let mut tree = with_default_anchor("--a", rect(100.0, 100.0, 50.0, 50.0));
+    let id = place_in(
+      &mut tree,
+      container(300.0, 300.0),
+      TestStyle {
+        inset: edges(inset_auto(), right, inset_auto(), left),
+        ..absolute(10.0, 10.0)
+      },
+      Size::new(10.0, 10.0),
+    );
+    (
+      tree.layout(id).location.x,
+      outcome(&tree, id).compensates.width,
+    )
+  };
+
+  assert_eq!(run(clamped("--a"), inset_auto()), (150.0, true));
+  assert_eq!(run(clamped("--missing"), inset_auto()), (0.0, false));
+  assert_eq!(
+    run(anchor("", Side::Right, None), clamped("--missing")),
+    (150.0, true)
+  );
+}
+
+#[test]
 fn outcome_rectangles_are_in_padding_box_coordinates() {
   let mut tree = with_default_anchor("--a", rect(100.0, 100.0, 100.0, 100.0));
   let id = place_in(
