@@ -79,6 +79,7 @@ interface Instance {
   seq: number;
   main?: SnapshotInstance;
   element?: FiberElement;
+  detached?: boolean;
   background?: BackgroundSnapshotInstance;
   firstFrameWorklets?: PendingMainThreadCall[] | undefined;
   firstFrameIds?: Set<number> | undefined;
@@ -354,6 +355,7 @@ function initialize(): void {
     if (mts) {
       const element = instance.element = __CreateElement('transfer-view', __pageId);
       __SetAttribute(element, 'transfer-id', init.transferId);
+      __SetAttribute(element, 'cacheable', true);
       __AppendElement(__page, element);
       send('__CreateTransfer', init);
       renderMain(instance);
@@ -422,8 +424,10 @@ function initialize(): void {
       if (instance.main) {
         forgetIds(instance.main);
         instance.main.removeChildren();
-        __RemoveElement(__page, instance.element!);
-        __FlushElementTree(__page, {});
+        if (!instance.detached) {
+          __RemoveElement(__page, instance.element!);
+          __FlushElementTree(__page, {});
+        }
       } else if (instance.background) {
         withInstance(instance, () => render(null, instance.background as unknown as ContainerNode));
         instance.background.tearDown();
@@ -498,6 +502,20 @@ function initialize(): void {
     listen(native, '__CreateTransfer', create);
     listen(native, '__UpdateTransfer', updateProps);
     listen(native, '__ReloadTransfer', reloadProps);
+    listen<Scope>(native, '__DetachTransfer', ({ transferId }) => {
+      const instance = instances.get(transferId);
+      if (!instance?.element || instance.detached) return;
+      instance.detached = true;
+      __RemoveElement(__page, instance.element);
+      __FlushElementTree(__page, {});
+    });
+    listen<Scope>(native, '__AttachTransfer', ({ transferId }) => {
+      const instance = instances.get(transferId);
+      if (!instance?.element || !instance.detached) return;
+      instance.detached = false;
+      __AppendElement(__page, instance.element);
+      __FlushElementTree(__page, {});
+    });
     listen<Scope>(native, '__DestroyTransfer', scope => dispose(scope));
     listen<TransferCommit>(lynx.getJSContext(), '__TransferCommit', packet => {
       const instance = instances.get(packet.transferId);
