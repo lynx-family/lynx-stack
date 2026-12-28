@@ -182,6 +182,14 @@ pub(super) fn has_glyph(charmap: &Charmap<'_>, ch: char) -> bool {
   charmap.map(ch).is_some_and(|glyph| glyph != 0)
 }
 
+fn ranged_charmap(font: &QueryFont) -> Option<(&QueryFont, Charmap<'_>)> {
+  Some((font, font.charmap()?))
+}
+
+fn sets((font, charmap): &(&QueryFont, Charmap<'_>), ch: char) -> bool {
+  font.in_unicode_range(ch) && has_glyph(charmap, ch)
+}
+
 fn is_edge_family(family: &FontFamily<'_>) -> bool {
   matches!(family, FontFamily::Single(FontFamilyName::Named(name)) if name == edge_font::FAMILY)
 }
@@ -567,7 +575,7 @@ impl TextContext {
     }
   }
 
-  fn want_emoji(&mut self, span: &str, charmaps: &[Charmap<'_>]) {
+  fn want_emoji(&mut self, span: &str, fonts: &[(&QueryFont, Charmap<'_>)]) {
     let mut missed = String::new();
     let answered: Vec<Charmap<'_>> = self
       .emoji_fonts
@@ -580,10 +588,12 @@ impl TextContext {
       })
       .collect();
     each_emoji_cluster(span, |counted| {
-      let covered = charmaps
+      let covered = fonts
         .iter()
-        .chain(&answered)
-        .any(|charmap| counted.iter().all(|&ch| has_glyph(charmap, ch)));
+        .any(|font| counted.iter().all(|&ch| sets(font, ch)))
+        || answered
+          .iter()
+          .any(|charmap| counted.iter().all(|&ch| has_glyph(charmap, ch)));
       if !covered {
         for &ch in counted {
           if !missed.contains(ch) {
@@ -653,7 +663,7 @@ impl TextContext {
       families.clear();
       resolve_families(&mut self.font.collection, family, &mut families);
       query_fonts(&mut self.font, &families, attributes, &mut fonts);
-      let charmaps: Vec<_> = fonts.iter().filter_map(QueryFont::charmap).collect();
+      let charmaps: Vec<_> = fonts.iter().filter_map(ranged_charmap).collect();
       if emoji {
         self.want_emoji(span, &charmaps);
       }
@@ -675,10 +685,8 @@ impl TextContext {
       let list = self.covered.list(family, attributes);
       for ch in span.chars() {
         if needs_no_glyph(ch)
-          || charmaps
-            .iter()
-            .chain(&answered)
-            .any(|charmap| has_glyph(charmap, ch))
+          || charmaps.iter().any(|font| sets(font, ch))
+          || answered.iter().any(|charmap| has_glyph(charmap, ch))
         {
           if !may_present_emoji(ch) {
             self.covered.note(list, ch);
@@ -938,6 +946,41 @@ mod tests {
 
     cover_in(&mut context, &["Cyrillic"], 400.0, "ab\u{0431}");
     assert_eq!(context.take_font_requests(), [FontRequest::Face(faces[0])]);
+  }
+
+  fn ranged(family: &str, range: core::ops::RangeInclusive<u32>) -> FontFaceDescriptor {
+    FontFaceDescriptor {
+      unicode_range: Some(std::iter::once(range).collect()),
+      ..declared(family)
+    }
+  }
+
+  #[test]
+  fn a_loaded_face_covers_only_the_characters_in_its_unicode_range() {
+    let mut context = requesting_context("uk");
+    for range in [0..=0x7f, 0x400..=0x4ff] {
+      let face = context.declare_font_face(ranged("Split", range));
+      assert_eq!(
+        context.register_font_face(face, FontBlob::from_static(ROBOTO)),
+        1
+      );
+    }
+    cover_in(&mut context, &["Split"], 400.0, "a\u{0431}");
+    assert_eq!(context.take_fallback_requests(), []);
+    assert_eq!(context.take_font_waits(), []);
+
+    cover_in(&mut context, &["Split"], 400.0, "a\u{0431}\u{03b1}");
+    assert_eq!(context.take_fallback_requests(), [(script("Grek"), false)]);
+    assert_eq!(context.take_font_waits(), [fallback_wait("Grek", false)]);
+
+    let face = context.declare_font_face(ranged("Letters", 0..=0x7f));
+    assert_eq!(
+      context.register_font_face(face, FontBlob::from_static(EMOJI_FONT)),
+      1
+    );
+    cover_in(&mut context, &["Letters"], 400.0, "\u{2705}");
+    assert_eq!(context.take_emoji_requests(), "\u{2705}");
+    assert_eq!(context.take_font_waits(), [FontRequest::Emoji]);
   }
 
   #[test]
