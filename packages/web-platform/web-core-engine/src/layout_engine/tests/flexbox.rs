@@ -4996,3 +4996,29 @@ fn a_grid_fits_a_ratio_text() {
     );
   }
 }
+
+#[test]
+fn a_column_takes_the_margins_of_a_text_off_its_width_once() {
+  for alignment in [AlignFlags::START, AlignFlags::CENTER] {
+    let mut tree = TestTree::default();
+    let style = TestStyle {
+      margin: Edges::uniform(support::margin_px(60.0)),
+      ..TestStyle::default()
+    };
+    let text = tree.push_measured_leaf(style, wrapping_text);
+    let container = TestStyle {
+      flex_direction: flex_direction::T::Column,
+      align_items: items(alignment),
+      ..TestStyle::default()
+    };
+    let root = tree.push_flex(container, vec![text]);
+    let known = Size::new(Some(300.0), None);
+    let available = Size::new(AvailableSpace::Definite(300.0), AvailableSpace::MaxContent);
+    let output = perform_layout(&tree, root, known, available);
+    assert_eq!(
+      (tree.layout(text).size, output.size),
+      (Size::new(180.0, 20.0), Size::new(300.0, 140.0)),
+      "{alignment:?}"
+    );
+  }
+}
