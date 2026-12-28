@@ -2,89 +2,85 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { collectHandles, prepareHandles } from './handle.js';
 import type { JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { cardLifetime } from '../card-lifetime.js';
+import { dropFunctionCallReturnIds } from '../thread-function-call/return-value.js';
 
+type Fn = NonNullable<JsFnHandle['_fn']>;
+type Callbacks = Map<number, Fn>;
 const createCounter = () => ({ lastIndex: 0 });
 
-type BackgroundFunctions = Map<number, NonNullable<JsFnHandle['_fn']>>;
-
-/**
- * Every committed worklet needs an identity (including for ref reconciliation).
- * Only its callable background functions need to outlive serialization. Keeping
- * the capture graph here can pin a MainThreadRef that owns the callback on MTS.
- */
-export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> {
+/** A prepared binding may be superseded without ever reaching MTS. Only
+ * publish functions when packing the actual message for the host. */
+export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
   private readonly counter = cardLifetime('backgroundFunctionCtxId', createCounter);
+  private batch?: number[] | undefined;
 
-  add(worklet: Worklet, kind: 'binding' | 'call' = 'binding'): number | undefined {
-    let functions: BackgroundFunctions | undefined;
-
-    // Read every capture once. Method getters can mint a new handle on each
-    // read, and a custom toJSON can hide fields or supply different callbacks.
-    function collect(value: unknown, key: string): unknown {
-      if (value === null || typeof value !== 'object' || '_wvid' in value) {
-        return value;
-      }
-      const { toJSON } = value as { toJSON?: (key: string) => unknown };
-      if (typeof toJSON === 'function') {
-        value = toJSON.call(value, key);
-        if (value === null || typeof value !== 'object') return value;
-      }
-      if ('_jsFnId' in value) {
-        const handle = value as JsFnHandle;
-        if (typeof handle._fn === 'function') {
-          (functions ??= new Map()).set(handle._jsFnId!, handle._fn);
-        }
-        // Preserve compiler-generated handle identity across hydration.
-        if (!('toJSON' in value)) return value;
-      }
-      if (Array.isArray(value)) {
-        // JSON reads array indices directly, regardless of overridden methods.
-        const items: unknown[] = [];
-        items.length = value.length;
-        for (let i = 0; i < items.length; i++) {
-          const item: unknown = value[i];
-          items[i] = typeof item === 'object' ? collect(item, String(i)) : item;
-        }
-        return items;
-      }
-
-      // Match JSON's numeric/string conversion and internal Boolean unboxing.
-      if (value instanceof Number) return Number(value);
-      if (value instanceof String) return String(value);
-      if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
-
-      const result = Object.create(null) as Record<string, unknown>;
-      for (const name of Object.keys(value)) {
-        const child = (value as Record<string, unknown>)[name];
-        // JSON applies toJSON only once per property, even if it returns itself.
-        if (name === 'toJSON' && typeof child === 'function') continue;
-        result[name] = collect(child, name);
-      }
-      return result;
-    }
-
-    if (needsCaptureSnapshot(worklet)) Object.assign(worklet, collect(worklet, ''));
-    if (!functions && kind === 'call') return;
-    const execId = ++this.counter.lastIndex;
-    worklet._execId = execId;
-    if (functions) this.set(execId, functions);
-    return execId;
+  add(ctx: Worklet): number {
+    const id = ++this.counter.lastIndex;
+    ctx._execId = id;
+    if (ctx._jsFn) prepareHandles(ctx, id);
+    return id;
   }
-}
 
-// The compiler emits _c as a plain record. Scalars and opaque refs cannot
-// contain callbacks. Avoid copying these common bindings during hydration.
-function needsCaptureSnapshot(worklet: Worklet): boolean {
-  for (const key in worklet) {
-    if (key === '_wkltId') continue;
-    if (key !== '_c') return true;
-    const captures = worklet._c!;
-    for (const name in captures) {
-      const value = captures[name];
-      if (value !== null && typeof value === 'object' && !('_wvid' in value)) return true;
+  serialize(payload: object): string {
+    let nested: Callbacks | undefined;
+    let groups: Map<number, Callbacks> | undefined;
+    function record(exec: number, id: number, fn: Fn) {
+      groups ??= new Map();
+      let group = groups.get(exec);
+      if (!group) groups.set(exec, group = new Map<number, Fn>());
+      group.set(id, fn);
+    }
+    const json = collectHandles(payload, (id, fn, exec) => {
+      if (exec === undefined) (nested ??= new Map()).set(id, fn);
+      else record(exec, id, fn);
+    });
+
+    // A nested getter can create a new handle per read. Inspect the wire
+    // representation only when a handle has no known owner. A reentrant
+    // JSON.stringify inside a user serializer can expose unsent candidates.
+    function visit(value: unknown, root?: number): void {
+      if (!value || typeof value !== 'object') return;
+      const obj = value as Record<string, unknown>;
+      // transformWorkletInner treats these descriptors as opaque.
+      if (
+        'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
+          && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
+      ) return;
+      if (root === undefined && obj['_wkltId'] && typeof obj['_execId'] === 'number') root = obj['_execId'];
+      const id = obj['_jsFnId'];
+      if (root !== undefined && typeof id === 'number') {
+        const fn = nested!.get(id);
+        if (fn) record(root, id, fn);
+      }
+      for (const key of Object.keys(obj)) visit(obj[key], root);
+    }
+    if (nested) visit(JSON.parse(json));
+    if (groups) {
+      for (const [id, group] of groups) {
+        this.set(id, group);
+        this.batch?.push(id);
+      }
+    }
+    return json;
+  }
+
+  // Publish before dispatch so synchronous replies work. Nested sends have
+  // their own cleanup scope, even if an outer commit later fails.
+  dispatch(send: () => void, calls?: readonly { resolveId: number }[]): void {
+    const prev = this.batch;
+    const ids: number[] = [];
+    this.batch = ids;
+    try {
+      send();
+    } catch (error) {
+      for (const id of ids) this.delete(id);
+      if (calls) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
+      throw error;
+    } finally {
+      this.batch = prev;
     }
   }
-  return false;
 }

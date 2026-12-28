@@ -34,6 +34,8 @@ async function evaluateEntry() {
     runOnMainThread: (await import('../../src/core/thread-function-call/main-thread.js')).createRunOnMainThread({
       shouldDispatchRunOnMainThreadDirectly: () => true,
     }),
+    serializeWorklets: (await import('../../src/core/background-function/run-on-background.js')).serializeWorklets,
+    createHandle: (await import('../../src/core/background-function/handle.js')).createBackgroundFunctionHandle,
     registerBackgroundFunctionCtx:
       (await import('../../src/core/background-function/run-on-background.js')).registerBackgroundFunctionCtx,
     runOnBackground: (await import('../../src/core/background-function/run-on-background.js')).runOnBackground,
@@ -117,14 +119,16 @@ describe('cross-thread calls across an entry re-evaluation', () => {
   it('keeps background function contexts of the new entry apart from late messages', async () => {
     const oldFn = vi.fn();
     const newFn = vi.fn();
-    const oldCtx = { _wkltId: 'ctx', _c: { fn: { _jsFnId: 1, _fn: oldFn } } };
-    const newCtx = { _wkltId: 'ctx', _c: { fn: { _jsFnId: 1, _fn: newFn } } };
 
     const oldEntry = await evaluateEntry();
+    const oldCtx = { _wkltId: 'ctx', _c: { fn: oldEntry.createHandle(oldFn) } };
     oldEntry.registerBackgroundFunctionCtx(oldCtx);
+    oldEntry.serializeWorklets(oldCtx);
     oldEntry.destroyRuntime();
     const newEntry = await evaluateEntry();
+    const newCtx = { _wkltId: 'ctx', _c: { fn: newEntry.createHandle(newFn) } };
     newEntry.registerBackgroundFunctionCtx(newCtx);
+    newEntry.serializeWorklets(newCtx);
 
     const call = (execId: number) =>
       context.emit(

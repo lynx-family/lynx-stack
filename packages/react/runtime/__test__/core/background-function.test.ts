@@ -9,6 +9,7 @@ import {
   registerBackgroundFunctionCtx,
   resetBackgroundFunctionRuntime,
   runOnBackground,
+  serializeWorklets,
 } from '../../src/core/background-function/run-on-background.js';
 import { resetFunctionCallReturnListener } from '../../src/core/thread-function-call/return-value.js';
 
@@ -78,97 +79,79 @@ describe('background-function core primitives', () => {
     expect(invalid._error).toBe('Argument of runOnBackground should be a function, but got [number] instead');
   });
 
-  it('allocates execution identities without retaining callback-free captures', () => {
-    const map = new BackgroundFunctionExecMap();
-    const call = { _wkltId: 'plain', _c: { data: [1, 2, 3] } };
-    expect(map.add(call, 'call')).toBeUndefined();
-    expect(call).not.toHaveProperty('_execId');
-    expect(map.size).toBe(0);
-
-    const first = map.add({ _wkltId: 'plain', _c: { data: [1, 2, 3] } });
-    const captures = { label: 'item', optional: null, ref: { _wvid: 1 } };
-    const binding = { _wkltId: 'plain', _c: captures };
-    const second = map.add(binding);
-    expect(binding._c).toBe(captures);
-
-    expect(second).toBeGreaterThan(first);
-    expect(map.size).toBe(0);
-  });
-
-  it('retains only the functions of an execution, including nested handles', () => {
-    const map = new BackgroundFunctionExecMap();
-    const first = createBackgroundFunctionHandle(vi.fn());
-    const second = createBackgroundFunctionHandle(vi.fn());
-    const ctx = {
-      _wkltId: 'ctx',
-      _c: {
-        ref: { _wvid: 1, _initValue: { _jsFnId: 3, _fn: vi.fn() } },
-        nested: [null, { _wkltId: 'nested', _jsFn: { second } }],
-        first,
-      },
-    };
-
-    const execId = map.add(ctx);
-    expect(ctx._execId).toBe(execId);
-    expect(map.get(execId!)).toEqual(new Map([[first._jsFnId, first._fn], [second._jsFnId, second._fn]]));
-    map.delete(execId!);
-    expect(map.size).toBe(0);
-  });
-
-  it('sends the same handle that a captured method getter produced at registration', () => {
+  it('publishes only callbacks that reach the wire and rolls back failed sends', () => {
     const map = new BackgroundFunctionExecMap();
     const fn = vi.fn();
-    const getter = vi.fn(() => ({ _wkltId: 'method', _jsFn: { cb: createBackgroundFunctionHandle(fn) } }));
-    const source = Object.defineProperty({}, 'method', { enumerable: true, get: getter });
-
-    for (let i = 0; i < 2; i++) {
-      const ctx = { _wkltId: 'ctx', _c: { source } };
-      const id = map.add(ctx);
-      const sent = JSON.parse(JSON.stringify(ctx));
-      expect(map.get(id!)?.get(sent._c.source.method._jsFn.cb._jsFnId)).toBe(fn);
-    }
-    expect(getter).toHaveBeenCalledTimes(2);
-    expect(Object.getOwnPropertyDescriptor(source, 'method')?.get).toBe(getter);
+    const cb = createBackgroundFunctionHandle(fn);
+    const hidden = createBackgroundFunctionHandle(vi.fn());
+    const secondProjection = vi.fn(() => hidden);
+    const captures = {
+      visible: Object.assign(() => {}, { toJSON: () => ({ cb, toJSON: secondProjection }) }),
+      hidden: {
+        toJSON() {
+          JSON.stringify(hidden);
+          return 1;
+        },
+      },
+    };
+    const ctx = { _wkltId: 'task', _c: captures };
+    const id = map.add(ctx);
+    const plain = { _wkltId: 'plain', _c: { data: [1, 2, 3] } };
+    map.add(plain);
+    JSON.stringify(ctx);
+    expect(map.size).toBe(0);
+    map.dispatch(() => {
+      const [sent] = JSON.parse(map.serialize([ctx, plain]));
+      expect(sent._c.visible.cb._jsFnId).toBe(cb._jsFnId);
+      expect(secondProjection).not.toHaveBeenCalled();
+    });
+    expect(map.size).toBe(1);
+    expect(map.get(id)).toEqual(new Map([[cb._jsFnId, fn]]));
+    const other = { _wkltId: 'other', _jsFn: { cb } };
+    const otherId = map.add(other);
+    expect(() =>
+      map.dispatch(() => {
+        map.serialize(other);
+        expect(map.get(otherId)?.get(cb._jsFnId!)).toBe(fn);
+        throw new Error('not delivered');
+      }, [{ resolveId: 99 }])
+    ).toThrow('not delivered');
+    expect(map.has(otherId)).toBe(false);
+    expect(map.get(id)?.get(cb._jsFnId!)).toBe(fn);
   });
 
-  it('registers only callbacks exposed by the JSON representation of a capture', () => {
+  it('registers the handle returned by a method getter once per invocation', () => {
+    const map = new BackgroundFunctionExecMap();
+    const fn = vi.fn();
+    const getter = vi.fn(() => ({ _wkltId: 'inner', _jsFn: { cb: createBackgroundFunctionHandle(fn) } }));
+    const source = Object.defineProperty({}, 'method', { enumerable: true, get: getter });
+    const calls = [1, 2].map(() => ({ _wkltId: 'outer', _c: { source } }));
+    const ids = calls.map(ctx => map.add(ctx));
+    expect(getter).not.toHaveBeenCalled();
+    const sent = JSON.parse(map.serialize(calls));
+    expect(getter).toHaveBeenCalledTimes(2);
+    ids.forEach((id, i) => {
+      expect(map.get(id)).toEqual(new Map([[sent[i]._c.source.method._jsFn.cb._jsFnId, fn]]));
+    });
+  });
+
+  it('ignores opaque descriptor contents and keeps invalid handle diagnostics on the wire', () => {
     const map = new BackgroundFunctionExecMap();
     const hidden = createBackgroundFunctionHandle(vi.fn());
-    const visible = createBackgroundFunctionHandle(vi.fn());
-    class Capture {
-      private data = [1];
-      internal = hidden;
-      toJSON(key: string) {
-        return { key, data: this.data, callback: visible, date: new Date(0) };
-      }
-    }
-    const value = new Capture();
-    const ctx = { _wkltId: 'ctx', _c: { value } };
-    const id = map.add(ctx);
-    expect(JSON.parse(JSON.stringify(ctx))._c).toEqual(JSON.parse(JSON.stringify({ value })));
-    expect(map.get(id!)).toEqual(new Map([[visible._jsFnId, visible._fn]]));
-  });
-
-  it('keeps boxed primitives and array elements consistent with JSON transport', () => {
-    const values = [Object(7), Object.assign(Object(false), { valueOf: null }), Object('s')];
-    const ctx = { _wkltId: 'ctx', _c: { values } };
-    new BackgroundFunctionExecMap().add(ctx, 'call');
-    expect(JSON.parse(JSON.stringify(ctx))._c.values).toEqual([7, false, 's']);
-  });
-
-  it('does not reapply toJSON to its result or register callbacks from a second projection', () => {
-    const map = new BackgroundFunctionExecMap();
-    const visible = createBackgroundFunctionHandle(vi.fn());
-    const unexpected = createBackgroundFunctionHandle(vi.fn());
-    const second = vi.fn(() => ({ callback: unexpected }));
-    const value = { toJSON: () => ({ callback: visible, toJSON: second }) };
-    const direct = { toJSON: () => ({ ...visible, toJSON: second }) };
-    const ctx = { _wkltId: 'ctx', _c: { value, direct } };
-    const id = map.add(ctx, 'call');
-    const sent = JSON.parse(JSON.stringify(ctx));
-    expect(second).not.toHaveBeenCalled();
-    expect(sent._c.direct._jsFnId).toBe(visible._jsFnId);
-    expect(map.get(id!)?.get(sent._c.value.callback._jsFnId)).toBe(visible._fn);
+    const invalid = createBackgroundFunctionHandle(0 as unknown as () => void);
+    const ctx = {
+      _wkltId: 'task',
+      _jsFn: { invalid },
+      _c: {
+        value: { _wvid: 1, _type: 'custom', _initValue: hidden },
+        element: { elementRefptr: 2, hidden },
+        ref: { _wvid: 3 },
+        cell: { _wvid: 4, _type: 'main-thread' },
+      },
+    };
+    map.add(ctx);
+    expect(JSON.parse(map.serialize(ctx))._jsFn.invalid).toEqual(invalid);
+    expect(map.size).toBe(0);
   });
 
   it('dispatches a background function call and resolves the returned value', async () => {
@@ -185,6 +168,7 @@ describe('background-function core primitives', () => {
     };
 
     registerBackgroundFunctionCtx(ctx);
+    serializeWorklets(ctx);
     const ret = runOnBackground(
       {
         _jsFnId: 1,
@@ -216,6 +200,7 @@ describe('background-function core primitives', () => {
       },
     };
     registerBackgroundFunctionCtx(ctx);
+    serializeWorklets(ctx);
     expect(jsContext.addEventListener).toHaveBeenCalledTimes(0);
 
     let delayedTask: ((fnId: number, execId: number) => void) | undefined;

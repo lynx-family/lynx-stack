@@ -88,11 +88,20 @@ function releaseBackgroundFunctionCtx(ids: number[]): void {
 /**
  * @internal
  */
-export function registerBackgroundFunctionCtx(ctx: Worklet, kind?: 'binding' | 'call'): void {
+export function registerBackgroundFunctionCtx(ctx: Worklet): void {
   'background only';
   initBackgroundFunctionRuntime();
   ensureBackgroundFunctionCleanup();
-  execIdMap!.add(ctx, kind);
+  execIdMap!.add(ctx);
+}
+
+export function serializeWorklets(payload: object): string {
+  return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
+}
+
+export function dispatchWorklets(send: () => void, calls?: readonly { resolveId: number }[]): void {
+  if (execIdMap) execIdMap.dispatch(send, calls);
+  else send();
 }
 
 function ensureBackgroundFunctionCleanup(): void {

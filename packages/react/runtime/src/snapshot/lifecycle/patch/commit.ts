@@ -26,6 +26,7 @@ import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings';
 
 import type { SnapshotPatch } from './snapshotPatch.js';
+import { dispatchWorklets, serializeWorklets } from '../../../core/background-function/run-on-background.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
 import { getCommitRoot } from '../../../core/commit-root.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
@@ -38,7 +39,7 @@ import { COMMIT } from '../../../shared/render-constants.js';
 import { isEmptyObject } from '../../../shared/utils.js';
 import { LifecycleConstant } from '../../lifecycle/constant.js';
 import { backgroundSnapshotInstanceManager, pageSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
-import type { BackgroundSnapshotRoot, RootPatchPayload } from '../../snapshot/backgroundSnapshot.js';
+import type { BackgroundSnapshotRoot } from '../../snapshot/backgroundSnapshot.js';
 import { applyQueuedRefs } from '../../snapshot/ref.js';
 import { sendMTRefInitValueToMainThread } from '../../worklet/ref/updateInitValue.js';
 import { isRendering } from '../isRendering.js';
@@ -105,16 +106,21 @@ function enqueueRemovalTask(root: BackgroundSnapshotRoot): number {
 }
 
 function dispatchPagePatch(
-  { snapshotPatch, isHydration, patchList, patchOptions }: RootPatchPayload,
+  snapshotPatch: SnapshotPatch,
+  isHydration: boolean,
+  patchList: PatchList,
+  patchOptions: PatchOptions,
   onApplied: () => void,
 ): void {
   if (isHydration) {
     if (delayedRunOnMainThreadData.length) {
       patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
     }
-    const obj = commitPatchUpdate(patchList, patchOptions);
-    sendMTRefInitValueToMainThread();
-    lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+    dispatchWorklets(() => {
+      const obj = commitPatchUpdate(patchList, patchOptions);
+      sendMTRefInitValueToMainThread();
+      lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+    }, patchList.delayedRunOnMainThreadData);
     return;
   }
 
@@ -128,8 +134,10 @@ function dispatchPagePatch(
   if (delayedRunOnMainThreadData.length) {
     patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
   }
-  const obj = commitPatchUpdate(patchList, patchOptions);
-  lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+  dispatchWorklets(() => {
+    const obj = commitPatchUpdate(patchList, patchOptions);
+    lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+  }, patchList.delayedRunOnMainThreadData);
 }
 
 function dispatchRootPatch(
@@ -155,27 +163,36 @@ function dispatchRootPatch(
   }
   patchOptions.reloadVersion = getReloadVersion();
 
-  const dispatch = root.dispatchPatch ?? dispatchPagePatch;
-  dispatch(
-    { id: commitTaskId, snapshotPatch, isHydration, patchList, patchOptions },
-    () => {
-      if (isHydration) {
-        root.commitTasks.forEach((task, id) => {
-          if (id > commitTaskId) {
-            return;
-          }
-          task();
-          root.commitTasks.delete(id);
-        });
-      } else {
-        const task = root.commitTasks.get(commitTaskId);
-        if (task) {
-          task();
-          root.commitTasks.delete(commitTaskId);
+  const onApplied = () => {
+    if (isHydration) {
+      root.commitTasks.forEach((task, id) => {
+        if (id > commitTaskId) {
+          return;
         }
+        task();
+        root.commitTasks.delete(id);
+      });
+    } else {
+      const task = root.commitTasks.get(commitTaskId);
+      if (task) {
+        task();
+        root.commitTasks.delete(commitTaskId);
       }
-    },
-  );
+    }
+  };
+  if (root.dispatchPatch) {
+    dispatchWorklets(() =>
+      root.dispatchPatch!({
+        id: commitTaskId,
+        snapshotPatch,
+        isHydration,
+        data: serializeWorklets(patchList),
+        patchOptions,
+      }, onApplied)
+    );
+  } else {
+    dispatchPagePatch(snapshotPatch, isHydration, patchList, patchOptions, onApplied);
+  }
 }
 
 function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
@@ -272,7 +289,7 @@ function commitPatchUpdate(patchList: PatchList, patchOptions: PatchOptions): {
     data: string;
     patchOptions: PatchOptions;
   } = {
-    data: JSON.stringify(patchList),
+    data: serializeWorklets(patchList),
     patchOptions,
   };
   pageTiming.markTiming('packChangesEnd');

@@ -9,10 +9,14 @@ import { onFunctionCall } from './return-value.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import type { Worklet } from '../../worklet-runtime/bindings/types.js';
-import { registerBackgroundFunctionCtx } from '../background-function/run-on-background.js';
+import {
+  dispatchWorklets,
+  registerBackgroundFunctionCtx,
+  serializeWorklets,
+} from '../background-function/run-on-background.js';
 import { isMainThreadFunction } from '../main-thread-function.js';
 import { isMtsEnabled } from '../mts-capability.js';
-import { sendReloadScopedMessage } from '../reload-scoped-event.js';
+import { getReloadVersion } from '../reload-version.js';
 import { isRuntimeDestroyed } from '../runtime-destroy.js';
 import { isSdkVersionGt } from '../version.js';
 
@@ -52,13 +56,9 @@ export function createRunOnMainThread(
     return async (...params: Parameters<Fn>): Promise<R> => {
       return new Promise((resolve) => {
         if (isRuntimeDestroyed(page)) return;
-        // Queued captures can change before flush. Register what the transport
-        // actually reads, once per invocation, even if it reads the payload twice.
-        let worklet: Worklet | undefined;
+        const worklet = prepareMainThreadFunctionCtx(fn as unknown as Worklet);
         const data = {
-          get worklet() {
-            return worklet ??= prepareMainThreadFunctionCtx(fn as unknown as Worklet);
-          },
+          worklet,
           params,
           resolveId: onFunctionCall(resolve, page),
         } as RunWorkletCtxData;
@@ -80,9 +80,8 @@ function isRunOnBackgroundSupported(): boolean {
 
 function prepareMainThreadFunctionCtx(worklet: Worklet): Worklet {
   if (isMainThreadFunction(worklet) && isRunOnBackgroundSupported()) {
-    // A later call can reuse the same function before the queue is serialized.
     worklet = Object.assign({}, worklet);
-    registerBackgroundFunctionCtx(worklet, 'call');
+    registerBackgroundFunctionCtx(worklet);
   }
   return worklet;
 }
@@ -90,6 +89,13 @@ function prepareMainThreadFunctionCtx(worklet: Worklet): Worklet {
 function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData, page: BTSPageRuntime | undefined): void {
   /* v8 ignore next */
   if (__JS__) {
-    sendReloadScopedMessage(page!.sendMessage, WorkletEvents.runWorkletCtx, data);
+    dispatchWorklets(
+      () =>
+        page!.sendMessage(
+          WorkletEvents.runWorkletCtx,
+          serializeWorklets({ ...data, reloadVersion: getReloadVersion() }),
+        ),
+      [data],
+    );
   }
 }

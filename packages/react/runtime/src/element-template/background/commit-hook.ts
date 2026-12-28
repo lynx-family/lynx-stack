@@ -10,6 +10,7 @@ import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEve
 import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
+import { dispatchWorklets } from '../../core/background-function/run-on-background.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { getCommitRoot } from '../../core/commit-root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
@@ -88,8 +89,10 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
     : undefined;
 
   try {
-    const event = packElementTemplateCommitUpdateEvent(ops, delayedRunOnMainThreadPayload);
-    bindPage().sendMessage(event.type, event.data);
+    dispatchWorklets(() => {
+      const event = packElementTemplateCommitUpdateEvent(ops, delayedRunOnMainThreadPayload);
+      bindPage().sendMessage(event.type, event.data);
+    });
   } catch (error) {
     dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
     throw error;
@@ -133,13 +136,15 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       if (page) dispatchPagePatch(ops);
       else {
         sendMTRefInitValueToMainThread();
-        root.dispatchPatch!(
-          createElementTemplateUpdateEvent({
-            ops,
-            flushOptions: {},
-            reloadVersion: getReloadVersion(),
-            isRootHydration: isHydration || undefined,
-          }),
+        dispatchWorklets(() =>
+          root.dispatchPatch!(
+            createElementTemplateUpdateEvent({
+              ops,
+              flushOptions: {},
+              reloadVersion: getReloadVersion(),
+              isRootHydration: isHydration || undefined,
+            }),
+          )
         );
       }
     }

@@ -63,15 +63,14 @@ describe('ElementTemplate runOnMainThread', () => {
 
     const promise = runOnMainThread(worklet as unknown as (value: string) => string)('hello');
 
-    expect(dispatchSpy).toHaveBeenCalledWith({
-      type: WorkletEvents.runWorkletCtx,
-      data: JSON.stringify({
-        worklet,
-        params: ['hello'],
-        resolveId: 1,
-        reloadVersion: 0,
-      }),
+    const sent = dispatchSpy.mock.calls.find(([event]) => event.type === WorkletEvents.runWorkletCtx)![0];
+    expect(JSON.parse(sent.data)).toEqual({
+      worklet: { ...worklet, _execId: expect.any(Number) },
+      params: ['hello'],
+      resolveId: 1,
+      reloadVersion: 0,
     });
+    expect(worklet).not.toHaveProperty('_execId');
 
     envManager.switchToMainThread();
     lynx.getJSContext().dispatchEvent({
@@ -98,7 +97,7 @@ describe('ElementTemplate runOnMainThread', () => {
     }));
     expect(takeDelayedRunOnMainThreadData()).toEqual([
       {
-        worklet,
+        worklet: { ...worklet, _execId: expect.any(Number) },
         params: ['hello'],
         resolveId: 1,
       },
@@ -212,15 +211,14 @@ describe('ElementTemplate runOnMainThread', () => {
 
     root.render(createElement(App, null));
 
-    expect(dispatchSpy).toHaveBeenCalledWith({
-      type: WorkletEvents.runWorkletCtx,
-      data: JSON.stringify({
-        worklet,
-        params: ['from-layout-effect'],
-        resolveId: 1,
-        reloadVersion: 0,
-      }),
+    const sent = dispatchSpy.mock.calls.find(([event]) => event.type === WorkletEvents.runWorkletCtx)![0];
+    expect(JSON.parse(sent.data)).toEqual({
+      worklet: { ...worklet, _execId: expect.any(Number) },
+      params: ['from-layout-effect'],
+      resolveId: 1,
+      reloadVersion: 0,
     });
+    expect(worklet).not.toHaveProperty('_execId');
     expect(takeDelayedRunOnMainThreadData()).toEqual([]);
   });
 
@@ -263,7 +261,7 @@ describe('ElementTemplate runOnMainThread', () => {
     void runOnMainThread(worklet as unknown as () => void)();
     expect(takeDelayedRunOnMainThreadData()).toEqual([
       {
-        worklet,
+        worklet: { ...worklet, _execId: expect.any(Number) },
         params: [],
         resolveId: 1,
       },

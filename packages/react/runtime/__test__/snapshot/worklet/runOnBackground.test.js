@@ -3,12 +3,14 @@
 // LICENSE file in the root directory of this source tree.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createBackgroundFunctionHandle } from '../../../src/core/background-function/handle';
 import { onPostWorkletCtx } from '../../../src/snapshot/worklet/ctx';
 import { destroyWorklet } from '../../../src/snapshot/worklet/destroy';
 import { clearConfigCacheForTesting } from '../../../src/snapshot/worklet/functionality';
 import {
   runBackgroundFunction as runJSFunction,
   runOnBackground,
+  serializeWorklets,
 } from '../../../src/core/background-function/run-on-background';
 import { globalEnvManager } from '../utils/envManager';
 
@@ -79,19 +81,13 @@ describe('runOnBackground', () => {
 
   it('should get return value', async () => {
     const fn = vi.fn(() => 'world');
-    const worklet = {
-      xxx: {
-        yyy: 1,
-        zzz: {
-          _jsFnId: 233,
-          _fn: fn,
-        },
-      },
-    };
-    const id = onPostWorkletCtx(worklet)._execId;
+    const handle = createBackgroundFunctionHandle(fn);
+    const worklet = onPostWorkletCtx({ _wkltId: 'outer', _c: { nested: { _wkltId: 'inner', _jsFn: { handle } } } });
+    const id = worklet._execId;
+    serializeWorklets(worklet);
     globalEnvManager.switchToMainThread();
     const ret = await runOnBackground({
-      _jsFnId: 233,
+      _jsFnId: handle._jsFnId,
       _execId: id,
     })('hello');
     expect(fn).toBeCalledWith('hello');
@@ -99,19 +95,14 @@ describe('runOnBackground', () => {
   });
 
   it('should throw when retained ctx does not contain the requested function handle', () => {
-    const worklet = {
-      xxx: {
-        yyy: {
-          _jsFnId: 233,
-          _fn: vi.fn(),
-        },
-      },
-    };
-    const id = onPostWorkletCtx(worklet)._execId;
+    const handle = createBackgroundFunctionHandle(vi.fn());
+    const worklet = onPostWorkletCtx({ _wkltId: 'outer', _jsFn: { handle } });
+    const id = worklet._execId;
+    serializeWorklets(worklet);
 
     expect(() => {
       runJSFunction({
-        obj: { _jsFnId: 234, _execId: id },
+        obj: { _jsFnId: handle._jsFnId + 1, _execId: id },
         params: [],
         resolveId: 1,
       });
@@ -191,16 +182,10 @@ describe('EventListeners', () => {
 describe('runJSFunction', () => {
   it('should run JS Function', () => {
     const fn = vi.fn();
-    const worklet = {
-      xxx: {
-        yyy: 1,
-        zzz: {
-          _jsFnId: 233,
-          _fn: fn,
-        },
-      },
-    };
-    const id = onPostWorkletCtx(worklet)._execId;
+    const handle = createBackgroundFunctionHandle(fn);
+    const worklet = onPostWorkletCtx({ _wkltId: 'outer', _c: { nested: { _wkltId: 'inner', _jsFn: { handle } } } });
+    const id = worklet._execId;
+    serializeWorklets(worklet);
 
     globalEnvManager.switchToMainThread();
     const trigger = () => {
@@ -208,7 +193,7 @@ describe('runJSFunction', () => {
         type: 'Lynx.Worklet.runOnBackground',
         data: JSON.stringify({
           obj: {
-            _jsFnId: 233,
+            _jsFnId: handle._jsFnId,
             _execId: id,
           },
           params: ['hello'],
@@ -224,7 +209,7 @@ describe('runJSFunction', () => {
       data: [id],
     });
 
-    expect(trigger).toThrow(`runOnBackground: JS function not found: {"_jsFnId":233,"_execId":${id}}`);
+    expect(trigger).toThrow(`runOnBackground: JS function not found: {"_jsFnId":${handle._jsFnId},"_execId":${id}}`);
   });
 
   it('skips sending FunctionCallRet when the background callback destroys the runtime', () => {
@@ -232,17 +217,17 @@ describe('runJSFunction', () => {
       destroyWorklet();
       return 'done';
     });
-    const id = onPostWorkletCtx({
-      _jsFnId: 234,
-      _fn: fn,
-    })._execId;
+    const handle = createBackgroundFunctionHandle(fn);
+    const worklet = onPostWorkletCtx({ _wkltId: 'outer', _jsFn: { handle } });
+    const id = worklet._execId;
+    serializeWorklets(worklet);
 
     const dispatchSpy = lynx.getCoreContext().dispatchEvent;
     dispatchSpy.mockClear();
 
     expect(() => {
       runJSFunction({
-        obj: { _jsFnId: 234, _execId: id },
+        obj: { _jsFnId: handle._jsFnId, _execId: id },
         params: [],
         resolveId: 9,
       });
