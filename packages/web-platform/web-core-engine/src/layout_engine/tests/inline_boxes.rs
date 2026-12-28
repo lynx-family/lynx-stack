@@ -1023,3 +1023,15 @@ fn an_edge_byte_has_no_unit_of_its_own() {
   assert_eq!(map.unit_before(2), 2);
   assert_eq!(map.unit_to_byte_or_end(6), Some(text.len()));
 }
+
+#[test]
+fn a_suppressed_space_before_an_atom_is_before_it_in_the_offset_map() {
+  let style = ahem();
+  let flow = committed(&[run(&style, " "), ATOM, run(&style, "a")], None);
+  let map = flow.offset_map();
+  assert_eq!(map.display_text(), "a");
+  assert_eq!(
+    [0, 1, 2, 3].map(|unit| map.unit_to_byte_or_end(unit)),
+    [0, 0, 3, 4].map(Some)
+  );
+}

@@ -82,10 +82,12 @@ impl<'a> OffsetMap<'a> {
   pub(crate) fn unit_to_byte(&self, unit: u32) -> Option<usize> {
     let byte = self.map.unit_to_byte(self.text, unit)? as usize;
     let shown = &self.boxes[..self.shown_boxes];
-    if let Ok(slot) = shown.binary_search_by_key(&unit, |entry| entry.unit) {
-      return Some(self.object_byte(slot));
-    }
-    Some(byte + OBJECT_LEN * shown.partition_point(|entry| entry.byte as usize <= byte))
+    Some(
+      match shown.binary_search_by_key(&unit, |entry| entry.unit) {
+        Ok(slot) => self.object_byte(slot),
+        Err(boxes_before) => byte + OBJECT_LEN * boxes_before,
+      },
+    )
   }
 
   #[must_use]
