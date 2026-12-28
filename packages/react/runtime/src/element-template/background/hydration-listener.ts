@@ -4,7 +4,7 @@
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 import type { Unsubscribe } from '@lynx-js/lynx-runtime/bts';
 
-import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
+import { packElementTemplateCommitUpdateEvent } from './commit-event.js';
 import { resetElementTemplateCommitState, scheduleElementTemplateRemovedSubtreeCleanup } from './commit-hook.js';
 import type { BackgroundPageRootInstance } from './instance.js';
 import { resetElementTemplateMainThreadFunctionRuntime } from './main-thread-function.js';
@@ -175,9 +175,8 @@ function onHydrate({ page, reloadVersion }: ElementTemplateHydrateCommitContext)
             scheduleElementTemplateRemovedSubtreeCleanup(removedSubtreesAwaitingTeardown);
           }
           bindPage().sendMessage(event.type, event.data);
-        });
+        }, delayedRunOnMainThreadPayload);
       } catch (error) {
-        dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
         // Do not expose refs or replay delayed selector ops if the hydrate
         // patch did not reach MTS. Selectors may still point at stale ids.
         clearPendingEvents();

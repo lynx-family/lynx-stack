@@ -26,6 +26,7 @@ interface RunOnBackgroundData {
 }
 
 let execIdMap: BackgroundFunctionExecMap | undefined;
+let currentBatch: number[] | undefined;
 let boundPage: BTSPageRuntime | undefined;
 let cleanupBackgroundFunctionRuntime: (() => void) | undefined;
 let unregisterBackgroundFunctionCleanup: (() => void) | undefined;
@@ -100,7 +101,7 @@ export function hasBackgroundCallbacks(execId: number): boolean {
 }
 
 export function serializeWorklets(payload: object): string {
-  return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
+  return execIdMap ? execIdMap.serialize(payload, currentBatch) : JSON.stringify(payload);
 }
 
 export function dispatchWorklets(
@@ -108,13 +109,23 @@ export function dispatchWorklets(
   calls?: readonly { resolveId: number }[],
   wasApplied?: () => boolean,
 ): void {
+  // Nested sends own their registrations, even if the outer send fails.
+  const previous = currentBatch;
+  const batch: number[] | undefined = execIdMap && [];
+  currentBatch = batch;
   try {
-    if (execIdMap) execIdMap.dispatch(send, wasApplied);
-    else send();
+    send();
   } catch (error) {
-    // SDK 2.14 and 2.15 support calls before background callbacks are available.
-    if (calls && !wasApplied?.()) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
+    if (!wasApplied?.()) {
+      if (batch) {
+        for (const id of batch) execIdMap!.delete(id);
+      }
+      // SDK 2.14 and 2.15 support calls without background callbacks.
+      if (calls) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
+    }
     throw error;
+  } finally {
+    currentBatch = previous;
   }
 }
 

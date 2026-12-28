@@ -6,6 +6,7 @@ import {
 } from '../../src/core/background-function/handle.js';
 import { BackgroundFunctionExecMap } from '../../src/core/background-function/exec-map.js';
 import {
+  dispatchWorklets,
   hasBackgroundCallbacks,
   registerBackgroundFunctionCtx,
   resetBackgroundFunctionRuntime,
@@ -81,7 +82,7 @@ describe('background-function core primitives', () => {
     expect(invalid._error).toBe('Argument of runOnBackground should be a function, but got [number] instead');
   });
 
-  it('publishes only callbacks that reach the wire and rolls back failed sends', () => {
+  it('publishes only callbacks that reach the wire', () => {
     const map = new BackgroundFunctionExecMap();
     const fn = vi.fn();
     const cb = createBackgroundFunctionHandle(fn);
@@ -102,11 +103,9 @@ describe('background-function core primitives', () => {
     map.add(plain);
     JSON.stringify(ctx);
     expect(map.size).toBe(0);
-    map.dispatch(() => {
-      const [sent] = JSON.parse(map.serialize([ctx, plain]));
-      expect(sent._c.visible.cb._jsFnId).toBe(cb._jsFnId);
-      expect(secondProjection).not.toHaveBeenCalled();
-    });
+    const [sent] = JSON.parse(map.serialize([ctx, plain]));
+    expect(sent._c.visible.cb._jsFnId).toBe(cb._jsFnId);
+    expect(secondProjection).not.toHaveBeenCalled();
     expect(map.size).toBe(1);
     expect(map.get(id)).toEqual(new Map([[cb._jsFnId, fn]]));
     // A sibling may trigger the nested scan while the attached ref only
@@ -114,17 +113,6 @@ describe('background-function core primitives', () => {
     const stableRef = { _wkltId: 'task', _execId: id };
     expect(JSON.parse(map.serialize([stableRef, captures.hidden]))[0]).toEqual(stableRef);
     expect(map.size).toBe(1);
-    const other = { _wkltId: 'other', _jsFn: { cb } };
-    const otherId = map.add(other);
-    expect(() =>
-      map.dispatch(() => {
-        map.serialize(other);
-        expect(map.get(otherId)?.get(cb._jsFnId!)).toBe(fn);
-        throw new Error('not delivered');
-      })
-    ).toThrow('not delivered');
-    expect(map.has(otherId)).toBe(false);
-    expect(map.get(id)?.get(cb._jsFnId!)).toBe(fn);
   });
 
   it('registers the handle returned by a method getter once per invocation', () => {
@@ -143,18 +131,20 @@ describe('background-function core primitives', () => {
   });
 
   it('keeps a delivered binding live when a later dispatch of it fails', () => {
-    const map = new BackgroundFunctionExecMap();
-    const cb = createBackgroundFunctionHandle(vi.fn());
-    const ctx = { _wkltId: 'event', _jsFn: { cb } };
-    const id = map.add(ctx);
-    map.dispatch(() => map.serialize(ctx));
+    createCrossThreadLynxMock();
+    const ctx = { _wkltId: 'event', _jsFn: { cb: createBackgroundFunctionHandle(vi.fn()) } };
+    registerBackgroundFunctionCtx(ctx);
+    const first = JSON.parse(serializeWorklets(ctx));
+    let failed: number;
     expect(() =>
-      map.dispatch(() => {
-        map.serialize(ctx);
+      dispatchWorklets(() => {
+        failed = JSON.parse(serializeWorklets(ctx))._execId;
+        expect(hasBackgroundCallbacks(failed)).toBe(true);
         throw new Error('dispatch failed');
       })
     ).toThrow('dispatch failed');
-    expect(map.get(id)?.get(cb._jsFnId!)).toBe(cb._fn);
+    expect(hasBackgroundCallbacks(failed!)).toBe(false);
+    expect(hasBackgroundCallbacks(first._execId)).toBe(true);
   });
 
   it.each([true, false])('isolates refreshed nested handles on resend (top-level callback %s)', (withTop) => {
@@ -197,22 +187,22 @@ describe('background-function core primitives', () => {
   });
 
   it('preserves a binding delivered by a nested send even when the outer dispatch fails', () => {
-    const map = new BackgroundFunctionExecMap();
-    const cb = createBackgroundFunctionHandle(vi.fn());
-    const ctx = { _wkltId: 'event', _jsFn: { cb } };
-    map.add(ctx);
+    createCrossThreadLynxMock();
+    const ctx = { _wkltId: 'event', _jsFn: { cb: createBackgroundFunctionHandle(vi.fn()) } };
+    registerBackgroundFunctionCtx(ctx);
+    let outer: number;
     let delivered: number;
     expect(() =>
-      map.dispatch(() => {
-        map.serialize(ctx);
-        map.dispatch(() => {
-          delivered = JSON.parse(map.serialize(ctx))._execId;
+      dispatchWorklets(() => {
+        outer = JSON.parse(serializeWorklets(ctx))._execId;
+        dispatchWorklets(() => {
+          delivered = JSON.parse(serializeWorklets(ctx))._execId;
         });
         throw new Error('outer failed');
       })
     ).toThrow('outer failed');
-    expect(map.size).toBe(1);
-    expect(map.get(delivered!)?.get(cb._jsFnId!)).toBe(cb._fn);
+    expect(hasBackgroundCallbacks(outer!)).toBe(false);
+    expect(hasBackgroundCallbacks(delivered!)).toBe(true);
   });
 
   it('ignores opaque descriptor contents and keeps invalid handle diagnostics on the wire', () => {

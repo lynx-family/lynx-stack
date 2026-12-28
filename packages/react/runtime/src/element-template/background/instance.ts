@@ -28,7 +28,7 @@ import type {
 import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { filterListItemPlatformInfoFromSpread } from '../runtime/list/platform-info.js';
 import type { AuthoredPageAttributes } from '../runtime/page/authored-page.js';
-import { hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
+import { getMainThreadDynamicAttrSlotKinds, hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
 import type { EtAttrPlan } from '../runtime/template/attr-slot-plan.js';
 import {
   TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX,
@@ -619,11 +619,13 @@ export class BackgroundElementTemplateInstance {
         if (isDirectOrDeepEqual(previousValue, nextValue)) {
           continue;
         }
+        const kind = getMainThreadDynamicAttrSlotKinds(this.type)?.get(slotIndex);
+        const slotValue = nextValue ?? null;
         patch.push(
-          getAttributeSlotUpdateOp(this.type, slotIndex),
+          getAttributeSlotUpdateOp(kind),
           this.instanceId,
           slotIndex,
-          prepareSpreadUpdate(nextValue ?? null, previousValue),
+          kind === 'spread' ? prepareSpreadUpdate(slotValue, previousValue) : slotValue,
         );
       }
     }

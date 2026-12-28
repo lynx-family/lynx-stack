@@ -14,7 +14,6 @@ const createCounter = () => ({ lastIndex: 0 });
  * publish functions when packing the actual message for the host. */
 export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
   private readonly counter = cardLifetime('backgroundFunctionCtxId', createCounter);
-  private batch?: number[] | undefined;
 
   add(ctx: Worklet): number {
     const id = ++this.counter.lastIndex;
@@ -23,7 +22,7 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
     return id;
   }
 
-  serialize(payload: object): string {
+  serialize(payload: object, batch?: number[]): string {
     let nested: Callbacks | undefined;
     let groups: Map<number, Callbacks> | undefined;
     function record(exec: number, id: number, fn: Fn) {
@@ -92,27 +91,9 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
       for (const [id, group] of groups) {
         if (this.has(id)) continue;
         this.set(id, group);
-        this.batch?.push(id);
+        batch?.push(id);
       }
     }
     return json;
-  }
-
-  // Publish before dispatch so synchronous replies work. Each send owns
-  // only its new IDs, even when it reuses a binding from an outer send.
-  dispatch(send: () => void, wasApplied?: () => boolean): void {
-    const previous = this.batch;
-    const ids: number[] = [];
-    this.batch = ids;
-    let sent = false;
-    try {
-      send();
-      sent = true;
-    } finally {
-      this.batch = previous;
-      if (!sent && !wasApplied?.()) {
-        for (const id of ids) this.delete(id);
-      }
-    }
   }
 }

@@ -171,19 +171,15 @@ export function prepareSpreadUpdate(
   value: SerializableValue,
   previous: SerializableValue | undefined,
 ): SerializableValue {
-  if (isSpreadRecord(value) && spreadRawSources.has(value)) {
-    const ref = value['main-thread:ref'];
-    if (ref && ref === (previous as Record<string, unknown> | undefined)?.['main-thread:ref']) {
-      const ctx = (ref as { value: unknown }).value;
-      if (isMainThreadFunction(ctx) && ctx._execId !== undefined && hasBackgroundCallbacks(ctx._execId)) {
-        return {
-          ...value,
-          'main-thread:ref': { type: 'main-thread-ref', value: { _wkltId: ctx._wkltId, _execId: ctx._execId } },
-        };
-      }
-    }
-  }
-  return value;
+  if (!isSpreadRecord(value)) return value;
+  const ref = value['main-thread:ref'];
+  if (!ref || ref !== (previous as Record<string, unknown> | undefined)?.['main-thread:ref']) return value;
+  const ctx = (ref as { value: unknown }).value;
+  if (!isMainThreadFunction(ctx) || ctx._execId === undefined || !hasBackgroundCallbacks(ctx._execId)) return value;
+  return {
+    ...value,
+    'main-thread:ref': { type: 'main-thread-ref', value: { _wkltId: ctx._wkltId, _execId: ctx._execId } },
+  };
 }
 
 export function prepareSpreadAttrSlot(
