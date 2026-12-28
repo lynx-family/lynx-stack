@@ -703,8 +703,10 @@ or `AreaControl`, an `<input>` or `<textarea>` over the whole field, with the
 field's padding and a transparent border of the field's widths, so that a press
 anywhere in the field is one on the control (`ts/engine-layout.ts`). The browser
 edits; the component judges and its value is the card's. The messages, the
-ops 28 to 30, the attributes and what differs from web-core are in
-[`docs/text-field.md`](text-field.md).
+ops 25 to 27, the attributes and what differs from web-core are in
+[`docs/text-field.md`](text-field.md). The filters the page applies before the
+engine does are `SetParameter` of the control: `input-filter`, a pattern, and
+`number`.
 
 `SetText` is not used for a control: its runs are glyphs the engine placed.
 The text properties go to it as `SetStyle`: `color`, `font-size`,
@@ -993,7 +995,8 @@ several files is several aliases.
   with its kind, and SetAttribute and RemoveAttribute the node and the
   attribute to its `onAttribute`: exposure (`ts/runtime/exposure-services.ts`)
   and the web views and sounds (`ts/runtime/media-elements.ts`) follow a node
-  through them. SetParameter is reported to `onParameter`, and the picture ops
+  through them. SetParameter is reported to `onParameter`, for those and for the
+  text fields' controls (`ts/runtime/text-fields.ts`), and the picture ops
   to `pictures` (`ts/runtime/picture-loader.ts`).
 - SetText draws each line as one element in the text's layer: the run itself
   (`[l-run]`) when the line is one run outside any inline element, else a flex

@@ -1,0 +1,374 @@
+[
+  {
+    "pattern": null,
+    "value": "a1b2.3.4",
+    "kept": "123.4",
+    "number": true
+  },
+  {
+    "pattern": null,
+    "value": "-12e3",
+    "kept": "123",
+    "number": true
+  },
+  {
+    "pattern": null,
+    "value": "..",
+    "kept": ".",
+    "number": true
+  },
+  {
+    "pattern": "3",
+    "value": "a1.3.b",
+    "kept": "1.",
+    "number": true
+  },
+  {
+    "pattern": "[a-z]",
+    "value": "a1b2c",
+    "kept": "12"
+  },
+  {
+    "pattern": "[a-z]",
+    "value": "ab1cd2",
+    "kept": "12",
+    "caret": 4,
+    "keptCaret": 1
+  },
+  {
+    "pattern": "[a-z]",
+    "value": "12",
+    "kept": "12"
+  },
+  {
+    "pattern": "[^0-9]",
+    "value": "1é2😀3",
+    "kept": "123"
+  },
+  {
+    "pattern": "[^0-9]",
+    "value": "😀12",
+    "kept": "12",
+    "caret": 3,
+    "keptCaret": 1
+  },
+  {
+    "pattern": "\\d",
+    "value": "a1b٢",
+    "kept": "ab٢"
+  },
+  {
+    "pattern": "\\D",
+    "value": "a1b٢",
+    "kept": "1"
+  },
+  {
+    "pattern": "\\w",
+    "value": "aé_1-",
+    "kept": "é-"
+  },
+  {
+    "pattern": "\\W",
+    "value": "aé_1-",
+    "kept": "a_1"
+  },
+  {
+    "pattern": "\\s",
+    "value": "a b c　d\te",
+    "kept": "ab c　de"
+  },
+  {
+    "pattern": "\\S",
+    "value": "a b c　 ",
+    "kept": " "
+  },
+  {
+    "pattern": "[\\s\\d]",
+    "value": "a b 1c",
+    "kept": "ab c"
+  },
+  {
+    "pattern": "[^\\s]",
+    "value": "a   b",
+    "kept": "  "
+  },
+  {
+    "pattern": ".",
+    "value": "a b ",
+    "kept": ""
+  },
+  {
+    "pattern": "\\u4e00",
+    "value": "一二",
+    "kept": "二"
+  },
+  {
+    "pattern": "[\\u4e00-\\u9fa5]",
+    "value": "a一二b",
+    "kept": "ab"
+  },
+  {
+    "pattern": "\\x61",
+    "value": "abca",
+    "kept": "bc"
+  },
+  {
+    "pattern": "\\.|\\-|\\_|\\#|\\/",
+    "value": "a.b-c_d#e/f",
+    "kept": "abcdef"
+  },
+  {
+    "pattern": "[\\]\\[\\^\\-]",
+    "value": "a]b[c^d-e",
+    "kept": "abcde"
+  },
+  {
+    "pattern": "[-+*/]",
+    "value": "1-2+3*4/5",
+    "kept": "12345"
+  },
+  {
+    "pattern": "[a-]",
+    "value": "a-b",
+    "kept": "b"
+  },
+  {
+    "pattern": "^0+",
+    "value": "007",
+    "kept": "7"
+  },
+  {
+    "pattern": "\\.$",
+    "value": "12.",
+    "kept": "12"
+  },
+  {
+    "pattern": "\\bcat\\b",
+    "value": "cat concat",
+    "kept": " concat"
+  },
+  {
+    "pattern": "(?:ab|cd)+x?",
+    "value": "1ababcdx2",
+    "kept": "12"
+  },
+  {
+    "pattern": "(a|b)c{2,3}",
+    "value": "1acc2bccc3ac",
+    "kept": "123ac"
+  },
+  {
+    "pattern": "a+?",
+    "value": "aab",
+    "kept": "b"
+  },
+  {
+    "pattern": "x*",
+    "value": "axxb",
+    "kept": "ab"
+  },
+  {
+    "pattern": "<|>|&",
+    "value": "a<b>&c",
+    "kept": "abc"
+  },
+  {
+    "pattern": "😀",
+    "value": "a😀b",
+    "kept": "ab"
+  },
+  {
+    "pattern": "[😀-😎]",
+    "value": "a😁b",
+    "kept": "ab"
+  },
+  {
+    "pattern": "ab",
+    "value": "aabb",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "^1",
+    "value": "112",
+    "kept": "12",
+    "page": false
+  },
+  {
+    "pattern": "[]a]",
+    "value": "ab]",
+    "kept": "b",
+    "page": false
+  },
+  {
+    "pattern": "\\u{61}",
+    "value": "abu",
+    "kept": "bu",
+    "page": false
+  },
+  {
+    "pattern": "\\ud83d\\ude00",
+    "value": "a😀b",
+    "kept": "a😀b",
+    "page": false
+  },
+  {
+    "pattern": "[^\\ud800-\\udfff]",
+    "value": "a😀b",
+    "kept": "a😀b",
+    "page": false
+  },
+  {
+    "pattern": "\\p{L}",
+    "value": "aé1",
+    "kept": "aé1",
+    "page": false
+  },
+  {
+    "pattern": "a(?=b)",
+    "value": "abac",
+    "kept": "abac",
+    "page": false
+  },
+  {
+    "pattern": "(a)\\1",
+    "value": "aab",
+    "kept": "aab",
+    "page": false
+  },
+  {
+    "pattern": "[a&&b]",
+    "value": "a&b",
+    "kept": "a&b",
+    "page": false
+  },
+  {
+    "pattern": "[a~~b]",
+    "value": "a~b",
+    "kept": "a~b",
+    "page": false
+  },
+  {
+    "pattern": "[+--]",
+    "value": "1,2",
+    "kept": "1,2",
+    "page": false
+  },
+  {
+    "pattern": "[[]",
+    "value": "a[b",
+    "kept": "a[b",
+    "page": false
+  },
+  {
+    "pattern": "[^]",
+    "value": "ab",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "(?i)A",
+    "value": "aAb",
+    "kept": "b",
+    "page": false
+  },
+  {
+    "pattern": "(?i:A)",
+    "value": "aAb",
+    "kept": "b",
+    "page": false
+  },
+  {
+    "pattern": "a++b",
+    "value": "aabc",
+    "kept": "c",
+    "page": false
+  },
+  {
+    "pattern": "a{,2}",
+    "value": "aaab",
+    "kept": "aaab",
+    "page": false
+  },
+  {
+    "pattern": "\\<a",
+    "value": "ab ba",
+    "kept": "b ba",
+    "page": false
+  },
+  {
+    "pattern": "b\\z",
+    "value": "abab",
+    "kept": "aba",
+    "page": false
+  },
+  {
+    "pattern": "\\0",
+    "value": "a0",
+    "kept": "a0",
+    "page": false
+  },
+  {
+    "pattern": "[a-z",
+    "value": "ab",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "(a",
+    "value": "ab",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "[a-z",
+    "value": "1a2",
+    "kept": "12",
+    "number": true
+  },
+  {
+    "pattern": "(|a)*",
+    "value": "aab",
+    "kept": "aab",
+    "page": false
+  },
+  {
+    "pattern": "(a*|b)*",
+    "value": "ab",
+    "kept": "",
+    "page": false
+  },
+  {
+    "pattern": "(?:\\b|a)+",
+    "value": "aab",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "(|a)?",
+    "value": "a",
+    "kept": "a",
+    "page": false
+  },
+  {
+    "pattern": "(a|b)*",
+    "value": "abc",
+    "kept": "c"
+  },
+  {
+    "pattern": "(?:a{999}){999}",
+    "value": "ab",
+    "kept": "ab",
+    "page": false
+  },
+  {
+    "pattern": "[(]*",
+    "value": "a((",
+    "kept": "a"
+  },
+  {
+    "pattern": "\\\\+b",
+    "value": "a\\\\bb",
+    "kept": "ab"
+  }
+]

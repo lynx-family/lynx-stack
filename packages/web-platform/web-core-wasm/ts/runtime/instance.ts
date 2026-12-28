@@ -366,6 +366,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       },
       onParameter: (id, name, value) => {
         this.#media.parameterChanged(id, name, value);
+        this.#textFields.parameterChanged(id, name, value);
       },
       pictures: this.#pictures,
       onFlush: (info) => {

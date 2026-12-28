@@ -60,6 +60,11 @@ export class TextFields implements FieldSink {
     this.#controls.get(id)?.setSelection(start, end, { version, seen });
   }
 
+  /** A rule of node `id`'s field changed, or a parameter of another element. */
+  parameterChanged(id: number, name: string, value: string | null): void {
+    this.#controls.get(id)?.parameterChanged(name, value);
+  }
+
   setFocused(id: number, focused: boolean): void {
     this.#controls.get(id)?.setFocused(focused);
   }

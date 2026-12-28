@@ -132,7 +132,7 @@ export interface UiOpApplierOptions {
   onAttribute?: (id: number, name: string) => void;
   /** The controls of the text fields. */
   fields?: FieldSink;
-  /** Called with a parameter of a web view or a sound, `null` for one taken away. */
+  /** Called with a parameter of a web view, a sound or a text field's control, `null` for one taken away. */
   onParameter?: (id: number, name: string, value: string | null) => void;
   /** Runs the animations the engine leaves to the browser (`runtime/exported-animations.ts`). */
   animations?: AnimationSink;

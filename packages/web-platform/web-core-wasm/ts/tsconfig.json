@@ -23,6 +23,7 @@
     "scroll/circular.ts",
     "scroll/written-offset.ts",
     "scroll/sticky.ts",
+    "field-filter.ts",
     "text-control.ts",
     "client/index.ts",
     "client/lynx-view.ts",

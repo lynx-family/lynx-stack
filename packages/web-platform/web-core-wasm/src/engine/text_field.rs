@@ -31,6 +31,10 @@
 //! web-core: an attribute that was taken away again turns the thing off, one
 //! that was never there leaves it to the browser (`hints_of`).
 //!
+//! The filters of a field (`type="number"`, `input-filter`) are parameters of
+//! its control. The page applies them before the browser draws a refused
+//! character; the component applies them to what is reported all the same.
+//!
 //! What the user does arrives as reports. A report is written into the editing
 //! host and dispatched as the event an edit has natively, so the component
 //! judges it by the rules it has. The inserted text is the difference from the
@@ -51,7 +55,7 @@ use web_core_engine::link::observe::{Operation, Operations};
 use web_core_engine::link::{Node, NodeId};
 use web_core_engine::lynx::{
   FieldControl, FieldSwitch, LynxDocument, SELECTION_CHANGE, control_of_field, field_control,
-  field_max_length, field_of_control, field_placeholder, field_switch,
+  field_filter, field_max_length, field_of_control, field_placeholder, field_switch,
 };
 
 use super::platform::{PlatformTree, Sent, insets};
@@ -135,6 +139,7 @@ pub(crate) struct FieldEdit {
 struct Field {
   styles: Declarations,
   attributes: Declarations,
+  filters: Declarations,
   basis: FieldBasis,
   value: String,
   selection: Range<u32>,
@@ -251,6 +256,19 @@ impl TextFields {
       }
     }
     field.attributes = attributes;
+
+    let filters = filters_of(document, control);
+    for (name, value) in &filters {
+      if !holds(&field.filters, name, value) {
+        writer.set_parameter(wire, name, Some(value));
+      }
+    }
+    for (name, _) in &field.filters {
+      if !filters.iter().any(|(kept, _)| kept == name) {
+        writer.set_parameter(wire, name, None);
+      }
+    }
+    field.filters = filters;
 
     let value = value_of(document, control);
     let selection = selection_of(document, control, &value);
@@ -493,6 +511,21 @@ fn attributes_of(document: &LynxDocument, control: NodeId) -> Declarations {
     attributes.push(("maxlength", limit.to_string()));
   }
   attributes
+}
+
+fn filters_of(document: &LynxDocument, control: NodeId) -> Declarations {
+  let mut filters = Declarations::new();
+  let Some(field) = field_of_control(document, control) else {
+    return filters;
+  };
+  let filter = field_filter(document, field);
+  if filter.number {
+    filters.push(("number", String::new()));
+  }
+  if let Some(pattern) = filter.pattern {
+    filters.push(("input-filter", pattern));
+  }
+  filters
 }
 
 fn hints_of(

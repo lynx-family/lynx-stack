@@ -20,21 +20,49 @@
 // disabled and a limited control; and that the text and the placeholder have
 // the stated properties under the view's sheet and the browser's own.
 //
+// Of the filters the control applies itself: what is left of a key, of a text
+// of several characters, of a drop, of Enter and of a composition, what is
+// reported of it, and what undo and redo give after it.
+//
+// The last part has the engine, in its Worker, with a card that keeps it busy, so
+// that an answer takes many frames. A field's value is read at every animation
+// frame while it is typed into: no refused character is in one of them, unless
+// the filter is one the page leaves to the engine, whose correction then comes.
+//
 // The clipboard is not used, because a headless Chrome may share the
-// machine's: a paste is `Input.insertText`, one edit of several characters.
+// machine's: a paste is `Input.insertText`, one edit of several characters, or
+// an event a script made, which reaches the control's handler and inserts
+// nothing by itself.
+
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 
 import {
   check,
+  dist,
   evaluate,
+  lynxViewTag,
   runCheckPage,
   same,
   session,
+  waitFor,
 } from './chrome-check.ts';
+import { ENGINE_TAP, inEngine, tapEngineWorkers } from './engine-tap.ts';
+
+const CARD = path.resolve(
+  dist,
+  '../../web-core-wasm-fixtures/dist/web-core-wasm-page/web-core-wasm-page.web-web-core-wasm-page.bundle',
+);
+if (!existsSync(CARD)) {
+  throw new Error(
+    'the card is missing: run `pnpm turbo build --filter @lynx-js/web-core-wasm-fixtures` first',
+  );
+}
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8"><style>body { margin: 0; color: lime; font: italic 700 30px monospace; letter-spacing: 9px }</style></head>
 <body><div id="host"></div><button id="other" style="position: absolute; top: 400px">other</button>
-<script type="module">
+<script type="module">${ENGINE_TAP}
 import { engineLayoutSheet } from '/dist/engine-layout.js'
 import { TextControl } from '/dist/text-control.js'
 const shadow = document.getElementById('host').attachShadow({ mode: 'open' })
@@ -60,6 +88,15 @@ window.add = (multiline, top) => {
 window.shadow = shadow
 window.one = window.add(false, 0)
 window.many = window.add(true, 100)
+window.openCard = async () => {
+  await import('/dist/client/index.js')
+  const view = document.createElement('${lynxViewTag}')
+  view.id = 'view'
+  view.style.cssText = 'display: block; position: absolute; top: 420px; width: 300px; height: 100px'
+  view.addEventListener('load', () => { window.loaded = true })
+  view.url = '/card.web.bundle'
+  document.body.append(view)
+}
 window.take = (field) => field.reports.splice(0)
 window.ready = true
 </script></body></html>`;
@@ -435,6 +472,306 @@ async function runSurface(): Promise<void> {
   );
 }
 
+const rule = (field: Field, name: string, value: string | null) =>
+  evaluate(
+    `${field}.control.parameterChanged(${JSON.stringify(name)}, ${
+      JSON.stringify(value)
+    })`,
+  );
+
+/** The user's undo or redo, which a script's `execCommand` is not: that fires no `beforeinput`. */
+async function command(name: 'undo' | 'redo'): Promise<void> {
+  const base = { key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 };
+  await session.send('Input.dispatchKeyEvent', {
+    ...base,
+    type: 'rawKeyDown',
+    commands: [name],
+  });
+  await session.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
+}
+
+/** A `beforeinput` of `type` as the browser fires it; whether the control cancelled it. */
+const before = (
+  field: Field | 'typed',
+  type: string,
+  data: string,
+): Promise<boolean> =>
+  evaluate(
+    `!${field}.element.dispatchEvent(new InputEvent('beforeinput', ${
+      JSON.stringify({ inputType: type, data, cancelable: true, bubbles: true })
+    }))`,
+  );
+
+async function drop(field: Field, text: string): Promise<void> {
+  const [x, y] = await evaluate<[number, number]>(
+    `(({ left, top, height }) => [left + 25, top + height / 2])(${field}.element.getBoundingClientRect())`,
+  );
+  const data = {
+    items: [{ mimeType: 'text/plain', data: text }],
+    dragOperationsMask: 1,
+  };
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await session.send('Input.dispatchDragEvent', { type, x, y, data });
+  }
+}
+
+async function runFilters(): Promise<void> {
+  const values = async (field: Field): Promise<unknown[]> =>
+    (await edits(field)).map(({ value, start }) => [value, start]);
+  for (const field of ['one', 'many'] as const) {
+    await evaluate(`${field}.control.setFocused(true)`);
+    await write(field, '');
+    await rule(field, 'input-filter', '[a-z]');
+    await type('1');
+    await type('a');
+    await type('2');
+    same(
+      await values(field),
+      [['1', 1], ['12', 2]],
+      `${field}: a refused key is no edit`,
+    );
+    await insert('b3c4');
+    same(
+      await values(field),
+      [['1234', 4]],
+      `${field}: the rest of a text is one edit`,
+    );
+    const undone: unknown[] = [];
+    for (const name of ['undo', 'undo', 'redo', 'redo'] as const) {
+      await command(name);
+      undone.push((await state(field))[0]);
+    }
+    same(
+      undone,
+      ['12', '', '12', '1234'],
+      `${field}: undo and redo pass a filtered insertion`,
+    );
+    same(
+      (await values(field)).map((report) => (report as unknown[])[0]),
+      undone,
+      `${field}: and are reported`,
+    );
+    await evaluate(`${field}.element.setSelectionRange(1, 3)`);
+    await take(field);
+    await type('d');
+    same(
+      await values(field),
+      [['14', 1]],
+      `${field}: a refused key deletes the selection it would replace`,
+    );
+    await command('undo');
+    same(
+      (await state(field))[0],
+      '1234',
+      `${field}: which undo brings back`,
+    );
+    await write(field, '12');
+
+    await compose('に');
+    await insert('に3e');
+    same(
+      await values(field),
+      [['12に', 3], ['12に3e', 5], ['12に3', 4]],
+      `${field}: a composition is filtered at its end`,
+    );
+    const composed: unknown[] = [];
+    for (const name of ['undo', 'redo'] as const) {
+      await command(name);
+      composed.push((await state(field))[0]);
+    }
+    same(
+      composed,
+      ['12', '12に3'],
+      `${field}: undo and redo do not stop at what the composition had`,
+    );
+    await write(field, '');
+
+    check(
+      await before(field, 'insertFromPaste', 'e5f6'),
+      `${field}: a paste with a refused character is cancelled`,
+    );
+    same(
+      await values(field),
+      [['56', 2]],
+      `${field}: and what is left of it inserted`,
+    );
+    check(
+      !(await before(field, 'insertFromPaste', '78')),
+      `${field}: any other is the browser's`,
+    );
+    await write(field, '');
+    await drop(field, 'g7h8');
+    same(
+      (await values(field)).map((report) => (report as unknown[])[0]),
+      ['78'],
+      `${field}: a drop`,
+    );
+
+    await evaluate(`${field}.element.setAttribute('maxlength', '3')`);
+    await write(field, '1');
+    await insert('i2345');
+    same(
+      await values(field),
+      [['12', 2]],
+      `${field}: the limit cuts before the filter`,
+    );
+    await evaluate(`${field}.element.removeAttribute('maxlength')`);
+
+    await rule(field, 'input-filter', '[]a]');
+    await type('a');
+    same(
+      await values(field),
+      [['12a', 3]],
+      `${field}: a filter that is the engine's to read is not applied`,
+    );
+    await rule(field, 'input-filter', null);
+  }
+
+  await evaluate(`one.control.setFocused(true)`);
+  await rule('one', 'number', '');
+  await write('one', '1.2');
+  await insert('.');
+  same(
+    await values('one'),
+    [['12.', 3]],
+    'a number has its last full stop',
+  );
+  await insert('x\n3');
+  same(
+    await values('one'),
+    [['12.3', 4]],
+    'a text of two lines in an input is filtered as it is inserted',
+  );
+  await rule('one', 'number', null);
+
+  await evaluate(`many.control.setFocused(true)`);
+  await rule('many', 'input-filter', String.raw`\n`);
+  await write('many', 'a');
+  await enter();
+  same(
+    (await edits('many')).map(({ value, lineBreak }) => [value, lineBreak]),
+    [['a', true]],
+    'a refused Enter in a textarea is reported, for `confirm`',
+  );
+  await rule('many', 'input-filter', null);
+}
+
+/** Types into fields of a card whose Worker is busy, and reads the value at every frame. */
+async function runEngine(): Promise<void> {
+  await evaluate(`void openCard()`);
+  await waitFor(`window.loaded === true`, 'the card is drawn');
+  await inEngine(`void (() => {
+    globalThis.heard = []
+    const field = globalThis.field = __CreateElement('x-input', 0)
+    __AddInlineStyle(field, 'width', '200px')
+    __AddInlineStyle(field, 'height', '30px')
+    __SetAttribute(field, 'input-filter', '[a-z]')
+    __AddEventListener(field, 'input', ({ detail }) => heard.push(detail.value), {})
+    __AppendElement(__GetPageElement(), field)
+    __FlushElementTree()
+    // Each turn is longer than several frames.
+    globalThis.busy = setInterval(() => { const end = performance.now() + 150; while (performance.now() < end); }, 0)
+  })()`);
+  const control =
+    `document.getElementById('view').shadowRoot.querySelector('input')`;
+  await waitFor(`${control} !== null`, 'the field is drawn');
+  await evaluate(`{
+    const control = ${control}
+    window.typed = { element: control }
+    control.focus()
+    window.sampled = [], window.frames = 0, window.delays = []
+    let began = 0
+    const sample = () => {
+      frames += 1
+      if (sampled.at(-1) !== control.value) sampled.push(control.value)
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+    const { shadowRoot } = document.getElementById('view')
+    shadowRoot.addEventListener('beforeinput', () => { began = frames }, true)
+    shadowRoot.addEventListener('input', () => delays.push(frames - began), true)
+  }`);
+  const rest = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  const seen = async (): Promise<string[]> => {
+    // The engine has answered all that was sent when it answers this.
+    await inEngine(`0`);
+    await rest();
+    return evaluate<string[]>(`sampled.splice(0, sampled.length - 1)`)
+      .then(async (
+        values,
+      ) => [...values, await evaluate<string>(`sampled[0]`)]);
+  };
+  const engineValue = (): Promise<string> =>
+    inEngine(
+      `new Promise((done) => __InvokeUIMethod(field, 'getValue', {}, ({ data }) => done(data.value)))`,
+    );
+
+  await rest();
+  for (const character of ['1', 'a', '2']) {
+    await type(character);
+    await rest();
+  }
+  await insert('b3c');
+  await rest();
+  check(
+    await before('typed', 'insertFromPaste', 'd4e'),
+    'a paste into the field of a card is filtered',
+  );
+  await rest();
+  await compose('に');
+  await rest();
+  await insert('5f');
+  await rest();
+  const steps = ['', '1', '12', '123', '1234', '1234に', '12345'];
+  same(
+    await seen(),
+    steps,
+    'no refused character is in the value at any frame while the engine is busy',
+  );
+  same(
+    [...new Set(await evaluate<number[]>(`delays`))],
+    [0],
+    'an accepted character is there in the frame it was typed in',
+  );
+  const deadline = Date.now() + 5000;
+  while (
+    await inEngine<number>(`heard.length`) < 5 && Date.now() < deadline
+  ) await rest();
+  same(
+    [await inEngine(`heard`), await engineValue()],
+    [['1', '12', '123', '1234', '12345'], '12345'],
+    'the card hears each accepted value and has the last',
+  );
+
+  await inEngine(
+    `void (__SetAttribute(field, 'input-filter', '[6-9]'), __FlushElementTree())`,
+  );
+  await seen();
+  await type('6');
+  await rest();
+  await type('a');
+  same(
+    await seen(),
+    ['12345', '12345a'],
+    'a new rule holds for the next key',
+  );
+
+  await inEngine(
+    `void (__InvokeUIMethod(field, 'setInputFilter', { pattern: '[]b]' }, () => {}), __FlushElementTree())`,
+  );
+  await seen();
+  await type('b');
+  same(
+    await seen(),
+    ['12345a', '12345ab', '12345a'],
+    'a refused key that the page leaves to the engine is seen until it answers',
+  );
+  same(await engineValue(), '12345a', 'and both have the same value');
+  await inEngine(`clearInterval(busy)`);
+}
+
 async function runDispose(): Promise<void> {
   await evaluate(
     `{ one.control.setFocused(true); one.reports.length = 0; one.control.dispose(); one.element.remove(); document.dispatchEvent(new Event('selectionchange')) }`,
@@ -448,15 +785,20 @@ async function runDispose(): Promise<void> {
 
 await runCheckPage({
   name: 'text control check',
-  needs: ['text-control.js', 'engine-layout.js'],
+  needs: ['text-control.js', 'engine-layout.js', 'client/index.js'],
   html: page,
+  serve: ({ pathname }) =>
+    pathname === '/card.web.bundle' ? { file: CARD } : undefined,
   metrics: { width: 800, height: 600 },
+  prepare: tapEngineWorkers,
   run: async () => {
     await runFocus();
     await runTyping();
     await runAnswers();
     await runComposition();
     await runSurface();
+    await runFilters();
+    await runEngine();
     await runDispose();
   },
 });

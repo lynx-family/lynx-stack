@@ -5,7 +5,7 @@ a component of `web-core-engine`, and the main thread draws the field's box as
 a plain element with the browser's control in it. The parts:
 `src/engine/text_field.rs`, `src/binding/text_field.rs` and
 `ts/engine-realm/text-field.ts` on the engine's side, `ts/runtime/text-fields.ts`
-and `ts/text-control.ts` on the page's, and the control's rules in
+`ts/text-control.ts` and `ts/field-filter.ts` on the page's, and the control's rules in
 `ts/engine-layout.ts`.
 
 The component (`web-core-engine/src/lynx/text_field.rs`) has the rules, the
@@ -19,32 +19,32 @@ for the keyboard, the IME, autofill, the clipboard, undo and the caret.
 **R** are differences a card can see that are not decided on. R4, R7 and R8 were such
 rows and are built as web-core has them; the numbers are kept.
 
-| Behaviour                                                                   | The component                                                                                                | web-core                                                                                                                                                             | The control must                        |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `input`                                                                     | once per edit that changed the value: `value, textLength, cursor, isComposing, selectionStart, selectionEnd` | same detail, on every native `input`, also when the filter took everything back **R1**                                                                               | report the value and the selection      |
-| `input` in a composition                                                    | with `send-composing-input` alone; always one at the end                                                     | same. With the attribute, none at the end **R2**                                                                                                                     | report each step and the end            |
-| `focus`, `blur`                                                             | `{value}`                                                                                                    | same                                                                                                                                                                 | report both                             |
-| `confirm`, input                                                            | Enter: `{value}`                                                                                             | Enter submits the form, same detail                                                                                                                                  | report Enter, though it changes nothing |
-| `confirm`, textarea                                                         | with `confirm-enter`, after that Enter's `input`                                                             | with `confirm-enter`, at the key's release; an Enter that ends a composition confirms too                                                                            | report Enter                            |
-| `selection`                                                                 | a selected range: `{selectionStart, selectionEnd}`                                                           | same, from the native `select`                                                                                                                                       | report each change                      |
-| the native `input`                                                          | not visible                                                                                                  | stopped at the `<form>`; `beforeinput`, `change`, `select` and `composition*` get out                                                                                | stop all of them. Key events get out    |
-| `maxlength`                                                                 | 140 without one; UTF-16 units; cuts what was typed, never what was there; after a composition                | same, by the browser. Text over the limit is cut in the same way                                                                                                     | see "The late answer"                   |
-| `type="number"`, `input-filter`                                             | after `maxlength`, always                                                                                    | same order; `number` alone filters only while something listens for `input` **R3**                                                                                   | nothing                                 |
-| a pattern that is no `RegExp`                                               | filters nothing                                                                                              | throws in the listener, so no `input` event                                                                                                                          | nothing                                 |
-| `setInputFilter`                                                            | filters                                                                                                      | does not filter                                                                                                                                                      | nothing                                 |
-| `maxlines`                                                                  | enforced (native)                                                                                            | not read                                                                                                                                                             | nothing                                 |
-| `readonly`                                                                  | takes the focus, a selection, `focus` and `blur`; no edit                                                    | same                                                                                                                                                                 | be `readonly`                           |
-| `confirm` in a `readonly` input                                             | none: Enter edits nothing                                                                                    | Enter submits the form **R9**                                                                                                                                        | nothing                                 |
-| `disabled="false"`, `readonly="false"`                                      | off                                                                                                          | on: the attribute is there **R5**                                                                                                                                    | show what the engine says               |
-| a press in the padding                                                      | focuses                                                                                                      | focuses: the padding is the `<input>`'s                                                                                                                              | lie over the padding                    |
-| `select`, `setSelectionRange` without focus                                 | nothing                                                                                                      | change the selection the field keeps **R6**                                                                                                                          | nothing                                 |
-| `placeholder`, `placeholder-*`, `::placeholder`                             | the `::placeholder` pseudo-element over the UA sheet's attributes                                            | the control's own; `::placeholder` reaches an input alone                                                                                                            | show the engine's values                |
-| `confirm-type`, the keyboard of `type`                                      | `enterkeyhint` (`send`), `inputmode`                                                                         | same                                                                                                                                                                 | have both attributes                    |
-| `autocomplete`, `spell-check`, `ios-spell-check`, `show-soft-input-onfocus` | not read; this runtime maps them as web-core does (`hints_of`)                                               | `autocomplete`, `spellcheck`, `virtualkeyboardpolicy` of the control. A textarea hears `ios-spell-check` alone of the two, and an input no `show-soft-input-onfocus` | have the attributes                     |
-| size without `width` or `height`                                            | 20 characters, one line or two                                                                               | 20 characters; one line, or two and fixed for a textarea                                                                                                             | have the engine's box                   |
-| text wider than the field                                                   | cut off                                                                                                      | the control scrolls to the caret                                                                                                                                     | does so, being a control                |
-| a textarea with a `height` and a border or padding                          | the box is that high (`border-box`, Lynx's default)                                                          | web-elements' `<textarea>` is `content-box`, unlike its `<input>`, so it is higher **R10**                                                                           | have the engine's box                   |
-| password                                                                    | one dot per character                                                                                        | one per UTF-16 unit                                                                                                                                                  | web-core's                              |
+| Behaviour                                                                   | The component                                                                                                | web-core                                                                                                                                                             | The control must                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `input`                                                                     | once per edit that changed the value: `value, textLength, cursor, isComposing, selectionStart, selectionEnd` | same detail, on every native `input`, also when the filter took everything back **R1**                                                                               | report the value and the selection            |
+| `input` in a composition                                                    | with `send-composing-input` alone; always one at the end                                                     | same. With the attribute, none at the end **R2**                                                                                                                     | report each step and the end                  |
+| `focus`, `blur`                                                             | `{value}`                                                                                                    | same                                                                                                                                                                 | report both                                   |
+| `confirm`, input                                                            | Enter: `{value}`                                                                                             | Enter submits the form, same detail                                                                                                                                  | report Enter, though it changes nothing       |
+| `confirm`, textarea                                                         | with `confirm-enter`, after that Enter's `input`                                                             | with `confirm-enter`, at the key's release; an Enter that ends a composition confirms too                                                                            | report Enter                                  |
+| `selection`                                                                 | a selected range: `{selectionStart, selectionEnd}`                                                           | same, from the native `select`                                                                                                                                       | report each change                            |
+| the native `input`                                                          | not visible                                                                                                  | stopped at the `<form>`; `beforeinput`, `change`, `select` and `composition*` get out                                                                                | stop all of them. Key events get out          |
+| `maxlength`                                                                 | 140 without one; UTF-16 units; cuts what was typed, never what was there; after a composition                | same, by the browser. Text over the limit is cut in the same way                                                                                                     | see "The late answer"                         |
+| `type="number"`, `input-filter`                                             | after `maxlength`, always                                                                                    | same order; `number` alone filters only while something listens for `input` **R3**                                                                                   | filter as well, see "The filters of the page" |
+| a pattern that is no `RegExp`                                               | filters nothing                                                                                              | throws in the listener, so no `input` event                                                                                                                          | nothing                                       |
+| `setInputFilter`                                                            | filters                                                                                                      | does not filter                                                                                                                                                      | as `input-filter`                             |
+| `maxlines`                                                                  | enforced (native)                                                                                            | not read                                                                                                                                                             | nothing, see "The late answer"                |
+| `readonly`                                                                  | takes the focus, a selection, `focus` and `blur`; no edit                                                    | same                                                                                                                                                                 | be `readonly`                                 |
+| `confirm` in a `readonly` input                                             | none: Enter edits nothing                                                                                    | Enter submits the form **R9**                                                                                                                                        | nothing                                       |
+| `disabled="false"`, `readonly="false"`                                      | off                                                                                                          | on: the attribute is there **R5**                                                                                                                                    | show what the engine says                     |
+| a press in the padding                                                      | focuses                                                                                                      | focuses: the padding is the `<input>`'s                                                                                                                              | lie over the padding                          |
+| `select`, `setSelectionRange` without focus                                 | nothing                                                                                                      | change the selection the field keeps **R6**                                                                                                                          | nothing                                       |
+| `placeholder`, `placeholder-*`, `::placeholder`                             | the `::placeholder` pseudo-element over the UA sheet's attributes                                            | the control's own; `::placeholder` reaches an input alone                                                                                                            | show the engine's values                      |
+| `confirm-type`, the keyboard of `type`                                      | `enterkeyhint` (`send`), `inputmode`                                                                         | same                                                                                                                                                                 | have both attributes                          |
+| `autocomplete`, `spell-check`, `ios-spell-check`, `show-soft-input-onfocus` | not read; this runtime maps them as web-core does (`hints_of`)                                               | `autocomplete`, `spellcheck`, `virtualkeyboardpolicy` of the control. A textarea hears `ios-spell-check` alone of the two, and an input no `show-soft-input-onfocus` | have the attributes                           |
+| size without `width` or `height`                                            | 20 characters, one line or two                                                                               | 20 characters; one line, or two and fixed for a textarea                                                                                                             | have the engine's box                         |
+| text wider than the field                                                   | cut off                                                                                                      | the control scrolls to the caret                                                                                                                                     | does so, being a control                      |
+| a textarea with a `height` and a border or padding                          | the box is that high (`border-box`, Lynx's default)                                                          | web-elements' `<textarea>` is `content-box`, unlike its `<input>`, so it is higher **R10**                                                                           | have the engine's box                         |
+| password                                                                    | one dot per character                                                                                        | one per UTF-16 unit                                                                                                                                                  | web-core's                                    |
 
 The size is that of a hidden text, 20 times the letter `x` in the field's font
 for the 20 characters of HTML's default width; `docs/lynx-view-compat.md` ("Text fields") has the
@@ -86,10 +86,11 @@ units.
 
 | Op                                | Fields                                                                                                                                                              | When                                                                                                                                                      |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SetFieldValue` (28)              | `version, seen, start, end, value`                                                                                                                                  | a script's write (`value`, `setValue`, `addText`, `sendDelEvent`): `version` is one more. A correction: the value after an `edit` is not the reported one |
-| `SetFieldSelection` (29)          | `version, seen, start, end`                                                                                                                                         | the engine's selection moved with no change of the value and is not the reported one                                                                      |
-| `SetFieldFocus` (30)              | `focused`                                                                                                                                                           | the document's focus is not what the browser has                                                                                                          |
+| `SetFieldValue` (25)              | `version, seen, start, end, value`                                                                                                                                  | a script's write (`value`, `setValue`, `addText`, `sendDelEvent`): `version` is one more. A correction: the value after an `edit` is not the reported one |
+| `SetFieldSelection` (26)          | `version, seen, start, end`                                                                                                                                         | the engine's selection moved with no change of the value and is not the reported one                                                                      |
+| `SetFieldFocus` (27)              | `focused`                                                                                                                                                           | the document's focus is not what the browser has                                                                                                          |
 | `SetAttribute`, `RemoveAttribute` | `type` (`text`, `password`), `inputmode`, `enterkeyhint`, `placeholder`, `disabled`, `readonly`, `maxlength`, `autocomplete`, `spellcheck`, `virtualkeyboardpolicy` | as they change. The first three are the editor's attributes                                                                                               |
+| `SetParameter`                    | `input-filter` (the pattern, also one of `setInputFilter`), `number` (there for the `type` `number` of an input)                                                    | as they change; no attribute of the control                                                                                                               |
 | `SetStyle`                        | the text properties, and the four `--l-placeholder-*` of the `::placeholder`'s computed values                                                                      | all of them with the `Create`; then as they change                                                                                                        |
 
 **The engine's rules.**
@@ -147,48 +148,95 @@ not run here), and the applier does not do that yet. `input`, `focus` and
 `blur` of a field come from the component, so no DOM listener is added for them
 (`INPUT_EVENTS` of `ts/runtime/events.ts` has none of the names).
 
+## The filters of the page
+
+The engine's correction comes after the browser has changed the control and the
+engine's Worker has answered, and a frame drawn between the two shows the refused
+character. So the control applies `type="number"` and `input-filter` itself
+(`ts/field-filter.ts`), and the engine is reported what is left. The engine
+applies the same rules to every report and stays the one that decides.
+
+- **An insertion** (`beforeinput` with an `insert*` type: a key, a paste, a drop,
+  a replacement, Enter in a textarea). The control computes the value the edit
+  would give: the text cut to `maxlength`, as the engine cuts before it
+  filters, then the filters over the whole value, as the engine's are. When they
+  change nothing the browser makes the edit. Otherwise the event is cancelled, and
+  the difference between the control's value and the filtered one is made by one
+  `document.execCommand` (`insertText` or `delete`). An edit that
+  changes nothing is not reported, as the engine tells a card nothing of one it
+  took back, except Enter, for `confirm`.
+- **A composition** cannot be cancelled. Its steps show what is composed, and at
+  `compositionend`, in that event's task, the filters are applied to the value.
+- **What `beforeinput` cannot judge** (a text of several lines in an `<input>`,
+  whose line breaks the browser replaces; a deletion; a text whose event carries
+  none) is filtered in the `input` event, before a frame as well.
+
+`maxlength` is the control's attribute, with the engine's limit and its default
+of 140. In Chrome the browser agrees with the component on every case tried:
+UTF-16 units, no half surrogate pair, a character sequence cut inside, text
+already over the limit kept, a composition cut at its end.
+
+**Undo.** A script that assigns `value` leaves Chrome nothing to undo, which is
+why the control does not, and why a filter of the page keeps what a correction
+of the engine loses. Seen in Chrome:
+
+- A cancelled insertion of which nothing is left makes no entry. One of which
+  something is left is one entry, and so is a refused character typed over a selection, which
+  is deleted: undo brings it back.
+- A filtered composition is two entries, the composed text and the deletion after
+  it, so one undo would show the refused text. At `beforeinput` of the user's
+  undo or redo the control repeats the command until the value is one the
+  filters accept. (In the `input` event of an undo another `undo` does nothing.)
+- A script's `document.execCommand('undo')` fires no `beforeinput`. If it arrives
+  at a refused text, the filters are applied to that, and undo goes no further back.
+
 ## The late answer
 
-A correction is applied after the browser has changed the control, and after the
-engine's Worker has answered the edit. A frame drawn between the two shows the
-refused character.
+A correction still comes for what the page leaves to the engine, and the refused
+text can be drawn until then:
 
-The browser enforces `maxlength` as well, by one attribute, with the engine's limit and its
-default of 140. In Chrome it agrees with the component on every case tried:
-UTF-16 units, no half surrogate pair, a character sequence cut inside, text
-already over the limit kept, a composition cut at its end. What it still gives
-is undo: a correction writes the control's value, and Chrome then has nothing
-to undo.
+- `maxlines`, which needs the engine's layout.
+- A pattern the page is not certain to read as the engine does (below).
+- A text that the filters would shorten a second time: `ab` taken out of `aabb`
+  leaves `ab`. The engine applies its rules once to what was typed, and would
+  apply them to the report again.
+- An edit made before a new rule of the card has reached the page.
 
 A correction that a card's own `input` listener makes with `setValue` comes in
 a message of its own, later still from the BTS.
 
 ### `RegExp` and `regex-lite`
 
-Compared over 60 patterns, with the component's translation of `\uXXXX`
-(`compile_filter`) and `value.replace(new RegExp(pattern, 'g'), '')`. The same:
-character classes, `\d`, `\w`, `\b`, escapes of punctuation, groups,
-quantifiers, anchors, and a character outside the BMP by itself or in a class.
-Where they differ, a card sees a difference from web-core:
+The page rewrites a pattern token by token into a `RegExp` with the flag `u` that
+finds what `regex-lite` finds, or does not filter by it (`enginePattern`). The cases
+of `tests/data/field-filters.json` are run through both. "web-core" is
+`value.replace(new RegExp(pattern, 'g'), '')`; where it differs from the engine a
+card sees a difference from web-core.
 
-| Pattern                                                    | JavaScript                                    | `regex-lite`                             |
-| ---------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- |
-| `\s`, `\S`                                                 | also U+00A0 and U+3000, the ideographic space | ASCII white space alone                  |
-| `[^\ud800-\udfff]`, `\ud83d\ude00` (written to find emoji) | match surrogate halves                        | does not compile                         |
-| `(?=…)`, `(?!…)`, `(?<=…)`, `(a)\1`, `\k<n>`               | lookaround, backreferences                    | does not compile                         |
-| `[[]`, `[a[b]`, `[^]`, `[\w-z]`, `[a&&b]`, `[a~~b]`        | plain characters, any character               | does not compile                         |
-| `{`, `a{`, `a{,2}`                                         | the characters                                | does not compile                         |
-| `\p{L}`, `\cA`, `\e`                                       | the letters `p{L}`, a control character, `e`  | does not compile                         |
-| `[]a]`                                                     | an empty class, then `a]`                     | a class of `]` and `a`                   |
-| `\u{61}`                                                   | 61 times `u`                                  | `a`                                      |
-| `\<`, `\z`                                                 | the characters                                | the start of a word, the end of the text |
-| `(?i)`, `(?s)`, `a++`                                      | throws                                        | flags, a repetition                      |
+| Pattern                                                    | web-core                                      | the engine, `regex-lite`                 | the page                          |
+| ---------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- | --------------------------------- |
+| `\s`, `\S`                                                 | also U+00A0 and U+3000, the ideographic space | ASCII white space alone                  | as the engine                     |
+| `.`                                                        | not CR, U+2028, U+2029                        | any but a line feed                      | as the engine                     |
+| `\D`, `\W`, `[^…]`, `.` on a character outside the BMP     | each half                                     | the character                            | as the engine                     |
+| `[^\ud800-\udfff]`, `\ud83d\ude00` (written to find emoji) | match surrogate halves                        | does not compile                         | leaves it                         |
+| `(?=…)`, `(?!…)`, `(?<=…)`, `(a)\1`, `\k<n>`               | lookaround, backreferences                    | does not compile                         | leaves it                         |
+| `[[]`, `[a[b]`, `[^]`, `[\w-z]`, `[a&&b]`, `[a~~b]`        | plain characters, any character               | does not compile                         | leaves it                         |
+| `{`, `a{`, `a{,2}`                                         | the characters                                | does not compile                         | leaves it                         |
+| `\p{L}`, `\cA`, `\e`, `\0`                                 | the letters `p{L}`, control characters, `e`   | does not compile                         | leaves it                         |
+| `[]a]`                                                     | an empty class, then `a]`                     | a class of `]` and `a`                   | leaves it                         |
+| `\u{61}`                                                   | 61 times `u`                                  | `a`                                      | leaves it                         |
+| `\<`, `\z`, `\B`, `\a`                                     | the characters; `\B` as the engine            | the start of a word, the end of the text | leaves it                         |
+| `(?i)`, `(?s)`, `a++`                                      | throws                                        | flags, a repetition                      | leaves it                         |
+| `(\\|a)*`: a repeated group that can be empty              | tries the next alternative                    | ends at the empty match                  | leaves it                         |
+| `(a{999}){999}`, larger than `regex-lite`'s limit          | repeats                                       | does not compile                         | leaves it, from a smaller size on |
 
-What does not compile filters nothing.
+What does not compile filters nothing. A pattern whose time is exponential in `RegExp`, such as `(a+)+b`,
+is so on the page, as in web-core; `regex-lite` has no such patterns.
 
 ## Not tested
 
 A phone's keyboard. A press in the field focuses the control inside the
 browser's own handling, which is what a browser asks for; a focus that a script
 asks for (`focus`, `controlKeyBoard`) arrives as a message and may not open it.
-Autofill, a paste from the clipboard, Safari and Firefox.
+Autofill, a paste from the clipboard (a `beforeinput` made by a script stands in
+for it), a text dragged within one control, Safari and Firefox.

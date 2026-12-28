@@ -5,6 +5,8 @@
 //! The text fields: the node of the control, what it is sent to draw text
 //! with, and what stays in the engine.
 
+use std::collections::BTreeMap;
+
 use web_core_engine::link::{MethodCall, MethodOutcome, NodeId};
 use web_core_engine::lynx::{ComponentDetail, ComponentEvent};
 
@@ -477,4 +479,82 @@ fn the_engine_focuses_selects_and_blurs_the_control() {
   page.engine.focus_field(wire, true);
   page.flush().expect("the engine refuses the focus");
   assert_eq!(page.model.focused, None);
+}
+
+#[test]
+fn the_filters_of_a_field_are_parameters_of_its_control() {
+  let mut page = page("");
+  let (field, control, _) = field_of(
+    &mut page,
+    "x-input",
+    &[("type", "number"), ("input-filter", "[a-z]")],
+  );
+  let sent = |page: &Page| drawn(page, control).parameters.clone();
+  let expected = |filters: &[(&str, &str)]| {
+    filters
+      .iter()
+      .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+      .collect::<BTreeMap<String, String>>()
+  };
+  assert_eq!(
+    sent(&page),
+    expected(&[("number", ""), ("input-filter", "[a-z]")])
+  );
+  page
+    .engine
+    .document_mut()
+    .set_attribute(field, "type", "digit");
+  invoke(&mut page, field, "setInputFilter", "{\"pattern\":\"1\"}");
+  page.flush();
+  assert_eq!(sent(&page), expected(&[("input-filter", "1")]));
+  invoke(&mut page, field, "setInputFilter", "{\"pattern\":\"\"}");
+  page.flush();
+  assert_eq!(sent(&page), expected(&[]));
+}
+
+#[test]
+fn a_textarea_has_no_number_filter() {
+  let mut page = page("");
+  let (_, control, _) = field_of(&mut page, "x-textarea", &[("type", "number")]);
+  assert!(drawn(&page, control).parameters.is_empty());
+}
+
+#[test]
+fn the_component_keeps_what_the_cases_of_the_page_say() {
+  let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/field-filters.json"
+  )))
+  .expect("cases");
+  for case in cases {
+    let mut page = page("");
+    let mut attributes = Vec::new();
+    if case["number"].is_boolean() {
+      attributes.push(("type", "number"));
+    }
+    if let Some(pattern) = case["pattern"].as_str() {
+      attributes.push(("input-filter", pattern));
+    }
+    let (_, _, wire) = field_of(&mut page, "x-input", &attributes);
+    page.engine.focus_field(wire, true);
+    let mut edit = typed(0, 1, case["value"].as_str().expect("a value"));
+    if let Some(caret) = case["caret"].as_u64() {
+      let caret = u32::try_from(caret).expect("a caret");
+      edit.selection = caret..caret;
+    }
+    page.engine.edit_field(wire, &edit);
+    let state = page.engine.document().text_input_state();
+    assert_eq!(
+      state.value,
+      case["kept"].as_str().expect("a kept value"),
+      "{case}"
+    );
+    if let Some(caret) = case["keptCaret"].as_u64() {
+      assert_eq!(
+        state.selection.end,
+        u32::try_from(caret).expect("a caret"),
+        "{case}"
+      );
+    }
+  }
 }

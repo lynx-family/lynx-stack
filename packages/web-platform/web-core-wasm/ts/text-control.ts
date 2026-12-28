@@ -32,10 +32,20 @@
 //   `selectionchange` is fired for a control.
 // - A focus the engine asked for is not reported back, or the report could
 //   undo what the engine decided since. One the browser refuses is a `blur`.
-//
-// A filter that acts before the browser shows a text would be called in `#onEdit`: at `beforeinput`, which can be
-// cancelled outside a composition, and at `compositionend`.
+// - The field's own filters (`field-filter.ts`) act before the browser draws
+//   what they refuse, since the engine's correction comes in a later task. An
+//   insertion is cancelled at `beforeinput` and what is left of it inserted
+//   instead; a composition, which cannot be cancelled, is filtered at its end,
+//   and what could not be judged at `beforeinput` at its `input`. The engine
+//   is reported the filtered value and still judges it.
+// - What is left is inserted with `execCommand`, because the browser forgets
+//   its undo history when a script assigns `value`. The history then has what
+//   a composition was before its filter, and the user's undo and redo pass it.
+//   They are repeated at `beforeinput`, since a command does nothing in the
+//   `input` event of an undo.
 
+import { cutToLimit, fieldFilter } from './field-filter.ts';
+import type { Edited, FieldFilter } from './field-filter.ts';
 import type { FieldReport } from './runtime/protocol.ts';
 
 /** What an answer was computed from. */
@@ -67,6 +77,16 @@ export class TextControl {
   #composing = false;
   #start = 0;
   #end = 0;
+  #number = false;
+  #pattern: string | null = null;
+  #filter: FieldFilter | undefined;
+  /**
+   * The value this module made last and has reported. The browser can fire the
+   * `input` of an edit made in a `beforeinput` handler after that handler.
+   */
+  #replaced: string | undefined;
+  /** Set while this module edits the control, whose events are not the user's. */
+  #own = false;
 
   constructor(
     element: HTMLInputElement | HTMLTextAreaElement,
@@ -93,6 +113,13 @@ export class TextControl {
   /** Shows the engine's selection. */
   setSelection(start: number, end: number, basis: Basis): void {
     if (this.#accepts(basis)) this.#select(start, end);
+  }
+
+  /** A rule of the field changed: `number` or `input-filter`, `null` for one it has no more. */
+  parameterChanged(name: string, value: string | null): void {
+    if (name === 'number') this.#number = value !== null;
+    else if (name === 'input-filter') this.#pattern = value;
+    this.#filter = fieldFilter(this.#number, this.#pattern);
   }
 
   setFocused(focused: boolean): void {
@@ -136,31 +163,137 @@ export class TextControl {
 
   readonly #onEdit = (event: Event): void => {
     event.stopPropagation();
+    if (this.#own) return;
     switch (event.type) {
       case 'compositionstart':
         this.#composing = true;
         break;
       case 'compositionend':
         this.#composing = false;
+        this.#settle();
         this.#edit(false);
         break;
       case 'input':
         // A script's write can end a composition without a `compositionend`.
         this.#composing = (event as InputEvent).isComposing;
+        if (!this.#composing) {
+          const { value } = this.element;
+          if (value === this.#replaced) break;
+          this.#replaced = undefined;
+          this.#settle();
+        }
         this.#edit((event as InputEvent).inputType === 'insertLineBreak');
         break;
       case 'beforeinput':
+        this.#replaced = undefined;
         // Enter in an `<input>` inserts nothing, so no `input` follows.
         if (
           (event as InputEvent).inputType === 'insertLineBreak'
           && this.element instanceof HTMLInputElement
         ) this.#edit(true);
+        else this.#prefilter(event as InputEvent);
         break;
       case 'select':
       case 'selectionchange':
         this.#onSelection();
     }
   };
+
+  /** Inserts what the filter leaves of an insertion the browser is about to make. */
+  #prefilter(event: InputEvent): void {
+    const { element } = this;
+    if (event.inputType === 'historyUndo') return this.#history(event, 'undo');
+    if (event.inputType === 'historyRedo') return this.#history(event, 'redo');
+    const lineBreak = event.inputType === 'insertLineBreak';
+    const text = lineBreak
+      ? '\n'
+      : (event.data ?? event.dataTransfer?.getData('text/plain'))?.replace(
+        /\r\n?/g,
+        '\n',
+      );
+    if (
+      this.#filter === undefined || !text || !event.cancelable
+      || event.isComposing || !event.inputType.startsWith('insert')
+      // The browser writes the line breaks of an `<input>` in its own way.
+      || (element instanceof HTMLInputElement && text.includes('\n'))
+    ) return;
+    const { value } = element;
+    const before = value.slice(0, element.selectionStart ?? 0);
+    const after = value.slice(element.selectionEnd ?? 0);
+    const inserted = cutToLimit(
+      text,
+      before.length + after.length,
+      element.maxLength,
+    );
+    if (inserted === '') return;
+    const kept = this.#filter({
+      value: before + inserted + after,
+      caret: before.length + inserted.length,
+    });
+    if (kept === undefined) return;
+    event.preventDefault();
+    if (kept.value !== value) this.#replace(kept);
+    else if (!lineBreak) return;
+    this.#edit(lineBreak);
+  }
+
+  /** Undoes or redoes as often as the value is one the filter refuses. */
+  #history(event: InputEvent, command: 'undo' | 'redo'): void {
+    if (this.#filter === undefined || !event.cancelable) return;
+    event.preventDefault();
+    const { element } = this;
+    const old = element.value;
+    let before: string;
+    do {
+      before = element.value;
+      this.#command(command);
+    } while (element.value !== before && this.#refiltered() !== undefined);
+    this.#settle();
+    if (element.value !== old) this.#edit(false);
+  }
+
+  /** Takes out what the filter refuses of a value the browser has already changed. */
+  #settle(): void {
+    const kept = this.#refiltered();
+    if (kept !== undefined) this.#replace(kept);
+  }
+
+  #refiltered(): Edited | undefined {
+    const { value, selectionEnd } = this.element;
+    return this.#filter?.({ value, caret: selectionEnd ?? value.length });
+  }
+
+  /** Makes the value `value` by one edit, which the browser can undo. */
+  #replace({ value, caret }: Edited): void {
+    const { element } = this;
+    const old = element.value;
+    const shorter = Math.min(old.length, value.length);
+    let start = 0;
+    while (start < shorter && old[start] === value[start]) start += 1;
+    let end = 0;
+    while (end < shorter - start && old.at(-1 - end) === value.at(-1 - end)) {
+      end += 1;
+    }
+    // The command acts on the control with the focus.
+    if (this.#hasFocus()) {
+      this.#own = true;
+      element.setSelectionRange(start, old.length - end);
+      this.#own = false;
+      const text = value.slice(start, value.length - end);
+      if (text === '') this.#command('delete');
+      else this.#command('insertText', text);
+    }
+    if (element.value !== value) element.value = value;
+    element.setSelectionRange(caret, caret);
+    this.#replaced = value;
+  }
+
+  #command(name: string, text?: string): void {
+    this.#own = true;
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no other edit of a script can be undone
+    document.execCommand(name, false, text);
+    this.#own = false;
+  }
 
   #edit(lineBreak: boolean): void {
     this.#note();
