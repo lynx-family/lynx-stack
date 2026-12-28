@@ -37,7 +37,7 @@ fn require(names: &[&str], specifier: &str) -> String {
 }
 
 fn boot_imports() -> String {
-  const IMPORTS: [&str; 9] = [
+  const IMPORTS: [&str; 10] = [
     "lynx",
     "__WebCoreWasmConnectBackground",
     "__WebCoreWasmInitializeMTS",
@@ -47,6 +47,7 @@ fn boot_imports() -> String {
     "__FlushElementTree",
     "__WebCoreWasmEntryAnswered",
     "__WebCoreWasmRunEntry",
+    "_ReportError",
   ];
   format!(
     "{}\n{}\n",
@@ -104,12 +105,11 @@ let data = lynx.__initData;
 // The entry, by its URL. `__Card__`, which the runtime sets right after this
 // text has started, is what is waited for here.
 //
-// The entry is app code. What its evaluation throws is raised again as a
-// rejection nothing handles, which the checkpoint of this entry into the
-// realm reports, and boot goes on past it: the BTS is connected, the page
+// The entry is app code. What its evaluation throws is reported here as an
+// error of this card, and boot goes on past it: the BTS is connected, the page
 // rendered and flushed, as a native MTS renders a page whose script threw.
 markLoadTiming("vmExecuteStart", {entry});
-try {{ await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry({entry}); }} catch (error) {{ void Promise.reject(error); }}
+try {{ await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry({entry}); }} catch (error) {{ _ReportError(error); }}
 markLoadTiming("vmExecuteEnd");
 // The jobs the entry queued run before the card's processor.
 await Promise.resolve().then(() => {{}});
@@ -141,7 +141,7 @@ mod tests {
     });
     assert!(body.starts_with("const { lynx, "), "{body}");
     assert!(body.contains(
-      "try { await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry(\"app:///root.js\"); }"
+      "try { await __WebCoreWasmEntryAnswered(); __WebCoreWasmRunEntry(\"app:///root.js\"); } catch (error) { _ReportError(error); }"
     ));
     assert!(body.contains("exports.document = new Document(config);"));
     assert!(body.contains("__WebCoreWasmConnectBackground(data);"));
