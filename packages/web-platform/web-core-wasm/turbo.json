@@ -1,0 +1,39 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build:wasm": {
+      "dependsOn": [],
+      "inputs": [
+        "src/**",
+        "scripts/build-wasm.ts",
+        "ts/engine/web_core_wasm.d.ts",
+        "Cargo.toml",
+        "package.json",
+        "../web-core/scripts/wasm-bindgen",
+        "../web-core-engine/Cargo.toml",
+        "../web-core-engine/src/**",
+        "../web-core-style-engine/Cargo.toml",
+        "../web-core-style-engine/src/**",
+        "../web-core-style-info/Cargo.toml",
+        "../web-core-style-info/src/**",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock"
+      ],
+      "outputs": ["binary/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "build:wasm"],
+      "inputs": [
+        "ts/**",
+        "scripts/build*.ts",
+        "scripts/bundle-sections.ts",
+        "tsconfig*.json",
+        "package.json",
+        "../web-core-engine/tests/fixtures/Ahem*"
+      ],
+      "outputs": ["dist/**"]
+    }
+  }
+}

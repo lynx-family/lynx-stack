@@ -1,0 +1,30 @@
+<lynx engine-version="4.2" config='{"defaultDisplayLinear":false,"defaultOverflowVisible":false}'>
+<style>
+.column {
+  display: flex;
+  flex-direction: column;
+  margin-top: 1px;
+  padding: 4px 6px;
+  border: 1px solid black;
+  border-radius: 6px;
+  background-color: #fff;
+}
+.box {
+  width: 80px;
+  color: red;
+  font-size: 14px;
+}
+.column .box {
+  --sample: green;
+  background-color: var(--sample);
+}
+.turned {
+  width: 50%;
+  height: 100px;
+  opacity: 0.5;
+  transform: rotate(10deg);
+}
+</style>
+<script thread="main">void 0</script>
+<script thread="background">void 0</script>
+</lynx>

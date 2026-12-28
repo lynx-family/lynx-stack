@@ -1,0 +1,1165 @@
+# `<lynx-view-exp>` compatibility with `@lynx-js/web-core`
+
+This package's element is `<lynx-view-exp>` and web-core's is
+`<lynx-view>`, so that a page can load both runtimes. A page that moves from
+web-core changes the tag, and with it the selectors of its own sheets:
+`lynx-view { … }` and `lynx-view::part(page)` are here
+`lynx-view-exp { … }` and `lynx-view-exp::part(page)`. The names of the
+package's exports and of the element's attributes, properties, methods and events are
+web-core's. The query container the element is also keeps web-core's name,
+`lynx-view`.
+
+This package's JS surface set against web-core's, row by row. The reference is
+`packages/web-platform/web-core` of this repository: `package.json`,
+`ts/client/index.ts`, `ts/client/mainthread/LynxView.ts` (cited below as
+`LynxView.ts:<line>`), `LynxFetchEvent.ts`, `ts/types/`, `css/index.css`.
+
+Status values:
+
+- **same**: the same name, type, default and observable behaviour, checked by
+  `scripts/lynx-view-check.ts` where the shell alone decides it.
+- **same in the shell, runtime pending**: the element does what web-core's
+  element does and hands the value or call to the runtime through
+  `ts/client/instance.ts`; the runtime does not act on it yet.
+- **same in the runtime**: the element and the runtime do what web-core
+  does, checked by `scripts/runtime-check.ts` or by
+  `scripts/card-check.ts`, which runs compiled cards of
+  `packages/web-platform/web-core-wasm-fixtures` (main-thread script beside the engine in the
+  view's hidden frame, app code in the BTS Worker).
+- **differs**: with what and why.
+- **not provided**: with why.
+
+## Structure
+
+web-core's element builds a `LynxViewInstance` from an iframe realm that runs
+the main-thread script on the main thread (`createIFrameRealm`) and a bundle
+its template manager fetches (`templateManager.fetchBundle`). Here the
+realm is also a hidden frame on the main thread, whose program drives the
+engine, so these three calls are one call of the factory the runtime
+registers with `setLynxViewInstanceFactory` (`ts/client/instance.ts`).
+Everything else the element does — reflection, the render gate, the dispose
+sequence — is the upstream code, in `ts/client/lynx-view.ts`. The runtime that
+registers the factory is `ts/runtime/`; `ts/client/index.ts` imports it
+dynamically after defining the element, as web-core's element imports its
+instance module (`LynxView.ts:23-27`), so the definition does not wait for it.
+
+## `exports` subpaths
+
+| web-core subpath                                                           | Here                          | Note                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.` (`main: ./dist/client/index.js`)                                       | same                          | `main` points at the client entry, as in web-core; `sideEffects: true` as in web-core.                                                                                                                               |
+| `./client`                                                                 | same                          | Defines `<lynx-view-exp>`, inserts the document-level rules (below), exports the same names.                                                                                                                         |
+| `./server`                                                                 | not provided                  | SSR is not built; reserved.                                                                                                                                                                                          |
+| `./encode`                                                                 | not provided                  | Not built yet; reserved.                                                                                                                                                                                             |
+| `./animax`                                                                 | not provided                  | Not decided; reserved.                                                                                                                                                                                               |
+| `./plugins/scroll-view-mouse-drag`                                         | not provided                  | web-core's module loads a plugin of web-elements that attaches to its `scroll-view` element. There is no such element here ("Elements" below); the element's `mouseDragScroll` does that for every scroll container. |
+| `./client.prod.js`, `./client.prod.css`                                    | not provided                  | This package has no bundler build; reserved.                                                                                                                                                                         |
+| `./cdp`                                                                    | same                          | The session, its 19 methods and its event; an implementation of its own, which reads the engine ("The `./cdp` entry" below).                                                                                         |
+| `./background`, `./decode-worker`, `./decode-worker/client`, `./endpoints` | not provided                  | What this package takes from web-core for its Workers; their built copies are files of `dist/`, not subpaths.                                                                                                        |
+| `./package.json`                                                           | same                          |                                                                                                                                                                                                                      |
+| —                                                                          | `./ui-ops`, `./ui-op-applier` | This package's own modules; web-core has no equivalent.                                                                                                                                                              |
+
+## Exports of `./client`
+
+| Name                                                                                                                                                                 | Status       | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LynxViewElement` (type)                                                                                                                                             | same         | Type-only export, as in web-core.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `LynxFetchEvent`, `LynxFetchEventInit` (types)                                                                                                                       | same         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LynxGroupScope`, `MainThreadModule`, `NativeModuleContext`, `NativeModuleEventHandler`, `NativeModuleInitData`, `NativeModulesInitData`, `NativeModulesMap` (types) | same         | Same shapes, in `ts/client/types.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `FallbackFontRequest` (type)                                                                                                                                         | added        | What `fallbackFonts` is called with ("Fonts" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `export * from '@lynx-js/web-elements'`                                                                                                                              | not provided | The package does not depend on `@lynx-js/web-elements` and defines no element but `<lynx-view-exp>` ("Elements" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `css/index.css` side effect                                                                                                                                          | differs      | web-core's client entry imports the file and the application's bundler places the sheet. Here lines 7-56 (host rules, `[transform-vh]`, `[ssr]`, `[width="auto"]`, `[height="auto"]`/`[auto-height]`, `::part(page)`) are one `<style data-lynx-view-document-style>` element, inserted as the first child of `document.head` once per document (a second copy of the module finds it by the attribute), and each view adopts the same text in its shadow root, as web-core's `in_shadow.css` imports `index.css`. The `@property` registrations after line 56 are left out: they serve web-elements' flex and linear emulation, which the engine's layout replaces. Placement and CSP: see "Document-level rules" below. |
+
+## Elements
+
+web-core draws a card with `@lynx-js/web-elements`: an `<x-view>` for a `view`,
+an `<x-text>` for a `text`, each component with a shadow root of its own. Here
+the engine lays every box out and the browser draws it in a plain element
+(`docs/ui-ops.md`, "Kinds"), so a page or a
+test that looks into the view's shadow root sees something else:
+
+- **No element names.** `x-view`, `scroll-view`, `x-list` and the rest are not
+  in the page. An element of a card is found by its `id`, `class` or `data-*`, or by its
+  place. The page root is `[part="page"]`, as in web-core.
+- **No `::part()`** but `lynx-view-exp::part(page)`. web-core exports the parts of
+  its components' shadow trees; here the boxes of a component are ordinary
+  children with neither `id`, `class` nor `part`.
+- **Fewer attributes.** An element has its `id`, `class`, `data-*`, `exposure-*` and, for
+  a picture, `src`, `crossorigin`, `referrerpolicy`, an empty `alt` and `draggable="false"`. Any other attribute of a card is the engine's alone; events and selector queries of the card read it there.
+- **No element methods.** What web-elements put on its elements
+  (`scrollTo`, `getVisibleCells`, ...) is not on a `div`. A card calls the
+  method through its own API ("UI methods" below).
+- **Custom elements.** A page that defines an element of its own and names its
+  tag in a card gets a plain box: no tag of a card reaches the browser.
+
+## Document-level rules
+
+- **Placement.** The rules are the first child of `document.head`, so every
+  sheet the page declares (`<style>`, `<link>`, `document.adoptedStyleSheets`)
+  comes later in the cascade, and a page rule of the same specificity, such as
+  `lynx-view-exp { width: 100vw }`, wins over
+  `lynx-view-exp { width: 100% }`. A page rule of lower specificity still loses
+  (`lynx-view-exp { container-type: normal }` against
+  `lynx-view-exp[transform-vh] { container-type: size }`). This is the
+  order web-core has when its sheet precedes the page's: the web-core-e2e page
+  links `client.css` before its own (`rsbuild.config.ts`, `html.tags` with
+  `append: false`), and an application that imports web-core before its own
+  CSS gets the same order from its bundler. web-core itself fixes no position.
+- **The case that differs.** An application whose bundler places web-core's
+  sheet after an inline `<style>` of its HTML template (rsbuild injects
+  extracted CSS at the end of `<head>`): there web-core's rule wins a tie, and
+  here the page's rule wins. A cascade layer would also let page rules win,
+  but it changes how specificity and `!important` compare, so none is used.
+- **Nested views.** A document sheet does not reach into a shadow tree. A
+  `<lynx-view-exp>` inside another view's shadow root (the `frame` tag) gets the
+  rules from the sheet its parent's shadow root adopts;
+  `scripts/runtime-check.ts` checks it.
+- **Content Security Policy.** The `<style>` element is an inline style, so a
+  page's CSP needs `style-src 'unsafe-inline'`, a nonce on that element (the
+  package sets none), or the hash of its fixed text.
+  The sheets in the shadow root are constructed ones and the elements' inline
+  styles are set through the CSSOM; `style-src` governs neither.
+
+## `LynxViewElement` statics
+
+| Member                                                | Status  | Note                                                                                         |
+| ----------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `lynxViewCount`                                       | same    | `0`; web-core never changes it either.                                                       |
+| `tag`                                                 | differs | `'lynx-view-exp'`, where web-core's is `'lynx-view'`.                                        |
+| `observedAttributeAsProperties`, `observedAttributes` | same    | `LynxView.ts:81-98`.                                                                         |
+| definition guard                                      | same    | A second evaluation logs `[lynx-view-exp] has already been defined` (`LynxView.ts:778-782`). |
+
+## Properties and attributes
+
+| Property                                    | Attribute                                      | Status                                                           | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`, `src`                                | `url`, `src`                                   | same                                                             | Attribute to property only; a change re-renders (`LynxView.ts:313-329`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `globalProps`, `['global-props']`           | `global-props`                                 | same in the runtime                                              | JSON string or object. The value at render is the realm's `globalProps` (`lynx.__globalProps` in both realms); a later one goes through `updateGlobalProps`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `initData`, `['init-data']`, `data`         | `init-data`, `data`                            | same in the runtime                                              | The value at render is the card's init data: `renderPage`'s data, and what the start message gives the BTS after `processData`, as a structured clone; a later one goes through `updateData`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `browserConfig`                             | `browser-config`                               | same, for the three named members                                | String parsing with the `Invalid browser-config` error. `pixelRatio`, `pixelWidth` and `pixelHeight` replace the measured screen in `SystemInfo` in the main-thread realm, which the BTS gets with the start message (`LynxViewInstance.ts:59-73`), read when the instance starts; layout keeps the element's box and the ratio of `ts/runtime/snap-ratio.ts`. Any other member, which web-core also spreads into `SystemInfo`, is not carried: `web_core_engine::lynx::page::script`'s boot text writes those three numbers.                                                                                                                                                 |
+| `transformVW`, `transformVH`                | `transform-vw`, `transform-vh`                 | same in the runtime                                              | Reflected both ways; read once per instance. web-core rewrites `vw` and `vh` to units of the host's content box (`1cqw`, `1cqh`); the engine's `vw` and `vh` are of that box already, except the `vh` of an `auto` height, which `transformVH` changes from the browser viewport's to the host's. web-core's `--vw-unit` and `--vh-unit`, which a page can override, are not read. Without the two properties web-core resolves both units against the browser viewport: "Auto sizing" below.                                                                                                                                                                                 |
+| `transformREM`, `transformSP`               | `transform-rem`, `transform-sp`                | same in the shell, runtime pending                               | Reflected both ways; read once per instance. web-core rewrites each `rem` and `sp` to a product with the page's custom property `--rem-unit` or `--sp-unit` (`token_transformer.rs:45-72`); the engine does not.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| —                                           | `mouseDragScroll`, `mouse-drag-scroll`         | added                                                            | A drag with the primary button of the mouse scrolls as a finger's does. Off by default. Reflected both ways; a change takes effect while a card runs. A `<frame>` has the value of the view around it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `isProfiling`                               | `is-profiling`                                 | same in the runtime                                              | Goes to the BTS with the start message, as in web-core. The main-thread script's profiling members do nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `resolveResource`                           | —                                              | same                                                             | A plain property, read when a source is first wanted; one that throws leaves the source as the card wrote it. web-core asks for the `src` and the placeholder of an `image`; here the `src` of an `svg` is asked for too.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `fallbackFonts`                             | —                                              | added                                                            | Not in web-core. Gives fonts for text no font added with `addEngineFont` covers: "Fonts" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `nativeModulesMap`, `nativeModulesInitData` | —                                              | same in the runtime                                              | Each URL is imported in the BTS Worker and its default export called with the `NativeModules` object, a function that calls `onNativeModulesCall(name, data, <module>)`, and `{initData, setEventHandler}` (`createNativeModules.ts:52-86`); a module of a built-in's name replaces it, and `LynxConsoleModule` replaces the card's `console` (`createChunkLoading.ts:129-132`). The card waits for every module; one that cannot be imported leaves it unrun.                                                                                                                                                                                                                |
+| `onNativeModulesCall`                       | —                                              | same in the runtime                                              | Calls made before a handler is assigned are cached and replayed (`LynxView.ts:295-307, 410-430`). `NativeModules.bridge.call(name, data, callback)` reaches it as `(name, data, 'bridge')`, and a module of the map by its own name. The arguments and the answer are structured clones, as in web-core. A handler that throws is logged on the main thread and the call is rejected with `undefined`, as web-core's `Rpc` does.                                                                                                                                                                                                                                              |
+| `napiModulesMap`                            | —                                              | same in the runtime                                              | Each URL is imported in the BTS Worker and its default export called with the modules, a function that calls `onNapiModulesCall`, and one that adds a listener (`createNapiLoader.ts:17-45`). The loader is `globalThis['napiLoaderOnRT' + lynx.getNativeApp().id]` while the card runs.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `onNapiModulesCall`                         | —                                              | same in the runtime                                              | Read from the element at each call, and called with `(name, data, <module>, element, dispatchNapiModules)`; the module gets the `data` of the `{data, transfer}` it answers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `mainThreadModules`                         | —                                              | same in the runtime                                              | The main-thread script's `lynx.module(name)` answers the element's current entry of that name, read at each call, or `undefined` (`createMainThreadGlobalAPIs.ts:25-27`). It is the page's own object: `invoke` runs in the card's call, takes and answers values without a copy, and what it throws reaches the card.                                                                                                                                                                                                                                                                                                                                                        |
+| `initI18nResources`                         | —                                              | same in the runtime                                              | JSON string or array, read when the instance starts and given to the engine with the card, so the main-thread script's `_I18nResourceTranslation(options)` finds them from its first line, compared by `locale`, `channel` and `fallback_url` (`I18n.ts:17-67`). Each look-up gives the BTS the match, or `undefined`: `lynx.getNativeLynx().getI18nResource()` answers it, after an `onI18nResourceReady` event of `GlobalEventEmitter`.                                                                                                                                                                                                                                     |
+| `lynxGroupId`                               | `lynx-group-id`                                | same in the runtime                                              | Views of the document with one id run their background scripts in one BTS Worker (`Background.ts:177-191`) and share its global and `lynx.getSharedData`; each keeps its own engine. Read once per render. Differences: "When a view joins its group" below.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `lynxGroupScope`                            | `lynx-group-scope`                             | same in the runtime                                              | `'document'` (the default), or `'page'`: also shared between the same-origin frames of the top-level page, in a Worker the page owns or, where it cannot, a `SharedWorker` (`pageWorkerGroup.ts`), whose cards take their animation frames from their pages. An unknown value, a missing `lynx-group-id` and a frame that cannot share warn on the console with web-core's text and act as `'document'`. A page that also runs web-core keeps the two runtimes' groups apart.                                                                                                                                                                                                 |
+| `injectStyleRules`                          | —                                              | same, with the limits in "Injected rules" below                  | Adopted as a constructed sheet on the shadow root on each render, as in web-core (`LynxView.ts:669-677`; `insertRule` puts each rule before the last, so the first of the array wins a tie). What the engine decides moves to the engine.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| —                                           | `ssr`                                          | differs                                                          | Removed at the first render and by `reload()`, and reported to the runtime as `ssr: true`, as in web-core. Server-rendered markup is not hydrated (no `./server` yet).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| —                                           | `width="auto"`, `height="auto"`, `auto-height` | same in the runtime, with the differences in "Auto sizing" below | The document-level rules read them as in web-core (`contain: content` in place of `strict`). An auto height comes from the page: the instance reports `autoHeight` with the browser viewport's height as `height` (the basis of `vh`), the engine lays the page out with an indefinite height (`Document::set_indefinite_viewport_height`), and the host takes the page root's `SetLayout` height. An auto width needs nothing: web-core's host keeps `width: 100%` and inline-size containment, so its width never comes from the page; `autoWidth` is reported and unread. Checked by `scripts/runtime-check.ts` and the engine tests in `src/engine/tests/auto_height.rs`. |
+
+## Auto sizing
+
+Measured in Chrome with the `web-core-e2e` shell page (Pixel 5
+emulation: 393 × 727 viewport, device pixel ratio 2.75; the host is
+`width: 100vw; max-width: 500px` in a `position: fixed` body), web-core
+against this runtime, with cards encoded by web-core's
+`encodeLynxXML` with `defaultDisplayLinear: true`. Each value is the
+border box against the host, `y` and height unless noted; a child with no
+width is 393 wide in both.
+
+| Card (host attributes)                                                 | web-core                                                                                                      | here                                      |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| one 100 px child (`height="auto"`)                                     | host 100, page 100                                                                                            | host 100, page 100                        |
+| the same with `auto-height`                                            | host 100                                                                                                      | host 100                                  |
+| one 1500 px child (`height="auto"`)                                    | host 1500, page 1500                                                                                          | host 1500, page 1500                      |
+| a `height: 100%` child holding a 30 px child                           | host 30, child 30                                                                                             | host 30, child 30                         |
+| a 100 px child, then that `height: 100%` child                         | host 130, second child at 100, 30 tall                                                                        | host 130, second child at 100, 30 tall    |
+| column flex page: a 100 px child, then a `flex: 1` child holding 30 px | host 130, `flex: 1` child at 100, 30 tall                                                                     | host 130, child at 100, 30 tall           |
+| a `50vh` child                                                         | 363.5                                                                                                         | 363.5                                     |
+| a `200rpx` × `375rpx` child                                            | 104.8 tall, 196.5 wide                                                                                        | 104.8 tall, 196.5 wide                    |
+| a 100 px child and a `position: fixed; bottom: 0` 50 px box            | host 100, fixed box at 50                                                                                     | host 100, fixed box at 50                 |
+| a 1500 px child and the same fixed box                                 | host 1500, fixed box at 1450                                                                                  | host 1500, fixed box at 1450              |
+| no attribute, no host height                                           | host 0                                                                                                        | host 0                                    |
+| `width="auto" height="auto"`, children `50vw`, `100%`, `120px` wide    | host 0 wide (the body is `position: fixed`, so `width: 100%` resolves to 0), 60 tall; `50vw` child 196.5 wide | host 0 wide, 60 tall; `50vw` child 0 wide |
+| `width="auto" height="auto"`, a `200rpx` child                         | host 0 × 0                                                                                                    | host 0 × 0                                |
+
+Differences that remain:
+
+- **A definite host height with `height="auto"`** (`style="height: 300px"`
+  and the attribute): web-core's page is 300 tall and a `height: 100%`
+  child 300 tall; here the page is laid out to its content inside the
+  300 px host (page 100, the `height: 100%` child 30). The instance cannot
+  tell a specified `auto` height from a definite one in every browser:
+  `getComputedStyle` answers the used size, and `computedStyleMap` is not in
+  Firefox. `min-height` and `max-height` on the host give the same sizes in
+  both.
+- **`vw` and `vh` without `transformVW` and `transformVH`** resolve against
+  the browser viewport in web-core and against the host's content box here,
+  but for the `vh` of an `auto` height. The engine's one viewport is at the
+  same time what these units, the `rpx` of the stylo fork and the page's
+  own size are read from, and web-core's `rpx` (`calc(1cqw / 7.5)`) and page
+  are the host's. The two agree when the host is as wide as the viewport and,
+  for `vh`, as tall or of `auto` height. Measured with
+  `basic-vw-vh-unit`, a box of `50vw` by `50vh`, in a 393 × 727 viewport:
+
+  | Host                                                           | web-core      | here            |
+  | -------------------------------------------------------------- | ------------- | --------------- |
+  | full width, `height="auto"`                                    | 196.5 × 363.5 | 196.36 × 363.63 |
+  | 500 × 500 px, `height="auto"`, `transformVW` and `transformVH` | 250 × 250     | 250 × 250       |
+  | 300 × 200 px, no attribute                                     | 196.5 × 363.5 | 150.17 × 100    |
+
+## Injected rules
+
+In web-core one cascade in the shadow root decides layout and paint. Here a
+declaration applied by both sides could give two results: a margin on an
+element the engine has placed moves it a second time, and a value the card
+overrides with the initial one, which the engine does not forward, would come
+back from the browser's rule. So the instance splits the adopted sheet
+(`ts/runtime/injected-style.ts`) and sends the engine's part as text in
+`start` (`injectedStyle`); the engine mounts it after every sheet of the card,
+those adopted later included (`Document::add_adopted_stylesheet`),
+the position `adoptedStyleSheets` has after web-core's `<style>` elements.
+
+- To the engine: every declaration of a style rule, also inside `@media` and
+  other grouping rules, and `@keyframes`. An element name of web-core's
+  (`x-view`) selects the document tags it draws, `[part="page"]` the page.
+  In the browser's half a name selects nothing, since the elements are plain:
+  `x-view:hover` does not apply, `.card:hover` does.
+- To the browser: rules with `:host`, a pseudo-element or a pointer or focus
+  pseudo-class, and the properties the engine does not decide
+  (`BROWSER_PROPERTIES`, none of which moves a box). Custom properties go to
+  both.
+
+A property has one owner. The engine decides what stylo's Lynx build parses,
+and the browser what it does not: `translate`, `rotate`, `scale`,
+`mix-blend-mode`, `isolation`, `outline-offset`, `offset-anchor`,
+`offset-position`; and `touch-action`, `scrollbar-*`, `caret-color`,
+`accent-color`, `background-blend-mode`, `-webkit-text-stroke-*` and the rest.
+The test `src/engine/tests/injected_style.rs` compares the browser's list with
+`FORWARDED` and with what the document parses.
+
+A card's own rule reaches the engine alone, so in a card the browser's
+properties have no effect, where web-core's browser applies them. Neither has a card's
+`text-stroke`: the engine parses that name (not the `-webkit-` one) and
+`SetText` does not carry it. Nor has a value the engine does not parse for a
+property it does, in a card or an injected rule:
+`background-attachment: local`, `mask-clip` and `mask-origin` with an SVG box
+or `no-clip`, `transform-box: content-box` and `stroke-box`, `image-rendering`
+other than `auto`, `pixelated` and `crisp-edges`, and as an image
+`image-set()`, a repeating gradient or a colour space in a gradient.
+
+The scrolling properties, `overscroll-behavior-*`, `scroll-snap-*`,
+`scroll-margin-*` and `scroll-padding-*`, act in the engine, which scrolls. No
+native Lynx engine has them. The snap values are not sent to the browser, whose
+computed ones are the initial ones. Against web-core, which leaves a card's
+declaration to the browser's cascade:
+
+- the snapping of a swiper, a pager and a list is a rule of the engine's UA
+  sheet, so a card's value wins over it whatever its specificity; web-elements'
+  rules (`x-swiper[vertical]`, `x-list[item-snap]`) win over a class;
+- a card's `revert` is sent as the initial value;
+- `contain-bounce` and `circular`, values of the engine's own, are sent as
+  `contain`: the scroll stays in the container, and nothing is stretched past
+  the end. web-core's browser drops them.
+
+A `list`, a viewpager and a `scroll-view` are their own scrollers here, so each of
+these properties acts on them. A swiper and the scroller of `x-refresh-view`
+scroll a box of their shadow tree, which takes none of them from the host.
+
+What differs from web-core: a layout property in a `:hover`, `:active` or
+`:focus` rule does not reach layout and the element is painted moved; a
+property neither the engine supports nor the list names (`float`,
+`margin-block-start`, `text-transform`) is dropped; `@media` and the viewport units are evaluated
+against the host's box (see `vw` above); `@font-face` registers no face with
+the engine (`addEngineFont` does); a Lynx tag name (`view`) matches too.
+
+This section is about `injectStyleRules`. A card's own `:hover` and `:active`
+rules are matched by the engine and reach layout ("Pointer states" below).
+
+## Pointer states
+
+web-core leaves a card's `:active` and `:hover` to the browser. Here the engine
+matches them from the reported pointer events (`docs/ui-ops.md`, "Pointer states"). Compared with desktop Chrome under
+mouse and emulated touch input of the DevTools protocol, the differences are:
+
+- **Hover after a tap.** Chrome's `:hover` stays on a tapped element until the
+  next tap elsewhere. Here it begins as the finger goes down and ends as it is lifted.
+- **A finger that is down.** Chrome matched neither state while an emulated
+  finger was held; no real touch screen was tried. Here both match from
+  `pointerdown`, until the release or the first scroll by it.
+- **Other mouse buttons.** Chrome's `:active` matches under a press of the
+  right button too. Here only a press of the primary button counts, and none
+  that follows another button still held, for which a browser fires no
+  `pointerdown`.
+
+## Computed values in the page
+
+The engine states what an element looks like ("Forwarded values" in
+`docs/ui-ops.md`), so nothing is inherited from the page around the view.
+
+- **A page's `color`, `font` and other text properties** (`letter-spacing`,
+  `text-transform`, `text-shadow`, `direction`, ...) end at the page root and
+  at the layer above it, which have the initial values
+  (`ts/engine-layout.ts`). In web-core they reach the card by the DOM's
+  inheritance, except that `x-text` has `color: initial`
+  (`XText/x-text.css:12`): a card that names no font takes the page's
+  (`in_shadow.css:15-18`, or `--lynx-host-font-family`), and a page's
+  `letter-spacing` or `direction` applies. Here the engine has measured the
+  text without them. A host page that wants them in a card puts them in the
+  card or in `injectStyleRules`.
+- **A page's `visibility`, `cursor`, `pointer-events`, `user-select`,
+  `image-rendering` and `paint-order`** do not reach an element either: each
+  has the engine's value. On `<lynx-view-exp>` itself `visibility: hidden` therefore
+  does not hide the card, and `pointer-events: none` does not take its elements
+  out of hit testing; `display: none` and `opacity` do what they say. In
+  web-core both inherit.
+- **`user-select` of a box.** Every element here but a text with
+  `text-selection` and a text control is `user-select: none` unless the card
+  says otherwise (a native view is not selectable either). In web-core only the text elements
+  are (`XText/x-text.css:149-155`), and a box has the browser's `auto`. So:
+  - a mouse press that moves from one box to another leaves no selection here,
+    and a later press there starts no browser drag of a selection, which would
+    end the press with `pointercancel`;
+  - a card's own `user-select` on a box is forwarded to that box alone, and its
+    child boxes keep `none`. In web-core they inherit it;
+  - a text with `text-selection` in a box whose `user-select` is `none` stays
+    selectable here. In web-core its `user-select: auto` (`x-text.css:167-182`)
+    takes the box's value.
+
+`getComputedStyle` of an element gives the engine's value, except:
+
+- `user-select`, which is `none` for a box and `text` for a text host and a
+  control where the engine has `auto`;
+- a border's colour and style on a side of width 0, and an outline's colour and
+  width without an outline style, which show nothing;
+- the page root's `contain`, which is `layout` where the engine has `none`, so
+  that fixed boxes lie in the view;
+- the `contain` of an element with children, which is `size layout` where the
+  engine has `none` and nothing below it is fixed or has a `z-index`
+  (`docs/ui-ops.md`, "Containment");
+- `contain` is otherwise the effective containment (what `content-visibility`
+  and `container-type` add included), `will-change` has `transform` added while
+  a transform animation runs, and `contain-bounce` and `circular` read
+  `contain`.
+
+Text and layout properties are not forwarded: the browser's value of `color`,
+`font-size`, `display` or `margin` on an element is not the card's.
+
+## Frames
+
+A `<frame>` in a card is a `<lynx-view-exp>` element in the outer view's shadow
+root, as it is a `<lynx-view>` in web-core. `src`, `data` and `global-props`
+reach it as attributes, its `load` is the nested view's, and it has
+an engine of the page's instance, a hidden frame in its own shadow root and a
+BTS Worker of its own. What differs:
+
+- **`auto-height`.** In web-core one layout sees both pages. Here the outer
+  engine needs the nested page's height as a number: the nested instance
+  reports it after each flush that changed it (`ts/runtime/frame-height.ts`),
+  the outer one sends `frameHeight` (`frame`, the node; `height`, in CSS
+  pixels), and the engine lays out again. The frame is 0 tall until the
+  nested card's first flush.
+- **`auto-width`** does nothing, as in web-core: the element's `width: 100%`
+  applies.
+- **`width: 100%` and `contain: strict`** of web-core's element are rules of
+  the engine's UA sheet, since the engine decides the frame's box.
+
+## Methods
+
+| Method                                                                  | Status              | Note                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updateData(data, processorName?, callback?)`                           | same in the runtime | The callback runs after the instance's promise (`LynxView.ts:492-501`). The main-thread realm runs `processData` and `updatePage`, then the BTS its `updateCardData`; the promise resolves once the BTS has taken the data (`LynxViewInstance.ts:503-526`). A call made before the bundle has been fetched replaces the card's initial data and its processor, as in web-core.     |
+| `updateGlobalProps(data)`                                               | same in the runtime | The main-thread realm merges the props over the card's by top-level key, for its `lynx.__globalProps`, and hears them first; the BTS is then given the merged props, where web-core gives it the props of the call. `lynx-core` stores neither: the card's own `updateGlobalProps` of `lynx.getApp()` takes them, and ReactLynx's merges them into the BTS's `lynx.__globalProps`. |
+| `sendGlobalEvent(eventName, params)`                                    | same in the runtime | Posted to the BTS, whose `GlobalEventEmitter` calls the listeners there are; checked by `api-sendGlobalEvent` in `scripts/card-check.ts`.                                                                                                                                                                                                                                          |
+| `sendDevtoolEvent(eventName, data)`                                     | same in the runtime | The listeners of `lynx.getDevtool()` in the BTS hear `{type: eventName, data}`.                                                                                                                                                                                                                                                                                                    |
+| `sendNativeModuleEvent(moduleName, data)`                               | same in the runtime | The handler the module's factory set with `setEventHandler`, once the modules are built (`createNativeModules.ts:88-98`).                                                                                                                                                                                                                                                          |
+| `updateI18nResources(data, options)`                                    | same in the runtime | Adds the resources and gives the BTS the one of `data` that `options` names. The engine's realm adds them in a microtask after the call, so every script that runs later finds them, as in web-core.                                                                                                                                                                               |
+| `reload()`                                                              | same                | Removes `ssr`, disposes, renders again.                                                                                                                                                                                                                                                                                                                                            |
+| `setAttribute(name, 'false')`                                           | same                | Removes the attribute (`LynxView.ts:561-567`).                                                                                                                                                                                                                                                                                                                                     |
+| `connectedCallback`, `disconnectedCallback`, `attributeChangedCallback` | same                | Property upgrade for the same list, one render per task, dispose with `l-disposed` on `[part="page"]`, then the shadow root and its adopted sheets emptied.                                                                                                                                                                                                                        |
+
+## Events
+
+| Event                      | Target in web-core                                                | Status              | Note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `load`                     | the element, after the first flush (`createElementAPI.ts:97-114`) | same in the runtime | Dispatched once, after the flush whose `Finish` has the first-screen bit (the main-thread script's first `__FlushElementTree`), with web-core's detail (`statusCode: 0`, `statusMessage: 'success'`, `url`); bubbles, composed, cancelable. web-core adds `timing` when its background thread has setup timing; this runtime has no timing, so it is absent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `error`                    | the shadow root (`LynxViewInstance.ts:542-544`)                   | same in the runtime | A card script's error is dispatched with web-core's detail shape and file name: `lepus.js` from the main-thread script, `app-service.js` from the BTS (`createMainThreadGlobalAPIs.ts:132-133`, `Background.ts:318-327`), and the card goes on. From the main-thread script it is what `_ReportError` got and what a listener, timer or promise threw, its `error` is the reported or thrown value itself, and its `release` what the script last gave `_SetSourceMapRelease` (empty before), as in web-core. `_ReportError` at the level `warning` writes to the console and dispatches no event, where web-core dispatches one at every level. From the BTS it is what lynx-core reports (`lynx.reportError`, an entry that threw), and its `error` a clone of the object; a timer, an animation frame or a promise that throws there reaches the Worker's console alone, as in web-core. An applier error, an engine error, a boot that failed and a bundle that could not be fetched or decoded are dispatched with empty `release` and `fileName`, and end the card: the instance stops applying flushes and reporting input. |
+| `fetch` (`LynxFetchEvent`) | the element (`LynxFetchEvent.ts:238-261`)                         | same in the runtime | Fired for the card's bundle, for each bundle `lynx.fetchBundle`, `lynx.QueryComponent` or a lazy import loads, and for each `http:` or `https:` script the BTS loads from outside a container. The response goes on unread, as in web-core. A fetched bundle is remembered per view and a card's own by nothing, where web-core's template manager remembers it for the document, so a second view fires the event again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `i18nResourceMissed`       | the shadow root (`I18n.ts:70-75`)                                 | same in the runtime | `detail` is the options that matched nothing; bubbles, composed. Dispatched after the look-up has answered `undefined`, where web-core dispatches it inside the call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `devtoolMessage`           | the element (`Background.ts:344-345`)                             | same in the runtime | What the BTS gives `lynx.getDevtool().dispatchEvent`: `detail` is that object. The main-thread script's `lynx.getDevtool()` has `replaceStyleSheetByIdWithBase64` alone, as web-core's ("CSS hot update" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `timing`                   | the shadow root (`Background.ts:328-339`)                         | not provided        | It carries the legacy Timing API's records, as do `lynx.performance.addTimingListener` and the `timing` of `load`'s detail, and that API is not added for now: the page sends the BTS neither `markTiming` nor `postTimingFlags`. It is web-core's only background-script view event.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+## The `./cdp` entry
+
+`getCDPSession(view)` answers a session with web-core's interface: `send`, `on`,
+`off`, `dispose`, the same methods, results, error codes and coordinates (CSS
+pixels from the content box of the view). As in web-core, the session sets
+`view.inspector`, whose `reset(false)` the view calls once it has disposed a card.
+The view has one more member, `inspectedCard`, for the entry alone.
+
+web-core's entry reads the page, where the card's elements and rules are. Here the
+page has only what the engine draws, so the card is read from the engine
+(`docs/host-members.md`, "What an inspector asks") and the answers are the card's:
+
+- **Names** are the Lynx tags as the engine gives them (`view`, `text`, `raw-text`;
+  `input` for an `x-input`), in `nodeName` as in `localName`, where web-core has
+  `X-VIEW` and `x-view`. A `raw-text` has its text in the `text` attribute.
+- **What is not drawn** is in the tree too: a `wrapper`, an element with
+  `display: none`.
+- **Shadow trees** appear only with `pierce`, and `shadowRootType` is `user-agent`.
+  A `slot` has no `distributedNodes`.
+- **`DOM.getNodeForLocation`** answers no `raw-text`: the glyphs of a text are the
+  innermost text element's, as for a pointer event ("The runtime's differences"
+  below).
+- **`DOM.getBoxModel`** has the border box of the drawn element, and the widths of
+  the margin, the border and the padding from the engine.
+- **Matched rules** are in cascade order, the strongest last, and have those of the
+  engine's own sheet, with the origin `user-agent`. `matchingSelectors` has the
+  selectors that match. The part of `injectStyleRules` the browser applies
+  ("Injected rules" above) is not among them.
+- **Declared values** are as the card wrote them: `150rpx`, `display: linear`.
+- **Editing.** An inline style and the sheets a session creates can be edited. A
+  rule of the card has no `styleSheetId`, since the engine keeps no text of its
+  sheets. The text of an edit is Lynx CSS and is kept as given. The style
+  `CSS.setStyleTexts` answers for a sheet is the edited rule's, found by web-core's
+  index: the number of `{` before the edit, less one. The index counts the style
+  rules inside at-rules here, and web-core's counts the top-level rules, so the two
+  can differ in a sheet with at-rules.
+- **An element inside one with `display: none`** has no matched rules and no
+  inline declarations, but the text of its inline style.
+- **Before a card's `load`** and after its end the document is empty and an edit is
+  refused with -32000.
+- **Invalid parameters** are refused with -32602 where web-core answers with the
+  error of the code they reach.
+- **`Overlay.highlightNode`** takes CDP's `paddingColor` and `marginColor` too.
+- **`Page.captureScreenshot`** takes one picture at a time.
+
+## Behaviour of the shell that differs in detail
+
+- After the factory is awaited the element re-checks that it is still
+  connected before calling it; web-core constructs its instance and disposes
+  it afterwards. A view disconnected while waiting for the runtime module
+  therefore creates no instance.
+- web-core reads and removes `ssr` when its instance module has loaded, before
+  the connected check; here it is read after that check, so a view
+  disconnected while waiting keeps its `ssr` attribute.
+- web-core's element appends its stylesheet link and shows the host
+  (`host.style.display = 'flex'`) from inside its instance; here both are the
+  runtime's, through the same `host` and `shadowRoot`. For an `ssr` view web-core
+  shows the host already before the instance is made; here it is shown when the
+  instance starts, as for any view.
+
+## The runtime's differences
+
+- **The target of a pointer on a text's glyphs** is the innermost text element
+  around them: a nested `text`, an `inline-text` or an `inline-truncation`, else
+  the `text`. In web-core it is the `raw-text`, which has neither the `id` nor the
+  `dataset` a card gave the text. A `raw-text` is never a target here. `currentTarget` is the same in both. This is the rule of iOS,
+  which marks the characters of every nested text with that text's shadow node
+  (`LynxBaseTextShadowNode.m:265-271`) and answers its span or the text
+  (`LynxUIText.m:627-646`). Android does the same for a nested text that has an
+  event listener or an event property and answers the outer text for another
+  (`ShadowNode.java:277-282`, `UITextUtils.java:103-128`).
+- **The Lynx names of main-thread code** are globals of the hidden frame, as in
+  web-core (`createMainThreadGlobalAPIs.ts`): the Element PAPI, `lynx`,
+  `SystemInfo`, `__globalProps`, `__OnLifecycleEvent`, `__LoadLepusChunk`,
+  `__QueryComponent`, `_AddEventListener`, `_ReportError`,
+  `_SetSourceMapRelease` and `_I18nResourceTranslation`. They are assigned
+  before the card's first line runs, and a function the card puts in the place of
+  one is what later bare calls use. What differs:
+  - `__Card__` (the card's URL), `NativeModules` (`undefined`),
+    `__LoadStyleSheet` and `__AdoptStyleSheet` are there too; in web-core reading
+    one is a `ReferenceError`.
+  - `__globalProps` is assigned again at `updateGlobalProps`, so code that has
+    already run reads the new props. In web-core it stays the first object.
+  - `__QueryComponent` reports a component that cannot be loaded with the
+    element's `error` event; in web-core that is an unhandled rejection. Neither
+    calls the callback.
+- **`navigator`, `postMessage` and `window` in main-thread code** read as
+  `undefined`, as in web-core, whose wrapper declares them the same way
+  (`markupResource.ts`): an assignment to `window` stays in the body, and one to
+  `navigator` or `postMessage` throws a `TypeError`. The wrapper here is this
+  runtime's own (`src/bundle/function_body.rs`) and declares them around the
+  function that holds the card's text, so a card that declares one of them at its
+  top level runs here; in web-core that is a syntax error.
+- **`console` in card code** is the console of the realm the code runs in,
+  the view's hidden frame or the BTS Worker, and an argument reaches it as the
+  value the card passed, as in web-core (`createChunkLoading.ts:129-132`).
+- **`WebSocket` and `EventSource`** in the background code are the browser's
+  own, as in web-core. `fetch` is too: a card's own request does not fire the
+  element's `fetch` event, in either runtime.
+- **When the host is shown.** web-core keeps the host at `display: none`
+  (`css/index.css:10`) until its first flush appends the page and sets
+  `display: flex` (`createElementAPI.ts:711`): the page lays itself out in
+  the browser. Here the engine lays the page out and needs the
+  viewport first, so the instance sets `host.style.display = 'flex'` when it
+  starts, reads the host's content box, and sends it with the ratio the
+  browser snaps border widths with (`ts/runtime/snap-ratio.ts`,
+  "Pixel snapping" below) in `start`; a `ResizeObserver` on the host sends
+  `resize`. The host is therefore visible, and empty, between the start and
+  the first flush.
+- **Bold text without a bold file** is emboldened where web-core's browser
+  emboldens it: from weight 600 up, over a file that is neither bold nor variable (`docs/ui-ops.md`, "Text"). The file's own weight decides, not the one the
+  card's `@font-face` rule declares: a regular file declared bold, or with a
+  range that reaches 600, is emboldened from 600 up here, and web-core's browser
+  does not embolden it. That holds for a file declared both regular and bold
+  too, where the bold declaration was chosen.
+- **The underline in the current colour of a gradient** is transparent,
+  as in web-core, unless the card gives it a colour.
+- **Where a line's glyphs sit.** The engine breaks every line. A text of one
+  size in one face, the first font of its style, is then set by the browser
+  (`docs/ui-ops.md`, "The loose form"), which puts a baseline on a whole pixel,
+  as it does for web-core; the engine's own number may be a fraction.
+  `scripts/runtime-check.ts` allows a difference of 1.5 px. `boundingClientRect` and the
+  `layout` event have the engine's.
+- **The characters of a `text` in the page** are the card's, as in web-core: in
+  the loose form also for `innerText`, the browser's search and what the user
+  copies. A text in the strict form (`docs/ui-ops.md`, "Text") has an element a
+  run and a line, so `innerText` and a copy have a line feed at each wrap, and
+  the browser's search finds nothing across one; its `textContent` has none of
+  the source's own line feeds. `getSelectedText` has the source in both.
+- **The highlight of a selection** over a wrap of a loose text ends at the last
+  character: Chrome widens it by a space where a line of the page's own text
+  wraps, and not before generated content, such as the line feed drawn here.
+- **Pixel snapping.** The browser paints, so the browser snaps boxes to
+  device pixels, as it does for web-core. The engine lays out on 1/64 CSS px
+  (`Document::set_layout_grid(Some(64.0))`). Blink's own unit is 1/64 of a
+  device pixel, so at a ratio above 1 its fractions are finer. A border
+  width is the exception: css-values-4 floors it to device pixels in the
+  cascade, so the engine needs the ratio the browser does that with, which
+  `borderSnapRatio` (`ts/runtime/snap-ratio.ts`) measures from the computed
+  width of a very thin border each time the instance reads its viewport.
+  It is `devicePixelRatio` on a real screen. Under device emulation
+  (DevTools, Playwright's `deviceScaleFactor`) Chrome keeps snapping with the
+  ratio of the real screen. Three differences remain:
+  - The engine's document has one ratio, so its choice in `image-set()`
+    (and a `resolution` media query, which a web bundle's `StyleInfo` has no
+    rule for) reads the measured one too. Under emulation the browser
+    evaluates both for web-core with the emulated `devicePixelRatio`.
+    `SystemInfo.pixelRatio` is `devicePixelRatio` in both runtimes.
+  - stylo counts a device pixel in whole app units (1/60 px), so at a ratio
+    that does not divide 60 (2.75, 2.625, 1.75) some border widths come out
+    one device pixel from the browser's (8 px at 2.75: 21, not 22). At 1,
+    1.25, 1.5, 2 and 3 its arithmetic gives Chrome's width for every
+    multiple of 0.5 px up to 60 px.
+  - Blink floors each length to its unit before adding them up; the engine
+    rounds the edges of the unrounded layout. A run of fractional boxes
+    (80 % of 393 px, 314.4 px) is therefore 1/64 px off in places.
+- **Sheets in the shadow root.** web-core links its `in_shadow.css`
+  (`LynxViewInstance.ts:53-58, 137`), skipped for `ssr`. Here the view adopts
+  the document-level rules, the engine's sheet (`docs/ui-ops.md`, "The sheet")
+  and then the rules the element adopted for `injectStyleRules`, for `ssr`
+  views too, since server-rendered markup is not hydrated and the engine
+  renders the page. web-core's `lynx-default-display-linear` and
+  `--lynx-display` rules have no counterpart: layout is the engine's.
+- **Input.** web-core's main thread plans and runs each dispatch itself
+  (`WASMJSBinding.ts:223-280`). Here the main thread listens as web-core
+  does (one capturing, passive listener per DOM event name on the page
+  root, `keydown` and `keyup` on `document`, attached while some node
+  listens for the Lynx name; `ts/runtime/events.ts`) and reports the engine
+  node the event was at, its `bubbles` and its facts
+  (`ts/runtime/cross-thread-event.ts`); the engine plans the dispatch
+  (`web_core_engine::lynx::page::dispatch`) and the main-thread realm builds the Lynx event
+  and runs the card's handlers. Positions are
+  relative to the `<lynx-view-exp>`'s border box, web-core's `x`/`y`. Where the
+  event objects differ:
+  - `tap` is the browser's `click`, as in web-core. How far the pointer may move,
+    a second finger, the keyboard and `HTMLElement.click()` are the
+    browser's to decide; native Lynx has limits of its own. A press that scrolled
+    something, or stopped a container that was moving, makes no `tap`: the engine
+    decides that, for the view the press was in and those around it.
+  - `longpress` is native's; web-core makes none. It is dispatched while the
+    pointer is still down, 500 ms after the primary pointer went down, at the
+    element and the point it went down at (`docs/ui-ops.md`, "Taps and long
+    presses"). The bundle's `longPressDuration` replaces the 500 ms when it is
+    greater than 0. The limits are those of native Lynx on the desktop: a move of
+    8 CSS px, for a finger too, and a press of the mouse's primary button makes one.
+    What the browser itself does on a long press, its context menu and its text
+    selection, is left to it, and where it sends `pointercancel` for that before
+    the time is up there is no `longpress`. Nor is there one of a press that
+    scrolled something or stopped a container that was moving.
+  - A `longpress` that a listener on its capture or bubble path heard takes the
+    place of the `tap` of the same press, as in native Lynx; a `global-bindEvent`
+    listener does not count. Without such a listener the `tap` follows. web-core has
+    no such rule.
+  - The event object of both is the union of the two references: `detail`
+    `{x, y}` from the `<lynx-view-exp>`, as in both; native's `touches` and
+    `changedTouches`, each with the one touch, whose `x`, `y`, `clientX`,
+    `clientY`, `pageX` and `pageY` are from the `<lynx-view-exp>`, as in a touch event
+    here, and whose `identifier` is 0; and web-core's `clientX`, `clientY`,
+    `pageX` and `pageY` on the event, from the browser's viewport and document.
+    `timestamp` and `params` are as on every event. A `tap` has the point of its
+    `click`, a `longpress` the one the pointer went down at.
+  - mouse and pointer events: `clientX`/`clientY` are relative to the
+    `<lynx-view-exp>` as web-core's; `pageX`/`pageY` are too, where web-core
+    keeps the document's.
+  - touch events: each touch's `clientX`, `clientY`, `pageX` and `pageY`
+    are relative to the `<lynx-view-exp>` (web-core keeps the browser's); a
+    `touchend` with no active touch takes the first changed touch for its
+    `detail`, where web-core's is the DOM event's `detail` (`0`).
+  - `wheel`: `deltaX`, `deltaY` and the coordinates are on the event
+    (web-core puts none of them there); `detail` is `{}`.
+  - `keydown`/`keyup`: no `keyCode` (the engine's key payload has none). A
+    key whose target is outside the view is aimed at the page element, so
+    `global-bindEvent` listeners and the page's own hear it; web-core's path
+    is empty there, so only global listeners do.
+  - a component event (`layoutchange`, `scroll`, a swiper's `change`, ...) is
+    fired in the engine by the component (`web-core-engine/src/lynx`), with native's detail and with `dataset` in a
+    `layoutchange`, which web-core's does not have. `layoutchange` fires on
+    every element; web-core's only on `view`, `text` and an overlay. A nested
+    `<lynx-view-exp>`'s `load` and `error` are still the element's own events.
+  - `animationstart`, `animationiteration`, `animationend`,
+    `animationcancel` and the four `transition*` events: the engine keeps the
+    declared animations, also the ones the browser draws, so the events are the
+    document's own (`take_animation_events`), dispatched after the
+    flush that made them, before the next frame. `params` is
+    web-core's (`animation_type` is `'keyframe-animation'` for a transition
+    too, `animation_name` the `@keyframes` name or the property's,
+    `new_animator` true) and `detail` is `{}`. No event is given for an
+    animation with a zero duration, nor a cancel for one whose element
+    becomes `display: none` or leaves the page; a browser gives both. A
+    `transition` on `all` gives the events of each property it starts.
+- **UI methods** (`Element.invoke` of a main-thread ref, `SelectorQuery`'s
+  `invoke`). `boundingClientRect` is answered by the main thread: the DOM
+  rectangle, transforms and the browser's scrolling included, relative to
+  the `<lynx-view-exp>`, with the element's `id` and no `dataset`. The methods
+  of an `x-webview` and an `x-audio-tt` run on the main thread too
+  ("`x-webview` and `x-audio-tt`" below). Every other
+  method is the engine's (`web-core-engine/src/lynx`), with its codes: 0; 3 for an unknown method; 4 for
+  params the method refuses; 7 for a state it cannot run in; 8 for a failed
+  operation. web-core calls any
+  method of the DOM element, so `getAttribute` or `click` exists
+  there and is code 3 here. Other differences:
+  - the callback of a main-thread `boundingClientRect` runs in a later task;
+    web-core calls it inside the call. The changes made before the call are applied
+    before the method runs, also without a `__FlushElementTree`.
+  - `boundingClientRect` of an element with no box (`display: none`, for
+    example) is web-core's:
+    code 0 with the element's `id`, zero `width` and `height`, and the
+    browser's zero edges less the `<lynx-view-exp>`'s origin (zeros for a view at
+    the page's origin). On a node outside the document it is code 2, and
+    web-core answers that same empty rectangle.
+  - the params cross as JSON text, so a member JSON has no form for
+    (`undefined`, a function) is absent, and absent params are `{}`.
+  - a rectangle has the engine's rounding of box edges to device pixels in
+    it: at a device pixel ratio of 2.75, a box 50 px from the edge is
+    50.17 px from it.
+  - a method that scrolls answers when the engine has recorded the request;
+    the next flush writes the offset
+    (`ts/scroll/scrollers.ts`).
+- **Fonts.** web-core's text is laid out by the browser, which finds a system
+  font for every character. The engine lays text out itself and sees no
+  system font: it has the fonts added with `addEngineFont` and the card's
+  `@font-face` files.
+
+  **A page must give the engine fonts for the text it shows**, which web-core
+  does not ask for: with `addEngineFont`, with an `@font-face` rule whose
+  source is a TrueType or OpenType file, or with the view's `fallbackFonts`
+  (below). Then the text has its exact widths. Text that ends without a font
+  is reported to `console.error` on the main thread, once per script, weight
+  and load, emoji apart:
+
+  > \<lynx-view-exp> no registered font covers the text in Hani at weight 400:
+  > register one with addEngineFont or an @font-face rule whose source is a
+  > TrueType or OpenType file, or give the view a fallbackFonts callback that
+  > answers with one. Without it the text is shown as boxes, 1 em wide each.
+
+  Scripts are ISO 15924 codes, and emoji are `Zsye` with the characters. The
+  message comes when the view has no `fallbackFonts`, or when it answered with
+  no font, only with files that were refused, or with a rejection, whose
+  reason follows the message; a view inside a `<frame>` reports the same way.
+  It waits for the card's own `@font-face` files, and names only what they do
+  not cover. An answer with a usable font logs nothing.
+
+  Text without a font is shown as boxes, where web-core shows it in a system
+  font. The boxes are a font of the engine's own
+  (`src/engine/missing-font.ttf`, 1.8 KB), which the engine and the document
+  both have under the alias `lynx-missing-font`, so such text is drawn at the
+  places it was measured for: every character is 1 em wide, a mark over or
+  under a letter takes no width, and an ideographic space shows nothing. An
+  emoji sequence without a font for it is a box for each of its emoji. A line
+  that has only boxes is as tall as the engine's first font asks for.
+  The alias is reserved: `addEngineFont` cannot be given it.
+
+  One case is still drawn in a system font, whose width the engine does not
+  know: a combining mark no font has over a letter one has. The letter stays in
+  its font.
+
+  Adjacent full-width punctuation is never drawn closer than its full widths,
+  covered text included, where web-core's is (`text-spacing-trim`).
+
+  A page answers for such text with the element's `fallbackFonts`. The first screen does not wait for the
+  answer, so the text is shown as above until it arrives, and then moves to its
+  places, and what follows it moves too. With PingFang SC as the answer the Han
+  paragraph has web-core's three lines and its breaks. What to know of it:
+  - it is asked nothing for text a font added with `addEngineFont` covers.
+    The nested view of a `<frame>`, at any depth, asks the callback of the page's view,
+    and its requests have a `load` of their own.
+  - the request names scripts, not the text's `font-family`: a card that names
+    a system family (`"Hiragino Sans GB"`) is drawn in the answered font.
+  - `locale` is empty.
+  - the text typed into a field and its placeholder are the browser's to lay
+    out, and ask nothing.
+  - of a collection the first font is used, as the browser does, and a WOFF or
+    WOFF2 file is left out with a `console.warn` (`docs/ui-ops.md`, "Fonts on
+    the channel").
+- **Adjacent full-width punctuation.** In web-core the browser draws it closer
+  together (css-text-4 `text-spacing-trim: normal`): 他说。」然后（一、二）；「三」，完。
+  at 16 px is 256 px wide in Chrome 160 on macOS. The engine measures every
+  mark at its full width, and the runtime has the browser draw it so
+  (`text-spacing-trim: space-all`): the same text is 288 px wide. A line with
+  such punctuation is therefore wider than web-core's and can break elsewhere.
+- **Text that is cut.** `text-maxline` clamps the wrapped paragraph, with the
+  value 1 too, and text cut by it or by `text-maxlength` ends in a marker only
+  under `text-overflow: ellipsis`. web-core draws the marker without it, and
+  lays a text with `text-maxline` 1 out on one line that does not wrap, unless the
+  text has an `inline-truncation` or `tail-color-convert="false"`.
+- **Text fields** (`x-input`, `x-textarea` and their `-ng` names). The field
+  is a box of the engine and the browser's control lies over it, down to its
+  border ([`docs/text-field.md`](text-field.md), which also lists how what is
+  typed is judged); in web-core the
+  field is `display: contents` and the control is the box. Differences:
+  - a field without a `width` whose container does not stretch it is 20 times
+    as wide as the letter `x`. A browser takes 20 of the font's average
+    character width, and adds the scroll bar's width to a textarea. Roboto at
+    14 px: 138.8 px here; web-core's input 148 px, its textarea 156 px (144 px
+    where scroll bars take no room).
+  - a field without a `height` has a fractional one, since the browser rounds
+    the height of a `normal` line: Roboto at 14 px gives an input 18.47 px
+    (web-core 19 px) and a textarea 36.92 px (38 px).
+  - a textarea is `border-box`, as every Lynx element is by default: its
+    `height` includes its border and padding. web-core's is `content-box`, so
+    the border and padding are added.
+  - `transform`, `opacity`, `position`, `overflow` and the like on a field
+    apply; web-core's field has no box they could apply to. `display: none`
+    hides an input, and in web-core does not.
+  - an author's `::placeholder` rule applies to a textarea too; web-core
+    rewrites it to a rule that only reaches an input.
+  - a `min-height` or `max-height` in CSS wins over the attribute of that
+    name.
+  - `caret-color` has no effect: this workspace's stylo build does not have the
+    property. The caret has the text's colour.
+- **Not supported:** the page configuration `enableCSSSelector: false`, whose
+  style sheet web-core applies by class name in the main thread, and the unit
+  `ppx`, whose declaration is dropped.
+- **`setNativeProps({ text })` on a `text`** replaces all its contents. web-core
+  sets the first raw text and keeps nested texts.
+- **Deprecated linear properties.** `linear-gravity`, `linear-cross-gravity` and
+  `linear-layout-gravity` have no effect, where web-core still applies them.
+  `justify-content`, `align-items` and `align-self` say the same.
+- **`justify-content`: `start` and `end`** follow the writing mode in a flex
+  container, as css-align-3 says, and so differ from `flex-start` and
+  `flex-end` under a reversed `flex-direction`.
+- **Overlays** (`overlay`, `x-overlay-ng`). An overlay covers the
+  `<lynx-view-exp>`, where web-core's covers the browser window. The two are the same for a view that fills the window. In a
+  smaller view the overlay has the view's rectangle: it is above everything
+  else of the view, clipped to it and to whatever clips the view, below what
+  the host page puts over the view, and it moves and resizes with it.
+  Measured with a 200 × 300 px view at (80, 140) of an 800 × 800 px window and
+  a child of 100 % by 100 %: 200 × 300 px at (80, 140) here, the whole window
+  in web-core.
+
+  An overlay is never larger than its view, in a view of automatic height either. Such a view is as tall as its page, and so
+  is the overlay: a page 50 px tall has an overlay of 50 px, `height: 100%`,
+  `bottom: 0` and centring in it refer to those 50 px, and it follows the page
+  when that grows. In web-core the dialog of the same card has the window's
+  height. `100vh` is the window's height in both (without `transform-vh`), so
+  a child of that height is cut off at the end of the page here. A card whose dialog needs more room
+  than its page takes needs a view with a height of its own.
+
+  The component is the engine's: a box in the
+  document's top layer, drawn above the page (`docs/ui-ops.md`, "The layer
+  above the page"). What a card or a page sees of it:
+
+  | web-elements' overlay                                                                                                                            | Here                                                                                                     |
+  | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+  | the overlay shown last is on top; a transform, an opacity or a clip around it does not reach it                                                  | the same                                                                                                 |
+  | the modal dialog makes the whole page inert                                                                                                      | only the rest of the view is inert. The host page around the view takes clicks and focus                 |
+  | `events-pass-through`: a click beside the children is sent again to the element below, as a new `click` event, and the dialog closes for a frame | the pointer events themselves reach the element below, touches and wheels too, and the view is not inert |
+  | the dialog takes the focus when it opens and gives it back when it closes                                                                        | lost: nothing is focused, and a focused field under the overlay loses the focus                          |
+  | the Tab key stays in the dialog                                                                                                                  | lost: it goes on to the host page                                                                        |
+  | the Escape key closes the dialog, with no event, while `visible` stays set                                                                       | lost: the overlay stays until the card hides it                                                          |
+  | an overlay that is not shown has an element with no box                                                                                          | it has no element                                                                                        |
+  | page stylesheets reach `x-overlay-ng::part(dialog)`                                                                                              | lost ("Elements")                                                                                        |
+
+- **Pictures without a size.** The size of an `image` with `auto-size` and of an
+  `svg` is known once the browser has loaded it. The instance reports it to
+  the engine in the picture's `load` event, and the page is laid out again and
+  drawn in the task of that event.
+- **Pictures are the shared `image` and `svg` components'**, whose rules differ
+  from `x-image`'s and `x-svg`'s:
+  - The placeholder shows while `src` loads; web-core shows it only after `src`
+    failed. No `load` is fired for a placeholder shown in place of a source.
+  - `load` of an `svg` has the size of its box; web-core has the natural size.
+  - `mode` and `blur-radius` work with `auto-size` too.
+  - A press on a picture that moves starts no browser drag of the image, so the
+    card gets its `pointerup` (a native image is not dragged
+    either). web-core and web-elements set neither `draggable` nor
+    `-webkit-user-drag`, so their `<img>` has the browser's default, which is to
+    be dragged. That is read from the source and was not run in web-core.
+  - A picture whose natural size is 0 in one direction fails; web-core fires
+    `load`.
+  - A source is loaded once for a view, with the `crossorigin` and
+    `referrerpolicy` of the first element that names it, and also when its `svg`
+    is outside the viewport.
+  - `startplay`, `currentloopcomplete` and `finalloopcomplete` are not fired,
+    `loop-count` and `autoplay="false"` have no effect, and the methods that stop
+    or resume a moving picture answer success and do nothing: the browser plays
+    the file.
+- **`x-webview` and `x-audio-tt`.** Web-elements' own behaviour in an `<iframe>`
+  and an `<audio>` (`ts/runtime/web-view.ts`; `audio-player.ts`, whose header
+  lists five small differences). An `x-webview` without a box (`display: none`)
+  does not exist on the page: it loads nothing and its `reload` answers
+  `NO_UI_FOR_NODE`, where web-core's keeps running. An `x-audio-tt` plays
+  while it is in the document, as in web-core.
+- **`Element.animate`** (`lynx.getElementById(id).animate`, a main-thread
+  ref's `animate`). Run by the browser's Web Animations API on the
+  drawn element, as in web-core. The engine checks the call first, so a
+  malformed one throws its `TypeError` in the call with the engine's text,
+  where web-core's is the browser's; a call the engine accepts and the browser
+  refuses is an `error` event. What a card sees differently from web-core:
+  - `endDelay`, `iterationStart` and `composite` are not read
+    (`web-core-wasm:element` does not send them); web-core's background thread hands
+    the card's options to the browser whole.
+  - the animation belongs to the drawn element: on a node that is not drawn
+    nothing runs, and a node that becomes `display: none` or leaves the page
+    loses its running animations. web-core's element keeps them.
+  - an animated layout property changes the element alone. The engine does not
+    know it, so nothing is laid out again; web-core's page is.
+  - a `transform` animated on an element with no `transform` of its own makes
+    it the containing block of its `position: fixed` descendants in the
+    browser only.
+  - after an animation ended by itself, a `play()` of the main thread's runs it
+    again; web-core has let go of its name by then.
+  - a computed value the main-thread script reads
+    (`__GetComputedStyleByKey`) does not have the animated value in it.
+- **CSS animations and transitions** of `opacity` and `transform` are drawn by
+  the browser from one description, on the engine's clock; every other
+  property's values come from the engine at each frame (`docs/ui-ops.md`,
+  "Animations"). Three things differ from a page whose browser owns the style
+  sheet: an animation starts in the engine's frame after the one that declared
+  it, and shows its underlying or first value until the page has the
+  description; the events come from the engine, in the frame after their
+  instant; and the ease of a reversed iteration is the browser's, where
+  the engine's own values ease it as a forward one.
+- **Scrolling.** The engine scrolls, by the pointer and wheel events of the view,
+  and writes its offsets to real scroll containers of the browser
+  (`docs/ui-ops.md`, "Scrolling"). In web-core the browser scrolls. So:
+  - the way of a fling, of a snap and of a smooth scroll is the engine's, the
+    same in every browser, and not the platform's. A fling can go further, and
+    longer, than that browser's, so a swiper can pass an item it would stop at;
+  - a drag begins after 8 CSS px, which are taken off it. The Chrome of
+    the e2e suite takes 15 off, so what a held finger drags is 7px further here;
+  - nothing is stretched or bounces past the end of a range, on a platform whose
+    browser does that too;
+  - a drag of a finger in nested containers of different axes stays on the axis
+    it began on;
+  - a wheel moves a container by its delta at once, and a container that snaps
+    goes to its snap position when no wheel event has come for a while;
+  - the page around the view does not go on with a scroll when a container is at
+    its end. From inside a container of the engine the page scrolls only along
+    an axis that no container there claims: one claims an axis when the user can
+    scroll it on that axis and it has a range there, or when its
+    `overscroll-behavior` ends the chain there. A wheel is judged whole, by its
+    larger component. One the engine leaves to the browser has its smaller
+    component too, by which the browser can scroll a container of that axis
+    under it, and snapping then ends on the next item;
+  - a card hears no `pointercancel` when a finger begins to scroll, and hears
+    `pointermove` and `pointerup` to the end of the drag. There is a
+    `pointercancel` when the browser takes the pan, for the page around;
+  - a mouse does not drag unless `mouseDragScroll` is on, and never on text the
+    user can select, on a text control or on a web view;
+  - a text control and a web view scroll what is in them themselves, and a
+    `<textarea>` keeps the finger, and the wheel while it has more to show;
+  - keys, focus, assistive tools and scripts of the page scroll a container
+    through the browser. The engine takes the offset over; in a circular
+    swiper such a scroll stops at the end of the browser's range and does not
+    go over the seam;
+  - in a browser that keeps whole offsets a container is written the pixel ahead
+    of its motion and the nearest one at rest, so it can go back by a pixel as it
+    comes to rest;
+  - an animation frame has at most one `scroll` of a container, except where
+    another message flushes between two frames, which can add one;
+  - `scrolltoupper` is not fired for a scroller that has not moved, where
+    web-core fires it at the first draw;
+  - an item of a circular swiper shows in one place at a time, so one narrower
+    than the scrollport can have a gap at the seam.
+- **Scroll-driven animations** of `opacity` and `transform` run in the browser
+  where it has progress timelines, and in the engine where it has not
+  (`docs/ui-ops.md`, "Animations").
+- **`x-swiper`.** Two differences, both kept:
+  - under `mode="carry"` the items scale with `linear` timing as the swiper
+    turns, where web-core has `ease`. They look the same at rest.
+  - with `circular` and `mode="coverflow"` the current item rests at the
+    centre. In web-core it rests off centre after some changes of `current`:
+    79 px in a 393 px swiper of four items for the second one.
+- **`x-viewpager-ng`.** A change of `select-index` turns the pager to that
+  page, as native Lynx on Android does; web-core reads the attribute once, when
+  the element is connected.
+- **CSS hot update** (`replaceStyleSheetByIdWithBase64` of the main-thread
+  `lynx.getDevtool()`, `ts/runtime/entry-style.ts`) replaces the style sheet of the
+  card. As in web-core the CSS id is not read, a repeated bundle is applied once, and
+  a bundle whose `isLazy` differs from the card's, or that has no `StyleInfo`, is left
+  out. The differences:
+  - web-core applies the bundle in the call. Here the decode worker reads it, so the
+    page changes after the call has returned, with a flush of its own, and what is wrong
+    with the bundle is an error on the console, where web-core's call throws.
+  - An update that names a lazy bundle is refused, with one warning per bundle:
+    the engine keeps no handle of a container's sheet to replace.
+  - A running animation takes the new keyframes of its `@keyframes` rule and keeps its
+    time, as in web-core. One whose `@keyframes` rule is removed goes on with the
+    keyframes it has, one that waits for a rule of its name does not start when the
+    update brings the rule alone, and a loaded font of a removed `@font-face` rule
+    stays in use (`web-core-engine/README.md`, "Style sheets").
+- **A lazy bundle's style sheet** applies to the whole page, after the card's
+  sheet, as in native Lynx. The runtime applies the `StyleInfo` of a bundle that
+  `lynx.fetchBundle`, `__QueryComponent`, `lynx.QueryComponent` or a lazy import
+  loads when it installs the bundle, which it does once per view and URL. With two
+  bundles that have the same selector the one that finished loading last wins.
+  web-core does the same for a bundle `lynx.fetchBundle` loads
+  (`LynxViewInstance.ts:469-501`), and scopes the style of a bundle loaded with
+  `__QueryComponent` to its own elements: there a rule of the component does not
+  reach the card, nor a rule of the card the component.
+  A bundle for `lynx.fetchBundle` carries the rules of its `CSS` sections twice, in
+  the `StyleInfo` and by name. ReactLynx adopts the `CSS` section with
+  `__LoadStyleSheet` and `__AdoptStyleSheet`, which web-core does not have; for
+  a section whose rules the `StyleInfo` has, that adds nothing here. A
+  section whose rules it does not have applies when it is adopted. The page
+  configuration of a loaded bundle is not applied.
+- **`<list>`.** The component is the engine's.
+  What a card sees differently from web-core:
+  - cells are built lazily: the ones within about a scrollport of the visible
+    ones, more as the list scrolls. A cell not built yet is a `list-item` of
+    its estimated size (`estimated-main-axis-size-px`, else a scrollport) with
+    no `id`, no attributes of the card and no contents; `componentAtIndex`, and
+    so a cell's `ref` and `uiappear`, comes when it is reached. web-core builds
+    every cell with the batch. A jump far ahead lands on placeholders, which
+    become cells of their own size around the same offset, so the cells shown
+    there can be later ones than their estimates put there. With estimates that
+    are the cells' sizes the jump lands on the cell and at the offset it was
+    sent to.
+  - a built cell keeps its elements when it scrolls away, as in web-core, and
+    so typed text and a nested scroller's offset. The page's memory therefore
+    grows with the cells visited; in web-core every cell exists from the start.
+  - what a card changes in a cell while it is far away is laid out, and new
+    elements in it are created, when it is near again
+    (`docs/ui-ops.md`, "Skipped contents"). An element moved there from one
+    parent to another loses its browser state.
+  - `list-main-axis-gap` and `list-cross-axis-gap` have no effect: the engine's
+    grammar does not have them (`list_main_axis_gap_is_absent`). web-core
+    renames them to custom properties. `row-gap` and
+    `column-gap` act here in a `flow` and a `waterfall`; web-core's `row-gap` and
+    `column-gap` act on `single` only, where here the linear layout ignores
+    them.
+  - an author's `overflow` on a list has no effect in either.
+- **Contents an ancestor skips** (`content-visibility`: a list's far cells, or
+  a card's own value). Their elements exist and keep their listeners, so an
+  event the browser fires on one (a `blur`, an `input` of a control that has
+  the focus, the end of a picture's load) reaches the card. `boundingClientRect` there makes
+  Chrome lay the contents out and answers their real rectangle, as in
+  web-core. An element the engine has not laid out since it was added has no
+  element yet, and asked inside a document event the engine answers a
+  rectangle of zeros for any of them. None of them is exposed.
+- **Exposure.** Observed on the main thread as web-core does, in `ts/runtime/exposure-services.ts`, a port of
+  `ExposureServices.ts`: one `IntersectionObserver` per node with an
+  `exposure-id` or a listener of `uiappear` or `uidisappear`; the root is
+  the nearest scroll container, else the
+  browser's viewport (web-core asks for the shadow root's `parentElement`,
+  which is null); web-core's threshold and margin formula (`px` and `%` of
+  the element's height; another unit is 0); the global records in 50 ms
+  batches. As in web-core, `lynx.stopExposure` records one `disexposure` of
+  each exposed node and holds back nothing that happens later; a node
+  without an `exposure-id` is recorded with a null one; a changed
+  `exposure-id` records a `disexposure` of the old one whether or not the
+  node was exposed. What a card sees differently from web-core:
+  - removing the last `uiappear` or `uidisappear` handler of a node that has
+    an `exposure-id`, or the `exposure-id` of one that has a handler, leaves
+    it observed; web-core stops.
+  - an empty `exposure-id` with no handler gets no records, and removing the
+    `exposure-id` of a node that is not exposed records nothing: the
+    built-ins hold the record listener only while an element wants it.
+  - every record of a list has one `timestamp`, and its `dataset` and `id`
+    are the node's when the batch is delivered, not when it was observed.
+  - a node the engine has freed by then gets no record.
+  - a `wrapper` has no box here, so it is never exposed. An `inline-text` has
+    an element while it has a run on the screen, and is exposed.
+  - an `exposure-area` outside 0 to 100, or a margin that is no number, is
+    clamped or 0; web-core throws from `__FlushElementTree`.
+- **`lynx.createIntersectionObserver`.** The shared
+  `web-core-wasm:intersection-observer`, a port of `IntersectionObserverService.ts`,
+  over the browser's `IntersectionObserver` on the drawn elements
+  (`ts/runtime/intersection-observers.ts`), so its rules, its payload and its
+  margins are web-core's. The root of `relativeToViewport` is the page's
+  element, as in web-core. Differences from web-core:
+  - `relativeToScreen` observes against the same root as `relativeToViewport`
+    and its rectangles are in the view's coordinates. web-core observes against
+    the browser's viewport and answers in its coordinates
+    (`IntersectionObserverService.ts`, `#resolveRoot` and `#handleEntries`).
+  - a target without a box, and the root of one, have rectangles of zeros;
+    web-core subtracts the view's origin from the browser's zeros.
+  - a `wrapper` has no element here, so as a target it is never intersecting,
+    and as a root nothing intersects it. An `inline-text` with a run on the
+    screen intersects with the box of its first line's runs.
+  - an element that loses its box and gets it back is a new DOM element. Its
+    entries go on under the same observer; a root element that is replaced
+    makes the browser report each target again, which reaches the card only
+    where the ratio crossed a threshold.
+  - every `componentId` is the page's.
+- **Threads.** As in web-core, the main-thread script runs on the browser's
+  main thread, in the realm of a hidden, sandboxed `<iframe>` in the view's
+  shadow root, and the app code in a background Worker, the BTS Worker, which
+  the instance starts the card in and leaves. What is not
+  web-core's:
+  - The engine is in that realm too, so the cascade, box layout, text layout
+    and the components run on the main thread as script, where web-core's
+    browser does its own style and layout. The page has one WebAssembly
+    instance of the engine, in its own realm, which its views share. The memory of a removed view is used by the next ones
+    and does not go back to the system before the page is gone. A Rust panic
+    ends the view it happened in; the views already running go on, on memory
+    the panic may have left damaged, until they fail themselves, and the next
+    view gets a new instance.
+  - The page ends the BTS's channel itself, with one `Rpc` in its own realm
+    (`ts/runtime/background-thread.ts`), and calls the frame's functions for what
+    the BTS asks of the main-thread script; web-core has a second channel for
+    those.
+  - The frame is a child of the shadow root beside the page, so
+    `shadowRoot.querySelector('iframe')` finds it before a card's web view; in
+    web-core too.
+- **When a change is drawn.** What a main-thread listener changes and flushes
+  (`__FlushElementTree`) is in the page's DOM before the task of the DOM event
+  ends, as in web-core. What it changes without a flush is drawn in the next
+  frame at the latest: web-core's calls write to the DOM at once and need no
+  flush. A listener of an event a component makes (`input`, `scroll`, a
+  `layout`) runs after the task that caused it and before the next frame, and
+  what it changes without a flush can be drawn one frame later.
+- **The main-thread script's global** is a `Window`, as in web-core:
+  `document`, `parent` and `localStorage` are there. `window`, `navigator`
+  and `postMessage` are the exceptions above. One thing differs:
+  `performance`, `requestAnimationFrame` and `cancelAnimationFrame` are the
+  page's, so a main-thread script's times are on the page's clock; in web-core
+  they are the frame's, whose time origin is the moment the frame was made.
+- **The engine's module.** The page requests and compiles the engine's
+  WebAssembly module as the client entry evaluates, whether or not it ever
+  shows a view, as web-core compiles its own (`wasm.ts`), and imports the
+  module's JavaScript glue beside it. The first view instantiates it, once for
+  the page (`ts/runtime/engine-instance.ts`). The server must answer it
+  as `application/wasm`, and a page's Content Security Policy must allow
+  `'wasm-unsafe-eval'`; both hold for web-core. A module that fails to load is
+  the `error` event of every view waiting for it and ends them; the next view
+  asks again, where web-core's page has lost it.
+- **The decode Worker.** Bundles are loaded by the worker of
+  `@lynx-js/web-core/decode-worker`, one for the document, which the first load
+  starts and which stays, as web-core's does (`ts/runtime/resource-loader.ts`).
+  So the request has web-core's `Accept` header, a status other than 200 fails,
+  and the reason in the `error` event is the worker's text. What differs:
+  - A card built as JSON (`.json` artifacts) fails: `Cannot post raw sections of
+    <url>: it is a JSON artifact, which has no section bytes.`
+  - A Lynx XML card is compiled in the worker and shown, and its scripts run, the
+    main-thread script beside a `<page>` included. One that names a script
+    or a style sheet by URL, or has several scripts of one thread, fails with an
+    error that says it is not supported yet.
+  - A loaded card is not kept: each view loads its own.
+  - `dist/decode-worker/` is a built copy of the worker. It leaves out web-core's
+    client WebAssembly module, which decodes styles into browser CSS. The compiler
+    of Lynx XML and its `.wasm` are files of their own there, requested when such a
+    card comes. A server must answer the `.wasm` as `application/wasm`.
+- **How the files are served.** Beside the Workers, three files are loaded by URL, beside the
+  package's modules: `dist/engine/web_core_wasm_bg.wasm`, its glue
+  `dist/engine/web_core_wasm.js` and the frame's program
+  `dist/engine-realm/index.js`. Serve them so that the browser may store them:
+  `Cache-Control: public, max-age=…`, not `no-store`. The three are of one
+  build, so their URLs must change together with a new version.
+  - The glue is an ES module the page imports with
+    `import(url)`, with the number of the instance in the query
+    (`web_core_wasm.js?instance=1`; a page that lost an instance to a panic asks
+    for `?instance=2`). The browser evaluates a module once per URL, and one
+    evaluation of the glue holds one instance. So the server must answer the
+    file whatever its query, as a JavaScript type, and from another origin with
+    CORS headers.
+  - A bundler must copy the file as it is, under a URL of its own, and leave the
+    import to the browser. webpack, rspack and Vite do: the file is named by
+    `new URL('…', import.meta.url)`, which they treat as an asset, and the
+    import carries `webpackIgnore` and `@vite-ignore` (built with webpack 5.113,
+    rspack 2.3.7 and Vite 7.3.6, 2026-12-24). One that merged the glue into a
+    chunk would give every instance the variables of the first.
+  - A page's Content Security Policy must allow the import as it allows the
+    package's other modules: by the file's origin in `script-src`, or by
+    `'strict-dynamic'` where the page's entry has a nonce or a hash. It needs no
+    `'unsafe-eval'`.
+
+  What depends on the header:
+  - The module is compiled once per page by `WebAssembly.compileStreaming` over a
+    plain `fetch` (`ts/runtime/engine-module.ts`), and nothing falls back to
+    another compile. Chrome keeps compiled code on disk for a streaming compile
+    alone, and only when the response may be stored.
+  - The program is requested by the frame of every view
+    (`ts/runtime/engine-realm.ts`), so a response that is not stored is asked for
+    again by each.
+- **A Worker before any view.** As the client entry evaluates, the page starts
+  a Worker that runs a small built-in card through an engine of its own, so
+  that Chrome compiles the functions a first screen calls, and then ends.
+  web-core has a Worker before any view too, its decode Worker
+  (`TemplateManager.ts:49`), which stays. The sample makes no request, logs
+  nothing and shares nothing with a view's engine but the module's compiled
+  code. A view does not wait for it: one that is there when the page loads
+  boots beside it.
+  - Where the Worker cannot start (a page without `Worker`, a package served
+    from another origin) or fails, nothing is thrown and nothing is reported;
+    the first view compiles what it calls.
+- **The background Worker** is web-core's, `@lynx-js/web-core/background`, with
+  `@lynx-js/lynx-core` (`ts/background/index.ts`; `dist/background/` is a built
+  copy). A view with a `lynx-group-id` shares it with the
+  document's other views of that id, and a view without one has its own; it
+  ends with its last card. What a card finds there (`lynx`, `nativeApp`,
+  `NativeModules`, `NativeGlobal`, the module cache, the timers, what outlives a
+  card in a shared Worker) is web-core's. The page answers what the Worker asks
+  (`ts/runtime/background-handlers.ts`), and there these differences remain:
+  - **Components have no id here.** A selector query with a component id answers
+    `NODE_NOT_FOUND`, `selectComponent` answers no element, and
+    `triggerComponentEvent` is logged on the console and does nothing.
+    `createIntersectionObserver` takes every `componentId` as the page.
+  - A selector query's `fields` can also ask for `unique_id`, `name`, `class`,
+    `index` and `attribute`, and a query by legacy `react-ref` is answered.
+    A query's root is itself among the elements searched, and a card's `text`
+    selects the element web-core draws as `x-text`.
+  - `Element.animate` does not read `endDelay`, `iterationStart` and `composite`
+    (above).
+  - A lazy bundle or a component that failed to load is asked for again by the
+    next call.
+  - `lynx.performance` hears no timing, and the element dispatches no `timing`
+    event ("Events" above).
+  - The `background` scripts a page gives as markup (`runMarkupScript`) are not
+    run.
+  - What the main-thread script sends while the view is being disposed of does
+    not reach the BTS.
+- **When a view joins its group.** Here as its instance starts, before its
+  bundle is fetched. web-core joins once the main-thread script has run,
+  before `renderPage` (`LynxViewInstance.ts:365-388`). So here:
+  - the Worker exists earlier, and a view whose bundle cannot be loaded has
+    one until it is removed.
+  - a view still loading keeps the group's Worker and its shared data when
+    the last running view is removed; in web-core the loading view then gets
+    a new Worker with no shared data.
+  - the `lynx-group-scope` warnings come before the bundle is asked for.
+- **Card code and CSP.** The main-thread script's realm has the page's
+  Content Security Policy, as in web-core. Where the page has a script with a
+  `nonce`, the engine's program and every body of the card's main-thread script
+  are compiled by `<script>` elements that carry it
+  (`ts/engine-realm/compile.ts`), as web-core loads its chunks
+  (`createIFrameRealm.ts:37-58`), so such a page needs no `'unsafe-eval'`. On
+  a page without one the bodies are compiled with `Function`, which a policy
+  must allow with `'unsafe-eval'`; web-core's chunks are `blob:` URLs
+  (`decode.worker.ts:414-443`, loaded by `LynxViewInstance.ts:327`) and need
+  `blob:`. The background script is compiled with `new Function` in both
+  (`createChunkLoading.ts:111`); its Worker has the policy its own script was
+  served with, which must also allow the `blob:` URLs the script is read from
+  (`connect-src`). Native Lynx evaluates the scripts in its own engine
+  (`App::EvaluateScript`, `core/runtime/js/bindings/js_app.cc:2196`), where no
+  CSP applies.
+- **Disposal.** `dispose()` lets the main-thread realm run `__DestroyLifetime`,
+  tells the BTS to dispose of the card and waits for its answer, for at most one
+  second, where web-core sets no time limit. Then it leaves the Worker, which ends
+  with its last card, revokes the blob URLs of the view's background scripts, takes
+  the engine's frame out and frees its engine. A view that is taken out of the
+  document loses the frame at once, before the element's
+  `disconnectedCallback` runs, so from then on no timer, animation frame or
+  promise the card waits for runs in it; the disposal is still delivered. A view
+  removed while its card boots ends at once.

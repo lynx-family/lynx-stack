@@ -1,0 +1,43 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The engine's program, in the window of a view's hidden frame: a classic
+  // script. The wasm-bindgen glue's
+  // declarations are the checked-in `../engine/web_core_wasm.d.ts`, which
+  // `scripts/build-wasm.ts` compares with the generated one, so type checking
+  // needs no wasm build. Its host modules are checked against
+  // `ts/builtins/native.d.ts` (`host/contract.ts`).
+  // `scripts/build-programs.ts` bundles the program with esbuild; this
+  // project only type-checks it.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom"],
+    "composite": true,
+    "declaration": true,
+    "isolatedDeclarations": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../../dist/types",
+  },
+  "files": [
+    "index.ts",
+    "realm.ts",
+    "text-field.ts",
+    "frame.ts",
+    "compile.ts",
+    "page-clock.ts",
+    "page-errors.ts",
+    "i18n.ts",
+    "builtins.d.ts",
+    "host/context.ts",
+    "host/host.ts",
+    "host/namespaces.ts",
+    "host/contract.ts",
+    "../shared/diagnostics.ts",
+    "../shared/realm-host.ts",
+    "../shared/background-calls.ts",
+    "../runtime/protocol.ts",
+    "../runtime/main-thread-methods.ts",
+    "../engine/web_core_wasm.d.ts",
+    "../builtins/native.d.ts",
+  ],
+}

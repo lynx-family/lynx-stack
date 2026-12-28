@@ -1,0 +1,41 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The compiler options every TypeScript project of the package extends. A
+  // project adds its environment (`lib`, `types`) and, only where something
+  // consumes its output, emit. It never relaxes a check.
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+
+    // ES modules a type stripper can run: Node executes the scripts as
+    // written, Rstest and esbuild transpile file by file, and `tsc` emits the
+    // page's modules. So no syntax may need type information to lower, and a
+    // type-only import says so. Relative imports name the `.ts` file, which is
+    // the file Node loads; emit rewrites them to `.js`.
+    "target": "es2025",
+    "lib": ["es2025"],
+    "types": [],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "forceConsistentCasingInFileNames": true,
+
+    "noEmit": true,
+    "incremental": true,
+    "skipLibCheck": true
+  }
+}

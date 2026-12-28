@@ -1,0 +1,23 @@
+{
+  "web-core-wasm:core": [
+    "web-core-wasm:event-target",
+    "web-core-wasm:cross-thread-context",
+    "web-core-wasm:record",
+    "web-core-wasm:diagnostics",
+    "web-core-wasm:future",
+    "web-core-wasm:timers",
+    "web-core-wasm:abort",
+    "web-core-wasm:animation-frame",
+    "web-core-wasm:system-info",
+    "web-core-wasm:performance",
+    "web-core-wasm:section-url",
+    "web-core-wasm:bundle-fetch"
+  ],
+  "web-core-wasm:main-thread": [
+    "web-core-wasm:runtime",
+    "web-core-wasm:element",
+    "web-core-wasm:frame-boot",
+    "web-core-wasm:frame",
+    "web-core-wasm:intersection-observer"
+  ]
+}
