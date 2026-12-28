@@ -105,41 +105,6 @@ function enqueueRemovalTask(root: BackgroundSnapshotRoot): number {
   return commitTaskId;
 }
 
-function dispatchPagePatch(
-  snapshotPatch: SnapshotPatch,
-  isHydration: boolean,
-  patchList: PatchList,
-  patchOptions: PatchOptions,
-  onApplied: () => void,
-): void {
-  if (isHydration) {
-    if (delayedRunOnMainThreadData.length) {
-      patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
-    }
-    dispatchWorklets(() => {
-      const obj = commitPatchUpdate(patchList, patchOptions);
-      sendMTRefInitValueToMainThread();
-      lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
-    }, patchList.delayedRunOnMainThreadData);
-    return;
-  }
-
-  const flushOptions = takeGlobalFlushOptions();
-  if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
-    flushOptions.emptyPatch = true;
-  }
-  if (!isEmptyObject(flushOptions)) {
-    patchList.flushOptions = flushOptions;
-  }
-  if (delayedRunOnMainThreadData.length) {
-    patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
-  }
-  dispatchWorklets(() => {
-    const obj = commitPatchUpdate(patchList, patchOptions);
-    lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
-  }, patchList.delayedRunOnMainThreadData);
-}
-
 function dispatchRootPatch(
   root: BackgroundSnapshotRoot,
   snapshotPatch: SnapshotPatch,
@@ -163,7 +128,24 @@ function dispatchRootPatch(
   }
   patchOptions.reloadVersion = getReloadVersion();
 
+  if (!root.dispatchPatch) {
+    if (!isHydration) {
+      const flushOptions = takeGlobalFlushOptions();
+      if (!snapshotPatch.length && !delayedRunOnMainThreadData.length) {
+        flushOptions.emptyPatch = true;
+      }
+      if (!isEmptyObject(flushOptions)) patchList.flushOptions = flushOptions;
+    }
+    if (delayedRunOnMainThreadData.length) {
+      patchList.delayedRunOnMainThreadData = takeDelayedRunOnMainThreadData();
+    }
+  }
+
+  let applied = false;
   const onApplied = () => {
+    // A synchronous acknowledgement commits the callbacks even if the
+    // host throws before returning from dispatch.
+    applied = true;
     if (isHydration) {
       root.commitTasks.forEach((task, id) => {
         if (id > commitTaskId) {
@@ -180,19 +162,25 @@ function dispatchRootPatch(
       }
     }
   };
-  if (root.dispatchPatch) {
-    dispatchWorklets(() =>
-      root.dispatchPatch!({
-        id: commitTaskId,
-        snapshotPatch,
-        isHydration,
-        data: serializeWorklets(patchList),
-        patchOptions,
-      }, onApplied)
-    );
-  } else {
-    dispatchPagePatch(snapshotPatch, isHydration, patchList, patchOptions, onApplied);
-  }
+  dispatchWorklets(
+    () => {
+      if (root.dispatchPatch) {
+        root.dispatchPatch({
+          id: commitTaskId,
+          snapshotPatch,
+          isHydration,
+          data: serializeWorklets(patchList),
+          patchOptions,
+        }, onApplied);
+      } else {
+        const obj = commitPatchUpdate(patchList, patchOptions);
+        if (isHydration) sendMTRefInitValueToMainThread();
+        lynx.getNativeApp().callLepusMethod(LifecycleConstant.patchUpdate, obj, onApplied);
+      }
+    },
+    patchList.delayedRunOnMainThreadData,
+    () => applied,
+  );
 }
 
 function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {

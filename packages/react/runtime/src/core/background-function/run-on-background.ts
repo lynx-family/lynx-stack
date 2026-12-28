@@ -13,7 +13,7 @@ import type { RunWorkletCtxRetData } from '../../worklet-runtime/bindings/events
 import type { ClosureValueType, JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { onReloadScopedMessage, sendReloadScopedMessage } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed, registerDestroyTask } from '../runtime-destroy.js';
-import { onFunctionCall } from '../thread-function-call/return-value.js';
+import { dropFunctionCallReturnIds, onFunctionCall } from '../thread-function-call/return-value.js';
 import { isSdkVersionGt } from '../version.js';
 
 /**
@@ -96,16 +96,26 @@ export function registerBackgroundFunctionCtx(ctx: Worklet): void {
 }
 
 export function hasBackgroundCallbacks(execId: number): boolean {
-  return execIdMap!.has(execId);
+  return execIdMap?.has(execId) ?? false;
 }
 
 export function serializeWorklets(payload: object): string {
   return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
 }
 
-export function dispatchWorklets(send: () => void, calls?: readonly { resolveId: number }[]): void {
-  if (execIdMap) execIdMap.dispatch(send, calls);
-  else send();
+export function dispatchWorklets(
+  send: () => void,
+  calls?: readonly { resolveId: number }[],
+  wasApplied?: () => boolean,
+): void {
+  try {
+    if (execIdMap) execIdMap.dispatch(send, wasApplied);
+    else send();
+  } catch (error) {
+    // SDK 2.14 and 2.15 support calls before background callbacks are available.
+    if (calls && !wasApplied?.()) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
+    throw error;
+  }
 }
 
 function ensureBackgroundFunctionCleanup(): void {

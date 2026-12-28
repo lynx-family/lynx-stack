@@ -6,10 +6,20 @@ import { render } from 'preact';
 import { Suspense } from 'preact/compat';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { createBackgroundFunctionHandle } from '../../../src/core/background-function/handle';
+import {
+  registerBackgroundFunctionCtx,
+  resetBackgroundFunctionRuntime,
+  runBackgroundFunction,
+} from '../../../src/core/background-function/run-on-background';
 import { createPortal, root as pageRoot, useState } from '../../../src/index';
 import { __root } from '../../../src/root';
 import { LifecycleConstant } from '../../../src/snapshot/lifecycle/constant';
-import { removeCommitHookForTesting, replaceCommitHook } from '../../../src/snapshot/lifecycle/patch/commit';
+import {
+  dispatchRootPatch,
+  removeCommitHookForTesting,
+  replaceCommitHook,
+} from '../../../src/snapshot/lifecycle/patch/commit';
 import { SnapshotOperation } from '../../../src/snapshot/lifecycle/patch/snapshotPatch';
 import { injectUpdateMainThread } from '../../../src/snapshot/lifecycle/patch/updateMainThread';
 import {
@@ -31,6 +41,37 @@ afterEach(() => {
   globalEnvManager.resetEnv();
   elementTree.clear();
   vi.useRealTimers();
+});
+
+it.each([false, true])('uses the custom root acknowledgement when dispatch throws (applied=%s)', applied => {
+  globalEnvManager.resetEnv();
+  globalEnvManager.switchToBackground();
+  const fn = vi.fn();
+  const ctx = { _wkltId: 'event', _jsFn: { cb: createBackgroundFunctionHandle(fn) } };
+  const root = createBackgroundSnapshotRoot({
+    dispatchPatch(_, onApplied) {
+      if (applied) onApplied();
+      throw new Error('dispatch failed');
+    },
+  });
+  try {
+    registerBackgroundFunctionCtx(ctx);
+    expect(() => dispatchRootPatch(root.ownerDocument, [ctx], false, 1)).toThrow('dispatch failed');
+    const invoke = () =>
+      runBackgroundFunction({
+        obj: { _execId: ctx._execId, _jsFnId: ctx._jsFn.cb._jsFnId },
+        params: [],
+        resolveId: 1,
+      });
+    if (applied) {
+      invoke();
+      expect(fn).toHaveBeenCalledOnce();
+    } else {
+      expect(invoke).toThrow('JS function not found');
+    }
+  } finally {
+    resetBackgroundFunctionRuntime();
+  }
 });
 
 it('gives detached elements and text nodes their creating root, without falling back to the page root', () => {

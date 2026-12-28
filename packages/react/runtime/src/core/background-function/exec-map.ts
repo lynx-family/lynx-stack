@@ -5,7 +5,6 @@
 import { collectHandles, prepareHandles } from './handle.js';
 import type { JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { cardLifetime } from '../card-lifetime.js';
-import { dropFunctionCallReturnIds } from '../thread-function-call/return-value.js';
 
 type Fn = NonNullable<JsFnHandle['_fn']>;
 type Callbacks = Map<number, Fn>;
@@ -15,7 +14,7 @@ const createCounter = () => ({ lastIndex: 0 });
  * publish functions when packing the actual message for the host. */
 export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
   private readonly counter = cardLifetime('backgroundFunctionCtxId', createCounter);
-  private readonly batches: Map<number, boolean>[] = [];
+  private batch?: number[] | undefined;
 
   add(ctx: Worklet): number {
     const id = ++this.counter.lastIndex;
@@ -38,13 +37,24 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
       else record(exec, id, fn);
     });
 
-    // A nested getter can create a new handle per read. Inspect the wire
-    // representation only when a handle has no known owner. A reentrant
-    // JSON.stringify inside a user serializer can expose unsent candidates.
-    if (nested) {
+    // A release can still be in flight when a gesture switches from A to
+    // B and back to A. Each delivery of a live binding needs a separate ID,
+    // even if it now contains only the original top-level callback.
+    let reused = false;
+    if (groups) {
+      for (const id of groups.keys()) {
+        if (this.has(id)) {
+          reused = true;
+          break;
+        }
+      }
+    }
+    // Inspect the actual JSON only for resends or handles with no known
+    // owner. Never re-read a user getter or call its serializer twice.
+    if (nested || reused) {
       const wire: unknown = JSON.parse(json);
       let changed = false;
-      const visit = (value: unknown, root?: Worklet): void => {
+      const visit = (value: unknown, root?: number): void => {
         if (!value || typeof value !== 'object') return;
         const obj = value as Record<string, unknown>;
         // transformWorkletInner treats these descriptors as opaque.
@@ -52,56 +62,57 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
           'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
             && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
         ) return;
-        if (!root && obj['_wkltId'] && typeof obj['_execId'] === 'number') root = value as Worklet;
+        const owner = obj['_execId'];
+        const isRoot = root === undefined && obj['_wkltId'] && typeof owner === 'number';
+        if (isRoot) root = owner as number;
         const id = obj['_jsFnId'];
         if (root !== undefined && typeof id === 'number') {
-          const fn = nested!.get(id);
-          if (fn) {
-            const owner = root._execId!;
-            const previous = this.get(owner);
-            // A gesture or spread can resend a prepared binding. A getter may
-            // now emit a new handle while MTS still holds the old callback.
-            if (previous && !previous.has(id)) {
-              root._execId = ++this.counter.lastIndex;
-              if (groups) groups.set(root._execId, new Map(groups.get(owner)));
-              changed = true;
-            }
-            record(root._execId!, id, fn);
+          const fn = nested?.get(id);
+          if (fn) record(root, id, fn);
+        }
+        if (Array.isArray(value)) {
+          for (let i = 0; i < value.length; i++) visit(value[i], root);
+        } else {
+          for (const key of Object.keys(obj)) visit(obj[key], root);
+        }
+        if (isRoot && this.has(root!)) {
+          const group = groups?.get(root!);
+          if (group) {
+            const fresh = ++this.counter.lastIndex;
+            obj['_execId'] = fresh;
+            groups!.set(fresh, group);
+            changed = true;
           }
         }
-        for (const key of Object.keys(obj)) visit(obj[key], root);
       };
       visit(wire);
       if (changed) json = JSON.stringify(wire);
     }
     if (groups) {
-      const batch = this.batches[this.batches.length - 1];
       for (const [id, group] of groups) {
-        const isNew = !this.has(id);
-        if (batch && !batch.has(id)) batch.set(id, isNew);
-        if (isNew) this.set(id, group);
+        if (this.has(id)) continue;
+        this.set(id, group);
+        this.batch?.push(id);
       }
     }
     return json;
   }
 
-  // Publish before dispatch so synchronous replies work. Nested sends have
-  // their own cleanup scope, even if an outer commit later fails.
-  dispatch(send: () => void, calls?: readonly { resolveId: number }[]): void {
-    const batch = new Map<number, boolean>();
-    this.batches.push(batch);
+  // Publish before dispatch so synchronous replies work. Each send owns
+  // only its new IDs, even when it reuses a binding from an outer send.
+  dispatch(send: () => void, wasApplied?: () => boolean): void {
+    const previous = this.batch;
+    const ids: number[] = [];
+    this.batch = ids;
+    let sent = false;
     try {
       send();
-    } catch (error) {
-      for (const [id, isNew] of batch) if (isNew) this.delete(id);
-      if (calls) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
-      throw error;
+      sent = true;
     } finally {
-      this.batches.pop();
-    }
-    // A successful nested delivery takes ownership even if an outer send fails.
-    for (const outer of this.batches) {
-      for (const id of batch.keys()) outer.delete(id);
+      this.batch = previous;
+      if (!sent && !wasApplied?.()) {
+        for (const id of ids) this.delete(id);
+      }
     }
   }
 }

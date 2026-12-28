@@ -13,6 +13,7 @@ import {
   resetFunctionCallReturnListener,
 } from '../../src/core/thread-function-call/return-value.js';
 import {
+  dispatchWorklets,
   resetBackgroundFunctionRuntime,
   runBackgroundFunction,
   serializeWorklets,
@@ -78,6 +79,32 @@ describe('thread-function-call main-thread primitives', () => {
     enqueueDelayedRunOnMainThreadData(data);
     expect(takeDelayedRunOnMainThreadData()).toEqual([data]);
     expect(takeDelayedRunOnMainThreadData()).toEqual([]);
+  });
+
+  it('drops the pending return when a direct send fails before callback support is available', async () => {
+    const { coreContext } = createLynxMock();
+    SystemInfo.lynxSdkVersion = '2.15';
+    const run = createRunOnMainThread({ shouldDispatchRunOnMainThreadDirectly: () => true });
+    coreContext.dispatchEvent.mockImplementationOnce(() => {
+      throw new Error('send failure');
+    });
+    await expect(run({ _wkltId: 'plain' } as unknown as () => void)()).rejects.toThrow('send failure');
+    expect(coreContext.removeEventListener).toHaveBeenCalledWith(WorkletEvents.FunctionCallRet, expect.any(Function));
+  });
+
+  it.each([false, true])('uses synchronous patch acknowledgement to decide return cleanup (applied=%s)', applied => {
+    const { coreContext } = createLynxMock();
+    const resolveId = onFunctionCall(vi.fn());
+    expect(() =>
+      dispatchWorklets(
+        () => {
+          throw new Error('host error');
+        },
+        [{ resolveId }],
+        () => applied,
+      )
+    ).toThrow('host error');
+    expect(coreContext.removeEventListener).toHaveBeenCalledTimes(applied ? 0 : 1);
   });
 
   it('dispatches direct main-thread calls with the shared payload shape', () => {

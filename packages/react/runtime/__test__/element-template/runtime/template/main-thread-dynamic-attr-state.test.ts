@@ -829,6 +829,7 @@ describe('main-thread dynamic attr state', () => {
       parent.markMaterializedByHydration();
       const child = doc.createElement('_et_ref_resend');
       child.setAttribute('attributeSlots', [{ id: 'one', 'main-thread:ref': ref }]);
+      const prepared = (child.attributeSlots[0] as Record<string, unknown>)['main-thread:ref'];
       const send = () => {
         const event = createElementTemplateUpdateEvent({
           ops: doc.takePatch(),
@@ -838,12 +839,14 @@ describe('main-thread dynamic attr state', () => {
         return parseElementTemplateUpdateEventPayload(event.data).ops;
       };
       parent.appendChild(child);
+      expect((child.attributeSlots[0] as Record<string, unknown>)['main-thread:ref']).toBe(prepared);
       const initial = send()[4] as unknown[];
       child.setAttribute('attributeSlots', [{ id: 'two', 'main-thread:ref': ref }]);
       const next = send()[3];
       parent.removeChild(child);
       send();
       parent.appendChild(child);
+      expect((child.attributeSlots[0] as Record<string, unknown>)['main-thread:ref']).not.toBe(prepared);
       const recreated = send()[4] as unknown[];
       const replacement = { ...ref };
       child.setAttribute('attributeSlots', [{ id: 'three', 'main-thread:ref': replacement }]);

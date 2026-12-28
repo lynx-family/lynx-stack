@@ -139,7 +139,9 @@ export class BackgroundElementTemplateInstance {
   // Shadow State for Hydration
   public attributeSlots: SerializableValue[];
   private rawAttributeSlots: readonly unknown[] | undefined;
-  protected isMaterializedOnMainThread = false;
+  // Undefined until first creation. False marks an ended MTS lifetime,
+  // whose prepared bindings cannot be reused on reattachment.
+  protected isMaterializedOnMainThread: boolean | undefined;
   private listItemPlatformInfo: Record<string, SerializableValue> | undefined;
 
   get parentNode(): BackgroundElementTemplateInstance | null {
@@ -532,9 +534,7 @@ export class BackgroundElementTemplateInstance {
       this.instanceId,
       this.rawAttributeSlots,
       {
-        // A created subtree has a new lifetime. Old callback handles may
-        // still be live on MTS after removal and must keep their original IDs.
-        ...(options?.publishRefEffects === false && {
+        ...(this.isMaterializedOnMainThread !== false && {
           previousPreparedSlots: this.attributeSlots,
           previousRawSlots: this.rawAttributeSlots,
         }),
