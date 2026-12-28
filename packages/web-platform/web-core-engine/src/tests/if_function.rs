@@ -273,19 +273,19 @@ fn unknown_is_false_at_the_top_level_and_kleene_inside() {
 fn style_keywords_compare_against_the_cascade_defaults() {
   let mut doc = Doc::with_css(
     "@property --len { syntax: \"<length>\"; inherits: false; initial-value: 3px; }
-         .outer { --inh: outer; --len: 30px; }",
+         .outer { --inherited: outer; --len: 30px; }",
   );
   let outer = doc.el(doc.root, "view.outer");
   let inner = doc.el(outer, "view");
   doc.set_inline(
     inner,
-    "--p1: if(style(--inh: inherit): yes; else: no);
-         --p2: if(style(--inh: unset): yes; else: no);
+    "--p1: if(style(--inherited: inherit): yes; else: no);
+         --p2: if(style(--inherited: unset): yes; else: no);
          --p3: if(style(--len: initial): yes; else: no);
          --p4: if(style(--len: inherit): yes; else: no);
          --p5: if(style(--len: unset): yes; else: no);
          --p6: if(style(--none: initial): yes; else: no);
-         --p7: if(style(--inh: revert): yes; else: no)",
+         --p7: if(style(--inherited: revert): yes; else: no)",
   );
   doc.flush();
   assert_eq!(doc.value(inner, "--p1"), "yes");

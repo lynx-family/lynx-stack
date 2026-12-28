@@ -256,7 +256,7 @@ fn background_color_value_parse() {
     assert_rgba(background_color(&doc, el), r, g, b, a, input);
   }
 
-  const INVALID: &[&str] = &["not color", "#ghff00", "#unknow"];
+  const INVALID: &[&str] = &["not color", "#ghff00", "#nothex"];
   let initial = background_color(&doc, el);
   let _ = initial;
   for &input in INVALID {

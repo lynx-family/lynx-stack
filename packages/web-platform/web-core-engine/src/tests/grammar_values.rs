@@ -283,7 +283,7 @@ fn filter_value_forms() {
     "grayscale(ab%)",
     "grayscale(50,5%)",
     "grayscale(50.5 percent)",
-    "abd(2px)",
+    "unknown(2px)",
     "blur(2px), grayscale(0.2)",
     "12px",
   ] {
