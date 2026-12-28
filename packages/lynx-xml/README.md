@@ -106,9 +106,7 @@ the attribute let you use JSON's double quotes inside.
     <text id="title">Hello</text>
   </page>
   <script thread="main">
-    lynx.getEngine().addEventListener('__RenderPage', () => {
-      const page = __GetPageElement();
-    });
+    // Main-thread page script.
   </script>
 </lynx>
 ```

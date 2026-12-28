@@ -3,6 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import {
+  GENUI_SOURCE_BLOCK_POLICY,
+  GENUI_STYLE_POLICY,
+} from './genui-policy.js';
+import {
   LYNX_XML_STYLE_PRESET_INSTRUCTIONS,
   validateStylePreset,
 } from './style-preset.js';
@@ -135,7 +139,11 @@ ${outputRequirements}
 
 ${PAGE_INSTRUCTIONS}
 
+${GENUI_SOURCE_BLOCK_POLICY}
+
 ${VANILLA_LYNX_SKILL_GUIDANCE}
+
+${GENUI_STYLE_POLICY}
 
 ${RUNTIME_INSTRUCTIONS}
 

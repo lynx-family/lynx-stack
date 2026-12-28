@@ -16,7 +16,10 @@ import type {
   Variable as ScopeVariable,
 } from 'eslint-scope-9';
 
-import { parseLynxXML, validateLynxXMLPage } from '@lynx-js/lynx-xml/parser';
+import {
+  parseLynxXMLResources,
+  validateLynxXMLPage,
+} from '@lynx-js/lynx-xml/parser';
 
 export type ScriptThread = 'main' | 'background';
 
@@ -45,12 +48,22 @@ export interface CheckResult {
 
 interface ParsedSection {
   content: string;
+  toDocumentOffset: (localOffset: number) => number;
+  runtimeAvailableFrom?: number | undefined;
+  hasThreadRuntime?: boolean | undefined;
+}
+
+interface InlineScriptBlock {
+  content: string;
   contentStart: number;
+  hasLynxRuntime: boolean;
 }
 
 interface ParsedEnvelope {
-  mainScript: ParsedSection | undefined;
-  backgroundScript: ParsedSection | undefined;
+  mainScripts: InlineScriptBlock[];
+  backgroundScripts: InlineScriptBlock[];
+  mainHasRuntime: boolean;
+  backgroundHasRuntime: boolean;
 }
 
 interface TemplateElementNode extends AcornNode {
@@ -90,8 +103,6 @@ const COMMENT_END = '-->';
 const LYNX_DOCTYPE = '<!doctype lynx>';
 const PARSER_ERROR_PREFIX =
   /^invalid TemplateBundle XML at offset (\d+): ([\s\S]*)$/;
-const SCRIPT_THREAD_ATTR =
-  /\bthread[\t\n\f\r ]*=[\t\n\f\r ]*(?:"(main|background)"|'(main|background)')/u;
 // Native LynxML (`lynxml_parser.cc`) treats `</script ...>` / `</style ...>`
 // with optional ASCII whitespace before `>` as a closing tag for raw blocks.
 const WHITESPACE_CLOSING_SCRIPT = /<\/script[\t\n\f\r ]+>/u;
@@ -221,7 +232,7 @@ const MAIN_RUNTIME_GLOBALS = new Set<string>([
   'setTimeout',
 ]);
 
-// Compiler-only or legacy main-thread APIs disallowed by references/main-thread.md.
+// Compiler-only or legacy main-thread APIs disallowed by references/element-papi.md.
 const FORBIDDEN_MAIN_THREAD_APIS = new Set<string>([
   '__AddEvent',
   '__CreateFor',
@@ -447,9 +458,9 @@ const GLOBAL_HINTS: Record<string, string> = {
   __SetStaticStyle:
     '`__SetStaticStyle` is a legacy Radon global not registered on the Fiber main thread; use `__AddInlineStyle` or `__SetInlineStyles`.',
   __globalProps:
-    'Bare `__globalProps` is not a Fiber global; read initial host GlobalProps from `lynx.__globalProps` and listen for `__UpdateGlobalProps` on `lynx.getEngine()` in `<script thread="main">`.',
+    'Bare `__globalProps` is not a Fiber global; read initial host GlobalProps with `LynxRuntime.getGlobalProps()` and subscribe to updates via `LynxRuntime.onGlobalPropsChanged()`.',
   document:
-    '`document` is undefined in Lynx. Create and mutate UI nodes in `<script thread="main">` with Element PAPI (`__CreatePage`, `__CreateView`, `__CreateText`, etc.).',
+    '`document` is undefined in Lynx. Declare initial UI in `<page>` and query or mutate UI nodes in `<script thread="main">` with Element PAPI (`__GetPageElement`, `__QuerySelector`, `__CreateView`, `__CreateText`, etc.).',
   exports:
     'CommonJS `exports` is not part of raw `.lynxml` scripts; load external bundles with `lynx.fetchBundle()` and `lynx.loadScript()`.',
   getElementById:
@@ -467,7 +478,7 @@ const GLOBAL_HINTS: Record<string, string> = {
     '`performance` is not a Lynx global. Use either `Date.now()` or the `requestAnimationFrame` callback timestamp consistently (without mixing the two), or `lynx.performance` for trace/timing observation (it has no `.now()`).',
   process: 'Node.js `process` is not a Lynx global.',
   processData:
-    'Define `processData` on `globalThis` (for example `Object.assign(globalThis, { processData(data) { ... } })`) in `<script thread="main">` before calling it.',
+    'Register a data processor with `LynxRuntime.setDataProcessor()` in `<script thread="main">` instead of calling a bare `processData` global.',
   queueMicrotask:
     'Global `queueMicrotask` is not defined across Lynx runtimes; use `Promise.resolve().then(...)` (or `lynx.queueMicrotask(...)` on the background thread).',
   require:
@@ -476,7 +487,7 @@ const GLOBAL_HINTS: Record<string, string> = {
   SystemInfo:
     'Read system and device metadata from `lynx.SystemInfo` in raw Fiber `<script thread="main">`; bare `SystemInfo` and `globalThis.SystemInfo` are allowed in `<script thread="background">`. A main-thread global alias requires explicit initialization in the page source.',
   updateGlobalProps:
-    '`updateGlobalProps` is not a Lynx runtime global; read initial values from `lynx.__globalProps` and listen for `__UpdateGlobalProps` on `lynx.getEngine()` in `<script thread="main">`.',
+    '`updateGlobalProps` is not a Lynx runtime global; read initial values with `LynxRuntime.getGlobalProps()` and subscribe to updates via `LynxRuntime.onGlobalPropsChanged()`.',
   window: '`window` is undefined in Lynx; use `globalThis` for global scope.',
 };
 
@@ -574,11 +585,29 @@ function skipPageSection(source: string, startOffset: number): number {
   return cursor;
 }
 
+interface LocatedResource {
+  tag: 'style' | 'script';
+  tagStart: number;
+  contentStart: number;
+}
+
 interface LocatedSections {
   rootStart: number;
-  style?: number;
-  main?: number;
-  background?: number;
+  resources: LocatedResource[];
+}
+
+const LYNX_RUNTIME_PATH_PATTERN =
+  /\/@lynx-js\/lynx-runtime(?:@[^/]+)?\/dist\/iife\/(mts|bts)\.js$/u;
+
+function matchLynxRuntimeSrc(src: string): 'mts' | 'bts' | null {
+  let pathname: string;
+  try {
+    pathname = new URL(src, 'https://example.invalid').pathname;
+  } catch {
+    return null;
+  }
+  const match = LYNX_RUNTIME_PATH_PATTERN.exec(pathname);
+  return match?.[1] === 'mts' || match?.[1] === 'bts' ? match[1] : null;
 }
 
 function locateSectionOffsets(source: string): LocatedSections {
@@ -609,7 +638,7 @@ function locateSectionOffsets(source: string): LocatedSections {
   // Skip validated `<lynx ...>` opening tag.
   pos = findTagEnd(source, pos).end + 1;
 
-  const starts: LocatedSections = { rootStart };
+  const resources: LocatedResource[] = [];
   while (pos < source.length) {
     skipIgnorable();
     if (pos >= source.length || source.startsWith('</lynx>', pos)) {
@@ -624,37 +653,54 @@ function locateSectionOffsets(source: string): LocatedSections {
       pos = skipPageSection(source, pos);
       continue;
     }
-    const { end: tagEnd } = findTagEnd(source, pos);
+    const { end: tagEnd, selfClosing } = findTagEnd(source, pos);
     const contentStart = tagEnd + 1;
     if (
-      source.startsWith('<style', pos)
-      && (source[pos + 6] === '>' || isASCIIWhitespace(source[pos + 6]!))
+      source.startsWith('<base', pos)
+      && (source[pos + 5] === '>'
+        || source[pos + 5] === '/'
+        || isASCIIWhitespace(source[pos + 5]!))
     ) {
-      starts.style = contentStart;
-      const closePos = source.indexOf('</style>', contentStart);
-      pos = closePos === -1 ? source.length : closePos + '</style>'.length;
+      if (selfClosing) {
+        pos = contentStart;
+      } else {
+        const closePos = source.indexOf('</base>', contentStart);
+        pos = closePos === -1 ? source.length : closePos + '</base>'.length;
+      }
+      continue;
+    }
+    if (
+      source.startsWith('<style', pos)
+      && (source[pos + 6] === '>'
+        || source[pos + 6] === '/'
+        || isASCIIWhitespace(source[pos + 6]!))
+    ) {
+      resources.push({ tag: 'style', tagStart: pos, contentStart });
+      if (selfClosing) {
+        pos = contentStart;
+      } else {
+        const closePos = source.indexOf('</style>', contentStart);
+        pos = closePos === -1 ? source.length : closePos + '</style>'.length;
+      }
       continue;
     }
     if (
       source.startsWith('<script', pos)
       && isASCIIWhitespace(source[pos + 7]!)
     ) {
-      const attrs = source.slice(pos + '<script'.length, tagEnd);
-      const match = SCRIPT_THREAD_ATTR.exec(attrs);
-      const thread = match?.[1] ?? match?.[2];
-      if (thread === 'main') {
-        starts.main = contentStart;
-      } else if (thread === 'background') {
-        starts.background = contentStart;
+      resources.push({ tag: 'script', tagStart: pos, contentStart });
+      if (selfClosing) {
+        pos = contentStart;
+      } else {
+        const closePos = source.indexOf('</script>', contentStart);
+        pos = closePos === -1 ? source.length : closePos + '</script>'.length;
       }
-      const closePos = source.indexOf('</script>', contentStart);
-      pos = closePos === -1 ? source.length : closePos + '</script>'.length;
       continue;
     }
     break;
   }
 
-  return starts;
+  return { rootStart, resources };
 }
 
 function buildLineStarts(source: string): number[] {
@@ -763,7 +809,7 @@ function parseEnvelope(
     return null;
   };
 
-  const parsed = parseLynxXML(source);
+  const parsed = parseLynxXMLResources(source);
   if (!parsed.success) {
     return addEnvelopeError(
       parsed.error.offset,
@@ -790,41 +836,98 @@ function parseEnvelope(
     }
   }
 
+  const mainScripts: InlineScriptBlock[] = [];
+  const backgroundScripts: InlineScriptBlock[] = [];
+  let mainHasRuntime = false;
+  let backgroundHasRuntime = false;
+  let hasExternalMainScript = false;
+
   const rawSections: Array<{
     tag: 'style' | 'script';
-    content: string | undefined;
+    content: string;
     contentStart: number | undefined;
     pattern: RegExp;
-  }> = [
-    {
-      tag: 'style',
-      content: parsed.style,
-      contentStart: starts.style,
-      pattern: WHITESPACE_CLOSING_STYLE,
-    },
-    {
+  }> = [];
+
+  for (let index = 0; index < parsed.resources.length; index += 1) {
+    const resource = parsed.resources[index]!;
+    const located = starts.resources[index];
+    const expectedTag = resource.kind === 'style' ? 'style' : 'script';
+    const contentStart = located?.tag === expectedTag
+      ? located.contentStart
+      : undefined;
+
+    if (resource.kind === 'style') {
+      if (resource.src === undefined) {
+        rawSections.push({
+          tag: 'style',
+          content: resource.content,
+          contentStart,
+          pattern: WHITESPACE_CLOSING_STYLE,
+        });
+      }
+      continue;
+    }
+
+    if (resource.src !== undefined) {
+      const runtimeKind = resource.async
+        ? null
+        : matchLynxRuntimeSrc(resource.src);
+      if (resource.kind === 'main') {
+        hasExternalMainScript = true;
+        if (runtimeKind === 'mts') {
+          if (mainHasRuntime) {
+            return addEnvelopeError(
+              located?.tagStart ?? starts.rootStart,
+              'Duplicate `@lynx-js/lynx-runtime` `<script src>` on `<script thread="main">`.',
+              'Load `@lynx-js/lynx-runtime` once per thread.',
+            );
+          }
+          mainHasRuntime = true;
+        }
+      } else if (runtimeKind === 'bts') {
+        if (backgroundHasRuntime) {
+          return addEnvelopeError(
+            located?.tagStart ?? starts.rootStart,
+            'Duplicate `@lynx-js/lynx-runtime` `<script src>` on `<script thread="background">`.',
+            'Load `@lynx-js/lynx-runtime` once per thread.',
+          );
+        }
+        backgroundHasRuntime = true;
+      }
+      continue;
+    }
+
+    rawSections.push({
       tag: 'script',
-      content: parsed.mainThreadScript,
-      contentStart: starts.main,
+      content: resource.content,
+      contentStart,
       pattern: WHITESPACE_CLOSING_SCRIPT,
-    },
-    {
-      tag: 'script',
-      content: parsed.backgroundThreadScript,
-      contentStart: starts.background,
-      pattern: WHITESPACE_CLOSING_SCRIPT,
-    },
-  ];
+    });
+    if (contentStart !== undefined) {
+      if (resource.kind === 'main') {
+        mainScripts.push({
+          content: resource.content,
+          contentStart,
+          hasLynxRuntime: mainHasRuntime,
+        });
+      } else {
+        backgroundScripts.push({
+          content: resource.content,
+          contentStart,
+          hasLynxRuntime: backgroundHasRuntime,
+        });
+      }
+    }
+  }
+
   let earliestWhitespaceClose:
     | { offset: number; tag: 'style' | 'script' }
     | undefined;
   for (const section of rawSections) {
-    if (section.content === undefined) {
-      continue;
-    }
     if (section.contentStart === undefined) {
       throw new Error(
-        `Internal error: failed to locate <${section.tag}> content start after parseLynxXML succeeded.`,
+        `Internal error: failed to locate <${section.tag}> content start after parseLynxXMLResources succeeded.`,
       );
     }
     const match = section.pattern.exec(section.content);
@@ -849,30 +952,29 @@ function parseEnvelope(
 
   if (
     parsed.page === undefined
-    && trimASCIIWhitespace(parsed.mainThreadScript).length === 0
+    && !hasExternalMainScript
+    && mainScripts.every((script) =>
+      trimASCIIWhitespace(script.content).length === 0
+    )
   ) {
-    if (starts.main === undefined) {
+    const firstMainStart = mainScripts[0]?.contentStart;
+    if (firstMainStart === undefined) {
       throw new Error(
-        'Internal error: failed to locate <script thread="main"> content start after parseLynxXML succeeded.',
+        'Internal error: failed to locate <script thread="main"> content start after parseLynxXMLResources succeeded.',
       );
     }
     return addEnvelopeError(
-      starts.main,
+      firstMainStart,
       '`<script thread="main">` must not be empty when `<page>` is omitted.',
-      'Create the page root with `__CreatePage("0", 0)` and render initial UI in `<script thread="main">`, or declare an initial tree in `<page>`.',
+      'Declare an initial tree in `<page>` or provide non-empty main-thread script logic.',
     );
   }
 
   return {
-    mainScript: parsed.mainThreadScript === undefined
-      ? undefined
-      : { content: parsed.mainThreadScript, contentStart: starts.main! },
-    backgroundScript: parsed.backgroundThreadScript === undefined
-      ? undefined
-      : {
-        content: parsed.backgroundThreadScript,
-        contentStart: starts.background!,
-      },
+    mainScripts,
+    backgroundScripts,
+    mainHasRuntime,
+    backgroundHasRuntime,
   };
 }
 
@@ -999,7 +1101,7 @@ function classifyDisallowedGlobal(
       message:
         `\`${displaySymbol}\` is a main-thread Element PAPI global and cannot be called in \`<script thread="background">\`.`,
       hint:
-        'Dispatch a serializable patch via `lynx.getCoreContext().dispatchEvent(...)` and apply Element PAPI mutations in `<script thread="main">`.',
+        'Bind the page with `const page = LynxRuntime.bindPage()` and send a serializable patch via `page.sendMessage(...)`, then apply Element PAPI mutations in `<script thread="main">`.',
     };
   }
 
@@ -1028,7 +1130,10 @@ function classifyDisallowedGlobal(
     };
   }
 
-  const hint = GLOBAL_HINTS[name];
+  const hint = thread === 'background'
+      && (name === '__globalProps' || name === 'updateGlobalProps')
+    ? 'Bind the page with `const page = LynxRuntime.bindPage()` at startup, then read initial values via `page.getGlobalProps()` and subscribe via `page.onGlobalPropsChanged()`.'
+    : GLOBAL_HINTS[name];
   const result: { code: IssueCode; message: string; hint?: string } = {
     code: 'undeclared-global',
     message:
@@ -1069,7 +1174,7 @@ function reportSyntaxFailure(
   const { line, column } = offsetToLineColumn(
     lineStarts,
     sourceLength,
-    section.contentStart + clampedLocal,
+    section.toDocumentOffset(clampedLocal),
   );
   const rawMessage = (syntaxError.message ?? 'JavaScript syntax error').replace(
     /\s*\(\d+:\d+\)$/,
@@ -1124,6 +1229,30 @@ function reportSyntaxFailure(
   issues.push(issue);
 }
 
+function getWrappedBackgroundBlock(program: AstNode): AstNode | null {
+  const topBody = Array.isArray(program.body) ? program.body : [];
+  const candidateFn = topBody.length === 1
+    ? unwrapExpression(topBody[0]?.expression)
+    : null;
+  return candidateFn?.type === 'FunctionExpression'
+      && isAstNode(candidateFn.body)
+    ? candidateFn.body
+    : null;
+}
+
+function isValidWrappedBackgroundBlock(
+  candidateBlock: AstNode | null,
+  contentLength: number,
+): boolean {
+  const expectedBlockStart = BACKGROUND_WRAPPER_PREFIX.length - 2;
+  const expectedBlockEnd = BACKGROUND_WRAPPER_PREFIX.length + contentLength + 2;
+  return (
+    candidateBlock !== null
+    && candidateBlock.start === expectedBlockStart
+    && candidateBlock.end === expectedBlockEnd
+  );
+}
+
 function analyzeScriptSection(
   section: ParsedSection,
   thread: ScriptThread,
@@ -1158,23 +1287,9 @@ function analyzeScriptSection(
       return;
     }
 
-    const topBody = Array.isArray(program.body) ? program.body : [];
-    const candidateFn = topBody.length === 1
-      ? unwrapExpression(topBody[0]?.expression)
-      : null;
-    const candidateBlock = candidateFn?.type === 'FunctionExpression'
-        && isAstNode(candidateFn.body)
-      ? candidateFn.body
-      : null;
-    const expectedBlockStart = BACKGROUND_WRAPPER_PREFIX.length - 2;
-    const expectedBlockEnd = BACKGROUND_WRAPPER_PREFIX.length
-      + section.content.length
-      + 2;
-
+    const candidateBlock = getWrappedBackgroundBlock(program);
     if (
-      candidateBlock === null
-      || candidateBlock.start !== expectedBlockStart
-      || candidateBlock.end !== expectedBlockEnd
+      !isValidWrappedBackgroundBlock(candidateBlock, section.content.length)
     ) {
       try {
         parse(section.content, {
@@ -1200,8 +1315,9 @@ function analyzeScriptSection(
       const { line, column } = offsetToLineColumn(
         lineStarts,
         sourceLength,
-        section.contentStart
-          + Math.max(0, Math.min(prematureEnd, section.content.length)),
+        section.toDocumentOffset(
+          Math.max(0, Math.min(prematureEnd, section.content.length)),
+        ),
       );
       issues.push({
         line,
@@ -1392,7 +1508,7 @@ function analyzeScriptSection(
     const { line, column } = offsetToLineColumn(
       lineStarts,
       sourceLength,
-      section.contentStart + localOffset,
+      section.toDocumentOffset(localOffset),
     );
     const issue: CheckIssue = {
       line,
@@ -1717,8 +1833,12 @@ function analyzeScriptSection(
     const builtinGlobals = thread === 'main'
       ? MAIN_BUILTIN_GLOBALS
       : BACKGROUND_GLOBAL_THIS_BUILTINS;
+    const isExternalRuntime = name === 'LynxRuntime'
+      && section.runtimeAvailableFrom !== undefined
+      && idNode.start + offsetAdjust >= section.runtimeAvailableFrom;
     if (
       builtinGlobals.has(name)
+      || isExternalRuntime
       || isCustomGlobalDefinedForRead(name, idNode)
     ) {
       continue;
@@ -1820,8 +1940,189 @@ function analyzeScriptSection(
   };
   walkStructuralChecks(program);
 
+  if (section.hasThreadRuntime) {
+    const topScope = thread === 'main'
+      ? scopeManager.globalScope
+      : wrapperScope;
+    const runtimeVar = topScope?.set.get('LynxRuntime');
+    if (runtimeVar !== undefined) {
+      for (const def of runtimeVar.defs) {
+        const isLexical = (def.type === 'Variable'
+          && (def.parent?.kind === 'let' || def.parent?.kind === 'const'))
+          || def.type === 'ClassName';
+        if (isLexical && isAstNode(def.name)) {
+          reportAtNode(
+            def.name,
+            'syntax-error',
+            `Top-level lexical declaration \`LynxRuntime\` conflicts with the loaded \`@lynx-js/lynx-runtime\` script in \`<script thread="${thread}">\`.`,
+            'LynxRuntime',
+            'Use the loaded `LynxRuntime` binding directly or rename the local variable.',
+          );
+        }
+      }
+    }
+  }
+
   sectionIssues.sort((a, b) => a.line - b.line || a.column - b.column);
   issues.push(...sectionIssues);
+}
+
+const SCRIPT_MERGE_SEPARATOR = '\n;\n';
+
+function validateSingleBlockSyntax(
+  block: InlineScriptBlock,
+  thread: ScriptThread,
+  lineStarts: number[],
+  sourceLength: number,
+  issues: CheckIssue[],
+): boolean {
+  const section: ParsedSection = {
+    content: block.content,
+    toDocumentOffset: (local) => block.contentStart + local,
+  };
+  if (thread === 'background') {
+    const wrapped =
+      `${BACKGROUND_WRAPPER_PREFIX}${block.content}${BACKGROUND_WRAPPER_SUFFIX}`;
+    try {
+      const parsed = parse(wrapped, {
+        ecmaVersion: 'latest',
+        sourceType: 'script',
+      }) as AstNode;
+      if (
+        isValidWrappedBackgroundBlock(
+          getWrappedBackgroundBlock(parsed),
+          block.content.length,
+        )
+      ) {
+        return true;
+      }
+      analyzeScriptSection(section, thread, lineStarts, sourceLength, issues);
+      return false;
+    } catch (error) {
+      reportSyntaxFailure(
+        error,
+        section,
+        -BACKGROUND_WRAPPER_PREFIX.length,
+        thread,
+        lineStarts,
+        sourceLength,
+        issues,
+      );
+      return false;
+    }
+  }
+  try {
+    parse(block.content, { ecmaVersion: 'latest', sourceType: 'script' });
+    return true;
+  } catch (error) {
+    reportSyntaxFailure(
+      error,
+      section,
+      0,
+      thread,
+      lineStarts,
+      sourceLength,
+      issues,
+    );
+    return false;
+  }
+}
+
+function analyzeThreadScripts(
+  blocks: InlineScriptBlock[],
+  hasThreadRuntime: boolean,
+  thread: ScriptThread,
+  lineStarts: number[],
+  sourceLength: number,
+  issues: CheckIssue[],
+): void {
+  if (blocks.length === 0) {
+    return;
+  }
+  if (blocks.length === 1) {
+    const block = blocks[0]!;
+    analyzeScriptSection(
+      {
+        content: block.content,
+        toDocumentOffset: (local) => block.contentStart + local,
+        runtimeAvailableFrom: block.hasLynxRuntime ? 0 : undefined,
+        hasThreadRuntime,
+      },
+      thread,
+      lineStarts,
+      sourceLength,
+      issues,
+    );
+    return;
+  }
+
+  let syntaxOk = true;
+  for (const block of blocks) {
+    if (
+      !validateSingleBlockSyntax(
+        block,
+        thread,
+        lineStarts,
+        sourceLength,
+        issues,
+      )
+    ) {
+      syntaxOk = false;
+    }
+  }
+  if (!syntaxOk) {
+    return;
+  }
+
+  const segments: Array<{
+    mergedStart: number;
+    mergedEnd: number;
+    contentStart: number;
+  }> = [];
+  let merged = '';
+  let runtimeAvailableFrom: number | undefined;
+
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i]!;
+    if (i > 0) {
+      merged += SCRIPT_MERGE_SEPARATOR;
+    }
+    const mergedStart = merged.length;
+    merged += block.content;
+    const mergedEnd = merged.length;
+    segments.push({
+      mergedStart,
+      mergedEnd,
+      contentStart: block.contentStart,
+    });
+    if (block.hasLynxRuntime && runtimeAvailableFrom === undefined) {
+      runtimeAvailableFrom = mergedStart;
+    }
+  }
+
+  const toDocumentOffset = (localOffset: number): number => {
+    for (const seg of segments) {
+      if (localOffset <= seg.mergedEnd) {
+        const within = Math.max(0, localOffset - seg.mergedStart);
+        return seg.contentStart + within;
+      }
+    }
+    const last = segments[segments.length - 1]!;
+    return last.contentStart + (last.mergedEnd - last.mergedStart);
+  };
+
+  analyzeScriptSection(
+    {
+      content: merged,
+      toDocumentOffset,
+      runtimeAvailableFrom,
+      hasThreadRuntime,
+    },
+    thread,
+    lineStarts,
+    sourceLength,
+    issues,
+  );
 }
 
 export function checkLynxmlSource(source: string): CheckResult {
@@ -1830,24 +2131,22 @@ export function checkLynxmlSource(source: string): CheckResult {
   const envelope = parseEnvelope(source, lineStarts, issues);
 
   if (envelope !== null) {
-    if (envelope.mainScript !== undefined) {
-      analyzeScriptSection(
-        envelope.mainScript,
-        'main',
-        lineStarts,
-        source.length,
-        issues,
-      );
-    }
-    if (envelope.backgroundScript !== undefined) {
-      analyzeScriptSection(
-        envelope.backgroundScript,
-        'background',
-        lineStarts,
-        source.length,
-        issues,
-      );
-    }
+    analyzeThreadScripts(
+      envelope.mainScripts,
+      envelope.mainHasRuntime,
+      'main',
+      lineStarts,
+      source.length,
+      issues,
+    );
+    analyzeThreadScripts(
+      envelope.backgroundScripts,
+      envelope.backgroundHasRuntime,
+      'background',
+      lineStarts,
+      source.length,
+      issues,
+    );
   }
 
   issues.sort((a, b) => a.line - b.line || a.column - b.column);

@@ -21,23 +21,15 @@ Declarative page requirements:
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).
 
-## Imported Lynx XML and Vanilla Lynx guidance
-
-The following standalone reference documents are bundled directly from
-`@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx`. They are the source
-of truth for Lynx XML source blocks, declarative `<page>` rules, Element PAPI,
-element events, and Lynx styling behavior unless the GenUI adaptation contract
-overrides them. Code examples are omitted to keep the generation prompt focused;
-normative plain-text property lists and surrounding rules are preserved.
-
-### @lynx-js/lynx-xml/skill/references/source-blocks.md
+## GenUI Source Block Policy
 
 - Start standalone documents with lowercase `<!doctype lynx>` followed by one
   lowercase `<lynx engine-version="...">` root and close with `</lynx>`.
 - Do not add an XML declaration (`<?xml ...?>`), CDATA sections (`<![CDATA[`),
   or a `<config>` block.
-- Include at most one `<style>` block (with no attributes). Each `<script>`
-  block accepts only its quoted `thread` attribute.
+- Include at most one inline `<style>` block (with no attributes) and at most
+  one inline `<script thread="main">` block (with only its quoted `thread`
+  attribute). Do not emit `<script src>`, `<style src>`, or `<base>`.
 - Keep CSS and JavaScript source text raw inside `<style>` and `<script>`; do
   not XML-escape script operators or wrap blocks in CDATA.
 - Write closing tags without internal whitespace (`</style>`, `</script>`,
@@ -47,6 +39,14 @@ normative plain-text property lists and surrounding rules are preserved.
   source block, even inside a string literal or comment.
 - Keep `.lynxml` source lean because the engine parses it at load time: do not
   inline large Base64 fonts or images into `<style>` or `<script>`.
+
+## Imported Lynx XML and Vanilla Lynx guidance
+
+The following standalone reference documents are bundled directly from
+`@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx`. They are the source
+of truth for declarative `<page>` rules, Element PAPI, and element events
+unless the GenUI policy or adaptation contract overrides them. Code examples are
+omitted to keep the generation prompt focused.
 
 ### @lynx-js/lynx-xml/skill/references/page.md
 
@@ -92,22 +92,22 @@ element tree.
 
 ### @lynx-js/skill-vanilla-lynx/references/element-papi.md
 
-Use this reference for main-thread JavaScript runtime boundaries and Element
-PAPI node operations. It is independent of how the page is delivered or how
-host lifecycle events are wired.
+Use this reference for main-thread JavaScript runtime boundaries, Element PAPI
+node operations, and incremental UI update patterns.
 
 #### Main-Thread Runtime Environment
 
 - Rely only on Lynx-supported ECMAScript built-ins (note that `Intl` is not built in),
-  Element PAPI, and main-thread Lynx runtime globals (`lynx`, `console`, timers,
-  and `requestAnimationFrame`/`cancelAnimationFrame`).
+  Element PAPI, `LynxRuntime`, and main-thread Lynx runtime globals
+  (`lynx`, `console`, timers, and
+  `requestAnimationFrame`/`cancelAnimationFrame`).
 - Do not use ReactLynx, JSX, virtual DOM, or browser/Node globals such as
   `window`, `document`, `navigator`, `localStorage`, or `performance`. Use
   either `Date.now()` or the `requestAnimationFrame` callback timestamp
   consistently without mixing the two; `lynx.performance` is for trace/timing
   observation and has no `.now()`.
-- Read system metadata from `lynx.SystemInfo` on the main thread. Fields are
-  read-only.
+- Read system metadata from `lynx.SystemInfo` on the main thread (or
+  `LynxRuntime.getSystemInfo()`). Fields are read-only.
 
 #### Element PAPI Surface
 
@@ -115,22 +115,23 @@ All main-thread Element PAPI declarations are published in
 `@lynx-js/type-element-api`.
 
 Treat `ElementRef` as an opaque main-thread handle. Never read or write its
-properties, enumerate it, clone or spread it, serialize it, or attach
-application state to it. Use Element PAPI APIs to inspect or mutate element
-state, and use `__ElementIsEqual` to compare node references.
+properties, enumerate it, clone or spread it, serialize it, or attach application
+state to it. Use Element PAPI APIs to inspect or mutate element state, and use
+`__ElementIsEqual` to compare node references.
 
-##### Tree Creation and Mutation APIs
+##### Tree Query, Creation, and Mutation APIs
 
-Obtain numeric `pageId` from `__GetElementUniqueID(page)`. Pass `pageId` as
-the first argument to specialized page-owned creation APIs (`__CreateView`,
-`__CreateScrollView`, `__CreateText`, `__CreateImage`, `__CreateFrame`,
-`__CreateWrapperElement`). For generic tag creation, pass the tag name first and
-`pageId` second: `__CreateElement(tag, pageId)`. `__CreateRawText` takes visible
-text instead of `pageId`.
+Obtain numeric `pageId` from `__GetElementUniqueID(page)` where
+`page = __GetPageElement()`. Pass `pageId` as the first argument to specialized
+page-owned creation APIs (`__CreateView`, `__CreateScrollView`, `__CreateText`,
+`__CreateImage`, `__CreateFrame`, `__CreateWrapperElement`). For generic tag
+creation, pass the tag name first and `pageId` second:
+`__CreateElement(tag, pageId)`. `__CreateRawText` takes visible text instead of
+`pageId`.
 
 | API | Contract & Use |
 | --- | --- |
-| `__GetPageElement()` | Read the existing page root element when a declarative `<page>` has already created it. |
+| `__GetPageElement()` | Read the existing page root element created from `<page>`. |
 | `__QuerySelector(node, selector, options)` | Query a descendant element (for example `__QuerySelector(page, "#count", {})`). |
 | `__CreateScrollView(pageId)` / `__CreateView(pageId)` / `__CreateImage(pageId)` / `__CreateText(pageId)` | Create scrollable, container, image, or text nodes owned by `pageId`. |
 | `__CreateElement(tag: string, pageId: number)` | Create a generic element by tag name owned by `pageId` (`tag` first, `pageId` second). |
@@ -156,6 +157,22 @@ Do not call compiler-only or legacy PAPIs (`__CreateFor`, `__CreateIf`,
 `__UpdateIfNodeIndex`, `__UpdateForChildCount`, `__SetLepusInitData`,
 `__CreateStyleObject`, `__SetStyleObject`, `__UpdateStyleObject`, or
 `__AddEvent`) in main-thread code.
+
+#### Incremental Updates and Performance
+
+- **Retain skeletons and patch in place**: Query or build stable containers,
+  icons/images, and fixed or keyed slots once, keep their `ElementRef` handles,
+  and mutate only changed text, classes, styles, or attributes.
+- **Reserve `__ReplaceElements` for coarse mode switches**: Only replace
+  subtrees for major view transitions (such as `loading` ↔ `error` ↔ `content`
+  or switching modal kinds), not for counters, badges, progress bars, or button
+  states. Remove element listeners on detached subtrees before replacing them.
+- **Flush once per patch and mount off-screen UI lazily**: Track a `dirty` flag
+  across section updaters so the top-level handler flushes once; create modals
+  or drawers when opened rather than during initial render.
+- **Scrollable page layout**: The page root does not scroll by itself. Wrap
+  variable-height content in a `<scroll-view scroll-orientation="vertical">` with
+  a viewport-bounded height (inherited through its layout chain or explicit).
 
 #### Text Updates
 
@@ -191,7 +208,7 @@ browser Event APIs.
   `bindtap` or `catchtap`.
 - Retain the node, event name, callback, and options for removal, including the
   same `capture` setting and closure/binding mode. Remove listeners before
-  replacing nodes and during page teardown; do not rely on duplicate
+  replacing nodes and inside `LynxRuntime.onDestroy`; do not rely on duplicate
   registration or automatic removal.
 - A callback receives an `ElementEvent` payload; touch and custom event
   callbacks may expose a native handle as `event.ref`. Keep `event.ref` on the
@@ -206,7 +223,7 @@ browser Event APIs.
 - Do not pass a browser `AbortSignal` or assume a browser `preventDefault`
   contract.
 
-##### Host Callback Reentrancy
+#### Host Callback Reentrancy
 
 - Main-thread scroll, animation, transition, and continuous gesture callbacks
   (`scroll`, `scrolltoupper`, `scrolltolower`, `scrollend`, `animationstart`,
@@ -214,22 +231,26 @@ browser Event APIs.
   `touchmove`) may run synchronously while the host is traversing views, draw
   lists, or active animations.
 - Never mutate tree membership (`__AppendElement`, `__RemoveElement`,
-  `__ReplaceElements`) or flush the element tree synchronously inside those
-  callbacks.
+  `__ReplaceElements`) or call `LynxRuntime.flushElementTree()` synchronously
+  inside those callbacks.
 - For scroll-, animation-, or gesture-driven show/hide UI (such as scroll-edge
-  fades, indicators, or badges), keep the node mounted from initial render and
-  toggle classes, `opacity`, or `visibility` instead of inserting or removing
-  nodes.
-- When structural tree replacement or an animation restart is required from a
-  scroll, animation, transition, or continuous gesture callback, defer the
-  entire mutation and flush into `requestAnimationFrame` with a
-  stale-run/generation guard, and cancel any pending frame during teardown.
-  Check pending frame handles with `!== null` or `!== undefined` (never
-  truthiness) because main-thread `requestAnimationFrame` IDs can start at `0`.
+  fades, indicators, or badges), keep the node mounted from initial render,
+  toggle classes, `opacity`, or `visibility`, and coalesce the flush into the
+  next frame via `LynxRuntime.requestNextFlush()`.
+- `LynxRuntime.requestNextFlush()` defers flushing only — it does not make
+  synchronous node removal safe inside those callbacks. When structural tree
+  replacement or an animation restart is required, defer the entire mutation and
+  `LynxRuntime.flushElementTree()` into `requestAnimationFrame` with a
+  stale-run/generation guard, and cancel any pending frame inside
+  `LynxRuntime.onDestroy`. Check pending frame handles with `!== null` or
+  `!== undefined` (never truthiness) because main-thread `requestAnimationFrame`
+  IDs can start at `0`.
 
-### @lynx-js/skill-vanilla-lynx/references/style.md
+## GenUI Style Policy
 
-Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rules below as a strict authoring surface, not as a catalog of everything the Lynx parser may accept: an unknown property can make decoding fail rather than merely dropping the declaration.
+Treat the rules below as a strict authoring surface for generated output: an
+unknown property can make decoding fail rather than merely dropping the
+declaration.
 
 #### Runtime Style Application
 
@@ -246,7 +267,7 @@ Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rule
 - Do not rely on browser assumptions: there is no DOM, CSSOM, HTML default semantics, Web block flow, body behavior, or margin collapsing.
 - Do not use `@media`, `@supports`, `@layer`, `@keyframes`, CSS variables, vendor-prefixed properties, or invented properties.
 - Do not use `z-index`.
-- Choose `display: linear` or `display: flex` explicitly. With flex, set `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Inline flow is unavailable.
+- Choose `display: flex` explicitly with `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Inline flow is unavailable.
 - Flex items default to `flex-shrink: 1`. Set `flex-shrink: 0` explicitly on fixed-size icons, badges, or buttons inside flex containers so they are not compressed.
 - Treat the default box model as `border-box`; set `box-sizing` explicitly when exact parity matters.
 - The default `position` is `relative`. Do not use `position: static`.
@@ -254,7 +275,7 @@ Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rule
 - Do not use `text-transform`; output the final text casing directly.
 - For ellipsis, use exactly `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`.
 
-#### Web Margin Collapse Migration — High Priority
+#### Web Margin Collapse Migration
 
 Web can collapse adjacent vertical margins instead of adding them. Lynx never collapses margins, so copied Web margins can add together and cause offset errors.
 
@@ -262,7 +283,7 @@ For normal-flow spacing, prefer a container `gap`, margin on only one side of ad
 
 #### Runtime Transform Geometry
 
-A node whose `transform` changes after the initial render must already have a non-zero layout box and an initial transform before the first flush. Animate the visible box or a non-zero stage rather than a zero-size positioning wrapper. Keep gesture calculations in the same responsive coordinate space as the rendered target; do not combine a percentage-positioned visual center with coordinates hard-coded for one device size.
+A node whose `transform` changes after the initial render must already have a non-zero layout box and an initial `transform` before the first flush. Animate the visible box or a non-zero stage rather than a zero-size positioning wrapper. Keep gesture calculations in the same responsive coordinate space as the rendered target; do not combine a percentage-positioned visual center with coordinates hard-coded for one device size.
 
 #### CSS Property Allowlist
 
@@ -293,9 +314,7 @@ backdrop-filter, will-change, z-index
 
 #### Responsive Sizing
 
-Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`:
-
-When that pattern does not fit the layout, use `vw` or `vh` directly, or calculate breakpoints in JavaScript and apply explicit classes. `rpx` is Lynx-specific.
+Do not use CSS at-rules for responsive behavior. Apply a class to the root node, set a viewport-based root font size with `vw`, and express component dimensions and spacing in `rem`. When that pattern does not fit the layout, use `vw` or `vh` directly, or calculate breakpoints in JavaScript and apply explicit classes. `rpx` is Lynx-specific.
 
 #### Images
 

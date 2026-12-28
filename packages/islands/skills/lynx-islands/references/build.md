@@ -12,7 +12,7 @@ Start with [`xml/label.lynxml`](./lynxml.md). Use the original declarative file 
 
 ### Native page or Frame
 
-Serve `xml/label.lynxml` directly when the host supports `<page>`, multiple scripts and external script URLs. Open the URL as a page or use it as a Frame's `src`. The native Runtime drives the same callbacks. No `__ISLAND__` check or preview adapter is needed.
+Serve `xml/label.lynxml` directly when the host supports `<page>`, multiple scripts and external script URLs. Open the URL as a page or use it as a Frame's `src`. The native Runtime drives the same callbacks. No preview adapter is needed.
 
 If the SDK needs scripted page creation, lower only the native output. Keep the original file with `<page>` for both Island builds.
 

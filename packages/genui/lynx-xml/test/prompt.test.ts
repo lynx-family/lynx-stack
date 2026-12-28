@@ -4,8 +4,10 @@
 
 import { describe, expect, test } from '@rstest/core';
 
-import styleReference from '@lynx-js/skill-vanilla-lynx/references/style.md?raw';
-
+import {
+  GENUI_CSS_ALLOWED_PROPERTIES,
+  GENUI_CSS_FORBIDDEN_PROPERTIES,
+} from '../src/genui-policy.js';
 import {
   LYNX_XML_ENGINE_VERSION,
   LYNX_XML_SYSTEM_PROMPT,
@@ -76,14 +78,23 @@ describe('buildLynxXmlSystemPrompt', () => {
   );
 
   test.each(PROMPT_MODES)(
-    'preserves the upstream CSS property lists for %s',
+    'preserves the GenUI CSS property lists for %s',
     (_mode, options) => {
-      // Keep this independent of snapshots so an update cannot silently bless
-      // accidentally dropped allowed or forbidden properties.
-      const propertyLists = [
-        ...styleReference.matchAll(/```text\n([\s\S]*?)\n```/gu),
-      ].map(match => match[1]!);
-      expect(propertyLists).toHaveLength(2);
+      // Independently lock the size, uniqueness, and disjointness of the
+      // allowlist and forbidden list so accidental edits cannot pass silently.
+      const allowedProps = GENUI_CSS_ALLOWED_PROPERTIES.split(',')
+        .map(prop => prop.trim())
+        .filter(Boolean);
+      const forbiddenProps = GENUI_CSS_FORBIDDEN_PROPERTIES.split(',')
+        .map(prop => prop.trim())
+        .filter(Boolean);
+      expect(allowedProps).toHaveLength(72);
+      expect(new Set(allowedProps).size).toBe(72);
+      expect(forbiddenProps).toHaveLength(14);
+      expect(new Set(forbiddenProps).size).toBe(14);
+      for (const prop of forbiddenProps) {
+        expect(allowedProps).not.toContain(prop);
+      }
 
       const prompt = buildLynxXmlSystemPrompt(options);
       const section = prompt.split('#### CSS Property Allowlist\n')[1]!
@@ -91,8 +102,8 @@ describe('buildLynxXmlSystemPrompt', () => {
       const [allowed, forbidden] = section.split(
         'Never emit these properties:',
       );
-      expect(allowed).toContain(propertyLists[0]);
-      expect(forbidden).toContain(propertyLists[1]);
+      expect(allowed).toContain(GENUI_CSS_ALLOWED_PROPERTIES);
+      expect(forbidden).toContain(GENUI_CSS_FORBIDDEN_PROPERTIES);
       expect(prompt).not.toContain('```');
     },
   );
@@ -122,14 +133,17 @@ describe('buildLynxXmlSystemPrompt', () => {
         'never mutate tree membership or flush synchronously; defer structural edits with the flush into requestAnimationFrame, or coalesce property/class flushes into the next frame with LynxRuntime.requestNextFlush()',
       );
       expect(prompt).toContain('LynxRuntime.onDestroy');
-      expect(prompt).toContain('##### Host Callback Reentrancy');
+      expect(prompt).toContain('#### Host Callback Reentrancy');
       expect(prompt).toContain('Never mutate tree membership');
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );
+      expect(prompt).toContain('## GenUI Source Block Policy');
       expect(prompt).toContain(
-        '### @lynx-js/lynx-xml/skill/references/source-blocks.md',
+        'Do not emit `<script src>`, `<style src>`, or `<base>`.',
       );
+      expect(prompt).toContain('## GenUI Style Policy');
+      expect(prompt).not.toContain('display: linear');
       expect(prompt).toContain(
         '### @lynx-js/lynx-xml/skill/references/page.md',
       );
@@ -138,9 +152,6 @@ describe('buildLynxXmlSystemPrompt', () => {
       );
       expect(prompt).toContain(
         '### @lynx-js/skill-vanilla-lynx/references/element-events.md',
-      );
-      expect(prompt).toContain(
-        '### @lynx-js/skill-vanilla-lynx/references/style.md',
       );
       expect(prompt).toContain('__CreateElement(tag: string, pageId: number)');
       expect(prompt).toContain('__CreateElement(tag, pageId)');

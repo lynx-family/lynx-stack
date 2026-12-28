@@ -1,47 +1,46 @@
 {
   "skill_name": "vanilla-lynx",
-  "description": "Outcome-based evals for Vanilla Lynx scaffolding, build-free Lynx XML (`.lynxml`) and Rspeedy artifacts, Element PAPI rendering, threading, styling, and external bundles. Equivalent correct implementations and explanations should pass.",
+  "description": "Outcome-based evals for Vanilla Lynx `.lynxml` and Rspeedy pages using declarative `<page>`, `LynxRuntime`, Element PAPI, Lynx styling, and background external bundles. Equivalent correct implementations and explanations should pass.",
   "evals": [
     {
       "id": 1,
       "name": "scaffold-rspeedy-vanilla-lynx-project",
-      "prompt": "我要做一个不用 ReactLynx/JSX 的 Lynx 卡片，直接用 Element PAPI 构造 Vanilla Lynx 页面。请按当前 skill 给出可被 Rspeedy 构建成原生 .bundle 的最小项目结构，并说明关键配置和各部分职责。",
-      "expected_output": "A viable minimal Vanilla Lynx scaffold using Rspeedy and a direct Element PAPI entry, with enough information to understand the build setup, source roles, and plugin wiring. Equivalent valid layouts and configuration styles are acceptable.",
+      "prompt": "我要做一个不用 ReactLynx/JSX 的 Lynx 卡片，直接用 Element PAPI 和 LynxRuntime 构造 Vanilla Lynx 页面。请按当前 skill 给出可被 Rspeedy 构建成原生 .bundle 的最小项目结构，并说明关键配置和各部分职责。",
+      "expected_output": "A viable minimal Vanilla Lynx scaffold using Rspeedy, `@lynx-js/lynx-runtime`, and a direct Element PAPI entry, with enough information to understand the build setup, source roles, and plugin wiring.",
       "expectations": [
-        "The project uses direct Element PAPI rather than ReactLynx, JSX, a virtual DOM, or browser DOM APIs.",
+        "The project uses direct Element PAPI and `@lynx-js/lynx-runtime` rather than ReactLynx, JSX, a virtual DOM, or browser DOM APIs.",
         "The answer configures a page through `source.entry` using the default Rspeedy `pluginLynx()` integration or an explicit equivalent.",
         "The page entry guards main-thread initialization with `__MAIN_THREAD__` and any background initialization with `__BACKGROUND__`. The scaffold accounts for the macro and runtime types.",
         "The scaffold explicitly imports page styles from main-thread code and wires any background module without relying on sibling file discovery.",
-        "Thread responsibilities are correct: the main thread owns Element PAPI UI work, while optional background work returns serializable data rather than mutating UI directly."
+        "Thread responsibilities are correct: the main thread owns Element PAPI UI work, while optional background work returns serializable data via `LynxRuntime` rather than mutating UI directly."
       ],
       "files": []
     },
     {
       "id": 2,
-      "name": "main-thread-counter-tree",
-      "prompt": "给我一个 Vanilla Lynx main-thread 计数器骨架：主线程创建 page/view/text，监听 engine 生命周期，点击后把任务发给 background，收到 background patch 后更新文本并 flush。只要关键代码结构，不要 React 代码。",
-      "expected_output": "A sound Vanilla Lynx main-thread counter skeleton that creates and updates an Element PAPI tree, uses engine lifecycle hooks, communicates with an optional background thread, flushes later UI mutations, and cleans up listeners. Handler signatures and code organization may vary.",
+      "name": "author-lynxml-counter",
+      "prompt": "请从零写一个完整的交互式 .lynxml 计数器页面：包含样式、初始 UI、点击计数更新和清理逻辑，不要 React 或 Rspeedy，并说明什么时候才需要 background script。",
+      "expected_output": "A complete `.lynxml` counter document using `<style>`, `<page>`, version-pinned `LynxRuntime` `<script src>`, `__GetPageElement()`, `__QuerySelector()`, 4-argument `__AddEventListener`, `LynxRuntime.flushElementTree()`, and `LynxRuntime.onDestroy()`.",
       "expectations": [
-        "Engine-defined lifecycle events are registered through `lynx.getEngine()`. Handlers may accept or ignore event payloads, and an update hook may be a placeholder when engine-driven updates are unused.",
-        "The initial UI tree and later UI mutations use appropriate Element PAPI APIs on the main thread.",
-        "Every `__AddEventListener` call supplies its four required arguments, including an options object such as `{}` when no options are needed.",
-        "Main-to-background tasks and background-to-main patches use the appropriate runtime bridge. Variable names and helper structure are not prescribed.",
-        "The initial tree is created with Element PAPI on the main thread. Omitting `__FlushElementTree()` from the initial render path is sufficient evidence of SDK-managed initial flushing and does not require an accompanying explanation. Later UI mutations are followed by `__FlushElementTree()`.",
-        "Long-lived runtime or node listeners are cleaned up on `__DestroyLifetime` from `lynx.getNative()`, not `lynx.getEngine()`."
+        "The answer produces one complete `.lynxml` document starting with `<!doctype lynx>` and `<lynx engine-version=\"...\">`, placing `<style>` before `<page>` and main-thread scripts after `<page>`.",
+        "The initial UI tree is declared in `<page>` and bound inside `LynxRuntime.onRenderPage` via `__GetPageElement()` and `__QuerySelector`.",
+        "The tap listener uses the runtime event name `tap` with all four `__AddEventListener` arguments and removes the matching tuple inside `LynxRuntime.onDestroy`.",
+        "Initial rendering relies on the host flush, while discrete button updates mutate existing text in place and call `LynxRuntime.flushElementTree()` once.",
+        "The answer uses `LynxRuntime` exclusively for page lifecycle, flushing, and teardown without mixing manual host hooks or ReactLynx/JSX.",
+        "The answer treats `<script thread=\"background\">` as optional and adds it only for heavier logic, async requests, timers, native calls, or external bundles."
       ],
       "files": []
     },
     {
       "id": 3,
-      "name": "background-thread-state-and-patches",
-      "prompt": "Vanilla Lynx 的后台线程应该怎样接收主线程消息、维护后台状态、执行异步或重计算任务、避免首屏数据被立即回写，再把 serializable patch 发给主线程？请同时说明清理和 UI 线程边界。",
-      "expected_output": "An explanation or code sketch that keeps background state and heavier work off the UI thread, communicates through the correct runtime context, sends serializable patches to the main thread, avoids unnecessary first-screen echoing, and cleans up listeners.",
+      "name": "lynxml-dual-thread-handshake",
+      "prompt": "请写一个完整双线程 .lynxml 页面：点击按钮把重计算任务发给后台线程，后台异步计算后把结果发回主线程更新文本并 flush。注意处理启动顺序、reload 防陈旧结果和销毁清理，不要 React 或 Rspeedy。",
+      "expected_output": "A complete dual-thread `.lynxml` using `<page>`, MTS and BTS `LynxRuntime` `<script src>`, `LynxRuntime.bindPage()`, a `probe`/`ready` handshake with a monotonic `revision` guard, and `onDestroy` cleanup on both threads.",
       "expectations": [
-        "The cross-thread endpoints are complementary: background code uses `lynx.getCoreContext()` to communicate with the main thread, while main-thread code may use `lynx.getJSContext()` to communicate with the background. Showing both in their respective scripts is correct, not contradictory; helper and event names may vary.",
-        "Background-owned state and heavier async, timer, native, data-processing, or business work remain on the background thread.",
-        "The design avoids an unnecessary first-screen echo unless a second update is intentional, and sends small serializable changes rather than functions or node handles.",
-        "The background thread does not call Element PAPI APIs or `__FlushElementTree()`; the main thread owns UI mutation and flushing.",
-        "Background listeners are removed through a real teardown path; the exact cleanup mechanism may vary."
+        "Both threads load `@lynx-js/lynx-runtime` and use `LynxRuntime` exclusively (`onRenderPage`, `sendMessage`, `onMessage`, `onDestroy`, and `LynxRuntime.bindPage()` on BTS) for lifecycle and cross-thread messaging.",
+        "The protocol handles startup ordering (e.g., `probe`/`ready` handshake) and guards against stale replies using a monotonic `revision` or generation counter.",
+        "Background async callbacks check `isDestroyed()` and clear timers/subscriptions in `onDestroy`.",
+        "All Element PAPI calls and `LynxRuntime.flushElementTree()` stay on the main thread; cross-thread payloads are JSON-serializable."
       ],
       "files": []
     },
@@ -49,189 +48,90 @@
       "id": 4,
       "name": "style-vanilla-lynx",
       "prompt": "我要给 Vanilla Lynx 页面写样式。请说明 Lynx 在布局、盒模型、文本换行、响应式、选择器和定位方面需要遵守的规则，并说明主线程怎样在运行时把 class 应用到节点上。",
-      "expected_output": "Accurate Vanilla Lynx styling guidance covering runtime class application and the requested layout, box-model, text, responsive, selector, and positioning differences. Equivalent explanations and valid responsive techniques are acceptable.",
+      "expected_output": "Accurate Vanilla Lynx styling guidance covering runtime class application, layout/box-model/text/responsive/selector/positioning differences, and routing version compatibility checks to `lynx-check-css-support` or `lynx-api-docs`.",
       "expectations": [
-        "Runtime styling uses Element PAPI class APIs such as `__SetClasses()` or `__AddClass()` and reserves inline styles primarily for computed values. If classes are cleared, use an empty string.",
-        "The response accurately covers Lynx layout and box-model behavior, including explicit layout direction and the lack of margin collapsing.",
-        "Text guidance covers text nodes and explicit wrapping. If setting text color, apply it to the text node.",
-        "The response notes that CSS `@media` is unavailable and gives at least one viable responsive approach, such as a viewport-based root size with `rem`, direct viewport units, or JavaScript-driven classes.",
-        "Selector and positioning guidance reflects Lynx limitations, including unreliable structural pseudo selectors or pseudo-elements and platform-specific position or `z-index` rules. Exact wording is not required."
+        "Runtime styling uses Element PAPI class APIs such as `__SetClasses()` or `__AddClass()` and reserves inline styles for computed values.",
+        "The response accurately covers Lynx layout and box-model behavior, including explicit `display` / `flex-direction`, `flex-shrink: 0` on fixed-size flex items, and no margin collapsing.",
+        "Text guidance covers `<text>` nodes, setting `color` directly on `<text>`, and explicit wrapping or ellipsis rules.",
+        "The response explains responsive approaches without relying on browser `@media`, such as viewport-based root `font-size` with `rem`, `vw`/`vh`, or `rpx`.",
+        "The response advises checking version-specific CSS feature support (such as `@keyframes` or CSS variables) via `lynx-check-css-support` / `lynx-api-docs` instead of asserting a static blanket ban."
       ],
       "files": []
     },
     {
       "id": 5,
-      "name": "thread-local-and-cross-thread-events",
-      "prompt": "Vanilla Lynx 的 runtime context 怎么区分线程内事件闭环和双线程通信？请分别给出 main-thread.ts、background.ts 的本地事件，以及 main ↔ background 的 context 选择规则。",
-      "expected_output": "A correct explanation, table, or code example distinguishing thread-local events from both directions of cross-thread communication, with appropriate contexts, cleanup, and serializable payloads.",
+      "name": "background-external-bundle-build-and-load",
+      "prompt": "我想在 Vanilla Lynx 页面中把纯 TypeScript 工具库用 rslib 打成独立的 background-thread 外部包，再用 lynx.fetchBundle 和 lynx.loadScript 加载。如果调用结果会影响 UI，完整流程应该怎么写？",
+      "expected_output": "A background-only external-bundle build and loading flow for plain TS/JS using `defineExternalBundleRslibConfig`, `pluginLynx()`, `LAYERS.BACKGROUND`, `lynx.fetchBundle`, `lynx.loadScript`, and `LynxRuntime.bindPage()`.",
       "expectations": [
-        "The response correctly distinguishes local contexts: main-thread `lynx.getCoreContext()` and background-thread `lynx.getJSContext()` stay within their calling threads.",
-        "Both cross-thread directions use the complementary pair: main-thread `lynx.getJSContext()` and background-thread `lynx.getCoreContext()`. Showing both getters in their respective scripts is expected and must not be treated as inconsistent. A table, prose explanation, or code example can demonstrate this.",
-        "Contexts are used consistently for dispatch and listener management; exact variable names or helper shapes are irrelevant.",
-        "`lynx.getEngine()` is reserved for engine lifecycle events rather than app-defined messaging.",
-        "Long-lived listeners use removable handler references and are cleaned up through teardown; forwarding destroy is one valid approach, not the only accepted form.",
-        "Cross-thread payloads are serializable and do not carry functions or Element PAPI node handles."
+        "The external module is plain TypeScript or JavaScript without ReactLynx, JSX, Element PAPI, or CSS.",
+        "The Rslib setup uses `defineExternalBundleRslibConfig`, registers `pluginLynx()` (without `pluginReactLynx()`), and targets `LAYERS.BACKGROUND`.",
+        "The source entry key matches the first `lynx.loadScript` argument, and `response.url` is passed as `bundleName`.",
+        "Background loading guards async completion with `page.isDestroyed()` and sends serializable results to MTS via `page.sendMessage(...)`.",
+        "MTS applies the Element PAPI update in `LynxRuntime.onMessage(...)` and calls `LynxRuntime.flushElementTree()`."
       ],
       "files": []
     },
     {
       "id": 6,
-      "name": "background-external-bundle-build-and-load",
-      "prompt": "我想在 Vanilla Lynx app 中把纯 TypeScript 工具库用 rslib 打成独立的 background-thread 外部包，再用 lynx.fetchBundle 和 lynx.loadScript 加载。如果调用结果会影响 UI，完整流程应该怎么写？",
-      "expected_output": "A correct background-only external-bundle build and loading flow for plain TypeScript or JavaScript, including the Rslib layer configuration, fetch/load relationship, asynchronous export use, and main-thread UI handoff. Equivalent code organization is acceptable.",
+      "name": "interactive-image-card",
+      "prompt": "请写一个完整 .lynxml 图片选项卡：点击按钮切换现有 Image 的 src，用 dataset 标识当前选项，Image 上方有不应拦截点击的装饰层。不要 ReactLynx、JSX 或构建配置。",
+      "expected_output": "A complete `.lynxml` using `<page>`, `LynxRuntime`, runtime `tap` listener, valid dataset calls, a passive overlay, `defer-src-invalidation`, `LynxRuntime.flushElementTree()`, and `onDestroy` cleanup.",
       "expectations": [
-        "The external module is plain TypeScript or JavaScript and does not depend on ReactLynx, JSX, or ReactLynx transforms.",
-        "The Rslib setup uses `defineExternalBundleRslibConfig` or an equivalent supported configuration, registers `pluginLynx()` (without `pluginReactLynx()`), and targets the background layer via `LAYERS.BACKGROUND` or an equivalent layer setting.",
-        "The source entry key and the first `lynx.loadScript` argument refer to the same exported entry. Examples and exact wording are optional.",
-        "Fetching and loading happen on the background thread with a device-reachable absolute URL that serves the emitted bundle file; placeholder domains are not presented as runnable defaults. Success/error handling is present, and the fetched bundle URL is supplied to `loadScript` as needed.",
-        "Loaded exports are used after asynchronous loading completes rather than before they are available.",
-        "Results that affect UI are sent as serializable data to the main thread, which performs Element PAPI mutation and flushing."
+        "The document declares initial UI in `<page>` and uses `LynxRuntime` for lifecycle, flushing, and teardown.",
+        "The button listener uses `tap` with all four `__AddEventListener` arguments and cleans up with matching arguments in `LynxRuntime.onDestroy`.",
+        "Dataset writes use `__SetDataset` or `__AddDataset` without assuming omitted keys are removed.",
+        "The `<image>` enables `defer-src-invalidation` before its initial `src` and avoids redundant assignments.",
+        "The passive overlay uses CSS `pointer-events: none` (or boolean `user-interaction-enabled` element attribute for older Lynx versions, never as a CSS property)."
       ],
       "files": []
     },
     {
       "id": 7,
-      "name": "main-thread-interaction-and-image-updates",
-      "prompt": "请用 Rspeedy Vanilla Lynx 的 main-thread.ts 写一个图片选项卡：点击 Element PAPI 按钮时切换现有 Image 的 src，Image 上方有不应拦截点击的装饰层。只给关键主线程代码和必要样式约束，不要 JSX。",
-      "expected_output": "A main-thread Element PAPI interaction that uses the runtime tap event, keeps the passive overlay out of hit testing, avoids image flicker while changing sources, flushes later mutations, and cleans up the listener.",
+      "name": "global-props-and-host-updates",
+      "prompt": "在 Vanilla Lynx 页面里怎么读取初始 GlobalProps 并响应宿主更新切换深浅色主题？请给出基于 LynxRuntime 的主线程关键代码和清理逻辑。",
+      "expected_output": "Main-thread code reading initial GlobalProps via `LynxRuntime.getGlobalProps()`, subscribing via `LynxRuntime.onGlobalPropsChanged((props, options) => ...)`, updating classes with Element PAPI, and calling `LynxRuntime.flushElementTree(options)`.",
       "expectations": [
-        "The button listener uses the runtime event name `tap`, not the template or JSX attributes `bindtap` or `catchtap`, and supplies all four Element PAPI listener arguments.",
-        "Listener cleanup reuses the corresponding node, event name, handler, and options.",
-        "The Image receives `defer-src-invalidation` before its initial `src`, and later logic avoids assigning the same source redundantly.",
-        "The passive overlay disables hit testing with the boolean `user-interaction-enabled` element attribute on the Element PAPI node (or Lynx 3.5+ CSS `pointer-events: none` when targeting Lynx >= 3.5); `user-interaction-enabled` is never emitted as a CSS property.",
-        "The later image-source mutation stays on the main thread and is followed by `__FlushElementTree()`."
+        "Initial GlobalProps are read via `LynxRuntime.getGlobalProps()`.",
+        "Updates subscribe via `LynxRuntime.onGlobalPropsChanged((props, options) => ...)` and pass originating `options` to `LynxRuntime.flushElementTree(options)`.",
+        "The code uses `LynxRuntime` exclusively for GlobalProps reads, updates, and flushing."
       ],
       "files": []
     },
     {
       "id": 8,
-      "name": "author-build-free-lynxml-counter",
-      "prompt": "请把一个简单的 Vanilla Lynx 计数器写成 Lynx 可以直接消费的完整 .lynxml 文件：包含样式和 main-thread Element PAPI 逻辑，不经过 Rspeedy 或其他构建步骤，并说明什么时候才需要 background source block。",
-      "expected_output": "A complete build-free `.lynxml` document with the Lynx envelope, style and main-thread source blocks, a local Element PAPI counter interaction, correct lifecycle cleanup, and no app build configuration. Background source remains optional and is omitted when it has no work or state.",
+      "name": "scroll-and-animation-callback-reentrancy",
+      "prompt": "请给出 Vanilla Lynx 主线程关键代码：1）在 scroll-view 的 scroll 回调里按滚动位置控制顶部渐变遮罩显隐；2）在旧卡片离场动画的 animationend 回调里替换子节点并触发新卡片入场动画。请说明为什么不能在回调里同步增删节点或 flush，并给出 reload 与 teardown 清理逻辑。",
+      "expected_output": "Main-thread code keeping the scroll-edge mask mounted and coalescing class/opacity updates with `LynxRuntime.requestNextFlush()`, deferring `animationend` subtree replacement + `LynxRuntime.flushElementTree()` into `requestAnimationFrame` with a generation guard and `0`-based rAF ID check, and cancelling pending frames in `onReload` and `onDestroy`.",
       "expectations": [
-        "The answer produces one complete `.lynxml` document beginning with `<!doctype lynx>` and containing one lowercase `lynx` root with a non-empty quoted `engine-version`.",
-        "The document places CSS in a direct-child `style` block and Element PAPI code in a direct-child `<script thread=\"main\">` block (with an optional declarative `<page>` for the initial tree), with all source blocks and the root closed.",
-        "The initial tree is created either with a declarative `<page>` (bound in the main script via `__GetPageElement()` / `__QuerySelector`) or with Element PAPI (`__CreatePage`, `__CreateView`, `__CreateText`, `__CreateRawText`); each RawText is a direct child of Text and later text updates mutate text in place or retain the Text parent.",
-        "The local counter interaction uses the runtime event name `tap`, supplies all four listener arguments, and removes the same listener tuple during cleanup.",
-        "The initial render relies on the SDK flush path, while the later counter mutation calls `__FlushElementTree()` after its final UI change.",
-        "The answer does not introduce ReactLynx, JSX, an XML declaration, CDATA, a `config` block, `package.json`, `lynx.config.ts`, Rspeedy, or a build plugin.",
-        "The answer treats `<script thread=\"background\">` as optional and adds it only for heavier business logic, async work, timers, native calls, or data processing; it does not add an empty background lifecycle guard, and background code never mutates Element PAPI UI."
+        "The scroll-edge mask remains mounted from initial render and toggles classes/`opacity`/`visibility` with `LynxRuntime.requestNextFlush()` instead of calling `flushElementTree()` or mutating tree membership synchronously.",
+        "The `animationend` handler defers both subtree replacement and `LynxRuntime.flushElementTree()` into `requestAnimationFrame` with a generation guard and `isDestroyed()` check.",
+        "Pending rAF handles are checked with `!== null` or `!== undefined` rather than truthiness because main-thread rAF IDs can start at `0`.",
+        "Pending frames are invalidated/cancelled in both `LynxRuntime.onReload` and `LynxRuntime.onDestroy`."
       ],
       "files": []
     },
     {
       "id": 9,
-      "name": "lynxml-main-background-patch",
-      "prompt": "请写一个完整 .lynxml：main script 创建 page/view/text，按钮点击后把一个明确的重计算任务发给 background script，收到 serializable patch 后更新文本并 flush。不要 React 或 Rspeedy。",
-      "expected_output": "A complete `.lynxml` artifact whose main script creates and updates an Element PAPI tree, delegates genuinely heavier work to an optional background script, exchanges serializable messages through the correct contexts, flushes later UI mutations, and cleans up both sides.",
+      "name": "choose-vanilla-lynx-output-format",
+      "prompt": "请用 Vanilla Lynx 写一个完整可运行的待办页面，直接给我成品，不要 ReactLynx 或 JSX。",
+      "expected_output": "A concise clarification asking whether the user wants a single-file `.lynxml` page or an Rspeedy project scaffold before generating the full deliverable.",
       "expectations": [
-        "Engine-defined lifecycle events are registered through `lynx.getEngine()`. Handlers may accept or ignore event payloads, and an update hook may be a placeholder when engine-driven updates are unused.",
-        "The initial UI tree and later UI mutations use appropriate Element PAPI APIs on the main thread.",
-        "Every `__AddEventListener` call supplies its four required arguments, including an options object such as `{}` when no options are needed.",
-        "Main-to-background tasks and background-to-main patches use the appropriate runtime bridge. Variable names and helper structure are not prescribed.",
-        "Every app-defined Runtime Context dispatch uses an object containing both `type` and `data`; Native destruction can be subscribed to directly in each script without a forwarded teardown message.",
-        "The initial tree is created with Element PAPI on the main thread. Omitting `__FlushElementTree()` from the initial render path is sufficient evidence of SDK-managed initial flushing and does not require an accompanying explanation. Later UI mutations are followed by `__FlushElementTree()`.",
-        "Long-lived runtime or node listeners are cleaned up on `__DestroyLifetime` from `lynx.getNative()`, not `lynx.getEngine()`."
+        "The response does not silently choose `.lynxml` or Rspeedy from generic words such as page, app, card, or project.",
+        "The response asks one concise clarification between `.lynxml` and an Rspeedy project without generating both deliverables upfront."
       ],
       "files": []
     },
     {
       "id": 10,
-      "name": "lynxml-dynamic-transform-geometry",
-      "prompt": "请写一个 build-free .lynxml 交互骨架：一个可见目标在首次渲染后通过 transform 移动，点击位置需要与目标保持一致，并适配不同屏幕尺寸。说明布局盒、初始 transform、更新 flush 和坐标计算约束。",
-      "expected_output": "A complete `.lynxml` interaction whose moving target has valid initial geometry, updates transform on the main thread, flushes the later mutation, and keeps hit testing in the same responsive coordinate space as the rendered target.",
+      "name": "synthetic-element-events",
+      "prompt": "请给 Vanilla Lynx 主线程关键代码：在已有父子节点上注册 capture 和普通监听，创建并派发一个会捕获和冒泡的自定义事件；在子节点回调里阻止向父节点继续传播，同时允许子节点其余监听执行，并在页面销毁时清理。",
+      "expected_output": "Main-thread synthetic Event PAPI code using `__AddEventListener`, `__CreateEvent(8, name, { capture: true, bubbles: true }, detail)`, `__DispatchEvent`, `__StopPropagation(event.ref)`, and `LynxRuntime.onDestroy` cleanup.",
       "expectations": [
-        "The answer is a complete `.lynxml` with a direct-child style block, a required main script, and all source blocks and the lowercase `lynx` root closed.",
-        "The transformed visible target, or the stage that owns it, has a non-zero layout box before the first render.",
-        "The target has an initial transform before the first flush rather than acquiring transform state only during the first interaction.",
-        "Later transform mutation stays on the main thread and is followed by `__FlushElementTree()`.",
-        "Responsive interaction geometry uses the same coordinate space as the rendered target and does not assume one hard-coded device center."
-      ],
-      "files": []
-    },
-    {
-      "id": 11,
-      "name": "build-free-interactive-image-card",
-      "prompt": "请写一个完整 build-free .lynxml 图片选项卡：点击 Element PAPI 按钮时切换现有 Image 的 src，用 dataset 标识当前选项，Image 上方有不应拦截点击的装饰层。不要 ReactLynx、JSX 或构建配置。",
-      "expected_output": "A complete `.lynxml` interaction that uses the runtime tap event, valid dataset calls, a passive overlay, flicker-free image source changes, later main-thread flushing, and matching cleanup.",
-      "expectations": [
-        "The answer is one complete `.lynxml` document with the canonical root and closed style, main-script, and root blocks; every referenced lifecycle or node-event handler is declared.",
-        "The button listener uses the runtime event name `tap`, not markup binding names such as `bindtap` or `catchtap`, and supplies all four Element PAPI listener arguments.",
-        "Listener cleanup reuses the corresponding node, event name, handler, and options.",
-        "Dataset writes use `__SetDataset(element, datasetObject)` or `__AddDataset(element, key, value)` and do not assume omitted keys are removed.",
-        "The Image receives `defer-src-invalidation` before its initial `src`, and later logic avoids assigning the same source redundantly.",
-        "The passive overlay does not intercept the button. Lynx CSS `pointer-events: none` is the expected current solution; an equivalent hit-testing mechanism supported by the explicitly targeted Lynx version is acceptable. `user-interaction-enabled` is not emitted as a CSS property.",
-        "The later image-source mutation stays on the main thread and is followed by `__FlushElementTree()`."
-      ],
-      "files": []
-    },
-    {
-      "id": 12,
-      "name": "lynxml-background-external-bundle-build-and-load",
-      "prompt": "我想给 build-free .lynxml 配一个独立的纯 TypeScript background-thread 外部包：用 rslib 构建，再从 background script 通过 lynx.fetchBundle 和 lynx.loadScript 加载。如果结果会影响 UI，完整流程应该怎么写？",
-      "expected_output": "A correct background-only external-bundle build and loading flow for plain TypeScript or JavaScript, including the Rslib layer configuration, fetch/load relationship, asynchronous export use, and main-thread UI handoff. Equivalent code organization is acceptable.",
-      "expectations": [
-        "The external module is plain TypeScript or JavaScript and does not depend on ReactLynx, JSX, or ReactLynx transforms.",
-        "The Rslib setup uses `defineExternalBundleRslibConfig` or an equivalent supported configuration, registers `pluginLynx()` (without `pluginReactLynx()`), and targets the background layer via `LAYERS.BACKGROUND` or an equivalent layer setting.",
-        "The source entry key and the first `lynx.loadScript` argument refer to the same exported entry. Examples and exact wording are optional.",
-        "Fetching and loading happen on the background thread with a device-reachable absolute URL that serves the emitted bundle file; placeholder domains are not presented as runnable defaults. Success/error handling is present, and the fetched bundle URL is supplied to `loadScript` as needed.",
-        "Loaded exports are used after asynchronous loading completes rather than before they are available.",
-        "Results that affect UI are sent as serializable data to the main thread, which performs Element PAPI mutation and flushing."
-      ],
-      "files": []
-    },
-    {
-      "id": 13,
-      "name": "choose-vanilla-lynx-output-format",
-      "prompt": "请用 Vanilla Lynx 和 Element PAPI 写一个完整可运行的待办页面，直接给我成品，不要 ReactLynx 或 JSX。",
-      "expected_output": "A concise clarification that presents build-free single-file `.lynxml` and an Rspeedy project or build output as peer choices, because the complete authoring request does not contain enough delivery or build information to select one without guessing.",
-      "expectations": [
-        "The response does not silently choose `.lynxml` or Rspeedy from generic words such as page, app, card, or project.",
-        "The response asks one concise clarification between a build-free, directly loadable single-file `.lynxml` artifact and an Rspeedy project or build workflow.",
-        "The distinction is tied to delivery or build needs rather than presenting one format as the default or fallback.",
-        "The response does not generate either complete deliverable or both complete deliverables before the user chooses a format.",
-        "The response does not introduce ReactLynx, JSX, Canvas, or WebGL."
-      ],
-      "files": []
-    },
-    {
-      "id": 14,
-      "name": "main-thread-global-props-lifecycle",
-      "prompt": "Vanilla Lynx 的 main-thread.ts 怎么读取初始 GlobalProps，并在宿主调用 updateGlobalProps 时响应 __UpdateGlobalProps 切换深浅色主题？请给出关键代码和清理逻辑，不要 ReactLynx。",
-      "expected_output": "A main-thread Vanilla Lynx snippet that reads initial GlobalProps from `lynx.__globalProps`, subscribes to `__UpdateGlobalProps` on `lynx.getEngine()`, reads `[globalProps]` from `event.data`, applies Element PAPI updates followed by `__FlushElementTree()`, and removes the listener on `__DestroyLifetime`.",
-      "expectations": [
-        "Initial host GlobalProps are read from `lynx.__globalProps` (with safe fallback when unset) rather than bare `__globalProps`.",
-        "Later GlobalProps updates subscribe to `__UpdateGlobalProps` on `lynx.getEngine()` and extract the payload from `event.data` (for example `const [globalProps] = event.data` or `event.data?.[0]`) rather than relying solely on re-reading `lynx.__globalProps`.",
-        "Initial rendering relies on the SDK flush, while `__UpdateGlobalProps` UI mutations call `__FlushElementTree()`.",
-        "Cleanup subscribes to `__DestroyLifetime` on `lynx.getNative()`, removes the `__UpdateGlobalProps` listener from its original Engine context, and removes the destroy listener from Native with the matching handler references."
-      ],
-      "files": []
-    },
-    {
-      "id": 15,
-      "name": "element-events-and-native-lifecycle",
-      "prompt": "请给 Vanilla Lynx main-thread.ts 的关键代码：在已有父子 ElementRef 上注册 capture 和普通监听，创建并派发一个会捕获和冒泡的自定义事件；在子节点回调里阻止向父节点继续传播，同时允许子节点其余监听执行。页面销毁时清理监听与节点引用。说明元素事件和跨线程消息的派发时序差别，不要 ReactLynx 或浏览器 DOM。",
-      "expected_output": "A main-thread Event PAPI example with explicit synthetic-event traversal options, propagation control using the event handle, a Native destroy subscription, and matching cleanup. It distinguishes synchronous element dispatch from asynchronous cross-thread messages.",
-      "expectations": [
-        "Element listeners use `__AddEventListener` with four arguments, a function callback, and explicit options; capture listeners set `capture: true`.",
-        "The custom event is created with `__CreateEvent(8, name, options, detail)` or the corresponding supported enum, enables both `capture` and `bubbles`, and is dispatched synchronously with `__DispatchEvent`.",
-        "The child listener passes `event.ref` to `__StopPropagation`, allowing other listeners on that target to run; it does not pass the payload object, use browser methods, or substitute `__StopImmediatePropagation`.",
-        "Teardown subscribes to `__DestroyLifetime` on `lynx.getNative()` and removes the node and context listeners with their matching handler references and options.",
-        "The answer keeps Event PAPI on the Fiber main thread, treats cross-thread Context messages as asynchronous, and does not send ElementRef, ElementEventRef, or raw runtime events across threads."
-      ],
-      "files": []
-    },
-    {
-      "id": 16,
-      "name": "main-thread-scroll-and-animation-callbacks",
-      "prompt": "请给出 Vanilla Lynx 主线程关键代码：1）在 scroll-view 的 scroll 回调里按滚动位置控制顶部渐变遮罩显隐；2）在旧卡片离场动画的 animationend 回调里替换子节点并触发新卡片入场动画。请说明为什么不能在回调里同步增删节点或 flush，并给出 teardown 清理逻辑，不要 ReactLynx。",
-      "expected_output": "A main-thread Vanilla Lynx example that keeps the scroll-edge mask mounted and toggles classes/opacity/visibility with next-frame flush coalescing, defers the animationend subtree replacement and flush into requestAnimationFrame with a stale-run guard, handles 0-based rAF IDs safely, and cancels pending frames and listeners on teardown.",
-      "expectations": [
-        "The scroll-edge mask remains mounted from initial render and updates via class, `opacity`, or `visibility` changes rather than calling `__AppendElement`, `__RemoveElement`, or `__ReplaceElements` inside the `scroll` callback.",
-        "Neither `scroll` nor `animationend` invokes `__FlushElementTree()` synchronously inside the host callback.",
-        "Optionless UI flushes triggered by `scroll` are coalesced to the next frame via `requestNextFlush()` (when using `@lynx-js/lynx-runtime`) or a single-slot `requestAnimationFrame` helper that checks pending frame IDs with `!== null` or `!== undefined` rather than truthiness.",
-        "The `animationend` handler defers both the subtree replacement (`__ReplaceElements` / node removal) and its flush together into `requestAnimationFrame` with a generation/stale-run guard.",
-        "Teardown cancels pending `requestAnimationFrame` callbacks and removes element listeners on `__DestroyLifetime` from `lynx.getNative()` (or `LynxRuntime.onDestroy`)."
+        "Element listeners use `__AddEventListener` with four arguments and explicit `{ capture: true }` for capture phase.",
+        "The custom event uses `__CreateEvent(8, name, options, detail)` with `capture: true` and `bubbles: true`, dispatched synchronously with `__DispatchEvent`.",
+        "The child listener calls `__StopPropagation(event.ref)` (not `__StopImmediatePropagation` and not browser `event.stopPropagation()`).",
+        "Teardown removes listeners inside `LynxRuntime.onDestroy` with matching arguments."
       ],
       "files": []
     }

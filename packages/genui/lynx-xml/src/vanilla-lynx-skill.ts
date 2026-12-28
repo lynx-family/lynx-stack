@@ -3,10 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 
 import pageReference from '@lynx-js/lynx-xml/skill/references/page.md?raw';
-import sourceBlocksReference from '@lynx-js/lynx-xml/skill/references/source-blocks.md?raw';
 import elementEventsReference from '@lynx-js/skill-vanilla-lynx/references/element-events.md?raw';
 import elementPapiReference from '@lynx-js/skill-vanilla-lynx/references/element-papi.md?raw';
-import styleReference from '@lynx-js/skill-vanilla-lynx/references/style.md?raw';
 
 interface SharedReference {
   label: string;
@@ -14,10 +12,6 @@ interface SharedReference {
 }
 
 const SHARED_REFERENCES: SharedReference[] = [
-  {
-    label: '@lynx-js/lynx-xml/skill/references/source-blocks.md',
-    markdown: sourceBlocksReference,
-  },
   {
     label: '@lynx-js/lynx-xml/skill/references/page.md',
     markdown: pageReference,
@@ -30,13 +24,9 @@ const SHARED_REFERENCES: SharedReference[] = [
     label: '@lynx-js/skill-vanilla-lynx/references/element-events.md',
     markdown: elementEventsReference,
   },
-  {
-    label: '@lynx-js/skill-vanilla-lynx/references/style.md',
-    markdown: styleReference,
-  },
 ];
 
-/** Shared format, Element PAPI, event, and style facts bundled without semantic rewriting. */
+/** Shared declarative `<page>`, Element PAPI, and element-event facts bundled without semantic rewriting. */
 export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSharedGuidance();
 
 function buildSharedGuidance(): string {
@@ -52,10 +42,9 @@ function buildSharedGuidance(): string {
 
 The following standalone reference documents are bundled directly from
 \`@lynx-js/lynx-xml\` and \`@lynx-js/skill-vanilla-lynx\`. They are the source
-of truth for Lynx XML source blocks, declarative \`<page>\` rules, Element PAPI,
-element events, and Lynx styling behavior unless the GenUI adaptation contract
-overrides them. Code examples are omitted to keep the generation prompt focused;
-normative plain-text property lists and surrounding rules are preserved.
+of truth for declarative \`<page>\` rules, Element PAPI, and element events
+unless the GenUI policy or adaptation contract overrides them. Code examples are
+omitted to keep the generation prompt focused.
 
 ${sections.join('\n\n')}
 `.trim();
@@ -79,7 +68,6 @@ function stripFencedExamples(markdown: string): string {
     .replace(
       /^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gmu,
       (_match, language: string, content: string) =>
-        // Style reference uses text fences for normative CSS property lists.
         language.trim() === 'text' ? content.trimEnd() : '',
     )
     .replace(/\n{3,}/gu, '\n\n')
