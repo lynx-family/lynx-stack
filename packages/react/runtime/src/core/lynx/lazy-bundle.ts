@@ -2,6 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import type { BundleInfo } from '@lynx-js/types';
+
 // Inlined rather than imported from `snapshot/` so this `core/` module stays
 // free of runtime-backend dependencies (enforced by
 // `guardrails/snapshot-containment`). `PREPARE_LAZY_BUNDLE_MTS` must stay in
@@ -80,20 +82,29 @@ export const makeSyncThen = function<T>(result: T): Promise<T>['then'] {
 
 export type LazyBundleMode = 'sync' | 'async';
 
+function getBackgroundSection(bundleName: string): string | undefined {
+  const sectionMap = lynx.getCustomSectionSync(
+    SECTION_MAP_KEY,
+    bundleName,
+  ) as Record<string, string> | undefined;
+  return sectionMap?.[SECTION_BACKGROUND];
+}
+
 // loadScript a background section with `globalThis.globDynamicComponentEntry`
 // set to `entry` (restored after). The bundle's wrapper reads it once as
 // `g.globDynamicComponentEntry || '__Card__'`, so without this its modules — and
 // any nested `import()` it triggers — would resolve against the caller's host.
-function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
+function loadBackgroundBundle<T>(
+  bundleName: string,
+  entry: string,
+  section = getBackgroundSection(bundleName),
+): T {
+  if (!section) throw new TypeError('Missing background section for ' + bundleName);
   const g = globalThis as { globDynamicComponentEntry?: string | undefined };
   const previous = g.globDynamicComponentEntry;
   g.globDynamicComponentEntry = entry;
   try {
-    const sectionMap = lynx.getCustomSectionSync(
-      SECTION_MAP_KEY,
-      bundleName,
-    ) as Record<string, string>;
-    return lynx.loadScript<T>(sectionMap[SECTION_BACKGROUND]!, { bundleName });
+    return lynx.loadScript<T>(section, { bundleName });
   } finally {
     g.globDynamicComponentEntry = previous;
   }
@@ -106,7 +117,9 @@ function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
  * `import(..., { with: { mode } })` import attribute (see `lynx_acm`), so each
  * lazy import carries its own mode instead of relying on shared mutable state.
  * @param source - where dynamic component template.js locates
- * @param mode - `'sync'` (first-screen blocking) or `'async'` (default)
+ * @param mode - With FetchBundle, `'sync'` waits for the bundle and `'async'`
+ *   renders on the first screen only if the result is available immediately.
+ *   Omitting the mode only preloads the bundle on the main thread.
  * @returns
  * @public
  */
@@ -202,20 +215,19 @@ export const loadLazyBundle: <
     T extends { default: React.ComponentType<any> },
   >(source: string, mode?: LazyBundleMode, host?: string): Promise<T> {
     if (__MAIN_THREAD__) {
-      if (mode !== 'sync') {
-        // Fire the fetch and ignore the result so the request goes out early
-        // and warms the native bundle cache; the background `async` path then
-        // waits less. The main thread renders nothing here.
-        try {
-          lynx.fetchBundle(source, {});
-        } catch {}
-        return new Promise(() => {});
-      }
-      let response;
+      let response: BundleInfo | undefined;
       try {
-        response = lynx.fetchBundle(source, {}).wait(
-          LYNX_LAZY_SYNC_TIMEOUT_SECONDS,
-        );
+        // Without an explicit mode the fetch only warms the native cache.
+        const handler = lynx.fetchBundle(source, {});
+        if (mode === 'sync') {
+          response = handler.wait(LYNX_LAZY_SYNC_TIMEOUT_SECONDS);
+        } else if (mode === 'async') {
+          // A native handler can deliver a cache hit inline. A later callback
+          // cannot contribute to this render and leaves loading to the background.
+          handler.then(value => {
+            response = value;
+          });
+        }
       } catch {
         return new Promise(() => {});
       }
@@ -244,6 +256,8 @@ export const loadLazyBundle: <
         r.then = makeSyncThen(cached as T);
         return r;
       }
+      let bundleName = source;
+      let section: string | undefined;
       if (mode === 'sync') {
         let response;
         try {
@@ -259,17 +273,25 @@ export const loadLazyBundle: <
           e.cause = JSON.stringify(response);
           return Promise.reject(e);
         }
+        bundleName = response.url;
+      } else if (mode === 'async') {
+        // A second fetch can complete after hydration even when the main
+        // thread already loaded the bundle. Reuse its section if available.
+        try {
+          section = getBackgroundSection(source);
+        } catch {
+          // Some hosts throw when queried before the bundle is loaded.
+        }
+      }
+      if (mode === 'sync' || section) {
         let result: T;
         try {
-          result = loadBackgroundBundle<T>(response.url, source);
+          result = loadBackgroundBundle<T>(bundleName, source, section);
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
-        // A sync bundle that wasn't part of the first-screen main-thread render
-        // still needs its main-thread section prepared on the MT (the
-        // createSnapshot side effect), or a later patch referencing it hits
-        // "snapshot not found". Runs synchronously — the bundle is already in
-        // the native cache — just like the async path below.
+        // Native availability does not guarantee that the main-thread
+        // snapshots were registered. Queue preparation before any patches.
         try {
           lynx.getNativeApp().callLepusMethod(
             PREPARE_LAZY_BUNDLE_MTS,
@@ -279,7 +301,6 @@ export const loadLazyBundle: <
         } catch (e) {
           return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
-        // Fully loaded and prepared — cache so repeat loads skip the work above.
         fetchBundleBgCache.set(source, result);
         const r: Promise<T> = Promise.resolve(result);
         r.then = makeSyncThen(result);
