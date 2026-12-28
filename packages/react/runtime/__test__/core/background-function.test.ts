@@ -86,7 +86,10 @@ describe('background-function core primitives', () => {
     expect(map.size).toBe(0);
 
     const first = map.add({ _wkltId: 'plain', _c: { data: [1, 2, 3] } });
-    const second = map.add({ _wkltId: 'plain', _c: { ref: { _wvid: 1 } } });
+    const captures = { label: 'item', optional: null, ref: { _wvid: 1 } };
+    const binding = { _wkltId: 'plain', _c: captures };
+    const second = map.add(binding);
+    expect(binding._c).toBe(captures);
 
     expect(second).toBeGreaterThan(first);
     expect(map.size).toBe(0);

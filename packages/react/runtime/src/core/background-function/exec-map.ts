@@ -65,11 +65,26 @@ export class BackgroundFunctionExecMap extends Map<number, BackgroundFunctions> 
       return result;
     }
 
-    Object.assign(worklet, collect(worklet, ''));
+    if (needsCaptureSnapshot(worklet)) Object.assign(worklet, collect(worklet, ''));
     if (!functions && kind === 'call') return;
     const execId = ++this.counter.lastIndex;
     worklet._execId = execId;
     if (functions) this.set(execId, functions);
     return execId;
   }
+}
+
+// The compiler emits _c as a plain record. Scalars and opaque refs cannot
+// contain callbacks. Avoid copying these common bindings during hydration.
+function needsCaptureSnapshot(worklet: Worklet): boolean {
+  for (const key in worklet) {
+    if (key === '_wkltId') continue;
+    if (key !== '_c') return true;
+    const captures = worklet._c!;
+    for (const name in captures) {
+      const value = captures[name];
+      if (value !== null && typeof value === 'object' && !('_wvid' in value)) return true;
+    }
+  }
+  return false;
 }
