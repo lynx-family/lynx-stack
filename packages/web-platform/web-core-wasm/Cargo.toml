@@ -1,0 +1,44 @@
+[package]
+name = "web-core-wasm"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The engine of the experimental browser runtime: a card's document, laid out and written as UI ops for plain elements"
+
+[lib]
+bench = false
+# `cdylib` alone: Cargo runs the release profile's fat LTO only when every
+# crate type supports it, and with an `rlib` beside it `wasm-ld` falls back to
+# ThinLTO, which duplicates wasm-bindgen's custom section. The native tests are
+# the library's own unit tests.
+crate-type = ["cdylib"]
+
+[dependencies]
+cssparser = { workspace = true }
+rkyv = { workspace = true }
+rustc-hash = { workspace = true }
+self_cell = { workspace = true }
+serde_json = { workspace = true }
+smallvec = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+web-core-engine = { workspace = true }
+web-core-style-info = { path = "../web-core-style-info", features = ["validation"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { workspace = true }
+
+[dev-dependencies]
+web-core-style-info = { path = "../web-core-style-info", features = ["encode"] }
+
+[lints.rust]
+unsafe_code = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
