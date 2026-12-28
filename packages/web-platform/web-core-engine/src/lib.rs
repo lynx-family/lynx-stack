@@ -4,15 +4,12 @@
 
 #![deny(unreachable_pub)]
 #![warn(clippy::undocumented_unsafe_blocks)]
-#![expect(
-  dead_code,
-  reason = "read by the Lynx elements, which the next change adds"
-)]
 
 //! `web-core-engine` — a generic, stylo-integrated W3C-DOM-subset document tree.
 //!
-//! Two modules are public: [`link`], the paths an embedder names;
-//! and [`layout_engine`], the layout algorithms
+//! Three modules are public: [`link`], the paths an embedder names;
+//! [`lynx`], the Lynx elements and the page contract, which reach the rest of
+//! the crate through `link` alone; and [`layout_engine`], the layout algorithms
 //! over a host's tree, which import nothing from the rest of the crate. Every
 //! other module is private.
 
@@ -28,6 +25,7 @@ mod layout;
 pub mod layout_engine;
 mod layout_output;
 pub mod link;
+pub mod lynx;
 mod observe;
 mod render;
 mod scroll;

@@ -5,7 +5,7 @@ autobenches = false
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "A document tree of a subset of the W3C DOM, with its style, scrolling and visual order, and its layout algorithms: CSS flexbox, grid and grid lanes, Lynx linear and relative layout, and text layout"
+description = "A document tree of a subset of the W3C DOM, with its style, scrolling and visual order, the Lynx elements over it, and its layout algorithms: CSS flexbox, grid and grid lanes, Lynx linear and relative layout, and text layout"
 
 [lib]
 bench = false
@@ -22,8 +22,10 @@ icu_segmenter = { workspace = true }
 kurbo = { workspace = true }
 parley = { workspace = true }
 parley_emoji = { workspace = true }
+regex-lite = { workspace = true }
 rustc-hash = { workspace = true }
 selectors = { workspace = true }
+serde_json = { workspace = true }
 siphasher = { workspace = true }
 slab = { workspace = true }
 smallvec = { workspace = true }
