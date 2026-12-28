@@ -12,8 +12,6 @@
 // widths of the engine's. A node that is not drawn has the engine's answer
 // alone.
 
-import type { InspectedCard } from '../shared/inspected-card.ts';
-import { fail } from './params.ts';
 import type { BoxModel, Quad } from './types.ts';
 
 export interface Edges {
@@ -80,19 +78,12 @@ function boxModelAt(
   };
 }
 
+/** The box model of a node now; `numbers` is the engine's `boxModel`, `drawn` its element, if it has one. */
 export function boxModelOf(
-  { engine, elementOf }: InspectedCard,
-  node: number,
+  numbers: ArrayLike<number>,
+  drawn: HTMLElement | undefined,
   view: HTMLElement,
 ): BoxModel {
-  let numbers: Float64Array;
-  try {
-    numbers = engine.boxModel(node);
-  } catch (error) {
-    return fail((error as Error).message);
-  }
-  const wire = engine.wireId(node);
-  const drawn = wire === undefined ? undefined : elementOf(wire);
   if (drawn === undefined) return boxModelAt(numbers, undefined);
   const rect = drawn.getBoundingClientRect();
   const { left, top } = contentBox(view);

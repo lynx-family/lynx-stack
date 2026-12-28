@@ -7,6 +7,10 @@
 // (`tests/cdp/`) have the errors and the shapes of the answers; this one has
 // what needs the engine and a layout: the answers agree with what is drawn.
 //
+// The engine's Worker is tapped (`engine-tap.ts`): it says whether the Worker has
+// loaded its half of the inspector, and has a card change itself while it is
+// edited.
+//
 // The view has a border and a padding and does not stand at the page's origin,
 // so a coordinate from the wrong corner fails.
 //
@@ -37,6 +41,12 @@ import {
   same,
   waitFor,
 } from './chrome-check.ts';
+import {
+  ENGINE_TAP,
+  inEngine,
+  inWorker,
+  tapEngineWorkers,
+} from './engine-tap.ts';
 
 const card = encodeLynxXML(
   `<lynx engine-version="4.2"><style>
@@ -53,6 +63,12 @@ globalThis.renderPage = () => {
   __SetInlineStyles(add(__CreateElement('x-input', 0), 'field'), 'width: 80px; height: 20px')
   __SetInlineStyles(add(__CreateView(0), 'hidden'), 'display: none')
   __SetInlineStyles(add(__CreateView(0), 'turned'), 'width: 40px; height: 20px; border: 1px solid; transform: rotate(90deg)')
+  const busy = add(__CreateView(0), 'busy')
+  let width = 0, turning
+  const turn = () => { width = width % 50 + 1; __SetInlineStyles(busy, 'width: ' + width + 'px; height: ' + width + 'px') ; __FlushElementTree() }
+  globalThis.startTurning = () => { turning = setInterval(turn, 1) }
+  globalThis.stopTurning = () => { clearInterval(turning) }
+  globalThis.padBox = (padding) => { __SetInlineStyles(box, 'opacity: 0.5; padding: ' + padding); __FlushElementTree() }
   __FlushElementTree()
 }
 </script></lynx>`,
@@ -64,9 +80,11 @@ const html =
   `<!doctype html><meta charset="utf-8"><style>body { margin: 20px 0 0 30px }</style><body><script type="module">
 window.errors = []
 document.addEventListener('error', (event) => { if (event.detail !== undefined) errors.push(String(event.detail.error?.message)) }, true)
+${ENGINE_TAP}
 await import('/dist/client/index.js')
 window.view = document.createElement('${lynxViewTag}')
 view.style.cssText = 'display: flex; width: 300px; height: 300px; border: 3px solid blue; padding: 5px 7px'
+view.id = 'view'
 view.url = '/card.web.bundle'
 window.loads = 0
 view.addEventListener('load', () => { loads += 1 })
@@ -152,7 +170,7 @@ async function boxOf(nodeId: number): Promise<BoxModel> {
   return (await send<{ model: BoxModel }>('DOM.getBoxModel', { nodeId })).model;
 }
 
-/** No file the client loads names the entry or holds a part of it. */
+/** No file the client loads names the entry or holds a part of it; the half in the engine's Worker is in a file of its own. */
 function checkIsolation(): void {
   const programs = readdirSync(dist, { recursive: true, encoding: 'utf8' })
     .filter((file) =>
@@ -174,6 +192,15 @@ function checkIsolation(): void {
     holds(readFileSync(path.join(dist, 'cdp/index.js'), 'utf8')),
     'the entry has what the others are searched for',
   );
+  same(
+    programs.filter((file) =>
+      readFileSync(path.join(dist, file), 'utf8').includes(
+        'SourceRange out of bounds',
+      )
+    ),
+    [path.join('engine-worker', 'inspector.js')],
+    'one file has the half in the engine\'s Worker',
+  );
 }
 
 async function checkDom(): Promise<void> {
@@ -193,6 +220,7 @@ async function checkDom(): Promise<void> {
       ['input', 'field'],
       ['view', 'hidden'],
       ['view', 'turned'],
+      ['view', 'busy'],
     ],
     'the tree has the tags of the card, what is not displayed included',
   );
@@ -501,7 +529,82 @@ async function checkOverlay(): Promise<void> {
   same(await evaluate(`${shown}.length`), 1, 'one highlight at a time');
   await send('Overlay.disable');
   same(await evaluate(`${shown}.length`), 0, 'Overlay.disable hides it');
+  await checkOverlayEdges(nodeId, shown);
 }
+
+/** The widths of a highlight's boxes follow the card, and it ends with the box. */
+async function checkOverlayEdges(nodeId: number, shown: string): Promise<void> {
+  await send('Overlay.highlightNode', { nodeId, highlightConfig: {} });
+  const inset = `(() => {
+    const [svg] = ${shown}
+    const [content, border] = Array.from(svg.querySelectorAll('polygon'), (polygon) => Number(polygon.getAttribute('points').split(' ')[0]))
+    return content - border
+  })()`;
+  same(await evaluate(inset), 5, 'the border and the padding of the card');
+  await inEngine(`padBox('11px')`);
+  await waitFor(`${inset} === 13`, 'the highlight to have the new padding');
+  const asked =
+    `engineOf('view').sent.filter(({ type }) => type === 'request').length`;
+  same(
+    await evaluate(`(async () => {
+      const before = ${asked}
+      for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame)
+      return ${asked} - before
+    })()`),
+    0,
+    'a frame without a flush asks the engine nothing',
+  );
+  await inEngine(`padBox('3px; display: none')`);
+  await waitFor(`${shown}.length === 0`, 'the highlight to end with the box');
+  await inEngine(`padBox('3px')`);
+  await waitFor(`drawn('box').width > 0`, 'the box to be drawn again');
+}
+
+/** An edit and what it is answered with are of one moment, though the card writes the same style all the time. */
+async function checkMoment(): Promise<void> {
+  const nodeId = await idOf('busy');
+  const styleSheetId = `inline:${String(nodeId)}`;
+  await inEngine(`startTurning()`);
+  await waitFor(`drawn('busy').width > 0`, 'the card to change');
+  const start = { startLine: 0, startColumn: 0, endLine: 0, endColumn: 0 };
+  const answers = await evaluate<CSSStyle[][]>(`(async () => {
+    const answers = []
+    const edits = ['opacity: 0.25;', 'left: 1px;'].map((text) => ({ styleSheetId: '${styleSheetId}', range: ${
+    JSON.stringify(start)
+  }, text }))
+    for (let turn = 0; turn < 40; turn += 1) {
+      answers.push((await send('CSS.setStyleTexts', { edits })).styles)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    return answers
+  })()`);
+  await inEngine(`stopTurning()`);
+  const widths = new Set<string | undefined>();
+  const torn = answers.filter(([first, second]) => {
+    const written = /^opacity: 0\.25;(width: (\d+)px; height: \2px);?$/.exec(
+      first?.cssText ?? '',
+    );
+    widths.add(written?.[2]);
+    const text = (style: CSSStyle | undefined): string =>
+      (style?.cssProperties ?? []).map(({ name, value }) => `${name}: ${value}`)
+        .join('; ');
+    return written === null
+      || text(first) !== `opacity: 0.25; ${written[1]!}`
+      || second?.cssText !== `left: 1px;${first!.cssText!}`
+      || text(second) !== `left: 1px; ${text(first)}`;
+  });
+  same(torn, [], 'an edit is answered with the style it left');
+  check(
+    widths.size > 5,
+    `the card changed between the edits: ${JSON.stringify([...widths])}`,
+  );
+}
+
+/** The files of the inspector the engine's Worker has loaded. */
+const inspectorFiles = (): Promise<number> =>
+  inWorker(
+    `performance.getEntriesByType('resource').filter(({ name }) => name.includes('inspector')).length`,
+  );
 
 async function checkScreenshot(): Promise<void> {
   same(await send('Page.enable'), {}, 'Page.enable');
@@ -605,10 +708,9 @@ async function checkEnd(): Promise<void> {
   const size = `drawn('box').width`;
   const edited = await evaluate<number>(size);
   await evaluate(`cdp.dispose()`);
-  same(
-    await evaluate<number>(size),
-    edited - 20,
-    'dispose takes the inspector sheet out of the layout',
+  await waitFor(
+    `${size} === ${String(edited - 20)}`,
+    'the inspector sheet to be out of the layout after dispose',
   );
   same(
     await refused('DOM.getBoxModel', { nodeId }),
@@ -662,9 +764,15 @@ async function run(): Promise<void> {
     0,
     'a view loads nothing of the entry',
   );
+  same(await inspectorFiles(), 0, 'and its engine\'s Worker nothing either');
   await evaluate(`openSession()`);
+  await send('DOM.enable');
+  same(await inspectorFiles(), 0, 'nor for a session that has asked nothing');
+  await send('DOM.getDocument');
+  same(await inspectorFiles(), 1, 'the first question loads one file there');
   await checkDom();
   await checkCss();
+  await checkMoment();
   await checkOverlay();
   await checkScreenshot();
   await checkEnd();
@@ -674,6 +782,7 @@ await runCheckPage({
   name: 'cdp check',
   needs: ['client/index.js', 'cdp/index.js'],
   html,
+  prepare: tapEngineWorkers,
   serve: (url) =>
     url.pathname === '/card.web.bundle'
       ? { text: buffer, type: 'application/octet-stream' }

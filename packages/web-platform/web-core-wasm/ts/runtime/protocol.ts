@@ -39,6 +39,11 @@
 //
 // Below, the main thread is the page's side.
 
+import type {
+  InspectorAnswer,
+  InspectorCalls,
+} from '../shared/inspector-calls.ts';
+
 /**
  * One settled fact of a picture, `web_core_engine::link::ImageEvent`'s of the same
  * name. `loaded` has the natural size in CSS pixels.
@@ -493,14 +498,11 @@ export interface ElementRect {
  * card's script. The answer has the value a call returns, or what it threw.
  */
 export interface CardRequests {
-  /** Mounts a style sheet an inspector wrote after the card's own, flushes, and answers its number; nothing once the card is over. */
-  createInspectorSheet(css: string): number | undefined;
-  /** Replaces the text of an inspector sheet at its place and flushes; throws for a number that names none. */
-  replaceInspectorSheet(sheet: number, css: string): void;
-  /** Removes an inspector sheet and flushes; throws for a number that names none. */
-  removeInspectorSheet(sheet: number): void;
-  /** Replaces the whole inline style of an element, named by its node number, and flushes; a blank text removes the attribute; throws for a number that names none. */
-  setInlineStyleText(node: number, css: string): void;
+  /** Answers a call of an inspector, `args` being those of the call, and flushes what it changed (`ts/shared/inspector-calls.ts`). */
+  inspect(
+    call: keyof InspectorCalls,
+    args: unknown[],
+  ): InspectorAnswer<unknown>;
 }
 
 export interface RequestMessage {

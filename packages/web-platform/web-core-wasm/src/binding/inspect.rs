@@ -28,9 +28,8 @@
 //!   index that names no rule.
 //!
 //! The reads change nothing and may be called at any time; they answer from the
-//! last flush. The three calls for sheets change the page, so they are called
-//! through the engine's program, which flushes after them (`CardRequests` in
-//! `ts/runtime/protocol.ts`).
+//! last flush. The three calls for sheets change the page, so their caller
+//! (`ts/engine-worker/inspector.ts`) flushes after them.
 
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use web_core_engine::link::Node;

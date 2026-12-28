@@ -361,15 +361,18 @@ BTS Worker of its own. What differs:
 `getCDPSession(view)` answers a session with web-core's interface: `send`, `on`,
 `off`, `dispose`, the same methods, results, error codes and coordinates (CSS
 pixels from the content box of the view). As in web-core, the session sets
-`view.inspector`, whose `reset(false)` the view calls once it has disposed a card.
-The view has one more member, `inspectedCard`, for the entry alone. It answers
-`undefined` for now: the entry reads the engine in its calls, and the engine is in
-a Worker. So a session finds no card, and what follows holds once it reads by
-messages.
+`view.inspector`, whose `reset(false)` the view calls once it has disposed a card,
+and whose `flushed()`, which web-core does not have, after each flush it applied.
+The view has one more member, `inspectedCard`, for the entry alone.
 
 web-core's entry reads the page, where the card's elements and rules are. Here the
 page has only what the engine draws, so the card is read from the engine
-(`docs/host-members.md`, "What an inspector asks") and the answers are the card's:
+(`docs/host-members.md`, "What an inspector asks"), in its Worker. The page answers
+what only it knows: which element is at a point, where an element is, the
+highlight and the screenshot. The Worker loads its half of the inspector
+(`dist/engine-worker/inspector.js`) with the first question a session asks. Each
+method asks the engine at most once, so its answer, and that of an edit with all
+edits of the call, is of one moment. The answers are the card's:
 
 - **Names** are the Lynx tags as the engine gives them (`view`, `text`, `raw-text`;
   `input` for an `x-input`), in `nodeName` as in `localName`, where web-core has
@@ -400,7 +403,12 @@ page has only what the engine draws, so the card is read from the engine
   refused with -32000.
 - **Invalid parameters** are refused with -32602 where web-core answers with the
   error of the code they reach.
-- **`Overlay.highlightNode`** takes CDP's `paddingColor` and `marginColor` too.
+- **`Overlay.highlightNode`** takes CDP's `paddingColor` and `marginColor` too. The
+  widths of the margin, the border and the padding are asked for again after each
+  flush, so they are drawn a message later than the box, which is read from the
+  element in every frame.
+- **`dispose()`** returns before the sheets of the session are out of the page: the
+  engine removes them when it hears of it. web-core removes them in the call.
 - **`Page.captureScreenshot`** takes one picture at a time.
 
 ## Behaviour of the shell that differs in detail
@@ -1068,6 +1076,9 @@ page has only what the engine draws, so the card is read from the engine
     import carries `webpackIgnore` and `@vite-ignore` (built with webpack 5.113,
     rspack 2.3.7 and Vite 7.3.6, 2026-12-24). One that merged the glue into a
     chunk would give every instance the variables of the first.
+  - The Worker's half of the inspector, `dist/engine-worker/inspector.js`, is a
+    plain dynamic import of the Worker's file, made for a page that uses the
+    `./cdp` entry alone.
   - A page's Content Security Policy must allow the Worker (`worker-src`). What the
     Worker does is governed by the policy its own file is served with: that one
     must allow the import (`script-src`), `'wasm-unsafe-eval'` and, for the card's

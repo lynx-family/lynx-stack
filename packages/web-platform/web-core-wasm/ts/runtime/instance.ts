@@ -533,8 +533,15 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   get inspectedCard(): InspectedCard | undefined {
-    // An inspector reads the engine in the call, which no message can answer.
-    return undefined;
+    if (!this.#loaded || this.#stopped) return undefined;
+    return {
+      ask: (call, ...args) =>
+        this.#engine.request('inspect', call, args) as ReturnType<
+          InspectedCard['ask']
+        > as Promise<never>,
+      idOf: (target) => this.#applier.idOf(target),
+      elementOf: (id) => this.#applier.elementOf(id),
+    };
   }
 
   /** Ends the card: the engine's Worker ends the main-thread script first and the background script after it, as in web-core. */
@@ -929,6 +936,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         }),
       );
     }
+    this.#host.inspector?.flushed?.();
   }
 
   #reportHeight(): void {

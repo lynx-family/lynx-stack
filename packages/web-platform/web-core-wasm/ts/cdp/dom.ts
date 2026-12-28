@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The DOM domain: the card's tree, read from the engine, and the ids the other
-// domains take.
+// The DOM domain: the card's tree, which the engine's Worker answers
+// (`ts/shared/inspector-calls.ts`), and the ids the other domains take.
 //
 // The page has plain elements where the card has its own, and nothing for a
 // text node, a `raw-text` or what is not displayed, so the page is asked only
@@ -14,11 +14,18 @@
 // then empty. It has a key of its own and not the engine's number, since there
 // is no engine then.
 
-import { splitRecord } from '../builtins/record.ts';
+import {
+  checkNumber,
+  fail,
+  invalid,
+  NO_NODE,
+  NOT_AN_ELEMENT,
+} from '../shared/cdp-params.ts';
 import type { InspectedCard } from '../shared/inspected-card.ts';
+import type { InspectedNode } from '../shared/inspector-calls.ts';
+import { ask } from './ask.ts';
 import { boxModelOf, contentBox } from './box-model.ts';
 import { NodeIds } from './node-ids.ts';
-import { checkNumber, fail, invalid } from './params.ts';
 import type {
   CDPNode,
   CDPParams,
@@ -28,8 +35,6 @@ import type {
 } from './types.ts';
 import type { InspectableView } from './view.ts';
 
-type EngineReads = InspectedCard['engine'];
-
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const DOCUMENT_NODE = 9;
@@ -37,7 +42,8 @@ const DOCUMENT_NODE = 9;
 /** The key of the document, which is no node number. */
 const DOCUMENT = -1;
 
-const NO_NODE = 'Could not find node with given id';
+/** What an edit is refused with when there is no card, or it is over before the edit. */
+export const NO_CARD = 'No card is shown';
 const NO_NODE_THERE = 'Could not find node at given location';
 
 export interface DomHooks {
@@ -92,34 +98,30 @@ export class DomDomain {
 
   /** The card shown now, for a method that needs one. */
   card(): InspectedCard {
-    return this.view.inspectedCard ?? fail('No card is shown');
+    return this.view.inspectedCard ?? fail(NO_CARD);
   }
 
-  /** The engine's number of the element `params` names. */
+  /** The engine's number of the element `params` names; the engine refuses what is no element, or is gone. */
   element({ nodeId, backendNodeId }: NodeReference): number {
     const id = nodeId ?? backendNodeId;
     if (id === undefined || (backendNodeId ?? id) !== id) return fail(NO_NODE);
     const node = this.#ids.nodeOf(id) ?? fail(NO_NODE);
-    let type = DOCUMENT_NODE;
-    if (node !== DOCUMENT) {
-      const { engine } = this.view.inspectedCard ?? fail(NO_NODE);
-      try {
-        type = engine.nodeType(node);
-      } catch {
-        // The engine throws for the number of a node that is gone.
-        return fail(NO_NODE);
-      }
-    }
-    return type === ELEMENT_NODE ? node : fail('Node is not an Element');
+    if (node === DOCUMENT) return fail(NOT_AN_ELEMENT);
+    return node;
   }
 
-  getDocument(
+  async getDocument(
     { depth = 1, pierce = false }: NonNullable<CDPParams<'DOM.getDocument'>>,
-  ): CDPResult<'DOM.getDocument'> {
+  ): Promise<CDPResult<'DOM.getDocument'>> {
     if (!Number.isInteger(depth)) {
       invalid('Invalid parameters: depth must be an integer');
     }
-    const engine = this.view.inspectedCard?.engine;
+    const page = await ask(
+      this.view.inspectedCard,
+      'tree',
+      depth > 0 ? depth - 1 : depth,
+      pierce,
+    );
     const nodeId = this.#ids.idOf(DOCUMENT);
     return {
       root: {
@@ -129,13 +131,10 @@ export class DomDomain {
         nodeName: '#document',
         localName: '',
         nodeValue: '',
-        ...(engine === undefined
-          ? this.#children([], depth, () => fail(NO_NODE))
-          : this.#children(
-            [engine.createPage()],
-            depth,
-            (child, below) => this.#node(engine, child, below, pierce, nodeId),
-          )),
+        childNodeCount: page === undefined ? 0 : 1,
+        ...(depth === 0 ? {} : {
+          children: page === undefined ? [] : [this.#node(page, nodeId)],
+        }),
         documentURL: this.view.url || document.URL,
         baseURL: document.baseURI,
         xmlVersion: '',
@@ -143,122 +142,65 @@ export class DomDomain {
     };
   }
 
-  getNodeForLocation(
+  async getNodeForLocation(
     { x, y, includeUserAgentShadowDOM = false }: CDPParams<
       'DOM.getNodeForLocation'
     >,
-  ): CDPResult<'DOM.getNodeForLocation'> {
+  ): Promise<CDPResult<'DOM.getNodeForLocation'>> {
     checkNumber(x, 'x');
     checkNumber(y, 'y');
     const card = this.view.inspectedCard;
     const root = this.view.shadowRoot;
     if (card === undefined || root === null) return fail(NO_NODE_THERE);
     const { left, top } = contentBox(this.view);
-    for (const element of root.elementsFromPoint(left + x, top + y)) {
-      const wire = card.idOf(element);
-      let node = wire === null ? undefined : card.engine.nodeOf(wire);
-      if (node === undefined) continue;
-      if (!includeUserAgentShadowDOM) {
-        for (const above of ancestry(card.engine, node)) {
-          node = card.engine.shadowHost(above) ?? node;
-        }
-      }
-      const nodeId = this.#ids.idOf(node);
-      return { backendNodeId: nodeId, frameId: this.frameId, nodeId };
-    }
-    return fail(NO_NODE_THERE);
+    const wires = root.elementsFromPoint(left + x, top + y)
+      .map((element) => card.idOf(element))
+      .filter((wire) => wire !== null);
+    const node = await ask(card, 'locate', wires, includeUserAgentShadowDOM)
+      ?? fail(NO_NODE_THERE);
+    const nodeId = this.#ids.idOf(node);
+    return { backendNodeId: nodeId, frameId: this.frameId, nodeId };
   }
 
-  getBoxModel(
+  async getBoxModel(
     params: CDPParams<'DOM.getBoxModel'>,
-  ): CDPResult<'DOM.getBoxModel'> {
+  ): Promise<CDPResult<'DOM.getBoxModel'>> {
     const node = this.element(params);
-    return { model: boxModelOf(this.card(), node, this.view) };
+    const card = this.view.inspectedCard;
+    const { numbers, wire } = await ask(card, 'box', node) ?? fail(NO_NODE);
+    if (typeof numbers === 'string') return fail(numbers);
+    const drawn = wire === undefined ? undefined : card?.elementOf(wire);
+    return { model: boxModelOf(numbers, drawn, this.view) };
   }
 
   readonly #loaded = (): void => {
     this.reset(true);
   };
 
-  #children(
-    nodes: ArrayLike<number>,
-    depth: number,
-    describe: (node: number, depth: number) => CDPNode,
-  ): Pick<CDPNode, 'childNodeCount' | 'children'> {
-    if (depth === 0) return { childNodeCount: nodes.length };
-    const below = depth > 0 ? depth - 1 : -1;
-    return {
-      childNodeCount: nodes.length,
-      children: Array.from(nodes, (node) => describe(node, below)),
-    };
-  }
-
   #node(
-    engine: EngineReads,
-    node: number,
-    depth: number,
-    pierce: boolean,
+    { node, type, name, text, attributes, childCount, children, shadowRoot }:
+      InspectedNode,
     parentId: number,
   ): CDPNode {
-    const nodeType = engine.nodeType(node);
     const nodeId = this.#ids.idOf(node);
-    const common = { nodeId, backendNodeId: nodeId, parentId, nodeType };
-    if (nodeType === TEXT_NODE) {
-      return {
-        ...common,
-        nodeName: '#text',
-        localName: '',
-        nodeValue: engine.nodeText(node) ?? '',
-      };
+    const common = { nodeId, backendNodeId: nodeId, parentId, nodeType: type };
+    if (type === TEXT_NODE) {
+      return { ...common, nodeName: '#text', localName: '', nodeValue: text };
     }
-    const children = this.#children(
-      engine.childNodeIds(node),
-      depth,
-      (child, below) => this.#node(engine, child, below, pierce, nodeId),
-    );
-    if (nodeType !== ELEMENT_NODE) {
-      return {
-        ...common,
-        nodeName: '#document-fragment',
-        localName: '',
-        nodeValue: '',
-        ...children,
-        shadowRootType: 'user-agent',
-      };
-    }
-    const name = engine.tagName(node);
-    const shadowRoot = pierce ? engine.shadowRoot(node) : undefined;
+    const element = type === ELEMENT_NODE;
     return {
       ...common,
-      nodeName: name,
+      nodeName: element ? name : '#document-fragment',
       localName: name,
       nodeValue: '',
-      ...children,
-      attributes: splitRecord(engine.attributeNames(node)).flatMap((
-        attribute,
-      ) => [attribute, engine.getAttribute(node, attribute) ?? '']),
+      childNodeCount: childCount,
+      ...(children === undefined ? {} : {
+        children: children.map((child) => this.#node(child, nodeId)),
+      }),
+      ...(element ? { attributes } : { shadowRootType: 'user-agent' }),
       ...(shadowRoot === undefined ? {} : {
-        shadowRoots: [this.#node(engine, shadowRoot, depth, pierce, nodeId)],
+        shadowRoots: [this.#node(shadowRoot, nodeId)],
       }),
     };
   }
-}
-
-/** `node` and what it is inside of, the host after its shadow root, to the document or the end of a detached tree. */
-export function* ancestry(
-  engine: EngineReads,
-  node: number,
-): Generator<number, void> {
-  for (
-    let at: number | undefined = node;
-    at !== undefined;
-    at = engine.shadowHost(at) ?? engine.parentNode(at)
-  ) yield at;
-}
-
-/** Whether `node` is in the card's document. */
-export function isConnected(engine: EngineReads, node: number): boolean {
-  let last = node;
-  for (const above of ancestry(engine, node)) last = above;
-  return engine.nodeType(last) === DOCUMENT_NODE;
 }

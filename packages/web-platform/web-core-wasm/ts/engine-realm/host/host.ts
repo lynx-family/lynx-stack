@@ -45,6 +45,7 @@ import {
 import type {
   AnimationKeyframe,
   BundleSections,
+  CardRequests,
   ControlAnimationMessage,
   ElementRect,
   ElementRectResultMessage,
@@ -340,31 +341,9 @@ export function replaceEntrySheet(styleInfo: Uint8Array): void {
   flushNow();
 }
 
-/** `CardRequests.createInspectorSheet`. */
-export function createInspectorSheet(css: string): number {
-  const sheet = engine().createInspectorSheet(css);
-  flushNow();
-  return sheet;
-}
-
-/** `CardRequests.replaceInspectorSheet`. */
-export function replaceInspectorSheet(sheet: number, css: string): void {
-  engine().replaceInspectorSheet(sheet, css);
-  flushNow();
-}
-
-/** `CardRequests.removeInspectorSheet`. */
-export function removeInspectorSheet(sheet: number): void {
-  engine().removeInspectorSheet(sheet);
-  flushNow();
-}
-
-/** `CardRequests.setInlineStyleText`: by the attribute, whose text the engine keeps as written; a blank text removes it. */
-export function setInlineStyleText(node: number, css: string): void {
-  if (css.trim() === '') engine().removeAttribute(node, 'style');
-  else engine().setAttribute(node, 'style', css);
-  flushNow();
-}
+/** `CardRequests.inspect`. */
+export const inspect: CardRequests['inspect'] = (call, args) =>
+  cardHost.inspect({ engine: engine(), flush: flushNow }, call, args);
 
 const frameDemand = createFrameDemand((milliseconds) => {
   enter(() => {

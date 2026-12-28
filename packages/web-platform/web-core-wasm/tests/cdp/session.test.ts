@@ -106,6 +106,9 @@ const rejects = (answer: Promise<unknown>, code: number, message = '') =>
     message: expect.stringContaining(message) as string,
   });
 
+/** Lets the calls that nobody waits for reach the card. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
 const columns = (startColumn: number, endColumn: number): SourceRange => ({
   startLine: 0,
   startColumn,
@@ -305,6 +308,25 @@ describe('DOM.getDocument', () => {
   });
 });
 
+it('every read is one call, whatever is under the node', async () => {
+  const { box, card, view, session } = open();
+  const nodeId = await idOf(session, 'view');
+  view.hits = [box, box];
+  card.asked.length = 0;
+  await session.send('DOM.getDocument', { depth: -1, pierce: true });
+  await session.send('DOM.getNodeForLocation', { x: 0, y: 0 });
+  await session.send('DOM.getBoxModel', { nodeId });
+  await session.send('CSS.getComputedStyleForNode', { nodeId });
+  await session.send('CSS.getMatchedStylesForNode', { nodeId });
+  expect(card.asked).toEqual([
+    'tree',
+    'locate',
+    'box',
+    'computedStyle',
+    'styles',
+  ]);
+});
+
 describe('DOM.getNodeForLocation', () => {
   it('asks the page by the content box and answers the engine\'s node', async () => {
     const { box, view, session } = open();
@@ -488,8 +510,8 @@ describe('the CSS domain', () => {
     expect(card.edits).toEqual([
       ['create', ''],
       ['replace', 0, text],
-      ['inline', 'view', 'color: red;'],
-      ['inline', 'view', 'color: red; top: 1rpx'],
+      ['style', 'view', 'color: red;'],
+      ['style', 'view', 'color: red; top: 1rpx'],
       ['replace', 0, '.a { width: 1px }\n.b { height: 3rpx }'],
       ['replace', 0, '.c {}.a { width: 1px }\n.b { height: 3rpx }'],
     ]);
@@ -588,8 +610,47 @@ describe('the CSS domain', () => {
     const other = await session.send('CSS.createStyleSheet');
     expect(other.styleSheetId).not.toBe(styleSheetId);
     session.dispose();
+    await settled();
     expect(card.edits).toEqual([['create', '']]);
     expect(next.edits).toEqual([['create', ''], ['remove', 0]]);
+  });
+
+  it('asks the engine once for an edit with its answer, however many the edits', async () => {
+    const { card, session } = open();
+    const { styleSheetId } = await session.send('CSS.createStyleSheet');
+    const inline = `inline:${String(await idOf(session, 'view'))}`;
+    card.asked.length = 0;
+    await session.send('CSS.setStyleTexts', {
+      edits: [
+        { styleSheetId: inline, range: columns(0, 0), text: 'top: 0;' },
+        { styleSheetId, range: columns(0, 0), text: '.a {}' },
+        { styleSheetId: inline, range: columns(0, 0), text: 'left: 0;' },
+      ],
+    });
+    expect(card.asked).toEqual(['editStyles']);
+  });
+
+  it('makes the edits in the order they are sent, answered or not', async () => {
+    const { session } = open();
+    const styleSheetId = `inline:${String(await idOf(session, 'view'))}`;
+    const insert = (text: string) =>
+      session.send('CSS.setStyleTexts', {
+        edits: [{ styleSheetId, range: columns(0, 0), text }],
+      });
+    const [, second] = await Promise.all([
+      insert('top: 0;'),
+      insert('left: 0;'),
+    ]);
+    expect(second.styles[0]?.cssText).toBe('left: 0;top: 0;color: blue;');
+  });
+
+  it('leaves no sheet when it is disposed before one is answered', async () => {
+    const { card, session } = open();
+    const created = session.send('CSS.createStyleSheet');
+    session.dispose();
+    await created;
+    await settled();
+    expect(card.edits).toEqual([['create', ''], ['remove', 0]]);
   });
 
   it('refuses an edit while no card is shown', async () => {

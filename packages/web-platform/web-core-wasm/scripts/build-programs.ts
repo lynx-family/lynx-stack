@@ -13,7 +13,10 @@
 // parameters are the names `globalThis` and `cardHost`
 // (`ts/engine-realm/card-host.ts`), and is the Worker's module
 // `web-core-wasm:card`. So a call evaluates every module of it anew, over the
-// card's scope, and the Worker is one request.
+// card's scope, and the Worker is one request. The half of the inspector that is
+// next to the engine (`ts/engine-worker/inspector.ts`) is a program beside it,
+// which the Worker imports when a card is first inspected. It is not a chunk of
+// a split build, for which esbuild also moves a helper out of the Worker's file.
 //
 // The program of a card carries the built-ins of `ts/builtins`: each engine
 // name (`web-core-wasm:runtime`) resolves to the source file the directory's
@@ -93,6 +96,8 @@ interface Program {
   bundles?: string[];
   /** What this package has in place of a built-in or a host module, by engine name. */
   hosts?: Record<string, string>;
+  /** The other programs it imports when it needs them: the output, from its own, by the specifier. */
+  imports?: Record<string, string>;
 }
 
 function builtinsModule(program: Program): string {
@@ -161,6 +166,12 @@ function resolver(program: Program): Plugin {
         { filter: /^web-core-wasm:builtins$/ },
         () => ({ path: 'builtins', namespace: 'web-core-wasm' }),
       );
+      for (const [name, file] of Object.entries(program.imports ?? {})) {
+        setup.onResolve(
+          { filter: /^\.\// },
+          (args) => args.path === name ? { path: file, external: true } : null,
+        );
+      }
       setup.onResolve(
         { filter: /^web-core-wasm:card$/ },
         () => ({ path: 'card', namespace: 'web-core-wasm' }),
@@ -262,6 +273,12 @@ const programs: Program[] = [
     entry: 'ts/engine-worker/index.ts',
     as: 'module',
     outfile: 'dist/engine-worker/index.js',
+    imports: { './inspector.ts': './inspector.js' },
+  },
+  {
+    entry: 'ts/engine-worker/inspector.ts',
+    as: 'module',
+    outfile: 'dist/engine-worker/inspector.js',
   },
   {
     entry: 'ts/background/index.ts',

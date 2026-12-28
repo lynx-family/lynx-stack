@@ -37,6 +37,7 @@ import { BackgroundThread } from './background-thread.ts';
 import { Containers } from './containers.ts';
 import { EntryStyle } from './entry-style.ts';
 import type { FrameClock } from './frame-clock.ts';
+import type { Inspector } from './inspector.ts';
 import { type EngineInstance, engineInstance } from './instance.ts';
 import { MainThreadModules } from './main-thread-modules.ts';
 import { CardNatives } from './natives.ts';
@@ -92,6 +93,9 @@ export class Card {
   #nextAsked = 1;
   #instance: EngineInstance | undefined;
   #engine: Engine | undefined;
+  #inspector: Inspector | undefined;
+  /** The import of the inspector, while it is under way. */
+  #inspectorLoads: Promise<void> | undefined;
   #closed = false;
 
   constructor(frames: FrameClock, send: Send) {
@@ -125,6 +129,7 @@ export class Card {
       },
       modulesLoaded: () => this.#afterStart().modulesLoaded,
       mainThreadModule: (name) => this.#modules.get(name),
+      inspect: (host, call, args) => this.#inspector!.answer(host, call, args),
       closed: CLOSED,
     });
   }
@@ -142,6 +147,22 @@ export class Card {
     if (this.#closed) return;
     if (message.type === 'mainThreadModules') {
       void this.#modules.set(message.modules);
+      return;
+    }
+    if (message.type === 'request' && this.#inspector === undefined) {
+      this.#loadInspector().then(
+        () => {
+          this.receive(message);
+        },
+        (error: unknown) => {
+          this.#post({
+            type: 'answer',
+            id: message.id,
+            failed: true,
+            value: error,
+          });
+        },
+      );
       return;
     }
     try {
@@ -170,6 +191,18 @@ export class Card {
     if (await this.#started?.background.end()) {
       this.#send({ type: 'backgroundEnded' }, []);
     }
+  }
+
+  /** Imports the inspector, which every request of the page is for. The requests that wait for it keep their order. */
+  #loadInspector(): Promise<void> {
+    this.#inspectorLoads ??= import('./inspector.ts').then(
+      ({ Inspector }) => {
+        this.#inspector = new Inspector();
+      },
+    ).finally(() => {
+      this.#inspectorLoads = undefined;
+    });
+    return this.#inspectorLoads;
   }
 
   #start(message: StartMessage): void {

@@ -48,6 +48,7 @@
     "shared/dispose-deadline.ts",
     "shared/message-time.ts",
     "shared/inspected-card.ts",
+    "shared/inspector-calls.ts",
     "shared/lynx-view-tag.ts",
     "runtime/page-worker-group.ts",
     "runtime/events.ts",

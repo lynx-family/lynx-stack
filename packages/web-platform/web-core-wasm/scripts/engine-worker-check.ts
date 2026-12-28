@@ -1523,14 +1523,19 @@ async function checkInspector(): Promise<void> {
     const [box, field] = Array.from(engine.childNodeIds(page)).slice(-2)
     self.inspected = { engine, page, box, field }
   })()`);
-  /** One of `CardRequests`, as the page's side makes it. */
+  /** One of `InspectorCalls`, as the page's side makes it. */
   let asked = 0;
   const request = async <T>(call: string, ...args: unknown[]): Promise<T> => {
     asked += 1;
     const id = -asked;
     await evaluate(
       `engineOf('inspected').deliverToEngine(${
-        JSON.stringify({ type: 'request', id, call, args })
+        JSON.stringify({
+          type: 'request',
+          id,
+          call: 'inspect',
+          args: [call, args],
+        })
       })`,
     );
     const answer =
@@ -1538,11 +1543,11 @@ async function checkInspector(): Promise<void> {
         String(id)
       })`;
     await waitFor(`${answer} !== undefined`, `the answer to ${call}`);
-    const { failed, value } = await evaluate<{ failed: boolean; value: T }>(
-      answer,
-    );
-    check(!failed, `${call} does not throw`);
-    return value;
+    const { failed, value } = await evaluate<
+      { failed: boolean; value: { value: T } }
+    >(answer);
+    check(!failed && !('refused' in value), `${call} is not refused`);
+    return value.value;
   };
   same(
     await inWorker(`(() => {
@@ -1583,8 +1588,10 @@ async function checkInspector(): Promise<void> {
     'the box model is 34 numbers, and what names nothing throws',
   );
 
-  const sheet = await request<number>(
-    'createInspectorSheet',
+  const sheet = await request<number>('createSheet');
+  await request(
+    'setSheetText',
+    sheet,
     '.other {} .box { opacity: 0.5; width: 60px !important }',
   );
   await waitFor(
@@ -1613,21 +1620,30 @@ async function checkInspector(): Promise<void> {
     'and a rule of the engine without a sheet first',
   );
 
-  await request('replaceInspectorSheet', sheet, '.box { opacity: 0.25 }');
+  await request('setSheetText', sheet, '.box { opacity: 0.25 }');
   await waitFor(`${drawn} === '40 0.25'`, 'its other text is drawn');
   const text = 'position: absolute;  width: 50px !important';
-  await request(
-    'setInlineStyleText',
-    await inWorker(`inspected.box`),
-    text,
+  const box = await inWorker<number>(`inspected.box`);
+  const before = await inWorker<string>(
+    `inspected.engine.getAttribute(inspected.box, 'style')`,
   );
+  await request('editStyles', [{
+    target: { node: box },
+    range: {
+      startLine: 0,
+      startColumn: 0,
+      endLine: 0,
+      endColumn: before.length,
+    },
+    text,
+  }]);
   await waitFor(`${drawn} === '50 0.25'`, 'an inline style is drawn');
   same(
     await inWorker(`inspected.engine.getAttribute(inspected.box, 'style')`),
     text,
     'and read as it was written',
   );
-  await request('removeInspectorSheet', sheet);
+  await request('removeSheets', [sheet]);
   await waitFor(`${drawn} === '50 1'`, 'a removed sheet is gone');
   same(await evaluate(`errors`), [], 'no error of the inspected view');
   await close('inspected');

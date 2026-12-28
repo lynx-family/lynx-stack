@@ -6,45 +6,28 @@
 // inspector is a program of its own and shares no module instance with the
 // client, so it reaches the card through the element: `inspectedCard` of
 // `ts/client/lynx-view.ts` answers this object.
+//
+// The card's tree and styles are in the engine's Worker and are asked for
+// (`inspector-calls.ts`). An answer comes after the flushes posted before it are
+// applied, so what the page has then is what the answer is of.
 
-import type { Engine } from '../engine/web_core_wasm.js';
-import type { CardRequests } from '../runtime/protocol.ts';
+import type { InspectorAnswer, InspectorCalls } from './inspector-calls.ts';
 
 export interface InspectedCard {
-  /** Read directly, between the calls of the card's program; the answers are those of the last flush. */
-  engine: Pick<
-    Engine,
-    | 'attributeNames'
-    | 'boxModel'
-    | 'childNodeIds'
-    | 'createPage'
-    | 'getAttribute'
-    | 'getComputedStyleMap'
-    | 'inspectorSheetRule'
-    | 'matchedStyles'
-    | 'nodeOf'
-    | 'nodeText'
-    | 'nodeType'
-    | 'parentNode'
-    | 'shadowHost'
-    | 'shadowRoot'
-    | 'tagName'
-    | 'wireId'
-  >;
-  /** The edits, each of which flushes. */
-  calls: Pick<
-    CardRequests,
-    | 'createInspectorSheet'
-    | 'removeInspectorSheet'
-    | 'replaceInspectorSheet'
-    | 'setInlineStyleText'
-  >;
+  /** Makes one call; no answer when the card is over before it. */
+  ask<Call extends keyof InspectorCalls>(
+    call: Call,
+    ...args: Parameters<InspectorCalls[Call]>
+  ): Promise<InspectorAnswer<ReturnType<InspectorCalls[Call]>> | undefined>;
   /** The wire id of the engine's node an element of the page draws, or is inside of. */
   idOf(target: Node): number | null;
   elementOf(id: number): HTMLElement | undefined;
 }
 
-/** What an inspector sets on the view, which calls it once a card is disposed. */
+/** What an inspector sets on the view. */
 export interface InspectorHook {
+  /** A card was disposed. */
   reset(notify?: boolean): void;
+  /** A flush was applied. */
+  flushed?(): void;
 }

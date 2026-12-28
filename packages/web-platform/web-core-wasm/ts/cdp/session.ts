@@ -5,10 +5,14 @@
 // A session of the Chrome DevTools Protocol with one `LynxViewElement`: an object in
 // the page, without a transport or JSON text.
 //
-// `send` runs a method before it returns, so its reads are of one moment, and a
-// throw is the rejection. The session is told of the end of a card by the
-// `inspector` it sets on the view, and of the next card by the view's `load`.
+// The card's tree and styles are in the engine's Worker. What a method reads or
+// changes there is one call, whose reads are of one moment, and the calls are
+// answered in the order of `send`. The session is told of the end of a card, and
+// of each flush the page has applied, by the `inspector` it sets on the view,
+// and of the next card by the view's `load`, which comes with the flush of its
+// first screen.
 
+import type { InspectorHook } from '../shared/inspected-card.ts';
 import { CssDomain } from './css.ts';
 import { DomDomain } from './dom.ts';
 import { OverlayDomain } from './overlay.ts';
@@ -38,7 +42,7 @@ export class LynxCDPSession {
   readonly #handlers: ReadonlyMap<string, (params: never) => unknown>;
   readonly #domains: readonly { dispose(): void }[];
   readonly #listeners = new Map<string, Set<(params: never) => void>>();
-  readonly #inspector: { reset(notify?: boolean): void };
+  readonly #inspector: InspectorHook;
   #disposed = false;
 
   constructor(lynxView: HTMLElement) {
@@ -89,6 +93,9 @@ export class LynxCDPSession {
       reset: (notify = true) => {
         dom.reset(notify);
       },
+      flushed: () => {
+        overlay.flushed();
+      },
     };
     view.inspector = this.#inspector;
   }
@@ -128,7 +135,7 @@ export class LynxCDPSession {
     this.#listeners.get(event)?.delete(listener);
   }
 
-  /** Ends the session: its highlight, its capture and the sheets it created go. A second call does nothing. */
+  /** Ends the session: its highlight and its capture go, and the sheets it created once the engine has heard of it. A second call does nothing. */
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;

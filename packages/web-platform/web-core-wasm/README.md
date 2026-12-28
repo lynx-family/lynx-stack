@@ -20,9 +20,9 @@ of a shown card (`ts/engine-worker/entry-style.ts`), not that of a lazy bundle.
 
 The `./cdp` entry (`ts/cdp/`) inspects the card a view shows through methods of the
 Chrome DevTools Protocol, with the interface of `@lynx-js/web-core/cdp`. It is a
-program of its own, which the client does not import, and reads the card from the
-engine. It cannot reach a card while the engine is in a Worker
-(`docs/lynx-view-compat.md`, "The `./cdp` entry"):
+program of its own, which the client does not import, and asks the engine's Worker
+for the card, which then loads a half of the inspector too
+(`ts/engine-worker/inspector.ts`):
 
 ```ts
 import { getCDPSession } from '@lynx-js/web-core-wasm/cdp';

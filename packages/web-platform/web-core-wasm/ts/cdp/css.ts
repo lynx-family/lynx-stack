@@ -7,9 +7,14 @@
 //
 // Every value is the engine's, which has the card's CSS as written. So an edit
 // is Lynx CSS the engine parses, and the text of an inline style is the one the
-// card or an edit gave it. The engine keeps no text of a sheet, so the session
-// keeps that of its own; the card's sheets have none, and a rule of one has no
-// `styleSheetId` and cannot be edited.
+// card or an edit gave it. The engine keeps no text of a sheet. So the text of
+// the card's sheets is not known, and a rule of one has no `styleSheetId` and
+// cannot be edited.
+//
+// Every method is one call to the engine's Worker
+// (`ts/shared/inspector-calls.ts`), an edit with the style it is answered with
+// and all edits of one `CSS.setStyleTexts` too, so what it answers is of one
+// moment. The Worker has the texts of the sheets.
 //
 // `CSS.setStyleTexts` answers the edited rule of such a sheet by its index among
 // the sheet's style rules, which is, as in web-core, the number of `{` before the
@@ -20,19 +25,25 @@
 
 import { splitRecord } from '../builtins/record.ts';
 import {
+  checkObject,
+  checkString,
+  fail,
+  invalid,
+  NO_NODE,
+} from '../shared/cdp-params.ts';
+import type {
+  EditedStyle,
+  InspectedStyles,
+  StyleEdit,
+} from '../shared/inspector-calls.ts';
+import {
   type MatchedRule,
   readDeclarations,
   readMatchedStyles,
   type StyleDeclaration,
 } from '../shared/matched-styles.ts';
-import type { DomDomain } from './dom.ts';
-import {
-  checkObject,
-  checkString,
-  fail,
-  invalid,
-  replaceRange,
-} from './params.ts';
+import { ask } from './ask.ts';
+import { type DomDomain, NO_CARD } from './dom.ts';
 import type {
   CDPParams,
   CDPResult,
@@ -42,12 +53,6 @@ import type {
   RuleMatch,
   StyleSheetOrigin,
 } from './types.ts';
-
-interface CreatedSheet {
-  /** The engine's number of it. */
-  readonly number: number;
-  text: string;
-}
 
 function propertyOf(
   { name, value, important }: StyleDeclaration,
@@ -99,15 +104,12 @@ function ruleMatch(
   };
 }
 
-/** The index of the style rule an edit at the offset `at` is in; 0 before the first. */
-function ruleIndexAt(text: string, at: number): number {
-  return Math.max(0, text.slice(0, at).split('{').length - 2);
-}
-
 export class CssDomain {
   readonly #dom: DomDomain;
-  readonly #sheets = new Map<string, CreatedSheet>();
+  /** The engine's number of each sheet of the session, by its id. */
+  readonly #sheets = new Map<string, number>();
   #created = 0;
+  #disposed = false;
 
   constructor(dom: DomDomain) {
     this.#dom = dom;
@@ -121,12 +123,13 @@ export class CssDomain {
     return {};
   }
 
-  getComputedStyleForNode(
+  async getComputedStyleForNode(
     { nodeId }: CDPParams<'CSS.getComputedStyleForNode'>,
-  ): CDPResult<'CSS.getComputedStyleForNode'> {
+  ): Promise<CDPResult<'CSS.getComputedStyleForNode'>> {
     const node = this.#dom.element({ nodeId });
-    const { engine } = this.#dom.card();
-    const fields = splitRecord(engine.getComputedStyleMap(node, '', 1));
+    const record = await ask(this.#dom.card(), 'computedStyle', node)
+      ?? fail(NO_NODE);
+    const fields = splitRecord(record);
     const computedStyle = [];
     for (let at = 0; at < fields.length; at += 2) {
       computedStyle.push({ name: fields[at]!, value: fields[at + 1]! });
@@ -134,61 +137,64 @@ export class CssDomain {
     return { computedStyle };
   }
 
-  getMatchedStylesForNode(
+  async getMatchedStylesForNode(
     { nodeId }: CDPParams<'CSS.getMatchedStylesForNode'>,
-  ): CDPResult<'CSS.getMatchedStylesForNode'> {
+  ): Promise<CDPResult<'CSS.getMatchedStylesForNode'>> {
     const node = this.#dom.element({ nodeId });
+    const styles = await ask(this.#dom.card(), 'styles', node) ?? fail(NO_NODE);
     const created = new Map(
-      Array.from(this.#sheets, ([id, { number }]) => [number, id]),
+      Array.from(this.#sheets, ([id, number]) => [number, id]),
     );
+    const rules = styles.matched === undefined
+      ? []
+      : readMatchedStyles(styles.matched).rules;
     return {
-      inlineStyle: this.#inlineStyle(node),
-      matchedCSSRules: this.#matched(node).rules.map((rule) =>
+      inlineStyle: this.#inlineStyle(node, styles),
+      matchedCSSRules: rules.map((rule) =>
         ruleMatch(rule, rule.sheet && created.get(rule.sheet.number))
       ),
     };
   }
 
-  createStyleSheet(): CDPResult<'CSS.createStyleSheet'> {
-    const number = this.#dom.card().calls.createInspectorSheet('')
-      ?? fail('No card is shown');
+  async createStyleSheet(): Promise<CDPResult<'CSS.createStyleSheet'>> {
+    const card = this.#dom.card();
+    const number = await ask(card, 'createSheet') ?? fail(NO_CARD);
+    if (this.#disposed) void ask(card, 'removeSheets', [number]);
     this.#created += 1;
     const styleSheetId = `inspector-stylesheet-${String(this.#created)}`;
-    this.#sheets.set(styleSheetId, { number, text: '' });
+    this.#sheets.set(styleSheetId, number);
     return { styleSheetId };
   }
 
-  setStyleSheetText(
+  async setStyleSheetText(
     { styleSheetId, text }: CDPParams<'CSS.setStyleSheetText'>,
-  ): CDPResult<'CSS.setStyleSheetText'> {
+  ): Promise<CDPResult<'CSS.setStyleSheetText'>> {
     checkString(text, 'text');
-    this.#write(this.#sheet(styleSheetId), text);
+    const sheet = this.#sheet(styleSheetId);
+    await ask(this.#dom.card(), 'setSheetText', sheet, text);
     return {};
   }
 
-  setStyleTexts(
+  async setStyleTexts(
     { edits }: CDPParams<'CSS.setStyleTexts'>,
-  ): CDPResult<'CSS.setStyleTexts'> {
+  ): Promise<CDPResult<'CSS.setStyleTexts'>> {
     if (!Array.isArray(edits)) {
       invalid('Invalid parameters: edits must be an array');
     }
-    // The range of an edit is in the text the edits before it leave.
-    const texts = new Map<string, string>();
-    const planned = edits.map((edit) => {
+    const planned = edits.map((edit): StyleEdit => {
       checkObject(edit, 'an edit');
       const { styleSheetId, range, text } = edit;
       checkString(styleSheetId, 'styleSheetId');
       checkString(text, 'text');
-      const target = this.#target(styleSheetId);
-      const next = replaceRange(
-        texts.get(styleSheetId) ?? target.text,
-        range,
-        text,
-      );
-      texts.set(styleSheetId, next.text);
-      return () => target.apply(next.text, next.start);
+      return { target: this.#target(styleSheetId), range, text };
     });
-    return { styles: planned.map((apply) => apply()) };
+    const edited = await ask(this.#dom.card(), 'editStyles', planned)
+      ?? fail(NO_CARD);
+    return {
+      styles: edited.map((state, at) =>
+        this.#editedStyle(state, planned[at]!, edits[at]!.styleSheetId)
+      ),
+    };
   }
 
   /** The card is gone, and its sheets with it. */
@@ -197,67 +203,47 @@ export class CssDomain {
   }
 
   dispose(): void {
+    this.#disposed = true;
     const sheets = [...this.#sheets.values()];
     this.forget();
-    const card = this.#dom.view.inspectedCard;
-    for (const { number } of sheets) card?.calls.removeInspectorSheet(number);
+    if (sheets.length !== 0) {
+      void ask(this.#dom.view.inspectedCard, 'removeSheets', sheets);
+    }
   }
 
-  #sheet(id: string): CreatedSheet {
+  #sheet(id: string): number {
     return this.#sheets.get(id) ?? fail('No style sheet with given id found');
   }
 
-  #write(sheet: CreatedSheet, text: string): void {
-    this.#dom.card().calls.replaceInspectorSheet(sheet.number, text);
-    sheet.text = text;
-  }
-
-  /** What an edit of `styleSheetId` changes: its text now, and how another is applied. */
-  #target(
-    styleSheetId: string,
-  ): { text: string; apply: (text: string, at: number) => CSSStyle } {
+  /** What an edit of `styleSheetId` changes. */
+  #target(styleSheetId: string): StyleEdit['target'] {
     const inline = /^inline:(\d+)$/.exec(styleSheetId);
-    const { engine, calls } = this.#dom.card();
-    if (inline !== null) {
-      const node = this.#dom.element({ nodeId: Number(inline[1]) });
-      return {
-        text: engine.getAttribute(node, 'style') ?? '',
-        apply: (text) => {
-          calls.setInlineStyleText(node, text);
-          return this.#inlineStyle(node);
-        },
-      };
-    }
-    const sheet = this.#sheet(styleSheetId);
-    return {
-      text: sheet.text,
-      apply: (text, at) => {
-        this.#write(sheet, text);
-        const fields = engine.inspectorSheetRule(
-          sheet.number,
-          ruleIndexAt(text, at),
-        );
-        return ruleStyle(
-          styleSheetId,
-          fields === undefined ? [] : readDeclarations(fields),
-        );
-      },
-    };
+    return inline === null
+      ? { sheet: this.#sheet(styleSheetId) }
+      : { node: this.#dom.element({ nodeId: Number(inline[1]) }) };
   }
 
-  #matched(node: number): ReturnType<typeof readMatchedStyles> {
-    const fields = this.#dom.card().engine.matchedStyles(node);
-    return fields === undefined
-      ? { inline: [], rules: [] }
-      : readMatchedStyles(fields);
+  #editedStyle(
+    { element, rule }: EditedStyle,
+    { target }: StyleEdit,
+    styleSheetId: string,
+  ): CSSStyle {
+    return 'node' in target
+      ? this.#inlineStyle(target.node, element!)
+      : ruleStyle(
+        styleSheetId,
+        rule === undefined ? [] : readDeclarations(rule),
+      );
   }
 
-  #inlineStyle(node: number): CSSStyle {
+  #inlineStyle(node: number, { inline, matched }: InspectedStyles): CSSStyle {
     return {
       styleSheetId: `inline:${String(this.#dom.idOf(node))}`,
-      cssProperties: this.#matched(node).inline.map(propertyOf),
+      cssProperties: matched === undefined
+        ? []
+        : readMatchedStyles(matched).inline.map(propertyOf),
       shorthandEntries: [],
-      cssText: this.#dom.card().engine.getAttribute(node, 'style') ?? '',
+      cssText: inline,
     };
   }
 }

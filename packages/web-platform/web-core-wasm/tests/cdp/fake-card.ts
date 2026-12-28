@@ -2,12 +2,16 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// A card without an engine: a tree of plain objects behind the reads and the
-// edits a session gets, and a `LynxViewElement` that is an event target with a
-// place on the page. `scripts/cdp-check.ts` runs a session against the real
-// ones.
+// A card without an engine: a tree of plain objects behind the exports of the
+// engine that `ts/engine-worker/inspector.ts` calls, and a `LynxViewElement` that
+// is an event target with a place on the page. The inspector's half next to the
+// engine is the real one, and what it is asked and answers is cloned as a
+// message would, a task later. `scripts/cdp-check.ts` runs a session against the
+// real engine and view.
 
 import type { InspectableView } from '../../ts/cdp/view.ts';
+import type { InspectorHost } from '../../ts/engine-realm/card-host.ts';
+import { Inspector } from '../../ts/engine-worker/inspector.ts';
 import type { InspectedCard } from '../../ts/shared/inspected-card.ts';
 
 export interface FakeNode {
@@ -44,6 +48,11 @@ export class FakeCard implements InspectedCard {
   /** Each edit as it came, by name. */
   readonly edits: unknown[][] = [];
   readonly #sheets: string[] = [];
+  readonly #inspector = new Inspector();
+  /** The calls of the session, by name. */
+  readonly asked: string[] = [];
+  /** How often an edit was flushed. */
+  flushes = 0;
 
   constructor(page: FakeNode) {
     const document = this.#add({}, 9, {});
@@ -87,7 +96,22 @@ export class FakeCard implements InspectedCard {
     delete this.#entries[this.#numbers.get(node)! - FIRST];
   }
 
-  readonly engine: InspectedCard['engine'] = {
+  readonly ask: InspectedCard['ask'] = async (call, ...args) => {
+    this.asked.push(call);
+    const given = structuredClone(args);
+    await new Promise((resolve) => setTimeout(resolve));
+    const host = {
+      engine: this.#engine,
+      flush: () => {
+        this.flushes += 1;
+      },
+    };
+    return structuredClone(
+      this.#inspector.answer(host, call, given),
+    ) as Awaited<ReturnType<InspectedCard['ask']>> as never;
+  };
+
+  readonly #engine: InspectorHost['engine'] = {
     attributeNames: (node) =>
       record(Object.keys(this.#entry(node).node.attributes ?? {})),
     boxModel: (node) => {
@@ -122,9 +146,6 @@ export class FakeCard implements InspectedCard {
     tagName: (node) => this.#entry(node).node.tag ?? '',
     wireId: (node) =>
       this.#entry(node).node.drawn === undefined ? undefined : node - FIRST,
-  };
-
-  readonly calls: InspectedCard['calls'] = {
     createInspectorSheet: (css) => {
       this.edits.push(['create', css]);
       return this.#sheets.push(css) - 1;
@@ -136,11 +157,16 @@ export class FakeCard implements InspectedCard {
     removeInspectorSheet: (sheet) => {
       this.edits.push(['remove', sheet]);
     },
-    setInlineStyleText: (node, css) => {
+    setAttribute: (node, name, value) => {
       const entry = this.#entry(node).node;
-      const { style: _style, ...others } = entry.attributes ?? {};
-      entry.attributes = css.trim() === '' ? others : { ...others, style: css };
-      this.edits.push(['inline', entry.tag, css]);
+      entry.attributes = { ...entry.attributes, [name]: value };
+      this.edits.push([name, entry.tag, value]);
+    },
+    removeAttribute: (node, name) => {
+      const entry = this.#entry(node).node;
+      const { [name]: _removed, ...others } = entry.attributes ?? {};
+      entry.attributes = others;
+      this.edits.push([name, entry.tag]);
     },
   };
 

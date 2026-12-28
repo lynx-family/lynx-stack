@@ -14,8 +14,13 @@
 // other. One that was asked for before the domain was disabled fails, and a
 // capture granted after that is stopped at once.
 
+import {
+  checkNumber,
+  checkObject,
+  fail,
+  invalid,
+} from '../shared/cdp-params.ts';
 import { contentBox } from './box-model.ts';
-import { checkNumber, checkObject, fail, invalid } from './params.ts';
 import {
   type CaptureScreenshotParams,
   type CaptureScreenshotResult,

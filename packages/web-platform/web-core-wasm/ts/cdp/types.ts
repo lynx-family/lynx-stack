@@ -12,6 +12,11 @@
 // padding and the margin too. A `slot` has no `distributedNodes`, which the
 // engine does not answer.
 
+import type { SourceRange } from '../shared/inspector-calls.ts';
+
+export { CDPProtocolError } from '../shared/cdp-params.ts';
+export type { SourceRange } from '../shared/inspector-calls.ts';
+
 /** The x and y of four corners, from the top left one clockwise, in CSS pixels from the content box of the `LynxViewElement`. */
 export type Quad = [
   number,
@@ -64,14 +69,6 @@ export interface BoxModel {
   /** The size of the border box, rounded. */
   width: number;
   height: number;
-}
-
-/** Zero-based lines and columns, in UTF-16 units. */
-export interface SourceRange {
-  startLine: number;
-  startColumn: number;
-  endLine: number;
-  endColumn: number;
 }
 
 export interface CSSComputedStyleProperty {
@@ -225,17 +222,6 @@ export type CaptureScreenshotResult = CDPResult<'Page.captureScreenshot'>;
 export interface CDPEventMap {
   /** A card has loaded: every node id given before is refused from here. */
   'DOM.documentUpdated': EmptyResult;
-}
-
-/** The protocol's error: -32000 for what cannot be answered, -32601 for a method that is none, -32602 for invalid parameters. */
-export class CDPProtocolError extends Error {
-  readonly code: number;
-
-  constructor(message: string, code = -32000) {
-    super(message);
-    this.name = 'CDPProtocolError';
-    this.code = code;
-  }
 }
 
 /** The attribute of the highlight's element, which is a child of the page's document element. */

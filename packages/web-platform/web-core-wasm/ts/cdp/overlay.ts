@@ -6,14 +6,19 @@
 // everything else. It stands at the content box of the view, so what is drawn
 // in it has the protocol's coordinates.
 //
-// The card scrolls and changes without the session hearing of it, so the
-// highlight is drawn again in every frame, by the rule of `DOM.getBoxModel`. It
-// ends when that has no answer any more: the node is gone or has no box, or its
-// id was dropped.
+// The browser scrolls and moves the element of the node without the session
+// hearing of it, so the highlight is drawn again in every frame, by the rule of
+// `DOM.getBoxModel`. The widths of the margin, the border and the padding are
+// the engine's and change with a flush alone, so they are asked for again after
+// each one. While an answer is under way the flushes that come are answered by
+// one more question. The highlight ends when there is no box any more: the node
+// is gone or has none, or its id was dropped.
 
-import { contentBox } from './box-model.ts';
-import { type DomDomain, isConnected } from './dom.ts';
-import { checkObject, fail } from './params.ts';
+import { checkObject, fail, NO_NODE } from '../shared/cdp-params.ts';
+import type { InspectedBox } from '../shared/inspector-calls.ts';
+import { ask } from './ask.ts';
+import { boxModelOf, contentBox } from './box-model.ts';
+import type { DomDomain } from './dom.ts';
 import {
   type CDPParams,
   CDP_OVERLAY_ATTRIBUTE,
@@ -50,10 +55,23 @@ function ring(outer: Quad, inner: Quad): string {
   return `M${outer.join(' ')}Z M${inner.join(' ')}Z`;
 }
 
+/** The highlight that is shown, and what the engine last said of its node. */
+interface Highlight {
+  svg: SVGElement;
+  node: number;
+  box: InspectedBox;
+  /** An answer is under way. */
+  asking: boolean;
+  /** A flush was applied since it was asked for. */
+  stale: boolean;
+}
+
 export class OverlayDomain {
   readonly #dom: DomDomain;
-  #svg: SVGElement | undefined;
+  #shown: Highlight | undefined;
   #frame = 0;
+  /** Counts what shows or hides a highlight, so an answer that comes after a later one shows nothing. */
+  #turn = 0;
 
   constructor(dom: DomDomain) {
     this.#dom = dom;
@@ -72,19 +90,30 @@ export class OverlayDomain {
   }
 
   hideHighlight(): EmptyResult {
+    this.#turn += 1;
     cancelAnimationFrame(this.#frame);
-    this.#svg?.remove();
-    this.#svg = undefined;
+    this.#shown?.svg.remove();
+    this.#shown = undefined;
     return {};
   }
 
-  highlightNode(params: CDPParams<'Overlay.highlightNode'>): EmptyResult {
+  /** A flush of the card was applied. */
+  flushed(): void {
+    if (this.#shown !== undefined) void this.#askAgain(this.#shown);
+  }
+
+  async highlightNode(
+    params: CDPParams<'Overlay.highlightNode'>,
+  ): Promise<EmptyResult> {
     const { highlightConfig: config } = params;
     checkObject(config, 'highlightConfig');
     const node = this.#dom.element(params);
-    const { engine } = this.#dom.card();
+    this.#turn += 1;
+    const turn = this.#turn;
+    const box = await ask(this.#dom.card(), 'box', node) ?? fail(NO_NODE);
+    if (turn !== this.#turn) return {};
     this.hideHighlight();
-    if (!isConnected(engine, node)) fail('Node is detached from document');
+    if (!box.connected) fail('Node is detached from document');
 
     const svg = document.createElementNS(SVG, 'svg') as SVGElement;
     svg.setAttribute(CDP_OVERLAY_ATTRIBUTE, 'true');
@@ -112,16 +141,17 @@ export class OverlayDomain {
         'font-size': '11',
       })
       : undefined;
-    const name = engine.tagName(node);
 
     const draw = (): void => {
-      let model;
-      try {
-        ({ model } = this.#dom.getBoxModel(params));
-      } catch {
+      const { numbers, wire, name } = shown.box;
+      if (typeof numbers === 'string') {
         this.hideHighlight();
         return;
       }
+      const drawn = wire === undefined
+        ? undefined
+        : this.#dom.view.inspectedCard?.elementOf(wire);
+      const model = boxModelOf(numbers, drawn, this.#dom.view);
       const { left, top, right, bottom } = contentBox(this.#dom.view);
       svg.style.left = `${String(left)}px`;
       svg.style.top = `${String(top)}px`;
@@ -142,9 +172,34 @@ export class OverlayDomain {
       }
       this.#frame = requestAnimationFrame(draw);
     };
-    this.#svg = svg;
+    const shown: Highlight = { svg, node, box, asking: false, stale: false };
+    this.#shown = shown;
     document.documentElement.append(svg);
     draw();
     return {};
+  }
+
+  async #askAgain(shown: Highlight): Promise<void> {
+    if (shown.asking) {
+      shown.stale = true;
+      return;
+    }
+    shown.asking = true;
+    let box: InspectedBox | undefined;
+    try {
+      box = await ask(this.#dom.view.inspectedCard, 'box', shown.node);
+    } catch {
+      // The node is gone.
+    }
+    shown.asking = false;
+    if (this.#shown !== shown) return;
+    if (box === undefined) {
+      this.hideHighlight();
+      return;
+    }
+    shown.box = box;
+    if (!shown.stale) return;
+    shown.stale = false;
+    await this.#askAgain(shown);
   }
 }

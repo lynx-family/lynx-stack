@@ -121,11 +121,12 @@ native-module ES modules (`lynx:<name>`); canvas.
 ## What an inspector asks
 
 These exports of the engine (`src/binding/inspect.rs`) are no host members: no
-built-in calls them. They are for the inspector on the page (`ts/cdp/`), which gets
-the engine from the view's `inspectedCard` (`ts/shared/inspected-card.ts`). That
-answers `undefined` for now, since the engine is in a Worker. It names a node by the node number the members above use, and
-reads with `createPage`, `tagName`, `attributeNames`, `getAttribute`, `parentNode`,
-`wireId` and `getComputedStyleMap` of them too.
+built-in calls them. They are for the inspector, whose half in the engine's Worker
+(`ts/engine-worker/inspector.ts`) answers what the half on the page (`ts/cdp/`)
+asks through the view's `inspectedCard` (`ts/shared/inspected-card.ts`,
+`ts/shared/inspector-calls.ts`). It names a node by the node number the members
+above use, and reads with `createPage`, `tagName`, `attributeNames`,
+`getAttribute`, `parentNode`, `wireId` and `getComputedStyleMap` of them too.
 
 | Export                                                                  | Answer                                                                                                             |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -140,11 +141,11 @@ reads with `createPage`, `tagName`, `attributeNames`, `getAttribute`, `parentNod
 The text a card shows is mostly no text node: `raw-text` is an element with a
 `text` attribute. The text nodes are those of a text field's shadow tree.
 
-An edit changes the page, so it goes through the engine's program:
-`CardRequests.createInspectorSheet`, `replaceInspectorSheet`,
-`removeInspectorSheet` and `setInlineStyleText`, which sets the `style`
-attribute or, for a blank text, removes it, each flush after the change. An inspector sheet stands after the
-sheets mounted before it.
+A question is an entry of its own into the engine's program, in its turn
+(`CardRequests.inspect`). One that edits flushes after the change and reads what it
+answers in the same entry. An edit of an inline style sets the `style` attribute
+or, for a blank text, removes it. An inspector sheet stands after the sheets
+mounted before it.
 
 ## Loads
 

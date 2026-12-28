@@ -135,10 +135,7 @@ export const requests: CardCalls = {
     host.call(() => runtime('__WebCoreWasmAnswerQuery')(request)),
   installContainer: host.installContainer,
   replaceEntrySheet: host.replaceEntrySheet,
-  createInspectorSheet: host.createInspectorSheet,
-  replaceInspectorSheet: host.replaceInspectorSheet,
-  removeInspectorSheet: host.removeInspectorSheet,
-  setInlineStyleText: host.setInlineStyleText,
+  inspect: host.inspect,
   evaluateComponent(url, name) {
     host.call(() => {
       runtime('__WebCoreWasmEvaluateComponent')(url, name);

@@ -35,6 +35,7 @@
     "../shared/realm-host.ts",
     "../shared/background-calls.ts",
     "../shared/describe.ts",
+    "../shared/inspector-calls.ts",
     "../shared/message-time.ts",
     "../runtime/protocol.ts",
     "../runtime/main-thread-methods.ts",

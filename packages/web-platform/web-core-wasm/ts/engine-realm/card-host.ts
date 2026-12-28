@@ -55,6 +55,35 @@ export interface BackgroundThreadCalls extends BackgroundCalls {
   sendNativeModuleEvent(module: string, data: unknown): void;
 }
 
+/** What the inspector has of the card: its engine, and a flush of what an edit changed. */
+export interface InspectorHost {
+  engine: Pick<
+    Engine,
+    | 'attributeNames'
+    | 'boxModel'
+    | 'childNodeIds'
+    | 'createInspectorSheet'
+    | 'createPage'
+    | 'getAttribute'
+    | 'getComputedStyleMap'
+    | 'inspectorSheetRule'
+    | 'matchedStyles'
+    | 'nodeOf'
+    | 'nodeText'
+    | 'nodeType'
+    | 'parentNode'
+    | 'removeAttribute'
+    | 'removeInspectorSheet'
+    | 'replaceInspectorSheet'
+    | 'setAttribute'
+    | 'shadowHost'
+    | 'shadowRoot'
+    | 'tagName'
+    | 'wireId'
+  >;
+  flush(): void;
+}
+
 export interface CardHost {
   natives: Natives;
   /** Sends the page a message of this card. */
@@ -82,6 +111,11 @@ export interface CardHost {
   mainThreadModule(name: string): unknown;
   /** `Engine.checkFinish`, the one function of the glue that needs no engine. */
   checkFinish(duration: number, iterations: number): string | undefined;
+  /** Answers a call of an inspector; the Worker has imported what does before it hands the program such a request. */
+  inspect(
+    host: InspectorHost,
+    ...request: Parameters<CardRequests['inspect']>
+  ): ReturnType<CardRequests['inspect']>;
   /** What a call of the engine throws once the card is closed, which nobody reports. */
   closed: Error;
 }
