@@ -470,7 +470,11 @@ impl TextBlock {
         width - metrics.indent,
       )
     };
-    if visible_advance <= width + shape::FIT_SLACK {
+    let length_cut = self
+      .style
+      .max_chars
+      .filter(|&units| units < line.consumed_end && self.truncation.is_none());
+    if length_cut.is_none() && visible_advance <= width + shape::FIT_SLACK {
       return None;
     }
 
@@ -515,7 +519,7 @@ impl TextBlock {
     if self.style.overflow != TextOverflow::Ellipsis {
       return None;
     }
-    let mut unit = fit;
+    let mut unit = length_cut.map_or(fit, |cut| cut.min(fit));
     let mut item = self.dots_item_at(unit)?;
     loop {
       let dots = self.measure_dots(context, item);

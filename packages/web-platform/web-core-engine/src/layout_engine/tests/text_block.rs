@@ -724,6 +724,40 @@ fn the_ellipsis_of_a_nowrap_line_fits_in_the_style_of_the_run_it_ends() {
 }
 
 #[test]
+fn a_nowrap_line_cut_for_length_fits_the_width_in_the_style_of_the_run_it_ends() {
+  let large = RunStyle {
+    font_size: 30.0,
+    ..ahem_style()
+  };
+  let small = ahem_style();
+  let mut context = text_context();
+  for (rest, width, cut, advance) in [
+    ("cccccccc", 100.0, 0, 90.0),
+    ("cccccccc", 120.0, 1, 120.0),
+    ("cccccccc", 150.0, 2, 150.0),
+    ("c", 100.0, 0, 90.0),
+  ] {
+    let block = laid_out(
+      &mut context,
+      BlockStyle {
+        text_wrap: TextWrap::NoWrap,
+        overflow: TextOverflow::Ellipsis,
+        max_chars: Some(2),
+        ..BlockStyle::default()
+      },
+      &[run(&large, "ab"), run(&small, rest)],
+      None,
+      Some(width),
+    );
+    assert_eq!(
+      (block.offset_map().cut_byte(), block.line_advance(0)),
+      (cut, advance),
+      "{rest} in {width}"
+    );
+  }
+}
+
+#[test]
 fn content_widths_cover_words_and_boxes() {
   let style = ahem_style();
   let mut context = text_context();
