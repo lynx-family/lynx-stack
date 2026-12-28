@@ -84,7 +84,7 @@ interface Instance {
   firstFrameIds?: Set<number> | undefined;
   refTasks?: Map<number, (() => void)[]> | undefined;
   queue: Pending[];
-  inFlight?: Pending | undefined;
+  inFlight: Map<number, Pending>;
 }
 interface EventTarget {
   addEventListener(type: string, listener: (event: { data: unknown }) => void): void;
@@ -245,15 +245,21 @@ function initialize(): void {
     for (const [id, call] of workletReturns) {
       if (call.instance === instance) workletReturns.delete(id);
     }
-    instance.inFlight?.finish();
-    instance.inFlight = undefined;
+    instance.inFlight.forEach(item => item.finish());
+    instance.inFlight.clear();
     instance.queue.forEach(item => item.finish());
     instance.queue.length = 0;
   }
   function pump(instance: Instance) {
-    if (instance.inFlight || instance.phase === 'disposed') return;
-    instance.inFlight = instance.queue.shift();
-    if (instance.inFlight) send('__TransferCommit', instance.inFlight.packet);
+    while (instance.phase !== 'disposed' && instance.queue.length) {
+      const item = instance.queue[0]!;
+      // Keep hydration and queued ref queries ahead of patches that may remove their target.
+      if (item.packet.kind !== 'hydrate' && instance.phase !== 'live') return;
+      if (instance.refTasks?.has(item.packet.seq - 1)) return;
+      instance.queue.shift();
+      instance.inFlight.set(item.packet.seq, item);
+      send('__TransferCommit', item.packet);
+    }
   }
   function enqueue(
     instance: Instance,
@@ -342,6 +348,7 @@ function initialize(): void {
       version: 0,
       seq: 0,
       queue: [],
+      inFlight: new Map(),
     };
     instances.set(init.transferId, instance);
     if (mts) {
@@ -588,7 +595,7 @@ function initialize(): void {
       const node = backgroundSnapshotInstanceManager.values.get(hydrationMap.get(id) ?? id);
       const instance = snapshotOwner(node);
       if (!instance || instance.phase === 'disposed') return;
-      if (instance.phase === 'live' && !instance.inFlight && !instance.queue.length) {
+      if (instance.phase === 'live' && !instance.inFlight.size && !instance.queue.length) {
         task();
         return;
       }
@@ -627,9 +634,9 @@ function initialize(): void {
     listen<Scope>(core, '__DestroyTransfer', scope => dispose(scope, false));
     listen<TransferCommitResult>(core, '__TransferCommitResult', result => {
       const instance = instances.get(result.transferId);
-      const item = instance?.inFlight;
-      if (!instance || !item || item.packet.version !== result.version || item.packet.seq !== result.seq) return;
-      instance.inFlight = undefined;
+      const item = instance?.inFlight.get(result.seq);
+      if (!instance || !item || item.packet.version !== result.version) return;
+      instance.inFlight.delete(result.seq);
       item.finish();
       if (result.status !== 'applied') {
         dispose(instance.init);

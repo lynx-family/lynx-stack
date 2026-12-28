@@ -122,7 +122,7 @@ describe('transfer (background thread)', () => {
     warn.mockRestore();
   });
 
-  it('hydrates a created component and sends one commit at a time', async () => {
+  it('waits for hydration before sending updates', async () => {
     link.fire('__CreateTransfer', { transferId: '1', componentName: 'Bubble', initialProps: { text: 'a' } });
     expect(commits('1')).toHaveLength(0);
 
@@ -151,6 +151,24 @@ describe('transfer (background thread)', () => {
     const viewId = JSON.parse(frame).children[0].id;
     lynx.getApp().publishEvent(`${viewId}:0:`, { type: 'tap' });
     expect(taps).toBe(1);
+  });
+
+  it('sends slider updates in order without waiting for each result', async () => {
+    const transferId = 'slider';
+    link.fire('__CreateTransfer', { transferId, componentName: 'Bubble', initialProps: { text: 'value' } });
+    link.fire('__TransferFirstFrame', { transferId, snapshot: firstFrame() });
+    ack(transferId, 1);
+    for (const value of [42, 40, 35]) {
+      setCount(value);
+      await waitSchedule();
+    }
+    expect(commits(transferId).map(packet => packet.seq)).toEqual([1, 2, 3, 4]);
+    expect(JSON.stringify(commits(transferId)[3].patchList)).toContain('value:35');
+    ack(transferId, 2);
+    ack(transferId, 2, 'failed');
+    ack(transferId, 3);
+    ack(transferId, 4);
+    link.fire('__DestroyTransfer', { transferId });
   });
 
   it('drops commits before hydration and disposes in both directions', async () => {
@@ -622,6 +640,7 @@ describe('transfer (background thread)', () => {
       buttons.right.current.invoke({ method: 'measureRight' }).exec();
       link.fire('__UpdateTransfer', { transferId: 'right', props: { visible: false } });
       expect(buttons.right.current).toBeNull();
+      expect(commits('right')).toHaveLength(2);
       expect(execLog).not.toHaveBeenCalled();
       ack('right', 2);
       expect(execLog).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'invoke', [

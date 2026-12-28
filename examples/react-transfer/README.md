@@ -25,7 +25,9 @@ Registering the first component turns the page into a transfer page:
 - The main thread renders the first frame into a `transfer-view`, forwards the
   commands and sends `__TransferFirstFrame` to the background thread.
 - The background thread hydrates each component against its first frame, then
-  sends `__TransferCommit` packets one at a time. The main thread applies each
+  waits for hydration to succeed before sending updates. Updates are sent in
+  order without waiting for each result, except when a pending ref query must
+  run before the next update. The main thread applies each
   one and answers with `__TransferCommitResult`.
 - Like `updateGlobalProps`, `__UpdateTransfer` re-renders the component on the
   background thread and keeps its state, for example while a message streams.
