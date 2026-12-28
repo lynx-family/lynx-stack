@@ -18,14 +18,20 @@
 // `coverflow` swiper; of a circular one, over more than a period, whose items
 // `ts/scroll/circular.ts` moves by a margin; for an item that snaps, a sticky
 // one (`ts/scroll/sticky.ts`) and one on a `scroll()` timeline. A finger that
-// stays down keeps a scroller at an offset between its snap positions. An
-// element with an animation on the clock too has both in the browser, and both
-// in the engine where the timelines are missing.
+// stays down keeps a scroller at an offset between its snap positions; the
+// values are read once the page has that offset. An element with an animation on
+// the clock too has both in the browser, and both in the engine where the
+// timelines are missing.
 //
-// In motion: every frame of a fling is read in the task after it was drawn,
-// and each value is compared with the value at rest for the offset of that same
-// frame, for the items in the scrollport. The lag of a run is, over its moving
-// frames, how many frames ago the scroller stood where the values belong.
+// In motion: every frame of a fling is read, and each value is compared with
+// the value at rest for the offset of that same frame, for the items in the
+// scrollport. The lag of a run is, over its moving frames, how many frames ago
+// the scroller stood where the values belong.
+//
+// A frame is read where it is laid out and no script of it is left to run, in
+// the callback of a `ResizeObserver`. In a task after the frame, the page may
+// have applied another flush: the offset read there is the next frame's, and
+// the browser samples its timelines for that only as it makes the next frame.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -90,19 +96,26 @@ window.itemsOf = (id) => {
   return host == null ? [] : [...scrollerOf(id).children].filter((element) => !element.hasAttribute('l-extent') && element.style.visibility !== 'hidden')
 }
 window.elementsOf = (what) => what === 'cover' || what === 'circle' ? itemsOf(what) : [root().querySelector('#' + what)]
-const side = (scroller) => scroller.scrollWidth > scroller.clientWidth ? 'left' : 'top'
+// By the style: an item that is turned or moved overflows on the other axis too.
+const side = (scroller) => ['scroll', 'auto'].includes(getComputedStyle(scroller).overflowX) ? 'left' : 'top'
 const at = (scroller) => side(scroller) === 'left' ? scroller.scrollLeft : scroller.scrollTop
 const read = (elements) => elements.map((element) => { const style = getComputedStyle(element); return [style.opacity, style.transform] })
-const { port1, port2 } = new MessageChannel()
-port1.start()
-const drawn = () => new Promise((resolve) => requestAnimationFrame(() => { port1.addEventListener('message', resolve, { once: true }); port2.postMessage(0) }))
+const probe = document.createElement('div')
+probe.style.cssText = 'position:absolute;visibility:hidden;width:1px;height:1px'
+document.body.append(probe)
+let atEnd
+new ResizeObserver(() => { atEnd?.(); atEnd = undefined }).observe(probe)
+// What \`get\` reads in the next frame, as that frame is drawn.
+const inFrame = (get) => new Promise((resolve) => requestAnimationFrame(() => {
+  probe.style.width = probe.style.width === '1px' ? '2px' : '1px'
+  atEnd = () => resolve(get())
+}))
 window.offsetOf = (id) => at(scrollerOf(id))
 // The values of \`what\` once they are the same for three frames.
 window.still = async (what) => {
   let before = '', still = 0
   for (let frames = 0; frames < 120 && still < 2; frames += 1) {
-    await drawn()
-    const now = JSON.stringify(read(elementsOf(what)))
+    const now = await inFrame(() => JSON.stringify(read(elementsOf(what))))
     still = now === before ? still + 1 : 0
     before = now
   }
@@ -111,8 +124,7 @@ window.still = async (what) => {
 // Until the scroller has stood still for 30 frames.
 window.settled = async (id) => {
   for (let still = 0, before; still < 30;) {
-    await drawn()
-    const now = offsetOf(id)
+    const now = await inFrame(() => offsetOf(id))
     still = now === before ? still + 1 : 0
     before = now
   }
@@ -122,12 +134,14 @@ window.record = (id, what) => {
   const scroller = scrollerOf(id), elements = elementsOf(what), frames = []
   window.recorded = (async () => {
     for (let still = 0, moved = false; !moved || still < 60;) {
-      await drawn()
-      const offset = at(scroller)
-      still = frames.at(-1)?.offset === offset ? still + 1 : 0
+      const frame = await inFrame(() => {
+        const offset = at(scroller)
+        const seen = elements.map((element) => element.offsetLeft < offset + scroller.clientWidth && element.offsetLeft + element.offsetWidth > offset)
+        return { offset, values: read(elements), seen }
+      })
+      still = frames.at(-1)?.offset === frame.offset ? still + 1 : 0
       moved ||= frames.length > 0 && still === 0
-      const seen = elements.map((element) => element.offsetLeft < offset + scroller.clientWidth && element.offsetLeft + element.offsetWidth > offset)
-      frames.push({ offset, values: read(elements), seen })
+      frames.push(frame)
     }
     return frames
   })()
@@ -196,6 +210,12 @@ const key = (what: string, offset: number): string =>
 
 /** How far a finger goes before it drags. */
 const SLOP = 8;
+/** How long a finger rests before it lifts, in ms: longer than what the speed of a release is read from, so it flings nothing. */
+const REST_MS = 250;
+/** The offsets of the circular one stay under this. */
+const PERIOD = 900;
+/** The largest offset of the others. */
+const END: Record<string, number> = { cover: 720, list: 620 };
 
 /** Takes the scroller through `offsets` with one finger that stays down, and gives the values of `what` at each. `offsets` go on over the seam of a circular one. */
 async function hold(
@@ -222,14 +242,22 @@ async function hold(
         ? { x: from.x - travel, y: from.y }
         : { x: from.x, y: from.y - travel },
     ]);
+    const there = id === 'circle'
+      ? offset % PERIOD
+      : Math.min(offset, END[id]!);
+    await waitFor(
+      `offsetOf(${JSON.stringify(id)}) === ${String(there)}`,
+      `${id} at ${String(there)}`,
+    );
     values.push(await evaluate(`still(${JSON.stringify(what)})`));
   }
+  await new Promise((resolve) => setTimeout(resolve, REST_MS));
   await touch('touchEnd', []);
   await evaluate(`settled(${JSON.stringify(id)})`);
   return values;
 }
 
-/** Where each stands at first; the circular one has its first item in the middle, over the seam of its period of 900. */
+/** Where each stands at first; the circular one has its first item in the middle, over the seam of its period. */
 const HOME: Record<string, number> = { cover: 0, circle: 840, list: 0 };
 
 /** Back to where every case starts. */
