@@ -2432,6 +2432,37 @@ fn try_tactics_remap_position_area() {
   }
 }
 
+#[test]
+fn flip_start_mirrors_position_area_across_the_start_start_corner() {
+  // In a right-to-left box block-start is the top and inline-start the right
+  // side, so flip-start exchanges top with right and bottom with left.
+  let env = |value: &str| Env::new(&format!("@position-try --pf {{ position-area: {value} }}"));
+  for (direction, value, expected) in [
+    ("rtl", "left top", "right bottom"),
+    ("rtl", "right bottom", "left top"),
+    ("rtl", "left bottom", "left bottom"),
+    ("rtl", "right top", "right top"),
+    ("rtl", "span-left top", "right span-bottom"),
+    ("rtl", "left", "bottom"),
+    ("rtl", "top", "right"),
+    ("rtl", "left center", "center bottom"),
+    ("rtl", "x-start y-end", "x-end y-start"),
+    ("rtl", "block-start inline-end", "end start"),
+    ("rtl", "start end", "end start"),
+    ("ltr", "left top", "left top"),
+    ("ltr", "span-left top", "left span-top"),
+  ] {
+    let env = env(value);
+    let style = env.style(&format!("position: absolute; direction: {direction}"));
+    let option = env.resolve(&style, "--pf flip-start").unwrap();
+    assert_eq!(
+      value_of(&option, "position-area"),
+      computed_position_area(expected),
+      "{direction}: position-area {value} must become {expected}"
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // A computed-value context on an 800 × 600 screen, and a stylist with one
 // author sheet cascading for the detached test element.

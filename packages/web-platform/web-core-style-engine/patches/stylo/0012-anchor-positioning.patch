@@ -474,7 +474,7 @@ index f1dc3d8ea385..291fb7e2cd88 100644
      }
  }
 diff --git a/values/specified/position.rs b/values/specified/position.rs
-index 0516cc03b49f..32cf907492d1 100644
+index 0516cc03b49f..a6fc99105e86 100644
 --- a/values/specified/position.rs
 +++ b/values/specified/position.rs
 @@ -15,7 +15,6 @@ use crate::selector_map::PrecomputedHashMap;
@@ -573,7 +573,7 @@ index 0516cc03b49f..32cf907492d1 100644
      fn flip_logical_axis(&mut self, wm: WritingMode, axis: LogicalAxis) {
          if self.first.axis().to_logical(wm, LogicalAxis::Block) == Some(axis) {
              self.first = self.first.flip_track();
-@@ -1470,11 +1509,65 @@ impl PositionArea {
+@@ -1470,11 +1509,81 @@ impl PositionArea {
          }
      }
  
@@ -619,9 +619,12 @@ index 0516cc03b49f..32cf907492d1 100644
  
 +    /// Swaps the block and inline selections (§6.5.2 `flip-start`): an
 +    /// explicit axis becomes the other one; a pair whose axes come from
-+    /// their position (`start end`, `center start`) swaps positions.
++    /// their position (`start end`, `center start`) swaps positions. The mirror
++    /// line joins the start-start and end-end corners of `wm`, so when only one
++    /// of the start sides is a left or top side, a left/right/top/bottom keyword
++    /// also changes its track.
 +    #[cfg(feature = "lynx")]
-+    fn flip_start(&mut self) {
++    fn flip_start(&mut self, wm: WritingMode) {
 +        let positional = |k: PositionAreaKeyword| {
 +            matches!(
 +                k.axis(),
@@ -632,23 +635,41 @@ index 0516cc03b49f..32cf907492d1 100644
 +            std::mem::swap(&mut self.first, &mut self.second);
 +            return;
 +        }
-+        self.first = self.first.with_axis(self.first.axis().flip());
-+        self.second = self.second.with_axis(self.second.axis().flip());
++        let is_left_or_top = |side| matches!(side, PhysicalSide::Left | PhysicalSide::Top);
++        let flips_physical_track = is_left_or_top(wm.block_start_physical_side())
++            != is_left_or_top(wm.inline_start_physical_side());
++        for keyword in [&mut self.first, &mut self.second] {
++            let axis = keyword.axis();
++            *keyword = keyword.with_axis(axis.flip());
++            if flips_physical_track
++                && matches!(
++                    axis,
++                    PositionAreaAxis::Horizontal | PositionAreaAxis::Vertical
++                )
++            {
++                *keyword = keyword.flip_track();
++            }
++        }
 +    }
 +
      /// Applies a try tactic to this `<position-area>` value.
      pub fn with_tactic(
          mut self,
-@@ -1485,6 +1578,8 @@ impl PositionArea {
+@@ -1484,7 +1593,13 @@ impl PositionArea {
+         self.make_missing_second_explicit();
          let axis_to_flip = match tactic {
              PositionTryFallbacksTryTacticKeyword::FlipStart => {
++                #[cfg(not(feature = "lynx"))]
                  self.flip_start();
 +                #[cfg(feature = "lynx")]
-+                self.simplify();
++                {
++                    self.flip_start(wm);
++                    self.simplify();
++                }
                  return self;
              },
              PositionTryFallbacksTryTacticKeyword::FlipBlock => LogicalAxis::Block,
-@@ -1505,8 +1600,37 @@ impl PositionArea {
+@@ -1505,8 +1620,37 @@ impl PositionArea {
              },
          };
          self.flip_logical_axis(wm, axis_to_flip);
@@ -686,7 +707,7 @@ index 0516cc03b49f..32cf907492d1 100644
  }
  
  impl Parse for PositionArea {
-@@ -2039,7 +2163,7 @@ impl Inset {
+@@ -2039,7 +2183,7 @@ impl Inset {
          }
          match input.try_parse(|i| i.expect_ident_matching("auto")) {
              Ok(_) => return Ok(Self::Auto),
@@ -695,7 +716,7 @@ index 0516cc03b49f..32cf907492d1 100644
                  return Err(e.into());
              },
              Err(_) => (),
-@@ -2065,15 +2189,28 @@ impl Inset {
+@@ -2065,15 +2209,28 @@ impl Inset {
          allow_quirks: AllowQuirks,
      ) -> Result<Self, ParseError> {
          debug_assert!(
@@ -728,7 +749,7 @@ index 0516cc03b49f..32cf907492d1 100644
              return Ok(Self::AnchorSizeFunction(Box::new(inner)));
          }
          Ok(Self::AnchorContainingCalcFunction(input.try_parse(
-@@ -2093,7 +2230,7 @@ pub type AnchorFunction = GenericAnchorFunction<specified::Percentage, Inset>;
+@@ -2093,7 +2250,7 @@ pub type AnchorFunction = GenericAnchorFunction<specified::Percentage, Inset>;
  
  impl Parse for AnchorFunction {
      fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
