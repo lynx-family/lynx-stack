@@ -2,9 +2,18 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 import './jsdom.js';
+import { resolveObjectURL } from 'node:buffer';
 import { afterEach, describe, expect, rstest, test } from '@rstest/core';
 import { JSDOM } from 'jsdom';
 import { createIFrameRealm } from '../ts/client/mainthread/createIFrameRealm.js';
+import type { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
+import { encode } from '../ts/encode/index.js';
+
+// Importing the worker script registers its message handler.
+await import('../ts/client/decodeWorker/decode.worker.js');
+const { templateManager } = await import(
+  '../ts/client/mainthread/TemplateManager.js'
+);
 
 const windows: JSDOM[] = [];
 
@@ -109,4 +118,110 @@ describe('iframe script exports', () => {
     expect(realm.loadScriptSync('root')).toBe('recovered');
     expect(realm.loadScriptSync('next')).toBe('next');
   });
+});
+
+describe('main thread chunks of a bundle loaded with lynx.fetchBundle', () => {
+  /** Decodes the chunks in the worker and returns the scripts it wrote. */
+  async function decodeChunks(
+    url: string,
+    lepusCode: Record<string, string>,
+  ): Promise<Record<string, string>> {
+    const bundle = encode({
+      styleInfo: {},
+      manifest: {},
+      cardType: 'react',
+      appType: 'DynamicComponent',
+      pageConfig: {},
+      lepusCode,
+      customSections: {},
+      elementTemplates: {},
+    });
+    rstest.stubGlobal(
+      'fetch',
+      async () => new Response(bundle as unknown as BodyInit),
+    );
+    await templateManager.fetchBundle(
+      url,
+      Promise.resolve({
+        onPageConfigReady() {},
+        onStyleInfoReady() {},
+        onMTSScriptsLoaded() {},
+        onBTSScriptsLoaded() {},
+        backgroundThread: { markTiming() {} },
+      } as unknown as LynxViewInstance),
+      document.createElement('div'),
+      false,
+      false,
+      false,
+      false,
+      // The override of `LynxViewInstance.loadExternalBundle`.
+      { enableCSSSelector: 'true', isLazy: 'false', isExternalBundle: 'true' },
+    );
+    const scripts: Record<string, string> = {};
+    const chunkUrls = templateManager.getBundle(url)!.lepusCode!;
+    for (const [name, chunkUrl] of Object.entries(chunkUrls)) {
+      scripts[name] = await resolveObjectURL(chunkUrl)!.text();
+    }
+    return scripts;
+  }
+
+  test('a lazy bundle gives the factory its consumer calls', async () => {
+    const realm = await createRealm(
+      await decodeChunks('http://example.com/lazy.bundle', {
+        // The wrapper `ReactWebpackPlugin` puts around the main thread asset
+        // of a lazy bundle.
+        'main-thread': [
+          '(function (globDynamicComponentEntry) {',
+          '  const module = { exports: {} }',
+          '  const exports = module.exports;',
+          '"use strict";exports.ids=["lazy"],',
+          'exports.entry=globDynamicComponentEntry;',
+          '  ;return module.exports',
+          '})',
+        ].join('\n'),
+      }),
+    );
+    const factory = realm.loadScriptSync('main-thread') as (
+      entry: string,
+    ) => unknown;
+    expect(typeof factory).toBe('function');
+    expect(factory('http://example.com/lazy.bundle')).toEqual({
+      ids: ['lazy'],
+      entry: 'http://example.com/lazy.bundle',
+    });
+  });
+
+  test('a lazy bundle without main thread code gives an empty factory', async () => {
+    const realm = await createRealm(
+      await decodeChunks('http://example.com/background-only.bundle', {
+        // The section `LynxTemplatePlugin` adds to such a bundle.
+        'main-thread': '(function () {})',
+      }),
+    );
+    expect(typeof realm.loadScriptSync('main-thread')).toBe('function');
+  });
+
+  // An entry of an external library with an explicit main thread layer keeps
+  // its name, which may be the one a lazy bundle uses.
+  test.each(['greeting__main-thread', 'main-thread'])(
+    'an external library gives the exports of its `%s` chunk',
+    async (name) => {
+      const load = async (variant: string, code: string) => {
+        const realm = await createRealm(
+          await decodeChunks(`http://example.com/${name}-${variant}.bundle`, {
+            [name]: code,
+          }),
+        );
+        return realm.loadScriptSync(name);
+      };
+      expect(await load('exports', 'var value = 1;\nexports.value = value;'))
+        .toEqual({ value: 1 });
+      expect(
+        await load(
+          'module-exports',
+          '"use strict";\nvar library = { value: 1 };\nmodule.exports = library;\n',
+        ),
+      ).toEqual({ value: 1 });
+    },
+  );
 });

@@ -142,6 +142,49 @@ function decodeJSONMap<T>(buffer: Uint8Array): Record<string, T> {
   return JSON.parse(jsonString);
 }
 
+/** The main thread section of a lazy bundle built for `lynx.fetchBundle`. */
+const LAZY_BUNDLE_MAIN_THREAD_SECTION = 'main-thread';
+
+/** What the text of that section starts with: an uncalled function. */
+const LAZY_BUNDLE_FACTORY_START = '(function (';
+
+/**
+ * Whether a chunk of a bundle loaded with `lynx.fetchBundle` is the factory of
+ * a lazy bundle, `(function (globDynamicComponentEntry) {...})`, or the empty
+ * `(function () {})` of a lazy bundle without main thread code.
+ *
+ * The name alone does not tell: an external library may name an entry
+ * `main-thread` too, and its chunk is a list of statements.
+ */
+function isLazyBundleFactory(key: string, code: Uint8Array): boolean {
+  return key === LAZY_BUNDLE_MAIN_THREAD_SECTION
+    && new TextDecoder().decode(
+        code.subarray(0, LAZY_BUNDLE_FACTORY_START.length),
+      ) === LAZY_BUNDLE_FACTORY_START;
+}
+
+/**
+ * The text put before a `LepusCode` chunk, so that evaluating the chunk leaves
+ * in `module.exports` what its consumer reads.
+ */
+function getLepusChunkPrefix(
+  key: string,
+  code: Uint8Array,
+  config: Partial<PageConfig>,
+): string {
+  if (config['isExternalBundle'] === 'true') {
+    // `lynx.loadScript` returns the factory of a lazy bundle, which its
+    // consumer calls. A library chunk is CommonJS-style: it writes to
+    // `exports` or `module.exports`.
+    return isLazyBundleFactory(key, code)
+      ? 'module.exports='
+      : 'var exports=(module.exports={}); ';
+  }
+  // A lazy component loaded with `__QueryComponent` is an expression. A card's
+  // own chunk is run for its side effects.
+  return config['isLazy'] === 'true' ? 'module.exports=' : '';
+}
+
 /**
  * Posts a decoded `StyleInfo` section. The style content goes as strings, which
  * the main thread hands to its `<style>` elements without a copy in its own
@@ -379,21 +422,11 @@ async function handleStream(
       }
       case TemplateSectionLabel.LepusCode: {
         const codeMap = decodeBinaryMap(content);
-        const isLazy = config['isLazy'] === 'true';
-        // An external bundle's mts chunk is CommonJS-style (it writes to
-        // `exports`), so give it a `module.exports`/`exports` env. A card's own
-        // lepus chunk is either side-effecting (non-lazy) or an expression
-        // assigned to `module.exports` (lazy component root).
-        const prefix = config['isExternalBundle'] === 'true'
-          ? 'var exports=(module.exports={}); '
-          : isLazy
-          ? 'module.exports='
-          : '';
         const blobMap: Record<string, string> = {};
         for (const [key, code] of Object.entries(codeMap)) {
           const blob = new Blob([
             MTS_CODE_WRAPPER_PREFIX,
-            prefix,
+            getLepusChunkPrefix(key, code, config),
             code as unknown as BlobPart,
             ' \n })()\n//# sourceURL=',
             url,
