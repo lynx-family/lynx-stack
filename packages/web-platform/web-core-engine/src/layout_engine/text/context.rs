@@ -197,7 +197,6 @@ fn is_edge_family(family: &FontFamily<'_>) -> bool {
 pub(super) fn needs_no_glyph(ch: char) -> bool {
   CodePointSetData::new::<WhiteSpace>().contains(ch)
     || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(ch)
-    || CodePointSetData::new::<EmojiPresentation>().contains(ch)
     || CodePointMapData::<GeneralCategory>::new().get(ch) == GeneralCategory::Control
 }
 
@@ -685,6 +684,7 @@ impl TextContext {
       let list = self.covered.list(family, attributes);
       for ch in span.chars() {
         if needs_no_glyph(ch)
+          || has::<EmojiPresentation>(ch)
           || charmaps.iter().any(|font| sets(font, ch))
           || answered.iter().any(|charmap| has_glyph(charmap, ch))
         {
@@ -981,6 +981,33 @@ mod tests {
     cover_in(&mut context, &["Letters"], 400.0, "\u{2705}");
     assert_eq!(context.take_emoji_requests(), "\u{2705}");
     assert_eq!(context.take_font_waits(), [FontRequest::Emoji]);
+  }
+
+  #[test]
+  fn an_emoji_requests_the_declared_face_whose_range_holds_it() {
+    let (mut context, faces) = ahem_with_faces(&[
+      ranged("Emoji", 0x2700..=0x27bf),
+      ranged("Emoji", 0x1f300..=0x1f5ff),
+    ]);
+    cover_in(
+      &mut context,
+      &["Ahem", "Emoji"],
+      400.0,
+      " \u{2705} \u{fe0f}",
+    );
+    assert_eq!(context.take_font_requests(), [FontRequest::Face(faces[0])]);
+    assert_eq!(context.take_font_waits(), [FontRequest::Face(faces[0])]);
+
+    cover_in(&mut context, &["Ahem", "Emoji"], 400.0, "a \u{1f440}");
+    assert_eq!(context.take_font_requests(), [FontRequest::Face(faces[1])]);
+    let _ = context.take_font_waits();
+
+    assert_eq!(
+      context.register_font_face(faces[0], FontBlob::from_static(EMOJI_FONT)),
+      1
+    );
+    cover_in(&mut context, &["Ahem", "Emoji"], 400.0, "\u{2705}");
+    assert_eq!(context.take_font_waits(), []);
   }
 
   #[test]
