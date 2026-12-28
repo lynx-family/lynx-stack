@@ -30,5 +30,7 @@ nd = "nd"
 bui = "bui"
 ba = "ba"
 alog = "alog"
+# `loca` is the tag of the TrueType table of glyph offsets, written by the code that builds a font in memory.
+loca = "loca"
 # Yarn Plug'n'Play
 Pn = "Pn"
