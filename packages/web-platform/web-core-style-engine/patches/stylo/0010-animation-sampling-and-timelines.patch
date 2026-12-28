@@ -2033,10 +2033,10 @@ index 4217c9f141a0..77108e9db886 100644
                      Ok(())
                  } else {
 diff --git a/values/specified/animation.rs b/values/specified/animation.rs
-index 103f52dfbfc1..78be00af9686 100644
+index 7ecec8b46a84..666c7a0b49da 100644
 --- a/values/specified/animation.rs
 +++ b/values/specified/animation.rs
-@@ -160,11 +160,34 @@ impl TransitionBehavior {
+@@ -175,11 +175,34 @@ impl TransitionBehavior {
  /// A specified value for the `animation-duration` property.
  pub type AnimationDuration = generics::GenericAnimationDuration<Time>;
  
@@ -2074,7 +2074,7 @@ index 103f52dfbfc1..78be00af9686 100644
              return Ok(Self::auto());
          }
  
-@@ -587,6 +610,15 @@ impl TimelineIdent {
+@@ -602,6 +625,15 @@ impl TimelineIdent {
      pub fn is_none(&self) -> bool {
          self.0.is_empty()
      }

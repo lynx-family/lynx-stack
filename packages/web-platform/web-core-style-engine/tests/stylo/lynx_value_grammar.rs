@@ -14,6 +14,7 @@ use stylo::stylesheets::{CssRuleType, Origin, UrlExtraData};
 use stylo::values::animated::{Animate, Procedure};
 use stylo::values::computed::ColorPropertyValue;
 use stylo::values::specified::align::AlignFlags;
+use stylo::values::specified::TransitionProperty;
 use stylo_traits::ParsingMode;
 
 fn url_data() -> UrlExtraData {
@@ -1002,4 +1003,32 @@ fn transition_property_all_parses_as_upstream() {
   assert_eq!(serialized("transition-property", "ALL"), "all");
   rejects("transition-property", &["all none", "all, none"]);
   assert!(!parses("all", "initial"));
+}
+
+fn transition_property(value: &str) -> TransitionProperty {
+  let declarations = parse_declaration("transition-property", value)
+    .unwrap_or_else(|_| panic!("`transition-property: {value}` must parse"))
+    .declarations;
+  match declarations[0] {
+    PropertyDeclaration::TransitionProperty(ref properties) => properties.0[0].clone(),
+    ref other => panic!("`transition-property: {value}` parsed to {other:?}"),
+  }
+}
+
+#[test]
+fn transition_property_text_stroke_serializes_to_the_name_it_parses() {
+  for name in ["text-stroke", "text-stroke-width", "text-stroke-color"] {
+    let property = transition_property(name);
+    assert!(
+      matches!(property, TransitionProperty::NonCustom(_)),
+      "`{name}`"
+    );
+    let text = serialized("transition-property", name);
+    assert_eq!(text, name);
+    assert_eq!(transition_property(&text), property, "`{name}`");
+    assert_eq!(
+      serialized_from(&format!("transition: {name} 1s"), "transition"),
+      format!("{name} 1s")
+    );
+  }
 }
