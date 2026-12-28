@@ -2157,20 +2157,26 @@ fn cross_size_dependent_ratio_item_forces_one_column_feedback_rerun() {
 
 #[test]
 fn unstretched_ratio_item_resolved_against_its_column_feeds_the_column_back() {
-  let mut tree = TestTree::default();
-  let style = TestStyle {
-    size: Size::new(size_pct(0.5), size_auto()),
-    aspect_ratio: ratio(1.0, 1.0),
-    align_self: self_align(AlignFlags::START),
-    justify_self: self_align(AlignFlags::START),
-    ..grid_default()
-  };
-  let item = tree.push_leaf(style, Size::new(10.0, 10.0), Size::new(30.0, 30.0));
-  let root = tree.push_grid(grid_style(&[support::track_min_content()], &[]), vec![item]);
+  for (minimum, expected) in [
+    (size_px(0.0), Size::new(2.5, 2.5)),
+    (size_auto(), Size::new(5.0, 10.0)),
+  ] {
+    let mut tree = TestTree::default();
+    let style = TestStyle {
+      size: Size::new(size_pct(0.5), size_auto()),
+      min_size: Size::new(minimum.clone(), minimum),
+      aspect_ratio: ratio(1.0, 1.0),
+      align_self: self_align(AlignFlags::START),
+      justify_self: self_align(AlignFlags::START),
+      ..grid_default()
+    };
+    let item = tree.push_leaf(style, Size::new(10.0, 10.0), Size::new(30.0, 10.0));
+    let root = tree.push_grid(grid_style(&[support::track_min_content()], &[]), vec![item]);
 
-  definite_layout(&tree, root, 200.0, 200.0);
+    definite_layout(&tree, root, 200.0, 200.0);
 
-  assert_size(tree.layout(item).size, Size::new(2.5, 2.5));
+    assert_size(tree.layout(item).size, expected);
+  }
 }
 
 #[test]

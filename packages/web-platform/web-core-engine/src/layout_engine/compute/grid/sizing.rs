@@ -202,6 +202,8 @@ where
       (Axis::Vertical, None) => cross_is_limited,
     };
 
+  let applies_own_ratio =
+    axis.size(item.has_ratio_minimum) && (axis == Axis::Vertical || used_cross.is_some());
   let target_available = available_for(kind);
   let cross_available = cross_area.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite);
   let available = match axis {
@@ -225,7 +227,9 @@ where
   let mut input = LayoutInput::measure(known, parent_size, available, requested)
     .reading_last_baseline(reads_last_baseline)
     .reading_first_baseline(reads_first_baseline);
-  input.sizing_mode = SizingMode::IgnoreSizeStyles;
+  if !applies_own_ratio {
+    input.sizing_mode = SizingMode::IgnoreSizeStyles;
+  }
   let mut output = tree.compute_layout(state, item.key.node, input);
   if cross_is_measured {
     let measured_cross = cross.size(output.size);
@@ -246,7 +250,7 @@ where
     }
   }
   let mut measured = axis.size(size);
-  if let (Some(ratio), Some(cross_size)) = (item.aspect_ratio, used_cross) {
+  if !applies_own_ratio && let (Some(ratio), Some(cross_size)) = (item.aspect_ratio, used_cross) {
     measured = ratio_project(
       cross_size,
       ratio,
@@ -2281,6 +2285,7 @@ mod tests {
       direction: direction::T::Ltr,
       preferred_behaves_auto_or_depends: Size::new(true, true),
       minimum_is_auto: Size::new(true, true),
+      has_ratio_minimum: Size::new(false, false),
       raw_min_content: Size::NONE,
       raw_max_content: Size::NONE,
       minimum_contribution: Size::NONE,

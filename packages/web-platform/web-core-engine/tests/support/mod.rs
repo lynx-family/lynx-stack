@@ -786,10 +786,7 @@ impl TestMeasure {
 
     LeafMetrics::new(Size::new(
       input.known_dimensions.width.unwrap_or(measured.size.width),
-      input
-        .known_dimensions
-        .height
-        .unwrap_or(measured.size.height),
+      measured.size.height,
     ))
     .with_first_baseline(measured.first_baseline)
     .with_last_baseline(measured.last_baseline)

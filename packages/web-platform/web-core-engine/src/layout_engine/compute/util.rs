@@ -970,6 +970,18 @@ pub(super) fn style_size_behaves_auto(value: &StyleSize) -> bool {
 }
 
 #[inline]
+pub(super) fn has_content_based_minimum(style: &impl CoreStyle) -> Size<bool> {
+  let natural = style.natural_size();
+  let is_replaced = natural.width.is_some() || natural.height.is_some();
+  if is_replaced || is_scroll_container(style.overflow()) {
+    return Size::new(false, false);
+  }
+  style
+    .min_size()
+    .map(|minimum| matches!(minimum, StyleSize::Auto))
+}
+
+#[inline]
 pub(super) fn fit_content_size(
   limit: &LengthPercentage,
   min_content: Option<f32>,

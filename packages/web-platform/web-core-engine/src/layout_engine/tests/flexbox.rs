@@ -4833,3 +4833,166 @@ fn an_auto_ratio_yields_to_the_ratio_a_picture_has() {
     }
   }
 }
+
+type RatioText = (Limits, bool, [f32; 2], Option<[f32; 2]>);
+
+const RATIO_TEXTS: &[RatioText] = &[
+  (
+    Limits::NONE.max(Some(50.0), None),
+    false,
+    [50.0, 40.0],
+    Some([50.0, 25.0]),
+  ),
+  (
+    Limits::NONE.max(Some(50.0), Some(30.0)),
+    false,
+    [50.0, 30.0],
+    Some([50.0, 25.0]),
+  ),
+  (
+    Limits::NONE.min(None, Some(0.0)).max(Some(50.0), None),
+    false,
+    [50.0, 25.0],
+    None,
+  ),
+  (Limits::NONE.max(Some(50.0), None), true, [50.0, 25.0], None),
+  (
+    Limits::NONE.size(Some(50.0), None),
+    false,
+    [50.0, 40.0],
+    None,
+  ),
+  (
+    Limits::NONE.size(Some(50.0), None).max(None, Some(20.0)),
+    false,
+    [50.0, 20.0],
+    None,
+  ),
+  (
+    Limits::NONE.size(None, Some(20.0)),
+    false,
+    [40.0, 20.0],
+    None,
+  ),
+  (Limits::NONE.size(None, Some(2.0)), false, [10.0, 2.0], None),
+  (Limits::NONE.max(None, Some(4.0)), false, [8.0, 4.0], None),
+  (
+    Limits::NONE.size(Some(50.0), None).min(None, Some(10.0)),
+    false,
+    [50.0, 25.0],
+    None,
+  ),
+  (Limits::NONE.size(None, Some(2.0)), true, [4.0, 2.0], None),
+];
+
+fn ratio_text_style(limits: Limits, scrolls: bool) -> TestStyle {
+  let overflow = if scrolls {
+    Overflow::Hidden
+  } else {
+    Overflow::Visible
+  };
+  TestStyle {
+    aspect_ratio: support::ratio(2.0),
+    flex_shrink: nn(0.0),
+    overflow: Point::new(overflow, overflow),
+    ..limits.style()
+  }
+}
+
+#[test]
+fn a_ratio_text_is_at_least_as_large_as_its_content() {
+  let mut wrong = Vec::new();
+  for (limits, scrolls, size, in_column) in RATIO_TEXTS.iter().copied() {
+    for parent in [
+      "root",
+      "absolute",
+      "row",
+      "column",
+      "grid",
+      "grid-normal",
+      "grid-lanes",
+    ] {
+      let mut tree = TestTree::default();
+      let mut style = ratio_text_style(limits, scrolls);
+      if parent == "absolute" {
+        style.position = PositionProperty::Absolute;
+      }
+      let leaf = tree.push_measured_leaf(style, wrapping_text);
+      let mut container = TestStyle::default();
+      if parent != "grid-normal" {
+        container.align_items = items(AlignFlags::START);
+        container.justify_items = support::justify_items(AlignFlags::START);
+      }
+      let root = match parent {
+        "root" => leaf,
+        "grid" | "grid-normal" => tree.push_grid(container, vec![leaf]),
+        "grid-lanes" => tree.push_grid_lanes(container, vec![leaf]),
+        _ => {
+          if parent == "column" {
+            container.flex_direction = flex_direction::T::Column;
+          }
+          tree.push_flex(container, vec![leaf])
+        }
+      };
+      let space = Size::new(AvailableSpace::Definite(300.0), AvailableSpace::MaxContent);
+      let output = if parent == "root" {
+        tree.compute_root_layout(root, space);
+        tree.layout(root).size
+      } else {
+        perform_layout(&tree, root, Size::new(Some(300.0), None), space).size
+      };
+      let [width, height] = in_column.filter(|_| parent == "column").unwrap_or(size);
+      let expected = Size::new(width, height);
+      let found = tree.layout(leaf).size;
+      let content = if parent == "absolute" { 0.0 } else { height };
+      if (found, output.height) != (expected, content) {
+        wrong.push(format!(
+          "{parent} {limits:?} scrolls={scrolls}: {found:?} in {output:?}, expected {expected:?}"
+        ));
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_ratio_text_answers_one_axis_with_the_size_it_commits() {
+  for (limits, scrolls, [width, height], _) in RATIO_TEXTS.iter().copied() {
+    let mut tree = TestTree::default();
+    let leaf = tree.push_measured_leaf(ratio_text_style(limits, scrolls), wrapping_text);
+    let measured = |axis| {
+      let input = LayoutInput::measure(Size::NONE, Size::NONE, Size::MAX_CONTENT, axis);
+      tree.compute_layout(leaf, input).size
+    };
+    let answered = Size::new(
+      measured(RequestedAxis::Horizontal).width,
+      measured(RequestedAxis::Vertical).height,
+    );
+    assert_eq!(
+      answered,
+      Size::new(width, height),
+      "{limits:?} scrolls={scrolls}"
+    );
+  }
+}
+
+#[test]
+fn a_grid_fits_a_ratio_text() {
+  for (limits, scrolls, [width, height], _) in RATIO_TEXTS.iter().copied() {
+    let mut tree = TestTree::default();
+    let leaf = tree.push_measured_leaf(ratio_text_style(limits, scrolls), wrapping_text);
+    let container = TestStyle {
+      align_items: items(AlignFlags::START),
+      justify_items: support::justify_items(AlignFlags::START),
+      ..TestStyle::default()
+    };
+    let root = tree.push_grid(container, vec![leaf]);
+    let output = perform_layout(&tree, root, Size::NONE, Size::MAX_CONTENT);
+    let expected = Size::new(width, height);
+    assert_eq!(
+      (tree.layout(leaf).size, output.size),
+      (expected, expected),
+      "{limits:?} scrolls={scrolls}"
+    );
+  }
+}

@@ -1437,11 +1437,22 @@ fn determine_hypothetical_cross_sizes<T>(
           .set_size(&mut item.content_independent, cross_from_style);
       }
 
-      let mut known = Size::NONE;
-      axes.main.set_size(&mut known, Some(item.target_main));
-      axes
-        .cross
-        .set_size(&mut known, axes.cross.size(item.preferred_size));
+      let mut known = axes
+        .main
+        .pack(Some(item.target_main), axes.cross.size(item.preferred_size));
+      if axes.main == Axis::Vertical && item.size_is_auto.height && known.width.is_none() {
+        known.width = item.aspect_ratio.map(|ratio| {
+          let width = ratio_project(
+            item.target_main,
+            ratio,
+            false,
+            item.box_sizing,
+            inset_size.height,
+            inset_size.width,
+          );
+          clamp_axis(width, min_cross, max_cross, cross_floor)
+        });
+      }
       let mut known_is_definite = item.preferred_definite;
       axes
         .main

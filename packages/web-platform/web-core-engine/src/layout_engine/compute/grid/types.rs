@@ -24,6 +24,7 @@ pub(super) struct GridItem<N> {
   pub(super) direction: direction::T,
   pub(super) preferred_behaves_auto_or_depends: Size<bool>,
   pub(super) minimum_is_auto: Size<bool>,
+  pub(super) has_ratio_minimum: Size<bool>,
   pub(super) raw_min_content: Size<Option<f32>>,
   pub(super) raw_max_content: Size<Option<f32>>,
   pub(super) minimum_contribution: Size<Option<f32>>,

@@ -7,9 +7,9 @@
 use stylo::computed_values::box_sizing;
 
 use super::util::{
-  apply_aspect_ratio, apply_box_sizing, auto_edges_to_zero, clamp, padding_box_end, ratio_project,
-  resolve_border, resolve_margins, resolve_max_sizes, resolve_padding, resolve_size,
-  subtract_available_space, used_aspect_ratio,
+  apply_aspect_ratio, apply_box_sizing, auto_edges_to_zero, clamp, has_content_based_minimum,
+  padding_box_end, ratio_project, resolve_border, resolve_margins, resolve_max_sizes,
+  resolve_padding, resolve_size, subtract_available_space, used_aspect_ratio,
 };
 use crate::layout_engine::geometry::{Edges, Point, Size};
 use crate::layout_engine::style::CoreStyle;
@@ -69,7 +69,13 @@ where
     min_size,
     max_size,
     aspect_ratio,
-  } = resolve_leaf_sizing(input, style, natural_aspect_ratio);
+    content_minimum_cap,
+  } = resolve_leaf_sizing(
+    input,
+    style,
+    natural_aspect_ratio,
+    requires_known_measurement,
+  );
 
   node_size = clamp_resolved_size(
     node_size,
@@ -79,9 +85,49 @@ where
     padding_border_size,
   );
 
+  let mut measure_contents = |known_dimensions, available_space, goal| {
+    if let Some(contents) = contained.all() {
+      return LeafMetrics::new(contents);
+    }
+    let mut measurement = measure(LeafMeasureInput::new(
+      known_dimensions,
+      available_space,
+      goal,
+    ));
+    if let Some(width) = contained.width() {
+      measurement.size.width = width;
+    }
+    if let Some(height) = contained.height() {
+      measurement.size.height = height;
+      measurement.first_baseline = None;
+      measurement.last_baseline = None;
+    }
+    measurement
+  };
   let baseline_requested = input.reads_first_baseline || input.reads_last_baseline;
-  if ((measurement_axis.is_some_and(|axis| axis != RequestedAxis::Both) && !baseline_requested)
-    || (!requires_known_measurement && !contained.any()))
+  if let (Some(cap), Some(width), Some(height)) =
+    (content_minimum_cap.width, node_size.width, node_size.height)
+    && (measurement_axis != Some(RequestedAxis::Vertical) || baseline_requested)
+  {
+    let content_height = (height - padding_border_size.height).max(0.0);
+    let contents = measure_contents(
+      Size::new(None, Some(content_height)),
+      Size::new(
+        AvailableSpace::MinContent,
+        AvailableSpace::Definite(content_height),
+      ),
+      LayoutGoal::Measure(RequestedAxis::Horizontal),
+    );
+    let minimum = contents.size.width.max(0.0) + padding_border_size.width;
+    node_size.width = Some(width.max(minimum.min(cap)));
+  }
+
+  let answers_without_contents = match measurement_axis {
+    Some(RequestedAxis::Horizontal) => !baseline_requested,
+    Some(RequestedAxis::Vertical) => !baseline_requested && content_minimum_cap.height.is_none(),
+    Some(RequestedAxis::Both) | None => false,
+  };
+  if (answers_without_contents || (!requires_known_measurement && !contained.any()))
     && node_size.width.is_some()
     && node_size.height.is_some()
   {
@@ -132,26 +178,7 @@ where
     ),
   );
 
-  let mut measure_contents = |known_dimensions, available_space| {
-    if let Some(contents) = contained.all() {
-      return LeafMetrics::new(contents);
-    }
-    let mut measurement = measure(LeafMeasureInput::new(
-      known_dimensions,
-      available_space,
-      input.goal,
-    ));
-    if let Some(width) = contained.width() {
-      measurement.size.width = width;
-    }
-    if let Some(height) = contained.height() {
-      measurement.size.height = height;
-      measurement.first_baseline = None;
-      measurement.last_baseline = None;
-    }
-    measurement
-  };
-  let mut measurement = measure_contents(measure_known_dimensions, available_space);
+  let mut measurement = measure_contents(measure_known_dimensions, available_space, input.goal);
   let originally_indefinite = Size::new(node_size.width.is_none(), node_size.height.is_none());
   if requires_known_measurement
     && originally_indefinite.width
@@ -170,6 +197,7 @@ where
           AvailableSpace::Definite(content_width),
           available_space.height,
         ),
+        input.goal,
       );
     }
   }
@@ -197,13 +225,16 @@ where
     padding_border_size,
   );
 
-  let size = finalize_size(
+  let mut size = finalize_size(
     node_size.unwrap_or(measured_border_box),
     input.known_dimensions,
     min_size,
     max_size,
     padding_border_size,
   );
+  if let Some(cap) = content_minimum_cap.height {
+    size.height = size.height.max(measured_border_box.height.min(cap));
+  }
 
   let content_size = padding_box_end(size.zip_map(measured_border_box, f32::max), border);
   let from_border_box =
@@ -423,6 +454,7 @@ struct LeafSizing {
   min_size: Size<Option<f32>>,
   max_size: Size<Option<f32>>,
   aspect_ratio: PreferredAspectRatio,
+  content_minimum_cap: Size<Option<f32>>,
 }
 
 #[inline(always)]
@@ -434,6 +466,7 @@ fn resolve_leaf_sizing(
   input: LayoutInput,
   style: &impl CoreStyle,
   natural_aspect_ratio: Option<f32>,
+  has_contents: bool,
 ) -> LeafSizing {
   let inline_basis = input.parent_size.width;
   let padding = resolve_padding(style.padding(), inline_basis);
@@ -445,12 +478,13 @@ fn resolve_leaf_sizing(
   let content_origin = Point::new(border.left + padding.left, border.top + padding.top);
   let box_sizing = style.box_sizing();
 
-  let (node_size, min_size, max_size, aspect_ratio) = match input.sizing_mode {
+  let (node_size, min_size, max_size, aspect_ratio, content_minimum_cap) = match input.sizing_mode {
     SizingMode::IgnoreSizeStyles => (
       input.known_dimensions,
       Size::NONE,
       Size::NONE,
       PreferredAspectRatio::NONE,
+      Size::NONE,
     ),
     SizingMode::ApplySizeStyles => {
       let aspect_ratio = preferred_aspect_ratio(style, natural_aspect_ratio, box_sizing);
@@ -490,6 +524,8 @@ fn resolve_leaf_sizing(
         min_size.width = min_size.height.map(transfer).or(min_size.width);
         max_size.width = max_size.height.map(transfer).or(max_size.width);
       }
+      let has_ratio = has_contents && aspect_ratio.components().is_some();
+      let content_minimum_cap = content_minimum_cap(style, has_ratio, preferred_size, max_size);
       let min_max_definite = min_size.zip_map(max_size, |min, max| match (min, max) {
         (Some(min), Some(max)) if max <= min => Some(min),
         _ => None,
@@ -519,6 +555,7 @@ fn resolve_leaf_sizing(
         min_size,
         max_size,
         aspect_ratio,
+        content_minimum_cap,
       )
     }
   };
@@ -531,7 +568,29 @@ fn resolve_leaf_sizing(
     min_size,
     max_size,
     aspect_ratio,
+    content_minimum_cap,
   }
+}
+
+fn content_minimum_cap(
+  style: &impl CoreStyle,
+  has_ratio: bool,
+  preferred: Size<Option<f32>>,
+  max: Size<Option<f32>>,
+) -> Size<Option<f32>> {
+  if !has_ratio {
+    return Size::NONE;
+  }
+  let follows_ratio = Size::new(
+    preferred.width.is_none() && preferred.height.is_some(),
+    preferred.height.is_none(),
+  );
+  let has_minimum = has_content_based_minimum(style);
+  let cap = |applies: bool, max: Option<f32>| applies.then(|| max.unwrap_or(f32::INFINITY));
+  Size::new(
+    cap(follows_ratio.width && has_minimum.width, max.width),
+    cap(follows_ratio.height && has_minimum.height, max.height),
+  )
 }
 
 fn preferred_aspect_ratio(
@@ -1267,7 +1326,12 @@ mod tests {
 
   #[test]
   fn sizing_helpers_honor_min_precedence_known_dimensions_and_box_sizing() {
-    let sizing = resolve_leaf_sizing(LayoutInput::default(), &ConflictingMinMaxStyle::new(), None);
+    let sizing = resolve_leaf_sizing(
+      LayoutInput::default(),
+      &ConflictingMinMaxStyle::new(),
+      None,
+      false,
+    );
     assert_eq!(sizing.node_size, Size::new(Some(80.0), None));
 
     assert_eq!(

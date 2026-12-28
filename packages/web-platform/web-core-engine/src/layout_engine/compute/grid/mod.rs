@@ -40,13 +40,14 @@ use tracks::{
 use types::{Axis, GridItem, MaxKind, MinKind, TrackSet};
 
 use super::util::{
-  BaselineSet, IntrinsicTag, ItemKey, OrderedItem, PendingLayoutItem, ResolvedContainerBox,
-  accumulate_scrollable_overflow, apply_aspect_ratio, apply_box_sizing, axis_has_intrinsic_style,
-  box_inset_size, clamp, clamp_axis, container_content_independence, is_scroll_container,
-  item_end_margin, item_value_stability, normalize_content_alignment,
-  normalize_item_alignment_with_last_baseline, own_scrollable_overflow, relative_offset,
-  resolve_container_box, resolve_gap, resolve_insets, resolve_item_geometry, resolve_max_sizes,
-  resolve_quantitative_limits, sort_and_assign_layout_order, style_size_behaves_auto,
+  BaselineSet, IntrinsicTag, ItemGeometry, ItemKey, OrderedItem, PendingLayoutItem,
+  ResolvedContainerBox, accumulate_scrollable_overflow, apply_aspect_ratio, apply_box_sizing,
+  axis_has_intrinsic_style, box_inset_size, clamp, clamp_axis, container_content_independence,
+  has_content_based_minimum, is_scroll_container, item_end_margin, item_value_stability,
+  normalize_content_alignment, normalize_item_alignment_with_last_baseline,
+  own_scrollable_overflow, relative_offset, resolve_container_box, resolve_gap, resolve_insets,
+  resolve_item_geometry, resolve_max_sizes, resolve_quantitative_limits, resolve_size,
+  sort_and_assign_layout_order, style_size_behaves_auto,
 };
 use super::{AbsoluteContainingBlock, compute_absolute_layout_in, hide_child_at_order};
 use crate::layout_engine::geometry::{Edges, Line, Point, Size};
@@ -163,7 +164,12 @@ where
 {
   let raw_size = style.size();
   let raw_min_size = style.min_size();
-  let geometry = resolve_item_geometry(style, percentage_basis);
+  let geometry = resolve_grid_item_geometry(style, percentage_basis);
+  let has_ratio_minimum = if geometry.aspect_ratio.is_some() {
+    has_content_based_minimum(style)
+  } else {
+    Size::new(false, false)
+  };
   let behaves_auto_or_depends = |value: &StyleSize| match value {
     StyleSize::Auto
     | StyleSize::FitContent
@@ -224,6 +230,7 @@ where
       minimum_behaves_auto(raw_min_size.width),
       minimum_behaves_auto(raw_min_size.height),
     ),
+    has_ratio_minimum,
     raw_min_content: Size::NONE,
     raw_max_content: Size::NONE,
     minimum_contribution: Size::NONE,
@@ -584,14 +591,11 @@ fn ratio_content_cap<S: CoreStyle>(
   input: LayoutInput,
   metrics: &ResolvedContainerBox,
 ) -> Size<Option<f32>> {
-  if metrics.aspect_ratio.is_none()
-    || input.sizing_mode == SizingMode::IgnoreSizeStyles
-    || is_scroll_container(style.overflow())
-  {
+  if metrics.aspect_ratio.is_none() || input.sizing_mode == SizingMode::IgnoreSizeStyles {
     return Size::NONE;
   }
   let preferred = style.size();
-  let min_size = style.min_size();
+  let has_minimum = has_content_based_minimum(style);
   let own_max = apply_box_sizing(
     resolve_max_sizes(style.max_size(), input.parent_size),
     metrics.box_sizing,
@@ -600,27 +604,24 @@ fn ratio_content_cap<S: CoreStyle>(
   let cap = |known: Option<f32>,
              outer: Option<f32>,
              size: &StyleSize,
-             minimum: &StyleSize,
+             has_minimum: bool,
              max: Option<f32>| {
-    (known.is_none()
-      && outer.is_some()
-      && style_size_behaves_auto(size)
-      && matches!(minimum, StyleSize::Auto))
-    .then(|| max.unwrap_or(f32::INFINITY))
+    (known.is_none() && outer.is_some() && style_size_behaves_auto(size) && has_minimum)
+      .then(|| max.unwrap_or(f32::INFINITY))
   };
   Size::new(
     cap(
       input.known_dimensions.width,
       metrics.outer.width,
       preferred.width,
-      min_size.width,
+      has_minimum.width,
       own_max.width,
     ),
     cap(
       input.known_dimensions.height,
       metrics.outer.height,
       preferred.height,
-      min_size.height,
+      has_minimum.height,
       own_max.height,
     ),
   )
@@ -847,6 +848,28 @@ fn grid_container_baselines<N>(
   [first, last]
 }
 
+fn resolve_grid_item_geometry(
+  style: &impl CoreStyle,
+  percentage_basis: Size<Option<f32>>,
+) -> ItemGeometry {
+  let mut geometry = resolve_item_geometry(style, percentage_basis);
+  if geometry.aspect_ratio.is_some() {
+    let own_max = apply_box_sizing(
+      resolve_max_sizes(style.max_size(), percentage_basis),
+      geometry.box_sizing,
+      geometry.box_floor(),
+    );
+    geometry.max_size.height = own_max.height;
+    if resolve_size(style.size(), percentage_basis)
+      .height
+      .is_some()
+    {
+      geometry.max_size.width = own_max.width;
+    }
+  }
+  geometry
+}
+
 fn refresh_item_basis<T>(
   tree: &T,
   item: &mut GridItem<T::NodeId>,
@@ -858,7 +881,7 @@ fn refresh_item_basis<T>(
     return;
   }
   let style = tree.style(item.key.node);
-  item.geometry = resolve_item_geometry(&style, percentage_basis);
+  item.geometry = resolve_grid_item_geometry(&style, percentage_basis);
 }
 
 fn physical_area<N>(
@@ -947,19 +970,35 @@ fn item_area_geometry<N>(
   if stretches.height {
     known.height = inner.height;
   }
-  known = apply_aspect_ratio(known, item.aspect_ratio);
+  let left_to_item = |axis: Axis| {
+    let follows_ratio = axis.size(known).is_none()
+      || (axis.size(item.size_is_auto) && axis.size(resolved_preferred).is_some());
+    follows_ratio && axis.size(item.has_ratio_minimum)
+  };
+  let left_to_item = Size::new(left_to_item(Axis::Horizontal), left_to_item(Axis::Vertical));
   let floor = box_inset_size(item.padding, item.border);
-  known.width = known
-    .width
-    .map(|value| clamp_axis(value, item.min_size.width, item.max_size.width, floor.width));
-  known.height = known.height.map(|value| {
-    clamp_axis(
-      value,
-      item.min_size.height,
-      item.max_size.height,
-      floor.height,
+  let within_limits = |known: Size<Option<f32>>| {
+    Size::new(
+      known
+        .width
+        .map(|value| clamp_axis(value, item.min_size.width, item.max_size.width, floor.width)),
+      known.height.map(|value| {
+        clamp_axis(
+          value,
+          item.min_size.height,
+          item.max_size.height,
+          floor.height,
+        )
+      }),
     )
-  });
+  };
+  known = within_limits(apply_aspect_ratio(within_limits(known), item.aspect_ratio));
+  if left_to_item.width {
+    known.width = None;
+  }
+  if left_to_item.height {
+    known.height = None;
+  }
 
   let axis_available = |axis: Axis| match item.intrinsic.preferred(axis) {
     IntrinsicTag::MinContent => AvailableSpace::MinContent,
