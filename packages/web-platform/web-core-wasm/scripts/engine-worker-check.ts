@@ -17,6 +17,7 @@
 // - First screens, what a background script and a tap change, in one Worker, with
 //   no `<iframe>`; three views of one task have one instance and one font file.
 // - The names of a card, which no other card sees, and what it replaces.
+// - A relative URL a card fetches, against the document's base URL.
 // - Errors: of an entry, a promise, a timer, with the release of their moment; a
 //   rejection with two views, which is nobody's; a message the engine cannot
 //   read and an error it throws, which end their own view.
@@ -331,6 +332,20 @@ globalThis.renderPage = () => {
       now: globalThis.performance.now() > 0,
     })
   })
+}`),
+  fetches: encode(`
+globalThis.renderPage = () => {
+  __CreatePage('0', 0)
+  const { fetch: member } = globalThis
+  Promise.all([
+    fetch('device.js'),
+    member(new URL('bare.js', new URL('/modules/', __Card__))),
+    fetch(new Request(new URL('/modules/state.js', __Card__), { method: 'HEAD' })),
+    fetch('bare.js', { method: 'HEAD' }),
+  ]).then((responses) => {
+    globalThis.fetched = responses.map(({ url, ok }) => [new URL(url).pathname, ok])
+  })
+  fetch('http://[').catch(({ name }) => { globalThis.refused = name })
 }`),
   label: encode(`
 globalThis.renderPage = () => {
@@ -687,6 +702,36 @@ async function checkNames(): Promise<void> {
     'nothing of a card is on the global object of the Worker',
   );
   await close('left', 'right');
+}
+
+/** The document's base URL is changed while the view starts, so it is neither the page's own URL nor the Worker's. */
+async function checkFetch(): Promise<void> {
+  await evaluate(`(() => {
+    const base = document.createElement('base')
+    base.href = '/modules/'
+    document.head.append(base)
+    openCard('fetches', 'fetches')
+  })()`);
+  await waitFor(`loads.includes('fetches')`, 'a card that fetches');
+  await evaluate(`document.querySelector('base').remove()`);
+  await waitFor(
+    `engineOf('fetches').run('globalThis.fetched !== undefined && globalThis.refused !== undefined')`,
+    'the answers a card fetched',
+  );
+  same(
+    await inEngine(`[fetched, refused]`, 'fetches'),
+    [
+      [
+        ['/modules/device.js', true],
+        ['/modules/bare.js', true],
+        ['/modules/state.js', true],
+        ['/modules/bare.js', true],
+      ],
+      'TypeError',
+    ],
+    'a card fetches relative to the base URL of the document of its view',
+  );
+  await close('fetches');
 }
 
 async function checkErrors(): Promise<void> {
@@ -2017,6 +2062,7 @@ await runCheckPage({
     await checkFirstScreens();
     await checkTogether();
     await checkNames();
+    await checkFetch();
     await checkErrors();
     await checkBroken();
     await checkScriptErrors();

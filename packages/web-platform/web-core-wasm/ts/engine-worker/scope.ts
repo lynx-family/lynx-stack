@@ -18,6 +18,9 @@
 // Web API refuses, so those a card may reach are bound to the Worker's global.
 // Any other name is not here: read bare, it is the Worker's own.
 //
+// `fetch` is the card's own function: the Worker's resolves a relative URL
+// against the Worker's file, and a card means the document that holds its view.
+//
 // The object is ordinary, with `Object.prototype` behind it like a global
 // object, and not a `Proxy`, through which every bare name of a card would go.
 //
@@ -45,7 +48,6 @@ const OPERATIONS = [
   'atob',
   'btoa',
   'createImageBitmap',
-  'fetch',
   'queueMicrotask',
   'reportError',
   'structuredClone',
@@ -83,7 +85,8 @@ function template(): PropertyDescriptorMap {
 
 const shared = template();
 
-export function createScope(natives: Natives): object {
+/** The scope of one card; `baseUrl` answers the URL its `fetch` resolves against. */
+export function createScope(natives: Natives, baseUrl: () => string): object {
   const scope = Object.defineProperties({}, shared);
   const own = (name: string, value: unknown, enumerable: boolean): void => {
     Object.defineProperty(scope, name, {
@@ -95,6 +98,16 @@ export function createScope(natives: Natives): object {
   };
   own('globalThis', scope, false);
   own('self', scope, true);
+  own(
+    'fetch',
+    // Rejects, as the browser's does, for what is no URL.
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(
+        input instanceof Request ? input : new URL(input, baseUrl()),
+        init,
+      ),
+    true,
+  );
   own(
     'requestAnimationFrame',
     (callback: FrameRequestCallback) => natives.requestAnimationFrame(callback),

@@ -84,6 +84,8 @@ export class Card {
   readonly #natives: CardNatives;
   readonly #program: CardProgram;
   readonly #modules: MainThreadModules;
+  /** The document's base URL, which `start` brings before any code of the card runs. */
+  #baseUrl = '';
   #started: Started | undefined;
   /** What the page has not answered yet, by the number it was asked under. */
   readonly #asked = new Map<
@@ -106,7 +108,8 @@ export class Card {
     this.#modules = new MainThreadModules((message) => {
       this.#post(message);
     });
-    this.#program = createCard(createScope(this.#natives), {
+    const scope = createScope(this.#natives, () => this.#baseUrl);
+    this.#program = createCard(scope, {
       natives: this.#natives,
       post: (message) => {
         this.#post(message);
@@ -206,6 +209,7 @@ export class Card {
   }
 
   #start(message: StartMessage): void {
+    this.#baseUrl = message.baseUrl;
     const request: CardProgram['request'] = (call, ...args) =>
       this.#program.request(call, ...args);
     const background = new BackgroundThread({
