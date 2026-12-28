@@ -453,8 +453,7 @@ fn resolve_leaf_sizing(
       PreferredAspectRatio::NONE,
     ),
     SizingMode::ApplySizeStyles => {
-      let aspect_ratio =
-        preferred_aspect_ratio(style.aspect_ratio(), natural_aspect_ratio, box_sizing);
+      let aspect_ratio = preferred_aspect_ratio(style, natural_aspect_ratio, box_sizing);
 
       let style_size = resolve_size(style.size(), input.parent_size);
       let mut min_size = apply_box_sizing(
@@ -536,12 +535,13 @@ fn resolve_leaf_sizing(
 }
 
 fn preferred_aspect_ratio(
-  value: stylo::values::computed::AspectRatio,
+  style: &impl CoreStyle,
   natural_aspect_ratio: Option<f32>,
   box_sizing: box_sizing::T,
 ) -> PreferredAspectRatio {
-  let specified = used_aspect_ratio(value);
-  let ratio = if value.auto {
+  let specified = used_aspect_ratio(style);
+  let is_auto = style.aspect_ratio().auto;
+  let ratio = if is_auto {
     natural_aspect_ratio.or(specified)
   } else {
     specified
@@ -549,7 +549,7 @@ fn preferred_aspect_ratio(
   let Some(ratio) = ratio else {
     return PreferredAspectRatio::NONE;
   };
-  if value.auto || box_sizing == box_sizing::T::ContentBox {
+  if is_auto || box_sizing == box_sizing::T::ContentBox {
     PreferredAspectRatio::content_box(ratio)
   } else {
     PreferredAspectRatio::border_box(ratio)

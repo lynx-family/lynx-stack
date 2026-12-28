@@ -401,10 +401,6 @@ where
     let container_inner_size = container.size;
     let inset_size = item.box_floor();
     let cross_inset = axes.cross.size(inset_size);
-    let aspect_ratio = item.aspect_ratio.filter(|_| {
-      let style = tree.style(item.key.node);
-      !style.aspect_ratio().auto || style.natural_size().height.is_none()
-    });
     let cross_min = axes.cross.size(item.min_size);
     let cross_max = axes.cross.size(item.max_size);
     let mut cross_is_stretched = false;
@@ -465,7 +461,7 @@ where
       cross_inset,
       cross_min,
       cross_max,
-      aspect_ratio,
+      aspect_ratio: item.aspect_ratio,
       box_sizing: item.box_sizing,
       values: [MainAxisProbe::default(); 3],
       measured: 0,

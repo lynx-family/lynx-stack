@@ -16,7 +16,7 @@ use crate::layout_engine::compute::{
   LeafMeasureInput, LeafMetrics, NaturalSize, compute_absolute_layout, compute_leaf_layout,
 };
 use crate::layout_engine::geometry::{Edges, Point, Size};
-use crate::layout_engine::style::StyleSize;
+use crate::layout_engine::style::{Contain, StyleSize};
 use crate::layout_engine::tree::{
   AvailableSpace, Layout, LayoutGoal, LayoutInput, RequestedAxis, SizingMode,
 };
@@ -4021,30 +4021,59 @@ fn ratio_content(input: LeafMeasureInput) -> LeafMetrics {
   LeafMetrics::new(Size::new(width, 10.0))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RatioLeaf {
+  Picture,
+  PictureWithAutoRatio,
+  Text,
+  TextWithAutoRatio,
+}
+
+impl RatioLeaf {
+  const ALL: [Self; 4] = [
+    Self::Picture,
+    Self::PictureWithAutoRatio,
+    Self::Text,
+    Self::TextWithAutoRatio,
+  ];
+
+  const fn is_picture(self) -> bool {
+    matches!(self, Self::Picture | Self::PictureWithAutoRatio)
+  }
+}
+
+fn auto_ratio(value: f32) -> stylo::values::computed::AspectRatio {
+  let mut ratio = support::ratio(value);
+  ratio.auto = true;
+  ratio
+}
+
 fn push_ratio_leaf(
   tree: &mut TestTree,
   limits: Limits,
   position: PositionProperty,
-  natural: bool,
+  leaf: RatioLeaf,
 ) -> TestId {
-  let style = TestStyle {
+  let mut style = TestStyle {
     position,
     ..limits.style()
   };
-  if natural {
+  match leaf {
+    RatioLeaf::Picture => {}
+    RatioLeaf::PictureWithAutoRatio => style.aspect_ratio = auto_ratio(1.0),
+    RatioLeaf::Text => style.aspect_ratio = support::ratio(2.0),
+    RatioLeaf::TextWithAutoRatio => style.aspect_ratio = auto_ratio(2.0),
+  }
+  if leaf.is_picture() {
     tree.push_picture(style, Size::new(100.0, 50.0))
   } else {
-    let style = TestStyle {
-      aspect_ratio: support::ratio(2.0),
-      ..style
-    };
     tree.push_measured_leaf(style, ratio_content)
   }
 }
 
 #[test]
 fn a_ratio_leaf_transfers_the_limits_of_either_axis() {
-  for natural in [true, false] {
+  for kind in RatioLeaf::ALL {
     for (limits, expected) in LIMITED_RATIO_LEAVES {
       let mut sizes = Vec::new();
       for parent in ["root", "absolute", "grid", "linear", "relative"] {
@@ -4054,7 +4083,7 @@ fn a_ratio_leaf_transfers_the_limits_of_either_axis() {
         } else {
           PositionProperty::Relative
         };
-        let leaf = push_ratio_leaf(&mut tree, limits, position, natural);
+        let leaf = push_ratio_leaf(&mut tree, limits, position, kind);
         let style = TestStyle {
           align_items: items(AlignFlags::START),
           justify_items: support::justify_items(AlignFlags::START),
@@ -4080,17 +4109,17 @@ fn a_ratio_leaf_transfers_the_limits_of_either_axis() {
         }
         sizes.push(tree.layout(leaf).size);
       }
-      assert_eq!(sizes, vec![expected; 5], "natural={natural} {limits:?}");
+      assert_eq!(sizes, vec![expected; 5], "{kind:?} {limits:?}");
     }
   }
 }
 
 #[test]
 fn a_ratio_leaf_answers_one_axis_with_the_size_it_commits() {
-  for natural in [true, false] {
+  for kind in RatioLeaf::ALL {
     for (limits, expected) in LIMITED_RATIO_LEAVES {
       let mut tree = TestTree::default();
-      let leaf = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, natural);
+      let leaf = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, kind);
       let measured = |axis| {
         tree
           .compute_layout(
@@ -4103,7 +4132,7 @@ fn a_ratio_leaf_answers_one_axis_with_the_size_it_commits() {
         measured(RequestedAxis::Horizontal).width,
         measured(RequestedAxis::Vertical).height,
       );
-      assert_eq!(answered, expected, "natural={natural} {limits:?}");
+      assert_eq!(answered, expected, "{kind:?} {limits:?}");
     }
   }
 }
@@ -4289,9 +4318,9 @@ fn a_ratio_item_transfers_the_limits_of_its_cross_axis() {
   )]);
   for (limits, expected) in cases {
     for flex_direction in [flex_direction::T::Row, flex_direction::T::Column] {
-      for natural in [true, false] {
+      for kind in RatioLeaf::ALL {
         let mut tree = TestTree::default();
-        let item = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, natural);
+        let item = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, kind);
         let container = TestStyle {
           flex_direction,
           align_items: items(AlignFlags::START),
@@ -4302,7 +4331,7 @@ fn a_ratio_item_transfers_the_limits_of_its_cross_axis() {
         assert_eq!(
           tree.layout(item).size,
           expected,
-          "natural={natural} {flex_direction:?} {limits:?}"
+          "{kind:?} {flex_direction:?} {limits:?}"
         );
       }
     }
@@ -4632,7 +4661,10 @@ fn a_ratio_item_is_stretched_and_transfers_its_used_size() {
       (flex_direction::T::Column, None, flex_wrap::T::NOWRAP),
       (flex_direction::T::Column, Some(300.0), flex_wrap::T::WRAP),
     ];
-    for ((direction, height, wrap), size) in containers.into_iter().zip(expected.chunks_exact(2)) {
+    let cases = containers.into_iter().zip(expected.chunks_exact(2));
+    for (((direction, height, wrap), size), auto) in
+      cases.flat_map(|case| [(case, false), (case, true)])
+    {
       let mut tree = TestTree::default();
       let mut style = TestStyle {
         flex_grow: nn(grow),
@@ -4643,9 +4675,16 @@ fn a_ratio_item_is_stretched_and_transfers_its_used_size() {
         style.align_self = support::self_align(AlignFlags::START);
       }
       let item = if natural {
+        if auto {
+          style.aspect_ratio = auto_ratio(1.0);
+        }
         tree.push_picture(style, Size::new(100.0, 50.0))
       } else {
-        style.aspect_ratio = support::ratio(2.0);
+        style.aspect_ratio = if auto {
+          auto_ratio(2.0)
+        } else {
+          support::ratio(2.0)
+        };
         tree.push_leaf(style, Size::ZERO, None)
       };
       let sibling = support::fixed_leaf(&mut tree, 80.0, 80.0);
@@ -4661,7 +4700,7 @@ fn a_ratio_item_is_stretched_and_transfers_its_used_size() {
       let (found, size) = (tree.layout(item).size, Size::new(size[0], size[1]));
       if found != size {
         wrong.push(format!(
-          "natural={natural} stretched={stretched} grow={grow} {limits:?} in {direction:?} {height:?} {wrap:?}: {found:?}, expected {size:?}"
+          "natural={natural} auto={auto} stretched={stretched} grow={grow} {limits:?} in {direction:?} {height:?} {wrap:?}: {found:?}, expected {size:?}"
         ));
       }
     }
@@ -4743,4 +4782,54 @@ fn a_leaf_with_a_resolved_size_answers_the_baselines_asked_for() {
     (output.size, output.first_baseline, output.last_baseline),
     (size, Some(8.0), Some(18.0))
   );
+}
+
+#[test]
+fn an_auto_ratio_yields_to_the_ratio_a_picture_has() {
+  let limits = Limits::NONE.size(Some(60.0), None);
+  for (size, containment, expected) in [
+    (
+      Size::new(100.0, 50.0),
+      Contain::empty(),
+      Size::new(60.0, 30.0),
+    ),
+    (
+      Size::new(100.0, 0.0),
+      Contain::empty(),
+      Size::new(60.0, 60.0),
+    ),
+    (Size::new(100.0, 50.0), Contain::SIZE, Size::new(60.0, 60.0)),
+  ] {
+    for (display, direction) in [
+      (Display::Flex, flex_direction::T::Row),
+      (Display::Flex, flex_direction::T::Column),
+      (Display::Grid, flex_direction::T::Row),
+      (Display::GridLanes, flex_direction::T::Row),
+    ] {
+      let mut tree = TestTree::default();
+      let style = TestStyle {
+        aspect_ratio: auto_ratio(1.0),
+        containment,
+        ..limits.style()
+      };
+      let picture = tree.push_picture(style, size);
+      let container = TestStyle {
+        flex_direction: direction,
+        align_items: items(AlignFlags::START),
+        ..TestStyle::default()
+      };
+      let root = match display {
+        Display::Flex => tree.push_flex(container, vec![picture]),
+        Display::Grid => tree.push_grid(container, vec![picture]),
+        _ => tree.push_grid_lanes(container, vec![picture]),
+      };
+      let available = Size::new(AvailableSpace::Definite(300.0), AvailableSpace::MaxContent);
+      let output = perform_layout(&tree, root, Size::new(Some(300.0), None), available);
+      assert_eq!(
+        (tree.layout(picture).size, output.size.height),
+        (expected, expected.height),
+        "{size:?} {containment:?} {display:?} {direction:?}"
+      );
+    }
+  }
 }

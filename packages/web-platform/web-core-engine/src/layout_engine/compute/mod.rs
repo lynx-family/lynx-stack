@@ -1159,7 +1159,7 @@ fn settle_anchored_axes<T: LayoutTree>(
     return goal;
   }
   let parent_size = space.parent_size;
-  let aspect_ratio = used_aspect_ratio(style.aspect_ratio());
+  let aspect_ratio = used_aspect_ratio(style);
   let box_sizing = style.box_sizing();
   let box_inset = box_inset_size(
     resolve_padding(style.padding(), parent_size.width),
@@ -1333,7 +1333,7 @@ fn resolve_absolute_style(
     ),
     min_size,
     max_size,
-    aspect_ratio: used_aspect_ratio(style.aspect_ratio()),
+    aspect_ratio: used_aspect_ratio(style),
     direction: style.direction(),
     padding_border_size,
   }

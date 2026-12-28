@@ -8,8 +8,8 @@ use stylo::computed_values::{box_sizing, direction};
 use stylo::values::computed::length::NonNegativeLengthPercentageOrNormal;
 use stylo::values::computed::length_percentage::Unpacked as UnpackedLengthPercentage;
 use stylo::values::computed::{
-  AspectRatio, BorderSideWidth, Inset, Length, LengthPercentage, Margin, MaxSize,
-  NonNegativeLengthPercentage, Overflow, Size as StyleSize,
+  BorderSideWidth, Inset, Length, LengthPercentage, Margin, MaxSize, NonNegativeLengthPercentage,
+  Overflow, Size as StyleSize,
 };
 use stylo::values::generics::position::PreferredRatio;
 use stylo::values::specified::align::AlignFlags;
@@ -17,6 +17,7 @@ use stylo::values::specified::align::AlignFlags;
 use super::anchor;
 use crate::layout_engine::geometry::{Edges, Point, Size};
 use crate::layout_engine::style::CoreStyle;
+use crate::layout_engine::style::containment::contained_axes;
 use crate::layout_engine::tree::{
   AvailableSpace, LayoutInput, LayoutTree, RequestedAxis, SizingMode,
 };
@@ -852,9 +853,19 @@ pub(super) fn apply_border_box_ratio(
   size
 }
 
+fn has_natural_ratio(style: &impl CoreStyle) -> bool {
+  let is_positive = |size: Option<f32>| size.is_some_and(|size| size > 0.0);
+  let natural = style.natural_size();
+  is_positive(natural.width)
+    && is_positive(natural.height)
+    && !contained_axes(style.containment(), style).any()
+}
+
 #[inline]
-pub(super) fn used_aspect_ratio(value: AspectRatio) -> Option<f32> {
+pub(super) fn used_aspect_ratio(style: &impl CoreStyle) -> Option<f32> {
+  let value = style.aspect_ratio();
   match value.ratio {
+    PreferredRatio::Ratio(_) if value.auto && has_natural_ratio(style) => None,
     PreferredRatio::None => None,
     PreferredRatio::Ratio(ratio) => (!ratio.is_degenerate()).then_some(ratio.0.0 / ratio.1.0),
   }
@@ -1207,7 +1218,7 @@ pub(super) fn resolve_item_geometry_with_bases(
   let raw_size = style.size();
   let raw_min_size = style.min_size();
   let raw_max_size = style.max_size();
-  let aspect_ratio = used_aspect_ratio(style.aspect_ratio());
+  let aspect_ratio = used_aspect_ratio(style);
   let box_sizing = style.box_sizing();
   let overflow = style.overflow();
   let padding_value = style.padding();
@@ -1261,7 +1272,7 @@ pub(super) fn resolve_container_box(
   input: LayoutInput,
 ) -> ResolvedContainerBox {
   let raw_size = style.size();
-  let aspect_ratio = used_aspect_ratio(style.aspect_ratio());
+  let aspect_ratio = used_aspect_ratio(style);
   let box_sizing = style.box_sizing();
   let preferred_definite = if input.sizing_mode == SizingMode::IgnoreSizeStyles {
     Size::new(false, false)

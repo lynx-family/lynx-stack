@@ -867,9 +867,7 @@ impl AnchoredGeometry {
         || *base_margin.top != geometry.margin.top
         || *base_margin.bottom != geometry.margin.bottom,
     );
-    if super::util::used_aspect_ratio(base.aspect_ratio()).is_some()
-      && (sensitive.width || sensitive.height)
-    {
+    if super::util::used_aspect_ratio(base).is_some() && (sensitive.width || sensitive.height) {
       sensitive = Size::new(true, true);
     }
     geometry.placement.sensitive = sensitive;
