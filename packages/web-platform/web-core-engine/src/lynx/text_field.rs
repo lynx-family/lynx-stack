@@ -357,6 +357,14 @@ fn filter_rejects(pattern: &str, value: &str) -> Vec<Range<usize>> {
   })
 }
 
+fn takes_numbers(document: &LynxDocument, kind: Kind, field: NodeId) -> bool {
+  kind == Kind::Input && attribute(document, field, TYPE).as_deref() == Some("number")
+}
+
+fn filter_pattern(document: &LynxDocument, editor: NodeId) -> Option<Cow<'_, str>> {
+  attribute(document, editor, PATTERN).filter(|pattern| !pattern.is_empty())
+}
+
 fn max_length(document: &LynxDocument, field: NodeId) -> Option<usize> {
   let Some(text) = attribute(document, field, MAXLENGTH) else {
     return Some(DEFAULT_MAXLENGTH);
@@ -519,10 +527,10 @@ impl TextField {
         fix.remove(std::slice::from_ref(&(start..end)));
       }
     }
-    if self.kind == Kind::Input && attribute(document, field, TYPE).as_deref() == Some("number") {
+    if takes_numbers(document, self.kind, field) {
       fix.remove(&number_rejects(&fix.value));
     }
-    if let Some(pattern) = attribute(document, editor, PATTERN).filter(|p| !p.is_empty()) {
+    if let Some(pattern) = filter_pattern(document, editor) {
       let rejects = filter_rejects(&pattern, &fix.value);
       fix.remove(&rejects);
     }

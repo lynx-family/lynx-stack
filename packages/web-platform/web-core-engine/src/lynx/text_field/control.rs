@@ -6,11 +6,13 @@
 //! browser gives a control without one, and what the runtime reads of a field
 //! to make its own control of it.
 
+use std::borrow::Cow;
+
 use crate::link::NodeId;
 
 use super::{
-  DISABLED, Kind, LynxDocument, READONLY, editor, field_of_editor, flag, kind_of, max_length,
-  placeholder_block,
+  DISABLED, Kind, LynxDocument, READONLY, editor, field_of_editor, filter_pattern, flag, kind_of,
+  max_length, placeholder_block, takes_numbers,
 };
 
 pub(super) const FIXED_SHADOW_RULES: &str = r"
@@ -89,6 +91,23 @@ pub fn field_of_control(document: &LynxDocument, control: NodeId) -> Option<Node
 #[must_use]
 pub fn field_max_length(document: &LynxDocument, field: NodeId) -> Option<usize> {
   max_length(document, field)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldFilter {
+  pub number: bool,
+  pub pattern: Option<String>,
+}
+
+#[must_use]
+pub fn field_filter(document: &LynxDocument, field: NodeId) -> FieldFilter {
+  let (Some(kind), Some(editor)) = (kind_of(document, field), editor(document, field)) else {
+    return FieldFilter::default();
+  };
+  FieldFilter {
+    number: takes_numbers(document, kind, field),
+    pattern: filter_pattern(document, editor).map(Cow::into_owned),
+  }
 }
 
 #[must_use]

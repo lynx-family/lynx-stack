@@ -103,8 +103,8 @@ use self::swiper::Autoplays;
 pub use self::text::LYNX_TEXT_TAGS;
 use self::text::SelectionReports;
 pub use self::text_field::control::{
-  FieldControl, FieldSwitch, control_of_field, field_control, field_max_length, field_of_control,
-  field_placeholder, field_switch,
+  FieldControl, FieldFilter, FieldSwitch, control_of_field, field_control, field_filter,
+  field_max_length, field_of_control, field_placeholder, field_switch,
 };
 pub use self::ua_sheet::SheetConfig;
 pub use self::video::VIDEO_TAG;
