@@ -102,17 +102,15 @@ impl<'a> OffsetMap<'a> {
 
   #[must_use]
   pub fn byte_to_unit(&self, byte: usize) -> u32 {
-    let (byte, object) = self.text_byte(byte);
+    let (text_byte, object) = self.text_byte(byte);
     if let Some(slot) = object {
       return self.boxes[slot].unit;
     }
-    let byte = self.floor(byte);
-    if byte >= self.text.len() {
-      return self
-        .map
-        .unit_before(self.text, Self::narrow(self.text.len()));
+    let text_byte = self.floor(text_byte);
+    if text_byte >= self.text.len() {
+      return self.unit_before(byte);
     }
-    self.map.byte_to_unit(self.text, Self::narrow(byte))
+    self.map.byte_to_unit(self.text, Self::narrow(text_byte))
   }
 
   #[must_use]

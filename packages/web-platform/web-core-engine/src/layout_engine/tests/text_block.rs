@@ -1884,6 +1884,22 @@ fn the_offset_map_of_a_cut_between_trailing_boxes_is_truncated() {
 }
 
 #[test]
+fn the_end_of_the_offset_map_is_after_its_trailing_boxes() {
+  let mut context = text_context();
+  let style = ahem_style();
+  let boxes = [1, 2].map(|id| atom(id, 10.0, 10.0, VerticalAlign::Baseline));
+  let items = [run(&style, "a"), boxes[0], boxes[1]];
+  let block = laid_out(&mut context, BlockStyle::default(), &items, None, None);
+  let map = block.offset_map();
+  let bytes = [0, 1, 4, 7];
+  assert_eq!(
+    [0, 1, 2, 3].map(|unit| map.unit_to_byte_or_end(unit)),
+    bytes.map(Some)
+  );
+  assert_eq!(bytes.map(|byte| map.byte_to_unit(byte)), [0, 1, 2, 3]);
+}
+
+#[test]
 fn a_first_line_offset_map_shows_no_unit_past_its_line() {
   let mut context = text_context();
   let style = ahem_style();
