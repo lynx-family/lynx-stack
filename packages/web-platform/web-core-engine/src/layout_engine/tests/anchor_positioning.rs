@@ -1508,6 +1508,60 @@ fn position_try_order_sorts_by_imcb_size() {
 }
 
 #[test]
+fn position_try_order_sorts_a_fitting_base_with_its_fallbacks() {
+  let run = |order: PositionTryOrder, fallback_right: f32, fallback_bottom: Inset| {
+    let mut tree = TestTree::default();
+    let base = TestStyle {
+      inset: edges(inset_auto(), inset_auto(), inset_auto(), inset_px(300.0)),
+      position_try_order: order,
+      ..absolute(40.0, 40.0)
+    };
+    let fallback = TestStyle {
+      inset: edges(
+        inset_auto(),
+        inset_px(fallback_right),
+        fallback_bottom,
+        inset_auto(),
+      ),
+      ..base.clone()
+    };
+    let target = tree.push_leaf(base, Size::new(40.0, 40.0), None);
+    tree.position_options = vec![(target, vec![fallback])];
+    let root = tree.push_flex(container(400.0, 400.0), vec![target]);
+    definite_layout(&tree, root, 400.0, 400.0);
+    (
+      tree.layout(target).location.x,
+      outcome(&tree, target).chosen,
+    )
+  };
+
+  assert_eq!(
+    run(PositionTryOrder::Normal, 250.0, inset_auto()),
+    (300.0, 0)
+  );
+  assert_eq!(
+    run(PositionTryOrder::MostWidth, 250.0, inset_auto()),
+    (110.0, 1)
+  );
+  assert_eq!(
+    run(PositionTryOrder::MostWidth, 350.0, inset_auto()),
+    (300.0, 0)
+  );
+  assert_eq!(
+    run(PositionTryOrder::MostWidth, 300.0, inset_auto()),
+    (300.0, 0)
+  );
+  assert_eq!(
+    run(PositionTryOrder::MostHeight, 250.0, inset_auto()),
+    (300.0, 0)
+  );
+  assert_eq!(
+    run(PositionTryOrder::MostWidth, 250.0, inset_px(380.0)),
+    (300.0, 0)
+  );
+}
+
+#[test]
 fn a_negative_imcb_never_fits() {
   let mut tree = TestTree::default();
   let base = TestStyle {

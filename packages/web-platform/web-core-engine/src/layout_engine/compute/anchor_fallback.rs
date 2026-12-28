@@ -199,12 +199,12 @@ where
     commit,
     &mut memo,
   );
-  if !has_options || tried.placed.fits() {
+  let try_order = base.position_try_order();
+  if !has_options || (tried.placed.fits() && try_order.is_normal()) {
     return report(tree, state, node, containing_block, 0, tried);
   }
 
   let mut order: SmallVec<[usize; 8]> = (0..count).collect();
-  let try_order = base.position_try_order();
   if !try_order.is_normal() {
     let keys: SmallVec<[f32; 8]> = order
       .iter()
@@ -232,6 +232,9 @@ where
 
   for option in order {
     if option == 0 {
+      if tried.placed.fits() {
+        break;
+      }
       continue;
     }
     let measure = lay_out_option(
