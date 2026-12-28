@@ -4356,3 +4356,28 @@ fn a_column_fits_a_picture_with_a_written_ratio() {
     );
   }
 }
+
+#[test]
+fn a_ratio_item_stretched_in_both_axes_fills_its_row_up_to_its_own_maximum() {
+  let limits = support::Limits::NONE;
+  for (limits, expected) in [
+    (limits.max(Some(50.0), None), Size::new(50.0, 100.0)),
+    (limits.max(Some(50.0), Some(80.0)), Size::new(50.0, 80.0)),
+    (limits.max(Some(50.0), Some(30.0)), Size::new(50.0, 30.0)),
+  ] {
+    let mut tree = TestTree::default();
+    let style = TestStyle {
+      aspect_ratio: support::ratio(2.0),
+      ..limits.style()
+    };
+    let text = tree.push_measured_leaf(style, support::wrapping_text);
+    let container = TestStyle {
+      align_items: ItemPlacement(AlignFlags::STRETCH),
+      justify_items: justify_items(AlignFlags::STRETCH),
+      ..grid_style(&[], &[px(100.0)])
+    };
+    let root = tree.push_grid(container, vec![text]);
+    definite_layout(&tree, root, 300.0, 100.0);
+    assert_eq!(tree.layout(text).size, expected, "{limits:?}");
+  }
+}
