@@ -1309,6 +1309,54 @@ fn start_and_end_follow_the_containing_block_direction() {
 }
 
 #[test]
+fn over_constrained_insets_and_margins_follow_the_containing_block_direction() {
+  use direction::T::{Ltr, Rtl};
+
+  let cases = [(Ltr, 10.0, 0.0, -50.0), (Rtl, 60.0, -50.0, 0.0)];
+  let containers = [
+    TestTree::push_flex,
+    TestTree::push_grid,
+    TestTree::push_grid_lanes,
+    TestTree::push_linear,
+    TestTree::push_relative,
+  ];
+  for push_container in containers {
+    for (container_direction, x, margin_left, margin_right) in cases {
+      for own_direction in [Ltr, Rtl] {
+        let mut tree = TestTree::default();
+        let fixed = TestStyle {
+          direction: own_direction,
+          inset: inset(0.0, 20.0, 0.0, 10.0),
+          ..absolute(20.0, 10.0)
+        };
+        let overflowing = TestStyle {
+          margin: edges(margin_px(0.0), margin_auto(), margin_px(0.0), margin_auto()),
+          size: Size::new(size_px(120.0), size_px(10.0)),
+          ..fixed.clone()
+        };
+        let fixed = tree.push_leaf(fixed, Size::ZERO, None);
+        let overflowing = tree.push_leaf(overflowing, Size::ZERO, None);
+        let root = push_container(
+          &mut tree,
+          TestStyle {
+            direction: container_direction,
+            ..container(100.0, 50.0)
+          },
+          vec![fixed, overflowing],
+        );
+        definite_layout(&tree, root, 100.0, 50.0);
+
+        assert_eq!(tree.layout(fixed).location.x, x);
+        let overflowing = tree.layout(overflowing);
+        assert_eq!(overflowing.location.x, 10.0 + margin_left);
+        assert_eq!(overflowing.margin.left, margin_left);
+        assert_eq!(overflowing.margin.right, margin_right);
+      }
+    }
+  }
+}
+
+#[test]
 fn lynx_containers_ignore_authored_self_alignment() {
   for relative in [false, true] {
     let mut tree = TestTree::default();

@@ -339,14 +339,14 @@ pub fn compute_absolute_layout<T: LayoutTree>(
   state: &mut T::State,
   node: T::NodeId,
   containing_block: Size<f32>,
+  containing_block_rtl: bool,
   static_position: Point<f32>,
 ) -> Layout {
-  let rtl = tree.style(node).direction() == direction::T::Rtl;
   compute_absolute_layout_in(
     tree,
     state,
     node,
-    AbsoluteContainingBlock::padding_box(containing_block, rtl),
+    AbsoluteContainingBlock::padding_box(containing_block, containing_block_rtl),
     move |_, _| static_position,
   )
 }
@@ -917,7 +917,7 @@ where
     insets,
     inset_modified_size,
     output.size,
-    direction,
+    containing_block.rtl,
   );
   let static_position = static_position(output.size, margin);
   debug_assert!(
@@ -975,7 +975,7 @@ where
       start_margin: margin.left,
       end_margin: margin.right,
       static_position: static_position.x,
-      prefer_end: self_rtl,
+      prefer_end: containing_block.rtl,
       aligned: aligned(
         placement.align.width,
         optional_margin.left,
@@ -1412,7 +1412,7 @@ fn resolve_absolute_margins(
   insets: Edges<Option<f32>>,
   available: Size<f32>,
   size: Size<f32>,
-  direction: direction::T,
+  containing_rtl: bool,
 ) -> Edges<f32> {
   let mut margin = auto_edges_to_zero(optional);
 
@@ -1420,7 +1420,7 @@ fn resolve_absolute_margins(
     let remaining =
       available.width - size.width - optional.left.unwrap_or(0.0) - optional.right.unwrap_or(0.0);
     match (optional.left.is_none(), optional.right.is_none()) {
-      (true, true) if remaining < 0.0 && direction == direction::T::Rtl => {
+      (true, true) if remaining < 0.0 && containing_rtl => {
         margin.left = remaining;
       }
       (true, true) if remaining < 0.0 => margin.right = remaining,
@@ -2187,8 +2187,6 @@ mod tests {
 
   #[test]
   fn absolute_auto_margins_cover_positive_negative_and_one_sided_equations() {
-    use direction::T::{Ltr, Rtl};
-
     let insets = Edges::uniform(Some(0.0));
     let all_auto = Edges::uniform(None);
     let normal = Size::new(100.0, 80.0);
@@ -2196,18 +2194,18 @@ mod tests {
     let box_size = Size::new(60.0, 40.0);
     assert_cases! { resolve_absolute_margins;
         "centered":
-            (all_auto, insets, normal, box_size, Ltr) => Edges::uniform(20.0);
+            (all_auto, insets, normal, box_size, false) => Edges::uniform(20.0);
         "ltr overflow":
-            (all_auto, insets, overflow, box_size, Ltr)
+            (all_auto, insets, overflow, box_size, false)
             => edges(0.0, -20.0, 20.0, 20.0);
         "rtl overflow":
-            (all_auto, insets, overflow, box_size, Rtl)
+            (all_auto, insets, overflow, box_size, true)
             => edges(-20.0, 0.0, 20.0, 20.0);
         "start edges auto":
-            (edges(None, Some(3.0), None, Some(4.0)), insets, normal, box_size, Ltr)
+            (edges(None, Some(3.0), None, Some(4.0)), insets, normal, box_size, false)
             => edges(37.0, 3.0, 36.0, 4.0);
         "end edges auto":
-            (edges(Some(2.0), None, Some(5.0), None), insets, normal, box_size, Ltr)
+            (edges(Some(2.0), None, Some(5.0), None), insets, normal, box_size, false)
             => edges(2.0, 38.0, 5.0, 35.0);
     }
   }

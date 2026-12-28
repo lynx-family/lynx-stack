@@ -747,6 +747,7 @@ fn compute_absolute_layout_uses_the_static_position() {
     &mut state,
     hoisted,
     Size::new(800.0, 600.0),
+    false,
     Point::new(12.5, 7.0),
   );
   assert_eq!(layout.location, Point::new(12.5, 7.0));

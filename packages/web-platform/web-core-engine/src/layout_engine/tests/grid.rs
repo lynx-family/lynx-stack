@@ -1375,6 +1375,7 @@ fn baseline_static_fallback_uses_self_start_and_safe_container_start() {
       state,
       tree.node(rtl),
       Size::new(100.0, 50.0),
+      true,
       static_position,
     )
   });
@@ -1409,6 +1410,7 @@ fn hoisted_absolute_records_grid_aware_static_position_for_positioned_pass() {
       state,
       tree.node(child),
       Size::new(100.0, 50.0),
+      false,
       static_position,
     )
   });
@@ -3200,6 +3202,7 @@ fn place_in_800_by_600(tree: &TestTree, target: TestId) -> Layout {
       state,
       tree.node(target),
       Size::new(800.0, 600.0),
+      false,
       Point::ZERO,
     )
   })

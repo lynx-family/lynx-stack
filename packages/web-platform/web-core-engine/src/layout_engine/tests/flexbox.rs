@@ -1607,6 +1607,7 @@ fn absolute_aspect_ratio_uses_vertical_inset_stretch_when_horizontal_is_auto() {
       state,
       tree.node(child),
       Size::new(100.0, 100.0),
+      false,
       Point::ZERO,
     )
   });
@@ -1673,6 +1674,7 @@ fn place_in_800_by_600(tree: &TestTree, target: TestId) -> Layout {
       state,
       tree.node(target),
       Size::new(800.0, 600.0),
+      false,
       Point::ZERO,
     )
   })
