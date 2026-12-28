@@ -3,6 +3,12 @@
 // LICENSE file in the root directory of this source tree.
 
 //! CSS Grid §12 track sizing.
+//!
+//! One step of §12.5 is left out on purpose: under a max-content constraint a
+//! flexible track with an `auto` minimum does not take the max-content
+//! contributions of its items. It starts from their min-content contributions
+//! and `fr` expansion gives it its share, as in the browsers that most pages
+//! are written against.
 
 #![allow(clippy::cast_precision_loss)]
 
@@ -1295,24 +1301,6 @@ fn resolve_intrinsic_sizes<T, I>(
       |track| track.is_flexible() && matches!(track.min, MinKind::MinContent | MinKind::MaxContent),
       distribution,
     );
-    if available == AvailableSpace::MaxContent
-      && items.spanned_flex_sum(crosses_flexible, tracks, axis) < 1.0
-    {
-      run_spanning_base_phase(
-        tree,
-        state,
-        axis,
-        tracks,
-        cross_tracks,
-        items,
-        crosses_flexible,
-        ContributionKind::MaxContent,
-        true,
-        true,
-        |track| track.is_flexible() && matches!(track.min, MinKind::Auto | MinKind::MaxContent),
-        distribution,
-      );
-    }
     run_spanning_base_phase(
       tree,
       state,
@@ -1626,8 +1614,6 @@ pub(super) trait SizingItems<N> {
   ) -> f32
   where
     T: LayoutTree<NodeId = N>;
-
-  fn spanned_flex_sum(&self, crosses_flexible: &[usize], tracks: &TrackSet, axis: Axis) -> f32;
 }
 
 impl<N> SizingItems<N> for [GridItem<N>] {
@@ -1711,19 +1697,6 @@ impl<N> SizingItems<N> for [GridItem<N>] {
       tracks,
       cross_tracks,
     )
-  }
-
-  fn spanned_flex_sum(&self, crosses_flexible: &[usize], tracks: &TrackSet, axis: Axis) -> f32 {
-    crosses_flexible
-      .iter()
-      .flat_map(|&index| {
-        let span = span_for(&self[index], axis);
-        tracks.tracks[tracks.span_indices(span.start, span.end)]
-          .iter()
-          .filter(|track| track.is_flexible())
-          .map(|track| track.flex_factor)
-      })
-      .sum::<f32>()
   }
 }
 
@@ -1908,7 +1881,6 @@ pub(super) struct LaneSizingItems<'a, N> {
   pub(super) pool: GroupMaxima,
   pub(super) members: Vec<usize>,
   pub(super) entries: Vec<LaneEntry<N>>,
-  pub(super) spanned_flex_sum: f32,
 }
 
 impl<'a, N> LaneSizingItems<'a, N> {
@@ -1919,7 +1891,6 @@ impl<'a, N> LaneSizingItems<'a, N> {
       pool: GroupMaxima::default(),
       members: Vec::new(),
       entries: Vec::new(),
-      spanned_flex_sum: 0.0,
     }
   }
 
@@ -2083,11 +2054,6 @@ impl<N> SizingItems<N> for LaneSizingItems<'_, N> {
     let minimum =
       self.aggregate_contribution(tree, state, index, axis, ContributionKind::Minimum, tracks);
     contribution.min(limit).max(minimum)
-  }
-
-  #[inline]
-  fn spanned_flex_sum(&self, _crosses_flexible: &[usize], _tracks: &TrackSet, _axis: Axis) -> f32 {
-    self.spanned_flex_sum
   }
 }
 

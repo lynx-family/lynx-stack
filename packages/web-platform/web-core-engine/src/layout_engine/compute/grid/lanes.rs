@@ -250,14 +250,6 @@ fn sizing_entries<'a, N: Copy>(
       });
     }
   }
-  sizing.spanned_flex_sum = candidate_positions(placements, &tracks.tracks, first_line)
-    .flat_map(|(_, span)| {
-      tracks.tracks[tracks.span_indices(span.start, span.end)]
-        .iter()
-        .filter(|track| track.is_flexible())
-        .map(|track| track.flex_factor)
-    })
-    .sum::<f32>();
   sizing
 }
 

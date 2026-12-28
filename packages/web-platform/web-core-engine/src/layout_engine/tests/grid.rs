@@ -372,7 +372,7 @@ fn the_minimum_of_a_flexible_track_names_the_contribution_it_starts_from() {
       TrackBreadth::MinContent,
       [50.0, 20.0, 100.0, 150.0, 20.0],
     ),
-    ("auto", TrackBreadth::Auto, [50.0, 20.0, 100.0, 300.0, 20.0]),
+    ("auto", TrackBreadth::Auto, [50.0, 20.0, 100.0, 150.0, 20.0]),
     (
       "10px",
       fixed_breadth(10.0),
@@ -393,6 +393,139 @@ fn the_minimum_of_a_flexible_track_names_the_contribution_it_starts_from() {
     )
   });
   assert_eq!(observed, cases.map(|(name, _, expected)| (name, expected)));
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FlexMinimum {
+  Auto,
+  MinContent,
+  MaxContent,
+}
+
+type FlexTracks = (
+  FlexMinimum,
+  &'static [f32],
+  AvailableSpace,
+  &'static [(i32, i32, f32)],
+  f32,
+  &'static [f32],
+);
+
+const FLEX_TRACKS: &[FlexTracks] = {
+  use AvailableSpace::{Definite, MaxContent as Max, MinContent as Min};
+  use FlexMinimum::{Auto, MaxContent, MinContent};
+  &[
+    (Auto, &[0.5], Max, &[(1, 1, 300.0)], 150.0, &[75.0]),
+    (Auto, &[0.3, 0.3], Max, &[(1, 2, 300.0)], 180.0, &[54.0; 2]),
+    (Auto, &[0.0], Max, &[(1, 1, 300.0)], 20.0, &[20.0]),
+    (
+      Auto,
+      &[0.5, 0.5],
+      Max,
+      &[(1, 1, 300.0), (2, 1, 300.0)],
+      300.0,
+      &[150.0; 2],
+    ),
+    (
+      Auto,
+      &[1.0, 1.0],
+      Max,
+      &[(1, 2, 300.0), (1, 1, 140.0)],
+      300.0,
+      &[150.0; 2],
+    ),
+    (Auto, &[1.0], Max, &[(1, 1, 300.0)], 300.0, &[300.0]),
+    (Auto, &[2.0], Max, &[(1, 1, 300.0)], 300.0, &[300.0]),
+    (
+      Auto,
+      &[0.5],
+      Definite(100.0),
+      &[(1, 1, 300.0)],
+      100.0,
+      &[50.0],
+    ),
+    (Auto, &[0.5], Min, &[(1, 1, 300.0)], 20.0, &[20.0]),
+    (MinContent, &[0.5], Max, &[(1, 1, 300.0)], 150.0, &[75.0]),
+    (
+      MaxContent,
+      &[0.5],
+      Definite(100.0),
+      &[(1, 1, 300.0)],
+      100.0,
+      &[300.0],
+    ),
+    (MaxContent, &[0.5], Max, &[(1, 1, 300.0)], 300.0, &[300.0]),
+  ]
+};
+
+#[test]
+fn flexible_tracks_do_not_depend_on_how_many_items_of_a_size_they_hold() {
+  let mut wrong = Vec::new();
+  for (minimum, factors, width, items, container, expected) in FLEX_TRACKS {
+    for (lanes, copies) in [(false, 1), (false, 2), (true, 1), (true, 2)] {
+      let mut tree = TestTree::default();
+      let mut children = Vec::new();
+      for _ in 0..copies {
+        for &(start, length, max_content) in *items {
+          let item = intrinsic_leaf(
+            &mut tree,
+            Size::new(20.0, 10.0),
+            Size::new(max_content, 10.0),
+          );
+          tree.source_node_mut(item).style.grid_column = placement(line(start), span(length));
+          children.push(item);
+        }
+      }
+      let markers = (1..=expected.len())
+        .map(|column| {
+          let marker = intrinsic_leaf(&mut tree, Size::ZERO, Size::ZERO);
+          let start = i32::try_from(column).unwrap();
+          let style = &mut tree.source_node_mut(marker).style;
+          style.position = PositionProperty::Absolute;
+          style.inset = Edges::uniform(inset_px(0.0));
+          style.grid_column = placement(line(start), line(start + 1));
+          marker
+        })
+        .collect::<Vec<_>>();
+      children.extend(&markers);
+      let breadth = match minimum {
+        FlexMinimum::Auto => TrackBreadth::Auto,
+        FlexMinimum::MinContent => TrackBreadth::MinContent,
+        FlexMinimum::MaxContent => TrackBreadth::MaxContent,
+      };
+      let columns = factors
+        .iter()
+        .map(|&factor| minmax(breadth.clone(), breadth_fr(factor)))
+        .collect::<Vec<_>>();
+      let style = grid_style(&columns, &[]);
+      let root = if lanes {
+        tree.push_grid_lanes(style, children)
+      } else {
+        tree.push_grid(style, children)
+      };
+      let available = Size::new(*width, AvailableSpace::MaxContent);
+      let known = match *width {
+        AvailableSpace::Definite(width) => Size::new(Some(width), None),
+        _ => Size::NONE,
+      };
+      let output = support::perform_layout(&tree, root, known, available);
+      let widths = markers
+        .iter()
+        .map(|&marker| tree.layout(marker).size.width)
+        .collect::<Vec<_>>();
+      let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+      if !close(output.size.width, *container)
+        || !widths.iter().zip(*expected).all(|(&a, &b)| close(a, b))
+      {
+        wrong.push(format!(
+          "minmax({minimum:?}, {factors:?}fr) {width:?} lanes={lanes} copies={copies}: \
+           {} / {widths:?}, expected {container} / {expected:?}",
+          output.size.width
+        ));
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
