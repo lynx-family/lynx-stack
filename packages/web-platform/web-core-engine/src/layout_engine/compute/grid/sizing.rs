@@ -1247,7 +1247,7 @@ fn resolve_intrinsic_sizes<T, I>(
 
   if !crosses_flexible.is_empty() {
     let spanned_flex_sum = items.spanned_flex_sum(crosses_flexible, tracks, axis);
-    let flexible_base_kind = if available != AvailableSpace::MinContent && spanned_flex_sum < 1.0 {
+    let flexible_base_kind = if available == AvailableSpace::MaxContent && spanned_flex_sum < 1.0 {
       ContributionKind::MaxContent
     } else {
       spanning_minimum_kind

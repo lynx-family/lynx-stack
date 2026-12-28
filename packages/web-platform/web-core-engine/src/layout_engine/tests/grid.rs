@@ -314,6 +314,32 @@ fn zero_fr_and_fraction_sums_below_one_leave_unclaimed_space() {
 }
 
 #[test]
+fn a_fraction_sum_below_one_keeps_minimum_contributions_in_a_definite_grid() {
+  for (factors, expected) in [
+    (vec![0.5], vec![50.0]),
+    (vec![0.1], vec![20.0]),
+    (vec![0.25, 0.25], vec![25.0, 25.0]),
+    (vec![1.0], vec![100.0]),
+  ] {
+    let mut tree = TestTree::default();
+    let children = factors
+      .iter()
+      .map(|_| intrinsic_leaf(&mut tree, Size::new(20.0, 10.0), Size::new(300.0, 10.0)))
+      .collect::<Vec<_>>();
+    let columns = factors.iter().map(|&factor| fr(factor)).collect::<Vec<_>>();
+    let root = tree.push_grid(grid_style(&columns, &[px(20.0)]), children.clone());
+
+    definite_layout(&tree, root, 100.0, 20.0);
+
+    let widths = children
+      .iter()
+      .map(|&child| tree.layout(child).size.width)
+      .collect::<Vec<_>>();
+    assert_eq!(widths, expected, "{factors:?}");
+  }
+}
+
+#[test]
 fn positive_negative_lines_and_spans_resolve_against_the_explicit_grid() {
   let mut tree = TestTree::default();
   let spanning_style = TestStyle {
