@@ -1477,3 +1477,45 @@ fn two_pass() -> TestStyle {
     ..TestStyle::default()
   }
 }
+
+#[test]
+fn container_aspect_ratio_applies_to_a_width_the_caller_sets() {
+  let absolute_size = |style: TestStyle| {
+    let mut tree = TestTree::default();
+    let content = relative_leaf(&mut tree, 20.0, 10.0, 1);
+    let container = relative_container(
+      &mut tree,
+      TestStyle {
+        position: PositionProperty::Absolute,
+        inset: Edges {
+          left: inset_px(0.0),
+          right: inset_px(0.0),
+          top: inset_px(0.0),
+          bottom: inset_auto(),
+        },
+        aspect_ratio: ratio(2.0),
+        ..style
+      },
+      &[content],
+    );
+    let root = flex_container(&mut tree, TestStyle::default(), &[container]);
+    definite_layout(&tree, root, 100.0, 100.0);
+    tree.layout(container).size
+  };
+
+  assert_size(absolute_size(TestStyle::default()), Size::new(100.0, 50.0));
+  assert_size(
+    absolute_size(TestStyle {
+      padding: Edges::uniform(npx(10.0)),
+      ..TestStyle::default()
+    }),
+    Size::new(100.0, 60.0),
+  );
+  assert_size(
+    absolute_size(TestStyle {
+      min_size: Size::new(size_auto(), size_px(70.0)),
+      ..TestStyle::default()
+    }),
+    Size::new(100.0, 70.0),
+  );
+}

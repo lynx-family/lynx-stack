@@ -10,11 +10,11 @@ use stylo::values::computed::{PositionProperty, Size as StyleSize};
 
 use super::util::{
   Axis, ItemGeometry, ItemKey, OrderedItem, ResolvedContainerBox, accumulate_scrollable_overflow,
-  axis_has_intrinsic_style, clamp_axis, container_content_independence, is_scroll_container,
-  item_value_stability, own_scrollable_overflow, padding_box_end, relative_offset,
-  resolve_container_box, resolve_intrinsic, resolve_item_geometry_with_bases,
-  resolve_length_percentage, sort_and_assign_layout_order, store_committed_child,
-  subtract_available_space,
+  apply_border_box_ratio, axis_has_intrinsic_style, clamp_axis, container_content_independence,
+  is_scroll_container, item_value_stability, mirror_ratio_definiteness, own_scrollable_overflow,
+  padding_box_end, relative_offset, resolve_container_box, resolve_intrinsic,
+  resolve_item_geometry_with_bases, resolve_length_percentage, sort_and_assign_layout_order,
+  store_committed_child, subtract_available_space,
 };
 use super::{AbsoluteContainingBlock, compute_absolute_layout_in};
 use crate::layout_engine::geometry::{Edges, Line, Point, Size};
@@ -1410,20 +1410,36 @@ where
   let layout_once = style.relative_layout_once() == relative_layout_once::T::True;
   let ResolvedContainerBox {
     preferred_definite: style_definite,
+    aspect_ratio,
+    box_sizing,
     padding,
     border,
     box_inset,
     min: min_size,
     max: max_size,
-    outer: initial_outer,
-    inner: initial_inner,
+    outer: mut initial_outer,
+    inner: mut initial_inner,
     available_inner,
     ..
   } = resolve_container_box(&style, input);
-  let outer_definite = Size::new(
+  let mut outer_definite = Size::new(
     input.definite_dimensions.width || style_definite.width,
     input.definite_dimensions.height || style_definite.height,
   );
+  mirror_ratio_definiteness(&mut outer_definite, aspect_ratio);
+  if input.sizing_mode != SizingMode::IgnoreSizeStyles {
+    let ratio_outer = apply_border_box_ratio(initial_outer, aspect_ratio, box_sizing, box_inset);
+    for axis in Axis::ALL {
+      if axis.size(initial_outer).is_none()
+        && let Some(transferred) = axis.size(ratio_outer)
+      {
+        let inset = axis.size(box_inset);
+        let outer = clamp_axis(transferred, axis.size(min_size), axis.size(max_size), inset);
+        axis.set_size(&mut initial_outer, Some(outer));
+        axis.set_size(&mut initial_inner, Some((outer - inset).max(0.0)));
+      }
+    }
+  }
   let container_independent = container_content_independence(input, style_definite);
 
   let settled_without_children = Size::new(
