@@ -4,12 +4,11 @@
 
 //! Reusable Parley font and layout contexts.
 //!
-//! A character that no family of its run covers is set in a fallback family,
-//! found one of two ways. On the platform path fontique is asked for the
-//! script's list, once per (script, language) for the process. The workspace
-//! builds fontique without its system font back ends, so that list is empty.
-//! A host, such as a browser page that reads system fonts through the Local
-//! Font Access API, may instead answer the misses itself: the
+//! The fonts of a context are the ones registered in it. A character that no
+//! family of its run covers is set in a fallback family, one of two kinds.
+//! Fallback families may be declared (`register_covering_fallback_fonts`). A
+//! host, such as a browser page that reads system fonts through the Local
+//! Font Access API, may also answer the misses (`request_fallbacks`): the
 //! context then raises one request per (script, bold) the first time a
 //! shaping misses a character of that script, and records a wait for every
 //! shaping that missed one while the request is unanswered. The shaping goes
@@ -25,9 +24,9 @@
 //! answered for its weight class, nor those of
 //! `register_covering_fallback_fonts`, have its glyph: once a face is answered
 //! for Han, regular kana it also covers asks nothing, while bold text, which a
-//! bold face would serve, still asks once. The scripts a miss wants follow the
-//! platform path's `Script_Extensions` rule, without fontique's language-less
-//! Han key, which would only ask a host for Han fonts on behalf of a `★`.
+//! bold face would serve, still asks once. A character of no script of its own
+//! wants the scripts of its `Script_Extensions` that its run also has, so a
+//! `★` asks for nothing.
 //!
 //! Such a host is asked for emoji apart from scripts. parley sets an emoji
 //! cluster in its run's families and then the `emoji` generic family, which
@@ -40,14 +39,14 @@
 //! what was found covered.
 //!
 //! `host_fonts` holds what a host names whose fonts are only the ones it
-//! registers.
+//! registers, among them the last-resort family, which sets what no other
+//! family has.
 
 mod host_fonts;
 
 use core::fmt;
 use core::ops::Range;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use icu_properties::props::{
   BinaryProperty, DefaultIgnorableCodePoint, Emoji as EmojiProperty, EmojiModifier,
@@ -73,16 +72,6 @@ use super::faces::{DeclaredFaces, FontFaceDescriptor, FontFaceId, FontRequest};
 use super::inline::edge_font;
 use crate::layout_engine::style::TextBrush;
 
-fn system_font_template() -> &'static FontContext {
-  static TEMPLATE: OnceLock<FontContext> = OnceLock::new();
-
-  TEMPLATE.get_or_init(|| {
-    let mut template = FontContext::new();
-    register_edge_font(&mut template.collection);
-    template
-  })
-}
-
 fn register_edge_font(collection: &mut Collection) {
   collection.register_fonts(
     edge_font::blob(),
@@ -94,41 +83,6 @@ fn register_edge_font(collection: &mut Collection) {
 }
 
 const FONTIQUE_EVERY_SEGMENT_SCRIPT: Script = Script::from_bytes(*b"Hani");
-
-type PlatformKey = (Script, Option<Language>);
-
-fn platform_fallbacks() -> &'static Mutex<HashMap<PlatformKey, Arc<[FamilyId]>>> {
-  static FALLBACKS: OnceLock<Mutex<HashMap<PlatformKey, Arc<[FamilyId]>>>> = OnceLock::new();
-
-  FALLBACKS.get_or_init(Mutex::default)
-}
-
-fn platform_key(script: Script, locale: &Language) -> PlatformKey {
-  (script, FallbackKey::new(script, Some(locale)).locale())
-}
-
-fn platform_fallback(script: Script, locale: &Language) -> Arc<[FamilyId]> {
-  let key = platform_key(script, locale);
-  let known = platform_fallbacks()
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner)
-    .get(&key)
-    .cloned();
-  if let Some(families) = known {
-    return families;
-  }
-  let families: Arc<[FamilyId]> = system_font_template()
-    .clone()
-    .collection
-    .fallback_families(FallbackKey::new(script, key.1.as_ref()))
-    .collect();
-  platform_fallbacks()
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner)
-    .entry(key)
-    .or_insert(families)
-    .clone()
-}
 
 fn fontique_script(unicode: UnicodeScript) -> Option<Script> {
   if matches!(
@@ -320,9 +274,6 @@ pub struct TextContext {
   scratch: Layout<TextBrush>,
   locale: Option<Language>,
   fallback_families: Vec<FamilyId>,
-  system_fonts: bool,
-  fallback_on_miss: bool,
-  answered_scripts: Vec<Script>,
   requests_fallbacks: bool,
   fallback_asks: Vec<(FontRequest, bool)>,
   answered_fonts: [Vec<(Blob<u8>, Vec<CharmapIndex>)>; 2],
@@ -343,38 +294,6 @@ pub struct TextContext {
 impl TextContext {
   #[must_use]
   pub fn new() -> Self {
-    if cfg!(miri) {
-      return Self::without_system_fonts();
-    }
-    Self {
-      font: system_font_template().clone(),
-      layout: LayoutContext::new(),
-      scratch: Layout::default(),
-      locale: None,
-      fallback_families: Vec::new(),
-      system_fonts: true,
-      fallback_on_miss: false,
-      answered_scripts: Vec::new(),
-      requests_fallbacks: false,
-      fallback_asks: Vec::new(),
-      answered_fonts: [Vec::new(), Vec::new()],
-      host_fonts: HostFonts::default(),
-      fallback_requests: Vec::new(),
-      emoji_asks: HashMap::new(),
-      emoji_requests: String::new(),
-      emoji_fonts: Vec::new(),
-      generation: 1,
-      covered: Covered::default(),
-      faces: DeclaredFaces::default(),
-      font_requests: Vec::new(),
-      font_waits: Vec::new(),
-      #[cfg(test)]
-      shape_count: 0,
-    }
-  }
-
-  #[must_use]
-  pub fn without_system_fonts() -> Self {
     let mut collection = Collection::new(CollectionOptions {
       shared: false,
       system_fonts: false,
@@ -389,9 +308,6 @@ impl TextContext {
       scratch: Layout::default(),
       locale: None,
       fallback_families: Vec::new(),
-      system_fonts: false,
-      fallback_on_miss: false,
-      answered_scripts: Vec::new(),
       requests_fallbacks: false,
       fallback_asks: Vec::new(),
       answered_fonts: [Vec::new(), Vec::new()],
@@ -527,7 +443,6 @@ impl TextContext {
     let fallback_families = std::mem::take(&mut self.fallback_families);
     self.append_locale_fallbacks(&fallback_families, &locale);
     self.fallback_families = fallback_families;
-    self.answered_scripts.clear();
     self.file_fallbacks_empty();
     self.generation = self.generation.wrapping_add(1);
     true
@@ -535,7 +450,6 @@ impl TextContext {
 
   pub fn request_fallbacks(&mut self) {
     self.requests_fallbacks = true;
-    self.answered_scripts.clear();
     self.file_fallbacks_empty();
     self.generation = self.generation.wrapping_add(1);
   }
@@ -616,9 +530,7 @@ impl TextContext {
   }
 
   fn file_fallbacks_empty(&mut self) {
-    let empty = self.fallback_families.is_empty() && (self.system_fonts || self.requests_fallbacks);
-    self.fallback_on_miss = empty && !self.requests_fallbacks;
-    if !empty {
+    if !self.requests_fallbacks || !self.fallback_families.is_empty() {
       return;
     }
     for &(script, _) in Script::all_samples() {
@@ -704,11 +616,9 @@ impl TextContext {
     spans: impl IntoIterator<Item = (Range<usize>, &'span FontFamily<'family>, Attributes)>,
   ) {
     let declared = !self.faces.is_empty();
-    let misses = self.fallback_on_miss || self.requests_fallbacks;
-    if !misses && !declared {
+    if !self.requests_fallbacks && !declared {
       return;
     }
-    let mut wanted: Vec<Script> = Vec::new();
     let mut span_wanted: Vec<Script> = Vec::new();
     let mut families: Vec<FamilyId> = Vec::new();
     let mut fonts: Vec<QueryFont> = Vec::new();
@@ -737,7 +647,7 @@ impl TextContext {
           &mut self.font_waits,
         );
       }
-      if !misses || covered {
+      if !self.requests_fallbacks || covered {
         continue;
       }
       families.clear();
@@ -751,26 +661,17 @@ impl TextContext {
         continue;
       }
       let bold = attributes.weight.value() >= BOLD_WEIGHT;
-      let answered: Vec<Charmap<'_>> = if self.requests_fallbacks {
-        self.answered_fonts[usize::from(bold)]
-          .iter()
-          .chain(self.host_fonts.covering())
-          .flat_map(|(blob, indexes)| {
-            indexes
-              .iter()
-              .filter_map(|index| index.charmap(blob.as_ref()))
-          })
-          .collect()
-      } else {
-        Vec::new()
-      };
+      let answered: Vec<Charmap<'_>> = self.answered_fonts[usize::from(bold)]
+        .iter()
+        .chain(self.host_fonts.covering())
+        .flat_map(|(blob, indexes)| {
+          indexes
+            .iter()
+            .filter_map(|index| index.charmap(blob.as_ref()))
+        })
+        .collect();
       let mut span_scripts = None;
-      let scripts = if self.requests_fallbacks {
-        span_wanted.clear();
-        &mut span_wanted
-      } else {
-        &mut wanted
-      };
+      span_wanted.clear();
       let list = self.covered.list(family, attributes);
       for ch in span.chars() {
         if needs_no_glyph(ch)
@@ -785,43 +686,12 @@ impl TextContext {
           continue;
         }
         let span_scripts = span_scripts.get_or_insert_with(|| scripts_in(span));
-        scripts_of(ch, span_scripts, scripts);
-        if !self.requests_fallbacks && !scripts.contains(&FONTIQUE_EVERY_SEGMENT_SCRIPT) {
-          scripts.push(FONTIQUE_EVERY_SEGMENT_SCRIPT);
-        }
+        scripts_of(ch, span_scripts, &mut span_wanted);
       }
-      if self.requests_fallbacks {
-        for &script in &span_wanted {
-          self.ask_fallback(script, bold);
-        }
+      for &script in &span_wanted {
+        self.ask_fallback(script, bold);
       }
     }
-    self.fill_platform_fallbacks(wanted);
-  }
-
-  fn fill_platform_fallbacks(&mut self, wanted: Vec<Script>) {
-    let Some(locale) = self.locale else {
-      return;
-    };
-    for script in wanted {
-      if self.answered_scripts.contains(&script) {
-        continue;
-      }
-      let answer = platform_fallback(script, &locale);
-      let key = FallbackKey::new(script, Some(&locale));
-      if key.locale().is_some() {
-        self
-          .font
-          .collection
-          .set_fallbacks(key, answer.iter().copied());
-      }
-      self
-        .font
-        .collection
-        .set_fallbacks(script, answer.iter().copied());
-      self.answered_scripts.push(script);
-    }
-    self.host_fonts.file_last_resort(&mut self.font.collection);
   }
 
   #[must_use]
@@ -944,7 +814,7 @@ mod tests {
 
   #[test]
   fn deterministic_context_registers_embedded_fonts() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     assert!(
       context
         .font
@@ -962,7 +832,7 @@ mod tests {
 
   #[test]
   fn a_declared_family_files_the_face_under_the_declared_name() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     let face = context.declare_font_face(declared("DeclaredAhem"));
     assert!(context.font.collection.family_id("DeclaredAhem").is_none());
 
@@ -1017,7 +887,7 @@ mod tests {
   }
 
   fn ahem_with_faces(faces: &[FontFaceDescriptor]) -> (TextContext, Vec<FontFaceId>) {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     let ids = faces
       .iter()
@@ -1168,7 +1038,7 @@ mod tests {
 
   #[test]
   fn registration_retains_the_original_shared_blob() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     let data = FontBlob::from_static(AHEM);
     let original_id = data.id();
 
@@ -1188,7 +1058,7 @@ mod tests {
 
   #[test]
   fn embedder_default_populates_the_css_default_generic_families() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     assert!(!context.set_default_font_family("Ahem"));
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     let ahem = context
@@ -1225,7 +1095,7 @@ mod tests {
 
   #[test]
   fn a_fallback_container_serves_every_script() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     let han = Script::from_bytes(*b"Hani");
     assert_eq!(
       context.add_fallback_container(FontBlob::from_static(b"not a font")),
@@ -1273,7 +1143,7 @@ mod tests {
 
   #[test]
   fn a_locale_must_be_a_language_tag() {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     assert!(context.locale().is_none());
     assert!(!context.set_locale("not a tag"));
     assert!(context.locale().is_none());
@@ -1294,7 +1164,7 @@ mod tests {
       "the test needs a language fontique distinguishes"
     );
 
-    let mut fonts_first = TextContext::without_system_fonts();
+    let mut fonts_first = TextContext::new();
     assert_eq!(
       fonts_first.add_fallback_container(FontBlob::from_static(AHEM)),
       1
@@ -1322,7 +1192,7 @@ mod tests {
       vec![ahem]
     );
 
-    let mut locale_first = TextContext::without_system_fonts();
+    let mut locale_first = TextContext::new();
     assert!(locale_first.set_locale("ja"));
     assert_eq!(
       locale_first.add_fallback_container(FontBlob::from_static(AHEM)),
@@ -1351,16 +1221,6 @@ mod tests {
     );
   }
 
-  fn known_fallback(script: &str, tag: &str) -> Option<Vec<FamilyId>> {
-    let language = Language::parse(tag).expect("a tag");
-    let script = self::script(script);
-    platform_fallbacks()
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .get(&platform_key(script, &language))
-      .map(|families| families.to_vec())
-  }
-
   fn fallback_of(context: &mut TextContext, script: &str, tag: Option<&str>) -> Vec<FamilyId> {
     let language = tag.map(|tag| Language::parse(tag).expect("a tag"));
     let script = self::script(script);
@@ -1371,88 +1231,39 @@ mod tests {
       .collect()
   }
 
-  fn system_context_with_ahem(tag: &str) -> TextContext {
+  fn context_with_ahem(tag: &str) -> TextContext {
     let mut context = TextContext::new();
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     assert!(context.set_locale(tag));
     context
   }
 
-  fn cover_in_ahem(context: &mut TextContext, text: &str) {
-    let ahem = FontFamily::Single(FontFamilyName::Named("Ahem".into()));
-    context.cover(text, [(0..text.len(), &ahem, Attributes::default())]);
-  }
-
   #[test]
   fn nothing_is_asked_while_the_runs_own_families_cover_the_text() {
-    let mut context = system_context_with_ahem("ko");
+    let mut context = requesting_context("ko");
     assert_eq!(fallback_of(&mut context, "Hang", Some("ko")), []);
     assert_eq!(fallback_of(&mut context, "Hani", None), []);
-    cover_in_ahem(&mut context, "Ahem covers this, \n and its space.");
-    assert_eq!(context.answered_scripts, []);
-    assert_eq!(known_fallback("Hang", "ko"), None);
+    cover_in(
+      &mut context,
+      &["Ahem"],
+      400.0,
+      "Ahem covers this, \n and its space.",
+    );
+    assert_eq!(context.take_fallback_requests(), []);
+    assert_eq!(context.take_font_waits(), []);
   }
 
   #[test]
-  fn a_missing_character_fills_its_scripts_list_from_the_process_table() {
-    for (tag, script, text) in [
-      ("zh-HK", "Hani", "今"),
-      ("fa", "Arab", "ب"),
-      ("th", "Thai", "ก"),
-    ] {
-      let mut context = system_context_with_ahem(tag);
-      cover_in_ahem(&mut context, text);
-      let known = known_fallback(script, tag).expect("asked once for the process");
-      assert_eq!(fallback_of(&mut context, script, Some(tag)), known, "{tag}");
-      assert_eq!(
-        fallback_of(&mut context, script, None),
-        known,
-        "{tag}: the language-less key follows the language"
-      );
-      let mut later = system_context_with_ahem(tag);
-      cover_in_ahem(&mut later, text);
-      assert_eq!(
-        fallback_of(&mut later, script, Some(tag)),
-        known,
-        "{tag}: reused"
-      );
+  fn a_missing_common_character_asks_only_for_scripts_of_its_run() {
+    for text in ["★", "abc，"] {
+      let mut context = requesting_context("zh-MO");
+      cover_in(&mut context, &["Ahem"], 400.0, text);
+      assert_eq!(context.take_fallback_requests(), [], "{text}");
+      assert_eq!(context.take_font_waits(), [], "{text}");
     }
-  }
-
-  #[test]
-  fn a_missing_common_character_asks_only_where_fontique_looks() {
-    let mut context = system_context_with_ahem("zh-MO");
-    cover_in_ahem(&mut context, "★");
-    assert_eq!(context.answered_scripts, [FONTIQUE_EVERY_SEGMENT_SCRIPT]);
-    let mut context = system_context_with_ahem("zh-MO");
-    cover_in_ahem(&mut context, "abc，");
-    assert_eq!(context.answered_scripts, [FONTIQUE_EVERY_SEGMENT_SCRIPT]);
-    let mut context = system_context_with_ahem("th");
-    cover_in_ahem(&mut context, "ก，");
-    assert_eq!(
-      context.answered_scripts,
-      [script("Thai"), FONTIQUE_EVERY_SEGMENT_SCRIPT]
-    );
-  }
-
-  #[test]
-  fn only_a_context_the_platform_answers_asks_on_a_miss() {
-    let mut containers = TextContext::new();
-    assert_eq!(
-      containers.add_fallback_container(FontBlob::from_static(AHEM)),
-      1
-    );
-    assert!(containers.set_locale("ja"));
-    assert!(!containers.fallback_on_miss);
-    let ahem = containers
-      .font
-      .collection
-      .family_id("Ahem")
-      .expect("registered");
-    assert_eq!(fallback_of(&mut containers, "Hani", Some("ja")), vec![ahem]);
-    let mut no_system = TextContext::without_system_fonts();
-    assert!(no_system.set_locale("ja"));
-    assert!(!no_system.fallback_on_miss);
+    let mut context = requesting_context("th");
+    cover_in(&mut context, &["Ahem"], 400.0, "ก，");
+    assert_eq!(context.take_fallback_requests(), [(script("Thai"), false)]);
   }
 
   const ROBOTO: &[u8] = include_bytes!("../../../tests/fixtures/Roboto-Regular.ttf");
@@ -1469,7 +1280,7 @@ mod tests {
   }
 
   fn requesting_context(tag: &str) -> TextContext {
-    let mut context = system_context_with_ahem(tag);
+    let mut context = context_with_ahem(tag);
     context.request_fallbacks();
     context
   }
@@ -1477,7 +1288,6 @@ mod tests {
   #[test]
   fn a_requesting_context_asks_once_per_script_and_weight_and_waits_until_answered() {
     let mut context = requesting_context("uk");
-    assert!(!context.fallback_on_miss);
     let cyrillic = fallback_wait("Cyrl", false);
 
     cover_in(&mut context, &["Ahem"], 400.0, "Ahem covers this.");
@@ -1493,11 +1303,6 @@ mod tests {
       "face requests are a queue of their own"
     );
     assert_eq!(fallback_of(&mut context, "Cyrl", Some("uk")), []);
-    assert_eq!(
-      known_fallback("Cyrl", "uk"),
-      None,
-      "the platform is not asked"
-    );
 
     cover_in(&mut context, &["Ahem"], 400.0, "гд");
     assert_eq!(context.take_fallback_requests(), []);
@@ -1631,22 +1436,16 @@ mod tests {
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     context.request_fallbacks();
     assert!(context.set_locale("uk"));
-    assert!(!context.fallback_on_miss);
     cover_in(&mut context, &["Ahem"], 400.0, "б");
     assert_eq!(context.take_fallback_requests(), [(script("Cyrl"), false)]);
-    assert_eq!(context.answered_scripts, []);
   }
 
   #[test]
-  fn a_context_the_platform_answers_raises_no_fallback_request() {
-    let mut context = system_context_with_ahem("zh-HK");
-    cover_in_ahem(&mut context, "今б");
+  fn a_context_not_in_the_request_mode_raises_no_fallback_request() {
+    let mut context = context_with_ahem("zh-HK");
+    cover_in(&mut context, &["Ahem"], 400.0, "今б");
     assert_eq!(context.take_fallback_requests(), []);
     assert_eq!(context.take_font_waits(), []);
-    assert_eq!(
-      context.answered_scripts,
-      [FONTIQUE_EVERY_SEGMENT_SCRIPT, script("Cyrl")]
-    );
   }
 
   const EMOJI_FONT: &[u8] = include_bytes!("../../../tests/fixtures/NotoColorEmoji-Subset.ttf");
@@ -1685,7 +1484,7 @@ mod tests {
   }
 
   fn emoji_requesting_context() -> TextContext {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
     assert!(context.set_locale("en"));
     context.request_fallbacks();
@@ -1872,21 +1671,17 @@ mod tests {
 
   #[test]
   fn a_context_not_in_the_request_mode_asks_for_no_emoji() {
-    for mut context in [
-      system_context_with_ahem("en"),
-      TextContext::without_system_fonts(),
-    ] {
+    for mut context in [context_with_ahem("en"), TextContext::new()] {
       let _ = context.register_fonts(FontBlob::from_static(AHEM));
       cover_in(&mut context, &["Ahem"], 400.0, "a\u{2705}\u{1F440}");
       assert_eq!(context.take_emoji_requests(), "");
       assert_eq!(context.take_fallback_requests(), []);
       assert_eq!(context.take_font_waits(), []);
-      assert_eq!(context.answered_scripts, []);
     }
   }
 
   #[test]
-  fn default_context_uses_the_system_constructor() {
+  fn default_context_uses_the_constructor() {
     let context = TextContext::default();
     assert_eq!(context.shape_count(), 0);
     assert!(format!("{context:?}").starts_with("TextContext"));

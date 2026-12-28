@@ -1245,7 +1245,7 @@ mod tests {
     static RECORD: &LineBreakOverrideFn = &(record as fn(LineBreakContext) -> Option<bool>);
     let _guard = PROBE.lock().expect("not poisoned");
     *SEEN.lock().expect("not poisoned") = None;
-    let mut context = crate::layout_engine::text::TextContext::without_system_fonts();
+    let mut context = crate::layout_engine::text::TextContext::new();
     let (fonts, layouts, _) = context.shaping_parts();
     let mut builder = layouts.style_run_builder(fonts, 1.0, false);
     builder.set_line_break_override(Some(RECORD));

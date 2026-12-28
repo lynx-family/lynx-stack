@@ -39,7 +39,7 @@ fn assert_line(line: LineGeometry, top: f32, height: f32, baseline: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::without_system_fonts();
+  let mut context = TextContext::new();
   assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
   context
 }

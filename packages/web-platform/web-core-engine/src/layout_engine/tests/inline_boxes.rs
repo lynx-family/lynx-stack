@@ -34,7 +34,7 @@ use crate::layout_engine::text::{FontBlob, TextContext};
 const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::without_system_fonts();
+  let mut context = TextContext::new();
   assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
   context
 }

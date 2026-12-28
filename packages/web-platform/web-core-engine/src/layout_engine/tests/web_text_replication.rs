@@ -51,7 +51,7 @@ fn assert_close(actual: f32, expected: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::without_system_fonts();
+  let mut context = TextContext::new();
   assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
   context
 }

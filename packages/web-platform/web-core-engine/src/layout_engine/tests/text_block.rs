@@ -33,7 +33,7 @@ fn assert_close(actual: f32, expected: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::without_system_fonts();
+  let mut context = TextContext::new();
   assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
   context
 }
@@ -1964,7 +1964,7 @@ mod host_fonts {
   }
 
   fn roboto_with_a_last_resort() -> (TextContext, u64, u64) {
-    let mut context = TextContext::without_system_fonts();
+    let mut context = TextContext::new();
     let roboto =
       FontBlob::from_static(include_bytes!("../../../tests/fixtures/Roboto-Regular.ttf"));
     let boxes = a_box_for_every_character();
@@ -2058,7 +2058,7 @@ mod host_fonts {
   fn a_font_registered_after_the_last_resort_precedes_it() {
     for locale in [None, Some("zh-Hant")] {
       for text in ["水", "É"] {
-        let mut context = TextContext::without_system_fonts();
+        let mut context = TextContext::new();
         let boxes = a_box_for_every_character();
         let last = boxes.id();
         assert_eq!(context.register_last_resort_font(boxes), 1);

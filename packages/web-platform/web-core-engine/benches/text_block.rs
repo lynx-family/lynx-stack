@@ -11,7 +11,8 @@
 //!
 //! Most benchmarks shape over a context with only Ahem registered. The
 //! `*_view_context` ones repeat three of them over the context a view stages,
-//! with fallback on a miss, so they also measure the coverage scan.
+//! which requests a fallback on a miss (`TextContext::request_fallbacks`), so
+//! they also measure the coverage scan.
 
 use core::num::NonZeroU32;
 
@@ -469,13 +470,13 @@ struct Batch {
 
 impl Batch {
   fn new(spec: &'static Spec, batch_size: usize) -> Self {
-    Self::over(TextContext::without_system_fonts(), spec, batch_size)
+    Self::over(TextContext::new(), spec, batch_size)
   }
 
   fn view_context(spec: &'static Spec, batch_size: usize) -> Self {
-    let mut batch = Self::over(TextContext::new(), spec, batch_size);
-    assert!(batch.context.set_locale("en-US"));
-    batch
+    let mut context = TextContext::new();
+    context.request_fallbacks();
+    Self::over(context, spec, batch_size)
   }
 
   fn over(mut context: TextContext, spec: &'static Spec, batch_size: usize) -> Self {
@@ -684,7 +685,7 @@ fn cold_thousand_style_runs(bencher: divan::Bencher<'_, '_>) {
   bencher
     .counter(ItemsCount::new(BATCH))
     .with_inputs(|| {
-      let mut context = TextContext::without_system_fonts();
+      let mut context = TextContext::new();
       assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
       let styles: Vec<RunStyle> = (0..RUNS)
         .map(|_| RunStyle {
@@ -767,7 +768,7 @@ fn cold_word_break_matrix(bencher: divan::Bencher<'_, '_>) {
   bencher
     .counter(ItemsCount::new(BATCH * WORD_BREAK_MATRIX.len()))
     .with_inputs(|| {
-      let mut context = TextContext::without_system_fonts();
+      let mut context = TextContext::new();
       assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
       MatrixBatch {
         context,
