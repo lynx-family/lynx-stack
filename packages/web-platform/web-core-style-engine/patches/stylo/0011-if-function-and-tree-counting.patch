@@ -1,0 +1,1641 @@
+Add if() and enable sibling-index() and sibling-count().
+
+- substitution/if_function.rs, queries/if_condition.rs: css-values-5 `if()`
+  with `style()`, `media()`, `supports()`, `else`, `not`, `and` and `or`. It is
+  substituted at the same time as var(). Branches are taken in order, and a
+  branch that is not reached adds no dependency.
+- queries/condition.rs, queries/feature_expression.rs: the evaluation of
+  `@container style()` is split so that `if()` can ask the same questions
+  about the element itself.
+- sibling-index() and sibling-count() do not depend on their pref, and a
+  value that reads sibling-count() is not put in the rule cache.
+
+Why the experimental web runtime needs it: the user-agent sheets of scroll-view,
+list, swiper and viewpager select the child at the initial index with
+`if(style(...))` and sibling-index().
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/custom_properties.rs b/custom_properties.rs
+index 0906f5d422d9..408ffe30977b 100644
+--- a/custom_properties.rs
++++ b/custom_properties.rs
+@@ -863,6 +863,8 @@ pub fn substitute_references_if_needed_and_apply(
+                 .insert_attr(name, value);
+         },
+         SubstitutionFunctionKind::Env => unreachable!("Kind cannot be env."),
++        #[cfg(feature = "lynx")]
++        SubstitutionFunctionKind::If => unreachable!("Kind cannot be if."),
+     }
+ }
+ 
+diff --git a/properties/cascade.rs b/properties/cascade.rs
+index 73436df25eb0..a7ac2cb5f2f8 100644
+--- a/properties/cascade.rs
++++ b/properties/cascade.rs
+@@ -35,6 +35,8 @@ use crate::style_adjuster::StyleAdjuster;
+ use crate::stylesheets::container_rule::ContainerSizeQuery;
+ use crate::stylesheets::layer_rule::LayerOrder;
+ use crate::stylist::Stylist;
++#[cfg(feature = "lynx")]
++use crate::substitution::{IfFunction, if_function::ElementStyleQuery};
+ use crate::substitution::{
+     ReferenceFlags, References, SubstitutionArgument, SubstitutionFunction,
+     SubstitutionFunctionKind, SubstitutionReplacementContext,
+@@ -2391,6 +2393,22 @@ fn substitute_all(
+                         };
+                         (VarType::Custom(name.0.clone()), var_fn.fallback.as_ref())
+                     },
++                    #[cfg(feature = "lynx")]
++                    SubstitutionFunction::If(ref if_fn) => {
++                        visit_if_references(
++                            var,
++                            if_fn,
++                            source,
++                            index,
++                            property_id,
++                            references_from_non_custom_properties,
++                            context,
++                            lowlink,
++                            self_ref,
++                            non_custom_references,
++                        );
++                        continue;
++                    },
+                 };
+ 
+                 visit_link(
+@@ -2434,6 +2452,116 @@ fn substitute_all(
+         }
+     }
+ 
++    /// Traverse the references of an `if()` in the value of the variable at order index `index`.
++    ///
++    /// Its branches are taken in order, the way "replace an if() function" (css-values-5 §8.3)
++    /// takes them: the substitution functions in a condition, the font-relative units it spells
++    /// and the custom properties its `style()` tests read are traversed, which resolves them, and
++    /// the condition is then evaluated; the value of the first true condition is traversed, and no
++    /// later branch is. A branch that is not reached creates no edge, so a cycle through it does
++    /// not count. Once the variable is found to be in a cycle it is invalid whatever the
++    /// conditions say, and the walk stops. A non-custom declaration's references (`var` is `None`)
++    /// have no node of their own, so they are never in a cycle.
++    #[cfg(feature = "lynx")]
++    fn visit_if_references<'a, 'b, 'c, 'd, 'e>(
++        var: Option<&VarType>,
++        function: &IfFunction,
++        source: &VariableValue,
++        index: usize,
++        property_id: PropertyIdRef,
++        references_from_non_custom_properties: &NonCustomReferenceMap<Vec<Arc<UnparsedValue>>>,
++        context: &mut Context<'a, 'b, 'c, 'd, 'e>,
++        lowlink: &mut usize,
++        self_ref: &mut bool,
++        non_custom_references: &mut ReferenceFlags,
++    ) {
++        // A dependency left on the stack above us belongs to our strongly connected component.
++        let in_cycle = |context: &Context, lowlink: usize, self_ref: bool| {
++            var.is_some() && (self_ref || lowlink < index || context.stack.last() != Some(&index))
++        };
++        for branch in function.branches.iter() {
++            visit_value_references(
++                var,
++                &branch.condition.references,
++                source,
++                index,
++                property_id,
++                references_from_non_custom_properties,
++                context,
++                lowlink,
++                self_ref,
++                non_custom_references,
++            );
++            if in_cycle(context, *lowlink, *self_ref) {
++                return;
++            }
++            if let Some(VarType::Custom(..)) = var {
++                // A `style()` test computes its value against this element's font.
++                let is_root = context.computed_context.is_root_element();
++                branch
++                    .condition
++                    .references
++                    .non_custom_references(is_root)
++                    .for_each_non_custom(is_root, |r| {
++                        visit_link(
++                            VarType::NonCustom(r),
++                            index,
++                            references_from_non_custom_properties,
++                            context,
++                            lowlink,
++                            self_ref,
++                        );
++                    });
++                if in_cycle(context, *lowlink, *self_ref) {
++                    return;
++                }
++            }
++            let (condition, _) =
++                branch.condition(source, &mut context.replacement_context(property_id));
++            let Some(condition) = condition else {
++                continue;
++            };
++            let mut queried = SmallVec::<[Name; 2]>::new();
++            condition.for_each_queried_property(&mut |name| queried.push(name.clone()));
++            for name in queried {
++                visit_link(
++                    VarType::Custom(name),
++                    index,
++                    references_from_non_custom_properties,
++                    context,
++                    lowlink,
++                    self_ref,
++                );
++            }
++            if in_cycle(context, *lowlink, *self_ref) {
++                return;
++            }
++            let computed_context = &*context.computed_context;
++            let subject = ElementStyleQuery::new(&computed_context.builder.substitution_functions);
++            if !condition.matches(
++                computed_context,
++                &subject,
++                &source.url_data,
++                context.attribute_tracker,
++            ) {
++                continue;
++            }
++            visit_value_references(
++                var,
++                &branch.value.references,
++                source,
++                index,
++                property_id,
++                references_from_non_custom_properties,
++                context,
++                lowlink,
++                self_ref,
++                non_custom_references,
++            );
++            return;
++        }
++    }
++
+     /// Traverse a single dependency `var` of the variable at order index `index`, updating its
+     /// `lowlink`/`self_ref` from the result.
+     fn visit_link<'a, 'b, 'c, 'd, 'e>(
+diff --git a/queries/condition.rs b/queries/condition.rs
+index 35fb90222d4f..4f320f1bf71a 100644
+--- a/queries/condition.rs
++++ b/queries/condition.rs
+@@ -45,7 +45,7 @@ pub enum Operator {
+ 
+ /// Whether to allow an `or` condition or not during parsing.
+ #[derive(Clone, Copy, Debug, Eq, MallocSizeOf, PartialEq, ToCss)]
+-enum AllowOr {
++pub(crate) enum AllowOr {
+     Yes,
+     No,
+ }
+@@ -56,12 +56,130 @@ enum StyleFeatureValue {
+     Keyword(CSSWideKeyword),
+ }
+ 
++/// Where a `style()` query reads the custom properties it tests.
++///
++/// `@container style()` reads the query container, whose computed style the
++/// container-query context carries as its inherited style
++/// ([`ContainerStyleQuery`]). css-values-5's `if()` reads the element whose
++/// declaration is being substituted.
++pub trait StyleQuerySubject {
++    /// Whether there is a subject at all. Without one, a feature with a value
++    /// is false.
++    fn exists(&self, ctx: &computed::Context) -> bool;
++
++    /// The subject's value of `name`; `None` is the guaranteed-invalid value.
++    fn custom_property<'a>(
++        &'a self,
++        ctx: &'a computed::Context,
++        registration: &PropertyDescriptors,
++        name: &custom_properties::Name,
++    ) -> Option<&'a ComputedRegisteredValue>;
++
++    /// The value of `name` on the subject's parent, which a feature value of
++    /// `inherit` names. `None` when there is no parent value to compare with,
++    /// which makes the feature false.
++    fn inherited_custom_property<'a>(
++        &'a self,
++        ctx: &'a computed::Context,
++        registration: &PropertyDescriptors,
++        name: &custom_properties::Name,
++    ) -> Option<Option<&'a ComputedRegisteredValue>>;
++
++    /// The substitution functions `var()` / `attr()` in a feature value
++    /// substitute against.
++    fn substitution_functions(
++        &self,
++        ctx: &computed::Context,
++    ) -> custom_properties::ComputedSubstitutionFunctions;
++
++    /// Whether testing `name` would re-enter a substitution already in
++    /// progress, which makes the test false.
++    fn is_cyclic(&self, _name: &custom_properties::Name) -> bool {
++        false
++    }
++
++    /// Whether a feature value of `unset` means `inherit` for an inherited
++    /// property and `initial` otherwise, as it does in a declaration. When
++    /// false, `unset` matches only the guaranteed-invalid value.
++    fn unset_follows_inheritance(&self) -> bool {
++        false
++    }
++
++    /// Whether a feature without a value is true only for a value that differs
++    /// from the property's initial value. When false, it is true for any value
++    /// but the guaranteed-invalid value.
++    fn boolean_compares_with_initial(&self) -> bool {
++        false
++    }
++
++    /// Records on the style being computed that it depends on this query.
++    fn note_dependency(&self, _ctx: &computed::Context) {}
++
++    /// Records that a value substituted while evaluating the query was
++    /// attr()-tainted.
++    fn note_attr_taint(&self) {}
++
++    /// Whether a feature value that substitutes to the guaranteed-invalid value
++    /// matches the subject's value `current`.
++    fn invalid_value_matches(&self, current: Option<&ComputedRegisteredValue>) -> bool {
++        current.is_none()
++    }
++}
++
++/// The subject of `@container style()`: the query container.
++pub struct ContainerStyleQuery;
++
++impl StyleQuerySubject for ContainerStyleQuery {
++    fn exists(&self, ctx: &computed::Context) -> bool {
++        // If no container, custom props are guaranteed-unknown.
++        ctx.container_info.is_some()
++    }
++
++    fn custom_property<'a>(
++        &'a self,
++        ctx: &'a computed::Context,
++        registration: &PropertyDescriptors,
++        name: &custom_properties::Name,
++    ) -> Option<&'a ComputedRegisteredValue> {
++        ctx.inherited_custom_properties().get(registration, name)
++    }
++
++    fn inherited_custom_property<'a>(
++        &'a self,
++        ctx: &'a computed::Context,
++        registration: &PropertyDescriptors,
++        name: &custom_properties::Name,
++    ) -> Option<Option<&'a ComputedRegisteredValue>> {
++        let inherited = ctx
++            .container_info
++            .as_ref()
++            .expect("queries should provide container info")
++            .inherited_style()?;
++        Some(inherited.custom_properties().get(registration, name))
++    }
++
++    fn substitution_functions(
++        &self,
++        ctx: &computed::Context,
++    ) -> custom_properties::ComputedSubstitutionFunctions {
++        custom_properties::ComputedSubstitutionFunctions::new(
++            Some(ctx.inherited_custom_properties().clone()),
++            None,
++        )
++    }
++
++    fn note_dependency(&self, ctx: &computed::Context) {
++        ctx.builder
++            .add_flags(ComputedValueFlags::DEPENDS_ON_CONTAINER_STYLE_QUERY);
++    }
++}
++
+ /// Trait for query elements that parse a series of conditions separated by
+ /// AND or OR operators, or prefixed with NOT.
+ ///
+ /// This is used by both QueryCondition and StyleQuery as they support similar
+ /// syntax for combining multiple conditions with a boolean operator.
+-trait OperationParser: Sized {
++pub(crate) trait OperationParser: Sized {
+     /// https://drafts.csswg.org/mediaqueries-5/#typedef-media-condition or
+     /// https://drafts.csswg.org/mediaqueries-5/#typedef-media-condition-without-or
+     /// (depending on `allow_or`).
+@@ -231,6 +349,15 @@ impl StyleQuery {
+         Ok(Self::InParens(Box::new(inner)))
+     }
+ 
++    /// Parses a `<style-query>`: the contents of a `style()` function.
++    #[cfg(feature = "lynx")]
++    pub(crate) fn parse_query(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        Self::parse(context, input, FeatureType::Container)
++    }
++
+     fn parse_in_parenthesis_block(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -249,32 +376,45 @@ impl StyleQuery {
+         Err(feature_error)
+     }
+ 
+-    fn matches(
++    /// Evaluates this query against `subject`.
++    pub(crate) fn matches(
+         &self,
+         ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+     ) -> KleeneValue {
+-        ctx.builder
+-            .add_flags(ComputedValueFlags::DEPENDS_ON_CONTAINER_STYLE_QUERY);
++        subject.note_dependency(ctx);
+         match *self {
+-            StyleQuery::Feature(ref f) => f.matches(ctx, attribute_tracker),
+-            StyleQuery::Not(ref c) => !c.matches(ctx, attribute_tracker),
+-            StyleQuery::InParens(ref c) => c.matches(ctx, attribute_tracker),
++            StyleQuery::Feature(ref f) => f.matches(ctx, subject, attribute_tracker),
++            StyleQuery::Not(ref c) => !c.matches(ctx, subject, attribute_tracker),
++            StyleQuery::InParens(ref c) => c.matches(ctx, subject, attribute_tracker),
+             StyleQuery::Operation(ref conditions, op) => {
+                 debug_assert!(!conditions.is_empty(), "We never create an empty op");
+                 match op {
+                     Operator::And => KleeneValue::any_false(conditions.iter(), |c| {
+-                        c.matches(ctx, attribute_tracker)
++                        c.matches(ctx, subject, attribute_tracker)
++                    }),
++                    Operator::Or => KleeneValue::any(conditions.iter(), |c| {
++                        c.matches(ctx, subject, attribute_tracker)
+                     }),
+-                    Operator::Or => {
+-                        KleeneValue::any(conditions.iter(), |c| c.matches(ctx, attribute_tracker))
+-                    },
+                 }
+             },
+             StyleQuery::GeneralEnclosed(_) => KleeneValue::Unknown,
+         }
+     }
+ 
++    /// Calls `f` with the name of every custom property this query tests by
++    /// name.
++    #[cfg(feature = "lynx")]
++    pub(crate) fn for_each_queried_property(&self, f: &mut dyn FnMut(&custom_properties::Name)) {
++        match self {
++            Self::Feature(feature) => feature.for_each_queried_property(f),
++            Self::GeneralEnclosed(_) => {},
++            Self::InParens(c) | Self::Not(c) => c.for_each_queried_property(f),
++            Self::Operation(c, _) => c.iter().for_each(|c| c.for_each_queried_property(f)),
++        }
++    }
++
+     fn collect_attribute_references(&self, references: &mut AttrReferenceSet) {
+         match self {
+             Self::Feature(c) => c.collect_attribute_references(references),
+@@ -349,11 +489,20 @@ impl StyleFeature {
+     fn matches(
+         &self,
+         ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+     ) -> KleeneValue {
+         match self {
+-            Self::Plain(plain) => plain.matches(ctx, attribute_tracker),
+-            Self::Range(range) => range.evaluate(ctx, attribute_tracker),
++            Self::Plain(plain) => plain.matches(ctx, subject, attribute_tracker),
++            Self::Range(range) => range.evaluate(ctx, subject, attribute_tracker),
++        }
++    }
++
++    #[cfg(feature = "lynx")]
++    fn for_each_queried_property(&self, f: &mut dyn FnMut(&custom_properties::Name)) {
++        match self {
++            Self::Plain(plain) => f(&plain.name),
++            Self::Range(range) => range.for_each_queried_property(f),
+         }
+     }
+ 
+@@ -426,13 +575,11 @@ impl StyleFeaturePlain {
+         registration: &PropertyDescriptors,
+         stylist: &Stylist,
+         ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+         current_value: Option<&ComputedRegisteredValue>,
+     ) -> bool {
+-        let substitution_functions = custom_properties::ComputedSubstitutionFunctions::new(
+-            Some(ctx.inherited_custom_properties().clone()),
+-            None,
+-        );
++        let substitution_functions = subject.substitution_functions(ctx);
+         let substitution::SubstitutionResult { css, attr_taint } = match substitution::substitute(
+             value,
+             /* property_id */ None,
+@@ -442,8 +589,11 @@ impl StyleFeaturePlain {
+             attribute_tracker,
+         ) {
+             Ok(sub) => sub,
+-            Err(_) => return current_value.is_none(),
++            Err(_) => return subject.invalid_value_matches(current_value),
+         };
++        if !attr_taint.is_empty() {
++            subject.note_attr_taint();
++        }
+         if registration.is_universal() {
+             return match current_value {
+                 Some(v) => v.as_universal().is_some_and(|v| v.css == css),
+@@ -467,21 +617,22 @@ impl StyleFeaturePlain {
+     fn matches(
+         &self,
+         ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+     ) -> KleeneValue {
++        if subject.is_cyclic(&self.name) {
++            return KleeneValue::False;
++        }
+         // FIXME(emilio): Confirm this is the right style to query.
+         let stylist = ctx
+             .builder
+             .stylist
+             .expect("container queries should have a stylist around");
+         let registration = stylist.get_custom_property_registration(&self.name);
+-        let current_value = ctx
+-            .inherited_custom_properties()
+-            .get(registration, &self.name);
++        let current_value = subject.custom_property(ctx, registration, &self.name);
+         KleeneValue::from(match self.value {
+             StyleFeatureValue::Value(Some(ref v)) => {
+-                if ctx.container_info.is_none() {
+-                    // If no container, custom props are guaranteed-unknown.
++                if !subject.exists(ctx) {
+                     false
+                 } else if v.has_references() {
+                     // If there are --var() references in the query value,
+@@ -491,6 +642,7 @@ impl StyleFeaturePlain {
+                         registration,
+                         stylist,
+                         ctx,
++                        subject,
+                         attribute_tracker,
+                         current_value,
+                     )
+@@ -505,8 +657,30 @@ impl StyleFeaturePlain {
+                         == current_value
+                 }
+             },
+-            StyleFeatureValue::Value(None) => current_value.is_some(),
++            StyleFeatureValue::Value(None) => match registration.initial_value {
++                Some(ref initial) if subject.boolean_compares_with_initial() => {
++                    custom_properties::compute_variable_value(
++                        initial,
++                        registration,
++                        ctx,
++                        /* property_id */ None,
++                    )
++                    .as_ref()
++                        != current_value
++                },
++                _ => current_value.is_some(),
++            },
+             StyleFeatureValue::Keyword(kw) => {
++                let kw = match kw {
++                    CSSWideKeyword::Unset if subject.unset_follows_inheritance() => {
++                        if registration.inherits() {
++                            CSSWideKeyword::Inherit
++                        } else {
++                            CSSWideKeyword::Initial
++                        }
++                    },
++                    kw => kw,
++                };
+                 match kw {
+                     CSSWideKeyword::Unset => current_value.is_none(),
+                     CSSWideKeyword::Initial => {
+@@ -523,16 +697,9 @@ impl StyleFeaturePlain {
+                         }
+                     },
+                     CSSWideKeyword::Inherit => {
+-                        if let Some(inherited) = ctx
+-                            .container_info
+-                            .as_ref()
+-                            .expect("queries should provide container info")
+-                            .inherited_style()
+-                        {
+-                            inherited.custom_properties().get(registration, &self.name)
+-                                == current_value
+-                        } else {
+-                            false
++                        match subject.inherited_custom_property(ctx, registration, &self.name) {
++                            Some(inherited) => inherited == current_value,
++                            None => false,
+                         }
+                     },
+                     // Cascade-dependent keywords, such as revert and revert-layer,
+@@ -731,7 +898,7 @@ impl ToCss for QueryCondition {
+ }
+ 
+ /// <https://drafts.csswg.org/css-syntax-3/#typedef-any-value>
+-fn consume_any_value(input: &mut Parser) -> Result<(), ParseError> {
++pub(crate) fn consume_any_value(input: &mut Parser) -> Result<(), ParseError> {
+     input.expect_no_error_token().map_err(Into::into)
+ }
+ 
+@@ -833,7 +1000,7 @@ impl QueryCondition {
+             },
+             Self::InParens(ref c) => c.matches(context, custom, attribute_tracker),
+             Self::Not(ref c) => !c.matches(context, custom, attribute_tracker),
+-            Self::Style(ref c) => c.matches(context, attribute_tracker),
++            Self::Style(ref c) => c.matches(context, &ContainerStyleQuery, attribute_tracker),
+             Self::MozPref(ref c) => c.matches(context),
+             Self::Operation(ref conditions, op) => {
+                 debug_assert!(!conditions.is_empty(), "We never create an empty op");
+diff --git a/queries/feature_expression.rs b/queries/feature_expression.rs
+index 3d5c8826057f..ef682ecb42a6 100644
+--- a/queries/feature_expression.rs
++++ b/queries/feature_expression.rs
+@@ -5,12 +5,11 @@
+ //! Parsing for query feature expressions, like `(foo: bar)` or
+ //! `(width >= 400px)`.
+ 
++use super::condition::StyleQuerySubject;
+ use super::feature::{Evaluator, QueryFeatureDescription};
+ use super::feature::{FeatureFlags, KeywordDiscriminant};
+ use crate::context::QuirksMode;
+-use crate::custom_properties::{
+-    ComputedSubstitutionFunctions, VariableValue as CustomVariableValue,
+-};
++use crate::custom_properties::VariableValue as CustomVariableValue;
+ use crate::derives::*;
+ use crate::dom::AttributeTracker;
+ use crate::parser::{Parse, ParserContext};
+@@ -917,10 +916,12 @@ impl QueryStyleRange {
+         })
+     }
+ 
+-    /// Returns whether this style-range query evaluates to true for the given context.
++    /// Returns whether this style-range query evaluates to true for the given context, reading
++    /// custom properties from `subject`.
+     pub fn evaluate(
+         &self,
+         context: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+     ) -> KleeneValue {
+         match self {
+@@ -932,6 +933,7 @@ impl QueryStyleRange {
+                 Self::resolve_value(
+                     value1,
+                     context,
++                    subject,
+                     attribute_tracker,
+                     &mut PrecomputedHashSet::default(),
+                 )
+@@ -939,6 +941,7 @@ impl QueryStyleRange {
+                 Self::resolve_value(
+                     value2,
+                     context,
++                    subject,
+                     attribute_tracker,
+                     &mut PrecomputedHashSet::default(),
+                 )
+@@ -957,12 +960,14 @@ impl QueryStyleRange {
+                 let v1 = Self::resolve_value(
+                     value1,
+                     context,
++                    subject,
+                     attribute_tracker,
+                     &mut PrecomputedHashSet::default(),
+                 );
+                 let v2 = Self::resolve_value(
+                     value2,
+                     context,
++                    subject,
+                     attribute_tracker,
+                     &mut PrecomputedHashSet::default(),
+                 );
+@@ -974,6 +979,7 @@ impl QueryStyleRange {
+                                 Self::resolve_value(
+                                     value3,
+                                     context,
++                                    subject,
+                                     attribute_tracker,
+                                     &mut PrecomputedHashSet::default(),
+                                 )
+@@ -990,6 +996,7 @@ impl QueryStyleRange {
+     fn resolve_value(
+         value: &QueryExpressionValue,
+         context: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+         visited_set: &mut PrecomputedHashSet<DashedIdent>,
+     ) -> Option<Component> {
+@@ -998,14 +1005,15 @@ impl QueryStyleRange {
+                 // `ident` is the dashed ident, but we need the name
+                 // without "--" for custom-property lookup.
+                 let name = ident.undashed();
++                if subject.is_cyclic(&name) {
++                    return None;
++                }
+                 let stylist = context
+                     .builder
+                     .stylist
+                     .expect("container queries should have a stylist around");
+                 let registration = stylist.get_custom_property_registration(&name);
+-                let current_value = context
+-                    .inherited_custom_properties()
+-                    .get(registration, &name)?;
++                let current_value = subject.custom_property(context, registration, &name)?;
+                 match &current_value.v {
+                     ValueInner::Component(component) => Some(component.clone()),
+                     ValueInner::Universal(v) => {
+@@ -1017,6 +1025,7 @@ impl QueryStyleRange {
+                                 &v.css,
+                                 &v.url_data,
+                                 context,
++                                subject,
+                                 attribute_tracker,
+                                 visited_set,
+                             )
+@@ -1031,10 +1040,7 @@ impl QueryStyleRange {
+                 }
+             },
+             QueryExpressionValue::Function(value) => {
+-                let sub_funcs = ComputedSubstitutionFunctions::new(
+-                    Some(context.inherited_custom_properties().clone()),
+-                    None,
+-                );
++                let sub_funcs = subject.substitution_functions(context);
+                 let stylist = context
+                     .builder
+                     .stylist
+@@ -1048,10 +1054,14 @@ impl QueryStyleRange {
+                     attribute_tracker,
+                 )
+                 .ok()?;
++                if !substituted.attr_taint.is_empty() {
++                    subject.note_attr_taint();
++                }
+                 Self::resolve_universal(
+                     &substituted.css,
+                     &value.url_data,
+                     context,
++                    subject,
+                     attribute_tracker,
+                     visited_set,
+                 )
+@@ -1088,6 +1098,7 @@ impl QueryStyleRange {
+         css_text: &str,
+         url_data: &UrlExtraData,
+         context: &computed::Context,
++        subject: &dyn StyleQuerySubject,
+         attribute_tracker: &mut AttributeTracker,
+         visited_set: &mut PrecomputedHashSet<DashedIdent>,
+     ) -> Option<Component> {
+@@ -1105,7 +1116,7 @@ impl QueryStyleRange {
+         QueryExpressionValue::parse_for_style_range(&parser_context, &mut Parser::new(css_text))
+             .ok()
+             .and_then(|parsed| {
+-                Self::resolve_value(&parsed, context, attribute_tracker, visited_set)
++                Self::resolve_value(&parsed, context, subject, attribute_tracker, visited_set)
+             })
+     }
+ 
+@@ -1139,6 +1150,28 @@ impl QueryStyleRange {
+         }
+     }
+ 
++    /// Calls `f` with the name of every custom property this range compares by name.
++    #[cfg(feature = "lynx")]
++    pub(crate) fn for_each_queried_property(
++        &self,
++        f: &mut dyn FnMut(&crate::custom_properties::Name),
++    ) {
++        let values: &[&QueryExpressionValue] = match self {
++            QueryStyleRange::StyleRange2 { value1, value2, .. } => &[value1, value2],
++            QueryStyleRange::StyleRange3 {
++                value1,
++                value2,
++                value3,
++                ..
++            } => &[value1, value2, value3],
++        };
++        for value in values {
++            if let QueryExpressionValue::Custom(ident) = value {
++                f(&ident.undashed());
++            }
++        }
++    }
++
+     /// Get all the attributes referenced inside of an attr() function within
+     /// all our QueryExpressionValues.
+     pub fn collect_attribute_references(&self, references: &mut AttrReferenceSet) {
+diff --git a/queries/if_condition.rs b/queries/if_condition.rs
+new file mode 100644
+index 000000000000..f997decbc5d2
+--- /dev/null
++++ b/queries/if_condition.rs
+@@ -0,0 +1,255 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! The `<if-condition>` of css-values-5's `if()` notation:
++//! <https://drafts.csswg.org/css-values-5/#if-notation>
++//!
++//! ```text
++//! <if-condition> = <boolean-expr[ <if-test> ]> | else
++//! <if-test> = supports( [ <ident> : <declaration-value> ] | <supports-condition> ) |
++//!             media( <media-feature> | <media-condition> ) |
++//!             style( <style-query> )
++//! ```
++//!
++//! A condition is parsed from its text after the arbitrary substitution
++//! functions in it were substituted ("replace an if() function", step 1), so
++//! `else` and every test are recognized in the substituted text. The three
++//! tests reuse the `@container style()`, media-query and `@supports` parsers
++//! and evaluators; only the boolean combination over them lives here.
++
++use super::condition::{
++    AllowOr, OperationParser, Operator, StyleQuery, StyleQuerySubject, consume_any_value,
++};
++use super::{FeatureType, QueryCondition, QueryFeatureExpression};
++use crate::context::QuirksMode;
++use crate::custom_properties::Name;
++use crate::dom::AttributeTracker;
++use crate::parser::ParserContext;
++use crate::stylesheets::supports_rule::{SupportsCondition, parse_condition_or_declaration};
++use crate::stylesheets::{CssRuleType, CustomMediaEvaluator, Origin, UrlExtraData};
++use crate::values::computed;
++use cssparser::{Parser, Token, match_ignore_ascii_case};
++use selectors::kleene_value::KleeneValue;
++use style_traits::{ParseError, ParsingMode, StyleParseErrorKind};
++
++/// A parsed `<if-condition>`.
++pub enum IfCondition {
++    /// `else`, which is always true.
++    Else,
++    /// A `<boolean-expr[ <if-test> ]>`.
++    Expression(IfExpression),
++}
++
++/// `<boolean-expr[ <if-test> ]>`: css-values-5 §3.2, evaluated with the
++/// three-valued logic of Appendix B.
++pub enum IfExpression {
++    /// `not <boolean-expr-group>`
++    Not(Box<IfExpression>),
++    /// Groups joined by `and`, or by `or`.
++    Operation(Box<[IfExpression]>, Operator),
++    /// `( <boolean-expr[ <if-test> ]> )`
++    InParens(Box<IfExpression>),
++    /// `style( <style-query> )`
++    Style(StyleQuery),
++    /// `media( <media-feature> | <media-condition> )`
++    Media(QueryCondition),
++    /// `supports( [ <ident> : <declaration-value> ] | <supports-condition> )`
++    Supports(SupportsCondition),
++    /// `<general-enclosed>`, which is unknown.
++    GeneralEnclosed,
++}
++
++impl IfCondition {
++    /// Parses all of `css`, a condition whose substitution functions were
++    /// already substituted, as an `<if-condition>`. `None` is a parse
++    /// failure, which skips the branch.
++    pub fn parse(css: &str, url_data: &UrlExtraData, quirks_mode: QuirksMode) -> Option<Self> {
++        let context = ParserContext::new(
++            Origin::Author,
++            url_data,
++            Some(CssRuleType::Style),
++            ParsingMode::DEFAULT,
++            quirks_mode,
++            /* namespaces = */ Default::default(),
++            /* error_reporter = */ None,
++            /* use_counters = */ None,
++            /* attr_taint = */ Default::default(),
++        );
++        Parser::new(css)
++            .parse_entirely(|input| {
++                if input.try_parse(|i| i.expect_ident_matching("else")).is_ok() {
++                    return Ok(Self::Else);
++                }
++                IfExpression::parse_internal(&context, input, FeatureType::Media, AllowOr::Yes)
++                    .map(Self::Expression)
++            })
++            .ok()
++    }
++
++    /// Evaluates the condition; an unknown result is false (Appendix B).
++    ///
++    /// `style()` reads `subject`, `media()` the device, and `supports()` this
++    /// engine's own grammar, with `url_data` resolving any URL it parses.
++    pub fn matches(
++        &self,
++        ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
++        url_data: &UrlExtraData,
++        attribute_tracker: &mut AttributeTracker,
++    ) -> bool {
++        match self {
++            Self::Else => true,
++            Self::Expression(expression) => expression
++                .matches(ctx, subject, url_data, attribute_tracker)
++                .to_bool(/* unknown = */ false),
++        }
++    }
++
++    /// Calls `f` with the name of every custom property a `style()` test in
++    /// this condition reads by name.
++    pub fn for_each_queried_property(&self, f: &mut dyn FnMut(&Name)) {
++        if let Self::Expression(expression) = self {
++            expression.for_each_queried_property(f);
++        }
++    }
++}
++
++impl IfExpression {
++    fn parse_test(
++        context: &ParserContext,
++        name: &str,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        match_ignore_ascii_case! { name,
++            "style" => StyleQuery::parse_query(context, input).map(Self::Style),
++            "media" => {
++                // Media queries parse without element context, so the
++                // tree-counting functions stay out of them.
++                let context = ParserContext::new(
++                    context.stylesheet_origin,
++                    context.url_data,
++                    Some(CssRuleType::Style),
++                    context.parsing_mode | ParsingMode::MEDIA_QUERY_CONDITION,
++                    context.quirks_mode,
++                    /* namespaces = */ Default::default(),
++                    /* error_reporter = */ None,
++                    /* use_counters = */ None,
++                    /* attr_taint = */ Default::default(),
++                );
++                if let Ok(feature) = input.try_parse(|input| {
++                    QueryFeatureExpression::parse_in_parenthesis_block(
++                        &context,
++                        input,
++                        FeatureType::Media,
++                    )
++                }) {
++                    return Ok(Self::Media(QueryCondition::Feature(feature)));
++                }
++                QueryCondition::parse(&context, input, FeatureType::Media).map(Self::Media)
++            },
++            "supports" => parse_condition_or_declaration(input).map(Self::Supports),
++            _ => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
++        }
++    }
++
++    fn matches(
++        &self,
++        ctx: &computed::Context,
++        subject: &dyn StyleQuerySubject,
++        url_data: &UrlExtraData,
++        attribute_tracker: &mut AttributeTracker,
++    ) -> KleeneValue {
++        match self {
++            Self::Not(c) => !c.matches(ctx, subject, url_data, attribute_tracker),
++            Self::InParens(c) => c.matches(ctx, subject, url_data, attribute_tracker),
++            Self::Operation(conditions, Operator::And) => {
++                KleeneValue::any_false(conditions.iter(), |c| {
++                    c.matches(ctx, subject, url_data, attribute_tracker)
++                })
++            },
++            Self::Operation(conditions, Operator::Or) => KleeneValue::any(conditions.iter(), |c| {
++                c.matches(ctx, subject, url_data, attribute_tracker)
++            }),
++            Self::Style(query) => query.matches(ctx, subject, attribute_tracker),
++            Self::Media(condition) => computed::Context::for_media_query_evaluation(
++                ctx.device(),
++                ctx.quirks_mode,
++                |media_context| {
++                    condition.matches(
++                        media_context,
++                        &mut CustomMediaEvaluator::none(),
++                        attribute_tracker,
++                    )
++                },
++            ),
++            Self::Supports(condition) => {
++                let mut context = ParserContext::new(
++                    Origin::Author,
++                    url_data,
++                    Some(CssRuleType::Style),
++                    ParsingMode::DEFAULT,
++                    ctx.quirks_mode,
++                    /* namespaces = */ Default::default(),
++                    /* error_reporter = */ None,
++                    /* use_counters = */ None,
++                    /* attr_taint = */ Default::default(),
++                );
++                KleeneValue::from(condition.eval(&mut context))
++            },
++            Self::GeneralEnclosed => KleeneValue::Unknown,
++        }
++    }
++
++    fn for_each_queried_property(&self, f: &mut dyn FnMut(&Name)) {
++        match self {
++            Self::Not(c) | Self::InParens(c) => c.for_each_queried_property(f),
++            Self::Operation(conditions, _) => conditions
++                .iter()
++                .for_each(|c| c.for_each_queried_property(f)),
++            Self::Style(query) => query.for_each_queried_property(f),
++            Self::Media(..) | Self::Supports(..) | Self::GeneralEnclosed => {},
++        }
++    }
++}
++
++impl OperationParser for IfExpression {
++    /// `<boolean-expr-group> = <if-test> | ( <boolean-expr[ <if-test> ]> ) | <general-enclosed>`
++    fn parse_in_parens(
++        context: &ParserContext,
++        input: &mut Parser,
++        feature_type: FeatureType,
++    ) -> Result<Self, ParseError> {
++        input.skip_whitespace();
++        match *input.next()? {
++            Token::ParenthesisBlock => {
++                if let Ok(inner) = input.try_parse(|input| {
++                    input.parse_nested_block(|input| {
++                        Self::parse_internal(context, input, feature_type, AllowOr::Yes)
++                    })
++                }) {
++                    return Ok(Self::InParens(Box::new(inner)));
++                }
++            },
++            Token::Function(ref name) => {
++                let name = name.clone();
++                if let Ok(test) = input.try_parse(|input| {
++                    input.parse_nested_block(|input| Self::parse_test(context, &name, input))
++                }) {
++                    return Ok(test);
++                }
++            },
++            _ => return Err(ParseError::unexpected_token()),
++        }
++        input.parse_nested_block(consume_any_value)?;
++        Ok(Self::GeneralEnclosed)
++    }
++
++    fn new_not(inner: Box<Self>) -> Self {
++        Self::Not(inner)
++    }
++
++    fn new_operation(conditions: Box<[Self]>, operator: Operator) -> Self {
++        Self::Operation(conditions, operator)
++    }
++}
+diff --git a/queries/mod.rs b/queries/mod.rs
+index 5b608ba48526..3a76ef471369 100644
+--- a/queries/mod.rs
++++ b/queries/mod.rs
+@@ -12,6 +12,8 @@ pub mod condition;
+ #[macro_use]
+ pub mod feature;
+ pub mod feature_expression;
++#[cfg(feature = "lynx")]
++pub mod if_condition;
+ pub mod values;
+ 
+ pub use self::condition::QueryCondition;
+diff --git a/substitution/if_function.rs b/substitution/if_function.rs
+new file mode 100644
+index 000000000000..7edec4c48aea
+--- /dev/null
++++ b/substitution/if_function.rs
+@@ -0,0 +1,423 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! The `if()` arbitrary substitution function, under the `lynx` feature.
++//! https://drafts.csswg.org/css-values-5/#if-notation
++//!
++//! The branches are kept unparsed until substitution: a condition is parsed as an
++//! `<if-condition>` (`crate::queries::if_condition`) only after the substitution functions in it
++//! were substituted, and a value is substituted only when its condition is the first true one.
++
++use super::{
++    ArbitraryDeclarationValue, ReferenceFlags, References, Substitution, SubstitutionParserContext,
++    SubstitutionReplacementContext, ValueEnd, VarFunction, parse_declaration_value_block_until,
++};
++use crate::computed_value_flags::ComputedValueFlags;
++use crate::custom_properties::{ComputedSubstitutionFunctions, Name, VariableValue};
++use crate::derives::*;
++use crate::properties_and_values::{
++    rule::Descriptors as PropertyDescriptors, value::ComputedValue as ComputedRegisteredValue,
++};
++use crate::queries::{condition::StyleQuerySubject, if_condition::IfCondition};
++use crate::values::computed;
++use cssparser::{Delimiter, Parser, SourcePosition, Token, TokenSerializationType};
++use smallvec::SmallVec;
++use std::cell::Cell;
++use std::num;
++use style_traits::{ParseError, StyleParseErrorKind};
++use thin_vec::ThinVec;
++
++/// One `<if-args-branch>` of an `if()`: `<declaration-value> : <declaration-value>?`.
++#[derive(Clone, Debug, MallocSizeOf, PartialEq, ToShmem)]
++pub struct IfBranch {
++    /// The text before the top-level `:`.
++    pub condition: ArbitraryDeclarationValue,
++    /// The text after it, which is empty when the value is omitted.
++    pub value: ArbitraryDeclarationValue,
++}
++
++/// Data specific to an `if()` function.
++#[derive(Clone, Debug, MallocSizeOf, PartialEq, ToShmem)]
++pub struct IfFunction {
++    /// The branches, in order.
++    pub branches: ThinVec<IfBranch>,
++}
++
++/// An `if()` branch condition ends before a top-level `:` or `;`. A top-level `!`, comma or `{}`
++/// block ends it too, and then breaks the branch, which needs a `:` there (css-values-5 §8.3: the
++/// first `<declaration-value>` of `<if-args-branch>` excludes top-level colons, alongside the
++/// commas and `{}` blocks every free-form production excludes, §3.1.1).
++struct IfConditionEnd;
++
++impl ValueEnd for IfConditionEnd {
++    const EXAMINES_TOKENS: bool = true;
++
++    fn ends_before(token: &Token) -> bool {
++        matches!(
++            token,
++            Token::Colon
++                | Token::Semicolon
++                | Token::Delim('!')
++                | Token::Comma
++                | Token::CurlyBracketBlock
++        )
++    }
++}
++
++impl IfFunction {
++    /// A reference to `if()` reads custom properties through its `style()` tests, which `VAR`
++    /// stands for.
++    pub const REFERENCE_FLAGS: ReferenceFlags = ReferenceFlags::VAR;
++
++    /// Of the flags of the branches, only which kinds of substitution function they hold bubble
++    /// up. The non-custom (font-relative unit) dependencies of a branch count only once the
++    /// custom-property dependency walk reaches that branch, so a branch that is not taken does not
++    /// make a registered property depend on the font.
++    pub const NESTED_FLAGS: ReferenceFlags = ReferenceFlags::ATTR
++        .union(ReferenceFlags::ENV)
++        .union(ReferenceFlags::VAR);
++
++    /// Parses the `if()` function arguments according to its argument grammar (css-values-5 §8.3):
++    ///
++    /// ```text
++    /// <if-args> = if( [ <if-args-branch> ; ]* <if-args-branch> ;? )
++    /// <if-args-branch> = <declaration-value> : <declaration-value>?
++    /// ```
++    ///
++    /// where the first `<declaration-value>` also excludes top-level `:`. A value may contain
++    /// top-level commas and `{}` blocks.
++    pub fn parse(
++        input: &mut Parser,
++        context: &mut SubstitutionParserContext,
++    ) -> Result<Self, ParseError> {
++        let mut branches = ThinVec::new();
++        loop {
++            let Some(condition) = parse_branch_half(input, context, parse_condition)? else {
++                // An empty condition, which includes empty arguments. After at least one branch,
++                // this is the end of arguments that end with the optional `;`.
++                if !branches.is_empty() && input.is_exhausted() {
++                    return Ok(Self { branches });
++                }
++                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++            };
++            input.expect_colon()?;
++            let value = match parse_branch_half(input, context, |input, context| {
++                ArbitraryDeclarationValue::parse_internal(input, context, Delimiter::None)
++            })? {
++                Some(value) => value,
++                None => {
++                    let at = offset(input.position(), context);
++                    ArbitraryDeclarationValue {
++                        start: at,
++                        end: at,
++                        first_token_type: TokenSerializationType::Nothing,
++                        last_token_type: TokenSerializationType::Nothing,
++                        references: References::default(),
++                    }
++                },
++            };
++            branches.push(IfBranch { condition, value });
++            match input.next_including_whitespace_and_comments() {
++                Ok(&Token::Semicolon) => {},
++                Err(..) => return Ok(Self { branches }),
++                // A value ends before a top-level `;` or `!`, and `!` is invalid there.
++                Ok(..) => return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
++            }
++        }
++    }
++
++    /// Replaces the `if()` function with its substitution value: css-values-5 §8.3, "replace an
++    /// if() function".
++    ///
++    /// Each branch's condition is substituted and parsed in turn, and evaluated against the
++    /// element's custom properties; the first true one has its value substituted and returned.
++    /// When none is true, the result is the empty token stream. A condition that fails to parse
++    /// skips its branch.
++    pub fn replace<'a>(
++        &'a self,
++        source: &'a VariableValue,
++        context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
++    ) -> Result<Substitution<'a>, ()> {
++        // css-values-5 §8.7.2: the substitution is attr()-tainted if any attr()-tainted value was
++        // involved in creating it, which is the text of every condition taken up to the chosen
++        // one and every value their tests read.
++        let mut attr_tainted = false;
++        for branch in self.branches.iter() {
++            let (condition, condition_attr_tainted) = branch.condition(source, context);
++            attr_tainted |= condition_attr_tainted;
++            let Some(condition) = condition else {
++                continue;
++            };
++            let subject = resolve_queried_properties(&condition, context);
++            let matches = condition.matches(
++                context.computed_context,
++                &subject,
++                &source.url_data,
++                context.attribute_tracker,
++            );
++            attr_tainted |= subject.attr_tainted.get();
++            if !matches {
++                continue;
++            }
++            let mut value = context.substitute_declaration_value(&branch.value, source)?;
++            value.attr_tainted |= attr_tainted;
++            return Ok(value);
++        }
++        Ok(Substitution {
++            attr_tainted,
++            ..Substitution::default()
++        })
++    }
++
++    /// Calls `f` for each arbitrary declaration value nested in the function: the condition and
++    /// the value of every branch.
++    pub fn for_each_unparsed_value<F>(&self, mut f: F)
++    where
++        F: FnMut(&ArbitraryDeclarationValue),
++    {
++        for branch in self.branches.iter() {
++            f(&branch.condition);
++            f(&branch.value);
++        }
++    }
++}
++
++impl IfBranch {
++    /// Substitutes this branch's condition and parses the result as an `<if-condition>`:
++    /// css-values-5 §8.3, "replace an if() function", step 1. `None` is a parse failure, which
++    /// skips the branch. The flag, returned either way, is whether the condition's text was
++    /// attr()-tainted.
++    ///
++    /// When a substitution function in the condition substitutes to the guaranteed-invalid value,
++    /// the condition is parsed with its substitution functions left in place instead. A test that
++    /// holds one then decides alone: a `style()` feature value substitutes again when the feature
++    /// is evaluated, and fails there, which makes that feature false; anywhere else, the test does
++    /// not parse. This is the reading the web-platform tests take (`if-cycle.html`:
++    /// `style(not (--x: var(--y)))` with `--y` guaranteed-invalid is true); the specification's
++    /// text does not say how the guaranteed-invalid value parses.
++    pub(crate) fn condition<'a>(
++        &'a self,
++        source: &'a VariableValue,
++        context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
++    ) -> (Option<IfCondition>, bool) {
++        let substituted = context.substitute_declaration_value(&self.condition, source);
++        let (text, attr_tainted) = match substituted {
++            Ok(ref condition) => (&*condition.css, condition.attr_tainted),
++            Err(()) => (
++                &source.css[self.condition.start.get()..self.condition.end.get()],
++                self.condition
++                    .references
++                    .flags
++                    .intersects(ReferenceFlags::ATTR),
++            ),
++        };
++        let parsed =
++            IfCondition::parse(text, &source.url_data, context.computed_context.quirks_mode);
++        (parsed, attr_tainted)
++    }
++}
++
++/// The offset of `position` in the value being parsed.
++fn offset(position: SourcePosition, context: &SubstitutionParserContext) -> num::NonZeroUsize {
++    num::NonZeroUsize::new(position.byte_index() - context.input_start.byte_index()).unwrap()
++}
++
++/// Parses the condition of an `if()` branch, up to where `IfConditionEnd` ends it.
++fn parse_condition(
++    input: &mut Parser,
++    context: &mut SubstitutionParserContext,
++) -> Result<ArbitraryDeclarationValue, ParseError> {
++    let start = offset(input.position(), context);
++    let mut references = References::default();
++    let (first_token_type, last_token_type) =
++        parse_declaration_value_block_until::<IfConditionEnd>(input, context, &mut references)?;
++    Ok(ArbitraryDeclarationValue {
++        start,
++        end: offset(input.position(), context),
++        first_token_type,
++        last_token_type,
++        references,
++    })
++}
++
++/// Parses one half of an `if()` branch with `parse`, after leading whitespace. `None` when it
++/// holds no token besides whitespace and comments.
++fn parse_branch_half<'i, 'c>(
++    input: &mut Parser<'i>,
++    context: &mut SubstitutionParserContext<'c>,
++    parse: impl FnOnce(
++        &mut Parser<'i>,
++        &mut SubstitutionParserContext<'c>,
++    ) -> Result<ArbitraryDeclarationValue, ParseError>,
++) -> Result<Option<ArbitraryDeclarationValue>, ParseError> {
++    loop {
++        let state = input.state();
++        match input.next_including_whitespace_and_comments() {
++            Ok(&Token::WhiteSpace(_)) => continue,
++            _ => {
++                input.reset(&state);
++                break;
++            },
++        }
++    }
++    let start_position = input.position();
++    let value = parse(input, context)?;
++    if Parser::new(input.slice_from(start_position)).is_exhausted() {
++        return Ok(None);
++    }
++    Ok(Some(value))
++}
++
++/// The subject of a `style()` test inside `if()`: the element whose declaration is being
++/// substituted, with its custom properties as resolved so far.
++pub(crate) struct ElementStyleQuery<'a> {
++    substitution_functions: &'a ComputedSubstitutionFunctions,
++    /// Queried custom properties that were still unresolved in `substitution_functions`, resolved
++    /// for this test.
++    resolved: SmallVec<[(Name, Option<ComputedRegisteredValue>); 1]>,
++    /// Queried custom properties whose substitution is in progress.
++    cyclic: SmallVec<[Name; 1]>,
++    /// Whether any value the tests read, or substituted while evaluating, was attr()-tainted.
++    attr_tainted: Cell<bool>,
++}
++
++impl<'a> ElementStyleQuery<'a> {
++    /// A subject whose queried custom properties are all resolved in `substitution_functions`.
++    pub(crate) fn new(substitution_functions: &'a ComputedSubstitutionFunctions) -> Self {
++        Self {
++            substitution_functions,
++            resolved: SmallVec::new(),
++            cyclic: SmallVec::new(),
++            attr_tainted: Cell::new(false),
++        }
++    }
++}
++
++impl ElementStyleQuery<'_> {
++    fn note_value_read(&self, value: Option<&ComputedRegisteredValue>) {
++        if value.is_some_and(|value| value.attr_tainted) {
++            self.note_attr_taint();
++        }
++    }
++}
++
++impl StyleQuerySubject for ElementStyleQuery<'_> {
++    fn exists(&self, _: &computed::Context) -> bool {
++        true
++    }
++
++    fn custom_property<'b>(
++        &'b self,
++        _: &'b computed::Context,
++        registration: &PropertyDescriptors,
++        name: &Name,
++    ) -> Option<&'b ComputedRegisteredValue> {
++        let value = match self.resolved.iter().find(|(resolved, _)| resolved == name) {
++            Some((_, value)) => value.as_ref(),
++            None => self.substitution_functions.get_var(registration, name),
++        };
++        self.note_value_read(value);
++        value
++    }
++
++    fn inherited_custom_property<'b>(
++        &'b self,
++        ctx: &'b computed::Context,
++        registration: &PropertyDescriptors,
++        name: &Name,
++    ) -> Option<Option<&'b ComputedRegisteredValue>> {
++        if ctx.is_root_element() {
++            // The root inherits the registered initial values.
++            let stylist = ctx.builder.stylist?;
++            return Some(
++                stylist
++                    .get_custom_property_initial_values()
++                    .get(registration, name),
++            );
++        }
++        if !registration.inherits() {
++            // This style now reads the parent's value of a property that does not inherit. A
++            // change to the parent's non-inherited properties only recascades the children that
++            // say so, the way an explicit `inherit` of a reset property says so.
++            ctx.builder
++                .add_flags(ComputedValueFlags::INHERITS_RESET_STYLE);
++        }
++        let value = ctx.inherited_custom_properties().get(registration, name);
++        self.note_value_read(value);
++        Some(value)
++    }
++
++    fn substitution_functions(&self, _: &computed::Context) -> ComputedSubstitutionFunctions {
++        self.substitution_functions.clone()
++    }
++
++    fn is_cyclic(&self, name: &Name) -> bool {
++        self.cyclic.contains(name)
++    }
++
++    fn note_attr_taint(&self) {
++        self.attr_tainted.set(true);
++    }
++
++    /// css-conditional-5 §6.2: CSS-wide keywords that do not depend on the cascade compute with
++    /// respect to the subject, like other values.
++    fn unset_follows_inheritance(&self) -> bool {
++        true
++    }
++
++    /// css-conditional-5 §6.2: a feature without a value is true when the computed value differs
++    /// from the initial value.
++    fn boolean_compares_with_initial(&self) -> bool {
++        true
++    }
++
++    /// A feature whose value substitutes to the guaranteed-invalid value is false.
++    fn invalid_value_matches(&self, _: Option<&ComputedRegisteredValue>) -> bool {
++        false
++    }
++}
++
++/// The subject a `style()` test in `condition` reads, for a substitution that is not ordered by
++/// the custom-property dependency graph.
++///
++/// When a prioritary property is applied in the middle of custom-property resolution, a custom
++/// property the condition queries can still hold its unsubstituted value. Such a value is
++/// substituted here the way `var()` substitutes it, under the same guard: a property whose
++/// substitution is already in progress is cyclic, and testing it is false (css-values-5 §8.3).
++fn resolve_queried_properties<'a>(
++    condition: &IfCondition,
++    context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
++) -> ElementStyleQuery<'a> {
++    let substitution_functions = context.substitution_functions;
++    let mut subject = ElementStyleQuery::new(substitution_functions);
++    let mut queried = SmallVec::<[Name; 2]>::new();
++    condition.for_each_queried_property(&mut |name| queried.push(name.clone()));
++    for name in queried {
++        let registration = context.stylist.get_custom_property_registration(&name);
++        let Some(unresolved) = substitution_functions
++            .get_var(registration, &name)
++            .and_then(|value| value.as_universal())
++            .filter(|value| value.has_references())
++        else {
++            continue;
++        };
++        if context.seen.contains(&name) {
++            subject.cyclic.push(name);
++            continue;
++        }
++        let resolved =
++            VarFunction::resolve_custom_property(&name, context).and_then(|substitution| {
++                substitution
++                    .into_value(
++                        &unresolved.url_data,
++                        registration,
++                        context.computed_context,
++                        /* property_id */ None,
++                    )
++                    .ok()
++            });
++        subject.resolved.push((name, resolved));
++    }
++    subject
++}
+diff --git a/substitution/mod.rs b/substitution/mod.rs
+index 0b20f63fff3e..9f63c5effea7 100644
+--- a/substitution/mod.rs
++++ b/substitution/mod.rs
+@@ -7,6 +7,8 @@
+ 
+ pub mod attr;
+ pub mod env;
++#[cfg(feature = "lynx")]
++pub mod if_function;
+ pub mod var;
+ 
+ use crate::custom_properties::{
+@@ -35,6 +37,8 @@ use style_traits::{ParseError, ParsingMode, StyleParseErrorKind};
+ 
+ pub use self::attr::AttrFunction;
+ pub use self::env::EnvFunction;
++#[cfg(feature = "lynx")]
++pub use self::if_function::IfFunction;
+ pub use self::var::VarFunction;
+ 
+ /// Substitution function name.
+@@ -47,6 +51,9 @@ pub enum SubstitutionFunctionKind {
+     Env,
+     /// DOM attribute
+     Attr,
++    /// Conditional value: https://drafts.csswg.org/css-values-5/#if-notation
++    #[cfg(feature = "lynx")]
++    If,
+ }
+ 
+ /// Context for parsing an arbitrary substitution function.
+@@ -199,16 +206,52 @@ fn parse_declaration_value_block(
+     input: &mut Parser,
+     context: &mut SubstitutionParserContext,
+     references: &mut References,
++) -> Result<(TokenSerializationType, TokenSerializationType), ParseError> {
++    parse_declaration_value_block_until::<BlockEnd>(input, context, references)
++}
++
++/// Where a declaration-value block ends. A type parameter rather than a value, so that an ordinary
++/// block, which ends only at its end, examines no token and saves no parser state for it.
++trait ValueEnd {
++    /// Whether any top-level token can end the block early.
++    const EXAMINES_TOKENS: bool;
++
++    /// Whether the block ends before `token`, a token at its top level.
++    fn ends_before(token: &Token) -> bool;
++}
++
++/// The block ends at its end.
++struct BlockEnd;
++
++impl ValueEnd for BlockEnd {
++    const EXAMINES_TOKENS: bool = false;
++
++    fn ends_before(_: &Token) -> bool {
++        false
++    }
++}
++
++/// Like parse_declaration_value_block, but end before the first top-level token that `E` ends the
++/// block at.
++fn parse_declaration_value_block_until<E: ValueEnd>(
++    input: &mut Parser,
++    context: &mut SubstitutionParserContext,
++    references: &mut References,
+ ) -> Result<(TokenSerializationType, TokenSerializationType), ParseError> {
+     let mut is_first = true;
+     let mut first_token_type = TokenSerializationType::Nothing;
+     let mut last_token_type = TokenSerializationType::Nothing;
+     let mut prev_reference_index: Option<usize> = None;
+     loop {
++        let token_state = E::EXAMINES_TOKENS.then(|| input.state());
+         let token_start = input.position();
+         let Ok(token) = input.next_including_whitespace_and_comments() else {
+             break;
+         };
++        if E::EXAMINES_TOKENS && E::ends_before(token) {
++            input.reset(token_state.as_ref().unwrap());
++            break;
++        }
+ 
+         let prev_token_type = last_token_type;
+         let serialization_type = token.serialization_type();
+@@ -289,7 +332,7 @@ fn parse_declaration_value_block(
+                     // Bubble up flags from our nested values, so we know what we might reference
+                     // from the outer scope.
+                     function.for_each_unparsed_value(|value| {
+-                        references.flags |= value.references.flags
++                        references.flags |= value.references.flags & function.nested_flags()
+                     });
+                     prev_reference_index = Some(references.refs.len());
+                     references.refs.push(SubstitutionFunctionReference {
+@@ -445,6 +488,9 @@ pub enum SubstitutionFunction {
+     Env(EnvFunction),
+     /// An `attr()` reference.
+     Attr(AttrFunction),
++    /// An `if()` reference.
++    #[cfg(feature = "lynx")]
++    If(IfFunction),
+ }
+ 
+ impl SubstitutionFunction {
+@@ -459,6 +505,8 @@ impl SubstitutionFunction {
+             SubstitutionFunctionKind::Var => Self::Var(VarFunction::parse(input, context)?),
+             SubstitutionFunctionKind::Env => Self::Env(EnvFunction::parse(input, context)?),
+             SubstitutionFunctionKind::Attr => Self::Attr(AttrFunction::parse(input, context)?),
++            #[cfg(feature = "lynx")]
++            SubstitutionFunctionKind::If => Self::If(IfFunction::parse(input, context)?),
+         })
+     }
+ 
+@@ -469,9 +517,21 @@ impl SubstitutionFunction {
+             Self::Var(..) => ReferenceFlags::VAR,
+             Self::Env(..) => ReferenceFlags::ENV,
+             Self::Attr(..) => ReferenceFlags::ATTR,
++            #[cfg(feature = "lynx")]
++            Self::If(..) => IfFunction::REFERENCE_FLAGS,
+         }
+     }
+ 
++    /// The flags of the function's nested values that bubble up to the value referencing it.
++    #[inline]
++    fn nested_flags(&self) -> ReferenceFlags {
++        #[cfg(feature = "lynx")]
++        if let Self::If(..) = self {
++            return IfFunction::NESTED_FLAGS;
++        }
++        ReferenceFlags::all()
++    }
++
+     fn replace<'a>(
+         &'a self,
+         source: &'a VariableValue,
+@@ -481,6 +541,8 @@ impl SubstitutionFunction {
+             Self::Var(function) => function.replace(source, context),
+             Self::Env(function) => function.replace(source, context),
+             Self::Attr(function) => function.replace(source, context),
++            #[cfg(feature = "lynx")]
++            Self::If(function) => function.replace(source, context),
+         }
+     }
+ 
+@@ -494,6 +556,8 @@ impl SubstitutionFunction {
+             Self::Var(function) => function.for_each_unparsed_value(f),
+             Self::Env(function) => function.for_each_unparsed_value(f),
+             Self::Attr(function) => function.for_each_unparsed_value(f),
++            #[cfg(feature = "lynx")]
++            Self::If(function) => function.for_each_unparsed_value(f),
+         }
+     }
+ }
+diff --git a/substitution/var.rs b/substitution/var.rs
+index 2d456d8b7a8b..66dd6f706f4c 100644
+--- a/substitution/var.rs
++++ b/substitution/var.rs
+@@ -69,7 +69,7 @@ impl VarFunction {
+         Ok(substitution)
+     }
+ 
+-    fn resolve_custom_property<'a>(
++    pub(super) fn resolve_custom_property<'a>(
+         name: &Name,
+         context: &mut SubstitutionReplacementContext<'a, '_, '_, '_>,
+     ) -> Option<Substitution<'a>> {
+diff --git a/values/computed/mod.rs b/values/computed/mod.rs
+index f4f47f61984d..4089ceb2f913 100644
+--- a/values/computed/mod.rs
++++ b/values/computed/mod.rs
+@@ -520,6 +520,13 @@ impl<'a> Context<'a> {
+     pub fn query_sibling_count(&self) -> u32 {
+         self.builder
+             .add_flags(ComputedValueFlags::USES_SIBLING_COUNT);
++        // The rule cache is keyed by rule node, not by parent, so a reset
++        // value computed from one parent's child count would be handed to
++        // another parent's children. Upstream marks only sibling-index()
++        // uncacheable; the `lynx` feature, which enables both functions, marks
++        // this one too.
++        #[cfg(feature = "lynx")]
++        self.rule_cache_conditions.borrow_mut().set_uncacheable();
+         self.resolve_tree_counting_result().sibling_count
+     }
+ 
+diff --git a/values/specified/calc.rs b/values/specified/calc.rs
+index 501234837c86..c9a970985de7 100644
+--- a/values/specified/calc.rs
++++ b/values/specified/calc.rs
+@@ -1283,7 +1283,9 @@ impl CalcNode {
+                     })))
+                 },
+                 MathFunction::SiblingCount | MathFunction::SiblingIndex => {
+-                    if !crate::pref!("layout.css.tree-counting-functions.enabled") {
++                    if !(cfg!(feature = "lynx")
++                        || crate::pref!("layout.css.tree-counting-functions.enabled"))
++                    {
+                         return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+                     }
+ 

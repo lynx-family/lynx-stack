@@ -1,0 +1,1097 @@
+Set the keywords of display, alignment, overflow, visibility, position and
+direction.
+
+- `display` from author CSS: `none contents linear relative flex grid
+  grid-lanes`. `block`, `flow` and `inline` parse only where chrome rules are
+  enabled (the engine's own user-agent sheets). `grid-lanes` does not depend
+  on its pref.
+- Alignment: no `normal`, `left`, `right`, `legacy`, `safe`, `unsafe`,
+  `self-start`, `self-end`; the baseline values stay. A one-value
+  `place-items`/`place-self` fails when the value is not valid on both axes.
+- `overflow`: no `auto`; `visibility`: no `collapse`; `position`: no `static`.
+- `direction`: `lynx-rtl` is another spelling of `rtl`, so it computes and
+  serializes to `rtl`, as web-core rewrites it.
+
+Why the experimental web runtime needs it: the layout host maps every computed
+`display` to one of its layout modes and has no mode for the values removed
+here (tables, inline-block, inline-flex and so on).
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/shorthands.rs b/properties/shorthands.rs
+index ba3e8b34686b..a1b2550acef0 100644
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -578,7 +578,12 @@ pub mod vertical_align {
+             parsed += 1;
+ 
+             try_parse_one!(input, baseline_source, BaselineSource::parse_non_auto);
++            // Under `lynx` no `alignment-baseline` keyword is pref-gated, so its derived
++            // parser takes no context.
++            #[cfg(not(feature = "lynx"))]
+             try_parse_one!(context, input, alignment_baseline, AlignmentBaseline::parse);
++            #[cfg(feature = "lynx")]
++            try_parse_one!(input, alignment_baseline, AlignmentBaseline::parse);
+             try_parse_one!(context, input, baseline_shift, BaselineShift::parse);
+ 
+             parsed -= 1;
+@@ -1365,6 +1370,11 @@ pub mod place_self {
+         let justify = match justify {
+             Ok(v) => v,
+             Err(..) => {
++                #[cfg(feature = "lynx")]
++                if !align.is_valid_on_both_axes() {
++                    return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++                }
++                #[cfg(not(feature = "lynx"))]
+                 debug_assert!(align.is_valid_on_both_axes());
+                 align
+             },
+@@ -1405,7 +1415,17 @@ pub mod place_items {
+         #[cfg(not(feature = "lynx"))]
+         let justify = input
+             .try_parse(|input| ItemPlacement::parse_inline(context, input))
+-            .unwrap_or(align);
++            .unwrap_or_else(|_| align.clone());
++        #[cfg(feature = "lynx")]
++        let justify = match input.try_parse(|input| ItemPlacement::parse_inline(context, input)) {
++            Ok(value) => value,
++            Err(..) => {
++                if !align.is_valid_on_both_axes() {
++                    return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++                }
++                align.clone()
++            },
++        };
+ 
+         Ok(expanded! {
+             align_items: align,
+diff --git a/values/generics/box.rs b/values/generics/box.rs
+index 3077770c5775..c07379444b03 100644
+--- a/values/generics/box.rs
++++ b/values/generics/box.rs
+@@ -391,7 +391,6 @@ impl<L> Perspective<L> {
+     Copy,
+     Debug,
+     MallocSizeOf,
+-    Parse,
+     PartialEq,
+     SpecifiedValueInfo,
+     ToComputedValue,
+@@ -400,6 +399,7 @@ impl<L> Perspective<L> {
+     ToShmem,
+     ToTyped,
+ )]
++#[cfg_attr(not(feature = "lynx"), derive(Parse))]
+ #[repr(u8)]
+ #[allow(missing_docs)]
+ pub enum PositionProperty {
+diff --git a/values/specified/align.rs b/values/specified/align.rs
+index 1d727ce73f3c..43a3cb5f4bf7 100644
+--- a/values/specified/align.rs
++++ b/values/specified/align.rs
+@@ -228,6 +228,23 @@ impl ContentDistribution {
+         Self::parse(input, AxisDirection::Inline)
+     }
+ 
++    #[cfg(feature = "lynx")]
++    fn parse(input: &mut Parser, axis: AxisDirection) -> Result<Self, ParseError> {
++        let value = try_match_ident_ignore_ascii_case! { input,
++            "stretch" => AlignFlags::STRETCH,
++            "start" => AlignFlags::START,
++            "end" => AlignFlags::END,
++            "flex-start" => AlignFlags::FLEX_START,
++            "flex-end" => AlignFlags::FLEX_END,
++            "center" => AlignFlags::CENTER,
++            "space-between" => AlignFlags::SPACE_BETWEEN,
++            "space-around" => AlignFlags::SPACE_AROUND,
++            "space-evenly" if axis == AxisDirection::Inline => AlignFlags::SPACE_EVENLY,
++        };
++        Ok(ContentDistribution::new(value))
++    }
++
++    #[cfg(not(feature = "lynx"))]
+     fn parse(input: &mut Parser, axis: AxisDirection) -> Result<Self, ParseError> {
+         // NOTE Please also update the `list_keywords` function below
+         //      when this function is updated.
+@@ -275,12 +292,28 @@ impl ContentDistribution {
+ 
+ impl SpecifiedValueInfo for ContentDistribution {
+     fn collect_completion_keywords(f: KeywordsCollectFn) {
+-        f(&["normal"]);
+-        list_baseline_keywords(f); // block-axis only
+-        list_content_distribution_keywords(f);
+-        list_overflow_position_keywords(f);
+-        f(&["start", "end", "flex-start", "flex-end", "center"]);
+-        f(&["left", "right"]); // inline-axis only
++        #[cfg(feature = "lynx")]
++        f(&[
++            "stretch",
++            "start",
++            "end",
++            "flex-start",
++            "flex-end",
++            "center",
++            "space-between",
++            "space-around",
++            "space-evenly",
++        ]);
++
++        #[cfg(not(feature = "lynx"))]
++        {
++            f(&["normal"]);
++            list_baseline_keywords(f); // block-axis only
++            list_content_distribution_keywords(f);
++            list_overflow_position_keywords(f);
++            f(&["start", "end", "flex-start", "flex-end", "center"]);
++            f(&["left", "right"]); // inline-axis only
++        }
+     }
+ }
+ 
+@@ -317,11 +350,27 @@ impl SelfAlignment {
+ 
+     /// Returns whether this value is valid for both axis directions.
+     pub fn is_valid_on_both_axes(&self) -> bool {
+-        match self.0.value() {
+-            // left | right are only allowed on the inline axis.
+-            AlignFlags::LEFT | AlignFlags::RIGHT => false,
++        #[cfg(feature = "lynx")]
++        return matches!(
++            self.0.value(),
++            AlignFlags::AUTO
++                | AlignFlags::STRETCH
++                | AlignFlags::CENTER
++                | AlignFlags::START
++                | AlignFlags::END
++                | AlignFlags::BASELINE
++                | AlignFlags::LAST_BASELINE
++                | AlignFlags::ANCHOR_CENTER
++        );
+ 
+-            _ => true,
++        #[cfg(not(feature = "lynx"))]
++        {
++            match self.0.value() {
++                // left | right are only allowed on the inline axis.
++                AlignFlags::LEFT | AlignFlags::RIGHT => false,
++
++                _ => true,
++            }
+         }
+     }
+ 
+@@ -337,30 +386,59 @@ impl SelfAlignment {
+ 
+     /// Parse a self-alignment value on one of the axes.
+     fn parse(input: &mut Parser, axis: AxisDirection) -> Result<Self, ParseError> {
+-        // NOTE Please also update the `list_keywords` function below
+-        //      when this function is updated.
++        #[cfg(feature = "lynx")]
++        {
++            // <baseline-position> (css-align-3 §4.2), on both axes:
++            // `baseline`, `first baseline` (the same value) and
++            // `last baseline`.
++            if let Ok(value) = input.try_parse(parse_baseline) {
++                return Ok(SelfAlignment(value));
++            }
+ 
+-        // <baseline-position>
+-        //
+-        // It's weird that this accepts <baseline-position>, but not
+-        // justify-content...
+-        if let Ok(value) = input.try_parse(parse_baseline) {
++            let value = try_match_ident_ignore_ascii_case! { input,
++                "auto" => AlignFlags::AUTO,
++                "stretch" => AlignFlags::STRETCH,
++                "center" => AlignFlags::CENTER,
++                "start" => AlignFlags::START,
++                "end" => AlignFlags::END,
++                "flex-start" if axis == AxisDirection::Block => AlignFlags::FLEX_START,
++                "flex-end" if axis == AxisDirection::Block => AlignFlags::FLEX_END,
++                // css-anchor-position-1 §4.2, on `justify-self` /
++                // `align-self` (and so `place-self`) only: the `*-items`
++                // properties have their own parser.
++                "anchor-center" => AlignFlags::ANCHOR_CENTER,
++            };
+             return Ok(SelfAlignment(value));
+         }
+ 
+-        // auto | normal | stretch
+-        if let Ok(value) = input.try_parse(parse_auto_normal_stretch) {
+-            return Ok(SelfAlignment(value));
+-        }
++        #[cfg(not(feature = "lynx"))]
++        {
++            // NOTE Please also update the `list_keywords` function below
++            //      when this function is updated.
+ 
+-        // <overflow-position>? <self-position>
+-        let overflow_position = input
+-            .try_parse(parse_overflow_position)
+-            .unwrap_or(AlignFlags::empty());
+-        let self_position = parse_self_position(input, axis, AllowAnchorCenter::Yes)?;
+-        Ok(SelfAlignment(overflow_position | self_position))
++            // <baseline-position>
++            //
++            // It's weird that this accepts <baseline-position>, but not
++            // justify-content...
++            if let Ok(value) = input.try_parse(parse_baseline) {
++                return Ok(SelfAlignment(value));
++            }
++
++            // auto | normal | stretch
++            if let Ok(value) = input.try_parse(parse_auto_normal_stretch) {
++                return Ok(SelfAlignment(value));
++            }
++
++            // <overflow-position>? <self-position>
++            let overflow_position = input
++                .try_parse(parse_overflow_position)
++                .unwrap_or(AlignFlags::empty());
++            let self_position = parse_self_position(input, axis, AllowAnchorCenter::Yes)?;
++            return Ok(SelfAlignment(overflow_position | self_position));
++        }
+     }
+ 
++    #[cfg(not(feature = "lynx"))]
+     fn list_keywords(f: KeywordsCollectFn, axis: AxisDirection) {
+         list_baseline_keywords(f);
+         list_auto_normal_stretch(f);
+@@ -408,9 +486,27 @@ impl SelfAlignment {
+ 
+ impl SpecifiedValueInfo for SelfAlignment {
+     fn collect_completion_keywords(f: KeywordsCollectFn) {
+-        // TODO: This technically lists left/right for align-self. Not amazing but also not sure
+-        // worth fixing here, could be special-cased on the caller.
+-        Self::list_keywords(f, AxisDirection::Block);
++        #[cfg(feature = "lynx")]
++        {
++            list_baseline_keywords(f);
++            f(&[
++                "auto",
++                "stretch",
++                "center",
++                "start",
++                "end",
++                "flex-start",
++                "flex-end",
++                "anchor-center",
++            ]);
++        }
++
++        #[cfg(not(feature = "lynx"))]
++        {
++            // TODO: This technically lists left/right for align-self. Not amazing but also not sure
++            // worth fixing here, could be special-cased on the caller.
++            Self::list_keywords(f, AxisDirection::Block);
++        }
+     }
+ }
+ 
+@@ -444,6 +540,21 @@ impl ItemPlacement {
+     pub fn normal() -> Self {
+         Self(AlignFlags::NORMAL)
+     }
++
++    /// Whether a one-value `place-items` shorthand can copy this value to
++    /// `justify-items` under Lynx's narrower inline-axis grammar.
++    #[cfg(feature = "lynx")]
++    pub fn is_valid_on_both_axes(&self) -> bool {
++        matches!(
++            self.0.value(),
++            AlignFlags::STRETCH
++                | AlignFlags::CENTER
++                | AlignFlags::START
++                | AlignFlags::END
++                | AlignFlags::BASELINE
++                | AlignFlags::LAST_BASELINE
++        )
++    }
+ }
+ 
+ impl ItemPlacement {
+@@ -458,41 +569,80 @@ impl ItemPlacement {
+     }
+ 
+     fn parse(input: &mut Parser, axis: AxisDirection) -> Result<Self, ParseError> {
+-        // NOTE Please also update `impl SpecifiedValueInfo` below when
+-        //      this function is updated.
++        #[cfg(feature = "lynx")]
++        {
++            // <baseline-position> (css-align-3 §4.2), on both axes:
++            // `baseline`, `first baseline` (the same value) and
++            // `last baseline`.
++            if let Ok(value) = input.try_parse(parse_baseline) {
++                return Ok(Self(value));
++            }
+ 
+-        // <baseline-position>
+-        if let Ok(baseline) = input.try_parse(parse_baseline) {
+-            return Ok(Self(baseline));
+-        }
+-
+-        // normal | stretch
+-        if let Ok(value) = input.try_parse(parse_normal_stretch) {
++            let value = try_match_ident_ignore_ascii_case! { input,
++                "stretch" => AlignFlags::STRETCH,
++                "center" => AlignFlags::CENTER,
++                "start" => AlignFlags::START,
++                "end" => AlignFlags::END,
++                "flex-start" if axis == AxisDirection::Block => AlignFlags::FLEX_START,
++                "flex-end" if axis == AxisDirection::Block => AlignFlags::FLEX_END,
++            };
+             return Ok(Self(value));
+         }
+ 
+-        if axis == AxisDirection::Inline {
+-            // legacy | [ legacy && [ left | right | center ] ]
+-            if let Ok(value) = input.try_parse(parse_legacy) {
++        #[cfg(not(feature = "lynx"))]
++        {
++            // NOTE Please also update `impl SpecifiedValueInfo` below when
++            //      this function is updated.
++
++            // <baseline-position>
++            if let Ok(baseline) = input.try_parse(parse_baseline) {
++                return Ok(Self(baseline));
++            }
++
++            // normal | stretch
++            if let Ok(value) = input.try_parse(parse_normal_stretch) {
+                 return Ok(Self(value));
+             }
+-        }
+ 
+-        // <overflow-position>? <self-position>
+-        let overflow = input
+-            .try_parse(parse_overflow_position)
+-            .unwrap_or(AlignFlags::empty());
+-        let self_position = parse_self_position(input, axis, AllowAnchorCenter::No)?;
+-        Ok(ItemPlacement(self_position | overflow))
++            if axis == AxisDirection::Inline {
++                // legacy | [ legacy && [ left | right | center ] ]
++                if let Ok(value) = input.try_parse(parse_legacy) {
++                    return Ok(Self(value));
++                }
++            }
++
++            // <overflow-position>? <self-position>
++            let overflow = input
++                .try_parse(parse_overflow_position)
++                .unwrap_or(AlignFlags::empty());
++            let self_position = parse_self_position(input, axis, AllowAnchorCenter::No)?;
++            return Ok(ItemPlacement(self_position | overflow));
++        }
+     }
+ }
+ 
+ impl SpecifiedValueInfo for ItemPlacement {
+     fn collect_completion_keywords(f: KeywordsCollectFn) {
+-        list_baseline_keywords(f);
+-        list_normal_stretch(f);
+-        list_overflow_position_keywords(f);
+-        list_self_position_keywords(f, AxisDirection::Block);
++        #[cfg(feature = "lynx")]
++        {
++            list_baseline_keywords(f);
++            f(&[
++                "stretch",
++                "center",
++                "start",
++                "end",
++                "flex-start",
++                "flex-end",
++            ]);
++        }
++
++        #[cfg(not(feature = "lynx"))]
++        {
++            list_baseline_keywords(f);
++            list_normal_stretch(f);
++            list_overflow_position_keywords(f);
++            list_self_position_keywords(f, AxisDirection::Block);
++        }
+     }
+ }
+ 
+@@ -539,12 +689,22 @@ impl Parse for JustifyItems {
+ 
+ impl SpecifiedValueInfo for JustifyItems {
+     fn collect_completion_keywords(f: KeywordsCollectFn) {
+-        ItemPlacement::collect_completion_keywords(f);
+-        list_legacy_keywords(f); // Inline axis only
++        #[cfg(feature = "lynx")]
++        {
++            list_baseline_keywords(f);
++            f(&["stretch", "center", "start", "end"]);
++        }
++
++        #[cfg(not(feature = "lynx"))]
++        {
++            ItemPlacement::collect_completion_keywords(f);
++            list_legacy_keywords(f); // Inline axis only
++        }
+     }
+ }
+ 
+ // auto | normal | stretch
++#[cfg(not(feature = "lynx"))]
+ fn parse_auto_normal_stretch(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_auto_normal_stretch` function
+     //      below when this function is updated.
+@@ -555,11 +715,13 @@ fn parse_auto_normal_stretch(input: &mut Parser) -> Result<AlignFlags, ParseErro
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_auto_normal_stretch(f: KeywordsCollectFn) {
+     f(&["auto", "normal", "stretch"]);
+ }
+ 
+ // normal | stretch
++#[cfg(not(feature = "lynx"))]
+ fn parse_normal_stretch(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_normal_stretch` function below
+     //      when this function is updated.
+@@ -569,6 +731,7 @@ fn parse_normal_stretch(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_normal_stretch(f: KeywordsCollectFn) {
+     f(&["normal", "stretch"]);
+ }
+@@ -595,6 +758,7 @@ fn list_baseline_keywords(f: KeywordsCollectFn) {
+ }
+ 
+ // <content-distribution>
++#[cfg(not(feature = "lynx"))]
+ fn parse_content_distribution(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_content_distribution_keywords`
+     //      function below when this function is updated.
+@@ -606,11 +770,13 @@ fn parse_content_distribution(input: &mut Parser) -> Result<AlignFlags, ParseErr
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_content_distribution_keywords(f: KeywordsCollectFn) {
+     f(&["stretch", "space-between", "space-around", "space-evenly"]);
+ }
+ 
+ // <overflow-position>
++#[cfg(not(feature = "lynx"))]
+ fn parse_overflow_position(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_overflow_position_keywords`
+     //      function below when this function is updated.
+@@ -620,16 +786,19 @@ fn parse_overflow_position(input: &mut Parser) -> Result<AlignFlags, ParseError>
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_overflow_position_keywords(f: KeywordsCollectFn) {
+     f(&["safe", "unsafe"]);
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ enum AllowAnchorCenter {
+     No,
+     Yes,
+ }
+ 
+ // <self-position> | left | right in the inline axis.
++#[cfg(not(feature = "lynx"))]
+ fn parse_self_position(
+     input: &mut Parser,
+     axis: AxisDirection,
+@@ -656,6 +825,7 @@ fn parse_self_position(
+     })
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_self_position_keywords(f: KeywordsCollectFn, axis: AxisDirection) {
+     f(&[
+         "start",
+@@ -676,6 +846,7 @@ fn list_self_position_keywords(f: KeywordsCollectFn, axis: AxisDirection) {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn parse_left_right_center(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_legacy_keywords` function below
+     //      when this function is updated.
+@@ -687,6 +858,7 @@ fn parse_left_right_center(input: &mut Parser) -> Result<AlignFlags, ParseError>
+ }
+ 
+ // legacy | [ legacy && [ left | right | center ] ]
++#[cfg(not(feature = "lynx"))]
+ fn parse_legacy(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     // NOTE Please also update the `list_legacy_keywords` function below
+     //      when this function is updated.
+@@ -706,6 +878,7 @@ fn parse_legacy(input: &mut Parser) -> Result<AlignFlags, ParseError> {
+     Ok(AlignFlags::LEGACY | flags)
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn list_legacy_keywords(f: KeywordsCollectFn) {
+     f(&["legacy", "left", "right", "center"]);
+ }
+diff --git a/values/specified/box.rs b/values/specified/box.rs
+index 49e6e77ba4be..fea4695f0db6 100644
+--- a/values/specified/box.rs
++++ b/values/specified/box.rs
+@@ -122,16 +122,19 @@ impl Parse for ScrollbarInset {
+ }
+ 
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn is_display_grid_lanes_enabled() -> bool {
+     static_prefs::pref!("layout.css.display-grid-lanes.enabled")
+ }
+ 
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn is_display_ruby_enabled() -> bool {
+     crate::pref!("layout.css.display-ruby.enabled", gecko = true)
+ }
+ 
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn is_display_webkit_box_enabled() -> bool {
+     crate::pref!("layout.css.display-webkit-box.enabled", gecko = true)
+ }
+@@ -146,7 +149,9 @@ pub enum DisplayOutside {
+     None = 0,
+     Inline,
+     Block,
++    #[cfg(not(feature = "lynx"))]
+     TableCaption,
++    #[cfg(not(feature = "lynx"))]
+     InternalTable,
+     InternalRuby,
+ }
+@@ -158,17 +163,25 @@ pub enum DisplayInside {
+     None = 0,
+     Contents,
+     Flow,
++    #[cfg(not(feature = "lynx"))]
+     FlowRoot,
+     Flex,
+     Grid,
+     GridLanes,
++    #[cfg(not(feature = "lynx"))]
+     Table,
+     TableRowGroup,
++    #[cfg(not(feature = "lynx"))]
+     TableColumn,
++    #[cfg(not(feature = "lynx"))]
+     TableColumnGroup,
++    #[cfg(not(feature = "lynx"))]
+     TableHeaderGroup,
++    #[cfg(not(feature = "lynx"))]
+     TableFooterGroup,
++    #[cfg(not(feature = "lynx"))]
+     TableRow,
++    #[cfg(not(feature = "lynx"))]
+     TableCell,
+     Ruby,
+     RubyBase,
+@@ -178,6 +191,7 @@ pub enum DisplayInside {
+     WebkitBox,
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl DisplayInside {
+     fn is_valid_for_list_item(self) -> bool {
+         match self {
+@@ -233,13 +247,19 @@ impl Display {
+     pub const Contents: Self = Self(
+         ((DisplayOutside::None as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Contents as u16,
+     );
++    /// Under `lynx` an engine-only value: [`DisplayKeyword::parse`] accepts
++    /// `inline` only where chrome rules are enabled.
+     pub const Inline: Self =
+         Self(((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flow as u16);
++    #[cfg(not(feature = "lynx"))]
+     pub const InlineBlock: Self = Self(
+         ((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::FlowRoot as u16,
+     );
++    /// Under `lynx` an engine-only value: [`DisplayKeyword::parse`] accepts
++    /// `block` and `flow` only where chrome rules are enabled.
+     pub const Block: Self =
+         Self(((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flow as u16);
++    #[cfg(not(feature = "lynx"))]
+     pub const FlowRoot: Self = Self(
+         ((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::FlowRoot as u16,
+     );
+@@ -249,19 +269,23 @@ impl Display {
+         Self(((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flex as u16);
+     pub const Grid: Self =
+         Self(((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Grid as u16);
++    #[cfg(not(feature = "lynx"))]
+     pub const InlineGrid: Self =
+         Self(((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Grid as u16);
+     pub const GridLanes: Self = Self(
+         ((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::GridLanes as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const InlineGridLanes: Self = Self(
+         ((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::GridLanes as u16,
+     );
+     pub const Table: Self =
+         Self(((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Table as u16);
++    #[cfg(not(feature = "lynx"))]
+     pub const InlineTable: Self = Self(
+         ((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Table as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableCaption: Self = Self(
+         ((DisplayOutside::TableCaption as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flow as u16,
+     );
+@@ -276,30 +300,37 @@ impl Display {
+ 
+     // Internal table boxes.
+ 
++    #[cfg(not(feature = "lynx"))]
+     pub const TableRowGroup: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableRowGroup as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableHeaderGroup: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableHeaderGroup as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableFooterGroup: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableFooterGroup as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableColumn: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableColumn as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableColumnGroup: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableColumnGroup as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableRow: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableRow as u16,
+     );
++    #[cfg(not(feature = "lynx"))]
+     pub const TableCell: Self = Self(
+         ((DisplayOutside::InternalTable as u16) << Self::OUTSIDE_SHIFT)
+             | DisplayInside::TableCell as u16,
+@@ -324,6 +355,7 @@ impl Display {
+     );
+ 
+     /// Make a raw display value from <display-outside> and <display-inside> values.
++    #[cfg(not(feature = "lynx"))]
+     #[inline]
+     const fn new(outside: DisplayOutside, inside: DisplayInside) -> Self {
+         Self((outside as u16) << Self::OUTSIDE_SHIFT | inside as u16)
+@@ -331,6 +363,7 @@ impl Display {
+ 
+     /// Make a display enum value from <display-outside> and <display-inside> values.
+     #[inline]
++    #[cfg(not(feature = "lynx"))]
+     fn from3(outside: DisplayOutside, inside: DisplayInside, list_item: bool) -> Self {
+         let v = Self::new(outside, inside);
+         if !list_item {
+@@ -417,6 +450,7 @@ impl Display {
+             return true;
+         }
+         match *self {
++            #[cfg(not(feature = "lynx"))]
+             Display::Contents | Display::Ruby | Display::RubyBaseContainer => true,
+             _ => false,
+         }
+@@ -433,12 +467,20 @@ impl Display {
+ 
+         match self.outside() {
+             DisplayOutside::Inline => {
++                // Under `lynx` the one inline-outside value is `inline`, which
++                // only an engine sheet can write: it blockifies to `block`,
++                // as css-display-3 §2.7 blockifies an inline flow box.
++                #[cfg(feature = "lynx")]
++                return Display::Block;
++
++                #[cfg(not(feature = "lynx"))]
+                 let inside = match self.inside() {
+                     // `inline-block` blockifies to `block` rather than
+                     // `flow-root`, for legacy reasons.
+                     DisplayInside::FlowRoot => DisplayInside::Flow,
+                     inside => inside,
+                 };
++                #[cfg(not(feature = "lynx"))]
+                 Display::from3(DisplayOutside::Block, inside, self.is_list_item())
+             },
+             DisplayOutside::Block | DisplayOutside::None => *self,
+@@ -448,6 +490,7 @@ impl Display {
+ 
+     /// Convert this display into an equivalent inline-outside display.
+     /// https://drafts.csswg.org/css-display/#inlinify
++    #[cfg(not(feature = "lynx"))]
+     pub fn inlinify(&self) -> Self {
+         match self.outside() {
+             DisplayOutside::Block => {
+@@ -481,53 +524,117 @@ impl Display {
+ 
+ enum DisplayKeyword {
+     Full(Display),
++    #[cfg(not(feature = "lynx"))]
+     Inside(DisplayInside),
++    #[cfg(not(feature = "lynx"))]
+     Outside(DisplayOutside),
++    #[cfg(not(feature = "lynx"))]
+     ListItem,
+ }
+ 
+ impl DisplayKeyword {
+-    fn parse(input: &mut Parser) -> Result<Self, ParseError> {
++    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+         use self::DisplayKeyword::*;
++        // Only the `lynx` grammar's engine-only keywords read the context.
++        #[cfg(not(feature = "lynx"))]
++        let _ = context;
++        // Lynx's display property chooses only an internal layout algorithm:
++        // none | contents | flex | grid | grid-lanes | linear | relative. It
++        // has no flow layout, and its documentation explicitly rejects
++        // block/inline and all compound <display-outside> <display-inside>
++        // forms. Lynx's text elements have no display value of their own:
++        // the engine lays them out by element kind. Nor is there any
++        // inline-level container value: `inline-flex`/`inline-grid` are gated
++        // out, so css-grid-3's `inline-grid-lanes` is deliberately left out
++        // alongside them. Unsupported public constants and inside variants
++        // compile out with the parser. The shared outside/inside
++        // representation can still encode upstream-only combinations
++        // internally, but Lynx never accepts them from authors.
++        //
++        // An engine's own sheets — the UA sheet, or one whose URL enables
++        // chrome rules — may also write `block` (and its css-display-3
++        // single-keyword spelling `flow`) and `inline`: the flow layout an
++        // engine builds for its own HTML content, such as a rendered markdown
++        // tree, which no author can ask for. Native Lynx parses `block` and
++        // falls back to `flex` (`layout_computed_style.cc`), so an author's
++        // `block` is still no flow box here.
+         Ok(try_match_ident_ignore_ascii_case! { input,
+             "none" => Full(Display::None),
+             "contents" => Full(Display::Contents),
+             "inline-block" => Full(Display::InlineBlock),
++            #[cfg(not(feature = "lynx"))]
+             "inline-table" => Full(Display::InlineTable),
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-flex" => Full(Display::Flex),
++            #[cfg(not(feature = "lynx"))]
+             "inline-flex" | "-webkit-inline-flex" => Full(Display::InlineFlex),
++            #[cfg(not(feature = "lynx"))]
+             "inline-grid" => Full(Display::InlineGrid),
++            #[cfg(not(feature = "lynx"))]
+             "inline-grid-lanes" if is_display_grid_lanes_enabled() => Full(Display::InlineGridLanes),
++            #[cfg(not(feature = "lynx"))]
+             "table-caption" => Full(Display::TableCaption),
++            #[cfg(not(feature = "lynx"))]
+             "table-row-group" => Full(Display::TableRowGroup),
++            #[cfg(not(feature = "lynx"))]
+             "table-header-group" => Full(Display::TableHeaderGroup),
++            #[cfg(not(feature = "lynx"))]
+             "table-footer-group" => Full(Display::TableFooterGroup),
++            #[cfg(not(feature = "lynx"))]
+             "table-column" => Full(Display::TableColumn),
++            #[cfg(not(feature = "lynx"))]
+             "table-column-group" => Full(Display::TableColumnGroup),
++            #[cfg(not(feature = "lynx"))]
+             "table-row" => Full(Display::TableRow),
++            #[cfg(not(feature = "lynx"))]
+             "table-cell" => Full(Display::TableCell),
++            #[cfg(not(feature = "lynx"))]
+             "ruby-base" if is_display_ruby_enabled() => Full(Display::RubyBase),
++            #[cfg(not(feature = "lynx"))]
+             "ruby-base-container" if is_display_ruby_enabled() => Full(Display::RubyBaseContainer),
++            #[cfg(not(feature = "lynx"))]
+             "ruby-text" if is_display_ruby_enabled() => Full(Display::RubyText),
++            #[cfg(not(feature = "lynx"))]
+             "ruby-text-container" if is_display_ruby_enabled() => Full(Display::RubyTextContainer),
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-box" if is_display_webkit_box_enabled() => Full(Display::WebkitBox),
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-inline-box" if is_display_webkit_box_enabled() => Full(Display::WebkitInlineBox),
+ 
+             /// <display-outside> = block | inline | run-in
+             /// https://drafts.csswg.org/css-display/#typedef-display-outside
++            #[cfg(not(feature = "lynx"))]
+             "block" => Outside(DisplayOutside::Block),
++            #[cfg(not(feature = "lynx"))]
+             "inline" => Outside(DisplayOutside::Inline),
+ 
++            #[cfg(not(feature = "lynx"))]
+             "list-item" => ListItem,
+ 
+             /// <display-inside> = flow | flow-root | table | flex | grid | ruby
+             /// https://drafts.csswg.org/css-display/#typedef-display-inside
++            #[cfg(not(feature = "lynx"))]
+             "flow" => Inside(DisplayInside::Flow),
++            #[cfg(feature = "lynx")]
++            "flex" => Full(Display::Flex),
++            #[cfg(not(feature = "lynx"))]
+             "flex" => Inside(DisplayInside::Flex),
++            #[cfg(not(feature = "lynx"))]
+             "flow-root" => Inside(DisplayInside::FlowRoot),
++            #[cfg(not(feature = "lynx"))]
+             "table" => Inside(DisplayInside::Table),
++            #[cfg(feature = "lynx")]
++            "grid" => Full(Display::Grid),
++            // css-grid-3 `grid-lanes`. At ten bytes it is the longest keyword
++            // the `lynx` grammar accepts, so it sets the maximum keyword length
++            // `match_ignore_ascii_case!` computes from the arms its `cfg`s keep.
++            #[cfg(feature = "lynx")]
++            "grid-lanes" => Full(Display::GridLanes),
++            #[cfg(not(feature = "lynx"))]
+             "grid" => Inside(DisplayInside::Grid),
++            #[cfg(not(feature = "lynx"))]
+             "grid-lanes" if is_display_grid_lanes_enabled() => Inside(DisplayInside::GridLanes),
++            #[cfg(not(feature = "lynx"))]
+             "ruby" if is_display_ruby_enabled() => Inside(DisplayInside::Ruby),
+         })
+     }
+@@ -542,15 +649,21 @@ impl ToCss for Display {
+         let inside = self.inside();
+         match *self {
+             Display::Block | Display::Inline => outside.to_css(dest),
++            #[cfg(not(feature = "lynx"))]
+             Display::InlineBlock => dest.write_str("inline-block"),
+             Display::WebkitInlineBox => dest.write_str("-webkit-inline-box"),
++            #[cfg(not(feature = "lynx"))]
+             Display::TableCaption => dest.write_str("table-caption"),
+             _ => match (outside, inside) {
++                #[cfg(not(feature = "lynx"))]
+                 (DisplayOutside::Inline, DisplayInside::Grid) => dest.write_str("inline-grid"),
++                #[cfg(not(feature = "lynx"))]
+                 (DisplayOutside::Inline, DisplayInside::GridLanes) => {
+                     dest.write_str("inline-grid-lanes")
+                 },
++                #[cfg(not(feature = "lynx"))]
+                 (DisplayOutside::Inline, DisplayInside::Flex) => dest.write_str("inline-flex"),
++                #[cfg(not(feature = "lynx"))]
+                 (DisplayOutside::Inline, DisplayInside::Table) => dest.write_str("inline-table"),
+                 (DisplayOutside::Block, DisplayInside::Ruby) => dest.write_str("block ruby"),
+                 (_, inside) => {
+@@ -602,12 +715,25 @@ impl ToTyped for Display {
+     }
+ }
+ 
++#[cfg(feature = "lynx")]
+ impl Parse for Display {
+-    fn parse(_: &ParserContext, input: &mut Parser) -> Result<Display, ParseError> {
++    fn parse(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Display, ParseError> {
++        match DisplayKeyword::parse(context, input)? {
++            DisplayKeyword::Full(display) => Ok(display),
++        }
++    }
++}
++
++#[cfg(not(feature = "lynx"))]
++impl Parse for Display {
++    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Display, ParseError> {
+         let mut got_list_item = false;
+         let mut inside = None;
+         let mut outside = None;
+-        match DisplayKeyword::parse(input)? {
++        match DisplayKeyword::parse(context, input)? {
+             DisplayKeyword::Full(d) => return Ok(d),
+             DisplayKeyword::Outside(o) => {
+                 outside = Some(o);
+@@ -620,7 +746,7 @@ impl Parse for Display {
+             },
+         };
+ 
+-        while let Ok(kw) = input.try_parse(DisplayKeyword::parse) {
++        while let Ok(kw) = input.try_parse(|input| DisplayKeyword::parse(context, input)) {
+             match kw {
+                 DisplayKeyword::ListItem if !got_list_item => {
+                     got_list_item = true;
+@@ -647,6 +773,9 @@ impl Parse for Display {
+ 
+ impl SpecifiedValueInfo for Display {
+     fn collect_completion_keywords(f: KeywordsCollectFn) {
++        #[cfg(feature = "lynx")]
++        f(&["none", "linear", "flex", "grid", "grid-lanes", "relative"]);
++        #[cfg(not(feature = "lynx"))]
+         f(&[
+             "block",
+             "contents",
+@@ -709,6 +838,7 @@ impl Parse for BaselineShift {
+ 
+ /// Whether to enable the modern `<baseline-metric>` values which didn't exist in the
+ /// CSS2 grammar of the `vertical-align` property.
++#[cfg(not(feature = "lynx"))]
+ fn modern_baseline_metrics_enabled(_: &ParserContext) -> bool {
+     crate::pref!("layout.css.baseline-metric.modern.enabled", gecko = true)
+ }
+@@ -742,9 +872,11 @@ pub enum DominantBaseline {
+     #[parse(aliases = "text-after-edge")]
+     TextBottom,
+     /// Use the alphabetic baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Alphabetic,
+     /// Use the ideographic-under baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Ideographic,
+     /// In general, use the x-middle baselines; except under text-orientation: upright
+@@ -752,12 +884,15 @@ pub enum DominantBaseline {
+     /// the central baseline instead.
+     Middle,
+     /// Use the central baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Central,
+     /// Use the math baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Mathematical,
+     /// Use the hanging baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Hanging,
+     /// Use the text-over baseline.
+@@ -791,9 +926,11 @@ pub enum AlignmentBaseline {
+     /// Use the text-under baseline.
+     TextBottom,
+     /// Use the alphabetic baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Alphabetic,
+     /// Use the ideographic-under baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Ideographic,
+     /// In general, use the x-middle baselines; except under text-orientation: upright
+@@ -801,12 +938,15 @@ pub enum AlignmentBaseline {
+     /// the central baseline instead.
+     Middle,
+     /// Use the central baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Central,
+     /// Use the math baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Mathematical,
+     /// Use the hanging baseline.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "modern_baseline_metrics_enabled")]
+     Hanging,
+     /// Use the text-over baseline.
+@@ -1239,11 +1379,17 @@ fn change_bits_for_longhand(longhand: LonghandId) -> WillChangeBits {
+         | LonghandId::Rotate
+         | LonghandId::Scale
+         | LonghandId::OffsetPath => WillChangeBits::TRANSFORM,
+-        LonghandId::Filter | LonghandId::BackdropFilter => {
++        LonghandId::Filter => {
+             WillChangeBits::STACKING_CONTEXT_UNCONDITIONAL
+                 | WillChangeBits::BACKDROP_ROOT
+                 | WillChangeBits::FIXPOS_CB_NON_SVG
+         },
++        LonghandId::BackdropFilter => {
++            WillChangeBits::STACKING_CONTEXT_UNCONDITIONAL
++                | WillChangeBits::BACKDROP_ROOT
++                | WillChangeBits::FIXPOS_CB_NON_SVG
++        },
++        #[cfg(not(feature = "lynx"))]
+         LonghandId::ViewTransitionName => {
+             WillChangeBits::VIEW_TRANSITION_NAME | WillChangeBits::BACKDROP_ROOT
+         },
+@@ -1694,6 +1840,7 @@ pub type Perspective = GenericPerspective<NonNegativeLength>;
+ 
+ impl Perspective {
+     /// Parses a `-webkit-perspective` value.
++    #[cfg(not(feature = "lynx"))]
+     pub(crate) fn parse_legacy(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -2123,6 +2270,7 @@ pub enum Overflow {
+     Visible,
+     Hidden,
+     Scroll,
++    #[cfg(not(feature = "lynx"))]
+     Auto,
+     Clip,
+ }
+@@ -2135,6 +2283,7 @@ impl Parse for Overflow {
+             "visible" => Self::Visible,
+             "hidden" => Self::Hidden,
+             "scroll" => Self::Scroll,
++            #[cfg(not(feature = "lynx"))]
+             "auto" | "overlay" => Self::Auto,
+             "clip" => Self::Clip,
+             "-moz-hidden-unscrollable" if crate::pref!("layout.css.overflow-moz-hidden-unscrollable.enabled") => {
+@@ -2148,6 +2297,9 @@ impl Overflow {
+     /// Return true if the value will create a scrollable box.
+     #[inline]
+     pub fn is_scrollable(&self) -> bool {
++        #[cfg(feature = "lynx")]
++        return matches!(*self, Self::Hidden | Self::Scroll);
++        #[cfg(not(feature = "lynx"))]
+         matches!(*self, Self::Hidden | Self::Scroll | Self::Auto)
+     }
+     /// Convert the value to a scrollable value if it's not already scrollable.
+@@ -2155,8 +2307,19 @@ impl Overflow {
+     #[inline]
+     pub fn to_scrollable(&self) -> Self {
+         match *self {
+-            Self::Hidden | Self::Scroll | Self::Auto => *self,
++            Self::Hidden | Self::Scroll => *self,
++            #[cfg(not(feature = "lynx"))]
++            Self::Auto => *self,
++            #[cfg(not(feature = "lynx"))]
+             Self::Visible => Self::Auto,
++            // The lynx grammar has no `auto` to pair a `visible` axis into, so
++            // it pairs into `hidden`: a clip that scrolls only
++            // programmatically. That is how `auto` renders on an axis with
++            // nothing to overflow, and it never leaves an axis spuriously
++            // user-scrollable — but it does mean an axis that *does* overflow
++            // is not draggable, which `auto` would have allowed.
++            #[cfg(feature = "lynx")]
++            Self::Visible => Self::Hidden,
+             Self::Clip => Self::Hidden,
+         }
+     }
+@@ -2392,6 +2555,7 @@ pub enum Orient {
+ pub enum Visibility {
+     Visible,
+     Hidden,
++    #[cfg(not(feature = "lynx"))]
+     Collapse,
+ }
+ 
+@@ -2617,5 +2781,21 @@ pub enum BoxPack {
+ #[repr(u8)]
+ pub enum DirectionProperty {
+     Ltr,
++    #[cfg_attr(feature = "lynx", parse(aliases = "lynx-rtl"))]
+     Rtl,
+ }
++
++#[cfg(feature = "lynx")]
++impl Parse for PositionProperty {
++    fn parse(
++        _: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        Ok(try_match_ident_ignore_ascii_case! { input,
++            "relative" => Self::Relative,
++            "absolute" => Self::Absolute,
++            "fixed" => Self::Fixed,
++            "sticky" => Self::Sticky,
++        })
++    }
++}

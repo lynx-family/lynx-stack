@@ -1,0 +1,4 @@
+# prepare-stylo.sh writes everything here except the manifest.
+/*
+!/.gitignore
+!/Cargo.toml

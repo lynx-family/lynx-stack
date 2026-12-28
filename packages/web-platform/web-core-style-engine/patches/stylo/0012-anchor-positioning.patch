@@ -1,0 +1,739 @@
+Complete css-anchor-position-1.
+
+- The anchor grammar (`anchor()`, `anchor-size()`, `anchor-center`,
+  `@position-try`) does not depend on its pref under `lynx`.
+- `position-anchor: match-parent`, and the Editor's Draft names of
+  `position-visibility`.
+- The fallback of a plain `anchor-size()` takes the type of the property it
+  is used in.
+- When a try tactic swaps two sides, only the anchor functions in the values
+  are rewritten; `top: 20%` becomes `bottom: 20%`. Upstream also flips the
+  percentages.
+- `@position-try` does not accept `padding-block` and `padding-inline`.
+
+Why the experimental web runtime needs it: the user-agent sheet of the
+scroll-coordinator element places its parts with `anchor-name` and
+`anchor-size()`, and the layout host matches on
+`PositionAnchorKeyword::MatchParent`.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index 6d636e2bb33c..9edeb5847a1e 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -176,6 +176,13 @@ spec = "https://drafts.csswg.org/css-inline-3/#alignment-baseline"
+ servo_restyle_damage = "rebuild_box"
+ affects = "layout"
+ 
++# css-anchor-position-1 is a W3C extension beyond
++# Lynx's property index. Its properties (`anchor-name`, `anchor-scope`,
++# `position-anchor`, `position-area`, `position-try-fallbacks`,
++# `position-try-order`, `position-visibility`) carry a pref that is off in
++# servo; the `lynx` feature enables the seeded spellings regardless. The servo
++# default `servo_restyle_damage = "rebuild_box"` relays out when any of them
++# changes.
+ [anchor-name]
+ type = "AnchorName"
+ initial = "computed::AnchorName::none()"
+@@ -2010,9 +2017,13 @@ animation_type = "discrete"
+ spec = "https://drafts.csswg.org/css-anchor-position-1/#position-try-order-property"
+ affects = "layout"
+ 
++# Under the `lynx` feature only the Editor's Draft spelling parses
++# (`always | [ anchor-valid || anchor-visible || no-overflow ]`); the legacy
++# `anchors-valid` / `anchors-visible` aliases are rejected.
+ [position-visibility]
+ type = "PositionVisibility"
+ initial = "computed::PositionVisibility::ANCHORS_VISIBLE"
++lynx_initial = "computed::PositionVisibility::ANCHOR_VISIBLE"
+ struct = "position"
+ servo_pref = "layout.css.anchor-positioning.enabled"
+ animation_type = "discrete"
+diff --git a/properties/shorthands.toml b/properties/shorthands.toml
+index 722eeecac983..4ba41821c554 100644
+--- a/properties/shorthands.toml
++++ b/properties/shorthands.toml
+@@ -46,12 +46,16 @@ allow_quirks = true
+ sub_properties = ["padding-block-start", "padding-block-end"]
+ spec = "https://drafts.csswg.org/css-logical/#propdef-padding-block"
+ rule_types_allowed = ["style", "keyframe", "page", "position-try"]
++# css-anchor-position-1 §6.4 accepts margins, not paddings, in @position-try.
++lynx_rule_types_allowed = ["style", "keyframe", "page"]
+ kind = "two_properties"
+ 
+ [padding-inline]
+ sub_properties = ["padding-inline-start", "padding-inline-end"]
+ spec = "https://drafts.csswg.org/css-logical/#propdef-padding-inline"
+ rule_types_allowed = ["style", "keyframe", "page", "position-try"]
++# css-anchor-position-1 §6.4 accepts margins, not paddings, in @position-try.
++lynx_rule_types_allowed = ["style", "keyframe", "page"]
+ kind = "two_properties"
+ 
+ [scroll-padding]
+diff --git a/style_adjuster.rs b/style_adjuster.rs
+index e39c8ba70f3e..7590bec2b6a1 100644
+--- a/style_adjuster.rs
++++ b/style_adjuster.rs
+@@ -898,7 +898,9 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+         debug_assert!(!tactic.is_empty());
+         // TODO: This is supposed to use the containing block's WM (bug 1995256).
+         let wm = self.style.writing_mode;
+-        // TODO: Flip inset / margin / sizes percentages and anchor lookup sides as necessary.
++        // The swapped values' anchor() sides and percentages and anchor-size() axes are rewritten
++        // by their `TryTacticAdjustment` impls as they are swapped (swap_insets / swap_margins /
++        // swap_sizes below).
+         for tactic in tactic.iter() {
+             use PositionTryFallbacksTryTacticKeyword::*;
+             match tactic {
+diff --git a/stylesheets/rule_parser.rs b/stylesheets/rule_parser.rs
+index f662718066cb..10b92d3c17a0 100644
+--- a/stylesheets/rule_parser.rs
++++ b/stylesheets/rule_parser.rs
+@@ -296,7 +296,7 @@ impl AtRuleType {
+             "scope" if crate::pref!("layout.css.at-scope.enabled") => Self::Scope,
+             "starting-style" if crate::pref!("layout.css.starting-style-at-rules.enabled") => Self::StartingStyle,
+             "appearance-base" if context.chrome_rules_enabled() => Self::AppearanceBase,
+-            "position-try" if crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) => Self::PositionTry,
++            "position-try" if crate::values::generics::length::anchor_positioning_enabled() => Self::PositionTry,
+             "view-transition" if crate::pref!("dom.viewTransitions.cross-document.enabled") => Self::ViewTransition,
+             _ => {
+                 // The margin at-rules supported within @page.
+diff --git a/stylist.rs b/stylist.rs
+index 94952df77523..cdca88d9de5f 100644
+--- a/stylist.rs
++++ b/stylist.rs
+@@ -1414,6 +1414,17 @@ impl Stylist {
+     }
+ 
+     /// Computes a fallback style lazily given the current and parent styles, and name.
++    ///
++    /// `style` is the element's base style (its position fallback base
++    /// styles, css-anchor-position-1 §6.5), `scope` the cascade level the
++    /// `position-try-fallbacks` declaration came from (its tree scope decides
++    /// which `@position-try` rules its `<dashed-ident>`s see), and
++    /// `fallback_item` one entry of that property. Returns the option's style:
++    /// the named `@position-try` rule's declarations in the Position Fallback
++    /// Origin, then the item's try tactic (§6.5.2); or, for a
++    /// `<position-area>` item, the base style with only `position-area`
++    /// replaced. `None` when the item names an unknown `@position-try` rule
++    /// (§6.1: the entry has no effect).
+     pub fn resolve_position_try<E>(
+         &self,
+         style: &ComputedValues,
+diff --git a/values/computed/length_percentage.rs b/values/computed/length_percentage.rs
+index 7af1010b83af..4f851baea8c2 100644
+--- a/values/computed/length_percentage.rs
++++ b/values/computed/length_percentage.rs
+@@ -1020,6 +1020,7 @@ impl NonNegativeLengthPercentage {
+ }
+ 
+ impl TryTacticAdjustment for LengthPercentage {
++    #[cfg(not(feature = "lynx"))]
+     fn try_tactic_adjustment(&mut self, old_side: PhysicalSide, new_side: PhysicalSide) {
+         match self.unpack_mut() {
+             UnpackedMut::Calc(calc) => calc.node.try_tactic_adjustment(old_side, new_side),
+@@ -1030,12 +1031,52 @@ impl TryTacticAdjustment for LengthPercentage {
+             UnpackedMut::Length(..) => {},
+         }
+     }
++
++    /// css-anchor-position-1 §6.5.2 rewrites the anchor functions in a
++    /// swapped value, not the value itself: `top: 20%` swaps to
++    /// `bottom: 20%` (the mirror image), and only an `anchor()`'s
++    /// `<percentage>` side becomes `100% - p` between opposing directions.
++    #[cfg(feature = "lynx")]
++    fn try_tactic_adjustment(&mut self, old_side: PhysicalSide, new_side: PhysicalSide) {
++        if let UnpackedMut::Calc(calc) = self.unpack_mut() {
++            calc.node
++                .try_tactic_adjust_anchor_functions(old_side, new_side);
++        }
++    }
+ }
+ 
+ impl TryTacticAdjustment for GenericAnchorFunctionFallback<ComputedLeaf> {
++    #[cfg(not(feature = "lynx"))]
+     fn try_tactic_adjustment(&mut self, old_side: PhysicalSide, new_side: PhysicalSide) {
+         self.node.try_tactic_adjustment(old_side, new_side)
+     }
++
++    /// A fallback is a value like the property's own: its anchor functions
++    /// are rewritten, its percentages kept (see `LengthPercentage`).
++    #[cfg(feature = "lynx")]
++    fn try_tactic_adjustment(&mut self, old_side: PhysicalSide, new_side: PhysicalSide) {
++        self.node
++            .try_tactic_adjust_anchor_functions(old_side, new_side)
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl CalcNode {
++    /// Rewrites the `anchor()` / `anchor-size()` nodes of a swapped math
++    /// function for a try tactic, leaving its other leaves alone. (The
++    /// `TryTacticAdjustment` impl below also flips percentage leaves; it is
++    /// what an `anchor()` side given as a math function goes through.)
++    fn try_tactic_adjust_anchor_functions(
++        &mut self,
++        old_side: PhysicalSide,
++        new_side: PhysicalSide,
++    ) {
++        self.visit_depth_first(|node| match node {
++            Self::Anchor(a) => a.try_tactic_adjustment(old_side, new_side),
++            Self::AnchorSize(a) => a.try_tactic_adjustment(old_side, new_side),
++            _ => {},
++        });
++    }
+ }
+ 
+ impl TryTacticAdjustment for CalcNode {
+diff --git a/values/generics/length.rs b/values/generics/length.rs
+index 68966a8daf17..543181a12815 100644
+--- a/values/generics/length.rs
++++ b/values/generics/length.rs
+@@ -488,6 +488,19 @@ where
+     }
+ }
+ 
++/// Whether css-anchor-position-1's value-level syntax parses: `anchor()` (in
++/// the inset properties) and `anchor-size()` (in the sizing, inset and margin
++/// properties), plain or inside a math function; alignment's `anchor-center`
++/// keyword; and the `@position-try` rule.
++///
++/// Under the `lynx` feature this is on unconditionally: the engine's layout
++/// implements the module and its UA sheet uses it. Otherwise it is the
++/// anchor-positioning pref, which is off for servo, so none of it parses there.
++#[inline]
++pub fn anchor_positioning_enabled() -> bool {
++    cfg!(feature = "lynx") || crate::pref!("layout.css.anchor-positioning.enabled", gecko = true)
++}
++
+ impl<Fallback> Parse for GenericAnchorSizeFunction<Fallback>
+ where
+     Fallback: Parse,
+@@ -668,7 +681,7 @@ where
+     fn collect_completion_keywords(f: style_traits::KeywordsCollectFn) {
+         LP::collect_completion_keywords(f);
+         f(&["auto"]);
+-        if crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) {
++        if anchor_positioning_enabled() {
+             f(&["anchor-size"]);
+         }
+     }
+diff --git a/values/generics/position.rs b/values/generics/position.rs
+index 5baac40079d7..bf6bfe08fa2c 100644
+--- a/values/generics/position.rs
++++ b/values/generics/position.rs
+@@ -421,7 +421,7 @@ where
+     fn collect_completion_keywords(f: style_traits::KeywordsCollectFn) {
+         LP::collect_completion_keywords(f);
+         f(&["auto"]);
+-        if crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) {
++        if crate::values::generics::length::anchor_positioning_enabled() {
+             f(&["anchor", "anchor-size"]);
+         }
+     }
+diff --git a/values/specified/calc.rs b/values/specified/calc.rs
+index c9a970985de7..3b9eeb272401 100644
+--- a/values/specified/calc.rs
++++ b/values/specified/calc.rs
+@@ -840,7 +840,7 @@ impl GenericAnchorFunction<Box<CalcNode>, Box<GenericAnchorFunctionFallback<Leaf
+         additional_functions: AdditionalFunctions,
+         input: &mut Parser,
+     ) -> Result<Self, ParseError> {
+-        if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) {
++        if !crate::values::generics::length::anchor_positioning_enabled() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+         input.parse_nested_block(|i| {
+@@ -870,7 +870,7 @@ impl GenericAnchorFunction<Box<CalcNode>, Box<GenericAnchorFunctionFallback<Leaf
+ 
+ impl GenericAnchorSizeFunction<Box<GenericAnchorFunctionFallback<Leaf>>> {
+     fn parse_in_calc(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+-        if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) {
++        if !crate::values::generics::length::anchor_positioning_enabled() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+         GenericAnchorSizeFunction::parse_inner(context, input, |i| {
+diff --git a/values/specified/length.rs b/values/specified/length.rs
+index a4803de9f6a6..1e35cd4cc029 100644
+--- a/values/specified/length.rs
++++ b/values/specified/length.rs
+@@ -19,7 +19,8 @@ use crate::values::computed::{self, CSSPixelLength, Context, FontSize};
+ use crate::values::generics::NonNegative;
+ use crate::values::generics::length as generics;
+ use crate::values::generics::length::{
+-    GenericAnchorSizeFunction, GenericFitTolerance, GenericLengthOrNumber,
++    anchor_positioning_enabled, GenericAnchorSizeFunction, GenericFitTolerance,
++    GenericLengthOrNumber,
+     GenericLengthPercentageOrNormal, GenericMargin, GenericMaxSize, GenericSize,
+ };
+ use crate::values::specified::NonNegativeNumber;
+@@ -1598,7 +1599,7 @@ impl LengthPercentage {
+     /// Parses allowing the unitless length quirk, as well as allowing
+     /// anchor-positioning related function, `anchor-size()`.
+     #[inline]
+-    fn parse_quirky_with_anchor_size_function(
++    pub(crate) fn parse_quirky_with_anchor_size_function(
+         context: &ParserContext,
+         input: &mut Parser,
+         allow_quirks: AllowQuirks,
+@@ -1936,6 +1937,50 @@ enum ParseAnchorFunctions {
+     No,
+ }
+ 
++/// Parses a plain (not math-function) `anchor-size()` in a property whose
++/// value type is `T`.
++///
++/// Under the `lynx` feature the fallback is css-anchor-position-1 §5.1's
++/// `<length-percentage>`, which in these properties may itself use the
++/// anchor-size function: a plain length-percentage (`plain`), a math function
++/// containing `anchor-size()` (`calc`), or a nested plain `anchor-size()`
++/// (parsed by this function again and turned into a `T` by `wrap`). The
++/// property's other keywords (`auto`, `none`, `min-content`, ...) and
++/// `anchor()` are not fallbacks. Other builds keep upstream's fallback, a
++/// full `T`, and ignore the three callbacks.
++pub(crate) fn parse_anchor_size_function<T, P, C, W>(
++    context: &ParserContext,
++    input: &mut Parser,
++    plain: P,
++    calc: C,
++    wrap: W,
++) -> Result<GenericAnchorSizeFunction<T>, ParseError>
++where
++    T: Parse,
++    P: Fn(&mut Parser) -> Result<T, ParseError> + Copy,
++    C: Fn(&mut Parser) -> Result<T, ParseError> + Copy,
++    W: Fn(GenericAnchorSizeFunction<T>) -> T + Copy,
++{
++    #[cfg(feature = "lynx")]
++    {
++        input.expect_function_matching("anchor-size")?;
++        GenericAnchorSizeFunction::parse_inner(context, input, |i| {
++            if let Ok(value) = i.try_parse(plain) {
++                return Ok(value);
++            }
++            if let Ok(value) = i.try_parse(calc) {
++                return Ok(value);
++            }
++            parse_anchor_size_function(context, i, plain, calc, wrap).map(wrap)
++        })
++    }
++    #[cfg(not(feature = "lynx"))]
++    {
++        let _ = (plain, calc, wrap);
++        GenericAnchorSizeFunction::parse(context, input)
++    }
++}
++
+ impl Size {
+     /// Parses, with quirks.
+     pub fn parse_quirky(
+@@ -1982,8 +2027,8 @@ impl Size {
+                                "auto" => Auto);
+         parse_fit_content_function!(Size, input, context, allow_quirks);
+ 
+-        let allow_anchor = allow_anchor_functions == ParseAnchorFunctions::Yes
+-            && crate::pref!("layout.css.anchor-positioning.enabled", gecko = true);
++        let allow_anchor =
++            allow_anchor_functions == ParseAnchorFunctions::Yes && anchor_positioning_enabled();
+         match input
+             .try_parse(|i| NonNegativeLengthPercentage::parse_quirky(context, i, allow_quirks))
+         {
+@@ -2001,7 +2046,20 @@ impl Size {
+             return Ok(GenericSize::AnchorContainingCalcFunction(length));
+         }
+         Ok(Self::AnchorSizeFunction(Box::new(
+-            GenericAnchorSizeFunction::parse(context, input)?,
++            parse_anchor_size_function(
++                context,
++                input,
++                |i| NonNegativeLengthPercentage::parse(context, i).map(Self::LengthPercentage),
++                |i| {
++                    NonNegativeLengthPercentage::parse_non_negative_with_anchor_size(
++                        context,
++                        i,
++                        AllowQuirks::No,
++                    )
++                    .map(Self::AnchorContainingCalcFunction)
++                },
++                |f| Self::AnchorSizeFunction(Box::new(f)),
++            )?,
+         )))
+     }
+ 
+@@ -2061,6 +2119,45 @@ impl Parse for MaxSize {
+ }
+ 
+ impl MaxSize {
++    /// Lynx max-size grammar: a non-negative length or percentage, plus
++    /// css-anchor-position-1's `anchor-size()` on its own or inside a math
++    /// function (css-anchor-position-1 §5.1). The unbounded
++    /// `None` variant remains the internal initial value only.
++    #[cfg(feature = "lynx")]
++    pub fn parse_lynx_max_size(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        if let Ok(length) = input.try_parse(|i| NonNegativeLengthPercentage::parse(context, i)) {
++            return Ok(Self::LengthPercentage(length));
++        }
++        if let Ok(length) = input.try_parse(|i| {
++            NonNegativeLengthPercentage::parse_non_negative_with_anchor_size(
++                context,
++                i,
++                AllowQuirks::No,
++            )
++        }) {
++            return Ok(GenericMaxSize::AnchorContainingCalcFunction(length));
++        }
++        Ok(Self::AnchorSizeFunction(Box::new(
++            parse_anchor_size_function(
++                context,
++                input,
++                |i| NonNegativeLengthPercentage::parse(context, i).map(Self::LengthPercentage),
++                |i| {
++                    NonNegativeLengthPercentage::parse_non_negative_with_anchor_size(
++                        context,
++                        i,
++                        AllowQuirks::No,
++                    )
++                    .map(Self::AnchorContainingCalcFunction)
++                },
++                |f| Self::AnchorSizeFunction(Box::new(f)),
++            )?,
++        )))
++    }
++
+     /// Parses, with quirks.
+     pub fn parse_quirky(
+         context: &ParserContext,
+@@ -2076,9 +2173,7 @@ impl MaxSize {
+             .try_parse(|i| NonNegativeLengthPercentage::parse_quirky(context, i, allow_quirks))
+         {
+             Ok(length) => return Ok(GenericMaxSize::LengthPercentage(length)),
+-            Err(e) if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) => {
+-                return Err(e.into())
+-            },
++            Err(e) if !anchor_positioning_enabled() => return Err(e.into()),
+             Err(_) => (),
+         };
+         if let Ok(length) = input.try_parse(|i| {
+@@ -2091,7 +2186,20 @@ impl MaxSize {
+             return Ok(GenericMaxSize::AnchorContainingCalcFunction(length));
+         }
+         Ok(Self::AnchorSizeFunction(Box::new(
+-            GenericAnchorSizeFunction::parse(context, input)?,
++            parse_anchor_size_function(
++                context,
++                input,
++                |i| NonNegativeLengthPercentage::parse(context, i).map(Self::LengthPercentage),
++                |i| {
++                    NonNegativeLengthPercentage::parse_non_negative_with_anchor_size(
++                        context,
++                        i,
++                        AllowQuirks::No,
++                    )
++                    .map(Self::AnchorContainingCalcFunction)
++                },
++                |f| Self::AnchorSizeFunction(Box::new(f)),
++            )?,
+         )))
+     }
+ }
+@@ -2117,9 +2225,7 @@ impl Margin {
+         }
+         match input.try_parse(|i| i.expect_ident_matching("auto")) {
+             Ok(_) => return Ok(Self::Auto),
+-            Err(e) if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) => {
+-                return Err(e.into())
+-            },
++            Err(e) if !anchor_positioning_enabled() => return Err(e.into()),
+             Err(_) => (),
+         };
+         if let Ok(l) = input.try_parse(|i| {
+@@ -2127,7 +2233,20 @@ impl Margin {
+         }) {
+             return Ok(Self::AnchorContainingCalcFunction(l));
+         }
+-        let inner = GenericAnchorSizeFunction::<Margin>::parse(context, input)?;
++        let inner = parse_anchor_size_function(
++            context,
++            input,
++            |i| LengthPercentage::parse(context, i).map(Self::LengthPercentage),
++            |i| {
++                LengthPercentage::parse_quirky_with_anchor_size_function(
++                    context,
++                    i,
++                    AllowQuirks::No,
++                )
++                .map(Self::AnchorContainingCalcFunction)
++            },
++            |f| Self::AnchorSizeFunction(Box::new(f)),
++        )?;
+         Ok(Self::AnchorSizeFunction(Box::new(inner)))
+     }
+ }
+diff --git a/values/specified/position.rs b/values/specified/position.rs
+index 0516cc03b49f..32cf907492d1 100644
+--- a/values/specified/position.rs
++++ b/values/specified/position.rs
+@@ -15,7 +15,6 @@ use crate::selector_map::PrecomputedHashMap;
+ use crate::str::HTML_SPACE_CHARACTERS;
+ use crate::values::computed::LengthPercentage as ComputedLengthPercentage;
+ use crate::values::computed::{Context, Percentage, ToComputedValue};
+-use crate::values::generics::length::GenericAnchorSizeFunction;
+ use crate::values::generics::position::PositionComponent as GenericPositionComponent;
+ use crate::values::generics::position::PositionOrAuto as GenericPositionOrAuto;
+ use crate::values::generics::position::ZIndex as GenericZIndex;
+@@ -527,12 +526,19 @@ pub enum PositionAnchorKeyword {
+     Auto,
+     /// `<dashed-ident>`
+     Ident(DashedIdent),
++    /// `match-parent`: the parent's default anchor element, if that is an
++    /// acceptable anchor element for this box (css-anchor-position-1 §2.4,
++    /// the Editor's Draft). Resolving it is the layout engine's job.
++    #[cfg(feature = "lynx")]
++    MatchParent,
+ }
+ 
+ impl IsTreeScoped for PositionAnchorKeyword {
+     fn is_tree_scoped(&self) -> bool {
+         match *self {
+             Self::Normal | Self::None | Self::Auto => false,
++            #[cfg(feature = "lynx")]
++            Self::MatchParent => false,
+             Self::Ident(_) => true,
+         }
+     }
+@@ -839,9 +845,22 @@ impl PositionTryOrder {
+     ToShmem,
+     ToTyped,
+ )]
+-#[css(bitflags(single = "always", mixed = "anchors-valid,anchors-visible,no-overflow"))]
++#[cfg_attr(
++    not(feature = "lynx"),
++    css(bitflags(single = "always", mixed = "anchors-valid,anchors-visible,no-overflow"))
++)]
++#[cfg_attr(
++    feature = "lynx",
++    css(bitflags(single = "always", mixed = "anchor-valid,anchor-visible,no-overflow"))
++)]
+ #[repr(C)]
+ /// Specified keyword values for the position-visibility property.
++///
++/// Under the `lynx` feature the grammar is the Editor's Draft's
++/// `always | [ anchor-valid || anchor-visible || no-overflow ]` only: the
++/// legacy `anchors-valid` / `anchors-visible` spellings (optional aliases in
++/// the spec) are parse errors. `ANCHORS_VALID` / `ANCHORS_VISIBLE` are the
++/// upstream constant names of the same flags.
+ pub struct PositionVisibility(u8);
+ bitflags! {
+     impl PositionVisibility: u8 {
+@@ -856,7 +875,25 @@ bitflags! {
+     }
+ }
+ 
++#[cfg(feature = "lynx")]
++impl PositionVisibility {
++    /// `anchor-valid`: hide the box when it references its default anchor
++    /// box but that box cannot be resolved.
++    pub const ANCHOR_VALID: Self = Self::ANCHORS_VALID;
++    /// `anchor-visible` (the initial value): hide the box when its default
++    /// anchor box is invisible or clipped by intervening boxes.
++    pub const ANCHOR_VISIBLE: Self = Self::ANCHORS_VISIBLE;
++}
++
+ impl Default for PositionVisibility {
++    /// The initial value: `anchor-visible` under the `lynx` feature, which
++    /// matches the property's declared initial value.
++    #[cfg(feature = "lynx")]
++    fn default() -> Self {
++        Self::ANCHOR_VISIBLE
++    }
++
++    #[cfg(not(feature = "lynx"))]
+     fn default() -> Self {
+         Self::ALWAYS
+     }
+@@ -864,7 +901,8 @@ impl Default for PositionVisibility {
+ 
+ impl PositionVisibility {
+     #[inline]
+-    /// Returns the initial value of position-visibility
++    /// Returns the `always` value (the property's initial value is
++    /// `anchor-visible`).
+     pub fn always() -> Self {
+         Self::ALWAYS
+     }
+@@ -1462,6 +1500,7 @@ impl PositionArea {
+         self
+     }
+ 
++    #[cfg(not(feature = "lynx"))]
+     fn flip_logical_axis(&mut self, wm: WritingMode, axis: LogicalAxis) {
+         if self.first.axis().to_logical(wm, LogicalAxis::Block) == Some(axis) {
+             self.first = self.first.flip_track();
+@@ -1470,11 +1509,65 @@ impl PositionArea {
+         }
+     }
+ 
++    /// The logical axis each keyword of an explicit pair selects in: an
++    /// explicit axis resolves against `wm`; an axis-less keyword (`center`,
++    /// `span-all`) takes the axis its partner leaves; otherwise (`start end`,
++    /// `center start`) the first keyword is the block axis and the second the
++    /// inline axis.
++    #[cfg(feature = "lynx")]
++    fn logical_axes(&self, wm: WritingMode) -> (LogicalAxis, LogicalAxis) {
++        let explicit = |k: PositionAreaKeyword| match k.axis() {
++            PositionAreaAxis::Inferred | PositionAreaAxis::None => None,
++            axis => axis.to_logical(wm, LogicalAxis::Block),
++        };
++        let other = |axis: LogicalAxis| match axis {
++            LogicalAxis::Block => LogicalAxis::Inline,
++            LogicalAxis::Inline => LogicalAxis::Block,
++        };
++        match (explicit(self.first), explicit(self.second)) {
++            (Some(first), Some(second)) => (first, second),
++            (Some(first), None) => (first, other(first)),
++            (None, Some(second)) => (other(second), second),
++            (None, None) => (LogicalAxis::Block, LogicalAxis::Inline),
++        }
++    }
++
++    /// Flips the track of the keyword that selects in `axis` (§6.5.2).
++    #[cfg(feature = "lynx")]
++    fn flip_logical_axis(&mut self, wm: WritingMode, axis: LogicalAxis) {
++        let (first, _) = self.logical_axes(wm);
++        if first == axis {
++            self.first = self.first.flip_track();
++        } else {
++            self.second = self.second.flip_track();
++        }
++    }
++
++    #[cfg(not(feature = "lynx"))]
+     fn flip_start(&mut self) {
+         self.first = self.first.with_axis(self.first.axis().flip());
+         self.second = self.second.with_axis(self.second.axis().flip());
+     }
+ 
++    /// Swaps the block and inline selections (§6.5.2 `flip-start`): an
++    /// explicit axis becomes the other one; a pair whose axes come from
++    /// their position (`start end`, `center start`) swaps positions.
++    #[cfg(feature = "lynx")]
++    fn flip_start(&mut self) {
++        let positional = |k: PositionAreaKeyword| {
++            matches!(
++                k.axis(),
++                PositionAreaAxis::Inferred | PositionAreaAxis::None
++            )
++        };
++        if positional(self.first) && positional(self.second) {
++            std::mem::swap(&mut self.first, &mut self.second);
++            return;
++        }
++        self.first = self.first.with_axis(self.first.axis().flip());
++        self.second = self.second.with_axis(self.second.axis().flip());
++    }
++
+     /// Applies a try tactic to this `<position-area>` value.
+     pub fn with_tactic(
+         mut self,
+@@ -1485,6 +1578,8 @@ impl PositionArea {
+         let axis_to_flip = match tactic {
+             PositionTryFallbacksTryTacticKeyword::FlipStart => {
+                 self.flip_start();
++                #[cfg(feature = "lynx")]
++                self.simplify();
+                 return self;
+             },
+             PositionTryFallbacksTryTacticKeyword::FlipBlock => LogicalAxis::Block,
+@@ -1505,8 +1600,37 @@ impl PositionArea {
+             },
+         };
+         self.flip_logical_axis(wm, axis_to_flip);
++        #[cfg(feature = "lynx")]
++        self.simplify();
+         self
+     }
++
++    /// Brings a keyword pair back to the form parsing produces (implied
++    /// `span-all` dropped, a repeated keyword collapsed, canonical order), so
++    /// a value a try tactic produced computes and serializes like the same
++    /// value written by the author (`top left` flipped by `flip-start` is
++    /// `left top`, not `top left`).
++    #[cfg(feature = "lynx")]
++    fn simplify(&mut self) {
++        if self.second.is_none() {
++            return;
++        }
++        if matches!(
++            self.get_type(),
++            PositionAreaType::Physical | PositionAreaType::Logical | PositionAreaType::SelfLogical
++        ) {
++            if self.second == PositionAreaKeyword::SpanAll {
++                self.second = PositionAreaKeyword::None;
++            } else if self.first == PositionAreaKeyword::SpanAll {
++                self.first = self.second;
++                self.second = PositionAreaKeyword::None;
++            }
++        }
++        if self.first == self.second {
++            self.second = PositionAreaKeyword::None;
++        }
++        self.canonicalize_order();
++    }
+ }
+ 
+ impl Parse for PositionArea {
+@@ -2039,7 +2163,7 @@ impl Inset {
+         }
+         match input.try_parse(|i| i.expect_ident_matching("auto")) {
+             Ok(_) => return Ok(Self::Auto),
+-            Err(e) if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) => {
++            Err(e) if !crate::values::generics::length::anchor_positioning_enabled() => {
+                 return Err(e.into());
+             },
+             Err(_) => (),
+@@ -2065,15 +2189,28 @@ impl Inset {
+         allow_quirks: AllowQuirks,
+     ) -> Result<Self, ParseError> {
+         debug_assert!(
+-            crate::pref!("layout.css.anchor-positioning.enabled", gecko = true),
++            crate::values::generics::length::anchor_positioning_enabled(),
+             "How are we parsing with pref off?"
+         );
+         if let Ok(inner) = input.try_parse(|i| AnchorFunction::parse(context, i)) {
+             return Ok(Self::AnchorFunction(Box::new(inner)));
+         }
+-        if let Ok(inner) =
+-            input.try_parse(|i| GenericAnchorSizeFunction::<Inset>::parse(context, i))
+-        {
++        if let Ok(inner) = input.try_parse(|i| {
++            specified::length::parse_anchor_size_function(
++                context,
++                i,
++                |i| LengthPercentage::parse(context, i).map(Self::LengthPercentage),
++                |i| {
++                    LengthPercentage::parse_quirky_with_anchor_size_function(
++                        context,
++                        i,
++                        AllowQuirks::No,
++                    )
++                    .map(Self::AnchorContainingCalcFunction)
++                },
++                |f| Self::AnchorSizeFunction(Box::new(f)),
++            )
++        }) {
+             return Ok(Self::AnchorSizeFunction(Box::new(inner)));
+         }
+         Ok(Self::AnchorContainingCalcFunction(input.try_parse(
+@@ -2093,7 +2230,7 @@ pub type AnchorFunction = GenericAnchorFunction<specified::Percentage, Inset>;
+ 
+ impl Parse for AnchorFunction {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+-        if !crate::pref!("layout.css.anchor-positioning.enabled", gecko = true) {
++        if !crate::values::generics::length::anchor_positioning_enabled() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+         input.expect_function_matching("anchor")?;

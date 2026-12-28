@@ -1,0 +1,117 @@
+Add three functions the engine calls.
+
+- `Value::as_component` returns the single component of a registered custom
+  property. Layout reads the text limits (`text-maxline` and similar) from
+  such properties.
+- `StylesheetContents::from_rules` makes a sheet from rules that were not
+  parsed from text. The engine builds the rules from the binary style section
+  of a `.web.bundle`.
+- `StylesheetGuards::for_locked` returns the guard that belongs to the lock
+  of a rule. The lookup of a `@position-try` block uses it, and so does the
+  reading of a `@keyframes` block in servo/animation.rs (patch 0010). The
+  user-agent sheets have a lock of their own; reading one of their blocks
+  with the author guard fails stylo's lock check.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties_and_values/value.rs b/properties_and_values/value.rs
+index f9a3a9416ee0..ed71729e8ca8 100644
+--- a/properties_and_values/value.rs
++++ b/properties_and_values/value.rs
+@@ -256,6 +256,17 @@ impl<Component> Value<Component> {
+             attr_tainted,
+         }
+     }
++
++    /// Returns the single component this value holds, if it is one: the value of a property
++    /// registered with a syntax that has no multiplier, as computed. `None` for a list or a
++    /// universal-syntax value.
++    pub fn as_component(&self) -> Option<&Component> {
++        if let ValueInner::Component(ref component) = self.v {
++            Some(component)
++        } else {
++            None
++        }
++    }
+ }
+ 
+ impl<L, N, P, LP, C, Image, U, Integer, A, T, R, Transform>
+diff --git a/shared_lock.rs b/shared_lock.rs
+index af0ef1227872..e195e8e49762 100644
+--- a/shared_lock.rs
++++ b/shared_lock.rs
+@@ -261,6 +261,21 @@ impl<'a> StylesheetGuards<'a> {
+         }
+     }
+ 
++    /// The guard that reads `locked`: whichever of the two is a guard of the
++    /// lock the data was wrapped with.
++    ///
++    /// For data whose origin the caller does not know — a `@keyframes` or
++    /// `@position-try` rule's block, which the stylist looks up across
++    /// origins — where a host parses user-agent sheets under a lock of their
++    /// own, as Gecko does, and reads them with `ua_or_user`.
++    pub fn for_locked<T>(&self, locked: &Locked<T>) -> &SharedRwLockReadGuard<'a> {
++        if locked.same_lock_as(self.ua_or_user.ptr()) {
++            self.ua_or_user
++        } else {
++            self.author
++        }
++    }
++
+     /// Same guard for all origins
+     pub fn same(guard: &'a SharedRwLockReadGuard<'a>) -> Self {
+         StylesheetGuards {
+diff --git a/stylesheets/stylesheet.rs b/stylesheets/stylesheet.rs
+index 9045bded552b..8ba8dc69ef6a 100644
+--- a/stylesheets/stylesheet.rs
++++ b/stylesheets/stylesheet.rs
+@@ -139,6 +139,35 @@ impl StylesheetContents {
+         })
+     }
+ 
++    /// Creates a new StylesheetContents from rules that were built
++    /// programmatically (e.g. from a pre-parsed binary wire format) rather
++    /// than parsed from CSS text.
++    ///
++    /// Unlike [`Self::from_shared_data`], the rules Arc is an ordinary
++    /// refcounted allocation — no static/shared-memory requirement — so this
++    /// works for dynamically loaded author sheets without leaking. As with UA
++    /// sheets, an empty namespace map is used: namespaces are only consulted
++    /// while parsing selector text, which the caller has already done.
++    #[cfg(feature = "lynx")]
++    pub fn from_rules(
++        rules: Arc<Locked<CssRules>>,
++        origin: Origin,
++        url_data: UrlExtraData,
++        quirks_mode: QuirksMode,
++    ) -> Arc<Self> {
++        Arc::new(Self {
++            rules,
++            origin,
++            url_data,
++            namespaces: Namespaces::default(),
++            quirks_mode,
++            source_map_url: None,
++            source_url: None,
++            use_counters: UseCounters::default(),
++            _forbid_construction: (),
++        })
++    }
++
+     /// Returns a reference to the list of rules.
+     #[inline]
+     pub fn rules<'a, 'b: 'a>(&'a self, guard: &'b SharedRwLockReadGuard) -> &'a [CssRule] {
+diff --git a/stylist.rs b/stylist.rs
+index cdca88d9de5f..b62a2606968b 100644
+--- a/stylist.rs
++++ b/stylist.rs
+@@ -1459,7 +1459,7 @@ impl Stylist {
+         };
+         let fallback_block = fallback_rule
+             .as_ref()
+-            .map(|r| &r.read_with(guards.author).block);
++            .map(|r| &r.read_with(guards.for_locked(r)).block);
+         let pseudo = style
+             .pseudo()
+             .or_else(|| element.implemented_pseudo_element());

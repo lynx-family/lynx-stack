@@ -1,0 +1,103 @@
+Make `flex` the initial value of `display`.
+
+`Display::initial()` returns `flex` under `lynx` and `inline` otherwise. The
+two places that turn `display: contents` into a block-level box (the root
+element and top-layer elements) use `flex` for the same reason.
+
+Why the experimental web runtime needs it: an element without a `display` rule
+lays out as a flex container in Lynx. `view` and `page` have no such rule
+when the card sets `defaultDisplayLinear: false`, and unknown tags never
+have one.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index f82b76716a95..e92313a87b57 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -758,7 +758,7 @@ affects = "layout"
+ 
+ [display]
+ type = "Display"
+-initial = "computed::Display::inline()"
++initial = "computed::Display::initial()"
+ struct = "box"
+ spec = "https://drafts.csswg.org/css-display/#propdef-display"
+ servo_restyle_damage = "rebuild_box"
+diff --git a/style_adjuster.rs b/style_adjuster.rs
+index f83ee764b4a1..e39c8ba70f3e 100644
+--- a/style_adjuster.rs
++++ b/style_adjuster.rs
+@@ -150,8 +150,17 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+         if !self.style.is_absolutely_positioned() {
+             self.style.mutate_box().set_position(Position::Absolute);
+         }
+-        if self.style.get_box().get_display().is_contents() {
+-            self.style.mutate_box().set_display(Display::Block);
++        let display = *self.style.get_box().get_display();
++        if display.is_contents() {
++            // css-position-4 §3.1 computes a top-layer `contents` to
++            // `block`. Lynx's author grammar has no flow layout — `block` is
++            // an engine-only value — so its block-level container is the
++            // initial `display`, `flex`.
++            #[cfg(feature = "lynx")]
++            let block_display = Display::Flex;
++            #[cfg(not(feature = "lynx"))]
++            let block_display = Display::Block;
++            self.style.mutate_box().set_display(block_display);
+         }
+     }
+ 
+diff --git a/values/specified/box.rs b/values/specified/box.rs
+index ad0658ceed51..1701ae0d3027 100644
+--- a/values/specified/box.rs
++++ b/values/specified/box.rs
+@@ -443,7 +443,22 @@ impl Display {
+ 
+ /// Shared Display impl for both Gecko and Servo.
+ impl Display {
+-    /// The initial display value.
++    /// The initial computed value of the `display` property.
++    #[cfg(feature = "lynx")]
++    #[inline]
++    pub const fn initial() -> Self {
++        Self::Flex
++    }
++
++    /// The initial computed value of the `display` property.
++    #[cfg(not(feature = "lynx"))]
++    #[inline]
++    pub const fn initial() -> Self {
++        Self::Inline
++    }
++
++    /// The CSS `inline` display value.
++    #[cfg(not(feature = "lynx"))]
+     #[inline]
+     pub fn inline() -> Self {
+         Display::Inline
+@@ -481,8 +496,22 @@ impl Display {
+     ///
+     /// Also used for :root style adjustments.
+     pub fn equivalent_block_display(&self, is_root_element: bool) -> Self {
+-        // Special handling for `contents` and `list-item`s on the root element.
+-        if is_root_element && (self.is_contents() || self.is_list_item()) {
++        // Special handling for `contents` on the root element.
++        if is_root_element && self.is_contents() {
++            // css-display-3 §2.7 computes a root `contents` to `block`. Lynx's
++            // author grammar has no flow layout — `block` is an engine-only
++            // value — so its block-level container is the initial `display`,
++            // `flex`.
++            #[cfg(feature = "lynx")]
++            return Display::Flex;
++
++            #[cfg(not(feature = "lynx"))]
++            return Display::Block;
++        }
++
++        // Special handling for `list-item`s on the root element.
++        #[cfg(not(feature = "lynx"))]
++        if is_root_element && self.is_list_item() {
+             return Display::Block;
+         }
+ 

@@ -1,0 +1,1265 @@
+Add the `lynx` cargo feature and cut the generated property table down to it.
+
+- Cargo.toml, build.rs, properties/build.py: a feature `lynx` on top of
+  `servo`, passed to the property generator as STYLO_LYNX.
+- properties/lynx_properties.txt: every property name an author may write.
+  The names of all topics of this series are in this one file.
+- properties/data.py: computes the closure of that list over shorthands and
+  longhands, compiles only the closure plus the longhands stylo itself reads,
+  and lets a `lynx_*` key in longhands.toml/shorthands.toml replace the
+  upstream key in the `lynx` build.
+- properties.mako.rs: only listed names enter the name map, and a compiled
+  property is enabled whatever its servo pref says.
+- cascade.rs, style_adjuster.rs, shorthands.rs, mod.rs: code that names a
+  property which is not compiled is under `not(feature = "lynx")`.
+
+Why the experimental web runtime needs it: a property the engine does not
+implement must be refused when it is parsed, so that `@supports` and the
+cascade do not act on it. Without the feature, stylo also leaves out
+properties the engine reads, because their prefs are off for servo.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/Cargo.toml b/Cargo.toml
+index eb7ee4dbe60d..e4bd0eb3e9cf 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -43,6 +43,7 @@ gecko = [
+ ]
+ gecko_debug = []
+ gecko_refcount_logging = []
++lynx = ["servo"]
+ nsstring = []
+ servo = [
+     "cssparser/serde",
+diff --git a/build.rs b/build.rs
+index 2a19c265abb5..000da078073f 100644
+--- a/build.rs
++++ b/build.rs
+@@ -44,13 +44,23 @@ fn generate_properties(engine: &str) {
+     for entry in WalkDir::new("properties") {
+         let entry = entry.unwrap();
+         match entry.path().extension().and_then(|e| e.to_str()) {
+-            Some("mako") | Some("rs") | Some("py") | Some("zip") | Some("toml") => {
++            // `txt` covers lynx_properties.txt — the lynx property seed
++            // list feeds codegen through data.py, so editing it must
++            // regenerate.
++            Some("mako") | Some("rs") | Some("py") | Some("zip") | Some("toml") | Some("txt") => {
+                 println!("cargo:rerun-if-changed={}", entry.path().display());
+             },
+             _ => {},
+         }
+     }
+ 
++    // The property generator trims its output to the Lynx-supported set when the
++    // `lynx` feature is on (see properties/data.py). Cargo sets CARGO_FEATURE_LYNX
++    // for the build script; forward it to build.py as STYLO_LYNX, and re-run
++    // codegen whenever the feature is toggled.
++    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LYNX");
++    let lynx = env::var_os("CARGO_FEATURE_LYNX").is_some();
++
+     let script = Path::new(&env::var_os("CARGO_MANIFEST_DIR").unwrap())
+         .join("properties")
+         .join("build.py");
+@@ -62,6 +72,7 @@ fn generate_properties(engine: &str) {
+         // TODO(mrobinson): Is this happening because of how we run this script? It
+         // would be better to ensure are just placed in the output directory.
+         .env("PYTHONDONTWRITEBYTECODE", "1")
++        .env("STYLO_LYNX", if lynx { "1" } else { "0" })
+         .arg(&script)
+         .arg(engine)
+         .arg("style-crate")
+diff --git a/matching.rs b/matching.rs
+index 60554651857d..da7e718e7aa4 100644
+--- a/matching.rs
++++ b/matching.rs
+@@ -1101,6 +1101,7 @@ pub trait MatchMethods: TElement {
+             let device = context.shared.stylist.device();
+ 
+             // Needed for the "inherit from body" quirk.
++            #[cfg(not(feature = "lynx"))]
+             let text_color = *new_primary_style.get_inherited_text().get_color();
+             device.set_body_text_color(text_color);
+         }
+diff --git a/properties/build.py b/properties/build.py
+index 8f67d5b2678c..e8863d2a8561 100644
+--- a/properties/build.py
++++ b/properties/build.py
+@@ -33,7 +33,11 @@ def main():
+     if engine not in ["servo", "gecko"]:
+         abort(usage)
+ 
+-    properties = data.PropertiesData(engine)
++    # Set by build.rs from the `lynx` cargo feature: emits the documented Lynx
++    # seed plus the shorthand/longhand closure computed in data.py.
++    lynx = os.environ.get("STYLO_LYNX") == "1"
++
++    properties = data.PropertiesData(engine, lynx=lynx)
+     properties_template = os.path.join(BASE, "properties.mako.rs")
+     properties_file = render(
+         properties_template,
+@@ -51,7 +55,7 @@ def main():
+         kind: {
+             p.name: {"pref": getattr(p, "servo_pref")}
+             for prop in properties_list
+-            if prop.enabled_in_content()
++            if prop.enabled_in_content() and (not lynx or prop.lynx_exposed)
+             for p in [prop] + prop.aliases
+         }
+         for kind, properties_list in [
+diff --git a/properties/cascade.rs b/properties/cascade.rs
+index 047c3720694f..73436df25eb0 100644
+--- a/properties/cascade.rs
++++ b/properties/cascade.rs
+@@ -541,6 +541,7 @@ fn tweak_when_ignoring_colors(
+             declarations_to_apply_unless_overridden
+                 .push(PropertyDeclaration::BackgroundColor(color.into()))
+         },
++        #[cfg(not(feature = "lynx"))]
+         PropertyDeclaration::Color(ref color) => {
+             // We honor color: transparent and system colors.
+             if color
+@@ -964,6 +965,7 @@ impl<'a> Cascade<'a> {
+                     self.recompute_font_size_for_zoom_change(&mut context.builder);
+                 }
+             },
++            #[cfg(not(feature = "lynx"))]
+             XLang => {
+                 #[cfg(feature = "gecko")]
+                 self.recompute_initial_font_family_if_needed(&mut context.builder);
+@@ -979,18 +981,22 @@ impl<'a> Cascade<'a> {
+                     #[cfg(feature = "gecko")]
+                     Self::recompute_math_font_size_if_needed(context);
+                 }
+-                if self.seen.longhands.contains(LonghandId::XLang)
+-                    || self.seen.longhands.contains(LonghandId::FontFamily)
+-                {
++                let font_context_changed = self.seen.longhands.contains(LonghandId::FontFamily);
++                #[cfg(not(feature = "lynx"))]
++                let font_context_changed =
++                    font_context_changed || self.seen.longhands.contains(LonghandId::XLang);
++                if font_context_changed {
+                     self.recompute_keyword_font_size_if_needed(context);
+                 }
+                 #[cfg(feature = "gecko")]
+                 self.constrain_font_size_if_needed(&mut context.builder);
+             },
++            #[cfg(not(feature = "lynx"))]
+             XTextScale => {
+                 #[cfg(feature = "gecko")]
+                 self.unzoom_fonts_if_needed(&mut context.builder);
+             },
++            #[cfg(not(feature = "lynx"))]
+             MozMinFontSizeRatio => {
+                 #[cfg(feature = "gecko")]
+                 self.constrain_font_size_if_needed(&mut context.builder);
+@@ -1418,9 +1424,11 @@ impl<'a> Cascade<'a> {
+     fn recompute_keyword_font_size_if_needed(&self, context: &mut computed::Context) {
+         use crate::values::computed::ToComputedValue;
+ 
+-        if !self.seen.longhands.contains(LonghandId::XLang)
+-            && !self.seen.longhands.contains(LonghandId::FontFamily)
+-        {
++        let font_context_changed = self.seen.longhands.contains(LonghandId::FontFamily);
++        #[cfg(not(feature = "lynx"))]
++        let font_context_changed =
++            font_context_changed || self.seen.longhands.contains(LonghandId::XLang);
++        if !font_context_changed {
+             return;
+         }
+ 
+diff --git a/properties/data.py b/properties/data.py
+index bde5c81729a3..20b0c1f05221 100644
+--- a/properties/data.py
++++ b/properties/data.py
+@@ -125,7 +125,6 @@ PRIORITARY_PROPERTY_DEPENDENCIES = {
+         "font-weight",
+         "font-width",
+         "font-style",
+-        "font-size-adjust",
+     ],
+ }
+ 
+@@ -227,12 +226,14 @@ class Vector(object):
+         separator="Comma",
+         animation_type=None,
+         simple_bindings=False,
++        single_item=False,
+     ):
+         self.need_index = need_index
+         self.none_value = none_value
+         self.separator = separator
+         self.animation_type = animation_type
+         self.simple_bindings = simple_bindings
++        self.single_item = single_item
+ 
+ 
+ def parse_property_aliases(alias_list):
+@@ -283,6 +284,14 @@ class Property(object):
+         self.aliases = parse_property_aliases(aliases)
+         self.extra_prefixes = parse_property_aliases(extra_prefixes)
+         self.flags = flags.split() if flags else []
++        # Build-time author-surface marker. The Lynx generator uses this while
++        # emitting parser/name tables; it is never represented in generated
++        # Rust and therefore is not a runtime property filter.
++        self.lynx_exposed = True
++        # Whether this declaration id has at least one author-facing spelling.
++        # This differs from `lynx_exposed` for a hidden canonical property with
++        # a documented alias (for example `text-stroke-color`).
++        self.lynx_enabled = True
+ 
+     def rule_types_allowed_names(self):
+         for name in RULE_VALUES:
+@@ -678,6 +687,11 @@ class Longhand(Property):
+                 "RubyPosition",
+                 "SVGPaintOrder",
+                 "ScrollbarGutter",
++                "ScrollCapture",
++                "ScrollInitialTarget",
++                "lynx_layout::LinearDirection",
++                "lynx_layout::RelativeCenter",
++                "lynx_layout::RelativeLayoutOnce",
+                 "ScrollSnapAlign",
+                 "ScrollSnapAxis",
+                 "ScrollSnapStop",
+@@ -770,6 +784,8 @@ class Alias(object):
+         self.idl_method = idl_method(name, self.camel_case)
+         self.original = original
+         self.enabled_in = original.enabled_in
++        self.lynx_exposed = getattr(original, "lynx_exposed", True)
++        self.lynx_enabled = getattr(original, "lynx_enabled", True)
+         self.animatable = original.animatable
+         self.servo_pref = original.servo_pref
+         self.gecko_pref = gecko_pref
+@@ -864,9 +880,80 @@ class Descriptor(object):
+         self.camel_case = to_camel_case(name)
+ 
+ 
++# Author-facing property names accepted by the `lynx` configuration. They are
++# kept in a plain data file so that tests and code generation read the same
++# list. It starts from Lynx's property index and adds the W3C properties the
++# engine accepts beyond it, which the comments in that file explain:
++#
++#   https://lynxjs.org/next/api/css/properties.md
++#
++# This is the seed set. The actual authored surface is its
++# shorthand/longhand closure: supporting either side of a shorthand relation
++# makes the shorthand and all of its component longhands authorable.
++def _load_lynx_properties():
++    path = os.path.join(os.path.dirname(__file__), "lynx_properties.txt")
++    with open(path, encoding="utf-8") as source:
++        return frozenset(
++            line
++            for raw_line in source
++            if (line := raw_line.partition("#")[0].strip())
++        )
++
++
++LYNX_SEED_PROPERTIES = _load_lynx_properties()
++
++# Non-authorable fields required by Stylo's cascade/style machinery. They are
++# compiled as storage/invariant state but are deliberately absent from the
++# Lynx property-name table. Keep this list disjoint from the authored
++# shorthand/longhand closure: closure members are compiled and exposed by the
++# fixed-point pass below and must not be duplicated here.
++LYNX_INTERNAL_LONGHANDS = frozenset(
++    {
++        "-moz-default-appearance",
++        "animation-composition",
++        "appearance",
++        "color-scheme",
++        "column-count",
++        "column-width",
++        "float",
++        "forced-color-adjust",
++        "isolation",
++        "math-depth",
++        "math-style",
++        "mix-blend-mode",
++        "rotate",
++        "scale",
++        "text-orientation",
++        "translate",
++        "writing-mode",
++        "zoom",
++    }
++)
++
++
++# Internal longhands the Lynx UA stylesheet declares. They are compiled and
++# emitted into the Lynx property-name table so a UA-origin declaration parses,
++# but each one is `enabled_in = "ua"` in longhands.toml, so
++# `PropertyId::allowed_in` still rejects it in every author/user origin and
++# `PropertyId::parse_enabled_for_all_content` never returns it. Keep this list
++# disjoint from the authored closure and from LYNX_INTERNAL_LONGHANDS.
++#
++#   -servo-top-layer: the top-layer flag `StyleAdjuster::adjust_for_top_layer`
++#   reads (`dialog:modal`, `::backdrop` in the engine's UA sheet).
++LYNX_UA_LONGHANDS = frozenset(
++    {
++        "-servo-top-layer",
++    }
++)
++
++
+ class PropertiesData(object):
+-    def __init__(self, engine):
++    def __init__(self, engine, lynx=False):
+         self.engine = engine
++        # Whether the `lynx` cargo feature is on: enables the Lynx-only
++        # additions (properties tagged `lynx_only` in longhands.toml) and emits
++        # a Lynx-specific author parser/property-ID surface.
++        self.lynx = lynx
+         self.longhands = []
+         self.longhands_by_name = {}
+         self.logical_groups = {}
+@@ -907,7 +994,135 @@ class PropertiesData(object):
+         longhands_toml = toml.loads(
+             open(os.path.join(os.path.dirname(__file__), "longhands.toml")).read()
+         )
++        shorthands_toml = toml.loads(
++            open(os.path.join(os.path.dirname(__file__), "shorthands.toml")).read()
++        )
++
++        if self.lynx:
++            available_longhands = {
++                name: args
++                for name, args in longhands_toml.items()
++                if args.get("engine") in (None, self.engine)
++            }
++            available_shorthands = {
++                name: args
++                for name, args in shorthands_toml.items()
++                if args.get("engine") in (None, self.engine)
++                and (
++                    not name.startswith("-webkit-")
++                    or name == "-webkit-text-stroke"
++                )
++            }
++
++            longhand_aliases = {
++                alias: name
++                for name, args in available_longhands.items()
++                for alias, _ in parse_property_aliases(args.get("aliases"))
++            }
++            shorthand_aliases = {
++                alias: name
++                for name, args in available_shorthands.items()
++                for alias, _ in parse_property_aliases(args.get("aliases"))
++            }
++
++            compiled_longhands = {
++                longhand_aliases.get(name, name)
++                for name in LYNX_SEED_PROPERTIES
++                if name in available_longhands or name in longhand_aliases
++            }
++            compiled_shorthands = {
++                shorthand_aliases.get(name, name)
++                for name in LYNX_SEED_PROPERTIES
++                if name in available_shorthands or name in shorthand_aliases
++            }
++            exposed = set(LYNX_SEED_PROPERTIES)
++
++            # Compute a fixed point over shorthand relations. `all` is a
++            # special cascade sentinel rather than a normal relation and is
++            # intentionally not part of this closure. Closure wins over the
++            # documentation seed: once either a shorthand or one of its
++            # longhands is supported, the complete upstream family remains
++            # authorable (including animation-timeline and
++            # transition-behavior).
++            changed = True
++            while changed:
++                changed = False
++                for name, args in available_shorthands.items():
++                    sub_properties = set(args["sub_properties"])
++                    if name not in compiled_shorthands and not sub_properties.intersection(compiled_longhands):
++                        continue
++
++                    if name not in compiled_shorthands:
++                        compiled_shorthands.add(name)
++                        # Canonical -webkit-text-stroke* names are Stylo
++                        # implementation details; Lynx authors use the
++                        # documented unprefixed aliases.
++                        if not name.startswith("-webkit-text-stroke"):
++                            exposed.add(name)
++                        changed = True
++
++                    new_longhands = sub_properties - compiled_longhands
++                    if new_longhands:
++                        compiled_longhands.update(new_longhands)
++                        exposed.update(
++                            longhand
++                            for longhand in new_longhands
++                            if not longhand.startswith("-webkit-text-stroke")
++                        )
++                        changed = True
++
++            # Preserve documented aliases, but do not automatically expose
++            # browser-prefixed aliases that happen to exist in upstream Stylo.
++            exposed.update(LYNX_SEED_PROPERTIES)
++
++            internal_exposed = exposed.intersection(LYNX_INTERNAL_LONGHANDS)
++            assert not internal_exposed, (
++                "LYNX_INTERNAL_LONGHANDS must be disjoint from the authored "
++                f"shorthand/longhand closure: {sorted(internal_exposed)}"
++            )
++
++            ua_exposed = exposed.intersection(LYNX_UA_LONGHANDS)
++            assert not ua_exposed, (
++                "LYNX_UA_LONGHANDS must be disjoint from the authored "
++                f"shorthand/longhand closure: {sorted(ua_exposed)}"
++            )
++            assert not LYNX_UA_LONGHANDS.intersection(LYNX_INTERNAL_LONGHANDS)
++
++            compiled = set(compiled_longhands)
++            compiled.update(LYNX_INTERNAL_LONGHANDS)
++            compiled.update(LYNX_UA_LONGHANDS)
++            exposed.update(LYNX_UA_LONGHANDS)
++
++            logical_groups = {}
++            for name, args in longhands_toml.items():
++                if args.get("engine") not in (None, self.engine):
++                    continue
++                if group := args.get("logical_group"):
++                    logical_groups.setdefault(group, set()).add(name)
++            for members in logical_groups.values():
++                if compiled.intersection(members):
++                    compiled.update(members)
++
++            self.lynx_compiled_longhands = frozenset(compiled)
++            self.lynx_compiled_shorthands = frozenset(compiled_shorthands)
++            self.lynx_exposed_properties = frozenset(exposed)
++        else:
++            self.lynx_compiled_longhands = None
++            self.lynx_compiled_shorthands = None
++            self.lynx_exposed_properties = None
++
+         for name, args in longhands_toml.items():
++            # A `lynx_*` key replaces the corresponding declaration key only
++            # in the Lynx build. This changes the generated Rust type/parser/
++            # initial value at build time; it does not generate a runtime mode
++            # switch. `lynx_only` is declaration metadata and is handled by
++            # declare_longhand() below.
++            for key in list(args):
++                if not key.startswith("lynx_") or key == "lynx_only":
++                    continue
++                value = args.pop(key)
++                if self.lynx:
++                    args[key.removeprefix("lynx_")] = value
+             style_struct = self.style_struct_by_name_lower(args["struct"])
+             del args["struct"]
+ 
+@@ -990,13 +1205,29 @@ class PropertiesData(object):
+             self.declaration_variants.append(v)
+             groups[v["type"]] = [v]
+ 
+-        shorthands_toml = toml.loads(
+-            open(os.path.join(os.path.dirname(__file__), "shorthands.toml")).read()
+-        )
+         for name, args in shorthands_toml.items():
++            # As for longhands: `lynx_*` keys replace their declaration key in
++            # the Lynx build only.
++            for key in list(args):
++                if not key.startswith("lynx_"):
++                    continue
++                value = args.pop(key)
++                if self.lynx:
++                    args[key.removeprefix("lynx_")] = value
+             self.declare_shorthand(name, **args)
+         self.declare_all_shorthand()
+ 
++        if self.lynx:
++            exposed = {
++                prop.name
++                for prop in self.all_properties_and_aliases()
++                if prop.lynx_exposed
++            }
++            missing = sorted(self.lynx_exposed_properties - exposed)
++            extra = sorted(exposed - self.lynx_exposed_properties)
++            assert not missing, "Lynx property closure not declared: %r" % missing
++            assert not extra, "properties outside the Lynx closure exposed: %r" % extra
++
+         self.font_face_descriptors = self._load_descriptors(
+             "font_face_descriptors.toml"
+         )
+@@ -1076,11 +1307,37 @@ class PropertiesData(object):
+     ):
+         if engine and self.engine != engine:
+             return
++        # Lynx-only additions (the linear-*/relative-* longhands) exist only
++        # under the `lynx` feature; skip declaring them otherwise, since their
++        # value types are `#[cfg(feature = "lynx")]`-gated out of the crate.
++        lynx_only = kwargs.pop("lynx_only", False)
++        if lynx_only and not self.lynx:
++            return
++        if self.lynx and name not in self.lynx_compiled_longhands:
++            return
+         if extra_gecko_aliases and self.engine == "gecko":
+             kwargs.setdefault("aliases", []).extend(extra_gecko_aliases)
+         longhand = Longhand(style_struct, name, **kwargs)
+         self.add_prefixed_aliases(longhand)
++        longhand.lynx_enabled = not self.lynx or name in self.lynx_compiled_longhands
++        longhand.lynx_exposed = not self.lynx or name in self.lynx_exposed_properties
++        if self.lynx and name in LYNX_UA_LONGHANDS:
++            # The name-table entry is only safe because the origin gate keeps
++            # authors out; a UA-only longhand must never be content-enabled.
++            assert longhand.enabled_in == "ua", (
++                "LYNX_UA_LONGHANDS member %r must be enabled_in = \"ua\"" % name
++            )
++        if self.lynx:
++            longhand.aliases = [
++                alias
++                for alias in longhand.aliases
++                if alias[0] in self.lynx_exposed_properties
++            ]
+         longhand.aliases = [Alias(xp[0], longhand, xp[1]) for xp in longhand.aliases]
++        if self.lynx:
++            for alias in longhand.aliases:
++                alias.lynx_exposed = True
++                alias.lynx_enabled = True
+         self.longhand_aliases += longhand.aliases
+         style_struct.longhands.append(longhand)
+         self.longhands.append(longhand)
+@@ -1107,10 +1364,30 @@ class PropertiesData(object):
+                 sub_properties.extend(extra_gecko_sub_properties)
+             if extra_gecko_aliases:
+                 kwargs.setdefault("aliases", []).extend(extra_gecko_aliases)
++        if self.lynx and name != "all":
++            if name not in self.lynx_compiled_shorthands:
++                return
+         sub_properties = [self.longhands_by_name[s] for s in sub_properties]
+         shorthand = Shorthand(name, sub_properties, *args, **kwargs)
+         self.add_prefixed_aliases(shorthand)
++        shorthand.lynx_enabled = not self.lynx or name in self.lynx_compiled_shorthands
++        shorthand.lynx_exposed = not self.lynx or name in self.lynx_exposed_properties
++        if self.lynx:
++            shorthand.aliases = [
++                alias
++                for alias in shorthand.aliases
++                if alias[0] in self.lynx_exposed_properties
++            ]
+         shorthand.aliases = [Alias(xp[0], shorthand, xp[1]) for xp in shorthand.aliases]
++        if self.lynx:
++            for alias in shorthand.aliases:
++                alias.lynx_exposed = True
++                alias.lynx_enabled = True
++            # `all` is an internal cascade sentinel throughout Stylo. Keep its
++            # generated enum/struct entry, but omit its author-facing parser
++            # name because Lynx does not expose the property.
++            if name != "all" and not shorthand.lynx_exposed and not shorthand.aliases:
++                return
+         self.shorthand_aliases += shorthand.aliases
+         self.shorthands.append(shorthand)
+         self.shorthands_by_name[name] = shorthand
+@@ -1148,22 +1425,22 @@ def _add_logical_props(data, props):
+ # These are probably Gecko bugs and should be supported per spec.
+ def _remove_common_first_line_and_first_letter_properties(props, engine):
+     if engine == "gecko":
+-        props.remove("tab-size")
+-        props.remove("hyphens")
+-        props.remove("line-break")
+-        props.remove("text-align-last")
+-        props.remove("text-emphasis-position")
+-        props.remove("text-emphasis-style")
+-        props.remove("text-emphasis-color")
+-        props.remove("text-wrap-style")
++        props.discard("tab-size")
++        props.discard("hyphens")
++        props.discard("line-break")
++        props.discard("text-align-last")
++        props.discard("text-emphasis-position")
++        props.discard("text-emphasis-style")
++        props.discard("text-emphasis-color")
++        props.discard("text-wrap-style")
+ 
+-    props.remove("overflow-wrap")
+-    props.remove("text-align")
+-    props.remove("text-justify")
+-    props.remove("white-space-collapse")
+-    props.remove("text-wrap-mode")
+-    props.remove("word-break")
+-    props.remove("text-indent")
++    props.discard("overflow-wrap")
++    props.discard("text-align")
++    props.discard("text-justify")
++    props.discard("white-space-collapse")
++    props.discard("text-wrap-mode")
++    props.discard("word-break")
++    props.discard("text-indent")
+ 
+ 
+ class PropertyRestrictions:
+@@ -1276,10 +1553,10 @@ class PropertyRestrictions:
+ 
+         # These are probably Gecko bugs and should be supported per spec.
+         for prop in PropertyRestrictions.shorthand(data, "border"):
+-            props.remove(prop)
++            props.discard(prop)
+         for prop in PropertyRestrictions.shorthand(data, "border-radius"):
+-            props.remove(prop)
+-        props.remove("box-shadow")
++            props.discard(prop)
++        props.discard("box-shadow")
+ 
+         _remove_common_first_line_and_first_letter_properties(props, data.engine)
+         return props
+@@ -1306,7 +1583,7 @@ class PropertyRestrictions:
+         # ::placeholder can't be SVG text
+         props -= PropertyRestrictions.svg_text_properties()
+         # Historically ::placeholder's line-height was !important in the UA sheet.
+-        props.remove("line-height")
++        props.discard("line-height")
+ 
+         return props
+ 
+diff --git a/properties/helpers.mako.rs b/properties/helpers.mako.rs
+index ef821c41dcfa..932f04ba234c 100644
+--- a/properties/helpers.mako.rs
++++ b/properties/helpers.mako.rs
+@@ -423,7 +423,9 @@ pub mod ${property.ident} {
+         context: &ParserContext,
+         input: &mut Parser,
+     ) -> Result<SpecifiedValue, ParseError> {
++        % if not property.vector.single_item:
+         use style_traits::Separator;
++        % endif
+ 
+         % if allow_empty or property.vector.none_value:
+         if input.try_parse(|input| input.expect_ident_matching("none")).is_ok() {
+@@ -435,10 +437,15 @@ pub mod ${property.ident} {
+         }
+         % endif
+ 
++        % if property.vector.single_item:
++        let value = single_value::parse(context, input)?;
++        Ok(SpecifiedValue(crate::OwnedSlice::from(vec![value])))
++        % else:
+         let v = style_traits::${property.vector.separator}::parse(input, |parser| {
+             single_value::parse(context, parser)
+         })?;
+         Ok(SpecifiedValue(v.into()))
++        % endif
+     }
+ 
+     pub use self::single_value::SpecifiedValue as SingleSpecifiedValue;
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index 1a8b5a579aaa..7d4b70e40225 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -345,6 +345,7 @@ gecko_pref = "layout.css.backdrop-filter.enabled"
+ servo_pref = "layout.css.backdrop-filter.enabled"
+ spec = "https://drafts.fxtf.org/filter-effects-2/#propdef-backdrop-filter"
+ affects = "overflow"
++servo_restyle_damage = "repaint"
+ 
+ [background-color]
+ type = "Color"
+diff --git a/properties/lynx_properties.txt b/properties/lynx_properties.txt
+new file mode 100644
+index 000000000000..f7fefce2a7ff
+--- /dev/null
++++ b/properties/lynx_properties.txt
+@@ -0,0 +1,373 @@
++# The CSS property names an author may write when stylo is built with the
++# `lynx` feature.
++#
++# Seed source: https://lynxjs.org/next/api/css/properties.md
++# Synced: 2026-07-16
++#
++# This is not a copy of the Lynx index. It also has the W3C properties that the
++# engine accepts beyond the index; a comment below gives the reason for each
++# group. Keep it as data rather than duplicating the list in generated Rust.
++# The property generator intersects it with the properties available in Stylo.
++# Custom properties (`--*`) use Stylo's separate custom-property path and are
++# therefore not represented by a literal entry here.
++#
++# The Lynx overview explicitly documents grid-column-gap/grid-row-gap as
++# alternate spellings, so both aliases are included.
++
++align-content
++align-items
++align-self
++# css-anchor-position-1 (https://drafts.csswg.org/css-anchor-position-1/) is
++# a W3C extension beyond Lynx's property index. The engine's UA sheet uses it,
++# and all of it is accepted in its current spellings: `anchor-name`,
++# `anchor-scope`,
++# `position-anchor`, `position-area`, `position-try` (+ its longhands
++# `position-try-fallbacks` / `position-try-order`) and `position-visibility`
++# below, plus `anchor()` / `anchor-size()`, alignment's `anchor-center` and the
++# `@position-try` rule. The withdrawn spellings (`inset-area`,
++# `position-try-options`, `anchor-default`, ...) stay out.
++anchor-name
++anchor-scope
++animation-delay
++animation-direction
++animation-duration
++animation-fill-mode
++animation-iteration-count
++animation-name
++animation-play-state
++animation-timing-function
++animation
++aspect-ratio
++backdrop-filter
++# css-transforms-2's `backface-visibility`, `perspective-origin` and
++# `transform-style` (https://drafts.csswg.org/css-transforms-2/) are a W3C
++# extension beyond Lynx's property index. Native Lynx has none of the three (no
++# property id, parser or platform code; of the transform properties its
++# tools/css_generator/css_defines/ defines only `transform`, `transform-origin`
++# and `perspective`). web-core forwards every declaration to the browser
++# unchanged (packages/web-platform/web-core/src/style_transformer/transformer.rs),
++# so they take effect on the web. The experimental web runtime has to behave as
++# web-core does, so it accepts them with the W3C behaviour. `perspective-origin`
++# and `transform-style` are below. Their `-webkit-` and `-moz-` aliases stay
++# out, as those of `transform`, `transform-origin` and `perspective` do. The
++# transform function grammar is unchanged: `scaleZ()`, `scale3d()`,
++# `rotate3d()` and `perspective()` stay rejected.
++backface-visibility
++background-clip
++background-color
++background-image
++background-origin
++background-position
++background-repeat
++background-size
++background
++border-bottom-color
++border-bottom-left-radius
++border-bottom-right-radius
++border-bottom-style
++border-bottom-width
++border-bottom
++border-color
++border-end-end-radius
++border-end-start-radius
++border-inline-end-color
++border-inline-end-style
++border-inline-end-width
++border-inline-start-color
++border-inline-start-style
++border-inline-start-width
++border-left-color
++border-left-style
++border-left-width
++border-left
++border-radius
++border-right-color
++border-right-style
++border-right-width
++border-right
++border-start-end-radius
++border-start-start-radius
++border-style
++border-top-color
++border-top-left-radius
++border-top-right-radius
++border-top-style
++border-top-width
++border-top
++border-width
++border
++bottom
++box-shadow
++box-sizing
++clip-path
++color
++column-gap
++grid-column-gap
++# CSS containment (css-contain-2, https://drafts.csswg.org/css-contain-2/) is a
++# W3C extension beyond Lynx's own property index, which has no containment
++# property at all. Under web-core a card can already use it, because the browser
++# implements it; here the engine's layout reads it to limit how much of the page
++# a change lays out again. Seeding the `contain-intrinsic-size`
++# shorthand lets the closure pull in its contain-intrinsic-width/-height
++# longhands automatically; the logical contain-intrinsic-block-size/-inline-size
++# stay disabled-for-content (only un-gecko'd in longhands.toml to keep the
++# contain-intrinsic-size logical group balanced for the servo build).
++contain
++contain-intrinsic-size
++# css-contain-3's `container-type` / `container-name` (and the `container`
++# shorthand that sets both) are exposed so that `cqw`/`cqh` are a STANDARD
++# implementation rather than viewport aliases: an element with
++# `container-type: size | inline-size` is a size query container, and the
++# container units resolve against the nearest such ancestor's content box,
++# falling back to the small viewport only when there is none. Seeding the
++# shorthand lets the closure pull both longhands in. The `@container` rule
++# itself (https://drafts.csswg.org/css-contain-3/#container-rule) is NOT in
++# scope -- it stays gecko-only in stylesheets/rule_parser.rs, so
++# `container-name` is parsed and cascaded but nothing matches on it yet -- and
++# `container-type: scroll-state` stays rejected behind its own static pref
++# (`layout.css.scroll-state.enabled`, false).
++container
++content-visibility
++cursor
++direction
++display
++filter
++# `fit-tolerance` (css-grid-3) is a W3C extension beyond Lynx's
++# property index: it parameterizes `display: grid-lanes`, which Lynx itself has
++# no property for. css-grid-3 renamed it from `flow-tolerance`, which is no
++# longer accepted.
++fit-tolerance
++flex-basis
++flex-direction
++flex-flow
++flex-grow
++flex-shrink
++flex-wrap
++flex
++font-family
++font-feature-settings
++font-optical-sizing
++font-size
++# Preserve the existing spelling after upstream renamed the canonical property to font-width.
++font-stretch
++font-style
++font-variation-settings
++font-weight
++font-width
++gap
++grid-auto-columns
++grid-auto-flow
++grid-auto-rows
++grid-column-end
++grid-column-start
++grid-column
++grid-row-end
++grid-row-start
++grid-row
++grid-template-columns
++grid-template-rows
++height
++image-rendering
++inset-inline-end
++inset-inline-start
++justify-content
++justify-items
++justify-self
++left
++letter-spacing
++line-height
++linear-direction
++linear-weight-sum
++linear-weight
++margin-bottom
++margin-inline-end
++margin-inline-start
++margin-left
++margin-right
++margin-top
++margin
++mask-composite
++mask-image
++mask
++max-height
++max-width
++min-height
++min-width
++object-fit
++object-position
++offset-distance
++offset-path
++offset-rotate
++opacity
++order
++outline               # outline-offset is deliberately absent: Lynx outlines are flush rings
++outline-color
++outline-style
++outline-width
++overflow-x
++overflow-y
++overflow
++# css-overscroll-1's `overscroll-behavior` (https://drafts.csswg.org/css-overscroll-1/)
++# is a W3C extension beyond Lynx's property index: Lynx has no such property,
++# but scroll containers can be nested, and this is the standard way to say that
++# a scroll container does not pass a scroll on to its ancestors at its
++# boundary. Seeding the shorthand lets the closure pull in the physical
++# overscroll-behavior-x/-y longhands; the logical -block/-inline pair stays
++# disabled-for-content (only compiled to keep the logical group balanced).
++# Under the `lynx` feature the value grammar grows a fourth keyword,
++# `contain-bounce`, which is not in the specification: as with `contain`, the
++# scroll is not passed on, and the content also moves past the boundary and
++# returns when the scroll ends.
++# css-scroll-anchoring-1's `overflow-anchor`
++# (https://drafts.csswg.org/css-scroll-anchoring/#exclusion-api) is a
++# W3C extension beyond Lynx's property index: web-core's lists
++# and scroll views anchor through the browser's default `auto`, and this is
++# the standard way for a scroll container to opt out.
++overflow-anchor
++overscroll-behavior
++padding-bottom
++padding-inline-end
++padding-inline-start
++padding-left
++padding-right
++padding-top
++padding
++perspective-origin
++perspective
++pointer-events
++position
++position-anchor
++position-area
++position-try
++position-try-fallbacks
++position-try-order
++position-visibility
++relative-align-bottom
++relative-align-inline-end
++relative-align-inline-start
++relative-align-left
++relative-align-right
++relative-align-top
++relative-bottom-of
++relative-center
++relative-id
++relative-inline-end-of
++relative-inline-start-of
++relative-layout-once
++relative-left-of
++relative-right-of
++relative-top-of
++right
++row-gap
++grid-row-gap
++# css-scroll-snap-1 (https://drafts.csswg.org/css-scroll-snap-1/) is a
++# W3C extension beyond Lynx's property index: the container's
++# `scroll-snap-type` and `scroll-padding`, the snap areas' `scroll-snap-align`,
++# `scroll-snap-stop` and `scroll-margin`. Seeding the two shorthands lets the
++# closure pull in their physical longhands; the logical scroll-margin-*/
++# scroll-padding-* pairs stay disabled-for-content (compiled for group balance
++# only), as do the logical `scroll-margin-block`-style shorthands.
++scroll-snap-type
++scroll-snap-align
++scroll-snap-stop
++scroll-margin
++scroll-padding
++# `scroll-capture` (shorthand) and `scroll-capture-x`/`-y` are the engine's own
++# extension, with no counterpart in CSS or in Lynx's property index: they order
++# the scroll chain (see properties/longhands.toml). The engine's UA sheet uses
++# them, and a card may set them.
++scroll-capture
++scroll-capture-x
++scroll-capture-y
++# css-scroll-snap-2's `scroll-initial-target` (`none | nearest`), the element
++# that sets its nearest scroll container's initial scroll position.
++scroll-initial-target
++# scroll-animations-1 (https://drafts.csswg.org/scroll-animations-1/) is a
++# W3C extension beyond Lynx's property index: native Lynx has no
++# scroll-driven animations. `animation-timeline` and `animation-range-start`/
++# `-end` were already reachable through the `animation` shorthand; seeding the
++# two timeline shorthands lets the closure pull in scroll-timeline-name/-axis
++# and view-timeline-name/-axis/-inset, and `timeline-scope` and the
++# `animation-range` shorthand are seeded directly. Named-range keyframe
++# selectors (`entry 0% { }`) parse as well (keyframes_rule.rs).
++scroll-timeline
++view-timeline
++timeline-scope
++animation-range
++text-align
++text-decoration
++text-indent
++text-overflow
++text-shadow
++text-stroke-color
++text-stroke-width
++text-stroke
++# web-core passes `-webkit-text-security` through to the browser, whose UA
++# sheet masks `<input type=password>` with it. It is accepted here so that the
++# engine can compute the same declaration for a password field.
++-webkit-text-security
++top
++transform-origin
++transform-style
++transform
++transition-delay
++transition-duration
++transition-property
++transition-timing-function
++transition
++# css-ui-4 `user-select` (https://drafts.csswg.org/css-ui-4/#content-selection)
++# is a W3C extension beyond Lynx's property index: web-core
++# implements `<text text-selection>` as `user-select` in its own `x-text.css`,
++# and the engine maps the attribute the same way in its UA sheet.
++user-select
++vertical-align
++visibility
++white-space
++width
++will-change
++word-break
++z-index
++
++# css-content-3 `content` on an element: the string becomes the text of its
++# paragraph.
++content
++
++# W3C SVG 2, css-masking-1 and css-transforms-1 properties outside Lynx's own
++# property list. The engine's document tree can contain SVG-namespace elements
++# (`svg`, `g`, `path`, `rect`, `circle`, `text`, `linearGradient`, `stop`,
++# `clipPath`, ...) and stylo cascades these properties onto them. `fill`,
++# `stroke` and `stop-color` accept `currentcolor`, which the shared `lynx`
++# `<color>` grammar does not (`lynx_parse_method` in longhands.toml).
++# Painting (https://svgwg.org/svg2-draft/painting.html):
++fill
++fill-opacity
++fill-rule
++stroke
++stroke-width
++stroke-opacity
++stroke-linecap
++stroke-linejoin
++stroke-miterlimit
++stroke-dasharray
++stroke-dashoffset
++paint-order
++# Geometry (https://svgwg.org/svg2-draft/geometry.html) and paths
++# (https://svgwg.org/svg2-draft/paths.html#TheDProperty):
++cx
++cy
++r
++rx
++ry
++x
++y
++d
++# Masking (https://drafts.fxtf.org/css-masking-1/#the-clip-rule), gradient
++# stops (https://svgwg.org/svg2-draft/pservers.html#StopColorProperties), text
++# (https://svgwg.org/svg2-draft/text.html#TextAnchorProperty) and
++# css-transforms-1 `transform-box`. These five and `paint-order` above carry a
++# pref upstream that is off in servo.
++clip-rule
++stop-color
++stop-opacity
++text-anchor
++transform-box
+diff --git a/properties/mod.rs b/properties/mod.rs
+index 1688ed1af0c7..0fe840890dc1 100644
+--- a/properties/mod.rs
++++ b/properties/mod.rs
+@@ -1531,7 +1531,14 @@ pub struct SourcePropertyDeclaration {
+ 
+ // This is huge, but we allocate it on the stack and then never move it,
+ // we only pass `&mut SourcePropertyDeclaration` references around.
++#[cfg(not(feature = "lynx"))]
+ size_of_test!(SourcePropertyDeclaration, 632);
++// Lynx supports the complete shorthand/longhand closure, so its largest
++// expansion can be larger than upstream when combined with Lynx-only value
++// variants. Keep the stack allocation bounded without assuming it is smaller
++// than the upstream Servo configuration.
++#[cfg(feature = "lynx")]
++const_assert!(std::mem::size_of::<SourcePropertyDeclaration>() < 1024);
+ 
+ impl SourcePropertyDeclaration {
+     /// Create one with a single PropertyDeclaration.
+diff --git a/properties/properties.mako.rs b/properties/properties.mako.rs
+index d1cae42c3ea8..e0a668391c67 100644
+--- a/properties/properties.mako.rs
++++ b/properties/properties.mako.rs
+@@ -367,8 +367,17 @@ impl NonCustomPropertyId {
+     #[inline]
+     pub(super) fn enabled_for_all_content(self) -> bool {
+         static EXPERIMENTAL: NonCustomPropertyIdSet = ${non_custom_property_id_set(lambda p: p.experimental(engine))};
++        // Under the `lynx` feature, a property Lynx exposes is content-enabled
++        // even when stylo keeps it behind an experimental servo pref
++        // (`layout.css.container-queries.enabled`, ...). Such a pref says
++        // whether Servo's layout and paint implement the property; this engine
++        // uses neither, so the pref does not apply to it. We
++        // do this by forcing it into ALWAYS_ENABLED rather than by clearing the
++        // pref, so `servo_pref` (and hence shorthand `LonghandsToSerialize`
++        // `Option`-ness) is untouched. Unsupported names are absent from the
++        // generated property-name map rather than filtered at runtime.
+         static ALWAYS_ENABLED: NonCustomPropertyIdSet = ${non_custom_property_id_set(
+-            lambda p: (not p.experimental(engine)) and p.enabled_in_content()
++            lambda p: p.enabled_in_content() and ((not p.experimental(engine)) or (data.lynx and p.lynx_enabled))
+         )};
+ 
+         let passes_pref_check = || {
+@@ -1113,7 +1122,9 @@ impl PropertyId {
+         ::cssparser::ascii_case_insensitive_phf_map! {
+             static_ids -> StaticId = {
+                 % for i, property in enumerate(data.longhands + data.shorthands + data.all_aliases()):
++                % if not data.lynx or property.lynx_exposed:
+                 "${property.name}" => StaticId::NonCustom(NonCustomPropertyId(${i})),
++                % endif
+                 % endfor
+                 % for property in data.counted_unknown_properties:
+                 "${property.name}" => {
+@@ -2733,16 +2744,16 @@ macro_rules! css_properties_accessors {
+         $macro_name! {
+             % for kind, props in [("Longhand", data.longhands), ("Shorthand", data.shorthands)]:
+                 % for property in props:
+-                    % if property.enabled_in_content():
+                         % for prop in [property] + property.aliases:
++                            % if prop.enabled_in_content() and (not data.lynx or prop.lynx_exposed):
+                             % if '-' in prop.name:
+                                 [${prop.ident.capitalize()}, Set${prop.ident.capitalize()},
+                                  PropertyId::NonCustom(${kind}Id::${property.camel_case}.into())],
+                             % endif
+                             [${prop.camel_case}, Set${prop.camel_case},
+                              PropertyId::NonCustom(${kind}Id::${property.camel_case}.into())],
++                            % endif
+                         % endfor
+-                    % endif
+                 % endfor
+             % endfor
+         }
+@@ -2768,8 +2779,11 @@ macro_rules! longhand_properties_idents {
+ // Large pages generate tens of thousands of ComputedValues.
+ #[cfg(feature = "gecko")]
+ size_of_test!(ComputedValues, 248);
+-#[cfg(feature = "servo")]
++#[cfg(all(feature = "servo", not(feature = "lynx")))]
+ size_of_test!(ComputedValues, 232);
++// Lynx intentionally compiles a smaller property/style-struct surface.
++#[cfg(feature = "lynx")]
++const_assert!(std::mem::size_of::<ComputedValues>() < 232);
+ 
+ // FFI relies on this.
+ size_of_test!(Option<Arc<ComputedValues>>, 8);
+diff --git a/properties/shorthands.rs b/properties/shorthands.rs
+index 34d3c1df00f6..ba3e8b34686b 100644
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -120,6 +120,7 @@ pub fn parse_border(
+     ))
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod border_block {
+     use super::*;
+     pub use crate::properties::generated::shorthands::border_block::*;
+@@ -231,6 +232,7 @@ pub mod border_radius {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod corner_shape {
+     pub use crate::properties::generated::shorthands::corner_shape::*;
+ 
+@@ -716,6 +718,7 @@ pub mod offset {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod columns {
+     pub use crate::properties::generated::shorthands::columns::*;
+ 
+@@ -1007,6 +1010,7 @@ pub mod _webkit_text_stroke {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod list_style {
+     pub use crate::properties::generated::shorthands::list_style::*;
+ 
+@@ -1154,6 +1158,7 @@ pub mod gap {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod marker {
+     pub use crate::properties::generated::shorthands::marker::*;
+ 
+@@ -1397,6 +1402,7 @@ pub mod place_items {
+         input: &mut Parser,
+     ) -> Result<Longhands, ParseError> {
+         let align = ItemPlacement::parse_block(context, input)?;
++        #[cfg(not(feature = "lynx"))]
+         let justify = input
+             .try_parse(|input| ItemPlacement::parse_inline(context, input))
+             .unwrap_or(align);
+@@ -2796,6 +2802,7 @@ pub mod font_variant {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod font_synthesis {
+     pub use crate::properties::generated::shorthands::font_synthesis::*;
+ 
+@@ -2903,6 +2910,7 @@ pub mod font_synthesis {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod text_box {
+     pub use crate::properties::generated::shorthands::text_box::*;
+ 
+@@ -2971,6 +2979,7 @@ pub mod text_box {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ pub mod text_emphasis {
+     pub use crate::properties::generated::shorthands::text_emphasis::*;
+ 
+diff --git a/style_adjuster.rs b/style_adjuster.rs
+index 9aa2eee2db40..f3440eaa6586 100644
+--- a/style_adjuster.rs
++++ b/style_adjuster.rs
+@@ -41,6 +41,7 @@ pub struct StyleAdjuster<'a, 'b: 'a> {
+     style: &'a mut StyleBuilder<'b>,
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn is_topmost_svg_svg_element<E>(e: E) -> bool
+ where
+     E: TElement,
+@@ -63,6 +64,7 @@ where
+ }
+ 
+ // https://drafts.csswg.org/css-display/#unbox
++#[cfg(not(feature = "lynx"))]
+ fn is_effective_display_none_for_display_contents<E>(element: E) -> bool
+ where
+     E: TElement,
+@@ -387,6 +389,7 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+     ///
+     /// <https://lists.w3.org/Archives/Public/www-style/2017Mar/0045.html>
+     /// <https://github.com/servo/servo/issues/15754>
++    #[cfg(not(feature = "lynx"))]
+     fn adjust_for_writing_mode(&mut self, layout_parent_style: &ComputedValues) {
+         let our_writing_mode = *self.style.get_inherited_box().get_writing_mode();
+         let parent_writing_mode = *layout_parent_style.get_inherited_box().get_writing_mode();
+@@ -507,6 +510,7 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+     /// https://drafts.csswg.org/css-display/#unbox-html
+     ///
+     /// And forbidding display: contents in pseudo-elements, at least for now.
++    #[cfg(not(feature = "lynx"))]
+     fn adjust_for_prohibited_display_contents<E>(&mut self, element: Option<E>)
+     where
+         E: TElement,
+@@ -586,6 +590,7 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+     ///
+     /// In this case, we don't want to inherit the text alignment into the
+     /// table.
++    #[cfg(not(feature = "lynx"))]
+     fn adjust_for_table_text_align(&mut self) {
+         use crate::properties::longhands::text_align::computed_value::T as TextAlign;
+         if *self.style.get_box().get_display() != Display::Table {
+@@ -602,6 +607,9 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+             .set_text_align(TextAlign::Start)
+     }
+ 
++    #[cfg(feature = "lynx")]
++    fn adjust_for_table_text_align(&mut self) {}
++
+     #[cfg(feature = "gecko")]
+     fn should_suppress_linebreak<E>(&self, element: Option<E>) -> bool
+     where
+@@ -1065,6 +1073,7 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+         // );
+ 
+         self.adjust_for_links(element);
++        #[cfg(not(feature = "lynx"))]
+         self.adjust_for_prohibited_display_contents(element);
+         #[cfg(feature = "gecko")]
+         {
+@@ -1084,6 +1093,7 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+         }
+         self.adjust_for_justify_items();
+         self.adjust_for_table_text_align();
++        #[cfg(not(feature = "lynx"))]
+         self.adjust_for_writing_mode(layout_parent_style);
+         #[cfg(feature = "gecko")]
+         self.adjust_for_ruby(element);

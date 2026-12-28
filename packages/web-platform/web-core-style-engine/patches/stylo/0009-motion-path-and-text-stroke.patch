@@ -1,0 +1,246 @@
+Compile offset-distance, offset-rotate and text-stroke for servo.
+
+- `offset-distance` and `offset-rotate` are declared for gecko only upstream.
+  `offset-path` takes inset(), circle(), ellipse() and path(); `offset-rotate`
+  takes `auto` or an angle from 0 to 360 degrees.
+- `-webkit-text-stroke`, `-width` and `-color` are declared for servo too.
+  Authors write them as `text-stroke*`; the prefixed names are not accepted.
+
+Why the experimental web runtime needs it: it forwards the two offset longhands
+to the HTML elements and reads them for the box of a moved element. The
+engine compares the text-stroke longhands to find what a style change
+affects.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index b0e93a7610cd..b30b25a81263 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -1655,7 +1655,7 @@ affects = "overflow"
+ type = "LengthPercentage"
+ initial = "computed::LengthPercentage::zero()"
+ struct = "box"
+-engine = "gecko"
++# Lynx-supported; gecko-only upstream, declared for servo as well.
+ flags = "CAN_ANIMATE_ON_COMPOSITOR SCROLL_LINKED_EFFECTIVE"
+ spec = "https://drafts.fxtf.org/motion-1/#offset-distance-property"
+ servo_restyle_damage = "rebuild_box"
+@@ -1686,7 +1686,7 @@ affects = "overflow"
+ type = "OffsetRotate"
+ initial = "computed::OffsetRotate::auto()"
+ struct = "box"
+-engine = "gecko"
++# Lynx-supported; gecko-only upstream, declared for servo as well.
+ flags = "CAN_ANIMATE_ON_COMPOSITOR SCROLL_LINKED_EFFECTIVE"
+ spec = "https://drafts.fxtf.org/motion-1/#offset-rotate-property"
+ servo_restyle_damage = "rebuild_box"
+@@ -2778,7 +2778,10 @@ affects = "paint"
+ type = "Color"
+ initial = "computed_value::T::currentcolor()"
+ struct = "inherited_text"
+-engine = "gecko"
++# Lynx exposes this unprefixed as `text-stroke-color`; stylo ships it gecko-only
++# under the -webkit- name. Declare it for servo as well and register the
++# unprefixed Lynx alias.
++aliases = ["text-stroke-color"]
+ ignored_when_colors_disabled = true
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke-color"
+ affects = "paint"
+@@ -2787,7 +2790,8 @@ affects = "paint"
+ type = "LineWidth"
+ initial = "app_units::Au(0)"
+ struct = "inherited_text"
+-engine = "gecko"
++# Lynx exposes this unprefixed as `text-stroke-width` (see -webkit-text-stroke-color).
++aliases = ["text-stroke-width"]
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke-width"
+ animation_type = "discrete"
+ affects = "overflow"
+diff --git a/properties/shorthands.rs b/properties/shorthands.rs
+index 1d7910c9b671..bdc9ebacf963 100644
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -983,7 +983,9 @@ pub mod white_space {
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
++// Available under servo too (not gecko-only): the `-webkit-text-stroke`
++// shorthand is now declared for servo as well, to back Lynx's
++// unprefixed `text-stroke`, and its sub-longhand parses are servo-available.
+ pub mod _webkit_text_stroke {
+     pub use crate::properties::generated::shorthands::_webkit_text_stroke::*;
+ 
+diff --git a/properties/shorthands.toml b/properties/shorthands.toml
+index 4560205f0e60..69505d631ccb 100644
+--- a/properties/shorthands.toml
++++ b/properties/shorthands.toml
+@@ -563,7 +563,9 @@ spec = "https://www.w3.org/TR/css-text-4/#white-space-property"
+ derive_value_info = false
+ 
+ [-webkit-text-stroke]
+-engine = "gecko"
++# Lynx exposes this unprefixed as `text-stroke`; stylo ships it gecko-only.
++# Declare it for servo as well and register the unprefixed Lynx alias.
++aliases = ["text-stroke"]
+ sub_properties = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"]
+ spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke"
+ derive_serialize = true
+diff --git a/values/specified/motion.rs b/values/specified/motion.rs
+index db8a19f78b40..cf15c882f314 100644
+--- a/values/specified/motion.rs
++++ b/values/specified/motion.rs
+@@ -143,32 +143,57 @@ impl Parse for OffsetPathFunction {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+         use crate::values::specified::basic_shape::{AllowedBasicShapes, ShapeType};
+ 
++        #[cfg(feature = "lynx")]
++        return BasicShape::parse(
++            context,
++            input,
++            AllowedBasicShapes::INSET
++                | AllowedBasicShapes::CIRCLE
++                | AllowedBasicShapes::ELLIPSE
++                | AllowedBasicShapes::PATH,
++            ShapeType::Outline,
++        )
++        .map(OffsetPathFunction::Shape);
++
+         // <offset-path> = <ray()> | <url> | <basic-shape>
+         // https://drafts.fxtf.org/motion-1/#typedef-offset-path
++        #[cfg(not(feature = "lynx"))]
+         if let Ok(ray) = input.try_parse(|i| RayFunction::parse(context, i)) {
+             return Ok(OffsetPathFunction::Ray(ray));
+         }
+ 
++        #[cfg(not(feature = "lynx"))]
+         if crate::pref!("layout.css.motion-path-url.enabled")
+             && let Ok(url) = input.try_parse(|i| SpecifiedUrl::parse(context, i))
+         {
+             return Ok(OffsetPathFunction::Url(url));
+         }
+ 
+-        BasicShape::parse(context, input, AllowedBasicShapes::ALL, ShapeType::Outline)
+-            .map(OffsetPathFunction::Shape)
++        #[cfg(not(feature = "lynx"))]
++        return BasicShape::parse(context, input, AllowedBasicShapes::ALL, ShapeType::Outline)
++            .map(OffsetPathFunction::Shape);
+     }
+ }
+ 
+ impl Parse for OffsetPath {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(feature = "lynx")]
++        return OffsetPathFunction::parse(context, input).map(|path| OffsetPath::OffsetPath {
++            path: Box::new(path),
++            coord_box: CoordBox::BorderBox,
++        });
++
+         // Parse none.
++        #[cfg(not(feature = "lynx"))]
+         if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
+             return Ok(OffsetPath::none());
+         }
+ 
++        #[cfg(not(feature = "lynx"))]
+         let mut path = None;
++        #[cfg(not(feature = "lynx"))]
+         let mut coord_box = None;
++        #[cfg(not(feature = "lynx"))]
+         loop {
+             if path.is_none() {
+                 path = input
+@@ -185,6 +210,7 @@ impl Parse for OffsetPath {
+             break;
+         }
+ 
++        #[cfg(not(feature = "lynx"))]
+         if let Some(p) = path {
+             return Ok(OffsetPath::OffsetPath {
+                 path: Box::new(p),
+@@ -192,10 +218,11 @@ impl Parse for OffsetPath {
+             });
+         }
+ 
+-        match coord_box {
++        #[cfg(not(feature = "lynx"))]
++        return match coord_box {
+             Some(c) => Ok(OffsetPath::CoordBox(c)),
+             None => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
+-        }
++        };
+     }
+ }
+ 
+@@ -211,6 +238,7 @@ pub enum OffsetRotateDirection {
+     /// 0deg offset (face forward).
+     Auto,
+     /// 180deg offset (face backward).
++    #[cfg(not(feature = "lynx"))]
+     Reverse,
+ }
+ 
+@@ -264,22 +292,42 @@ impl OffsetRotate {
+ 
+ impl Parse for OffsetRotate {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(feature = "lynx")]
++        {
++            if input.try_parse(|i| i.expect_ident_matching("auto")).is_ok() {
++                return Ok(Self::auto());
++            }
++            let angle = Angle::parse(context, input)?;
++            if !matches!(angle.degrees(), Some(value) if (0.0..=360.0).contains(&value)) {
++                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++            }
++            return Ok(Self {
++                direction: OffsetRotateDirection::None,
++                angle,
++            });
++        }
++
++        #[cfg(not(feature = "lynx"))]
+         let mut direction = input.try_parse(OffsetRotateDirection::parse);
++        #[cfg(not(feature = "lynx"))]
+         let angle = input.try_parse(|i| Angle::parse(context, i));
++        #[cfg(not(feature = "lynx"))]
+         if direction.is_err() {
+             // The direction and angle could be any order, so give it a change to parse
+             // direction again.
+             direction = input.try_parse(OffsetRotateDirection::parse);
+         }
+ 
++        #[cfg(not(feature = "lynx"))]
+         if direction.is_err() && angle.is_err() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+ 
+-        Ok(OffsetRotate {
++        #[cfg(not(feature = "lynx"))]
++        return Ok(OffsetRotate {
+             direction: direction.unwrap_or(OffsetRotateDirection::None),
+             angle: angle.unwrap_or(Zero::zero()),
+-        })
++        });
+     }
+ }
+ 
+@@ -292,7 +340,16 @@ impl ToComputedValue for OffsetRotate {
+ 
+         ComputedOffsetRotate {
+             auto: !self.direction.is_none(),
+-            angle: if self.direction == OffsetRotateDirection::Reverse {
++            angle: if {
++                #[cfg(not(feature = "lynx"))]
++                {
++                    self.direction == OffsetRotateDirection::Reverse
++                }
++                #[cfg(feature = "lynx")]
++                {
++                    false
++                }
++            } {
+                 // The computed value should always convert "reverse" into "auto".
+                 // e.g. "reverse calc(20deg + 10deg)" => "auto 210deg"
+                 self.angle.to_computed_value(context) + ComputedAngle::from_degrees(180.0)

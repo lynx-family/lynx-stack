@@ -1,0 +1,19 @@
+[package]
+name = "web-core-style-engine"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+stylo = { workspace = true }
+
+[dev-dependencies]
+app_units = { workspace = true }
+cssparser = { workspace = true }
+euclid = { workspace = true }
+selectors = { workspace = true }
+servo_arc = { workspace = true }
+stylo_dom = { workspace = true }
+stylo_traits = { workspace = true }
+url = { workspace = true }

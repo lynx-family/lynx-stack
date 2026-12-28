@@ -10,13 +10,17 @@ members = [
   "packages/react/transform/swc-plugin-reactlynx",
   "packages/react/transform/swc-plugin-reactlynx-compat",
   "packages/web-platform/web-core",
+  "packages/web-platform/web-core-style-engine",
   "packages/web-platform/web-core-style-info",
   "packages/web-platform/web-elements",
 ]
 
 [workspace.dependencies]
+app_units = "0.7.8"
 convert_case = "0.11.0"
+cssparser = "0.38"
 dashmap = "5.5.3"
+euclid = "0.22"
 hex = "0.4.3"
 indexmap = "2.14.0"
 js-sys = "0.3.103"
@@ -30,15 +34,23 @@ napi-derive = "=2.9.3"
 once_cell = "1.21.4"
 regex = "1.13.1"
 rustc-hash = "2.1.3"
+selectors = "0.43.0"
 semver = "1.0.28"
 serde = "1.0.229"
 serde_json = "1.0.151"
+servo_arc = "0.6.0"
 sha-1 = "0.10.1"
 sha2 = "0.11.0"
+# Pinned exactly: `vendor/stylo` replaces this version, see `[patch.crates-io]`.
+# `package` makes the key the crate's name in Rust; the library is named `style`.
+stylo = { version = "=0.25.0", package = "stylo", features = ["lynx"] }
+stylo_dom = "=0.25.0"
+stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
 sugar_path = "1.2.1"
 swc_core = "77.1.2"
 swc_sourcemap = "10.0.2"
 tokio = "1.53.1"
+url = "2.5"
 version-compare = "0.2.1"
 # The bindgen schema must match the `wasm-bindgen` CLI pinned by dotslash in
 # packages/web-platform/web-core/scripts/wasm-bindgen exactly, so pin the crate
@@ -51,3 +63,8 @@ codegen-units = 1
 # debug = true
 lto = true
 opt-level = "s"
+
+# Only the manifest in `vendor/stylo` is committed. The sources are written by
+# packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh.
+[patch.crates-io]
+stylo = { path = "vendor/stylo" }

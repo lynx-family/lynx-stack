@@ -1,0 +1,232 @@
+Compile containment, content-visibility and container units for servo.
+
+- `content-visibility` and `contain-intrinsic-*` are declared for gecko only
+  upstream. They are now declared for servo too, with the damage a change
+  causes.
+- The `container` shorthand is declared for servo with the pref of its
+  longhands.
+- The units `cqw` and `cqh` parse. The other container units do not.
+- `ServoRestyleDamage::compute_base_damage` is public, for the tests of this
+  crate.
+
+Why the experimental web runtime needs it: the list element uses
+`content-visibility: auto` with `contain-intrinsic-size` in `cqw`/`cqh` for
+the cells outside the viewport, and layout reads `contain` and
+`container-type`.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/helpers/animated_properties.mako.rs b/properties/helpers/animated_properties.mako.rs
+index 58cc9111a914..f9a5966b6fee 100644
+--- a/properties/helpers/animated_properties.mako.rs
++++ b/properties/helpers/animated_properties.mako.rs
+@@ -13,6 +13,7 @@
+ use crate::properties::{
+     longhands::{
+         self, display::computed_value::T as Display,
++        content_visibility::computed_value::T as ContentVisibility,
+         visibility::computed_value::T as Visibility,
+     },
+     CSSWideKeyword, LonghandId,
+@@ -20,7 +21,6 @@ use crate::properties::{
+ };
+ #[cfg(feature = "gecko")] use crate::properties::{
+     gecko,
+-    longhands::content_visibility::computed_value::T as ContentVisibility,
+     NonCustomPropertyId,
+ };
+ use std::ptr;
+@@ -689,7 +689,6 @@ impl ToAnimatedZero for Display {
+ }
+ 
+ /// <https://drafts.csswg.org/css-contain-3/#content-visibility-animation>
+-#[cfg(feature = "gecko")]
+ impl Animate for ContentVisibility {
+     #[inline]
+     fn animate(&self, other: &Self, procedure: Procedure) -> Result<Self, ()> {
+@@ -711,7 +710,6 @@ impl Animate for ContentVisibility {
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
+ impl ComputeSquaredDistance for ContentVisibility {
+     #[inline]
+     fn compute_squared_distance(&self, other: &Self) -> Result<SquaredDistance, ()> {
+@@ -719,7 +717,6 @@ impl ComputeSquaredDistance for ContentVisibility {
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
+ impl ToAnimatedZero for ContentVisibility {
+     #[inline]
+     fn to_animated_zero(&self) -> Result<Self, ()> {
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index e92313a87b57..ed7a33c10b31 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -634,14 +634,26 @@ initial = "specified::Contain::empty()"
+ struct = "box"
+ servo_pref = "layout.css.contain.enabled"
+ animation_type = "none"
++# Containment is accepted beyond Lynx's property index (see the note in
++# properties/lynx_properties.txt, https://drafts.csswg.org/css-contain-2/). A
++# `contain` change must force relayout; declared explicitly rather than relying
++# on the rebuild_box default so the intent is visible next to the enablement.
++servo_restyle_damage = "rebuild_box"
+ spec = "https://drafts.csswg.org/css-contain/#contain-property"
+ affects = "layout"
+ 
++# The logical `contain-intrinsic-block-size` / `-inline-size` pair, gecko-only
++# upstream, is declared for servo ONLY so the `contain-intrinsic-size` logical
++# group stays balanced (data.py asserts logical_count * 2 == len(props)). They are
++# deliberately kept OUT of the lynx_properties.txt seed and its closure exposure,
++# so they stay disabled-for-content. No explicit servo_restyle_damage: logical
++# longhands have no own computed storage and are excluded from the servo damage
++# predicates (they resolve to the physical width/height whose rebuild_box damage
++# covers them).
+ [contain-intrinsic-block-size]
+ type = "ContainIntrinsicSize"
+ initial = "computed::ContainIntrinsicSize::None"
+ struct = "position"
+-engine = "gecko"
+ logical_group = "contain-intrinsic-size"
+ logical = true
+ spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+@@ -651,8 +663,8 @@ affects = "layout"
+ type = "ContainIntrinsicSize"
+ initial = "computed::ContainIntrinsicSize::None"
+ struct = "position"
+-engine = "gecko"
+ logical_group = "contain-intrinsic-size"
++servo_restyle_damage = "rebuild_box"
+ spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+ affects = "layout"
+ 
+@@ -660,7 +672,6 @@ affects = "layout"
+ type = "ContainIntrinsicSize"
+ initial = "computed::ContainIntrinsicSize::None"
+ struct = "position"
+-engine = "gecko"
+ logical_group = "contain-intrinsic-size"
+ logical = true
+ spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+@@ -670,8 +681,8 @@ affects = "layout"
+ type = "ContainIntrinsicSize"
+ initial = "computed::ContainIntrinsicSize::None"
+ struct = "position"
+-engine = "gecko"
+ logical_group = "contain-intrinsic-size"
++servo_restyle_damage = "rebuild_box"
+ spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+ affects = "layout"
+ 
+@@ -706,7 +717,11 @@ affects = "layout"
+ type = "ContentVisibility"
+ initial = "computed::ContentVisibility::Visible"
+ struct = "box"
+-engine = "gecko"
++# Gecko-only upstream, declared for servo as well.
++# Animation stays the default `normal`: the css-contain-2
++# §4.1 bespoke interpolation (hidden never appears mid-transition) lives in
++# helpers/animated_properties.mako.rs and is shared by gecko and servo.
++servo_restyle_damage = "rebuild_box"
+ spec = "https://drafts.csswg.org/css-contain/#content-visibility"
+ affects = "layout"
+ 
+diff --git a/properties/shorthands.rs b/properties/shorthands.rs
+index a1b2550acef0..1d7910c9b671 100644
+--- a/properties/shorthands.rs
++++ b/properties/shorthands.rs
+@@ -520,7 +520,6 @@ pub mod border {
+     }
+ }
+ 
+-#[cfg(feature = "gecko")]
+ pub mod container {
+     use super::*;
+     pub use crate::properties::generated::shorthands::container::*;
+diff --git a/properties/shorthands.toml b/properties/shorthands.toml
+index 580db5582edd..1bcb4e98190b 100644
+--- a/properties/shorthands.toml
++++ b/properties/shorthands.toml
+@@ -209,7 +209,11 @@ spec = "https://wicg.github.io/overscroll-behavior/#overscroll-behavior-properti
+ kind = "two_properties"
+ 
+ [container]
+-engine = "gecko"
++# Un-gecko'd for the `lynx` feature (css-contain-3 size query containers, so
++# that `cqw`/`cqh` are a standard implementation). It carries the same
++# `servo_pref` as its two longhands, so a stock Servo build keeps the whole
++# family gated together and `LonghandsToSerialize` keeps non-`Option` fields.
++servo_pref = "layout.css.container-queries.enabled"
+ sub_properties = ["container-name", "container-type"]
+ spec = "https://drafts.csswg.org/css-contain-3/#container-shorthand"
+ 
+@@ -284,8 +288,11 @@ spec = "https://drafts.csswg.org/css-logical/#propdef-inset-inline"
+ rule_types_allowed = ["style", "keyframe", "position-try"]
+ kind = "two_properties"
+ 
++# Gecko-only upstream, declared for servo as well, as its longhands
++# `contain-intrinsic-width`/`-height` are. Seeded in
++# properties/lynx_properties.txt so it parses from author CSS under the `lynx`
++# feature; the closure pass then exposes its physical longhands automatically.
+ [contain-intrinsic-size]
+-engine = "gecko"
+ sub_properties = ["contain-intrinsic-width", "contain-intrinsic-height"]
+ spec = "https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override"
+ kind = "two_properties"
+diff --git a/servo/restyle_damage.rs b/servo/restyle_damage.rs
+index 0c3b2c6fa4dd..4bc8d3ade24e 100644
+--- a/servo/restyle_damage.rs
++++ b/servo/restyle_damage.rs
+@@ -103,6 +103,18 @@ impl ServoRestyleDamage {
+         StyleDifference { damage, change }
+     }
+ 
++    /// Compute the base restyle damage between two computed styles, i.e. the
++    /// damage derived purely from the per-longhand `servo_restyle_damage`
++    /// classification, WITHOUT the embedder's `TElement::compute_layout_damage`
++    /// hook (which `compute_style_difference` only consults once the base damage
++    /// already contains `RELAYOUT`) and without the custom-property REPAINT
++    /// promotion. Exposed so that the tests of the `web-core-style-engine`
++    /// crate can classify a style change without a `TElement` (the engine
++    /// reads the traversal's accumulated `ElementData::damage` instead).
++    pub fn compute_base_damage(old: &ComputedValues, new: &ComputedValues) -> ServoRestyleDamage {
++        compute_damage(old, new)
++    }
++
+     /// Returns a bitmask indicating that the frame needs to be reconstructed.
+     pub fn reconstruct() -> ServoRestyleDamage {
+         // There's no way of knowing what kind of damage system the embedder will use, but part of
+diff --git a/values/specified/length.rs b/values/specified/length.rs
+index ee61ddee9e66..a4803de9f6a6 100644
+--- a/values/specified/length.rs
++++ b/values/specified/length.rs
+@@ -234,8 +234,25 @@ impl LengthUnit {
+             "dvi" if !in_page_rule => Self::Dvi,
+             // Container query lengths. Inherit the limitation from viewport units since
+             // we may fall back to them.
+-            "cqw" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqw,
+-            "cqh" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqh,
++            //
++            // Lynx admits the two physical container units (`cqw`/`cqh`).
++            // They are plain W3C units that authors get from the browser on
++            // the web target, so content written there uses them; Lynx's own
++            // native engine has no such token. They are a standard
++            // css-contain-3 implementation: `cqw`/`cqh` are the nearest size
++            // query container's content-box width/height divided by 100, and
++            // `container-type` is content-enabled under `lynx`, so an element
++            // really can be that container. When no ancestor is a size query
++            // container, css-contain-3's fallback applies and both resolve
++            // against the small viewport (the same lengths as `vw`/`vh`). The
++            // logical units (`cqi`/`cqb`/`cqmin`/`cqmax`) stay out.
++            "cqw" if !in_page_rule && (cfg!(feature = "gecko") || cfg!(feature = "lynx")) => {
++                Self::Cqw
++            },
++            "cqh" if !in_page_rule && (cfg!(feature = "gecko") || cfg!(feature = "lynx")) => {
++                Self::Cqh
++            },
++            #[cfg(not(feature = "lynx"))]
+             "cqi" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqi,
+             #[cfg(not(feature = "lynx"))]
+             "cqb" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqb,

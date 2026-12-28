@@ -405,6 +405,18 @@
     // See comments in packages/web-platform/web-style-transformer/scripts/wasm-bindgen
     "wasm-bindgen",
 
+    // `vendor/stylo` holds patched sources of one stylo version, and the other
+    // crates have to be the versions that stylo depends on. Update them together,
+    // see packages/web-platform/web-core-style-engine/README.md
+    "app_units",
+    "cssparser",
+    "euclid",
+    "selectors",
+    "servo_arc",
+    "stylo",
+    "stylo_dom",
+    "stylo_traits",
+
     // TODO: remove this after drop napi-rs
     "@emnapi/core",
     "@emnapi/runtime",

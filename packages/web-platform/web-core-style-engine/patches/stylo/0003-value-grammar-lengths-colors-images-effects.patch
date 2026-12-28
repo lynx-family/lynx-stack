@@ -1,0 +1,1761 @@
+Restrict the remaining value grammars to what Lynx accepts.
+
+- Colors: named colors, system colors, hex, rgb() and hsl(). `currentcolor`
+  is accepted by `fill`, `stroke` and `stop-color` only.
+- Lengths: px, em, rem, vw, vh and the units other patches add. The absolute
+  units other than px parse only in SVG presentation attributes. No `grad`.
+- `max-width`/`max-height`: a length or percentage, no `none` or keywords.
+- Images: no repeating gradients, color hints, gradient color spaces,
+  image-set() or cross-fade(). `background-clip: text` does not depend on its
+  pref.
+- filter, text-shadow, text-overflow, text-decoration-line, clip-path,
+  transform, transform-origin, cursor, easing functions: reduced forms.
+- `transition-property: all` stays a keyword although `all` is not a listed
+  property.
+
+Why the experimental web runtime needs it: the values removed here are refused
+when they are parsed, so an earlier valid declaration stays in effect, and
+the code that forwards computed values to HTML elements handles only the
+values that remain.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/color/parsing.rs b/color/parsing.rs
+index 17875321c732..789f2cade61d 100644
+--- a/color/parsing.rs
++++ b/color/parsing.rs
+@@ -15,11 +15,13 @@ use super::{
+ };
+ use crate::derives::*;
+ use crate::typed_om::{NumericBaseType, NumericType};
++#[cfg(not(feature = "lynx"))]
++use crate::values::generics::Optional;
+ use crate::{
+     parser::{Parse, ParserContext},
+     values::{
+         computed::Color as ComputedColor,
+-        generics::{Optional, calc::CalcType},
++        generics::calc::CalcType,
+         specified::{
+             angle::NoCalcAngle,
+             calc::{Leaf, PercentageContext},
+@@ -27,9 +29,11 @@ use crate::{
+         },
+     },
+ };
++#[cfg(not(feature = "lynx"))]
++use cssparser::color::PredefinedColorSpace;
+ use cssparser::{
+     CowRcStr, Parser, Token,
+-    color::{OPAQUE, PredefinedColorSpace, parse_hash_color},
++    color::{OPAQUE, parse_hash_color},
+     match_ignore_ascii_case,
+ };
+ use style_traits::{CssWriter, ParseError, StyleParseErrorKind, ToCss};
+@@ -175,6 +179,7 @@ fn parse_color_keyword(context: &ParserContext, ident: &str) -> Result<Specified
+             SpecifiedColor::from_absolute_color(AbsoluteColor::srgb_legacy(0u8, 0u8, 0u8, 0.0))
+         },
+         "-moz-inherit-from-body" if context.in_ua_sheet() => SpecifiedColor::MozInheritFromBody,
++        #[cfg(not(feature = "lynx"))]
+         "currentcolor" => SpecifiedColor::CurrentColor,
+         _ => {
+             let (r, g, b) = cssparser::color::parse_named_color(ident)?;
+@@ -226,12 +231,19 @@ fn parse_color_function<'i>(
+     let color = match_ignore_ascii_case! { &name,
+         "rgb" | "rgba" => parse_rgb(context, arguments, origin_color),
+         "hsl" | "hsla" => parse_hsl(context, arguments, origin_color),
++        #[cfg(not(feature = "lynx"))]
+         "hwb" => parse_hwb(context, arguments, origin_color),
++        #[cfg(not(feature = "lynx"))]
+         "lab" => parse_lab_like(context, arguments, origin_color, ColorFunction::Lab),
++        #[cfg(not(feature = "lynx"))]
+         "lch" => parse_lch_like(context, arguments, origin_color, ColorFunction::Lch),
++        #[cfg(not(feature = "lynx"))]
+         "oklab" => parse_lab_like(context, arguments, origin_color, ColorFunction::Oklab),
++        #[cfg(not(feature = "lynx"))]
+         "oklch" => parse_lch_like(context, arguments, origin_color, ColorFunction::Oklch),
++        #[cfg(not(feature = "lynx"))]
+         "color" => parse_color_with_color_space(context, arguments, origin_color),
++        #[cfg(not(feature = "lynx"))]
+         "alpha" if crate::pref!("layout.css.alpha-color-function.enabled") => {
+             parse_relative_alpha(
+                 context,
+@@ -247,19 +259,24 @@ fn parse_color_function<'i>(
+ 
+ /// Parse the relative color syntax "from" syntax `from <color>`.
+ fn parse_origin_color(
+-    context: &ParserContext,
+-    arguments: &mut Parser,
++    _context: &ParserContext,
++    _arguments: &mut Parser,
+ ) -> Result<Option<SpecifiedColor>, ParseError> {
++    #[cfg(feature = "lynx")]
++    return Ok(None);
++
+     // Not finding the from keyword is not an error, it just means we don't
+     // have an origin color.
+-    if arguments
++    #[cfg(not(feature = "lynx"))]
++    if _arguments
+         .try_parse(|p| p.expect_ident_matching("from"))
+         .is_err()
+     {
+         return Ok(None);
+     }
+ 
+-    SpecifiedColor::parse(context, arguments).map(Some)
++    #[cfg(not(feature = "lynx"))]
++    return SpecifiedColor::parse(_context, _arguments).map(Option::Some);
+ }
+ 
+ #[inline]
+@@ -358,6 +375,7 @@ fn parse_hsl(
+ ///
+ /// <https://drafts.csswg.org/css-color/#the-hbw-notation>
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn parse_hwb(
+     context: &ParserContext,
+     arguments: &mut Parser,
+@@ -383,6 +401,7 @@ fn parse_hwb(
+     ))
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ type IntoLabFn<Output> = fn(
+     origin: Optional<SpecifiedColor>,
+     l: ColorComponent<NumberOrPercentageComponent>,
+@@ -392,6 +411,7 @@ type IntoLabFn<Output> = fn(
+ ) -> Output;
+ 
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn parse_lab_like(
+     context: &ParserContext,
+     arguments: &mut Parser,
+@@ -412,6 +432,7 @@ fn parse_lab_like(
+     Ok(into_color(origin_color.into(), lightness, a, b, alpha))
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ type IntoLchFn<Output> = fn(
+     origin: Optional<SpecifiedColor>,
+     l: ColorComponent<NumberOrPercentageComponent>,
+@@ -421,6 +442,7 @@ type IntoLchFn<Output> = fn(
+ ) -> Output;
+ 
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn parse_lch_like(
+     context: &ParserContext,
+     arguments: &mut Parser,
+@@ -449,6 +471,7 @@ fn parse_lch_like(
+ 
+ /// Parse the color() function.
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn parse_color_with_color_space(
+     context: &ParserContext,
+     arguments: &mut Parser,
+@@ -488,6 +511,7 @@ fn parse_color_with_color_space(
+ 
+ /// Parse the alpha() function.
+ #[inline]
++#[cfg(not(feature = "lynx"))]
+ fn parse_relative_alpha(
+     context: &ParserContext,
+     arguments: &mut Parser,
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index 7d4b70e40225..93215f35dcbc 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -765,6 +765,8 @@ type = "SVGPaint"
+ initial = "crate::values::computed::SVGPaint::BLACK"
+ struct = "inherited_svg"
+ boxed = true
++# The `lynx` `<color>` grammar has no `currentcolor`; SVG paint takes it.
++lynx_parse_method = "parse_with_currentcolor"
+ spec = "https://svgwg.org/svg2-draft/painting.html#SpecifyingFillPaint"
+ affects = "paint"
+ 
+@@ -1346,6 +1348,8 @@ affects = "layout"
+ [max-height]
+ type = "MaxSize"
+ initial = "computed::MaxSize::none()"
++lynx_parse_method = "parse_lynx_max_size"
++lynx_allow_quirks = false
+ struct = "position"
+ logical_group = "max-size"
+ allow_quirks = true
+@@ -1368,6 +1372,8 @@ affects = "layout"
+ [max-width]
+ type = "MaxSize"
+ initial = "computed::MaxSize::none()"
++lynx_parse_method = "parse_lynx_max_size"
++lynx_allow_quirks = false
+ struct = "position"
+ logical_group = "max-size"
+ allow_quirks = true
+@@ -1976,6 +1982,8 @@ affects = "layout"
+ type = "Color"
+ initial = "computed::Color::BLACK"
+ struct = "svg"
++# The `lynx` `<color>` grammar has no `currentcolor`; SVG paint takes it.
++lynx_parse_method = "parse_with_currentcolor"
+ servo_pref = "layout.css.svg-properties.enabled"
+ spec = "https://svgwg.org/svg2-draft/pservers.html#StopColorProperties"
+ affects = "paint"
+@@ -1993,6 +2001,8 @@ type = "SVGPaint"
+ initial = "Default::default()"
+ struct = "inherited_svg"
+ boxed = true
++# The `lynx` `<color>` grammar has no `currentcolor`; SVG paint takes it.
++lynx_parse_method = "parse_with_currentcolor"
+ spec = "https://svgwg.org/svg2-draft/painting.html#SpecifyingStrokePaint"
+ affects = "paint"
+ 
+@@ -2069,6 +2079,8 @@ affects = "layout"
+ type = "SimpleShadow"
+ struct = "inherited_text"
+ vector = { simple_bindings = true, animation_type = "with_zero" }
++lynx_vector = { simple_bindings = true, single_item = true }
++lynx_animation_type = "none"
+ ignored_when_colors_disabled = true
+ spec = "https://drafts.csswg.org/css-text-decor-3/#text-shadow-property"
+ servo_restyle_damage = "repaint"
+@@ -2767,6 +2779,7 @@ struct = "text"
+ servo_pref = "layout.css.text-overflow.enabled"
+ animation_type = "discrete"
+ boxed = true
++lynx_boxed = false
+ spec = "https://drafts.csswg.org/css-ui/#propdef-text-overflow"
+ servo_restyle_damage = "rebuild_box"
+ affects = "paint"
+diff --git a/values/animated/effects.rs b/values/animated/effects.rs
+index b9c2fcfbfc82..d3ae380aae10 100644
+--- a/values/animated/effects.rs
++++ b/values/animated/effects.rs
+@@ -4,8 +4,11 @@
+ 
+ //! Animated types for CSS values related to effects.
+ 
++#[cfg(feature = "lynx")]
++use crate::values::Impossible;
+ use crate::values::animated::color::Color;
+ use crate::values::computed::length::Length;
++#[cfg(not(feature = "lynx"))]
+ use crate::values::computed::url::ComputedUrl;
+ use crate::values::computed::{Angle, NonNegativeLength, Number};
+ use crate::values::generics::effects::Filter as GenericFilter;
+@@ -15,4 +18,9 @@ use crate::values::generics::effects::SimpleShadow as GenericSimpleShadow;
+ pub type AnimatedSimpleShadow = GenericSimpleShadow<Color, Length, NonNegativeLength>;
+ 
+ /// An animated value for a single `filter`.
++#[cfg(not(feature = "lynx"))]
+ pub type AnimatedFilter = GenericFilter<Angle, Number, Length, AnimatedSimpleShadow, ComputedUrl>;
++
++/// An animated value for a single `filter`.
++#[cfg(feature = "lynx")]
++pub type AnimatedFilter = GenericFilter<Angle, Number, Length, AnimatedSimpleShadow, Impossible>;
+diff --git a/values/computed/effects.rs b/values/computed/effects.rs
+index 6fbc9b27cec0..96125f1b6b8b 100644
+--- a/values/computed/effects.rs
++++ b/values/computed/effects.rs
+@@ -4,8 +4,11 @@
+ 
+ //! Computed types for CSS values related to effects.
+ 
++#[cfg(feature = "lynx")]
++use crate::values::Impossible;
+ use crate::values::computed::color::Color;
+ use crate::values::computed::length::{Length, NonNegativeLength};
++#[cfg(not(feature = "lynx"))]
+ use crate::values::computed::url::ComputedUrl;
+ use crate::values::computed::{Angle, Number};
+ use crate::values::generics::effects::BoxShadow as GenericBoxShadow;
+@@ -17,7 +20,13 @@ pub use crate::values::specified::effects::Blend;
+ pub type BoxShadow = GenericBoxShadow<Color, Length, NonNegativeLength, Length>;
+ 
+ /// A computed value for a single `filter`.
++#[cfg(not(feature = "lynx"))]
+ pub type Filter = GenericFilter<Angle, Number, Length, SimpleShadow, ComputedUrl>;
+ 
++/// A computed value for a single `filter`: `url()` filters are not part of the
++/// `lynx` grammar.
++#[cfg(feature = "lynx")]
++pub type Filter = GenericFilter<Angle, Number, Length, SimpleShadow, Impossible>;
++
+ /// A computed value for the `drop-shadow()` filter.
+ pub type SimpleShadow = GenericSimpleShadow<Color, Length, NonNegativeLength>;
+diff --git a/values/computed/mod.rs b/values/computed/mod.rs
+index 66b963a2d451..17a666b20834 100644
+--- a/values/computed/mod.rs
++++ b/values/computed/mod.rs
+@@ -574,6 +574,10 @@ impl<'a> Context<'a> {
+ 
+     /// Apply text-zoom if enabled.
+     pub fn maybe_zoom_text(&self, size: CSSPixelLength) -> CSSPixelLength {
++        #[cfg(feature = "lynx")]
++        return size;
++
++        #[cfg(not(feature = "lynx"))]
+         if self
+             .style()
+             .get_font()
+@@ -1031,6 +1035,7 @@ impl From<GreaterThanOrEqualToOneNumber> for CSSFloat {
+     ToCss,
+     ToResolvedValue,
+ )]
++#[cfg_attr(feature = "lynx", derive(ToTyped))]
+ #[repr(C, u8)]
+ pub enum NumberOrPercentage {
+     Percentage(Percentage),
+diff --git a/values/specified/angle.rs b/values/specified/angle.rs
+index e69b5fdeb030..d2ef90d73577 100644
+--- a/values/specified/angle.rs
++++ b/values/specified/angle.rs
+@@ -25,6 +25,7 @@ const DEG_PER_RAD: f32 = 180.0 / PI;
+ /// Number of degrees per turn.
+ const DEG_PER_TURN: f32 = 360.0;
+ /// Number of degrees per gradian.
++#[cfg(not(feature = "lynx"))]
+ const DEG_PER_GRAD: f32 = 180.0 / 200.0;
+ 
+ /// The unit of a `<angle>` value.
+@@ -34,6 +35,7 @@ pub enum AngleUnit {
+     /// `deg`
+     Deg,
+     /// `grad`
++    #[cfg(not(feature = "lynx"))]
+     Grad,
+     /// `rad`
+     Rad,
+@@ -47,6 +49,7 @@ impl AngleUnit {
+     pub fn from_str(unit: &str) -> Result<Self, ()> {
+         Ok(match_ignore_ascii_case! { unit,
+             "deg" => Self::Deg,
++            #[cfg(not(feature = "lynx"))]
+             "grad" => Self::Grad,
+             "turn" => Self::Turn,
+             "rad" => Self::Rad,
+@@ -59,6 +62,7 @@ impl AngleUnit {
+     pub fn as_str(self) -> &'static str {
+         match self {
+             Self::Deg => "deg",
++            #[cfg(not(feature = "lynx"))]
+             Self::Grad => "grad",
+             Self::Rad => "rad",
+             Self::Turn => "turn",
+@@ -145,6 +149,7 @@ impl NoCalcAngle {
+             AngleUnit::Deg => self.value,
+             AngleUnit::Rad => self.value * DEG_PER_RAD,
+             AngleUnit::Turn => self.value * DEG_PER_TURN,
++            #[cfg(not(feature = "lynx"))]
+             AngleUnit::Grad => self.value * DEG_PER_GRAD,
+         }
+     }
+@@ -185,6 +190,7 @@ impl NoCalcAngle {
+         let unit = AngleUnit::from_str(unit)?;
+         let divisor = match unit {
+             AngleUnit::Deg => 1.0,
++            #[cfg(not(feature = "lynx"))]
+             AngleUnit::Grad => DEG_PER_GRAD,
+             AngleUnit::Turn => DEG_PER_TURN,
+             AngleUnit::Rad => DEG_PER_RAD,
+diff --git a/values/specified/animation.rs b/values/specified/animation.rs
+index 3547a5d9d618..103f52dfbfc1 100644
+--- a/values/specified/animation.rs
++++ b/values/specified/animation.rs
+@@ -60,6 +60,12 @@ impl Parse for TransitionProperty {
+         let id = match PropertyId::parse_ignoring_rule_type(ident, context) {
+             Ok(id) => id,
+             Err(..) => {
++                // The Lynx name table omits the `all` property, which authors
++                // can't set, but `all` is still a keyword of this value.
++                #[cfg(feature = "lynx")]
++                if ident.eq_ignore_ascii_case("all") {
++                    return Ok(TransitionProperty::all());
++                }
+                 // None is not acceptable as a single transition-property.
+                 return Ok(TransitionProperty::Unsupported(CustomIdent::from_ident(
+                     ident,
+diff --git a/values/specified/background.rs b/values/specified/background.rs
+index 387ed21f1b27..4aec68d4e7f9 100644
+--- a/values/specified/background.rs
++++ b/values/specified/background.rs
+@@ -161,12 +161,13 @@ impl Parse for BackgroundRepeat {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn background_clip_border_area_enabled(context: &ParserContext) -> bool {
+     context.chrome_rules_enabled() || crate::pref!("layout.css.background-clip.border-area.enabled")
+ }
+ 
+ fn background_clip_text_enabled(_: &ParserContext) -> bool {
+-    crate::pref!("layout.css.background-clip.text.enabled", gecko = true)
++    cfg!(feature = "lynx") || crate::pref!("layout.css.background-clip.text.enabled", gecko = true)
+ }
+ 
+ /// The specified value of the `background-clip` and `mask-clip` properties.
+@@ -213,10 +214,17 @@ pub enum BackgroundClip {
+     #[value_info(skip)]
+     NoClip,
+     // TODO: text and border-area are supposed to combine in backgrounds-4...
++    // Lynx supports `background-clip: text` as a Core value (it is also the
++    // lowering target for Lynx's gradient-valued `color` sugar), so the lynx
++    // engine parses it unconditionally; stock servo keeps it behind the
++    // backgrounds-4 pref, and gecko keeps its unconditional support.
+     #[parse(condition = "background_clip_text_enabled")]
+-    #[cfg_attr(feature = "servo", value_info(skip))]
++    #[cfg_attr(all(feature = "servo", not(feature = "lynx")), value_info(skip))]
+     Text,
+-    #[parse(condition = "background_clip_border_area_enabled")]
++    #[cfg_attr(
++        not(feature = "lynx"),
++        parse(condition = "background_clip_border_area_enabled")
++    )]
+     #[value_info(skip)]
+     BorderArea,
+ }
+@@ -255,7 +263,7 @@ impl BackgroundClip {
+         context: &ParserContext,
+         input: &mut Parser,
+     ) -> Result<Self, ParseError> {
+-        let clip = Self::parse(context, input)?;
++        let clip = <Self as Parse>::parse(context, input)?;
+         if !clip.validity().intersects(ClipValidity::BACKGROUND) {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+@@ -264,7 +272,7 @@ impl BackgroundClip {
+ 
+     /// Parse the value of the `mask-clip` property.
+     pub fn parse_for_mask(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+-        let clip = Self::parse(context, input)?;
++        let clip = <Self as Parse>::parse(context, input)?;
+         if !clip.validity().intersects(ClipValidity::MASK) {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+diff --git a/values/specified/basic_shape.rs b/values/specified/basic_shape.rs
+index 752399e88991..c39e52b7e97a 100644
+--- a/values/specified/basic_shape.rs
++++ b/values/specified/basic_shape.rs
+@@ -248,17 +248,32 @@ impl Parse for ClipPath {
+             return Ok(ClipPath::None);
+         }
+ 
++        // `url()` references an SVG `<clipPath>` (css-masking-1); under
++        // `lynx` the shape set stays inset/circle/ellipse/path.
+         if let Ok(url) = input.try_parse(|i| SpecifiedUrl::parse(context, i)) {
+             return Ok(ClipPath::Url(url));
+         }
+ 
+-        parse_shape_or_box(
++        #[cfg(feature = "lynx")]
++        return BasicShape::parse(
++            context,
++            input,
++            AllowedBasicShapes::INSET
++                | AllowedBasicShapes::CIRCLE
++                | AllowedBasicShapes::ELLIPSE
++                | AllowedBasicShapes::PATH,
++            ShapeType::Filled,
++        )
++        .map(|shape| ClipPath::Shape(Box::new(shape), Default::default()));
++
++        #[cfg(not(feature = "lynx"))]
++        return parse_shape_or_box(
+             context,
+             input,
+             ClipPath::Shape,
+             ClipPath::Box,
+             AllowedBasicShapes::ALL,
+-        )
++        );
+     }
+ }
+ 
+diff --git a/values/specified/calc.rs b/values/specified/calc.rs
+index c2a68d26f331..501234837c86 100644
+--- a/values/specified/calc.rs
++++ b/values/specified/calc.rs
+@@ -1248,7 +1248,8 @@ impl CalcNode {
+                     })
+                 },
+                 MathFunction::Random => {
+-                    if !crate::pref!("layout.css.random.enabled") {
++                    // css-values-5 `random()` is not part of the `lynx` grammar.
++                    if cfg!(feature = "lynx") || !crate::pref!("layout.css.random.enabled") {
+                         return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+                     }
+ 
+diff --git a/values/specified/color.rs b/values/specified/color.rs
+index 4600f347ad15..fb6defc1c002 100644
+--- a/values/specified/color.rs
++++ b/values/specified/color.rs
+@@ -5,6 +5,7 @@
+ //! Specified color values.
+ 
+ use super::AllowQuirks;
++#[cfg(not(feature = "lynx"))]
+ use crate::color::mix::ColorInterpolationMethod;
+ use crate::color::{AbsoluteColor, ColorFunction, ColorMixItemList, ColorSpace, parsing};
+ use crate::derives::*;
+@@ -15,9 +16,10 @@ use crate::values::computed::{
+     Color as ComputedColor, Context, Percentage as ComputedPercentage, ToComputedValue,
+ };
+ use crate::values::generics::Optional;
++#[cfg(not(feature = "lynx"))]
++use crate::values::generics::color::ColorMixFlags;
+ use crate::values::generics::color::{
+-    ColorMixFlags, GenericCaretColor, GenericColorMix, GenericColorMixItem, GenericColorOrAuto,
+-    GenericLightDark,
++    GenericCaretColor, GenericColorMix, GenericColorMixItem, GenericColorOrAuto, GenericLightDark,
+ };
+ use crate::values::specified::Percentage;
+ use crate::values::specified::percentage::ToPercentage;
+@@ -35,6 +37,7 @@ use thin_vec::ThinVec;
+ pub type ColorMix = GenericColorMix<Color, Percentage>;
+ 
+ impl ColorMix {
++    #[cfg(not(feature = "lynx"))]
+     fn parse(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -573,6 +576,11 @@ impl Color {
+                 Ok(color)
+             },
+             Err(e) => {
++                // css-color-4 system colors (#css-system-colors) stay in the
++                // `lynx` grammar: the engine's UA sheet spells the HTML
++                // defaults (`dialog { background-color: Canvas; color:
++                // CanvasText }`) with them, and they resolve through
++                // `Device::system_color`.
+                 {
+                     #[cfg(feature = "gecko")]
+                     if let Ok(system) = input.try_parse(|i| SystemColor::parse(context, i)) {
+@@ -583,11 +591,13 @@ impl Color {
+                         return Ok(Color::System(system));
+                     }
+                 }
++                #[cfg(not(feature = "lynx"))]
+                 if let Ok(mix) = input.try_parse(|i| ColorMix::parse(context, i, preserve_authored))
+                 {
+                     return Ok(Color::ColorMix(Box::new(mix)));
+                 }
+ 
++                #[cfg(not(feature = "lynx"))]
+                 if let Ok(ld) = input.try_parse(|i| {
+                     GenericLightDark::parse_with(i, |i| {
+                         Self::parse_internal(context, i, preserve_authored)
+@@ -596,6 +606,7 @@ impl Color {
+                     return Ok(Color::LightDark(Box::new(ld)));
+                 }
+ 
++                #[cfg(not(feature = "lynx"))]
+                 if let Ok(c) = input.try_parse(|i| {
+                     i.expect_function_matching("contrast-color")?;
+                     i.parse_nested_block(|i| Self::parse_internal(context, i, preserve_authored))
+@@ -608,6 +619,24 @@ impl Color {
+         }
+     }
+ 
++    /// `<color>` plus the `currentcolor` keyword, which the `lynx` color
++    /// grammar otherwise rejects. Only the SVG paint properties (`fill`,
++    /// `stroke`, `stop-color`) call this; every other color property keeps
++    /// the shared grammar.
++    #[cfg(feature = "lynx")]
++    pub fn parse_with_currentcolor(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        if input
++            .try_parse(|i| i.expect_ident_matching("currentcolor"))
++            .is_ok()
++        {
++            return Ok(Color::CurrentColor);
++        }
++        Self::parse(context, input)
++    }
++
+     /// Returns whether a given color is valid for authors.
+     pub fn is_valid(context: &ParserContext, input: &mut Parser) -> bool {
+         input
+@@ -941,6 +970,9 @@ impl SpecifiedValueInfo for Color {
+         // should probably be handled that way as well.
+         // XXX `currentColor` should really be `currentcolor`. But let's
+         // keep it consistent with the old system for now.
++        #[cfg(feature = "lynx")]
++        f(&["transparent", "rgb", "rgba", "hsl", "hsla"]);
++        #[cfg(not(feature = "lynx"))]
+         f(&[
+             "currentColor",
+             "transparent",
+@@ -963,9 +995,11 @@ impl SpecifiedValueInfo for Color {
+ 
+ /// Specified value for the "color" property, which resolves the `currentcolor`
+ /// keyword to the parent color instead of self's color.
++#[cfg(not(feature = "lynx"))]
+ #[derive(Clone, Debug, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem, ToTyped)]
+ pub struct ColorPropertyValue(pub Color);
+ 
++#[cfg(not(feature = "lynx"))]
+ impl ToComputedValue for ColorPropertyValue {
+     type ComputedValue = AbsoluteColor;
+ 
+@@ -983,6 +1017,7 @@ impl ToComputedValue for ColorPropertyValue {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl Parse for ColorPropertyValue {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+         Color::parse_quirky(context, input, AllowQuirks::Yes).map(ColorPropertyValue)
+diff --git a/values/specified/easing.rs b/values/specified/easing.rs
+index ce9b8d9b1846..4d7eafa2a6b9 100644
+--- a/values/specified/easing.rs
++++ b/values/specified/easing.rs
+@@ -4,14 +4,21 @@
+ 
+ //! Specified types for CSS Easing functions.
+ use crate::parser::{Parse, ParserContext};
+-use crate::piecewise_linear::{PiecewiseLinearFunction, PiecewiseLinearFunctionBuilder};
++use crate::piecewise_linear::PiecewiseLinearFunction;
++#[cfg(not(feature = "lynx"))]
++use crate::piecewise_linear::PiecewiseLinearFunctionBuilder;
+ use crate::values::computed::easing::TimingFunction as ComputedTimingFunction;
+ use crate::values::computed::{Context, ToComputedValue};
+ use crate::values::generics::easing::TimingFunction as GenericTimingFunction;
+ use crate::values::generics::easing::{StepPosition, TimingKeyword};
++#[cfg(not(feature = "lynx"))]
+ use crate::values::specified::percentage::ToPercentage;
+-use crate::values::specified::{AnimationName, Integer, Number, Percentage};
+-use cssparser::{Delimiter, Parser, Token, match_ignore_ascii_case};
++#[cfg(not(feature = "lynx"))]
++use crate::values::specified::Percentage;
++use crate::values::specified::{AnimationName, Integer, Number};
++use cssparser::{match_ignore_ascii_case, Parser};
++#[cfg(not(feature = "lynx"))]
++use cssparser::{Delimiter, Token};
+ use selectors::parser::SelectorParseErrorKind;
+ use style_traits::{ParseError, StyleParseErrorKind};
+ 
+@@ -40,6 +47,7 @@ impl Parse for TimingFunction {
+             match_ignore_ascii_case! { &function,
+                 "cubic-bezier" => Self::parse_cubic_bezier(context, i),
+                 "steps" => Self::parse_steps(context, i),
++                #[cfg(not(feature = "lynx"))]
+                 "linear" => Self::parse_linear_function(context, i),
+                 _ => Err(ParseError::custom(StyleParseErrorKind::UnexpectedFunction)),
+             }
+@@ -100,6 +108,7 @@ impl TimingFunction {
+         Ok(GenericTimingFunction::Steps(steps, position))
+     }
+ 
++    #[cfg(not(feature = "lynx"))]
+     fn parse_linear_function(
+         context: &ParserContext,
+         input: &mut Parser,
+diff --git a/values/specified/effects.rs b/values/specified/effects.rs
+index 22517627a505..bf60bd41abcd 100644
+--- a/values/specified/effects.rs
++++ b/values/specified/effects.rs
+@@ -26,6 +26,7 @@ use crate::values::generics::effects::SimpleShadow as GenericSimpleShadow;
+ use crate::values::generics::{NonNegative, ZeroToOne};
+ use crate::values::specified::color::Color;
+ use crate::values::specified::length::{Length, NonNegativeLength};
++#[cfg(not(feature = "lynx"))]
+ use crate::values::specified::url::SpecifiedUrl;
+ use crate::values::specified::{Angle, NonNegativeNumberOrPercentage, Number, NumberOrPercentage};
+ use cssparser::{Parser, match_ignore_ascii_case};
+@@ -36,8 +37,15 @@ pub type BoxShadow =
+     GenericBoxShadow<Option<Color>, Length, Option<NonNegativeLength>, Option<Length>>;
+ 
+ /// A specified value for a single `filter`.
++#[cfg(not(feature = "lynx"))]
+ pub type SpecifiedFilter = GenericFilter<Angle, FilterFactor, Length, SimpleShadow, SpecifiedUrl>;
+ 
++/// A specified value for a single `filter`: `url()` filters are not part of the
++/// `lynx` grammar.
++#[cfg(feature = "lynx")]
++pub type SpecifiedFilter =
++    GenericFilter<Angle, FilterFactor, Length, SimpleShadow, crate::values::Impossible>;
++
+ pub use self::SpecifiedFilter as Filter;
+ 
+ /// The factor for a filter function.
+@@ -277,6 +285,7 @@ impl Filter {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn svg_filter_url_enabled(_: &ParserContext) -> bool {
+     crate::pref!("layout.css.filter-urls.enabled", gecko = true)
+ }
+@@ -284,6 +293,7 @@ fn svg_filter_url_enabled(_: &ParserContext) -> bool {
+ impl Parse for Filter {
+     #[inline]
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(not(feature = "lynx"))]
+         if svg_filter_url_enabled(context) {
+             if let Ok(url) = input.try_parse(|i| SpecifiedUrl::parse(context, i)) {
+                 return Ok(GenericFilter::Url(url));
+@@ -294,6 +304,34 @@ impl Parse for Filter {
+             f.clone()
+         };
+         input.parse_nested_block(|i| {
++            #[cfg(feature = "lynx")]
++            return match_ignore_ascii_case! { &*function,
++                "blur" => Ok(GenericFilter::Blur(
++                    i.try_parse(|i| NonNegativeLength::parse(context, i))
++                     .unwrap_or(Zero::zero()),
++                )),
++                "brightness" => Ok(GenericFilter::Brightness(
++                    i.try_parse(|i| NonNegativeFactor::parse(context, i))
++                     .unwrap_or(NonNegativeFactor::one()),
++                )),
++                "contrast" => Ok(GenericFilter::Contrast(
++                    i.try_parse(|i| NonNegativeFactor::parse(context, i))
++                     .unwrap_or(NonNegativeFactor::one()),
++                )),
++                "grayscale" => Ok(GenericFilter::Grayscale(
++                    i.try_parse(|i| ZeroToOneFactor::parse(context, i))
++                     .unwrap_or(ZeroToOneFactor::one()),
++                )),
++                "saturate" => Ok(GenericFilter::Saturate(
++                    i.try_parse(|i| NonNegativeFactor::parse(context, i))
++                     .unwrap_or(NonNegativeFactor::one()),
++                )),
++                _ => Err(ParseError::custom(
++                    StyleParseErrorKind::UnspecifiedError
++                )),
++            };
++
++            #[cfg(not(feature = "lynx"))]
+             match_ignore_ascii_case! { &*function,
+                 "blur" => Ok(GenericFilter::Blur(
+                     i.try_parse(|i| NonNegativeLength::parse(context, i))
+@@ -361,15 +399,36 @@ impl Parse for Filter {
+ impl Parse for SimpleShadow {
+     #[inline]
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(feature = "lynx")]
++        {
++            let horizontal = Length::parse(context, input)?;
++            let vertical = Length::parse(context, input)?;
++            let blur = NonNegativeLength::parse(context, input)?;
++            let color = Color::parse(context, input)?;
++            return Ok(SimpleShadow {
++                color: Some(color),
++                horizontal,
++                vertical,
++                blur: Some(blur),
++            });
++        }
++
++        #[cfg(not(feature = "lynx"))]
+         let color = input.try_parse(|i| Color::parse(context, i)).ok();
++        #[cfg(not(feature = "lynx"))]
+         let horizontal = Length::parse(context, input)?;
++        #[cfg(not(feature = "lynx"))]
+         let vertical = Length::parse(context, input)?;
++        #[cfg(not(feature = "lynx"))]
+         let blur = input
+             .try_parse(|i| Length::parse_non_negative(context, i))
+             .ok();
++        #[cfg(not(feature = "lynx"))]
+         let blur = blur.map(NonNegative::<Length>);
++        #[cfg(not(feature = "lynx"))]
+         let color = color.or_else(|| input.try_parse(|i| Color::parse(context, i)).ok());
+ 
++        #[cfg(not(feature = "lynx"))]
+         Ok(SimpleShadow {
+             color,
+             horizontal,
+diff --git a/values/specified/image.rs b/values/specified/image.rs
+index 336baa3f7fc7..a186a3068115 100644
+--- a/values/specified/image.rs
++++ b/values/specified/image.rs
+@@ -7,6 +7,7 @@
+ //!
+ //! [image]: https://drafts.csswg.org/css-images/#image-values
+ 
++#[cfg(any(feature = "gecko", not(feature = "lynx")))]
+ use crate::Atom;
+ use crate::color::mix::ColorInterpolationMethod;
+ use crate::derives::*;
+@@ -14,28 +15,73 @@ use crate::parser::{Parse, ParserContext};
+ use crate::stylesheets::CorsMode;
+ use crate::typed_om::{ImageValue, KeywordValue, ToTyped, TypedValue};
+ use crate::values::generics::NonNegative;
+-use crate::values::generics::color::{ColorMixFlags, GenericLightDark};
++use crate::values::generics::color::ColorMixFlags;
++#[cfg(not(feature = "lynx"))]
++use crate::values::generics::color::GenericLightDark;
+ use crate::values::generics::image::{
+     self as generic, Circle, Ellipse, GradientCompatMode, ShapeExtent,
+ };
+ use crate::values::generics::image::{GradientFlags, PaintWorklet};
++#[cfg(not(feature = "lynx"))]
+ use crate::values::generics::position::Position as GenericPosition;
++use crate::values::specified::position::Position;
+ use crate::values::specified::position::{HorizontalPositionKeyword, VerticalPositionKeyword};
+-use crate::values::specified::position::{Position, PositionComponent, Side};
++#[cfg(not(feature = "lynx"))]
++use crate::values::specified::position::{PositionComponent, Side};
+ use crate::values::specified::url::SpecifiedUrl;
++#[cfg(feature = "lynx")]
++use crate::values::specified::NoCalcPercentage;
++#[cfg(not(feature = "lynx"))]
++use crate::values::specified::NumberOrPercentage;
+ use crate::values::specified::{
+     Angle, AngleOrPercentage, Color, Length, LengthPercentage, NonNegativeLength,
+     NonNegativeLengthPercentage, Resolution,
+ };
+-use crate::values::specified::{Number, NumberOrPercentage, Percentage};
++use crate::values::specified::{Number, Percentage};
+ use cssparser::{Delimiter, Parser, Token, match_ignore_ascii_case};
+ use selectors::parser::SelectorParseErrorKind;
++#[cfg(not(feature = "lynx"))]
+ use std::cmp::Ordering;
+ use std::fmt::{self, Write};
+ use style_traits::{CssString, CssType, CssWriter, KeywordsCollectFn, ParseError};
+ use style_traits::{SpecifiedValueInfo, StyleParseErrorKind, ToCss};
+ use thin_vec::ThinVec;
+ 
++#[cfg(feature = "lynx")]
++fn parse_lynx_gradient_fraction(
++    context: &ParserContext,
++    input: &mut Parser,
++) -> Result<f32, ParseError> {
++    if let Ok(percentage) = input.try_parse(|i| Percentage::parse(context, i)) {
++        return percentage
++            .get()
++            .ok_or_else(|| ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++    }
++    let number = Number::parse(context, input)?;
++    let value = number
++        .get()
++        .ok_or_else(|| ParseError::custom(StyleParseErrorKind::UnspecifiedError))?;
++    Ok(value)
++}
++
++#[cfg(feature = "lynx")]
++fn parse_lynx_gradient_length_percentage(
++    context: &ParserContext,
++    input: &mut Parser,
++) -> Result<LengthPercentage, ParseError> {
++    parse_lynx_gradient_fraction(context, input)
++        .map(|value| LengthPercentage::Percentage(NoCalcPercentage::new(value)))
++}
++
++#[cfg(feature = "lynx")]
++fn parse_lynx_gradient_angle_percentage(
++    context: &ParserContext,
++    input: &mut Parser,
++) -> Result<AngleOrPercentage, ParseError> {
++    parse_lynx_gradient_fraction(context, input)
++        .map(|value| AngleOrPercentage::Percentage(Percentage::new(value)))
++}
++
+ /// Specified values for an image according to CSS-IMAGES.
+ /// <https://drafts.csswg.org/css-images/#image-values>
+ pub type Image = generic::Image<Gradient, SpecifiedUrl, Color, Percentage, Resolution>;
+@@ -224,6 +270,7 @@ impl Image {
+             return Ok(generic::Image::Url(url));
+         }
+ 
++        #[cfg(not(feature = "lynx"))]
+         if !flags.contains(ParseImageFlags::FORBID_IMAGE_SET)
+             && let Ok(is) =
+                 input.try_parse(|input| ImageSet::parse(context, input, cors_mode, flags))
+@@ -239,7 +286,12 @@ impl Image {
+             return Ok(generic::Image::Gradient(Box::new(gradient)));
+         }
+ 
++        #[cfg(feature = "lynx")]
++        return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++
++        #[cfg(not(feature = "lynx"))]
+         let function = input.expect_function()?.clone();
++        #[cfg(not(feature = "lynx"))]
+         input.parse_nested_block(|input| Ok(match_ignore_ascii_case! { &function,
+             #[cfg(feature = "servo")]
+             "paint" => Self::PaintWorklet(Box::new(<PaintWorklet>::parse_args(context, input)?)),
+@@ -314,6 +366,7 @@ impl Image {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl CrossFade {
+     /// cross-fade() = cross-fade( <cf-image># )
+     fn parse_args(
+@@ -329,6 +382,7 @@ impl CrossFade {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl CrossFadeElement {
+     fn parse_percentage(context: &ParserContext, input: &mut Parser) -> Option<Percentage> {
+         // We clamp our values here as this is the way that Safari and Chrome's
+@@ -364,6 +418,7 @@ impl CrossFadeElement {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl CrossFadeImage {
+     fn parse(
+         context: &ParserContext,
+@@ -385,6 +440,7 @@ impl CrossFadeImage {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl ImageSet {
+     fn parse(
+         context: &ParserContext,
+@@ -411,6 +467,7 @@ impl ImageSet {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ impl ImageSetItem {
+     fn parse_type(p: &mut Parser) -> Result<crate::OwnedStr, ParseError> {
+         p.expect_function_matching("type")?;
+@@ -481,6 +538,7 @@ impl Parse for Gradient {
+             "linear-gradient" => {
+                 (Shape::Linear, false, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-linear-gradient" => {
+                 (Shape::Linear, false, GradientCompatMode::WebKit)
+             },
+@@ -488,9 +546,11 @@ impl Parse for Gradient {
+             "-moz-linear-gradient" => {
+                 (Shape::Linear, false, GradientCompatMode::Moz)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "repeating-linear-gradient" => {
+                 (Shape::Linear, true, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-repeating-linear-gradient" => {
+                 (Shape::Linear, true, GradientCompatMode::WebKit)
+             },
+@@ -501,6 +561,7 @@ impl Parse for Gradient {
+             "radial-gradient" => {
+                 (Shape::Radial, false, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-radial-gradient" => {
+                 (Shape::Radial, false, GradientCompatMode::WebKit)
+             },
+@@ -508,9 +569,11 @@ impl Parse for Gradient {
+             "-moz-radial-gradient" => {
+                 (Shape::Radial, false, GradientCompatMode::Moz)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "repeating-radial-gradient" => {
+                 (Shape::Radial, true, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-repeating-radial-gradient" => {
+                 (Shape::Radial, true, GradientCompatMode::WebKit)
+             },
+@@ -521,9 +584,11 @@ impl Parse for Gradient {
+             "conic-gradient" => {
+                 (Shape::Conic, false, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "repeating-conic-gradient" => {
+                 (Shape::Conic, true, GradientCompatMode::Modern)
+             },
++            #[cfg(not(feature = "lynx"))]
+             "-webkit-gradient" => {
+                 return input.parse_nested_block(|i| {
+                     Self::parse_webkit_gradient_argument(context, i)
+@@ -545,6 +610,7 @@ impl Parse for Gradient {
+ }
+ 
+ impl Gradient {
++    #[cfg(not(feature = "lynx"))]
+     fn parse_webkit_gradient_argument(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -714,6 +780,7 @@ impl Gradient {
+         })
+     }
+ 
++    #[cfg(not(feature = "lynx"))]
+     fn parse_webkit_gradient_stops(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -806,14 +873,42 @@ impl Gradient {
+         context: &ParserContext,
+         input: &mut Parser,
+     ) -> Result<LengthPercentageItemList, ParseError> {
++        #[cfg(feature = "lynx")]
++        let items = generic::GradientItem::parse_comma_separated(
++            context,
++            input,
++            parse_lynx_gradient_length_percentage,
++        )?;
++        #[cfg(not(feature = "lynx"))]
+         let items =
+             generic::GradientItem::parse_comma_separated(context, input, LengthPercentage::parse)?;
++        #[cfg(feature = "lynx")]
++        if items.len() < 2 {
++            return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++        }
++        #[cfg(not(feature = "lynx"))]
+         if items.is_empty() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+         Ok(items)
+     }
+ 
++    /// Try to parse a color interpolation method.
++    fn try_parse_color_interpolation_method(
++        _context: &ParserContext,
++        _input: &mut Parser,
++    ) -> Option<ColorInterpolationMethod> {
++        #[cfg(feature = "lynx")]
++        return None;
++
++        #[cfg(not(feature = "lynx"))]
++        {
++            _input
++                .try_parse(|i| ColorInterpolationMethod::parse(_context, i))
++                .ok()
++        }
++    }
++
+     /// Parses a linear gradient.
+     /// GradientCompatMode can change during `-moz-` prefixed gradient parsing if it come across a `to` keyword.
+     fn parse_linear(
+@@ -825,18 +920,15 @@ impl Gradient {
+         let mut flags = GradientFlags::empty();
+         flags.set(GradientFlags::REPEATING, repeating);
+ 
+-        let mut color_interpolation_method = input
+-            .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-            .ok();
++        let mut color_interpolation_method =
++            Self::try_parse_color_interpolation_method(context, input);
+ 
+         let direction = input
+             .try_parse(|p| LineDirection::parse(context, p, &mut compat_mode))
+             .ok();
+ 
+         if direction.is_some() && color_interpolation_method.is_none() {
+-            color_interpolation_method = input
+-                .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-                .ok();
++            color_interpolation_method = Self::try_parse_color_interpolation_method(context, input);
+         }
+ 
+         // If either of the 2 options were specified, we require a comma.
+@@ -877,9 +969,8 @@ impl Gradient {
+         let mut flags = GradientFlags::empty();
+         flags.set(GradientFlags::REPEATING, repeating);
+ 
+-        let mut color_interpolation_method = input
+-            .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-            .ok();
++        let mut color_interpolation_method =
++            Self::try_parse_color_interpolation_method(context, input);
+ 
+         let (shape, position) = match compat_mode {
+             GradientCompatMode::Modern => {
+@@ -904,9 +995,7 @@ impl Gradient {
+ 
+         let has_shape_or_position = shape.is_ok() || position.is_some();
+         if has_shape_or_position && color_interpolation_method.is_none() {
+-            color_interpolation_method = input
+-                .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-                .ok();
++            color_interpolation_method = Self::try_parse_color_interpolation_method(context, input);
+         }
+ 
+         if has_shape_or_position || color_interpolation_method.is_some() {
+@@ -947,9 +1036,8 @@ impl Gradient {
+         let mut flags = GradientFlags::empty();
+         flags.set(GradientFlags::REPEATING, repeating);
+ 
+-        let mut color_interpolation_method = input
+-            .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-            .ok();
++        let mut color_interpolation_method =
++            Self::try_parse_color_interpolation_method(context, input);
+ 
+         let angle = input.try_parse(|i| {
+             i.expect_ident_matching("from")?;
+@@ -964,9 +1052,7 @@ impl Gradient {
+ 
+         let has_angle_or_position = angle.is_ok() || position.is_ok();
+         if has_angle_or_position && color_interpolation_method.is_none() {
+-            color_interpolation_method = input
+-                .try_parse(|i| ColorInterpolationMethod::parse(context, i))
+-                .ok();
++            color_interpolation_method = Self::try_parse_color_interpolation_method(context, input);
+         }
+ 
+         if has_angle_or_position || color_interpolation_method.is_some() {
+@@ -977,12 +1063,24 @@ impl Gradient {
+ 
+         let position = position.unwrap_or(Position::center());
+ 
++        #[cfg(feature = "lynx")]
++        let items = generic::GradientItem::parse_comma_separated(
++            context,
++            input,
++            parse_lynx_gradient_angle_percentage,
++        )?;
++        #[cfg(not(feature = "lynx"))]
+         let items = generic::GradientItem::parse_comma_separated(
+             context,
+             input,
+             AngleOrPercentage::parse_with_unitless,
+         )?;
+ 
++        #[cfg(feature = "lynx")]
++        if items.len() < 2 {
++            return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++        }
++        #[cfg(not(feature = "lynx"))]
+         if items.is_empty() {
+             return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+         }
+@@ -1233,6 +1331,7 @@ impl<T> generic::GradientItem<Color, T> {
+ 
+         loop {
+             input.parse_until_before(Delimiter::Comma, |input| {
++                #[cfg(not(feature = "lynx"))]
+                 if seen_stop && let Ok(hint) = input.try_parse(|i| parse_position(context, i)) {
+                     seen_stop = false;
+                     items.push(generic::GradientItem::InterpolationHint(hint));
+@@ -1241,6 +1340,7 @@ impl<T> generic::GradientItem<Color, T> {
+ 
+                 let stop = generic::ColorStop::parse(context, input, parse_position)?;
+ 
++                #[cfg(not(feature = "lynx"))]
+                 match input.try_parse(|i| parse_position(context, i)) {
+                     Ok(multi_position) => {
+                         let stop_color = stop.color.clone();
+@@ -1258,6 +1358,9 @@ impl<T> generic::GradientItem<Color, T> {
+                     },
+                 }
+ 
++                #[cfg(feature = "lynx")]
++                items.push(stop.into_item());
++
+                 seen_stop = true;
+                 Ok(())
+             })?;
+@@ -1290,7 +1393,7 @@ impl<T> generic::ColorStop<Color, T> {
+ }
+ 
+ impl PaintWorklet {
+-    #[cfg(feature = "servo")]
++    #[cfg(all(feature = "servo", not(feature = "lynx")))]
+     fn parse_args(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+         use crate::custom_properties::SpecifiedValue;
+         use servo_arc::Arc;
+@@ -1330,7 +1433,7 @@ pub enum ImageRendering {
+     Auto,
+     #[cfg(feature = "gecko")]
+     Smooth,
+-    #[parse(aliases = "-moz-crisp-edges")]
++    #[cfg_attr(not(feature = "lynx"), parse(aliases = "-moz-crisp-edges"))]
+     CrispEdges,
+     Pixelated,
+     // From the spec:
+diff --git a/values/specified/length.rs b/values/specified/length.rs
+index cd5f2e841c52..f1124bc80e2e 100644
+--- a/values/specified/length.rs
++++ b/values/specified/length.rs
+@@ -139,60 +139,101 @@ impl LengthUnit {
+         unit: &str,
+     ) -> Result<Self, ()> {
+         let allows_computational_dependence = parsing_mode.allows_computational_dependence();
++        // Under `lynx` the absolute units other than px parse only in the SVG
++        // presentation-attribute mode (`ALLOW_UNITLESS_LENGTH`), the only
++        // `lynx` caller that sets it: SVG attributes such as `y="1in"` or
++        // `font-size="12pt"` keep them, author CSS does not.
++        let allows_absolute_units =
++            cfg!(not(feature = "lynx")) || parsing_mode.allows_unitless_lengths();
+ 
+         Ok(match_ignore_ascii_case! { unit,
+             "px" => Self::Px,
+-            "in" => Self::In,
+-            "cm" => Self::Cm,
+-            "mm" => Self::Mm,
+-            "q" => Self::Q,
+-            "pt" => Self::Pt,
+-            "pc" => Self::Pc,
++            "in" if allows_absolute_units => Self::In,
++            "cm" if allows_absolute_units => Self::Cm,
++            "mm" if allows_absolute_units => Self::Mm,
++            "q" if allows_absolute_units => Self::Q,
++            "pt" if allows_absolute_units => Self::Pt,
++            "pc" if allows_absolute_units => Self::Pc,
+             // font-relative
+             "em" if allows_computational_dependence => Self::Em,
++            #[cfg(not(feature = "lynx"))]
+             "ex" if allows_computational_dependence => Self::Ex,
++            #[cfg(not(feature = "lynx"))]
+             "rex" if allows_computational_dependence => Self::Rex,
++            #[cfg(not(feature = "lynx"))]
+             "ch" if allows_computational_dependence => Self::Ch,
++            #[cfg(not(feature = "lynx"))]
+             "rch" if allows_computational_dependence => Self::Rch,
++            #[cfg(not(feature = "lynx"))]
+             "cap" if allows_computational_dependence => Self::Cap,
++            #[cfg(not(feature = "lynx"))]
+             "rcap" if allows_computational_dependence => Self::Rcap,
++            #[cfg(not(feature = "lynx"))]
+             "ic" if allows_computational_dependence => Self::Ic,
++            #[cfg(not(feature = "lynx"))]
+             "ric" if allows_computational_dependence => Self::Ric,
+             "rem" if allows_computational_dependence => Self::Rem,
++            #[cfg(not(feature = "lynx"))]
+             "lh" if allows_computational_dependence => Self::Lh,
++            #[cfg(not(feature = "lynx"))]
+             "rlh" if allows_computational_dependence => Self::Rlh,
+             // viewport percentages
+             "vw" if !in_page_rule => Self::Vw,
++            #[cfg(not(feature = "lynx"))]
+             "svw" if !in_page_rule => Self::Svw,
++            #[cfg(not(feature = "lynx"))]
+             "lvw" if !in_page_rule => Self::Lvw,
++            #[cfg(not(feature = "lynx"))]
+             "dvw" if !in_page_rule => Self::Dvw,
+             "vh" if !in_page_rule => Self::Vh,
++            #[cfg(not(feature = "lynx"))]
+             "svh" if !in_page_rule => Self::Svh,
++            #[cfg(not(feature = "lynx"))]
+             "lvh" if !in_page_rule => Self::Lvh,
++            #[cfg(not(feature = "lynx"))]
+             "dvh" if !in_page_rule => Self::Dvh,
++            #[cfg(not(feature = "lynx"))]
+             "vmin" if !in_page_rule => Self::Vmin,
++            #[cfg(not(feature = "lynx"))]
+             "svmin" if !in_page_rule => Self::Svmin,
++            #[cfg(not(feature = "lynx"))]
+             "lvmin" if !in_page_rule => Self::Lvmin,
++            #[cfg(not(feature = "lynx"))]
+             "dvmin" if !in_page_rule => Self::Dvmin,
++            #[cfg(not(feature = "lynx"))]
+             "vmax" if !in_page_rule => Self::Vmax,
++            #[cfg(not(feature = "lynx"))]
+             "svmax" if !in_page_rule => Self::Svmax,
++            #[cfg(not(feature = "lynx"))]
+             "lvmax" if !in_page_rule => Self::Lvmax,
++            #[cfg(not(feature = "lynx"))]
+             "dvmax" if !in_page_rule => Self::Dvmax,
++            #[cfg(not(feature = "lynx"))]
+             "vb" if !in_page_rule => Self::Vb,
++            #[cfg(not(feature = "lynx"))]
+             "svb" if !in_page_rule => Self::Svb,
++            #[cfg(not(feature = "lynx"))]
+             "lvb" if !in_page_rule => Self::Lvb,
++            #[cfg(not(feature = "lynx"))]
+             "dvb" if !in_page_rule => Self::Dvb,
++            #[cfg(not(feature = "lynx"))]
+             "vi" if !in_page_rule => Self::Vi,
++            #[cfg(not(feature = "lynx"))]
+             "svi" if !in_page_rule => Self::Svi,
++            #[cfg(not(feature = "lynx"))]
+             "lvi" if !in_page_rule => Self::Lvi,
++            #[cfg(not(feature = "lynx"))]
+             "dvi" if !in_page_rule => Self::Dvi,
+             // Container query lengths. Inherit the limitation from viewport units since
+             // we may fall back to them.
+             "cqw" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqw,
+             "cqh" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqh,
+             "cqi" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqi,
++            #[cfg(not(feature = "lynx"))]
+             "cqb" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqb,
++            #[cfg(not(feature = "lynx"))]
+             "cqmin" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqmin,
++            #[cfg(not(feature = "lynx"))]
+             "cqmax" if !in_page_rule && cfg!(feature = "gecko") => Self::Cqmax,
+             _ => return Err(()),
+         })
+diff --git a/values/specified/svg.rs b/values/specified/svg.rs
+index 68f595cbd2df..a373b3a5c808 100644
+--- a/values/specified/svg.rs
++++ b/values/specified/svg.rs
+@@ -22,6 +22,42 @@ use style_traits::{StyleParseErrorKind, ToCss};
+ /// Specified SVG Paint value
+ pub type SVGPaint = generic::GenericSVGPaint<Color, SpecifiedUrl>;
+ 
++#[cfg(feature = "lynx")]
++impl SVGPaint {
++    /// SVG 2 `<paint>` with `currentcolor` accepted as the color and as the
++    /// fallback color after a `url()`. The `lynx` `<color>` grammar has no
++    /// `currentcolor`; `fill` and `stroke` parse through here instead
++    /// (`lynx_parse_method` in longhands.toml).
++    pub fn parse_with_currentcolor(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        if let Ok(color) = input.try_parse(|i| {
++            i.expect_ident_matching("currentcolor")?;
++            Ok::<_, ParseError>(Color::CurrentColor)
++        }) {
++            return Ok(generic::SVGPaint {
++                kind: generic::SVGPaintKind::Color(color),
++                fallback: generic::SVGPaintFallback::Unset,
++            });
++        }
++        let mut paint = Self::parse(context, input)?;
++        // The generic parse leaves a `currentcolor` fallback unconsumed.
++        if matches!(paint.fallback, generic::SVGPaintFallback::Unset)
++            && !matches!(
++                paint.kind,
++                generic::SVGPaintKind::None | generic::SVGPaintKind::Color(..)
++            )
++            && input
++                .try_parse(|i| i.expect_ident_matching("currentcolor"))
++                .is_ok()
++        {
++            paint.fallback = generic::SVGPaintFallback::Color(Color::CurrentColor);
++        }
++        Ok(paint)
++    }
++}
++
+ /// <length> | <percentage> | <number> | context-value
+ pub type SVGLength = generic::GenericSVGLength<LengthPercentage>;
+ 
+diff --git a/values/specified/text.rs b/values/specified/text.rs
+index 148181a5230d..9fa826a206f1 100644
+--- a/values/specified/text.rs
++++ b/values/specified/text.rs
+@@ -4,6 +4,7 @@
+ 
+ //! Specified types for text properties.
+ 
++#[cfg(not(feature = "lynx"))]
+ use crate::Zero;
+ use crate::derives::*;
+ use crate::parser::{Parse, ParserContext};
+@@ -32,6 +33,7 @@ pub type InitialLetter = GenericInitialLetter<Number, Integer>;
+ #[derive(Clone, Debug, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem, ToTyped)]
+ pub enum Spacing {
+     /// `normal`
++    #[cfg(not(feature = "lynx"))]
+     Normal,
+     /// `<value>`
+     Value(LengthPercentage),
+@@ -39,13 +41,20 @@ pub enum Spacing {
+ 
+ impl Parse for Spacing {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+-        if input
+-            .try_parse(|i| i.expect_ident_matching("normal"))
+-            .is_ok()
++        #[cfg(not(feature = "lynx"))]
+         {
+-            return Ok(Spacing::Normal);
++            if input
++                .try_parse(|i| i.expect_ident_matching("normal"))
++                .is_ok()
++            {
++                return Ok(Spacing::Normal);
++            }
++            return LengthPercentage::parse_quirky(context, input, AllowQuirks::Yes)
++                .map(Spacing::Value);
+         }
+-        LengthPercentage::parse_quirky(context, input, AllowQuirks::Yes).map(Spacing::Value)
++
++        #[cfg(feature = "lynx")]
++        Length::parse(context, input).map(|length| Spacing::Value(length.into()))
+     }
+ }
+ 
+@@ -61,12 +70,14 @@ impl ToComputedValue for LetterSpacing {
+     fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
+         use computed::text::GenericLetterSpacing;
+         match self.0 {
++            #[cfg(not(feature = "lynx"))]
+             Spacing::Normal => GenericLetterSpacing(computed::LengthPercentage::zero()),
+             Spacing::Value(ref v) => GenericLetterSpacing(v.to_computed_value(context)),
+         }
+     }
+ 
+     fn from_computed_value(computed: &Self::ComputedValue) -> Self {
++        #[cfg(not(feature = "lynx"))]
+         if computed.0.is_zero() {
+             return LetterSpacing(Spacing::Normal);
+         }
+@@ -87,6 +98,7 @@ impl ToComputedValue for WordSpacing {
+ 
+     fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
+         match self.0 {
++            #[cfg(not(feature = "lynx"))]
+             Spacing::Normal => computed::LengthPercentage::zero(),
+             Spacing::Value(ref v) => v.to_computed_value(context),
+         }
+@@ -174,13 +186,15 @@ impl Parse for InitialLetter {
+     ToResolvedValue,
+     ToShmem,
+ )]
+-#[repr(C, u8)]
++#[cfg_attr(feature = "lynx", repr(u8))]
++#[cfg_attr(not(feature = "lynx"), repr(C, u8))]
+ pub enum TextOverflowSide {
+     /// Clip inline content.
+     Clip,
+     /// Render ellipsis to represent clipped inline content.
+     Ellipsis,
+     /// Render a given string to represent clipped inline content.
++    #[cfg(not(feature = "lynx"))]
+     String(crate::values::AtomString),
+ }
+ 
+@@ -217,7 +231,15 @@ pub struct TextOverflow {
+ 
+ impl Parse for TextOverflow {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<TextOverflow, ParseError> {
+-        let first = TextOverflowSide::parse(context, input)?;
++        let first = <TextOverflowSide as Parse>::parse(context, input)?;
++        #[cfg(feature = "lynx")]
++        return Ok(Self {
++            first: TextOverflowSide::Clip,
++            second: first,
++            sides_are_logical: true,
++        });
++
++        #[cfg(not(feature = "lynx"))]
+         Ok(
+             if let Ok(second) = input.try_parse(|input| TextOverflowSide::parse(context, input)) {
+                 Self {
+@@ -280,10 +302,17 @@ impl ToCss for TextOverflow {
+     ToShmem,
+     ToTyped,
+ )]
+-#[css(bitflags(
+-    single = "none,spelling-error,grammar-error",
+-    mixed = "underline,overline,line-through,blink",
+-))]
++#[cfg_attr(
++    not(feature = "lynx"),
++    css(bitflags(
++        single = "none,spelling-error,grammar-error",
++        mixed = "underline,overline,line-through,blink",
++    ))
++)]
++#[cfg_attr(
++    feature = "lynx",
++    css(bitflags(single = "none", mixed = "underline,line-through"))
++)]
+ #[repr(C)]
+ /// Specified keyword values for the text-decoration-line property.
+ pub struct TextDecorationLine(u8);
+@@ -294,10 +323,12 @@ bitflags! {
+         /// underline
+         const UNDERLINE = 1 << 0;
+         /// overline
++        #[cfg(not(feature = "lynx"))]
+         const OVERLINE = 1 << 1;
+         /// line-through
+         const LINE_THROUGH = 1 << 2;
+         /// blink
++        #[cfg(not(feature = "lynx"))]
+         const BLINK = 1 << 3;
+         /// spelling-error
+         const SPELLING_ERROR = 1 << 4;
+@@ -314,7 +345,11 @@ bitflags! {
+         const COLOR_OVERRIDE = 1 << 7;
+ 
+         /// Flags that can be mixed.
++        #[cfg(not(feature = "lynx"))]
+         const MIXED_FLAGS = Self::UNDERLINE.0 | Self::OVERLINE.0 | Self::LINE_THROUGH.0 | Self::BLINK.0;
++        /// Flags that can be mixed.
++        #[cfg(feature = "lynx")]
++        const MIXED_FLAGS = Self::UNDERLINE.0 | Self::LINE_THROUGH.0;
+     }
+ }
+ 
+@@ -498,12 +533,16 @@ pub enum TextAlignKeyword {
+     Left,
+     Right,
+     Center,
++    #[cfg(not(feature = "lynx"))]
+     Justify,
+     End,
++    #[cfg(not(feature = "lynx"))]
+     #[parse(aliases = "-webkit-center")]
+     MozCenter,
++    #[cfg(not(feature = "lynx"))]
+     #[parse(aliases = "-webkit-left")]
+     MozLeft,
++    #[cfg(not(feature = "lynx"))]
+     #[parse(aliases = "-webkit-right")]
+     MozRight,
+ }
+@@ -528,6 +567,7 @@ pub enum TextAlign {
+     Keyword(TextAlignKeyword),
+     /// `match-parent` value of text-align property. It has a different handling
+     /// unlike other keywords.
++    #[cfg(not(feature = "lynx"))]
+     MatchParent,
+     /// This is how we implement the following HTML behavior from
+     /// https://html.spec.whatwg.org/#tables-2:
+@@ -541,6 +581,7 @@ pub enum TextAlign {
+     /// Since selectors can't depend on the ancestor styles, we implement it with a
+     /// magic value that computes to the right thing. Since this is an
+     /// implementation detail, it shouldn't be exposed to web content.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "ParserContext::chrome_rules_enabled")]
+     MozCenterOrInherit,
+ }
+@@ -552,6 +593,7 @@ impl ToComputedValue for TextAlign {
+     fn to_computed_value(&self, _context: &Context) -> Self::ComputedValue {
+         match *self {
+             TextAlign::Keyword(key) => key,
++            #[cfg(not(feature = "lynx"))]
+             TextAlign::MatchParent => {
+                 // on the root <html> element we should still respect the dir
+                 // but the parent dir of that element is LTR even if it's <html dir=rtl>
+@@ -575,6 +617,7 @@ impl ToComputedValue for TextAlign {
+                     _ => parent,
+                 }
+             },
++            #[cfg(not(feature = "lynx"))]
+             TextAlign::MozCenterOrInherit => {
+                 let parent = *_context
+                     .builder
+@@ -826,6 +869,7 @@ impl TextEmphasisPosition {
+     }
+ }
+ 
++#[cfg(not(feature = "lynx"))]
+ fn word_break_break_word_enabled(_: &ParserContext) -> bool {
+     crate::pref!("layout.css.word-break.break-word.enabled", gecko = true)
+ }
+@@ -856,6 +900,7 @@ pub enum WordBreak {
+     ///
+     /// Specifying `word-break: break-word` makes `overflow-wrap` behave as
+     /// `anywhere`, and `word-break` behave like `normal`.
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "word_break_break_word_enabled")]
+     BreakWord,
+ }
+@@ -1862,6 +1907,7 @@ pub enum TextDecorationStyle {
+ /// Max valid value for TextDecorationStyle, see above.
+ pub const MAX_LINE_STYLE: i32 = 5;
+ 
++#[cfg(not(feature = "lynx"))]
+ fn white_space_collapse_preserve_spaces_enabled(_: &ParserContext) -> bool {
+     crate::pref!(
+         "layout.css.white-space-collapse.preserve-spaces.enabled",
+@@ -1897,6 +1943,7 @@ pub enum WhiteSpaceCollapse {
+     Preserve,
+     PreserveBreaks,
+     BreakSpaces,
++    #[cfg(not(feature = "lynx"))]
+     #[parse(condition = "white_space_collapse_preserve_spaces_enabled")]
+     #[cfg_attr(feature = "gecko", parse(aliases = "-moz-pre-space"))]
+     PreserveSpaces,
+diff --git a/values/specified/transform.rs b/values/specified/transform.rs
+index 34b308b9ae96..30ef23757503 100644
+--- a/values/specified/transform.rs
++++ b/values/specified/transform.rs
+@@ -15,8 +15,10 @@ use crate::values::specified::percentage::NoCalcPercentage;
+ use crate::values::specified::position::{
+     HorizontalPositionKeyword, Side, VerticalPositionKeyword,
+ };
++#[cfg(not(feature = "lynx"))]
++use crate::values::specified::AllowQuirks;
+ use crate::values::specified::{
+-    self, AllowQuirks, Angle, Integer, Length, LengthPercentage, Number, NumberOrPercentage,
++    self, Angle, Integer, Length, LengthPercentage, Number, NumberOrPercentage,
+ };
+ use cssparser::{Parser, match_ignore_ascii_case};
+ use style_traits::{ParseError, StyleParseErrorKind};
+@@ -30,6 +32,16 @@ pub type TransformOperation =
+ /// A specified CSS `transform`
+ pub type Transform = generic::Transform<TransformOperation>;
+ 
++fn parse_scale_factor(context: &ParserContext, input: &mut Parser) -> Result<Number, ParseError> {
++    #[cfg(feature = "lynx")]
++    return Number::parse(context, input);
++
++    #[cfg(not(feature = "lynx"))]
++    NumberOrPercentage::parse(context, input)?
++        .to_number()
++        .ok_or_else(|| ParseError::custom(StyleParseErrorKind::UnspecifiedError))
++}
++
+ /// The specified value of a CSS `<transform-origin>`
+ pub type TransformOrigin = generic::TransformOrigin<
+     OriginComponent<HorizontalPositionKeyword>,
+@@ -116,6 +128,7 @@ impl Transform {
+     ///
+     /// This is used for `-webkit-transform` which allows unitless values for perspective.
+     #[inline]
++    #[cfg(not(feature = "lynx"))]
+     pub(crate) fn parse_legacy(
+         context: &ParserContext,
+         input: &mut Parser,
+@@ -130,7 +143,7 @@ impl Transform {
+     fn parse_internal(
+         context: &ParserContext,
+         input: &mut Parser,
+-        allow_unitless_perspective: AllowUnitlessPerspective,
++        _allow_unitless_perspective: AllowUnitlessPerspective,
+     ) -> Result<Self, ParseError> {
+         use style_traits::{Separator, Space};
+ 
+@@ -233,48 +246,34 @@ impl Transform {
+                         // TODO(Bug 2038213) - Properly handle serialization of percentages in calcs in
+                         // scale values by not eagerly converting into numbers here at parse time.
+                         "scale" => {
+-                            let Some(sx) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sx = parse_scale_factor(context, input)?;
+                             if input.try_parse(|input| input.expect_comma()).is_ok() {
+-                                let Some(sy) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                    return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                                };
++                                let sy = parse_scale_factor(context, input)?;
+                                 Ok(generic::TransformOperation::Scale(sx, sy))
+                             } else {
+                                 Ok(generic::TransformOperation::Scale(sx.clone(), sx))
+                             }
+                         },
+                         "scalex" => {
+-                            let Some(sx) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sx = parse_scale_factor(context, input)?;
+                             Ok(generic::TransformOperation::ScaleX(sx))
+                         },
+                         "scaley" => {
+-                            let Some(sy) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sy = parse_scale_factor(context, input)?;
+                             Ok(generic::TransformOperation::ScaleY(sy))
+                         },
++                        #[cfg(not(feature = "lynx"))]
+                         "scalez" => {
+-                            let Some(sz) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sz = parse_scale_factor(context, input)?;
+                             Ok(generic::TransformOperation::ScaleZ(sz))
+                         },
++                        #[cfg(not(feature = "lynx"))]
+                         "scale3d" => {
+-                            let Some(sx) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sx = parse_scale_factor(context, input)?;
+                             input.expect_comma()?;
+-                            let Some(sy) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sy = parse_scale_factor(context, input)?;
+                             input.expect_comma()?;
+-                            let Some(sz) = NumberOrPercentage::parse(context, input)?.to_number() else {
+-                                return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
+-                            };
++                            let sz = parse_scale_factor(context, input)?;
+                             Ok(generic::TransformOperation::Scale3D(sx, sy, sz))
+                         },
+                         "rotate" => {
+@@ -293,6 +292,7 @@ impl Transform {
+                             let theta = specified::Angle::parse_with_unitless(context, input)?;
+                             Ok(generic::TransformOperation::RotateZ(theta))
+                         },
++                        #[cfg(not(feature = "lynx"))]
+                         "rotate3d" => {
+                             let ax = Number::parse(context, input)?;
+                             input.expect_comma()?;
+@@ -321,9 +321,10 @@ impl Transform {
+                             let theta = specified::Angle::parse_with_unitless(context, input)?;
+                             Ok(generic::TransformOperation::SkewY(theta))
+                         },
++                        #[cfg(not(feature = "lynx"))]
+                         "perspective" => {
+                             let p = match input.try_parse(|input| {
+-                                if matches!(allow_unitless_perspective, AllowUnitlessPerspective::Yes) {
++                                if matches!(_allow_unitless_perspective, AllowUnitlessPerspective::Yes) {
+                                     specified::Length::parse_non_negative_quirky(context, input, AllowQuirks::Always)
+                                 } else {
+                                     specified::Length::parse_non_negative(context, input)
+@@ -368,11 +369,14 @@ pub enum OriginComponent<S> {
+ 
+ impl Parse for TransformOrigin {
+     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(not(feature = "lynx"))]
+         let parse_depth = |input: &mut Parser| {
+             input
+                 .try_parse(|i| Length::parse(context, i))
+                 .unwrap_or(Length::zero())
+         };
++        #[cfg(feature = "lynx")]
++        let parse_depth = |_input: &mut Parser| Length::zero();
+         match input.try_parse(|i| OriginComponent::parse(context, i)) {
+             Ok(x_origin @ OriginComponent::Center) => {
+                 if let Ok(y_origin) = input.try_parse(|i| OriginComponent::parse(context, i)) {
+diff --git a/values/specified/ui.rs b/values/specified/ui.rs
+index 6c403378f2c3..bd3da872280d 100644
+--- a/values/specified/ui.rs
++++ b/values/specified/ui.rs
+@@ -24,15 +24,24 @@ pub type CursorImage = generics::GenericCursorImage<Image, Number>;
+ 
+ impl Parse for Cursor {
+     /// cursor: [<url> [<number> <number>]?]# [auto | default | ...]
+-    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++    fn parse(_context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        #[cfg(feature = "lynx")]
++        return Ok(Self {
++            images: Default::default(),
++            keyword: CursorKind::parse(input)?,
++        });
++
++        #[cfg(not(feature = "lynx"))]
+         let mut images = vec![];
++        #[cfg(not(feature = "lynx"))]
+         loop {
+-            match input.try_parse(|input| CursorImage::parse(context, input)) {
++            match input.try_parse(|input| CursorImage::parse(_context, input)) {
+                 Ok(image) => images.push(image),
+                 Err(_) => break,
+             }
+             input.expect_comma()?;
+         }
++        #[cfg(not(feature = "lynx"))]
+         Ok(Self {
+             images: images.into(),
+             keyword: CursorKind::parse(input)?,
+@@ -200,9 +209,9 @@ pub enum CursorKind {
+     Move,
+     NoDrop,
+     NotAllowed,
+-    #[parse(aliases = "-moz-grab")]
++    #[cfg_attr(not(feature = "lynx"), parse(aliases = "-moz-grab"))]
+     Grab,
+-    #[parse(aliases = "-moz-grabbing")]
++    #[cfg_attr(not(feature = "lynx"), parse(aliases = "-moz-grabbing"))]
+     Grabbing,
+     EResize,
+     NResize,
+@@ -219,9 +228,9 @@ pub enum CursorKind {
+     ColResize,
+     RowResize,
+     AllScroll,
+-    #[parse(aliases = "-moz-zoom-in")]
++    #[cfg_attr(not(feature = "lynx"), parse(aliases = "-moz-zoom-in"))]
+     ZoomIn,
+-    #[parse(aliases = "-moz-zoom-out")]
++    #[cfg_attr(not(feature = "lynx"), parse(aliases = "-moz-zoom-out"))]
+     ZoomOut,
+     Auto,
+ }

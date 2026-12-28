@@ -1,0 +1,745 @@
+Add the Lynx-only length unit and layout modes.
+
+- The `rpx` unit: 1rpx = viewport width / 750.
+- `display: linear` and `display: relative` (`Display::Linear`,
+  `Display::LynxRelative`). Children of a linear container are blockified.
+- The longhands `linear-direction`, `linear-weight`, `linear-weight-sum` and
+  fifteen `relative-*` longhands, with their types in
+  values/{specified,computed}/lynx_layout.rs. A change of any of them
+  rebuilds the box.
+
+Why the experimental web runtime needs it: the layout engine reads these
+properties for its Linear and Relative algorithms, the user-agent sheets of
+the scroll-view and list elements use them, and cards write them.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index 93215f35dcbc..fa8dc79f27f5 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -1270,6 +1270,193 @@ spec = "https://drafts.csswg.org/css2/visudet.html#propdef-line-height"
+ servo_restyle_damage = "rebuild_box"
+ affects = "layout"
+ 
++# Lynx linear layout knobs are stored in Box because they parameterize the
++# box-level `display: linear` layout mode; reusing Box keeps this change small
++# and gives ComputedValues generated clone_* accessors without a new style struct.
++[linear-direction]
++lynx_only = true
++struct = "box"
++spec = "Nonstandard Lynx linear layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++type = "lynx_layout::LinearDirection"
++initial = "computed::lynx_layout::LinearDirection::Column"
++
++[linear-weight]
++lynx_only = true
++type = "NonNegativeNumber"
++initial = "From::from(0.)"
++struct = "box"
++spec = "Nonstandard Lynx linear layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[linear-weight-sum]
++lynx_only = true
++type = "NonNegativeNumber"
++initial = "From::from(0.)"
++struct = "box"
++spec = "Nonstandard Lynx linear layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++# Lynx relative layout knobs are stored in Box for the same reason as the
++# linear layout knobs above: they parameterize the box-level `display: relative`
++# layout mode, and their accessors are generated in the same way.
++[relative-id]
++lynx_only = true
++type = "Integer"
++parse_method = "parse_positive"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-top]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-right]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-bottom]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-left]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-top-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-right-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-bottom-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-left-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-inline-start]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-align-inline-end]
++lynx_only = true
++type = "lynx_layout::RelativeAlign"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-inline-start-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-inline-end-of]
++lynx_only = true
++type = "lynx_layout::RelativeReference"
++initial = "-1"
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++
++[relative-center]
++lynx_only = true
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++type = "lynx_layout::RelativeCenter"
++initial = "computed::lynx_layout::RelativeCenter::None"
++
++[relative-layout-once]
++lynx_only = true
++struct = "box"
++spec = "Nonstandard Lynx relative layout property"
++animation_type = "none"
++servo_restyle_damage = "rebuild_box"
++affects = "layout"
++type = "lynx_layout::RelativeLayoutOnce"
++initial = "computed::lynx_layout::RelativeLayoutOnce::True"
++
+ [link-parameters]
+ type = "LinkParameters"
+ initial = "computed::LinkParameters::none()"
+diff --git a/style_adjuster.rs b/style_adjuster.rs
+index f3440eaa6586..f83ee764b4a1 100644
+--- a/style_adjuster.rs
++++ b/style_adjuster.rs
+@@ -575,8 +575,14 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
+             "How did we create a fieldset-content box with display: contents?"
+         );
+         let new_display = match parent_display {
+-            Display::Flex | Display::InlineFlex => Some(Display::Flex),
+-            Display::Grid | Display::InlineGrid => Some(Display::Grid),
++            Display::Flex => Some(Display::Flex),
++            #[cfg(not(feature = "lynx"))]
++            Display::InlineFlex => Some(Display::Flex),
++            #[cfg(feature = "lynx")]
++            Display::Linear => Some(Display::Linear),
++            Display::Grid => Some(Display::Grid),
++            #[cfg(not(feature = "lynx"))]
++            Display::InlineGrid => Some(Display::Grid),
+             _ => None,
+         };
+         if let Some(new_display) = new_display {
+diff --git a/values/computed/lynx_layout.rs b/values/computed/lynx_layout.rs
+new file mode 100644
+index 000000000000..8c6b9a053872
+--- /dev/null
++++ b/values/computed/lynx_layout.rs
+@@ -0,0 +1,20 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! Computed Lynx-only layout values.
++
++use crate::values::CSSInteger;
++
++pub use crate::values::specified::lynx_layout::{
++    LinearDirection, RelativeCenter, RelativeLayoutOnce,
++};
++
++/// Computed `relative-align-*` value.
++///
++/// `-1` is Lynx's no-reference sentinel, `0` is `parent`, and positive values
++/// reference sibling `relative-id` values.
++pub type RelativeAlign = CSSInteger;
++
++/// Computed `relative-*-of` value (`-1` means `none`).
++pub type RelativeReference = CSSInteger;
+diff --git a/values/computed/mod.rs b/values/computed/mod.rs
+index 17a666b20834..b9d8bb70dcf3 100644
+--- a/values/computed/mod.rs
++++ b/values/computed/mod.rs
+@@ -170,6 +170,8 @@ pub mod image;
+ pub mod length;
+ pub mod length_percentage;
+ pub mod list;
++#[cfg(feature = "lynx")]
++pub mod lynx_layout;
+ pub mod motion;
+ pub mod outline;
+ pub mod page;
+diff --git a/values/generics/calc.rs b/values/generics/calc.rs
+index 1e8e7ee498d5..e2e360d7a9a8 100644
+--- a/values/generics/calc.rs
++++ b/values/generics/calc.rs
+@@ -209,6 +209,8 @@ pub enum SortKey {
+     Rex,
+     Ric,
+     Rlh,
++    #[cfg(feature = "lynx")]
++    Rpx,
+     S, // Sec
+     Svb,
+     Svh,
+diff --git a/values/specified/box.rs b/values/specified/box.rs
+index fea4695f0db6..ad0658ceed51 100644
+--- a/values/specified/box.rs
++++ b/values/specified/box.rs
+@@ -166,10 +166,17 @@ pub enum DisplayInside {
+     #[cfg(not(feature = "lynx"))]
+     FlowRoot,
+     Flex,
++    #[cfg(feature = "lynx")]
++    #[css(keyword = "linear")]
++    LynxLinear,
+     Grid,
+     GridLanes,
+     #[cfg(not(feature = "lynx"))]
+     Table,
++    #[cfg(feature = "lynx")]
++    #[css(keyword = "relative")]
++    LynxRelative,
++    #[cfg(not(feature = "lynx"))]
+     TableRowGroup,
+     #[cfg(not(feature = "lynx"))]
+     TableColumn,
+@@ -265,6 +272,11 @@ impl Display {
+     );
+     pub const Flex: Self =
+         Self(((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flex as u16);
++    #[cfg(feature = "lynx")]
++    pub const Linear: Self = Self(
++        ((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::LynxLinear as u16,
++    );
++    #[cfg(not(feature = "lynx"))]
+     pub const InlineFlex: Self =
+         Self(((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Flex as u16);
+     pub const Grid: Self =
+@@ -279,6 +291,12 @@ impl Display {
+     pub const InlineGridLanes: Self = Self(
+         ((DisplayOutside::Inline as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::GridLanes as u16,
+     );
++    #[cfg(feature = "lynx")]
++    pub const LynxRelative: Self = Self(
++        ((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT)
++            | DisplayInside::LynxRelative as u16,
++    );
++    #[cfg(not(feature = "lynx"))]
+     pub const Table: Self =
+         Self(((DisplayOutside::Block as u16) << Self::OUTSIDE_SHIFT) | DisplayInside::Table as u16);
+     #[cfg(not(feature = "lynx"))]
+@@ -437,7 +455,10 @@ impl Display {
+     /// This is used to implement various style fixups.
+     pub fn is_item_container(&self) -> bool {
+         match self.inside() {
+-            DisplayInside::Flex | DisplayInside::Grid | DisplayInside::GridLanes => true,
++            DisplayInside::Flex => true,
++            #[cfg(feature = "lynx")]
++            DisplayInside::LynxLinear => true,
++            DisplayInside::Grid | DisplayInside::GridLanes => true,
+             _ => false,
+         }
+     }
+@@ -561,6 +582,15 @@ impl DisplayKeyword {
+         Ok(try_match_ident_ignore_ascii_case! { input,
+             "none" => Full(Display::None),
+             "contents" => Full(Display::Contents),
++            #[cfg(feature = "lynx")]
++            "linear" => Full(Display::Linear),
++            #[cfg(feature = "lynx")]
++            "relative" => Full(Display::LynxRelative),
++            #[cfg(feature = "lynx")]
++            "block" | "flow" if context.chrome_rules_enabled() => Full(Display::Block),
++            #[cfg(feature = "lynx")]
++            "inline" if context.chrome_rules_enabled() => Full(Display::Inline),
++            #[cfg(not(feature = "lynx"))]
+             "inline-block" => Full(Display::InlineBlock),
+             #[cfg(not(feature = "lynx"))]
+             "inline-table" => Full(Display::InlineTable),
+@@ -648,6 +678,15 @@ impl ToCss for Display {
+         let outside = self.outside();
+         let inside = self.inside();
+         match *self {
++            #[cfg(feature = "lynx")]
++            Display::Block => dest.write_str("block"),
++            #[cfg(feature = "lynx")]
++            Display::Inline => dest.write_str("inline"),
++            #[cfg(feature = "lynx")]
++            Display::Linear => dest.write_str("linear"),
++            #[cfg(feature = "lynx")]
++            Display::LynxRelative => dest.write_str("relative"),
++            #[cfg(not(feature = "lynx"))]
+             Display::Block | Display::Inline => outside.to_css(dest),
+             #[cfg(not(feature = "lynx"))]
+             Display::InlineBlock => dest.write_str("inline-block"),
+@@ -792,8 +831,10 @@ impl SpecifiedValueInfo for Display {
+             "inline-table",
+             "inline list-item",
+             "inline flow-root list-item",
++            "linear",
+             "list-item",
+             "none",
++            "relative",
+             "block ruby",
+             "ruby",
+             "ruby-base",
+diff --git a/values/specified/length.rs b/values/specified/length.rs
+index f1124bc80e2e..ee61ddee9e66 100644
+--- a/values/specified/length.rs
++++ b/values/specified/length.rs
+@@ -75,6 +75,9 @@ pub enum LengthUnit {
+     Q,
+     Pt,
+     Pc,
++    // Lynx-specific viewport-relative length (1rpx = viewport width / 750).
++    #[cfg(feature = "lynx")]
++    Rpx,
+     // Font-relative lengths.
+     Em,
+     Ex,
+@@ -154,6 +157,11 @@ impl LengthUnit {
+             "q" if allows_absolute_units => Self::Q,
+             "pt" if allows_absolute_units => Self::Pt,
+             "pc" if allows_absolute_units => Self::Pc,
++            // The Lynx rpx unit is viewport-relative (1rpx = viewport
++            // width / 750), so like vw/vh below it is only valid in contexts
++            // permitting computational dependence (not @font-face descriptors).
++            #[cfg(feature = "lynx")]
++            "rpx" if allows_computational_dependence => Self::Rpx,
+             // font-relative
+             "em" if allows_computational_dependence => Self::Em,
+             #[cfg(not(feature = "lynx"))]
+@@ -250,6 +258,8 @@ impl LengthUnit {
+             Self::Q => "q",
+             Self::Pt => "pt",
+             Self::Pc => "pc",
++            #[cfg(feature = "lynx")]
++            Self::Rpx => "rpx",
+             Self::Em => NoCalcLength::EM,
+             Self::Ex => NoCalcLength::EX,
+             Self::Rex => NoCalcLength::REX,
+@@ -325,6 +335,13 @@ impl LengthUnit {
+         )
+     }
+ 
++    /// Whether this is the Lynx-specific `rpx` viewport-relative unit.
++    #[cfg(feature = "lynx")]
++    #[inline]
++    pub fn is_rpx(self) -> bool {
++        matches!(self, Self::Rpx)
++    }
++
+     /// Whether this is a viewport-percentage unit.
+     #[inline]
+     pub fn is_viewport_percentage(self) -> bool {
+@@ -374,6 +391,8 @@ impl LengthUnit {
+             Self::Px | Self::In | Self::Cm | Self::Mm | Self::Q | Self::Pt | Self::Pc => {
+                 SortKey::Px
+             },
++            #[cfg(feature = "lynx")]
++            Self::Rpx => SortKey::Rpx,
+             Self::Em => SortKey::Em,
+             Self::Ex => SortKey::Ex,
+             Self::Rex => SortKey::Rex,
+@@ -1025,6 +1044,23 @@ impl NoCalcLength {
+         CSSPixelLength::new((container_length.to_f64_px() * factor as f64 / 100.0) as f32).finite()
+     }
+ 
++    /// Compute the Lynx `rpx` length: `1rpx = viewport width / 750`.
++    ///
++    /// This is exactly [`Self::viewport_percentage_to_computed_value`]'s `vw`
++    /// pipeline with a denominator of 750 instead of 100 (`N rpx` ==
++    /// `N/7.5 vw`): the viewport width comes from the device (flagging the
++    /// style with `USES_VIEWPORT_UNITS`), zoom applies to the base, and the
++    /// scaled result truncates on the `Au` grid.
++    #[cfg(feature = "lynx")]
++    fn rpx_to_computed_value(&self, context: &Context) -> CSSPixelLength {
++        debug_assert_eq!(self.unit, LengthUnit::Rpx);
++        let size = context.viewport_size_for_viewport_unit_resolution(ViewportVariant::UADefault);
++        let length = context.builder.effective_zoom.zoom(size.width.0 as f32);
++        let trunc_scaled =
++            ((length as f64 * self.value as f64 / 750.).trunc() / AU_PER_PX as f64) as f32;
++        CSSPixelLength::new(crate::values::normalize(trunc_scaled))
++    }
++
+     /// Computes a ServoCharacterWidth length against a reference font size.
+     fn servo_character_width_to_computed_value(
+         &self,
+@@ -1056,6 +1092,10 @@ impl NoCalcLength {
+         if unit.is_container_relative() {
+             return self.container_relative_to_computed_value(context);
+         }
++        #[cfg(feature = "lynx")]
++        if unit.is_rpx() {
++            return self.rpx_to_computed_value(context);
++        }
+         debug_assert_eq!(unit, LengthUnit::ServoCharacterWidth);
+         self.servo_character_width_to_computed_value(
+             context
+diff --git a/values/specified/lynx_layout.rs b/values/specified/lynx_layout.rs
+new file mode 100644
+index 000000000000..89e4848aef24
+--- /dev/null
++++ b/values/specified/lynx_layout.rs
+@@ -0,0 +1,244 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
++
++//! Lynx-only layout values.
++
++use crate::derives::*;
++use crate::parser::{Parse, ParserContext};
++use crate::typed_om::{ToTyped, TypedValue};
++use crate::values::computed::{self, Context, ToComputedValue};
++use crate::values::specified::Integer;
++use cssparser::Parser;
++use std::fmt::{self, Write};
++use style_traits::{CssWriter, ParseError, SpecifiedValueInfo, ToCss};
++use thin_vec::ThinVec;
++
++/// A Lynx relative-layout alignment reference.
++///
++/// `parent` computes to `0` (`RelativeAlignType::kParent` in Lynx), while
++/// positive integers reference sibling `relative-id` values. `none` maps to
++/// the internal unset sentinel (`-1`, `SL_DEFAULT_RELATIVE_ID` in Lynx).
++#[derive(Clone, Debug, MallocSizeOf, PartialEq, ToShmem)]
++pub enum RelativeAlign {
++    /// No alignment reference (the initial value; computed `-1`).
++    None,
++    /// Align against the relative-layout parent edge.
++    Parent,
++    /// Align against a positive sibling id.
++    Id(Integer),
++}
++
++impl Parse for RelativeAlign {
++    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        if input
++            .try_parse(|input| input.expect_ident_matching("none"))
++            .is_ok()
++        {
++            return Ok(Self::None);
++        }
++        if input
++            .try_parse(|input| input.expect_ident_matching("parent"))
++            .is_ok()
++        {
++            return Ok(Self::Parent);
++        }
++
++        Integer::parse_positive(context, input).map(Self::Id)
++    }
++}
++
++impl ToComputedValue for RelativeAlign {
++    type ComputedValue = computed::lynx_layout::RelativeAlign;
++
++    fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
++        match *self {
++            Self::None => -1,
++            Self::Parent => 0,
++            Self::Id(ref id) => id.to_computed_value(context),
++        }
++    }
++
++    fn from_computed_value(computed: &Self::ComputedValue) -> Self {
++        match *computed {
++            0 => Self::Parent,
++            id if id > 0 => Self::Id(Integer::from_computed_value(&id)),
++            // Negative values are the "unset" sentinel; never a (positive)
++            // out-of-grammar `Id`.
++            _ => Self::None,
++        }
++    }
++}
++
++impl ToCss for RelativeAlign {
++    fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
++    where
++        W: Write,
++    {
++        match *self {
++            Self::None => dest.write_str("none"),
++            Self::Parent => dest.write_str("parent"),
++            Self::Id(ref id) => id.to_css(dest),
++        }
++    }
++}
++
++impl ToTyped for RelativeAlign {
++    fn to_typed(&self, dest: &mut ThinVec<TypedValue>) -> Result<(), ()> {
++        match *self {
++            Self::None | Self::Parent => Err(()),
++            Self::Id(ref id) => id.to_typed(dest),
++        }
++    }
++}
++
++impl SpecifiedValueInfo for RelativeAlign {}
++
++/// A Lynx relative-layout sibling reference (`none | <positive-integer>`).
++#[derive(Clone, Debug, MallocSizeOf, PartialEq, ToShmem)]
++pub enum RelativeReference {
++    /// No sibling reference (computed sentinel `-1`).
++    None,
++    /// A positive sibling `relative-id`.
++    Id(Integer),
++}
++
++impl Parse for RelativeReference {
++    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        if input
++            .try_parse(|input| input.expect_ident_matching("none"))
++            .is_ok()
++        {
++            return Ok(Self::None);
++        }
++        Integer::parse_positive(context, input).map(Self::Id)
++    }
++}
++
++impl ToComputedValue for RelativeReference {
++    type ComputedValue = computed::lynx_layout::RelativeReference;
++
++    fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
++        match *self {
++            Self::None => -1,
++            Self::Id(ref id) => id.to_computed_value(context),
++        }
++    }
++
++    fn from_computed_value(computed: &Self::ComputedValue) -> Self {
++        match *computed {
++            id if id > 0 => Self::Id(Integer::from_computed_value(&id)),
++            _ => Self::None,
++        }
++    }
++}
++
++impl ToCss for RelativeReference {
++    fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
++    where
++        W: Write,
++    {
++        match *self {
++            Self::None => dest.write_str("none"),
++            Self::Id(ref id) => id.to_css(dest),
++        }
++    }
++}
++
++impl ToTyped for RelativeReference {
++    fn to_typed(&self, dest: &mut ThinVec<TypedValue>) -> Result<(), ()> {
++        match *self {
++            Self::None => Err(()),
++            Self::Id(ref id) => id.to_typed(dest),
++        }
++    }
++}
++
++impl SpecifiedValueInfo for RelativeReference {}
++
++/// The `linear-direction` property: the main axis of a `display: linear`
++/// container.
++#[allow(missing_docs)]
++#[derive(
++    Clone,
++    Copy,
++    Debug,
++    Deserialize,
++    Eq,
++    FromPrimitive,
++    Hash,
++    MallocSizeOf,
++    Parse,
++    PartialEq,
++    Serialize,
++    SpecifiedValueInfo,
++    ToComputedValue,
++    ToCss,
++    ToResolvedValue,
++    ToShmem,
++    ToTyped,
++)]
++#[repr(u8)]
++pub enum LinearDirection {
++    Column,
++    Row,
++    ColumnReverse,
++    RowReverse,
++}
++
++/// The `relative-center` property: the axes on which a `display: relative`
++/// child is centered in its container.
++#[allow(missing_docs)]
++#[derive(
++    Clone,
++    Copy,
++    Debug,
++    Deserialize,
++    Eq,
++    FromPrimitive,
++    Hash,
++    MallocSizeOf,
++    Parse,
++    PartialEq,
++    Serialize,
++    SpecifiedValueInfo,
++    ToComputedValue,
++    ToCss,
++    ToResolvedValue,
++    ToShmem,
++    ToTyped,
++)]
++#[repr(u8)]
++pub enum RelativeCenter {
++    None,
++    Vertical,
++    Horizontal,
++    Both,
++}
++
++/// The `relative-layout-once` property.
++#[allow(missing_docs)]
++#[derive(
++    Clone,
++    Copy,
++    Debug,
++    Deserialize,
++    Eq,
++    FromPrimitive,
++    Hash,
++    MallocSizeOf,
++    Parse,
++    PartialEq,
++    Serialize,
++    SpecifiedValueInfo,
++    ToComputedValue,
++    ToCss,
++    ToResolvedValue,
++    ToShmem,
++    ToTyped,
++)]
++#[repr(u8)]
++pub enum RelativeLayoutOnce {
++    True,
++    False,
++}
+diff --git a/values/specified/mod.rs b/values/specified/mod.rs
+index b745e2e6dca0..e1b4aef6512e 100644
+--- a/values/specified/mod.rs
++++ b/values/specified/mod.rs
+@@ -161,6 +161,8 @@ pub mod image;
+ pub mod intersection_observer;
+ pub mod length;
+ pub mod list;
++#[cfg(feature = "lynx")]
++pub mod lynx_layout;
+ pub mod motion;
+ pub mod number;
+ pub mod outline;

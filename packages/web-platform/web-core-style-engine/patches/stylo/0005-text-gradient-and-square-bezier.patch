@@ -1,0 +1,426 @@
+Accept a gradient as `color` and add the `square-bezier()` easing function.
+
+- `ColorPropertyValue` becomes an enum of a color and a gradient. Code that
+  resolves `currentcolor` reads the solid color, which is opaque black for a
+  gradient. Two solid colors interpolate; a pair with a gradient is discrete.
+- `square-bezier(x, y)` is a quadratic Bezier curve, evaluated as the
+  equivalent cubic one.
+
+Why the experimental web runtime needs it: `color: linear-gradient(...)` is Lynx
+syntax for gradient text, which cards use, and the runtime reads the gradient
+to write it on the text element. The engine matches on
+`TimingFunction::SquareBezier`.
+
+License: MPL-2.0, as the files it changes.
+
+diff --git a/matching.rs b/matching.rs
+index da7e718e7aa4..23e80f12773e 100644
+--- a/matching.rs
++++ b/matching.rs
+@@ -1103,6 +1103,11 @@ pub trait MatchMethods: TElement {
+             // Needed for the "inherit from body" quirk.
+             #[cfg(not(feature = "lynx"))]
+             let text_color = *new_primary_style.get_inherited_text().get_color();
++            #[cfg(feature = "lynx")]
++            let text_color = new_primary_style
++                .get_inherited_text()
++                .get_color()
++                .solid_color();
+             device.set_body_text_color(text_color);
+         }
+ 
+diff --git a/properties/longhands.toml b/properties/longhands.toml
+index fa8dc79f27f5..f82b76716a95 100644
+--- a/properties/longhands.toml
++++ b/properties/longhands.toml
+@@ -553,7 +553,11 @@ affects = "paint"
+ 
+ [color]
+ type = "ColorPropertyValue"
+-initial = "crate::color::AbsoluteColor::BLACK"
++initial = "crate::color::AbsoluteColor::BLACK.into()"
++# Lynx extends `color` with text gradients, but its animation engine only
++# interpolates numeric solid colors. The Lynx computed value therefore keeps
++# normal color animation for solid-to-solid pairs and reports gradient pairs
++# as non-interpolable so Web Animations applies its discrete fallback.
+ struct = "inherited_text"
+ ignored_when_colors_disabled = true
+ spec = "https://drafts.csswg.org/css-color/#color"
+diff --git a/properties/properties.mako.rs b/properties/properties.mako.rs
+index e0a668391c67..5fa0dc6bc98d 100644
+--- a/properties/properties.mako.rs
++++ b/properties/properties.mako.rs
+@@ -1847,7 +1847,10 @@ impl ComputedValues {
+     ///   style.resolve_color(style.get_border().get_border_top_color());
+     #[inline]
+     pub fn resolve_color(&self, color: &computed::Color) -> crate::color::AbsoluteColor {
+-        color.resolve_to_absolute(self.get_inherited_text().get_color())
++        let current_color = self.get_inherited_text().get_color();
++        #[cfg(feature = "lynx")]
++        let current_color = &current_color.solid_color();
++        color.resolve_to_absolute(current_color)
+     }
+ 
+     /// Returns which longhand properties have different values in the two
+diff --git a/values/animated/color.rs b/values/animated/color.rs
+index 934cf1702791..5690edfca092 100644
+--- a/values/animated/color.rs
++++ b/values/animated/color.rs
+@@ -9,6 +9,8 @@ use style_traits::owned_slice::OwnedSlice;
+ use crate::color::AbsoluteColor;
+ use crate::color::mix::ColorInterpolationMethod;
+ use crate::values::animated::{Animate, Procedure, ToAnimatedZero};
++#[cfg(feature = "lynx")]
++use crate::values::computed::ColorPropertyValue as LynxColorPropertyValue;
+ use crate::values::computed::Percentage;
+ use crate::values::distance::{ComputeSquaredDistance, SquaredDistance};
+ use crate::values::generics::Optional;
+@@ -57,6 +59,43 @@ impl ComputeSquaredDistance for AbsoluteColor {
+     }
+ }
+ 
++/// Lynx text colors interpolate normally while both endpoints are solid.
++/// Text gradients are not numeric color values in Lynx's animation pipeline,
++/// so any pair involving a gradient is non-interpolable and uses the standard
++/// discrete fallback.
++#[cfg(feature = "lynx")]
++impl Animate for LynxColorPropertyValue {
++    #[inline]
++    fn animate(&self, other: &Self, procedure: Procedure) -> Result<Self, ()> {
++        match (self, other) {
++            (Self::Color(from), Self::Color(to)) => Ok(Self::Color(from.animate(to, procedure)?)),
++            _ => Err(()),
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ComputeSquaredDistance for LynxColorPropertyValue {
++    #[inline]
++    fn compute_squared_distance(&self, other: &Self) -> Result<SquaredDistance, ()> {
++        match (self, other) {
++            (Self::Color(from), Self::Color(to)) => from.compute_squared_distance(to),
++            _ => Err(()),
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ToAnimatedZero for LynxColorPropertyValue {
++    #[inline]
++    fn to_animated_zero(&self) -> Result<Self, ()> {
++        match self {
++            Self::Color(color) => Ok(Self::Color(color.to_animated_zero()?)),
++            Self::Gradient(..) => Err(()),
++        }
++    }
++}
++
+ /// An animated value for `<color>`.
+ pub type Color = GenericColor<Percentage>;
+ 
+diff --git a/values/animated/mod.rs b/values/animated/mod.rs
+index 42dd762fb106..6f6c4b02318e 100644
+--- a/values/animated/mod.rs
++++ b/values/animated/mod.rs
+@@ -429,6 +429,8 @@ trivial_to_animated_value!(u16);
+ trivial_to_animated_value!(u32);
+ trivial_to_animated_value!(usize);
+ trivial_to_animated_value!(AbsoluteColor);
++#[cfg(feature = "lynx")]
++trivial_to_animated_value!(crate::values::computed::ColorPropertyValue);
+ trivial_to_animated_value!(crate::values::generics::color::ColorMixFlags);
+ // Note: This implementation is for ToAnimatedValue of ShapeSource.
+ //
+diff --git a/values/computed/color.rs b/values/computed/color.rs
+index eede2da9e1fd..c4c2b4fb92d6 100644
+--- a/values/computed/color.rs
++++ b/values/computed/color.rs
+@@ -5,6 +5,8 @@
+ //! Computed color values.
+ 
+ use crate::color::AbsoluteColor;
++#[cfg(feature = "lynx")]
++use crate::derives::*;
+ use crate::typed_om::{KeywordValue, ToTyped, TypedValue};
+ use crate::values::animated::ToAnimatedZero;
+ use crate::values::computed::percentage::Percentage;
+@@ -17,9 +19,73 @@ use thin_vec::ThinVec;
+ 
+ pub use crate::values::specified::color::{ColorScheme, ForcedColorAdjust, PrintColorAdjust};
+ 
+-/// The computed value of the `color` property.
++/// The computed value of the standard `color` property.
++#[cfg(not(feature = "lynx"))]
+ pub type ColorPropertyValue = AbsoluteColor;
+ 
++/// The computed value of Lynx's `color` property.
++///
++/// Lynx extends the property's grammar from `<color>` to
++/// `<color> | <gradient>`, so its computed representation must preserve the
++/// gradient, which the engine applies to the text, rather than collapsing it
++/// to a fallback solid color.
++#[cfg(feature = "lynx")]
++#[derive(Clone, Debug, MallocSizeOf, PartialEq, ToResolvedValue)]
++pub enum ColorPropertyValue {
++    /// A solid text color.
++    Color(AbsoluteColor),
++    /// A text gradient.
++    Gradient(Box<crate::values::computed::image::Gradient>),
++}
++
++#[cfg(feature = "lynx")]
++impl ColorPropertyValue {
++    /// Return the solid color used by Stylo internals that resolve
++    /// `currentcolor`. Lynx does not accept authored `currentcolor`; for a
++    /// text gradient its native style engine keeps `DEFAULT_TEXT_COLOR`
++    /// (opaque black) as the parallel solid value, and its default border
++    /// color is also opaque black. The actual CSS initial value remains
++    /// Stylo's standard black; other Lynx defaults belong in the UA
++    /// stylesheet.
++    #[inline]
++    pub fn solid_color(&self) -> AbsoluteColor {
++        match *self {
++            Self::Color(color) => color,
++            Self::Gradient(..) => AbsoluteColor::BLACK,
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl From<AbsoluteColor> for ColorPropertyValue {
++    fn from(color: AbsoluteColor) -> Self {
++        Self::Color(color)
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ToCss for ColorPropertyValue {
++    fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
++    where
++        W: fmt::Write,
++    {
++        match *self {
++            Self::Color(ref color) => color.to_css(dest),
++            Self::Gradient(ref gradient) => gradient.to_css(dest),
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ToTyped for ColorPropertyValue {
++    fn to_typed(&self, dest: &mut ThinVec<TypedValue>) -> Result<(), ()> {
++        match *self {
++            Self::Color(ref color) => color.to_typed(dest),
++            Self::Gradient(..) => Err(()),
++        }
++    }
++}
++
+ /// A computed value for `<color>`.
+ pub type Color = GenericColor<Percentage>;
+ 
+diff --git a/values/computed/easing.rs b/values/computed/easing.rs
+index 07f3f218879f..388fd3386a29 100644
+--- a/values/computed/easing.rs
++++ b/values/computed/easing.rs
+@@ -70,6 +70,14 @@ impl ComputedTimingFunction {
+     /// The output of the timing function given the progress ratio of this animation.
+     pub fn calculate_output(&self, progress: f64, before_flag: BeforeFlag, epsilon: f64) -> f64 {
+         let progress = match self {
++            #[cfg(feature = "lynx")]
++            TimingFunction::SquareBezier { x, y } => {
++                let x1 = *x * (2.0 / 3.0);
++                let y1 = *y * (2.0 / 3.0);
++                let x2 = 1.0 + (*x - 1.0) * (2.0 / 3.0);
++                let y2 = 1.0 + (*y - 1.0) * (2.0 / 3.0);
++                Bezier::calculate_bezier_output(progress, epsilon, x1, y1, x2, y2)
++            },
+             TimingFunction::CubicBezier { x1, y1, x2, y2 } => {
+                 Bezier::calculate_bezier_output(progress, epsilon, *x1, *y1, *x2, *y2)
+             },
+diff --git a/values/generics/easing.rs b/values/generics/easing.rs
+index ca849dccc8b8..1519544cdb82 100644
+--- a/values/generics/easing.rs
++++ b/values/generics/easing.rs
+@@ -35,6 +35,16 @@ pub enum TimingFunction<Integer, Number, LinearStops> {
+         x2: Number,
+         y2: Number,
+     },
++    /// Lynx's quadratic Bézier easing function.
++    #[cfg(feature = "lynx")]
++    #[css(comma, function = "square-bezier")]
++    #[typed(skip)]
++    SquareBezier {
++        /// The x coefficient of the quadratic Bezier curve.
++        x: Number,
++        /// The y coefficient of the quadratic Bezier curve.
++        y: Number,
++    },
+     /// `step-start | step-end | steps(<integer>, [ <step-position> ]?)`
+     /// `<step-position> = jump-start | jump-end | jump-none | jump-both | start | end`
+     #[css(comma, function)]
+diff --git a/values/specified/color.rs b/values/specified/color.rs
+index fb6defc1c002..c11249f307ea 100644
+--- a/values/specified/color.rs
++++ b/values/specified/color.rs
+@@ -1024,6 +1024,101 @@ impl Parse for ColorPropertyValue {
+     }
+ }
+ 
++/// Lynx's specified `color` value.
++#[cfg(feature = "lynx")]
++#[derive(Clone, Debug, PartialEq, ToShmem)]
++pub enum ColorPropertyValue {
++    /// A solid text color.
++    Color(Color),
++    /// A text gradient.
++    Gradient(Box<crate::values::specified::image::Gradient>),
++}
++
++#[cfg(feature = "lynx")]
++impl ToComputedValue for ColorPropertyValue {
++    type ComputedValue = crate::values::computed::ColorPropertyValue;
++
++    fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
++        use crate::values::computed::ColorPropertyValue as Computed;
++
++        match *self {
++            Self::Color(ref color) => {
++                let current_color = context
++                    .builder
++                    .get_parent_inherited_text()
++                    .get_color()
++                    .solid_color();
++                Computed::Color(
++                    color
++                        .to_computed_value(context)
++                        .resolve_to_absolute(&current_color),
++                )
++            },
++            Self::Gradient(ref gradient) => {
++                Computed::Gradient(ToComputedValue::to_computed_value(gradient, context))
++            },
++        }
++    }
++
++    fn from_computed_value(computed: &Self::ComputedValue) -> Self {
++        use crate::values::computed::ColorPropertyValue as Computed;
++
++        match *computed {
++            Computed::Color(color) => Self::Color(Color::from_absolute_color(color).into()),
++            Computed::Gradient(ref gradient) => {
++                Self::Gradient(ToComputedValue::from_computed_value(gradient))
++            },
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl Parse for ColorPropertyValue {
++    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
++        if let Ok(color) =
++            input.try_parse(|input| Color::parse_quirky(context, input, AllowQuirks::Yes))
++        {
++            return Ok(Self::Color(color));
++        }
++        crate::values::specified::image::Gradient::parse(context, input)
++            .map(Box::new)
++            .map(Self::Gradient)
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ToCss for ColorPropertyValue {
++    fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
++    where
++        W: Write,
++    {
++        match *self {
++            Self::Color(ref color) => color.to_css(dest),
++            Self::Gradient(ref gradient) => gradient.to_css(dest),
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl ToTyped for ColorPropertyValue {
++    fn to_typed(&self, dest: &mut ThinVec<TypedValue>) -> Result<(), ()> {
++        match *self {
++            Self::Color(ref color) => color.to_typed(dest),
++            Self::Gradient(..) => Err(()),
++        }
++    }
++}
++
++#[cfg(feature = "lynx")]
++impl SpecifiedValueInfo for ColorPropertyValue {
++    const SUPPORTED_TYPES: u8 = CssType::COLOR | CssType::GRADIENT;
++
++    fn collect_completion_keywords(f: KeywordsCollectFn) {
++        Color::collect_completion_keywords(f);
++        crate::values::specified::image::Gradient::collect_completion_keywords(f);
++    }
++}
++
+ /// auto | <color>
+ pub type ColorOrAuto = GenericColorOrAuto<Color>;
+ 
+diff --git a/values/specified/easing.rs b/values/specified/easing.rs
+index 4d7eafa2a6b9..d17ae0d496f4 100644
+--- a/values/specified/easing.rs
++++ b/values/specified/easing.rs
+@@ -46,6 +46,8 @@ impl Parse for TimingFunction {
+         input.parse_nested_block(move |i| {
+             match_ignore_ascii_case! { &function,
+                 "cubic-bezier" => Self::parse_cubic_bezier(context, i),
++                #[cfg(feature = "lynx")]
++                "square-bezier" => Self::parse_square_bezier(context, i),
+                 "steps" => Self::parse_steps(context, i),
+                 #[cfg(not(feature = "lynx"))]
+                 "linear" => Self::parse_linear_function(context, i),
+@@ -56,6 +58,20 @@ impl Parse for TimingFunction {
+ }
+ 
+ impl TimingFunction {
++    #[cfg(feature = "lynx")]
++    fn parse_square_bezier(
++        context: &ParserContext,
++        input: &mut Parser,
++    ) -> Result<Self, ParseError> {
++        let x = Number::parse(context, input)?;
++        input.expect_comma()?;
++        let y = Number::parse(context, input)?;
++        if x.resolve().is_none() || y.resolve().is_none() {
++            return Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError));
++        }
++        Ok(GenericTimingFunction::SquareBezier { x, y })
++    }
++
+     fn parse_cubic_bezier(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+         let x1 = Number::parse(context, input)?;
+         input.expect_comma()?;
+@@ -188,6 +204,11 @@ impl TimingFunction {
+     /// Generate the ComputedTimingFunction without Context.
+     pub fn to_computed_value_without_context(&self) -> ComputedTimingFunction {
+         match &self {
++            #[cfg(feature = "lynx")]
++            GenericTimingFunction::SquareBezier { x, y } => GenericTimingFunction::SquareBezier {
++                x: x.resolve().unwrap(),
++                y: y.resolve().unwrap(),
++            },
+             GenericTimingFunction::Steps(steps, pos) => {
+                 // Resolvable value was enforced at parse time
+                 GenericTimingFunction::Steps(steps.resolve().unwrap(), *pos)
+@@ -218,6 +239,11 @@ impl ToComputedValue for TimingFunction {
+ 
+     fn from_computed_value(computed: &Self::ComputedValue) -> Self {
+         match &computed {
++            #[cfg(feature = "lynx")]
++            ComputedTimingFunction::SquareBezier { x, y } => Self::SquareBezier {
++                x: Number::new(*x),
++                y: Number::new(*y),
++            },
+             ComputedTimingFunction::Steps(steps, pos) => Self::Steps(Integer::new(*steps), *pos),
+             ComputedTimingFunction::CubicBezier { x1, y1, x2, y2 } => Self::CubicBezier {
+                 x1: Number::new(*x1),
