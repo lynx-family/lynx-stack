@@ -18,8 +18,8 @@ use stylo::values::specified::align::{AlignFlags, JustifyItems as SpecifiedJusti
 
 use super::support;
 use super::support::{
-  TestId, TestMeasure, TestStyle, assert_close, assert_point, assert_size, border_px, breadth_fr,
-  breadth_px as fixed_breadth, definite_layout, gap_pct, gap_px, grid_line as line,
+  Limits, TestId, TestMeasure, TestStyle, assert_close, assert_point, assert_size, border_px,
+  breadth_fr, breadth_px as fixed_breadth, definite_layout, gap_pct, gap_px, grid_line as line,
   grid_span as span, inset_px, justify_items, margin_px, max_none, max_px, npx as nn_px, px as lp,
   self_align, size_auto, size_pct, size_px, snapshot_layout, track_auto as auto_track,
   track_fr as fr, track_max_content as max_content_track, track_minmax as minmax,
@@ -4063,5 +4063,157 @@ fn a_transferred_limit_yields_to_the_definite_sizes_of_its_axis() {
       );
       assert_size(tree.layout(alone).size, expected);
     }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Content {
+  Text,
+  RatioText,
+  Picture,
+}
+
+fn sized_from_one_item(
+  display: Display,
+  limits: Limits,
+  alignment: AlignFlags,
+  margin: f32,
+  content: Content,
+  turned: bool,
+) -> (Size<f32>, Size<f32>) {
+  let mut tree = support::TestTree::default();
+  let (limits, known) = if turned {
+    (limits.turned(), Size::new(None, Some(300.0)))
+  } else {
+    (limits, Size::new(Some(300.0), None))
+  };
+  let mut style = TestStyle {
+    margin: Edges::uniform(margin_px(margin)),
+    ..limits.style()
+  };
+  style.align_self = self_align(alignment);
+  style.justify_self = self_align(alignment);
+  if content == Content::RatioText {
+    style.aspect_ratio = ratio(2.0, 1.0);
+  }
+  let item = match (content, turned) {
+    (Content::Picture, false) => tree.push_picture(style, Size::new(100.0, 50.0)),
+    (Content::Picture, true) => tree.push_picture(style, Size::new(50.0, 100.0)),
+    _ => tree.push_measured_leaf(style, support::wrapping_text),
+  };
+  let mut container = TestStyle {
+    display,
+    ..grid_default()
+  };
+  let root = if display == Display::GridLanes {
+    if turned {
+      container.template_columns = tracks(&[auto_track()]);
+    } else {
+      container.template_rows = tracks(&[auto_track()]);
+    }
+    tree.push_grid_lanes(container, vec![item])
+  } else {
+    tree.push_grid(container, vec![item])
+  };
+  let available = known.map(|size| size.map_or(AvailableSpace::MaxContent, Into::into));
+  let output = support::perform_layout(&tree, root, known, available);
+  let turn = |size: Size<f32>| {
+    if turned {
+      Size::new(size.height, size.width)
+    } else {
+      size
+    }
+  };
+  (turn(tree.layout(item).size), turn(output.size))
+}
+
+#[test]
+fn a_track_is_sized_from_an_item_at_its_limited_cross_size() {
+  let text =
+    |limits, at_start: [f32; 2], stretched: [f32; 2]| (Content::Text, limits, at_start, stretched);
+  let picture = |limits, size: [f32; 2]| (Content::Picture, limits, size, size);
+  let ratio_text = |limits, size: [f32; 2]| (Content::RatioText, limits, size, size);
+  let cases = [
+    text(Limits::NONE, [200.0, 10.0], [300.0, 10.0]),
+    text(
+      Limits::NONE.max(Some(50.0), None),
+      [50.0, 40.0],
+      [50.0, 40.0],
+    ),
+    text(
+      Limits::NONE.min(Some(250.0), None),
+      [250.0, 10.0],
+      [300.0, 10.0],
+    ),
+    text(
+      Limits::NONE.min(Some(5.0), None).max(Some(280.0), None),
+      [200.0, 10.0],
+      [280.0, 10.0],
+    ),
+    picture(Limits::NONE, [100.0, 50.0]),
+    picture(Limits::NONE.max(Some(50.0), None), [50.0, 25.0]),
+    picture(Limits::NONE.min(Some(200.0), None), [200.0, 100.0]),
+    picture(Limits::NONE.max(None, Some(25.0)), [50.0, 25.0]),
+    picture(Limits::NONE.min(None, Some(100.0)), [200.0, 100.0]),
+    ratio_text(Limits::NONE, [200.0, 100.0]),
+    ratio_text(Limits::NONE.max(Some(100.0), None), [100.0, 50.0]),
+    ratio_text(Limits::NONE.max(None, Some(40.0)), [80.0, 40.0]),
+  ];
+  let mut wrong = Vec::new();
+  for (content, limits, at_start, stretched) in cases {
+    for (display, alignment, [cross, along]) in [
+      (Display::Grid, AlignFlags::START, at_start),
+      (Display::Grid, AlignFlags::STRETCH, stretched),
+      (Display::GridLanes, AlignFlags::START, at_start),
+    ] {
+      if content != Content::Text && alignment == AlignFlags::STRETCH {
+        continue;
+      }
+      for (margin, turned) in [(0.0, false), (0.0, true), (10.0, false), (10.0, true)] {
+        if turned && content != Content::Picture {
+          continue;
+        }
+        let cross = if alignment == AlignFlags::STRETCH {
+          cross.min(300.0 - 2.0 * margin)
+        } else {
+          cross
+        };
+        let case = format!(
+          "{content:?} {limits:?} {display:?} {alignment:?} margin={margin} turned={turned}"
+        );
+        let (item, container) =
+          sized_from_one_item(display, limits, alignment, margin, content, turned);
+        let found = (item.width, item.height, container.height);
+        let expected = (cross, along, along + 2.0 * margin);
+        if found != expected {
+          wrong.push(format!("{case}: {found:?}, expected {expected:?}"));
+        }
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_column_fits_a_picture_with_a_written_ratio() {
+  for (limits, side) in [
+    (Limits::NONE, 100.0),
+    (Limits::NONE.max(Some(60.0), None), 60.0),
+    (Limits::NONE.max(None, Some(60.0)), 60.0),
+  ] {
+    let mut tree = support::TestTree::default();
+    let style = TestStyle {
+      aspect_ratio: ratio(1.0, 1.0),
+      ..limits.style()
+    };
+    let picture = tree.push_picture(style, Size::new(100.0, 50.0));
+    let root = tree.push_grid(grid_default(), vec![picture]);
+    let output = support::perform_layout(&tree, root, Size::NONE, Size::MAX_CONTENT);
+    let expected = Size::new(side, side);
+    assert_eq!(
+      (tree.layout(picture).size, output.size),
+      (expected, expected),
+      "{limits:?}"
+    );
   }
 }

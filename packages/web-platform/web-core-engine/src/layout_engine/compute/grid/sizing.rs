@@ -10,12 +10,16 @@ use stylo::computed_values::box_sizing;
 use stylo::values::computed::TrackBreadth;
 use stylo::values::specified::align::AlignFlags;
 
-use super::super::util::{BaselineSet, clamp, resolve_intrinsic, resolve_length_percentage};
+use super::super::util::{
+  BaselineSet, clamp, clamp_axis, ratio_project, resolve_intrinsic, resolve_length_percentage,
+};
 use super::placement::TrackSpan;
 use super::tracks::{AxisTrackSpec, fit_content_limit, max_breadth, min_breadth};
 use super::types::{Axis, GridItem, MaxKind, MinKind, Track, TrackSet};
 use crate::layout_engine::style::CoreStyle;
-use crate::layout_engine::tree::{AvailableSpace, LayoutInput, LayoutTree, SizingMode};
+use crate::layout_engine::tree::{
+  AvailableSpace, LayoutGoal, LayoutInput, LayoutTree, RequestedAxis, SizingMode,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ContributionKind {
@@ -153,6 +157,10 @@ fn cross_area_size<N>(
   Some((size - margin_sum(item, cross)).max(0.0))
 }
 
+#[expect(
+  clippy::float_cmp,
+  reason = "the clamp returns its input unless a limit applies"
+)]
 fn raw_content_size<T>(
   tree: &T,
   state: &mut T::State,
@@ -176,17 +184,23 @@ where
   let cross_area = cross_area_size(item, axis, cross_tracks);
   let cross_stretches = item.stretches(cross);
   let mut known = crate::layout_engine::geometry::Size::NONE;
-  let resolved_cross = cross
+  let (cross_min, cross_max) = (cross.size(item.min_size), cross.size(item.max_size));
+  let cross_inset = cross.sum(item.padding) + cross.sum(item.border);
+  let mut used_cross = cross
     .size(item.preferred_size)
     .or_else(|| cross_stretches.then_some(cross_area).flatten())
-    .map(|value| clamp(value, cross.size(item.min_size), cross.size(item.max_size)));
-  cross.set_size(&mut known, resolved_cross);
-  let transferred_cross = resolved_cross.or_else(|| {
-    item.aspect_ratio?;
-    cross
-      .size(tree.style(item.key.node).natural_size())
-      .map(|value| clamp(value, cross.size(item.min_size), cross.size(item.max_size)))
-  });
+    .map(|value| clamp(value, cross_min, cross_max));
+  cross.set_size(&mut known, used_cross);
+  let cross_is_limited = cross_min.is_some() || cross_max.is_some();
+  let cross_is_measured = used_cross.is_none()
+    && match (axis, item.aspect_ratio) {
+      (Axis::Horizontal, Some(_)) => false,
+      (Axis::Horizontal, None) => {
+        cross_is_limited && tree.style(item.key.node).natural_size().height.is_some()
+      }
+      (Axis::Vertical, Some(_)) => true,
+      (Axis::Vertical, None) => cross_is_limited,
+    };
 
   let target_available = available_for(kind);
   let cross_available = cross_area.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite);
@@ -203,11 +217,26 @@ where
   let reads_last_baseline =
     axis == Axis::Vertical && item.baseline_participation() == Some(BaselineSet::Last);
   let reads_first_baseline = axis == Axis::Vertical && item.align_self == AlignFlags::BASELINE;
-  let mut input = LayoutInput::measure(known, parent_size, available, axis.requested())
+  let requested = if cross_is_measured {
+    RequestedAxis::Both
+  } else {
+    axis.requested()
+  };
+  let mut input = LayoutInput::measure(known, parent_size, available, requested)
     .reading_last_baseline(reads_last_baseline)
     .reading_first_baseline(reads_first_baseline);
   input.sizing_mode = SizingMode::IgnoreSizeStyles;
-  let output = tree.compute_layout(state, item.key.node, input);
+  let mut output = tree.compute_layout(state, item.key.node, input);
+  if cross_is_measured {
+    let measured_cross = cross.size(output.size);
+    let limited_cross = clamp_axis(measured_cross, cross_min, cross_max, cross_inset);
+    used_cross = Some(limited_cross);
+    if limited_cross != measured_cross {
+      cross.set_size(&mut input.known_dimensions, used_cross);
+      input.goal = LayoutGoal::Measure(axis.requested());
+      output = tree.compute_layout(state, item.key.node, input);
+    }
+  }
   let size = output.size;
   if axis == Axis::Vertical {
     if item.align_self == AlignFlags::BASELINE {
@@ -217,27 +246,15 @@ where
     }
   }
   let mut measured = axis.size(size);
-  if let (Some(ratio), Some(cross_size)) = (item.aspect_ratio, transferred_cross)
-    && ratio.is_finite()
-    && ratio > 0.0
-  {
-    let axis_inset = axis.sum(item.padding) + axis.sum(item.border);
-    let cross_inset = cross.sum(item.padding) + cross.sum(item.border);
-    let sizing_cross = if item.box_sizing == box_sizing::T::ContentBox {
-      (cross_size - cross_inset).max(0.0)
-    } else {
-      cross_size
-    };
-    let sizing_axis = match axis {
-      Axis::Horizontal => sizing_cross * ratio,
-      Axis::Vertical => sizing_cross / ratio,
-    };
-    let ratio_size = if item.box_sizing == box_sizing::T::ContentBox {
-      sizing_axis + axis_inset
-    } else {
-      sizing_axis
-    };
-    measured = ratio_size;
+  if let (Some(ratio), Some(cross_size)) = (item.aspect_ratio, used_cross) {
+    measured = ratio_project(
+      cross_size,
+      ratio,
+      axis == Axis::Vertical,
+      item.box_sizing,
+      cross_inset,
+      axis.sum(item.padding) + axis.sum(item.border),
+    );
   }
   match kind {
     ContributionKind::Minimum | ContributionKind::MinContent => {
