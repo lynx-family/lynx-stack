@@ -168,6 +168,24 @@ jobs:
         export PLAYWRIGHT_JUNIT_OUTPUT_NAME=test-report.junit.xml
         pnpm --filter @lynx-js/web-elements run test --reporter='github,dot,junit,html' --shard=${{ matrix.shard }}/2
         pnpm --filter @lynx-js/web-elements run coverage:ci
+  web-core-wasm-chrome:
+    needs: build
+    uses: ./.github/workflows/workflow-test.yml
+    name: Web Core Wasm Chrome Checks
+    with:
+      runs-on: lynx-custom-container
+      is-web: true
+      fetch-depth: 1
+      upload-codecov: false
+      web-report-name: "web-core-wasm-check-report"
+      web-report-path: "packages/web-platform/web-core-wasm/check-report"
+      # The container's user is root and its /dev/shm is small, so Chromium
+      # needs the two flags Playwright gives it for the same reasons.
+      run: |
+        ulimit -Sn "$(ulimit -Hn)"
+        export CHROME="$(cd packages/web-platform/web-core-e2e && node -p "require('@playwright/test').chromium.executablePath()")"
+        export CHROME_FLAGS="--no-sandbox --disable-dev-shm-usage"
+        pnpm --filter @lynx-js/web-core-wasm run check
   web-core-e2e:
     needs: build
     uses: ./.github/workflows/workflow-test.yml
@@ -605,6 +623,8 @@ jobs:
       - test-vitest
       - test-vitest-windows
       - web-core-e2e
+      # Added once the job has passed in CI, where it has not run yet.
+      # - web-core-wasm-chrome
       - website
     if: always()
     runs-on: ubuntu-26.04
