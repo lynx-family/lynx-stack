@@ -622,12 +622,30 @@ impl TextContext {
   pub(in crate::layout_engine::text) fn cover<'span, 'family: 'span>(
     &mut self,
     text: &str,
-    spans: impl IntoIterator<Item = (Range<usize>, &'span FontFamily<'family>, Attributes)>,
+    spans: impl IntoIterator<
+      Item = (Range<usize>, &'span FontFamily<'family>, Attributes),
+      IntoIter: Clone,
+    >,
   ) {
-    let declared = !self.faces.is_empty();
-    if !self.requests_fallbacks && !declared {
+    if !self.requests_fallbacks && self.faces.is_empty() {
       return;
     }
+    let spans = spans.into_iter();
+    loop {
+      let registrations = self.faces.registrations;
+      self.cover_each(text, spans.clone());
+      if self.faces.registrations == registrations {
+        return;
+      }
+    }
+  }
+
+  fn cover_each<'span, 'family: 'span>(
+    &mut self,
+    text: &str,
+    spans: impl Iterator<Item = (Range<usize>, &'span FontFamily<'family>, Attributes)>,
+  ) {
+    let declared = !self.faces.is_empty();
     let mut span_wanted: Vec<Script> = Vec::new();
     let mut families: Vec<FamilyId> = Vec::new();
     let mut fonts: Vec<QueryFont> = Vec::new();
@@ -1085,6 +1103,32 @@ mod tests {
         assert_eq!(font_of(&mut context, "Family", weight, "abc"), roboto.id());
       }
       assert_eq!(context.faces.registrations - loaded, 1);
+    }
+  }
+
+  #[test]
+  fn a_face_registered_for_a_later_span_leaves_an_earlier_span_as_declared() {
+    let (ahem, roboto) = (FontBlob::from_static(AHEM), FontBlob::from_static(ROBOTO));
+    let (mut context, faces) = ahem_with_faces(&[
+      weights("Family", 400.0, 900.0),
+      weights("Family", 400.0, 700.0),
+    ]);
+    assert_eq!(context.register_font_face(faces[0], roboto.clone()), 1);
+    assert_eq!(context.register_font_face(faces[1], ahem.clone()), 1);
+    let family = named(&["Family"]);
+    let at = |weight| Attributes {
+      weight: parley::FontWeight::new(weight),
+      ..Attributes::default()
+    };
+    context.cover(
+      "ab",
+      [(0..1, &family, at(600.0)), (1..2, &family, at(800.0))],
+    );
+    let id = context.font.collection.family_id("Family");
+    let mut fonts = Vec::new();
+    for (weight, expected) in [(600.0, ahem.id()), (800.0, roboto.id())] {
+      query_fonts(&mut context.font, id.as_slice(), at(weight), &mut fonts);
+      assert_eq!(fonts[0].blob.id(), expected, "{weight}");
     }
   }
 
