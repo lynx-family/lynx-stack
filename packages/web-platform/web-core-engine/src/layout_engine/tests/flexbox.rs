@@ -3790,3 +3790,179 @@ fn an_absolute_childs_static_position_uses_its_final_size() {
   assert_size(tree.layout(child).size, Size::new(80.0, 40.0));
   assert_point(tree.layout(child).location, Point::new(10.0, 30.0));
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn overflowing_distributed_alignment_falls_back_to_the_start_edge() {
+  use direction::T::{Ltr, Rtl};
+  use flex_direction::T::{Column, Row, RowReverse};
+
+  let locate = |alignment, direction, flex_direction, flex_wrap, item: Size<f32>, count, root| {
+    let mut tree = TestTree::default();
+    let items = (0..count)
+      .map(|_| {
+        let mut style = fixed_leaf_style(item.width, item.height);
+        style.flex_shrink = nn(0.0);
+        tree.push_leaf(style, item, None)
+      })
+      .collect::<Vec<_>>();
+    let style = TestStyle {
+      direction,
+      flex_direction,
+      flex_wrap,
+      justify_content: content(alignment),
+      align_content: content(alignment),
+      ..TestStyle::default()
+    };
+    let container = flex_container(&mut tree, style, &items);
+    let Size { width, height } = root;
+    definite_layout(&tree, container, width, height);
+    items
+      .iter()
+      .map(|&item| tree.layout(item).location)
+      .map(|location| (location.x, location.y))
+      .collect::<Vec<_>>()
+  };
+  let wide = Size::new(140.0, 20.0);
+  let small = Size::new(60.0, 20.0);
+  let square = Size::new(20.0, 20.0);
+  let line = Size::new(100.0, 20.0);
+  let cases = [
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::NOWRAP,
+      wide,
+      1,
+      line,
+      vec![(0.0, 0.0)],
+    ),
+    (
+      Rtl,
+      Row,
+      flex_wrap::T::NOWRAP,
+      wide,
+      1,
+      line,
+      vec![(-40.0, 0.0)],
+    ),
+    (
+      Ltr,
+      RowReverse,
+      flex_wrap::T::NOWRAP,
+      wide,
+      1,
+      line,
+      vec![(0.0, 0.0)],
+    ),
+    (
+      Rtl,
+      RowReverse,
+      flex_wrap::T::NOWRAP,
+      wide,
+      1,
+      line,
+      vec![(-40.0, 0.0)],
+    ),
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::NOWRAP,
+      small,
+      2,
+      line,
+      vec![(0.0, 0.0), (60.0, 0.0)],
+    ),
+    (
+      Rtl,
+      Row,
+      flex_wrap::T::NOWRAP,
+      small,
+      2,
+      line,
+      vec![(40.0, 0.0), (-20.0, 0.0)],
+    ),
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::NOWRAP,
+      small,
+      1,
+      line,
+      vec![(20.0, 0.0)],
+    ),
+    (
+      Rtl,
+      Row,
+      flex_wrap::T::NOWRAP,
+      small,
+      1,
+      line,
+      vec![(20.0, 0.0)],
+    ),
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::WRAP,
+      square,
+      2,
+      Size::new(20.0, 30.0),
+      vec![(0.0, 0.0), (0.0, 20.0)],
+    ),
+    (
+      Rtl,
+      Row,
+      flex_wrap::T::WRAP,
+      square,
+      2,
+      Size::new(20.0, 30.0),
+      vec![(0.0, 0.0), (0.0, 20.0)],
+    ),
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::WRAP_REVERSE,
+      square,
+      2,
+      Size::new(20.0, 30.0),
+      vec![(0.0, 20.0), (0.0, 0.0)],
+    ),
+    (
+      Ltr,
+      Column,
+      flex_wrap::T::WRAP,
+      square,
+      2,
+      Size::new(30.0, 20.0),
+      vec![(0.0, 0.0), (20.0, 0.0)],
+    ),
+    (
+      Rtl,
+      Column,
+      flex_wrap::T::WRAP,
+      square,
+      2,
+      Size::new(30.0, 20.0),
+      vec![(10.0, 0.0), (-10.0, 0.0)],
+    ),
+    (
+      Ltr,
+      Row,
+      flex_wrap::T::WRAP,
+      square,
+      1,
+      Size::new(20.0, 40.0),
+      vec![(0.0, 10.0)],
+    ),
+  ];
+  for alignment in [AlignFlags::SPACE_AROUND, AlignFlags::SPACE_EVENLY] {
+    let observed = cases
+      .iter()
+      .map(|&(direction, axis, wrap, item, count, root, _)| {
+        locate(alignment, direction, axis, wrap, item, count, root)
+      })
+      .collect::<Vec<_>>();
+    let expected = cases.iter().map(|case| case.6.clone()).collect::<Vec<_>>();
+    assert_eq!(observed, expected, "{alignment:?}");
+  }
+}

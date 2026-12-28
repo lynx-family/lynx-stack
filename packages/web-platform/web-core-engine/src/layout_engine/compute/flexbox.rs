@@ -165,7 +165,7 @@ fn alignment_distribution(
     if value == AlignFlags::SPACE_BETWEEN || value == AlignFlags::STRETCH {
       AlignFlags::FLEX_START
     } else if value == AlignFlags::SPACE_AROUND || value == AlignFlags::SPACE_EVENLY {
-      AlignFlags::CENTER
+      AlignFlags::START
     } else {
       value
     }
@@ -3129,7 +3129,9 @@ mod tests {
     assert_dist!(A::SPACE_BETWEEN, 12.0, 3, false, (0.0, 6.0));
     assert_dist!(A::SPACE_AROUND, 12.0, 3, false, (2.0, 4.0));
     assert_dist!(A::SPACE_EVENLY, 12.0, 3, false, (3.0, 3.0));
-    assert_dist!(A::SPACE_AROUND, -12.0, 3, false, (-6.0, 0.0));
+    assert_dist!(A::SPACE_AROUND, -12.0, 3, false, (0.0, 0.0));
+    assert_dist!(A::SPACE_EVENLY, -12.0, 3, true, (-12.0, 0.0));
+    assert_dist!(A::CENTER, -12.0, 3, false, (-6.0, 0.0));
     assert_dist!(A::SPACE_BETWEEN, -12.0, 3, false, (0.0, 0.0));
     assert_dist!(A::CENTER, 12.0, 0, false, (0.0, 0.0));
   }
