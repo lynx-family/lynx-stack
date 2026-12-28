@@ -9,7 +9,7 @@ import {
   viewTag,
   waitForFirstContent,
 } from '../playwright-fixtures.ts';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Worker } from '@playwright/test';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import { expectedImage, isWebCoreWasm } from '../accepted-differences.ts';
 const isSSR = !!process.env['ENABLE_SSR'];
@@ -77,8 +77,37 @@ const listCells = (page: Page) =>
 const control = (page: Page, name: 'input' | 'textarea') =>
   page.locator(viewTag()).first().locator(name).first();
 
+// web-core-wasm-e2e: the engine's Worker, one for the page, which starts with
+// the client entry and stays when the views are gone.
+const isEngineWorker = (worker: Worker) =>
+  new URL(worker.url()).pathname.endsWith('/engine-worker/index.js');
+
 // web-core-wasm-e2e: the attributes of a card's elements are the engine's, so
-// one is set through the Element PAPI of the main thread, in the view's frame.
+// one is set through the Element PAPI of the card's main-thread script. That is
+// in the engine's Worker, whose global object has nothing of a card. So the test
+// calls this before it opens the card: the Worker's file is served with a
+// module ahead of it that keeps the object standing for each card's global.
+const keepCardScopes = async (page: Page) => {
+  if (!isWebCoreWasm(test.info())) return;
+  // The program defines `globalThis` on that object as it makes it.
+  const keep = `
+    const { defineProperty } = Object;
+    self.cardScopes = [];
+    Object.defineProperty = (target, name, descriptor) => {
+      if (name === 'globalThis' && descriptor.value === target) {
+        self.cardScopes.push(target);
+      }
+      return defineProperty(target, name, descriptor);
+    };`;
+  await page.route('**/engine-worker/index.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `import ${
+        JSON.stringify(`data:text/javascript,${encodeURIComponent(keep)}`)
+      }; import './index.js?program';`,
+    }));
+};
+
 const setCardAttribute = async (
   page: Page,
   selector: string,
@@ -91,26 +120,18 @@ const setCardAttribute = async (
         ?.setAttribute(name, value);
     }, [selector, name, value] as const);
   }
-  for (const frame of page.frames()) {
-    if (
-      await frame.evaluate(() =>
-        typeof (globalThis as any).__GetPageElement === 'function'
-      )
-    ) {
-      await frame.evaluate(([selector, name, value]) => {
-        const papi = globalThis as any;
-        const element = papi.__QuerySelector(
-          papi.__GetPageElement(),
-          selector,
-          {},
-        );
-        papi.__SetAttribute(element, name, value);
-        papi.__FlushElementTree();
-      }, [selector, name, value] as const);
-      return;
-    }
-  }
-  throw new Error('no main thread of a card');
+  const engine = page.workers().find(isEngineWorker);
+  if (engine === undefined) throw new Error('the page has no engine Worker');
+  await engine.evaluate(([selector, name, value]) => {
+    const [papi] = (globalThis as any).cardScopes;
+    const element = papi.__QuerySelector(
+      papi.__GetPageElement(),
+      selector,
+      {},
+    );
+    papi.__SetAttribute(element, name, value);
+    papi.__FlushElementTree();
+  }, [selector, name, value] as const);
 };
 
 const expectHasText = async (page: Page, text: string | RegExp) => {
@@ -1907,17 +1928,12 @@ test.describe('reactlynx3 tests', () => {
       await expect(target).toHaveCSS('background-color', 'rgb(255, 192, 203)'); // pink
       // The main-thread render can finish before the background effect is installed.
       await expect.poll(() => message).toContain('api-dispose-ready');
-      // web-core-wasm-e2e: without the Worker that runs a sample card as the
-      // client is loaded and ends by itself, with or after the card's removal.
-      const workerCount = () =>
-        page.workers().filter((worker) => !worker.url().includes('/warm-up/'))
-          .length;
-      const currentWorkerCount = workerCount();
+      const currentWorkerCount = page.workers().length;
       await page.evaluate(() => {
         document.querySelector(lynxViewTag)!.remove();
       });
       await expect.poll(() => message).toContain('fin');
-      await expect.poll(() => currentWorkerCount - workerCount()).toBe(
+      await expect.poll(() => currentWorkerCount - page.workers().length).toBe(
         1,
       );
     });
@@ -2104,26 +2120,31 @@ test.describe('reactlynx3 tests', () => {
       ); // green
     });
 
+    // web-core-wasm-e2e: without the engine's Worker, which no view starts or
+    // ends. web-core has none.
+    const cardWorkerCount = (page: Page) =>
+      page.workers().filter((worker) => !isEngineWorker(worker)).length;
+
     test('api-shared-context-worker-count', async ({ page }) => {
       await goto(page, 'api-setSharedData', 'api-getSharedData');
       await wait(100);
-      expect(page.workers().length).toBeLessThanOrEqual(3);
+      expect(cardWorkerCount(page)).toBeLessThanOrEqual(3);
     });
 
     test('api-shared-context-worker-count-release', async ({ page }) => {
       await goto(page, 'api-setSharedData', 'api-getSharedData');
       await wait(100);
-      expect(page.workers().length).toBeLessThanOrEqual(3);
+      expect(cardWorkerCount(page)).toBeLessThanOrEqual(3);
       await page.evaluate(() =>
         document.body.querySelector(lynxViewTag)?.remove()
       );
       await wait(100);
-      expect(page.workers().length).toBeLessThanOrEqual(2);
+      expect(cardWorkerCount(page)).toBeLessThanOrEqual(2);
       await page.evaluate(() =>
         document.body.querySelector(lynxViewTag)?.remove()
       );
       await wait(100);
-      expect(page.workers().length).toBeLessThanOrEqual(1);
+      expect(cardWorkerCount(page)).toBeLessThanOrEqual(1);
     });
 
     test.describe('api-exposure', () => {
@@ -3779,6 +3800,7 @@ test.describe('reactlynx3 tests', () => {
       test(
         'basic-element-x-viewpager-ng-select-index',
         async ({ page }, { title }) => {
+          await keepCardScopes(page);
           await goto(page, title);
           await diffScreenShot(
             page,
