@@ -22,6 +22,10 @@ Registering the first component turns the page into a transfer page:
 
 - Native sends `__CreateTransfer`, `__UpdateTransfer`, `__ReloadTransfer` and
   `__DestroyTransfer` to the main thread through `lynx.getNative()`.
+- Native can send `__DetachTransfer` with `{ transferId }` to remove a cacheable
+  host from the page while retaining its subtree and React state. Send
+  `__AttachTransfer` with the same ID to restore it. Both events stay on the
+  main thread. `__DestroyTransfer` also disposes a detached instance.
 - The main thread renders the first frame into a `transfer-view`, forwards the
   commands and sends `__TransferFirstFrame` to the background thread.
 - The background thread hydrates each component against its first frame, then

@@ -131,6 +131,22 @@ describe('transfer (main thread)', () => {
     expect(commit('404', 1)).toEqual({ transferId: '404', version: 0, seq: 1, status: 'disposed' });
   });
 
+  it('parks and restores the same subtree without another first frame', () => {
+    const host = elementTree.root.children[0];
+    const child = host.children[0];
+    const scope = { transferId: '1' };
+    expect(host.props.cacheable).toBe(true);
+    native.fire('__DetachTransfer', scope);
+    native.fire('__DetachTransfer', scope);
+    expect(elementTree.root.children).toHaveLength(0);
+    native.fire('__AttachTransfer', scope);
+    native.fire('__AttachTransfer', scope);
+    expect(elementTree.root.children).toHaveLength(1);
+    expect(elementTree.root.children[0]).toBe(host);
+    expect(host.children[0]).toBe(child);
+    expect(link.of('__TransferFirstFrame')).toHaveLength(1);
+  });
+
   it('re-renders and re-syncs the first frame when props reload', () => {
     const view = elementTree.root.children[0].children[0];
     const size = snapshotInstanceManager.values.size;
@@ -158,8 +174,12 @@ describe('transfer (main thread)', () => {
     expect(elementTree.root.children).toHaveLength(2);
     expect(snapshotInstanceManager.values.size).toBeGreaterThan(before);
 
-    // Disposed by native: the background thread is told to tear down.
-    native.fire('__DestroyTransfer', { transferId: '2' });
+    // Destroying a detached transfer is final, even if a late attach arrives.
+    const scope = { transferId: '2' };
+    native.fire('__DetachTransfer', scope);
+    expect(elementTree.root.children).toHaveLength(1);
+    native.fire('__DestroyTransfer', scope);
+    native.fire('__AttachTransfer', scope);
     expect(elementTree.root.children).toHaveLength(1);
     expect(snapshotInstanceManager.values.size).toBe(before);
     expect(link.of('__DestroyTransfer')).toEqual([{ transferId: '2' }]);
