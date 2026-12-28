@@ -270,7 +270,8 @@ fn hide_subtree_at_order<T: LayoutTree>(
   order: u32,
 ) {
   let box_less = tree.style(node).display().is_contents();
-  if tree.layout(state, node).is_hidden() && !box_less {
+  let slot = tree.layout(state, node);
+  if slot.is_hidden() && !slot.needs_rounding() && !box_less {
     tree.layout_mut(state, node).set_hidden_order(order);
     return;
   }

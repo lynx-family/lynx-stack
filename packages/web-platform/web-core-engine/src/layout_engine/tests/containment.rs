@@ -7,6 +7,7 @@
 //! baseline suppression, and `content-visibility` skipped-contents behavior.
 
 use stylo::computed_values::relative_layout_once;
+use stylo::values::computed::Display;
 
 use super::support::*;
 use crate::layout_engine::compute::LeafMetrics;
@@ -542,6 +543,34 @@ fn a_cache_served_skipped_box_still_hides_a_child_added_under_it() {
     Size::ZERO,
     "the hide sweep runs outside the cache the size came back from",
   );
+}
+
+#[test]
+fn a_box_moved_under_an_already_hidden_box_loses_its_geometry() {
+  let mut tree = TestTree::default();
+  tree.enable_cache();
+  let first = rigid_leaf(&mut tree, 30.0, 20.0);
+  let moved = rigid_leaf(&mut tree, 50.0, 20.0);
+  let hidden = tree.push_flex(
+    TestStyle {
+      display: Display::None,
+      ..TestStyle::default()
+    },
+    vec![],
+  );
+  let root = flex_container(&mut tree, TestStyle::default(), &[first, moved, hidden]);
+  definite_layout(&tree, root, 200.0, 50.0);
+  assert_eq!(tree.layout(moved).location, Point::new(30.0, 0.0));
+  assert_size(tree.layout(moved).size, Size::new(50.0, 20.0));
+
+  tree.source_node_mut(root).children = vec![first, hidden];
+  tree.source_node_mut(hidden).children = vec![moved];
+  for node in [moved, hidden, root] {
+    tree.clear_layout_cache(node);
+  }
+  definite_layout(&tree, root, 200.0, 50.0);
+
+  assert_eq!(tree.layout(moved), Layout::with_order(0));
 }
 
 #[test]
