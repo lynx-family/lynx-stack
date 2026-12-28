@@ -1054,6 +1054,40 @@ mod tests {
     }
   }
 
+  fn weights(family: &str, low: f32, high: f32) -> FontFaceDescriptor {
+    FontFaceDescriptor {
+      weight: Some(stylo::font_face::ComputedFontWeightRange(
+        FontWeight::from_float(low),
+        FontWeight::from_float(high),
+      )),
+      ..declared(family)
+    }
+  }
+
+  #[test]
+  fn a_loaded_face_registers_once_for_all_weights_between_two_declared_ends() {
+    let every_weight: Vec<f32> = (600..=700_u16).map(f32::from).collect();
+    for run_weights in [&every_weight[..], &[600.0, 800.0, 600.0, 800.0][..]] {
+      let (ahem, roboto) = (FontBlob::from_static(AHEM), FontBlob::from_static(ROBOTO));
+      let (mut context, faces) =
+        ahem_with_faces(&[weights("Family", 400.0, 900.0), weighted("Family", 900.0)]);
+      assert_eq!(context.register_font_face(faces[0], roboto.clone()), 1);
+      assert_eq!(context.register_font_face(faces[1], ahem), 1);
+      let loaded = context.faces.registrations;
+      for &weight in run_weights {
+        cover_in(&mut context, &["Family"], weight, "abc");
+      }
+      let corrections = context.faces.registrations - loaded;
+      let family = context.font.collection.family_by_name("Family");
+      let entries = family.expect("the family is loaded").fonts().len();
+      assert_eq!((corrections, entries), (1, 3));
+      for &weight in run_weights {
+        assert_eq!(font_of(&mut context, "Family", weight, "abc"), roboto.id());
+      }
+      assert_eq!(context.faces.registrations - loaded, 1);
+    }
+  }
+
   #[test]
   fn an_emoji_requests_the_declared_face_whose_range_holds_it() {
     let (mut context, faces) = ahem_with_faces(&[

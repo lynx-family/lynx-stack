@@ -27,13 +27,18 @@
 //! descriptor, so a range registers as its point nearest the normal value, and
 //! of equal fonts it takes the one registered last. Both can choose another
 //! face than the declarations do. When they would for a run, its selected
-//! faces register again in the order of their rules, at the point of each
-//! range nearest the run's value.
+//! faces register again in the order of their rules, at a point that serves
+//! every run selecting the same faces. The ends of the family's declared ranges
+//! and the values where a search order turns split each descriptor into those
+//! ends and the gaps between them. A run's value in a gap registers as the last
+//! value fontique's search reaches there, so the points a face can take are
+//! numbered by the declarations and not by the values text uses.
 //!
 //! A face that fails is absent (§5.2 step 3): selection skips it, and a family
 //! whose every face failed matches nothing, never a platform font of the same
 //! name.
 
+use core::cmp::Ordering;
 use core::ops::RangeInclusive;
 
 use parley::fontique::{
@@ -49,6 +54,16 @@ use super::context::{each_family_name, has_glyph, needs_no_glyph, query_fonts, r
 const OBLIQUE_THRESHOLD: f32 = 11.0;
 const NORMAL_WEIGHT: f32 = 400.0;
 const NORMAL_WIDTH: f32 = 1.0;
+const WEIGHT_TURNS: [f32; 3] = [200.0, 400.0, 500.0];
+const FONTIQUE_OBLIQUE_THRESHOLD: f32 = 14.0;
+const ANGLE_TURNS: [f32; 5] = [
+  -FONTIQUE_OBLIQUE_THRESHOLD,
+  -OBLIQUE_THRESHOLD,
+  0.0,
+  OBLIQUE_THRESHOLD,
+  FONTIQUE_OBLIQUE_THRESHOLD,
+];
+const FONTIQUE_WIDTH_STEP: f32 = 0.01;
 const ALL_CODE_POINTS: (u32, u32) = (0, char::MAX as u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -250,6 +265,22 @@ fn nearest_to((low, high): Interval, value: f32) -> f32 {
   value.max(low).min(high)
 }
 
+fn gap_around(ends: impl IntoIterator<Item = f32>, value: f32) -> Option<Interval> {
+  let mut ends = ends.into_iter();
+  ends.try_fold(
+    (f32::NEG_INFINITY, f32::INFINITY),
+    |(low, high), end| match end.partial_cmp(&value)? {
+      Ordering::Less => Some((low.max(end), high)),
+      Ordering::Equal => None,
+      Ordering::Greater => Some((low, high.min(end))),
+    },
+  )
+}
+
+fn attributes_of(font: &FontInfo) -> Attributes {
+  Attributes::new(font.width(), font.style(), font.weight())
+}
+
 fn highest(intervals: impl Iterator<Item = Interval>, from: f32, to: f32) -> Option<f32> {
   intervals
     .filter(|&(low, high)| from <= to && low <= to && high >= from)
@@ -365,7 +396,7 @@ fn has_slope(slope: Slope, point: SlopePoint) -> bool {
 pub(super) struct DeclaredFaces {
   faces: Vec<Face>,
   families: Vec<String>,
-  registrations: usize,
+  pub(super) registrations: usize,
 }
 
 impl DeclaredFaces {
@@ -456,13 +487,57 @@ impl DeclaredFaces {
     set
   }
 
-  fn registered_in_order(&self, selected: &[usize], at: impl Fn(&Face) -> Attributes) -> bool {
+  fn registration_point(&self, family: &str, point: Attributes) -> Attributes {
+    let ends = |range: fn(&Face) -> Interval| {
+      let faces = self.faces.iter();
+      let family = faces.filter(move |face| face.family.eq_ignore_ascii_case(family));
+      family.flat_map(move |face| <[f32; 2]>::from(range(face)))
+    };
+    let (width, weight) = (point.width.ratio(), point.weight.value());
+    let widths = ends(|face| face.width).chain([NORMAL_WIDTH]);
+    let width = gap_around(widths, width).map_or(width, |(low, high)| {
+      if width > NORMAL_WIDTH {
+        high.next_down()
+      } else {
+        low + ((high - low) / 2.0).min(1.5 * FONTIQUE_WIDTH_STEP)
+      }
+    });
+    let weights = ends(|face| face.weight).chain(WEIGHT_TURNS);
+    let weight = gap_around(weights, weight).map_or(weight, |(low, high)| {
+      if weight > NORMAL_WEIGHT {
+        high.next_down()
+      } else {
+        low.next_up()
+      }
+    });
+    let style = match point.style {
+      FontStyle::Oblique(Some(angle)) => {
+        let angles = ends(|face| match face.slope {
+          Slope::Italic => (0.0, 0.0),
+          Slope::Oblique(low, high) => (low, high),
+        });
+        let gap = gap_around(angles.chain(ANGLE_TURNS), angle);
+        FontStyle::Oblique(Some(gap.map_or(angle, |(low, high)| {
+          if angle > FONTIQUE_OBLIQUE_THRESHOLD
+            || (-FONTIQUE_OBLIQUE_THRESHOLD..0.0).contains(&angle)
+          {
+            high.next_down()
+          } else {
+            low.next_up()
+          }
+        })))
+      }
+      style => style,
+    };
+    Attributes::new(FontWidth::from_ratio(width), style, FontWeight::new(weight))
+  }
+
+  fn registered_in_order(&self, selected: &[usize], at: Attributes) -> bool {
     selected
       .iter()
       .map(|&index| &self.faces[index])
       .filter(|face| matches!(face.state, State::Loaded(..)))
       .try_fold(0, |last, face| {
-        let at = at(face);
         let found = face.registered.iter().rfind(|(known, _)| *known == at);
         found.map(|&(_, serial)| serial).filter(|&next| next > last)
       })
@@ -483,23 +558,44 @@ impl DeclaredFaces {
     else {
       return;
     };
-    let best = Attributes::new(best.width(), best.style(), best.weight());
+    let best = attributes_of(best);
     let shared = self.faces.iter().enumerate().any(|(index, face)| {
       !selected.contains(&index)
         && face.family.eq_ignore_ascii_case(family)
         && face.registered.iter().any(|(known, _)| *known == best)
     });
-    if (!shared && self.registered_in_order(selected, |_| best))
-      || self.registered_in_order(selected, |face| face.nearest(desired))
-    {
+    if !shared && self.registered_in_order(selected, best) {
       return;
+    }
+    let Some(&first) = selected.first() else {
+      return;
+    };
+    let point = self.registration_point(family, self.faces[first].nearest(desired));
+    if self.registered_in_order(selected, point) {
+      return;
+    }
+    let mut own = 0;
+    for &index in selected {
+      let face = &mut self.faces[index];
+      let known = face.registered.len();
+      face.registered.retain(|(known, _)| *known != point);
+      if let State::Loaded(_, charmaps) = &face.state {
+        own += (known - face.registered.len()) * charmaps.len();
+      }
+    }
+    let at_point = |font: &&FontInfo| attributes_of(font) == point;
+    if own != 0 && registered.fonts().iter().filter(at_point).count() == own {
+      let id = registered.id();
+      font
+        .collection
+        .unregister_font(id, point.width, point.style, point.weight);
     }
     for &index in selected {
       let face = &mut self.faces[index];
       if let State::Loaded(blob, _) = &face.state {
         let blob = blob.clone();
         self.registrations += 1;
-        face.register_at(font, blob, face.nearest(desired), self.registrations);
+        face.register_at(font, blob, point, self.registrations);
       }
     }
   }
@@ -614,6 +710,8 @@ impl DeclaredFaces {
 #[cfg(test)]
 mod tests {
   use stylo::values::computed::font::{FontWeight as CssFontWeight, FontWidth as CssFontWidth};
+
+  use parley::fontique::{Collection, CollectionOptions, SourceCache};
 
   use super::*;
 
@@ -779,5 +877,206 @@ mod tests {
     assert!(ranged.covers('0') && ranged.covers('A') && ranged.covers('\u{0627}'));
     assert!(!ranged.covers('B') && !ranged.covers('/'));
     assert!(Face::new(face("Family")).covers('\u{10ffff}'));
+  }
+
+  const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
+
+  fn stretched(family: &str, low: f32, high: f32) -> FontFaceDescriptor {
+    let width = |percent: f32| CssFontWidth::from_percentage(percent / 100.0);
+    FontFaceDescriptor {
+      width: Some(ComputedFontWidthRange(width(low), width(high))),
+      ..face(family)
+    }
+  }
+
+  fn font_context() -> FontContext {
+    FontContext {
+      collection: Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: false,
+      }),
+      source_cache: SourceCache::default(),
+    }
+  }
+
+  fn blob() -> Blob<u8> {
+    Blob::new(std::sync::Arc::new(AHEM))
+  }
+
+  fn matched(
+    declared: &mut DeclaredFaces,
+    font: &mut FontContext,
+    desired: Attributes,
+  ) -> Vec<QueryFont> {
+    let selected = declared.select("Family", desired);
+    declared.match_as_declared(font, "Family", &selected, desired);
+    let id = font.collection.family_id("Family").expect("a loaded face");
+    let mut fonts = Vec::new();
+    query_fonts(font, &[id], desired, &mut fonts);
+    fonts
+  }
+
+  fn entries(font: &mut FontContext) -> usize {
+    let family = font.collection.family_by_name("Family");
+    family.expect("a loaded face").fonts().len()
+  }
+
+  #[test]
+  fn text_of_every_value_is_matched_as_declared_with_a_bounded_number_of_registrations() {
+    let oblique = |low, high| {
+      let angle = CssFontStyle::oblique;
+      sloped("Family", angle(low), angle(high))
+    };
+    let runs: Vec<Attributes> = (1..=1000_u16)
+      .map(|weight| attributes(f32::from(weight), FontStyle::Normal, 1.0))
+      .chain((-90..=90_i8).filter(|&angle| angle != 0).map(|angle| {
+        let style = FontStyle::Oblique(Some(f32::from(angle)));
+        attributes(400.0, style, 1.0)
+      }))
+      .chain(
+        (50..=200_u8)
+          .map(|percent| attributes(400.0, FontStyle::Normal, f32::from(percent) / 100.0)),
+      )
+      .collect();
+    let bold_oblique = FontFaceDescriptor {
+      weight: weighted("Family", 300.0, 800.0).weight,
+      ..oblique(-20.0, 40.0)
+    };
+    for (faces, bound) in [
+      (
+        vec![
+          weighted("Family", 400.0, 900.0),
+          weighted("Family", 900.0, 900.0),
+        ],
+        5,
+      ),
+      (
+        vec![
+          weighted("Family", 100.0, 900.0),
+          weighted("Family", 300.0, 300.0),
+          weighted("Family", 450.0, 700.0),
+          weighted("Family", 100.0, 100.0),
+        ],
+        18,
+      ),
+      (
+        vec![
+          oblique(-60.0, 60.0),
+          oblique(20.0, 20.0),
+          oblique(-5.0, -5.0),
+        ],
+        16,
+      ),
+      (
+        vec![
+          bold_oblique,
+          face("Family"),
+          weighted("Family", 700.0, 700.0),
+        ],
+        11,
+      ),
+      (
+        vec![
+          stretched("Family", 50.0, 200.0),
+          stretched("Family", 75.0, 75.0),
+          stretched("Family", 125.0, 150.0),
+        ],
+        15,
+      ),
+    ] {
+      let mut declared = DeclaredFaces::default();
+      let mut font = font_context();
+      let blobs: Vec<u64> = faces
+        .iter()
+        .map(|descriptor| {
+          let id = declared.declare(descriptor.clone());
+          let data = blob();
+          assert_eq!(declared.register(&mut font, id, data.clone()), 1);
+          data.id()
+        })
+        .collect();
+      let mut counts = [0; 3];
+      for count in &mut counts {
+        for &run in &runs {
+          let fonts = matched(&mut declared, &mut font, run);
+          let selected = declared.select("Family", run);
+          let expected: Vec<u64> = selected.iter().rev().map(|&index| blobs[index]).collect();
+          let found: Vec<u64> = fonts.iter().map(|font| font.blob.id()).collect();
+          assert_eq!(found[..expected.len()], expected, "{run:?} in {faces:?}");
+        }
+        *count = declared.registrations;
+      }
+      assert_eq!(counts[1], counts[2], "{faces:?}");
+      assert!(
+        counts[2] <= bound,
+        "{} registrations in {faces:?}",
+        counts[2]
+      );
+      assert!(entries(&mut font) <= counts[2]);
+    }
+  }
+
+  #[test]
+  fn a_correction_emboldens_no_weight_its_face_declares() {
+    for weight in [150.0, 201.0, 399.0, 850.0] {
+      let mut declared = DeclaredFaces::default();
+      let mut font = font_context();
+      for descriptor in [
+        weighted("Family", 100.0, 900.0),
+        weighted("Family", 100.0, 100.0),
+        weighted("Family", 900.0, 900.0),
+      ] {
+        let id = declared.declare(descriptor);
+        assert_eq!(declared.register(&mut font, id, blob()), 1);
+      }
+      let run = attributes(weight, FontStyle::Normal, 1.0);
+      let fonts = matched(&mut declared, &mut font, run);
+      assert_eq!(declared.registrations, 4, "{weight}");
+      assert!(!fonts[0].synthesis.embolden(), "{weight}");
+    }
+  }
+
+  #[test]
+  fn faces_loaded_against_their_order_keep_one_entry_each() {
+    let mut declared = DeclaredFaces::default();
+    let mut font = font_context();
+    let ids: Vec<FontFaceId> = (0..40).map(|_| declared.declare(face("Family"))).collect();
+    let regular = attributes(400.0, FontStyle::Normal, 1.0);
+    let mut last = Vec::new();
+    for &id in ids.iter().rev() {
+      let data = blob();
+      last.push(data.id());
+      assert_eq!(declared.register(&mut font, id, data), 1);
+      let fonts = matched(&mut declared, &mut font, regular);
+      let found: Vec<u64> = fonts.iter().map(|font| font.blob.id()).collect();
+      assert_eq!(found, last);
+      assert_eq!(entries(&mut font), last.len());
+    }
+  }
+
+  #[test]
+  fn a_correction_keeps_a_font_the_host_registered_in_the_family() {
+    let mut declared = DeclaredFaces::default();
+    let mut font = font_context();
+    let host = blob();
+    font.collection.register_fonts(
+      host.clone(),
+      Some(FontInfoOverride {
+        family_name: Some("Family"),
+        width: Some(FontWidth::NORMAL),
+        style: Some(FontStyle::Normal),
+        weight: Some(FontWeight::NORMAL),
+        ..FontInfoOverride::default()
+      }),
+    );
+    let ids = [face("Family"), face("Family")].map(|face| declared.declare(face));
+    for id in ids.into_iter().rev() {
+      assert_eq!(declared.register(&mut font, id, blob()), 1);
+    }
+    let before = declared.registrations;
+    let regular = attributes(400.0, FontStyle::Normal, 1.0);
+    let fonts = matched(&mut declared, &mut font, regular);
+    assert_eq!(declared.registrations, before + 2);
+    assert!(fonts.iter().any(|font| font.blob.id() == host.id()));
   }
 }
