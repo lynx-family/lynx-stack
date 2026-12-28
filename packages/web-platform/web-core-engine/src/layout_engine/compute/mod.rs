@@ -548,17 +548,16 @@ impl HoistedPass {
     block: &impl Fn(T::NodeId, &AbsoluteContainingBlock) -> AbsoluteContainingBlock,
   ) {
     let mut revision = tree.hoisted_revision(state, node);
-    let mut hoisted = tree.hoisted_children(state, node);
-    let mut done = 0;
-    loop {
-      let Some(child) = hoisted
-        .iter()
+    let listed = |state: &T::State, done: usize| {
+      tree
+        .hoisted_children(state, node)
+        .into_iter()
         .filter(|child| (from..to).contains(&child.via))
-        .nth(done)
-        .copied()
-      else {
-        return;
-      };
+        .skip(done)
+    };
+    let mut hoisted = listed(state, 0);
+    let mut done = 0;
+    while let Some(child) = hoisted.next() {
       lay_out_hoisted(
         tree,
         state,
@@ -571,7 +570,7 @@ impl HoistedPass {
       let current = tree.hoisted_revision(state, node);
       if current != revision {
         revision = current;
-        hoisted = tree.hoisted_children(state, node);
+        hoisted = listed(state, done);
       }
     }
   }
