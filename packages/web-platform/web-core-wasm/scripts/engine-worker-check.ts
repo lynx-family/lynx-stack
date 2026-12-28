@@ -45,7 +45,8 @@
 //   edits (`CardRequests`), drawn without a flush of the card's.
 // - What a card's two scripts tell each other is on no channel of the page. What
 //   needs the element is asked of the page and answered, and what the element
-//   sends the background script comes in the order of its calls.
+//   sends the background script comes in the order of its calls. Queries are
+//   answered in their order.
 // - A lazy component both scripts ask for is fetched and installed once, and
 //   drawn with its style sheet.
 // - `mainThreadModules`: read at the first line of a card, by default export and
@@ -251,6 +252,13 @@ lynx.getCoreContext().addEventListener('ask', ({ data }) => {
 })
 globalThis.lepus = () => new Promise((done) => lynx.getNativeApp().callLepusMethod('lepus', { called: true }, done))
 globalThis.query = () => new Promise((done) => lynx.createSelectorQuery().select('#drawn').fields({ id: true }, ({ id }) => done(id)).exec())
+globalThis.queries = () => new Promise((done) => {
+  const answers = []
+  for (const selector of ['#drawn', '#nothing', '#drawn', '#none']) {
+    const answered = () => { if (answers.push(selector) === 4) done(answers) }
+    lynx.createSelectorQuery().select(selector).invoke({ method: 'boundingClientRect', success: answered, fail: answered }).exec()
+  }
+})
 globalThis.native = () => new Promise((done) => NativeModules.bridge.call('ask', { a: 1 }, done))
 globalThis.running = true`,
   ),
@@ -1747,6 +1755,11 @@ async function checkScripts(): Promise<void> {
       received: [],
     },
     'an event each way, a call and a query of the background script are on no channel of the page',
+  );
+  same(
+    await inBackground(`queries()`),
+    ['#drawn', '#nothing', '#drawn', '#none'],
+    'queries are answered in their order, whether or not the page is asked',
   );
   await evaluate(
     `void (document.getElementById('scripts').onNativeModulesCall = (name, data, module) => Promise.resolve([name, data, module]))`,

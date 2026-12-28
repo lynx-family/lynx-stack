@@ -17,6 +17,11 @@
 // not do so for an endpoint without a reply, so the handlers of those throw
 // nothing: the realm reports what a card's code threw there.
 //
+// The answers of the queries leave in the order of the queries, as web-core's
+// do: a card may show or count them as they come. Here a rectangle is asked of
+// the page and a query that finds nothing is answered at once, so an answer
+// waits for those before it.
+//
 // No element of this runtime has a component id, since no function of the
 // Element PAPI here gives one. A query scoped to a component finds nothing and
 // is answered so, and an event for a component reaches nobody, which web-core
@@ -180,14 +185,19 @@ export function registerHandlers(rpc: Rpc, host: BackgroundHost): void {
 }
 
 function registerQueries(rpc: Rpc, host: BackgroundHost): void {
+  /** Settles once every query so far is answered. */
+  let answered: Promise<unknown> = Promise.resolve();
   const query = async <T>(
     operation: QueryOperation,
     token: NodeSelectToken,
     params: unknown,
-  ): Promise<T | undefined> =>
-    await host.request('queryNodes', { operation, token, params }) as
-      | T
-      | undefined;
+  ): Promise<T | undefined> => {
+    const before = answered;
+    const answer = host.request('queryNodes', { operation, token, params });
+    answered = Promise.allSettled([before, answer]).then(() => undefined);
+    await before;
+    return await answer as T | undefined;
+  };
 
   rpc.registerHandler(
     getFieldsEndpoint,
