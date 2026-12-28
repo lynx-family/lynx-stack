@@ -667,6 +667,36 @@ fn an_indented_nowrap_line_is_ellipsized_within_the_width_after_the_indent() {
 }
 
 #[test]
+fn the_ellipsis_of_a_nowrap_line_fits_in_the_style_of_the_run_it_ends() {
+  let large = RunStyle {
+    font_size: 20.0,
+    ..ahem_style()
+  };
+  let small = ahem_style();
+  let mut context = text_context();
+  for (items, cut, advance) in [
+    ([run(&large, "ab"), run(&small, "cccccc")], 0, 60.0),
+    ([run(&small, "abcdefg"), run(&large, "cc")], 3, 60.0),
+  ] {
+    let block = laid_out(
+      &mut context,
+      BlockStyle {
+        text_wrap: TextWrap::NoWrap,
+        overflow: TextOverflow::Ellipsis,
+        ..BlockStyle::default()
+      },
+      &items,
+      None,
+      Some(60.0),
+    );
+    assert_eq!(
+      (block.offset_map().cut_byte(), block.line_advance(0)),
+      (cut, advance)
+    );
+  }
+}
+
+#[test]
 fn content_widths_cover_words_and_boxes() {
   let style = ahem_style();
   let mut context = text_context();

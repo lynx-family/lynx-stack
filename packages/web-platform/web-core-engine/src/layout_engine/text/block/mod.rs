@@ -515,24 +515,38 @@ impl TextBlock {
     if self.style.overflow != TextOverflow::Ellipsis {
       return None;
     }
-    let cut_byte = map
-      .unit_to_byte(text, fit)
-      .unwrap_or_else(|| u32::try_from(text.len()).expect("text fits u32"));
-    let item = truncate::dots_item(&self.paragraph.content.block.ranges, cut_byte)?;
-    let dots = self.measure_dots(context, item);
-    let unit = truncate::clip_boundary(
-      &self.paragraph.natural,
-      0,
-      line,
-      &self.paragraph.content.block.text,
-      &self.paragraph.content.block.map,
-      &self.paragraph.content.block.boxes,
-      (width - dots).max(0.0),
-    );
+    let mut unit = fit;
+    let mut item = self.dots_item_at(unit)?;
+    loop {
+      let dots = self.measure_dots(context, item);
+      unit = unit.min(truncate::clip_boundary(
+        &self.paragraph.natural,
+        0,
+        line,
+        &self.paragraph.content.block.text,
+        &self.paragraph.content.block.map,
+        &self.paragraph.content.block.boxes,
+        (width - dots).max(0.0),
+      ));
+      let at_cut = self.dots_item_at(unit)?;
+      if at_cut == item {
+        break;
+      }
+      item = at_cut;
+    }
     Some(OverflowCut {
       unit,
       truncation_visible: false,
     })
+  }
+
+  fn dots_item_at(&self, unit: u32) -> Option<u32> {
+    let block = &self.paragraph.content.block;
+    let cut_byte = block
+      .map
+      .unit_to_byte(&block.text, unit)
+      .unwrap_or_else(|| u32::try_from(block.text.len()).expect("text fits u32"));
+    truncate::dots_item(&block.ranges, cut_byte)
   }
 
   fn measure_dots(&mut self, context: &mut TextContext, item: u32) -> f32 {
