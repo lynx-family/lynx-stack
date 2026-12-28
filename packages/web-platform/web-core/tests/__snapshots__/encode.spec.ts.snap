@@ -20,7 +20,7 @@ exports[`encodeCSS > imported scope and child rules, global=true, entry=undefine
 
 exports[`encodeCSS > keyframes-rule 1`] = `"@keyframes my-animation{from{opacity:0;}to{opacity:1;}}"`;
 
-exports[`encodeCSS > non ascii characters 1`] = `".class145[[data-status="complete"]]:before:not([l-e-name]){content:"✓ ";}"`;
+exports[`encodeCSS > non ascii characters 1`] = `".class145[data-status="complete"]:before:not([l-e-name]){content:"✓ ";}"`;
 
 exports[`encodeCSS > normal css 1`] = `".foo:not([l-e-name]){background:red;}"`;
 

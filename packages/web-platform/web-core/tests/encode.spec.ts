@@ -85,6 +85,26 @@ describe('RawStyleInfo', () => {
 });
 
 describe('legacy JSON CSS', () => {
+  test('should keep one pair of brackets around an attribute selector', () => {
+    const { styleContent } = loadStyleFromJSON(
+      {
+        '0': {
+          content: [],
+          rules: [{
+            sel: [[['.a', '[data-x="1"]'], [], [], []]],
+            decl: [['width', '1px']],
+          }],
+        },
+      },
+      true,
+      false,
+      false,
+      false,
+      false,
+    );
+    expect(styleContent).toBe('.a[data-x="1"]:not([l-e-name]){width:1px;}');
+  });
+
   test('should transform XElement aliases in lynx-tag selectors', () => {
     const styleInfo = {
       '0': {
@@ -575,6 +595,33 @@ describe('encodeCSS', () => {
       decode_style_info(buffer, undefined, true),
     );
     expect(decodedString.trim()).toMatchSnapshot();
+  });
+
+  test.each([
+    ['.a[data-x]', '.a[data-x]'],
+    ['.a[data-x=b]', '.a[data-x=b]'],
+    ['.a[data-x="1"]', '.a[data-x="1"]'],
+    [`.a[data-x='1']`, '.a[data-x="1"]'],
+    ['.a[data-x~="1"]', '.a[data-x~="1"]'],
+    ['.a[data-x|="1"]', '.a[data-x|="1"]'],
+    ['.a[data-x^="1"]', '.a[data-x^="1"]'],
+    ['.a[data-x$="1"]', '.a[data-x$="1"]'],
+    ['.a[data-x*="1"]', '.a[data-x*="1"]'],
+    ['.a[data-x="b" i]', '.a[data-x="b"i]'],
+    ['.a[data-x=b s]', '.a[data-x=b s]'],
+    ['.a[data-x="[1]"]', '.a[data-x="[1]"]'],
+    ['[data-x][data-y="1"]', '[data-x][data-y="1"]'],
+    ['.a[data-x="1"]:hover', '.a[data-x="1"]:hover'],
+    ['.a:not([data-x="1"])', '.a:not([data-x="1"])'],
+    ['.a:is([data-x],.b)', '.a:is([data-x],.b)'],
+    ['.a:where([data-x^="1"])', '.a:where([data-x^="1"])'],
+  ])('attribute selector %s', (selector, expected) => {
+    const buffer = encodeCSS({
+      '0': CSS.parse(`${selector} { width: 1px; }`).root,
+    });
+    expect(get_style_content(decode_style_info(buffer, undefined, true))).toBe(
+      `${expected}:not([l-e-name]){width:1px;}`,
+    );
   });
 
   test('complex combinator selector', () => {
