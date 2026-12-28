@@ -12,8 +12,9 @@
 //! child at the initial index of a scroll-view, list, swiper or viewpager with
 //! them. The file also tests, on the detached test element, which `style()`
 //! tests make the property that holds an `if()` depend on the font size (the
-//! cycle with `font-size`). Invalidation needs a document and is not tested
-//! here.
+//! cycle with `font-size`), and which properties a range in a `style()` test
+//! reads by following values that are names, including the cycles that this
+//! makes. Invalidation needs a document and is not tested here.
 
 use crate::lynx_anchor_positioning::computed;
 use cssparser::Parser as CssParser;
@@ -556,6 +557,226 @@ fn a_style_test_depends_on_the_font_size_only_to_compute_a_length() {
       "font-size"
     ),
     "12px"
+  );
+}
+
+fn assert_computed_in_both_orders(
+  sheet: &str,
+  declarations: &[&str],
+  property: &str,
+  expected: &str,
+) {
+  let mut declarations = declarations.to_vec();
+  for _ in 0..2 {
+    let text = declarations.join("; ");
+    assert_eq!(computed(sheet, &text, property), expected, "`{text}`");
+    declarations.reverse();
+  }
+}
+
+#[test]
+fn a_range_that_reads_its_own_property_through_a_value_is_a_cycle() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--x: --f",
+      "--f: if(style(--x > 1px): 12px; else: 14px)",
+      "width: var(--f, 20px)",
+    ],
+    "width",
+    "20px",
+  );
+}
+
+#[test]
+fn a_range_that_reads_its_own_property_through_var_is_a_cycle() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--a: --f",
+      "--f: if(style(var(--a) > 1px): 12px; else: 14px)",
+      "width: var(--f, 20px)",
+    ],
+    "width",
+    "20px",
+  );
+}
+
+#[test]
+fn a_range_operand_left_as_var_that_names_its_own_property_is_a_cycle() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--a: --f",
+      "--f: if(style((var(--a) > 1px) or (--q: var(--missing))): 12px; else: 14px)",
+      "width: var(--f, 20px)",
+    ],
+    "width",
+    "20px",
+  );
+}
+
+#[test]
+fn a_range_that_reads_its_own_property_through_several_values_is_a_cycle() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--x: --y",
+      "--y: --f",
+      "--f: if(style(--x > 1px): 12px; else: 14px)",
+      "width: var(--f, 20px)",
+    ],
+    "width",
+    "20px",
+  );
+}
+
+#[test]
+fn a_range_follows_names_to_a_value_in_every_declaration_order() {
+  let width = "width: var(--z, 20px)";
+  let test = "--z: if(style(--x > 1px): 12px; else: 14px)";
+  for declarations in [
+    &["--x: --y", "--y: 5px", test, width][..],
+    &["--x: --y", test, "--y: 5px", width],
+    &["--y: 5px", "--x: --y", test, width],
+    &["--x: --y", "--y: var(--w)", "--w: 5px", test, width],
+    &["--x: --y", "--w: 5px", test, "--y: var(--w)", width],
+    &["--w: 5px", test, "--x: --y", "--y: var(--w)", width],
+    &["--y: var(--w)", "--x: --y", test, "--w: 5px", width],
+  ] {
+    assert_computed_in_both_orders("", declarations, "width", "12px");
+  }
+}
+
+#[test]
+fn a_range_that_follows_a_name_to_a_font_relative_length_depends_on_the_font_size() {
+  for condition in [
+    "--x > 1px",
+    "1px < --x",
+    "(var(--x) > 1px) or (--q: var(--missing))",
+  ] {
+    let test = format!("--f: if(style({condition}): 12px; else: 14px)");
+    for values in [
+      &["--x: 1em"][..],
+      &["--x: --y", "--y: 1em"],
+      &["--x: --y", "--y: var(--w)", "--w: 1em"],
+    ] {
+      let mut declarations = values.to_vec();
+      declarations.extend([test.as_str(), "font-size: var(--f)"]);
+      assert_computed_in_both_orders("", &declarations, "font-size", "16px");
+    }
+  }
+  for values in [&["--x: 1em"][..], &["--x: --y", "--y: 1em"]] {
+    let mut declarations = values.to_vec();
+    declarations.push("font-size: if(style(--x > 1px): 12px; else: 14px)");
+    assert_computed_in_both_orders("", &declarations, "font-size", "12px");
+  }
+}
+
+#[test]
+fn a_range_in_font_size_follows_a_name_to_a_value_that_is_substituted() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--x: --f",
+      "--f: var(--g)",
+      "--g: 5px",
+      "font-size: if(style(--x > 1px): 12px; else: 14px)",
+    ],
+    "font-size",
+    "12px",
+  );
+}
+
+const APPLIES_DIRECTION_EARLY: &str = "@property --len { syntax: \"<length>\"; inherits: false; \
+                                       initial-value: 0px; }";
+
+#[test]
+fn a_range_in_a_property_applied_early_follows_names_to_unresolved_values() {
+  for (condition, expected) in [
+    ("--x > 1px", "rtl"),
+    ("--x > 9px", "ltr"),
+    ("(var(--x) > 1px) or (--q: var(--missing))", "rtl"),
+  ] {
+    assert_computed_in_both_orders(
+      APPLIES_DIRECTION_EARLY,
+      &[
+        "--len: 1lh",
+        "--x: --f",
+        "--f: var(--g)",
+        "--g: if(style((--len) or (2px > 1px)): 5px; else: 6px)",
+        &format!("direction: if(style({condition}): rtl; else: ltr)"),
+      ],
+      "direction",
+      expected,
+    );
+  }
+}
+
+#[test]
+fn a_cycle_through_a_value_is_false_in_a_property_applied_early() {
+  for condition in ["--x > 1px", "(var(--x) > 1px) or (--q: var(--missing))"] {
+    let f =
+      format!("--f: if(style((--len) or (2px > 1px)): if(style({condition}): 12px; else: 14px))");
+    let declarations = [
+      "--len: 1lh",
+      "--x: --f",
+      &f,
+      "direction: if(style(--x > 13px): rtl; else: ltr)",
+      "width: var(--f, 20px)",
+    ];
+    assert_computed_in_both_orders(APPLIES_DIRECTION_EARLY, &declarations, "direction", "rtl");
+    assert_computed_in_both_orders(APPLIES_DIRECTION_EARLY, &declarations, "width", "20px");
+  }
+}
+
+#[test]
+fn a_var_left_in_a_test_is_a_cycle_in_a_property_applied_early() {
+  for condition in [
+    "(var(--f) > 1px) or (--q: var(--missing))",
+    "(var(--x) > 1px) or (--q: var(--missing))",
+    "--q: var(--f)",
+  ] {
+    let f =
+      format!("--f: if(style((--len) or (2px > 1px)): if(style({condition}): 12px; else: 14px))");
+    let declarations = [
+      "--len: 1lh",
+      "--x: var(--f)",
+      &f,
+      "direction: if(style(--f > 13px): rtl; else: ltr)",
+      "width: var(--f, 20px)",
+    ];
+    assert_computed_in_both_orders(APPLIES_DIRECTION_EARLY, &declarations, "direction", "rtl");
+    assert_computed_in_both_orders(APPLIES_DIRECTION_EARLY, &declarations, "width", "20px");
+  }
+}
+
+#[test]
+fn names_that_only_name_each_other_have_no_value_in_a_range() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--x: --y",
+      "--y: --x",
+      "--z: if(style(--x > 1px): 12px; else: 14px)",
+      "width: var(--z, 20px)",
+    ],
+    "width",
+    "14px",
+  );
+}
+
+#[test]
+fn a_test_for_a_value_does_not_follow_a_name() {
+  assert_computed_in_both_orders(
+    "",
+    &[
+      "--x: --f",
+      "--f: if(style(--x: --f): 12px; else: 14px)",
+      "width: var(--f, 20px)",
+    ],
+    "width",
+    "12px",
   );
 }
 
