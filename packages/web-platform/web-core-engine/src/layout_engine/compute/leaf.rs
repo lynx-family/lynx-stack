@@ -40,6 +40,10 @@ pub fn compute_leaf_layout<Style: CoreStyle>(
 }
 
 #[allow(clippy::too_many_lines)]
+#[expect(
+  clippy::float_cmp,
+  reason = "the clamp returns its input unless a limit applies"
+)]
 pub(crate) fn compute_leaf_layout_with_measurement<Style, Measure>(
   input: LayoutInput,
   style: &Style,
@@ -127,11 +131,12 @@ where
     ),
   );
 
-  let measurement = if let Some(contents) = contained.all() {
-    LeafMetrics::new(contents)
-  } else {
+  let mut measure_contents = |known_dimensions, available_space| {
+    if let Some(contents) = contained.all() {
+      return LeafMetrics::new(contents);
+    }
     let mut measurement = measure(LeafMeasureInput::new(
-      measure_known_dimensions,
+      known_dimensions,
       available_space,
       input.goal,
     ));
@@ -145,6 +150,28 @@ where
     }
     measurement
   };
+  let mut measurement = measure_contents(measure_known_dimensions, available_space);
+  let originally_indefinite = Size::new(node_size.width.is_none(), node_size.height.is_none());
+  if requires_known_measurement
+    && originally_indefinite.width
+    && measurement_axis != Some(RequestedAxis::Horizontal)
+  {
+    let measured_width = measurement.size.width.max(0.0) + padding_border_size.width;
+    let limited_width =
+      clamp(measured_width, min_size.width, max_size.width).max(padding_border_size.width);
+    if limited_width != measured_width {
+      node_size.width = Some(limited_width);
+      let content_width = limited_width - padding_border_size.width;
+      measure_known_dimensions.width = Some(content_width);
+      measurement = measure_contents(
+        measure_known_dimensions,
+        Size::new(
+          AvailableSpace::Definite(content_width),
+          available_space.height,
+        ),
+      );
+    }
+  }
   let measured_content = measurement.size;
   debug_assert!(
     measured_content.width.is_finite() && measured_content.height.is_finite(),
@@ -155,7 +182,6 @@ where
     measured_content.width.max(0.0) + padding_border_size.width,
     measured_content.height.max(0.0) + padding_border_size.height,
   );
-  let originally_indefinite = Size::new(node_size.width.is_none(), node_size.height.is_none());
   node_size = clamp_resolved_size(
     node_size.or(measured_border_box.map(Some)),
     input.known_dimensions,

@@ -1489,3 +1489,73 @@ pub(super) fn assert_size(actual: Size<f32>, expected: Size<f32>) {
   assert_close(actual.width, expected.width);
   assert_close(actual.height, expected.height);
 }
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Limits {
+  pub(super) size: Size<Option<f32>>,
+  pub(super) min: Size<Option<f32>>,
+  pub(super) max: Size<Option<f32>>,
+}
+
+impl Limits {
+  pub(super) const NONE: Self = Self {
+    size: Size::NONE,
+    min: Size::NONE,
+    max: Size::NONE,
+  };
+
+  pub(super) const fn size(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let size = Size::new(width, height);
+    Self { size, ..self }
+  }
+
+  pub(super) const fn min(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let min = Size::new(width, height);
+    Self { min, ..self }
+  }
+
+  pub(super) const fn max(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let max = Size::new(width, height);
+    Self { max, ..self }
+  }
+
+  pub(super) fn turned(self) -> Self {
+    let turned = |size: Size<Option<f32>>| Size::new(size.height, size.width);
+    Self {
+      size: turned(self.size),
+      min: turned(self.min),
+      max: turned(self.max),
+    }
+  }
+
+  pub(super) fn style(self) -> TestStyle {
+    let size = |value: Option<f32>| value.map_or_else(size_auto, size_px);
+    let max = |value: Option<f32>| value.map_or_else(max_none, max_px);
+    TestStyle {
+      size: Size::new(size(self.size.width), size(self.size.height)),
+      min_size: Size::new(size(self.min.width), size(self.min.height)),
+      max_size: Size::new(max(self.max.width), max(self.max.height)),
+      ..TestStyle::default()
+    }
+  }
+}
+
+pub(super) fn wrapping_text(input: LeafMeasureInput) -> LeafMetrics {
+  let width = input
+    .known_dimensions
+    .width
+    .unwrap_or(match input.available_space.width {
+      AvailableSpace::Definite(width) => width.min(200.0),
+      AvailableSpace::MinContent => 10.0,
+      AvailableSpace::MaxContent => 200.0,
+    });
+  LeafMetrics::new(Size::new(width, (200.0 / width).ceil() * 10.0))
+}
+
+pub(super) fn vertical_text(mut input: LeafMeasureInput) -> LeafMetrics {
+  let (known, available) = (input.known_dimensions, input.available_space);
+  input.known_dimensions = Size::new(known.height, known.width);
+  input.available_space = Size::new(available.height, available.width);
+  let transposed = wrapping_text(input);
+  LeafMetrics::new(Size::new(transposed.size.height, transposed.size.width))
+}

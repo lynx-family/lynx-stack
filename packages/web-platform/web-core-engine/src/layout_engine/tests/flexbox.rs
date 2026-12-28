@@ -3967,46 +3967,6 @@ fn overflowing_distributed_alignment_falls_back_to_the_start_edge() {
   }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct Limits {
-  size: Size<Option<f32>>,
-  min: Size<Option<f32>>,
-  max: Size<Option<f32>>,
-}
-
-impl Limits {
-  const NONE: Self = Self {
-    size: Size::NONE,
-    min: Size::NONE,
-    max: Size::NONE,
-  };
-
-  const fn size(self, width: Option<f32>, height: Option<f32>) -> Self {
-    let size = Size::new(width, height);
-    Self { size, ..self }
-  }
-
-  const fn min(self, width: Option<f32>, height: Option<f32>) -> Self {
-    let min = Size::new(width, height);
-    Self { min, ..self }
-  }
-
-  const fn max(self, width: Option<f32>, height: Option<f32>) -> Self {
-    let max = Size::new(width, height);
-    Self { max, ..self }
-  }
-
-  fn style(self) -> TestStyle {
-    let size = |value: Option<f32>| value.map_or_else(size_auto, size_px);
-    TestStyle {
-      size: self.size.map(size),
-      min_size: self.min.map(size),
-      max_size: self.max.map(|value| value.map_or_else(max_none, max_px)),
-      ..TestStyle::default()
-    }
-  }
-}
-
 const LIMITED_RATIO_LEAVES: [(Limits, Size<f32>); 13] = [
   (Limits::NONE.max(None, Some(25.0)), Size::new(50.0, 25.0)),
   (Limits::NONE.min(None, Some(100.0)), Size::new(200.0, 100.0)),
@@ -4148,27 +4108,6 @@ fn a_ratio_leaf_answers_one_axis_with_the_size_it_commits() {
   }
 }
 
-fn wrapping_text(input: LeafMeasureInput) -> LeafMetrics {
-  let width = input
-    .known_dimensions
-    .width
-    .unwrap_or(match input.available_space.width {
-      AvailableSpace::Definite(width) => width.min(200.0),
-      AvailableSpace::MinContent => 10.0,
-      AvailableSpace::MaxContent => 200.0,
-    });
-  LeafMetrics::new(Size::new(width, (200.0 / width).ceil() * 10.0))
-}
-
-fn vertical_text(input: LeafMeasureInput) -> LeafMetrics {
-  let transposed = wrapping_text(LeafMeasureInput {
-    known_dimensions: Size::new(input.known_dimensions.height, input.known_dimensions.width),
-    available_space: Size::new(input.available_space.height, input.available_space.width),
-    ..input
-  });
-  LeafMetrics::new(Size::new(transposed.size.height, transposed.size.width))
-}
-
 #[test]
 fn an_item_is_measured_at_its_limited_cross_size() {
   let cases = [
@@ -4230,12 +4169,7 @@ fn an_item_is_measured_at_its_limited_cross_size() {
         tree.layout(item).size
       };
       let row = {
-        let turned = |size: Size<Option<f32>>| Size::new(size.height, size.width);
-        let limits = Limits {
-          size: turned(limits.size),
-          min: turned(limits.min),
-          max: turned(limits.max),
-        };
+        let limits = limits.turned();
         let mut tree = TestTree::default();
         let mut style = limits.style();
         style.margin.top = margin_px(margin);
@@ -4433,5 +4367,51 @@ fn a_ratio_item_keeps_the_natural_ratio_when_its_ratio_is_auto() {
     let root = flex_container(&mut tree, container, &[picture]);
     definite_layout(&tree, root, 300.0, 300.0);
     assert_eq!(tree.layout(picture).size, Size::new(100.0, 50.0));
+  }
+}
+
+#[test]
+fn a_leaf_measures_its_content_at_its_limited_width() {
+  let cases = [
+    (AvailableSpace::MaxContent, Limits::NONE, [200.0, 10.0]),
+    (
+      AvailableSpace::MaxContent,
+      Limits::NONE.max(Some(50.0), None),
+      [50.0, 40.0],
+    ),
+    (
+      AvailableSpace::MaxContent,
+      Limits::NONE.min(Some(250.0), None),
+      [250.0, 10.0],
+    ),
+    (AvailableSpace::MinContent, Limits::NONE, [10.0, 200.0]),
+    (
+      AvailableSpace::MinContent,
+      Limits::NONE.min(Some(50.0), None),
+      [50.0, 40.0],
+    ),
+  ];
+  for (available, limits, [width, height]) in cases {
+    let mut tree = TestTree::default();
+    let leaf = tree.push_measured_leaf(limits.style(), wrapping_text);
+    let space = Size::new(available, AvailableSpace::MaxContent);
+    let measured = |axis| {
+      tree.compute_layout(
+        leaf,
+        LayoutInput::measure(Size::NONE, Size::NONE, space, axis),
+      )
+    };
+    let committed = perform_layout(&tree, leaf, Size::NONE, space);
+    let expected = Size::new(width, height);
+    assert_eq!(
+      (
+        measured(RequestedAxis::Horizontal).size.width,
+        measured(RequestedAxis::Vertical).size.height,
+        measured(RequestedAxis::Both).size,
+        committed.size,
+      ),
+      (width, height, expected, expected),
+      "{available:?} {limits:?}"
+    );
   }
 }
