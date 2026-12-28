@@ -23,7 +23,6 @@
     "text-field.ts",
     "frame.ts",
     "compile.ts",
-    "background.ts",
     "card-host.ts",
     "globals.d.ts",
     "i18n.ts",

@@ -41,7 +41,7 @@ import type {
   SectionMessage,
   TransferableResponse,
 } from '@lynx-js/web-core/decode-worker/client';
-import type { BundleSections } from './protocol.ts';
+import type { BundleSections, LoadedBundle, Transferring } from './protocol.ts';
 
 const RAW_SECTIONS = [
   TemplateSectionLabel.StyleInfo,
@@ -50,12 +50,6 @@ const RAW_SECTIONS = [
 ] as const;
 
 type Raw = (typeof RAW_SECTIONS)[number];
-
-/** A bundle taken apart: what the engine reads, and a blob URL for each background script by its path. */
-export interface LoadedBundle {
-  sections: BundleSections;
-  manifest: Record<string, string>;
-}
 
 interface Load {
   bundle: LoadedBundle;
@@ -236,4 +230,23 @@ export async function decodeBundle(
   );
   revokeScripts(bundle);
   return bundle.sections;
+}
+
+/**
+ * What the listeners of the `fetch` event of `host` give for the absolute
+ * `url` a background script loads, as web-core's handler answers it: nothing
+ * when none responds.
+ */
+export async function viewFetchEvent(
+  host: EventTarget,
+  url: string,
+): Promise<Transferring> {
+  try {
+    const answer = dispatchFetchEvent(host, new Request(url));
+    if (answer === undefined) return { data: undefined };
+    const { response, transfer } = await answer;
+    return { data: { response }, transfer };
+  } catch (error) {
+    return { data: { error: (error as Error).message } };
+  }
 }

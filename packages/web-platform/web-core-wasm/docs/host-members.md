@@ -64,7 +64,7 @@ Status values:
 | `hasStyleSheet`     | implemented: `hasStyleSheet`. True for the bundle's own sheet's URL and for the URL of each named sheet of an installed container (`src/bundle/section_url.rs`), resolved against the page's base URL.                                          |
 | `adoptStyleSheet`   | implemented: `adoptStyleSheet`, which mounts the named sheet the URL names. The bundle's own, and one whose rules a container's `StyleInfo` has, are already mounted. A `shadowRoot` argument, a frame's in the shared modules, is unsupported. |
 | `preloadStyleSheet` | inert: a container's sheets are in memory once it is installed, so there is nothing to request ahead.                                                                                                                                           |
-| `replaceStyleSheet` | implemented by the page (`ts/runtime/entry-style.ts`, "Loads" below): the CSS hot update of the card, after the call has returned. One that names another bundle warns and does nothing.                                                        |
+| `replaceStyleSheet` | implemented by the engine's Worker (`ts/engine-worker/entry-style.ts`, "Loads" below): the CSS hot update of the card, after the call has returned. One that names another bundle warns and does nothing.                                       |
 
 ### Scripts, timers, frames, the background thread
 
@@ -79,7 +79,7 @@ Status values:
 | `reportScriptError`                           | implemented: `warn` to the console; `error` and `fatal` to the page, where the instance dispatches web-core's `error` event with file name `lepus.js` and the reported value itself as `error`. Nothing ends.                                                                                                                                                                                                                                                                           |
 | `setSourceMapRelease`                         | implemented: the `release` of every later `error` event of the main-thread script, as web-core's `_SetSourceMapRelease` sets it.                                                                                                                                                                                                                                                                                                                                                        |
 | `logScriptMessage`                            | implemented: the Worker's console method of that name. A card's `console` does not come here: it is the Worker's own (`ts/shared/diagnostics.ts`), so its arguments are not made into text.                                                                                                                                                                                                                                                                                             |
-| `background`                                  | implemented: the card's background thread as functions that post to the page ("The background thread" below). A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                                                              |
+| `background`                                  | implemented: the card's background thread as functions that call its Worker ("The background thread" below). A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                                                               |
 | `initData`, `globalProps`, `initialProcessor` | implemented: the element's init data and global props as JSON text, and an empty processor name, each handed over once.                                                                                                                                                                                                                                                                                                                                                                 |
 | `nativeModuleEsmsBeforeEntry`                 | implemented: `undefined`, since there are no native-module ES modules.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -100,12 +100,17 @@ unsupported.
 
 `background` (above) answers the card's background thread as functions
 (`ts/shared/background-calls.ts`). The thread is web-core's Worker, which has a
-host of its own: no built-in of `ts/builtins` runs there. Each function posts a
-`background` message (`ts/engine-realm/background.ts`), and the page speaks to it
-through the endpoints of `@lynx-js/web-core/endpoints`, over one `Rpc` per card
-(`ts/runtime/background-thread.ts`). What the Worker asks is answered by
-`ts/runtime/background-handlers.ts`, which sends the realm a message, or a request
-(`CardRequests` in `ts/runtime/protocol.ts`) where it needs the answer.
+host of its own: no built-in of `ts/builtins` runs there. The page owns
+that Worker and starts the card in it (`startBackground`,
+`ts/runtime/background-thread.ts`), and `start` brings the engine's Worker the end
+of the card's channel. So each function calls the thread itself, through the
+endpoints of `@lynx-js/web-core/endpoints`, over one `Rpc` per card
+(`ts/engine-worker/background-thread.ts`), and no message between the card's two
+scripts passes the page. What the background Worker asks is answered by
+`ts/engine-worker/background-handlers.ts`: by a call into the realm in its turn
+(`CardCalls` in `ts/engine-realm/card-host.ts`), from the engine's Worker (the
+containers, the animation frames), or by the page, for what needs the element
+(`PageRequests` in `ts/runtime/protocol.ts`, `ts/runtime/page-requests.ts`).
 
 ## Card features this excludes
 
@@ -161,17 +166,17 @@ go to the engine with `start`.
   URL waits for the end of the first. No bundle is kept after its load.
 - **A container** (`fetchResource` here; `lynx.fetchBundle` and
   `lynx.QueryComponent` in the background thread) is fetched and installed once per
-  view, whichever thread asks (`ts/runtime/containers.ts`). The realm asks with
-  `loadBundle` and `bundleLoaded` answers. `CardRequests.installContainer` gives the
+  view, whichever thread asks (`ts/engine-worker/containers.ts`). The page fetches it
+  (`PageRequests.loadBundle`) and transfers its sections. `CardCalls.installContainer` gives the
   engine the sections, which mounts the `StyleInfo` for the whole page, keeps the
   main-thread bodies and the named style sheets by URL, and flushes, and `updateBTSChunk` gives the Worker the blob URLs under the name
   the script used; only then is either thread answered. A fetched URL answers `true`
   from then on, for the life of the view. The card's own URL counts as fetched from
   the start. A failure is not remembered. A file that is no bundle is a failed load.
-- **A CSS hot update** (`replaceStyleSheet`) has the bytes already, so the page posts
-  the worker a `load` under the card's URL with a response made of them
+- **A CSS hot update** (`replaceStyleSheet`) (`ts/engine-worker/entry-style.ts`) has the bytes already, so the page, which is sent
+  them (`PageRequests.decodeBundle`), posts the worker a `load` under the card's URL with a response made of them
   (`decodeBundle`): nothing is fetched and no `fetch` event dispatched, and the updates
-  of a view apply in the order of their calls. `CardRequests.replaceEntrySheet` gives the
+  of a view apply in the order of their calls. `CardCalls.replaceEntrySheet` gives the
   engine the `StyleInfo` section and flushes. The blob URLs of such a bundle are revoked
   at once.
 - **A background script** is loaded by the Worker, from its blob URL or, a split

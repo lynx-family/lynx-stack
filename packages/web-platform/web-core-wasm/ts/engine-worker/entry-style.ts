@@ -8,13 +8,15 @@
 // `@lynx-js/css-extract-webpack-plugin` encodes all the CSS of a template into
 // a bundle of its own and calls the function once per changed CSS id, each time
 // with that bundle, so the whole sheet of the entry is replaced and a repeated
-// bundle is applied once. The decode worker takes the bundle apart like one
-// that was fetched; the engine reads its `StyleInfo`, puts the sheet at the
-// place of the card's own and flushes. That happens after the call has
+// bundle is applied once. The page has the document's decode worker take the
+// bundle apart like one that was fetched (`PageRequests.decodeBundle`); the
+// engine reads its `StyleInfo`, puts the sheet at the place of the card's own
+// and flushes. That happens after the call has
 // returned, so a failure is reported on the console and not thrown.
 //
 // The updates of a view apply in the order of their calls: the loads of one URL
-// run one after another (`resource-loader.ts`), and all are of the card's.
+// run one after another (`ts/runtime/resource-loader.ts`), and all are of the
+// card's.
 //
 // As in web-core, an update of the other kind than the card's (`isLazy`) or
 // without `StyleInfo` is left out: the hot update runtime does not know on web
@@ -22,18 +24,23 @@
 // The engine keeps no handle of a lazy bundle's sheet (`containers.ts`), so an
 // update that names one is refused.
 
-import type { EngineCard } from './engine-worker.ts';
-import type { BundleSections } from './protocol.ts';
-import { decodeBundle } from './resource-loader.ts';
+import type { CardProgram } from '../engine-realm/card-host.ts';
+import type { BundleSections, StartMessage } from '../runtime/protocol.ts';
 
 function isLazy({ config }: BundleSections): boolean {
   return (JSON.parse(config ?? '{}') as { isLazy?: string }).isLazy === 'true';
 }
 
+export interface EntryStyleHost {
+  decode(bytes: Uint8Array): Promise<BundleSections>;
+  readonly request: CardProgram['request'];
+}
+
 export class EntryStyle {
   readonly #cardUrl: string;
-  readonly #engine: Pick<EngineCard, 'request'>;
-  #lazy = false;
+  readonly #baseUrl: string;
+  readonly #host: EntryStyleHost;
+  readonly #lazy: boolean;
   /** The bundle of the last update that applied. */
   #applied: string | undefined;
   /** The bundle of the last update asked for, until it turns out not to apply. */
@@ -41,14 +48,14 @@ export class EntryStyle {
   /** The lazy bundles whose update was refused. */
   readonly #refused = new Set<string>();
 
-  constructor(cardUrl: string, engine: Pick<EngineCard, 'request'>) {
+  constructor(
+    { cardUrl, baseUrl, bundle }: StartMessage,
+    host: EntryStyleHost,
+  ) {
     this.#cardUrl = cardUrl;
-    this.#engine = engine;
-  }
-
-  /** Takes the card's own bundle. */
-  adopt(card: BundleSections): void {
-    this.#lazy = isLazy(card);
+    this.#baseUrl = baseUrl;
+    this.#host = host;
+    this.#lazy = isLazy(bundle);
   }
 
   /** Replaces the card's style sheet with that of a bundle in base64. */
@@ -74,16 +81,16 @@ export class EntryStyle {
 
   #isCard(entry: string): boolean {
     return entry === '__Card__'
-      || (URL.canParse(entry, document.baseURI)
-        && new URL(entry, document.baseURI).href === this.#cardUrl);
+      || (URL.canParse(entry, this.#baseUrl)
+        && new URL(entry, this.#baseUrl).href === this.#cardUrl);
   }
 
   async #apply(bundle: string): Promise<void> {
     const bytes = Uint8Array.from(atob(bundle), (char) => char.charCodeAt(0));
-    const sections = await decodeBundle(this.#cardUrl, bytes);
+    const sections = await this.#host.decode(bytes);
     const { styleInfo } = sections;
     if (styleInfo === undefined || isLazy(sections) !== this.#lazy) return;
-    await this.#engine.request('replaceEntrySheet', styleInfo);
+    await this.#host.request('replaceEntrySheet', styleInfo);
     this.#applied = bundle;
   }
 }

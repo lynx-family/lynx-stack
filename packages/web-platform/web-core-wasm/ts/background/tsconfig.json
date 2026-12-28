@@ -13,5 +13,5 @@
     "rootDir": "..",
     "outDir": "../../dist/types",
   },
-  "files": ["index.ts"],
+  "files": ["index.ts", "end-card.ts", "../shared/background-end.ts"],
 }

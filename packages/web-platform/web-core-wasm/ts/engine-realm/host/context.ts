@@ -46,6 +46,8 @@ export interface EngineContext {
   commitScheduled: boolean;
   engineEventsScheduled: boolean;
   postFlush(bytes: Uint8Array | undefined): void;
+  /** The engine or the program failed: nothing more is run of the card. */
+  failed: boolean;
   /** The card is closed, and its engine is freed. */
   ended: boolean;
 }
@@ -65,6 +67,7 @@ export const context: EngineContext = {
   commitScheduled: false,
   engineEventsScheduled: false,
   postFlush: () => {},
+  failed: false,
   ended: false,
 };
 

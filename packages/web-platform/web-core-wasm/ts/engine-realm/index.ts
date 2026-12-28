@@ -14,10 +14,11 @@
 //
 // `start` carries the bundle's sections. The engine decodes them once and mounts
 // its sheets; then the realm is evaluated and boots: the card's entry runs, the
-// BTS is started and the first screen is flushed. The page's answers to a load,
-// to `boundingClientRect`, to a UI method it runs and to a call of the BTS
-// arrive outside the queue, each an entry of its own, because what waits in the
-// queue may wait for them.
+// BTS is started and the first screen is flushed. The page's answers to
+// `boundingClientRect` and to a UI method it runs, a container that is loaded
+// and what the BTS answers arrive outside the queue, each an entry of its own,
+// because what waits in the queue may wait for them. What the BTS or the page
+// asks of the script (`request`) takes its turn.
 //
 // The engine scrolls. The page sends each pointer and wheel event, which writes
 // nothing: what moved is flushed in the next frame, and each frame moves on
@@ -43,11 +44,8 @@
 
 import type { Engine } from '../engine/web_core_wasm.js';
 import type {
-  BackgroundTookMessage,
-  BundleLoadedMessage,
   ElementRectResultMessage,
   FontLoad,
-  MainToEngine,
   MethodAnsweredMessage,
   PictureEvent,
   RequestMessage,
@@ -58,13 +56,11 @@ import type {
 } from '../runtime/protocol.ts';
 import { describe } from '../shared/describe.ts';
 import { toMessageTime } from '../shared/message-time.ts';
-import { backgroundTook } from './background.ts';
-import type { CardProgram } from './card-host.ts';
+import type { CardCalls, CardProgram, ProgramMessage } from './card-host.ts';
 import { reportToField } from './text-field.ts';
 import { context, engineTime } from './host/context.ts';
 import { installI18n, updateI18nResources } from './i18n.ts';
 import {
-  bundleLoaded,
   deliverIntersections,
   dispatchExposureRecords,
   dispatchRouted,
@@ -126,9 +122,19 @@ function requestFonts(): void {
   }
 }
 
+/** What ends each request that has no answer yet, without a value. */
+const unanswered = new Set<() => void>();
+
+function endRequests(): void {
+  for (const end of unanswered) end();
+  unanswered.clear();
+}
+
 function fail(error: unknown): void {
   if (failed || ended) return;
   failed = true;
+  context.failed = true;
+  endRequests();
   const { message, stack } = describe(error);
   post({ type: 'error', message, stack });
 }
@@ -266,6 +272,8 @@ async function create(viewport: Viewport): Promise<Engine> {
 
 async function start(message: StartMessage): Promise<void> {
   const created = await create(message.viewport);
+  await cardHost.loadFonts(message.fonts);
+  if (ended) return;
   for (const alias of message.fonts) {
     created.registerFont(alias, cardHost.fontFile(alias));
   }
@@ -298,18 +306,30 @@ async function start(message: StartMessage): Promise<void> {
     message.screen.pixelHeight,
   );
   const evaluated = await import('./realm.ts');
+  await cardHost.modulesLoaded();
   if (ended) return;
   realm = evaluated;
   await realm.boot(text);
 }
 
 type Queued = Exclude<
-  MainToEngine,
-  | BundleLoadedMessage
-  | ElementRectResultMessage
-  | MethodAnsweredMessage
-  | BackgroundTookMessage
+  ProgramMessage,
+  ElementRectResultMessage | MethodAnsweredMessage | RequestMessage
 >;
+
+/** Runs `run` with the fonts of `aliases` in the engine's memory: now, when they are there. */
+function withFonts(
+  aliases: readonly string[],
+  run: () => void,
+): void | Promise<void> {
+  const loading = cardHost.loadFonts(aliases);
+  if (loading === undefined) run();
+  else {
+    return loading.then(() => {
+      if (!ended) run();
+    });
+  }
+}
 
 /** Answers once the BTS has taken the data, which what comes after this message does not wait for. */
 function updateData({ id, data, processorName }: UpdateDataMessage): void {
@@ -325,22 +345,26 @@ function handle(message: Queued): void | Promise<void> {
   switch (message.type) {
     case 'fontAnswer': {
       const { key, alias } = message;
-      if (alias === null) live().failFontLoad(key);
-      else live().answerFontLoad(key, alias, cardHost.fontFile(alias));
-      postFlush(live().flush());
-      return;
-    }
-    case 'fallbackAnswer':
-      for (const alias of message.aliases) {
-        live().addFallbackFont(message.key, alias, cardHost.fontFile(alias));
-      }
-      post({
-        type: 'fallbackAnswered',
-        key: message.key,
-        missing: live().answerFallback(message.key),
+      return withFonts(alias === null ? [] : [alias], () => {
+        if (alias === null) live().failFontLoad(key);
+        else live().answerFontLoad(key, alias, cardHost.fontFile(alias));
+        postFlush(live().flush());
       });
-      postFlush(live().flush());
-      return;
+    }
+    case 'fallbackAnswer': {
+      const { key, aliases } = message;
+      return withFonts(aliases, () => {
+        for (const alias of aliases) {
+          live().addFallbackFont(key, alias, cardHost.fontFile(alias));
+        }
+        post({
+          type: 'fallbackAnswered',
+          key,
+          missing: live().answerFallback(key),
+        });
+        postFlush(live().flush());
+      });
+    }
     case 'start':
       return start(message);
     case 'resize':
@@ -432,17 +456,8 @@ function handle(message: Queued): void | Promise<void> {
     case 'updateI18nResources':
       updateI18nResources(message.resources, message.options);
       return;
-    case 'contextEvent':
-      liveRealm().receiveContextEvent(message.event);
-      return;
-    case 'backgroundExposure':
-      liveRealm().switchExposure(message.on, message.sendEvent);
-      return;
-    case 'intersectionCommand':
-      liveRealm().intersectionObserverCommand(message.command);
-      return;
-    case 'request':
-      void answer(message);
+    case 'sendToBackground':
+      cardHost.background()[message.call](message.name, message.data);
       return;
   }
 }
@@ -452,13 +467,38 @@ function scrollBy(used: boolean): void {
   if (used) requestFrame();
 }
 
-/** Makes the call at once and answers when its value has settled, which the next message does not wait for. */
+const request: CardProgram['request'] = (call, ...args) => {
+  if (failed || ended) return Promise.resolve(undefined);
+  return new Promise((resolve, reject) => {
+    const end = (): void => {
+      resolve(undefined);
+    };
+    unanswered.add(end);
+    inTurn(() => {
+      engine?.syncClock(engineTime());
+      const run = async (): Promise<unknown> => {
+        const calls = liveRealm().requests as unknown as Record<
+          string,
+          (...given: unknown[]) => unknown
+        >;
+        return calls[call]!(...args);
+      };
+      run().then(resolve as (value: unknown) => void, reject).finally(() => {
+        unanswered.delete(end);
+      });
+    });
+  });
+};
+
+/** Answers a request of the page. */
 async function answer({ id, call, args }: RequestMessage): Promise<void> {
   let failed = false;
   let value: unknown;
   try {
-    const run = liveRealm().requests[call] as (...given: unknown[]) => unknown;
-    value = await run(...args);
+    value = await (request as (
+      call: keyof CardCalls,
+      ...given: unknown[]
+    ) => Promise<unknown>)(call, ...args);
   } catch (error) {
     failed = true;
     value = error;
@@ -466,19 +506,16 @@ async function answer({ id, call, args }: RequestMessage): Promise<void> {
   post({ type: 'answer', id, failed, value });
 }
 
-function receive(message: MainToEngine): void {
+function receive(message: ProgramMessage): void {
   switch (message.type) {
-    case 'bundleLoaded':
-      if (!failed) bundleLoaded(message);
-      return;
     case 'elementRectResult':
       if (!failed) elementRectAnswered(message);
       return;
     case 'methodAnswered':
       if (!failed) methodAnswered(message);
       return;
-    case 'backgroundTook':
-      if (!failed) backgroundTook(message);
+    case 'request':
+      void answer(message);
       return;
     default:
       inTurn(() => {
@@ -490,10 +527,12 @@ function receive(message: MainToEngine): void {
 
 export const card: CardProgram = {
   receive,
+  request,
   scriptError: reportThrown,
   fail,
   dispose() {
     ended = true;
+    endRequests();
     try {
       if (!failed) realm?.dispose();
     } finally {

@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Checks the CSS hot update of a shown card (`ts/runtime/entry-style.ts`) in
+// Checks the CSS hot update of a shown card (`ts/engine-worker/entry-style.ts`) in
 // headless Chrome, sent as `@lynx-js/css-extract-webpack-plugin` sends it: the
 // card's main-thread script is the plugin's own runtime file followed by the
 // code that makes the page, and its background script dispatches the plugin's
@@ -26,7 +26,7 @@ import {
   session,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP, tapEngineWorkers } from './engine-tap.ts';
+import { ENGINE_TAP, inWorker, tapEngineWorkers } from './engine-tap.ts';
 
 const LISTENER = readFileSync(
   new URL(
@@ -159,8 +159,6 @@ window.errors = []
 document.addEventListener('error', (event) => { if (event.detail !== undefined) errors.push(String(event.detail.error?.message)) }, true)
 window.fetches = 0
 document.addEventListener('fetch', () => { fetches += 1 }, true)
-window.logged = { warn: [], error: [] }
-for (const level of ['warn', 'error']) console[level] = (...values) => { logged[level].push(values.map(String).join(' ')) }
 window.decodes = 0
 const { postMessage } = Worker.prototype
 Worker.prototype.postMessage = function (message, ...rest) {
@@ -171,7 +169,6 @@ window.revoked = 0
 const { revokeObjectURL } = URL
 URL.revokeObjectURL = (url) => { revoked += 1; revokeObjectURL.call(URL, url) }
 await import('/dist/client/index.js')
-window.replacements = () => engineOf('view').sent.filter(({ type, call }) => type === 'request' && call === 'replaceEntrySheet').length
 window.openCard = () => new Promise((resolve) => {
   const view = document.createElement('${lynxViewTag}')
   view.id = 'view'
@@ -195,7 +192,6 @@ window.browserRun = (id) => element(id).getAnimations().map((animation) => ({
 window.progress = () => (document.timeline.currentTime - element('still').getAnimations()[0].startTime) / ${DURATION}
 window.fadesTo = (end) => Math.abs(Number(getComputedStyle(element('fade')).opacity) - progress() * end) < 1e-3
 window.growsTo = (end) => Math.abs(element('grow').getBoundingClientRect().width - progress() * end) < 10
-window.counts = () => ({ decodes, replacements: replacements(), fetches, warnings: logged.warn.length, errors: logged.error.length })
 window.ready = true
 </script>`;
 
@@ -232,7 +228,14 @@ interface Counts {
   warnings: number;
   errors: number;
 }
-const counts = (): Promise<Counts> => evaluate<Counts>(`counts()`);
+const counts = async (): Promise<Counts> => ({
+  ...await evaluate<Pick<Counts, 'decodes' | 'fetches'>>(
+    `({ decodes, fetches })`,
+  ),
+  ...await inWorker<Pick<Counts, 'replacements' | 'warnings' | 'errors'>>(
+    `({ replacements: tap.engines.at(-1).replacements, warnings: tap.logged.warn.length, errors: tap.logged.error.length })`,
+  ),
+});
 const drawn = (): Promise<string> => evaluate<string>(`drawn()`);
 const shows = (expected: string, what: string): Promise<boolean> =>
   waitFor(`drawn() === ${JSON.stringify(expected)}`, `${what}: ${expected}`);
@@ -240,11 +243,18 @@ const shows = (expected: string, what: string): Promise<boolean> =>
 /** What `run` adds to the counts, once `settled` holds and 200 ms have passed. */
 async function added(
   run: () => Promise<unknown>,
-  settled: (before: Counts) => string,
+  settled: (before: Counts, now: Counts) => boolean | Promise<boolean>,
 ): Promise<Partial<Counts>> {
   const before = await counts();
   await run();
-  await waitFor(settled(before), 'an update to end');
+  const deadline = Date.now() + 5000;
+  while (!(await settled(before, await counts()))) {
+    if (Date.now() > deadline) {
+      check(false, 'timed out waiting for an update to end');
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   await new Promise((resolve) => setTimeout(resolve, 200));
   const after = await counts();
   return Object.fromEntries(
@@ -336,7 +346,7 @@ async function run(): Promise<void> {
   same(
     await added(
       () => send([blue], '__Card__', '1000', { '1000': ['1001', '1002'] }),
-      ({ replacements }) => `replacements() > ${String(replacements)}`,
+      (before, now) => now.replacements > before.replacements,
     ),
     { decodes: 1, replacements: 1 },
     'the three calls of one event replace once and fetch nothing',
@@ -347,7 +357,7 @@ async function run(): Promise<void> {
     'an update changes the style, the box and what follows it, and a declaration that is gone stops applying',
   );
   same(
-    await added(() => send([blue, blue], '__Card__', '1000'), () => `true`),
+    await added(() => send([blue, blue], '__Card__', '1000'), () => true),
     {},
     'the same content again is not decoded',
   );
@@ -357,7 +367,7 @@ async function run(): Promise<void> {
   same(
     await added(
       () => send([green, yellow]),
-      ({ replacements }) => `replacements() > ${String(replacements + 1)}`,
+      (before, now) => now.replacements > before.replacements + 1,
     ),
     { decodes: 2, replacements: 2 },
     'two updates of one task both apply, without an entry',
@@ -378,13 +388,13 @@ async function run(): Promise<void> {
         await send([blue, green], 'https://cards.example/lazy.web.bundle');
         await send([blue], 'https://cards.example/other.web.bundle');
       },
-      ({ warnings }) => `logged.warn.length > ${String(warnings + 1)}`,
+      (before, now) => now.warnings > before.warnings + 1,
     ),
     { warnings: 2 },
     'an update that names a lazy bundle warns once per bundle and does nothing',
   );
   same(
-    await evaluate(`logged.warn.at(-2)`),
+    await inWorker(`tap.logged.warn.at(-2)`),
     'web-core-wasm does not support the CSS hot update of a lazy bundle: https://cards.example/lazy.web.bundle',
     'the warning names the bundle',
   );
@@ -399,7 +409,7 @@ async function run(): Promise<void> {
           appType: 'DynamicComponent',
           manifest: { '/app-service.js': 'globalThis.ran = 1' },
         }))]),
-      () => `revoked > ${String(revoked)}`,
+      () => evaluate<boolean>(`revoked > ${String(revoked)}`),
     ),
     { decodes: 1 },
     'the update of a lazy bundle sent for the card is left out',
@@ -409,7 +419,7 @@ async function run(): Promise<void> {
     'the script URL of an update is revoked',
   );
   same(
-    await added(() => send([yellow]), () => `true`),
+    await added(() => send([yellow]), () => true),
     {},
     'the content that applies is still known after an update that does not',
   );
@@ -429,13 +439,13 @@ async function run(): Promise<void> {
   for (const [what, content] of wrong) {
     const change = await added(
       () => send([content], '__Card__', '1', { '1': ['2'] }),
-      ({ errors }) => `logged.error.length > ${String(errors)}`,
+      (before, now) => now.errors > before.errors,
     );
     check(
       change.errors === 1,
       `${what} is one error: ${JSON.stringify(change)}`,
     );
-    const text = await evaluate<string>(`logged.error.at(-1)`);
+    const text = await inWorker<string>(`tap.logged.error.at(-1)`);
     console.log(`${what}: ${text}`);
     check(
       text.startsWith('the CSS hot update failed: '),

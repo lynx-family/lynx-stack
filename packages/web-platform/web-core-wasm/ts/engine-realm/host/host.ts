@@ -9,8 +9,8 @@
 // A member that reads or changes the tree calls the wasm `Engine`'s export of
 // the same name (`src/binding/members.rs`), which runs it over the engine's
 // document and throws the member's own error text. The rest are written over
-// browser APIs (timers, frames, the console, URLs), are messages to the page
-// (the card's background thread) or are answered from what the engine holds (the startup
+// browser APIs (timers, frames, the console, URLs), are the Worker's (the card's
+// background thread, its containers) or are answered from what the engine holds (the startup
 // values, the containers' function bodies and named style sheets). `docs/host-members.md`
 // lists every member with its status.
 //
@@ -19,9 +19,9 @@
 // observer reads) is inert.
 //
 // A container is fetched by the page and installed here (`installContainer`),
-// whichever thread asked for it. Fetches of this realm that overlap under one
-// name share one request, and a container that is installed answers `true` in
-// the same call, which `lynx.fetchBundle` needs to run a callback inline
+// whichever thread asked for it, once per name
+// (`ts/engine-worker/containers.ts`). A container that is installed answers
+// `true` in the same call, which `lynx.fetchBundle` needs to run a callback inline
 // (`bundle-fetch.ts`). A failure is not remembered.
 //
 // The engine owns event dispatch, and wasm never calls JavaScript, so a
@@ -31,7 +31,7 @@
 // nested `dispatchEvent`, find it free.
 //
 // Every entry the host makes into the realm (a timer, a frame, a call of
-// the page's, a routed event) is followed by one commit; a commit that changed
+// `CardCalls`, a routed event) is followed by one commit; a commit that changed
 // nothing sends nothing. It runs in a later task (`Natives.queueTask`).
 
 import {
@@ -44,7 +44,6 @@ import {
 } from '../../shared/realm-host.ts';
 import type {
   AnimationKeyframe,
-  BundleLoadedMessage,
   BundleSections,
   ControlAnimationMessage,
   ElementRect,
@@ -56,9 +55,9 @@ import type {
   MethodAnsweredMessage,
 } from '../../runtime/protocol.ts';
 import type { BackgroundCalls } from '../../shared/background-calls.ts';
+import { messageOf } from '../../shared/describe.ts';
 import { fromMessageTime } from '../../shared/message-time.ts';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.ts';
-import { background as backgroundThread } from '../background.ts';
 import { compileFunction } from '../compile.ts';
 import { context, engine, engineTime, entries } from './context.ts';
 import { namespaces } from './namespaces.ts';
@@ -321,31 +320,7 @@ const sources: ModuleSources = {
   body: (url) => engine().mainThreadBody(url),
 };
 
-/** The fetches still waiting for a container, by its URL as the script wrote it. */
-const fetching = new Map<string, ((error: string | undefined) => void)[]>();
-
-/** Has the page fetch and install the container `url` names, then calls `done` with a failure's text or `undefined`. */
-function requestContainer(
-  url: string,
-  done: (error: string | undefined) => void,
-): void {
-  const joined = fetching.get(url);
-  if (joined !== undefined) {
-    joined.push(done);
-    return;
-  }
-  fetching.set(url, [done]);
-  cardHost.post({ type: 'loadBundle', url });
-}
-
-/** The page's answer to `requestContainer`, for all that wait for it. */
-export function bundleLoaded({ url, error }: BundleLoadedMessage): void {
-  const waiting = fetching.get(url) ?? [];
-  fetching.delete(url);
-  for (const each of waiting) each(error);
-}
-
-/** `CardRequests.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
+/** `CardCalls.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
 export function installContainer(url: string, bundle: BundleSections): void {
   const styled = engine().installContainer(
     url,
@@ -359,7 +334,7 @@ export function installContainer(url: string, bundle: BundleSections): void {
   if (styled) flushNow();
 }
 
-/** `CardRequests.replaceEntrySheet`: the page changes without a flush of the card's. */
+/** `CardCalls.replaceEntrySheet`: the page changes without a flush of the card's. */
 export function replaceEntrySheet(styleInfo: Uint8Array): void {
   engine().replaceEntrySheet(styleInfo);
   flushNow();
@@ -434,22 +409,12 @@ export function adoptStyleSheet(url: string, shadowRoot?: number): void {
   engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
 }
 
-/** What this task asked to replace. */
-let replaced: { bundle: string; entry: string | undefined } | undefined;
-
-/** The hot update runtime calls it once per CSS id of one update, each time with the same bundle, which is one message to the page. */
+/** The hot update runtime calls it once per CSS id of one update, each time with the same bundle. */
 export function replaceStyleSheet(
   bundle: string,
   entry: string | undefined,
 ): void {
-  if (replaced?.bundle === bundle && replaced.entry === entry) return;
-  if (replaced === undefined) {
-    natives.queueTask(() => {
-      replaced = undefined;
-    });
-  }
-  replaced = { bundle, entry };
-  cardHost.post({ type: 'replaceStyleSheet', bundle, entry });
+  cardHost.replaceStyleSheet(bundle, entry);
 }
 
 export function reportScriptError(level: string, error: unknown): void {
@@ -865,7 +830,7 @@ export function markLoadTiming(
 export function openNativePipeline(_origin: string, _flag: string): void {}
 
 export function background(): BackgroundCalls {
-  return backgroundThread;
+  return cardHost.background();
 }
 
 export function framePage(_frame: number): number {
@@ -1074,9 +1039,17 @@ export function fetchResource(
   const resolved = resolveAgainst(url, context.baseUrl);
   if (context.fetched.has(resolved)) return true;
   const id = futures.pending();
-  requestContainer(url, (error) => {
-    futures.settle(id, error === undefined ? { value: undefined } : { error });
-  });
+  const settle = (outcome: Parameters<typeof futures.settle>[1]): void => {
+    if (!context.failed && !context.ended) futures.settle(id, outcome);
+  };
+  cardHost.registerContainer(url).then(
+    () => {
+      settle({ value: undefined });
+    },
+    (error: unknown) => {
+      settle({ error: messageOf(error) });
+    },
+  );
   return id;
 }
 

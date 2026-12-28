@@ -2,66 +2,33 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The page's end of a card's background thread (BTS): web-core's Worker, which
-// runs the card's app code on `@lynx-js/lynx-core`, spoken to through the
-// endpoints web-core exports for it (`@lynx-js/web-core/endpoints`).
+// The page's part in a card's background thread (BTS): the card's place in
+// web-core's Worker, which runs the card's app code on `@lynx-js/lynx-core`.
 //
-// One `Rpc` over one `MessageChannel`, whose page end is here. The main-thread
-// script runs in the engine's Worker, so the page passes on what it calls
-// (`BackgroundMessage` in `protocol.ts`) and what the Worker of the card's app
-// code asks of it (`background-handlers.ts`).
+// The page owns the Worker, and only it can post it the message that starts a
+// card, which carries what the element gives the background script. Everything
+// after that is between the card's two scripts: the channel's other end goes to
+// the engine's Worker with the card's start
+// (`ts/engine-worker/background-thread.ts`), and no call of either passes here.
 //
-// The order at the start is web-core's. `start` posts the start message, with
-// the data the card's processor made and the other end of the channel, while
-// the main-thread script boots. Then the URLs of the background scripts go to
-// the Worker, and once it has answered, the handlers are registered and the
-// Worker is told to run the card. What is sent before that waits in the
-// channel or in the Worker's `Rpc`, in order, and so does what the Worker asks
-// before the handlers are there.
+// The engine's Worker also ends the card, before the page leaves the Worker. A
+// frame that goes away takes the engine's Worker with it, so it posts the end
+// itself, inside `pagehide` (`ts/background/end-card.ts`).
 //
 // The decode worker made a blob URL of every background script. They belong to
-// the view: `dispose` revokes them once the card has ended in the Worker, or
-// has not answered within the time limit.
-//
-// `scripts/build-programs.ts` writes this module to `dist/` with the RPC and
-// the endpoints in it, so that a browser loads `dist/` as it is.
+// the view, which revokes them as it leaves the Worker.
 
-import {
-  BackgroundThreadStartEndpoint,
-  dispatchCoreContextOnBackgroundEndpoint,
-  dispatchDevtoolEventOnBackgroundEndpoint,
-  dispatchI18nResourceEndpoint,
-  dispatchIntersectionObserverEventEndpoint,
-  dispatchNapiModuleEndpoint,
-  dispatchNativeModuleEventEndpoint,
-  disposeEndpoint,
-  publicComponentEventEndpoint,
-  publishEventEndpoint,
-  sendGlobalEventEndpoint,
-  updateBTSChunkEndpoint,
-  updateDataEndpoint,
-  updateGlobalPropsEndpoint,
-} from '@lynx-js/web-core/endpoints';
 import type {
   Cloneable,
-  LynxCrossThreadEvent,
   WorkerStartMessage,
 } from '@lynx-js/web-core/endpoints';
-import { Rpc } from '@lynx-js/web-worker-rpc';
 
 import type {
-  BackgroundCalls,
-  ContextMessage,
-  IntersectionObserverPayload,
-} from '../shared/background-calls.ts';
-import {
-  type BackgroundHost,
-  registerHandlers,
-} from './background-handlers.ts';
+  CardStartMessage,
+  EndCardMessage,
+} from '../shared/background-end.ts';
 import type { BackgroundWorker } from './background-worker.ts';
-
-/** How long `dispose` waits for the card to end in its Worker. */
-const DISPOSE_DEADLINE_MS = 1000;
+import type { LoadedBundle, StartBackgroundMessage } from './protocol.ts';
 
 /** What the element gives its card's background thread. */
 export type BackgroundInit =
@@ -79,34 +46,36 @@ export type BackgroundInit =
       | undefined;
   };
 
-/** What the card's bundle gives it: `manifest` is the URL of each background script by its path. */
-export interface BackgroundBundle {
-  cardType: string;
-  customSections: Record<string, Cloneable>;
-  manifest: Record<string, string>;
-}
+/** What the card's bundle gives it. */
+export type BackgroundBundle = Pick<
+  WorkerStartMessage,
+  'cardType' | 'customSections'
+>;
 
-export class BackgroundThread implements BackgroundCalls {
+export class BackgroundThread {
   readonly #worker: BackgroundWorker;
   readonly #init: BackgroundInit;
-  readonly #host: BackgroundHost;
   readonly #channel = new MessageChannel();
-  readonly #rpc = new Rpc(this.#channel.port1, 'main-to-bg');
+  /** The card's name in the Worker. `crypto.randomUUID` needs a secure context. */
+  readonly #card = crypto.getRandomValues(new Uint32Array(4)).join('-');
   #bundle: BackgroundBundle | undefined;
-  /** The Worker has been told to run the card. */
-  #running: Promise<void> | undefined;
-  #disposal: Promise<void> | undefined;
+  #started = false;
   #left = false;
   readonly #urls: string[] = [];
 
-  constructor(
-    worker: BackgroundWorker,
-    init: BackgroundInit,
-    host: BackgroundHost,
-  ) {
+  constructor(worker: BackgroundWorker, init: BackgroundInit) {
     this.#worker = worker;
     this.#init = init;
-    this.#host = host;
+  }
+
+  /** The end of the channel that is the engine's Worker's. */
+  get port(): MessagePort {
+    return this.#channel.port1;
+  }
+
+  /** Whether the Worker has the card, so that its end is waited for. */
+  get started(): boolean {
+    return this.#started;
   }
 
   /** Gives what `start` needs of the bundle; before it. */
@@ -115,144 +84,34 @@ export class BackgroundThread implements BackgroundCalls {
   }
 
   /** Takes over the blob URLs of `manifest`, which are revoked with the view, or now if it is gone. */
-  own(manifest: Record<string, string>): void {
+  own(manifest: LoadedBundle['manifest']): void {
     this.#urls.push(...Object.values(manifest));
     if (this.#left) this.#revoke();
   }
 
-  start(
-    initData: unknown,
-    systemInfo: Readonly<Record<string, unknown>>,
-  ): void {
-    if (this.#bundle === undefined || this.#disposal !== undefined) return;
-    const { manifest, cardType, customSections } = this.#bundle;
-    this.#bundle = undefined;
+  start({ initData, systemInfo }: StartBackgroundMessage): void {
+    if (this.#bundle === undefined || this.#left) return;
     const { nativeModulesInitData, ...init } = this.#init;
-    const message: WorkerStartMessage = {
+    const { port2 } = this.#channel;
+    const message: CardStartMessage = {
       ...init,
       ...(nativeModulesInitData && { nativeModulesInitData }),
-      mainThreadMessagePort: this.#channel.port2,
+      ...this.#bundle,
+      card: this.#card,
+      mainThreadMessagePort: port2,
       systemInfo,
       initData: initData as Cloneable,
-      cardType,
-      customSections,
     };
-    this.#worker.receiver.postMessage(message, [this.#channel.port2]);
-    void Promise.resolve()
-      .then(() => this.addChunks(this.#init.entryTemplateUrl, manifest))
-      .then(() => {
-        if (this.#disposal !== undefined || this.#left) return;
-        registerHandlers(this.#rpc, this.#host);
-        this.#running = settled(
-          this.#rpc.invoke(BackgroundThreadStartEndpoint, []),
-        );
-      });
+    this.#bundle = undefined;
+    this.#worker.receiver.postMessage(message, [port2]);
+    this.#started = true;
   }
 
-  /** Tells the Worker the scripts of the container a script names by `name`. */
-  addChunks(name: string, manifest: Record<string, string>): Promise<void> {
-    return this.#rpc.invoke(updateBTSChunkEndpoint, [name, manifest]);
-  }
-
-  publishEvent(handler: string, event: unknown): void {
-    this.#rpc.invoke(publishEventEndpoint, [
-      handler,
-      event as LynxCrossThreadEvent,
-    ]);
-  }
-
-  publicComponentEvent(
-    componentId: string,
-    handler: string,
-    event: unknown,
-  ): void {
-    this.#rpc.invoke(publicComponentEventEndpoint, [
-      componentId,
-      handler,
-      event as LynxCrossThreadEvent,
-    ]);
-  }
-
-  dispatchContextEvent({ type, data }: ContextMessage): void {
-    this.#rpc.invoke(dispatchCoreContextOnBackgroundEndpoint, [
-      { type, data: data as Cloneable },
-    ]);
-  }
-
-  sendGlobalEvent(name: string, params: unknown[]): void {
-    this.#rpc.invoke(sendGlobalEventEndpoint, [name, params as Cloneable[]]);
-  }
-
-  updateData(data: unknown, processorName: string): Promise<void> {
-    return this.#rpc.invoke(updateDataEndpoint, [
-      data as Cloneable,
-      { processorName },
-    ]);
-  }
-
-  updateGlobalProps(props: unknown): void {
-    this.#rpc.invoke(updateGlobalPropsEndpoint, [props as Cloneable]);
-  }
-
-  dispatchIntersectionObserverEvent(
-    observerId: number,
-    callbackId: number,
-    entry: IntersectionObserverPayload,
-  ): void {
-    this.#rpc.invoke(dispatchIntersectionObserverEventEndpoint, [
-      observerId,
-      callbackId,
-      entry,
-    ]);
-  }
-
-  dispatchI18nResource(resource: unknown): void {
-    this.#rpc.invoke(dispatchI18nResourceEndpoint, [resource as Cloneable]);
-  }
-
-  sendDevtoolEvent(type: string, data: Cloneable): void {
-    this.#rpc.invoke(dispatchDevtoolEventOnBackgroundEndpoint, [
-      { type, data },
-    ]);
-  }
-
-  sendNativeModuleEvent(module: string, data: unknown): void {
-    this.#rpc.invoke(dispatchNativeModuleEventEndpoint, [module, data]);
-  }
-
-  dispatchNapiModule(data: Cloneable): void {
-    this.#rpc.invoke(dispatchNapiModuleEndpoint, [data]);
-  }
-
-  /** Whether the card runs in the Worker, so that its end is waited for. */
-  get running(): boolean {
-    return this.#running !== undefined;
-  }
-
-  /** Ends the card in its Worker and leaves the Worker; a second call answers the first one's promise. */
-  dispose(): Promise<void> {
-    return this.#disposal ??= this.#end();
-  }
-
-  async #end(): Promise<void> {
-    if (this.#running !== undefined && !this.#left) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, DISPOSE_DEADLINE_MS);
-      });
-      const disposed = this.#running.then(() =>
-        settled(this.#rpc.invoke(disposeEndpoint, []))
-      );
-      await Promise.race([disposed, deadline]);
-      clearTimeout(timer);
-    }
-    this.leave();
-  }
-
-  /** Leaves at once, for a frame that is going away: whatever is posted must be posted in this call. */
+  /** Ends the card and leaves at once, for a frame that is going away: whatever is posted must be posted in this call. */
   hide(): void {
-    if (this.#running !== undefined && !this.#left) {
-      void settled(this.#rpc.invoke(disposeEndpoint, []));
+    if (this.#started && !this.#left) {
+      const message: EndCardMessage = { endCard: this.#card };
+      this.#worker.receiver.postMessage(message);
     }
     this.leave();
   }
@@ -262,20 +121,11 @@ export class BackgroundThread implements BackgroundCalls {
     if (this.#left) return;
     this.#left = true;
     this.#worker.leave();
-    this.#channel.port1.close();
+    if (!this.#started) this.#channel.port2.close();
     this.#revoke();
   }
 
   #revoke(): void {
     for (const url of this.#urls.splice(0)) URL.revokeObjectURL(url);
-  }
-}
-
-/** `call` over, whether or not the Worker threw at it: the Worker has logged what it threw. */
-async function settled(call: Promise<unknown>): Promise<void> {
-  try {
-    await call;
-  } catch {
-    // Logged by the Worker's `Rpc`.
   }
 }

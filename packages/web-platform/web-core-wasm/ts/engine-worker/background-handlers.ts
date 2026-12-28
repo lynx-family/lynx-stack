@@ -2,14 +2,16 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// What the page answers a card's background thread (BTS), one handler for each
+// What a card answers its background thread (BTS), one handler for each
 // endpoint web-core's Worker calls (`@lynx-js/web-core/endpoints`).
 //
 // web-core's own handlers work on the DOM of its main thread, which this
 // runtime does not have: the tree is the engine's, behind the main-thread
-// script realm in the engine's Worker. So a handler either speaks to the
-// `LynxViewElement` element, or sends the realm a message or a request
-// (`protocol.ts`) and puts the answer in the shape web-core's handler gives it.
+// script realm. So a handler either calls the realm (`CardCalls` in
+// `card-host.ts`) and puts the answer in the shape web-core's handler gives it,
+// or, for what needs the `LynxViewElement` element, asks the page
+// (`PageRequests` in `protocol.ts`), or is this Worker's own: the containers and
+// the animation frames.
 //
 // The `Rpc` logs what a handler throws and rejects the Worker's promise. It can
 // not do so for an endpoint without a reply, so the handlers of those throw
@@ -20,11 +22,13 @@
 // is answered so, and an event for a component reaches nobody, which web-core
 // treats the same for an id it does not know.
 //
+// `requestAnimationFrame` is asked only where the BTS has none of its own, in a
+// `SharedWorker`.
+//
 // Not handled: `markTiming` and `postTimingFlags`, the legacy timing API, which
 // this runtime does not have, and `getCustomSections`, which web-core does not
 // handle either.
 
-import { dispatchFetchEvent } from '@lynx-js/web-core/decode-worker/client';
 import {
   callLepusMethodEndpoint,
   dispatchCoreContextOnBackgroundEndpoint,
@@ -50,34 +54,44 @@ import {
   triggerElementMethodEndpoint,
 } from '@lynx-js/web-core/endpoints';
 import type {
-  Cloneable,
-  ExternalBundleResponse,
   FetchEventResult,
   FieldsCallbackRes,
   InvokeCallbackRes,
 } from '@lynx-js/web-core/endpoints';
 import type { Rpc } from '@lynx-js/web-worker-rpc';
 
-import type { LynxViewElement } from '../client/lynx-view.ts';
+import type { CardCalls, CardProgram } from '../engine-realm/card-host.ts';
+import type { PageRequests } from '../runtime/protocol.ts';
 import type {
   NodeSelectToken,
   QueryNode,
   QueryOperation,
   QueryStatus,
 } from '../shared/background-calls.ts';
-import type { EngineCard } from './engine-worker.ts';
+import type { Containers } from './containers.ts';
 
 /** What the handlers work on. */
 export interface BackgroundHost {
-  readonly element: LynxViewElement;
-  /** The card in the engine's Worker. */
-  readonly engine: Pick<EngineCard, 'post' | 'request'>;
-  /** Reports an error of the background script with the element's `error` event. */
-  reportError(error: Error, release: string): void;
-  fetchBundle(url: string): Promise<ExternalBundleResponse>;
-  queryComponent(url: string): Promise<void>;
-  /** Takes what the page's `onNapiModulesCall` sends the card's NAPI listeners. */
-  dispatchNapiModules(data: Cloneable): void;
+  /** Makes a call into the card's main-thread script, in its turn. */
+  readonly request: CardProgram['request'];
+  /** `request` for a call nobody waits for; what it throws ends the card, as a message's does. */
+  run<Call extends keyof CardCalls>(
+    call: Call,
+    ...args: Parameters<CardCalls[Call]>
+  ): void;
+  /** Asks the page and waits for its answer. */
+  ask<Call extends keyof PageRequests>(
+    call: Call,
+    ...args: Parameters<PageRequests[Call]>
+  ): Promise<ReturnType<PageRequests[Call]>>;
+  /** Has the page do something, in the order of the card's other messages. */
+  tell<Call extends keyof PageRequests>(
+    call: Call,
+    ...args: Parameters<PageRequests[Call]>
+  ): void;
+  /** Settles in the next animation frame, with its time since the Unix epoch. */
+  frame(): Promise<number>;
+  readonly containers: Containers;
 }
 
 /** web-core's `IdentifierType.ID_SELECTOR` and `ErrorCode.UNKNOWN`. */
@@ -101,98 +115,62 @@ function pathNode({ tag, id, class: names, dataSet, index }: QueryNode) {
   };
 }
 
-async function fetchEvent(
-  element: LynxViewElement,
-  url: string,
-): Promise<{ data: FetchEventResult; transfer?: Transferable[] }> {
-  try {
-    const answer = dispatchFetchEvent(element, new Request(url));
-    if (answer === undefined) return { data: undefined };
-    const { response, transfer } = await answer;
-    return { data: { response }, transfer };
-  } catch (error) {
-    return { data: { error: (error as Error).message } };
-  }
-}
-
 /** Registers every handler; the card's background thread is told to start right after. */
 export function registerHandlers(rpc: Rpc, host: BackgroundHost): void {
-  const { element, engine } = host;
-  const dispatch = (type: string, detail: unknown): void => {
-    element.dispatchEvent(
-      new CustomEvent(type, {
-        detail,
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
-    );
-  };
-
   rpc.registerHandler(
     callLepusMethodEndpoint,
     async (name, data) => {
-      await engine.request('callLepusMethod', name, data);
+      await host.request('callLepusMethod', name, data);
     },
   );
   rpc.registerHandler(dispatchJSContextOnMainThreadEndpoint, (event) => {
-    engine.post({ type: 'contextEvent', event });
+    host.run('receiveContextEvent', event);
   });
   rpc.registerHandler(reportErrorEndpoint, (error, _info, release) => {
-    host.reportError(error, release);
+    host.tell('reportError', error, release);
   });
   rpc.registerHandler(
     nativeModulesCallEndpoint,
-    (name, data, module): unknown =>
-      element.onNativeModulesCall?.(name, data, module),
+    (name, data, module) => host.ask('nativeModulesCall', name, data, module),
   );
   rpc.registerHandler(
     napiModulesCallEndpoint,
-    (name, data, module) =>
-      element.onNapiModulesCall?.(
-        name,
-        data,
-        module,
-        element,
-        host.dispatchNapiModules,
-      ),
+    (name, data, module) => host.ask('napiModulesCall', name, data, module),
   );
   rpc.registerHandler(dispatchDevtoolEventOnMainThreadEndpoint, (event) => {
-    dispatch('devtoolMessage', event);
+    host.tell('dispatchViewEvent', 'devtoolMessage', event);
   });
-  rpc.registerHandler(dispatchLynxViewEventEndpoint, dispatch);
-  rpc.registerHandler(
-    requestAnimationFrameEndpoint,
-    () =>
-      new Promise<number>((resolve) => {
-        requestAnimationFrame((time) => {
-          resolve(performance.timeOrigin + time);
-        });
-      }),
-  );
+  rpc.registerHandler(dispatchLynxViewEventEndpoint, (type, detail) => {
+    host.tell('dispatchViewEvent', type, detail);
+  });
+  rpc.registerHandler(requestAnimationFrameEndpoint, () => host.frame());
   rpc.registerHandler(
     dispatchFetchEventEndpoint,
-    (url) => fetchEvent(element, url),
+    async (url) =>
+      await host.ask('dispatchFetchEvent', url) as {
+        data: FetchEventResult;
+        transfer?: Transferable[];
+      },
   );
   rpc.registerHandler(reloadEndpoint, () => {
-    element.reload();
+    host.tell('reload');
   });
 
   registerQueries(rpc, host);
 
   rpc.registerHandler(switchExposureServiceEndpoint, (on, sendEvent) => {
-    engine.post({ type: 'backgroundExposure', on, sendEvent });
+    host.run('switchExposure', on, sendEvent);
   });
   rpc.registerHandler(intersectionObserverCommandEndpoint, (command) => {
-    engine.post({ type: 'intersectionCommand', command });
+    host.run('intersectionObserverCommand', command);
   });
 
   rpc.registerHandler(
     fetchExternalBundleEndpoint,
-    (url) => host.fetchBundle(url),
+    (url) => host.containers.fetchBundle(url),
   );
   rpc.registerHandler(queryComponentEndpoint, async (url) => {
-    await host.queryComponent(url);
+    await host.containers.queryComponent(url);
     // lynx-core loads the component's background script at this event.
     rpc.invoke(dispatchCoreContextOnBackgroundEndpoint, [
       { type: '__OnDynamicJSSourcePrepared', data: url },
@@ -207,7 +185,7 @@ function registerQueries(rpc: Rpc, host: BackgroundHost): void {
     token: NodeSelectToken,
     params: unknown,
   ): Promise<T | undefined> =>
-    await host.engine.request('queryNodes', { operation, token, params }) as
+    await host.request('queryNodes', { operation, token, params }) as
       | T
       | undefined;
 
@@ -269,13 +247,15 @@ function registerQueries(rpc: Rpc, host: BackgroundHost): void {
     (method, identifier, options) => {
       // web-core has this one method.
       if (method !== 'animate') return;
-      void query('animate', {
+      query('animate', {
         type: ID_SELECTOR,
         identifier,
         component_id: '',
         first_only: true,
         root_unique_id: undefined,
-      }, options);
+      }, options).catch((error: unknown) => {
+        console.error(error);
+      });
     },
   );
   rpc.registerHandler(selectComponentEndpoint, () => [] as never);

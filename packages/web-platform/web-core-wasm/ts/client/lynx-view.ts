@@ -30,7 +30,6 @@ import type {
   I18nResourceTranslationOptions,
   InitI18nResources,
   LynxGroupScope,
-  MainThreadModule,
   NapiModulesCall,
   NapiModulesMap,
   NativeModulesCall,
@@ -203,28 +202,49 @@ export class LynxViewElement extends HTMLElement {
    */
   nativeModulesInitData: NativeModulesInitData | undefined;
 
+  #mainThreadModules?: Record<string, string | URL> | undefined;
   /**
-   * Host-provided modules exposed synchronously through main-thread `lynx.module(name)`.
+   * ES modules exposed synchronously through main-thread `lynx.module(name)`:
+   * the URL of each by its name, relative to the document's base URL.
    *
-   * Set this property before loading the view for first-frame calls. Each lookup
-   * reads the current map, so replacing or removing modules takes effect on the
-   * next lookup. The host controls which methods are available and keeps any
-   * shared data in sync with the background thread.
+   * `lynx.module(name)` answers the module's `default` export, or its namespace
+   * object when it has none, and `undefined` for a name that is not loaded.
+   *
+   * This differs from web-core, whose map has the objects themselves. Here the
+   * main-thread script runs in a Worker, which imports the modules: an object
+   * of the page cannot be called synchronously from there. So a module has no
+   * DOM. Its URL must allow a cross-origin import if it is of another origin. A
+   * URL is evaluated once for the page, so the views that name it share the
+   * module and its state.
+   *
+   * The modules set before loading the view are there for first-frame calls: the
+   * card's script runs once each has been imported. Assign a new map to
+   * change them later. A name that is not in it is gone at once, and a new or
+   * changed URL takes effect when its import has finished. A module that
+   * cannot be imported is absent, and the view fires an `error` event that
+   * names it; the card runs all the same.
    *
    * @defaultValue undefined
    * @example
    * ```ts
-   * view.mainThreadModules = {
-   *   DeviceInfo: {
-   *     invoke(method) {
-   *       if (method === 'getPlatform') return 'web';
-   *       throw new Error(`Unknown method: ${method}`);
-   *     },
+   * view.mainThreadModules = { DeviceInfo: '/modules/device-info.js' };
+   *
+   * // /modules/device-info.js
+   * export default {
+   *   invoke(method) {
+   *     if (method === 'getPlatform') return 'web';
+   *     throw new Error(`Unknown method: ${method}`);
    *   },
    * };
    * ```
    */
-  mainThreadModules: Record<string, MainThreadModule> | undefined;
+  get mainThreadModules(): Record<string, string | URL> | undefined {
+    return this.#mainThreadModules;
+  }
+  set mainThreadModules(val: Record<string, string | URL> | undefined) {
+    this.#mainThreadModules = val;
+    this.#instance?.setMainThreadModules();
+  }
 
   /**
    * @param
@@ -821,6 +841,7 @@ export class LynxViewElement extends HTMLElement {
     this.#upgradeProperty('transformREM');
     this.#upgradeProperty('transformSP');
     this.#upgradeProperty('mouseDragScroll');
+    this.#upgradeProperty('mainThreadModules');
     this.#upgradeProperty('isProfiling');
     this.#upgradeProperty('lynxGroupScope');
     if (this.url) {

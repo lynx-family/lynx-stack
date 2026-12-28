@@ -361,7 +361,7 @@ async function run(): Promise<void> {
       true,
       0,
       'close',
-      ['dropIntersectionObserver'],
+      ['dropIntersectionObserver', 'backgroundEnded'],
       [],
     ],
     'a view removed with observers live drops them and is sent no entry',

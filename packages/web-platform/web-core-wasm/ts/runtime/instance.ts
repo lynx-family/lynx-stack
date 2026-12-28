@@ -8,9 +8,11 @@
 // It owns the card's place in the engine's Worker (the main-thread script, the
 // document, layout; `engine-worker.ts`), its place in a BTS Worker (the card's
 // app code, `background-worker.ts`), and the applier that draws the engine's
-// flushes into the element's shadow root, each as it arrives. The two Workers
-// know nothing of each other: what the card's two scripts say to one another
-// passes here.
+// flushes into the element's shadow root, each as it arrives. The card's two
+// scripts have a channel of their own between the two Workers
+// (`background-thread.ts`): here passes only what they ask of the page
+// (`page-requests.ts`) and what the element sends them, which goes to the
+// engine's Worker in one order.
 //
 // Every resource a card's scripts load is fetched for the element
 // (`resource-loader.ts`). The bundle is requested while the engine loads
@@ -63,11 +65,11 @@ import type {
   I18nResourceTranslationOptions,
   InitI18nResources,
 } from '../client/types.ts';
+import { messageOf } from '../shared/describe.ts';
 import type { InspectedCard } from '../shared/inspected-card.ts';
 import { lynxViewTag } from '../shared/lynx-view-tag.ts';
 import { BackgroundThread } from './background-thread.ts';
 import { joinBackgroundWorker } from './background-worker.ts';
-import { Containers, messageOf } from './containers.ts';
 import { EngineCard } from './engine-worker.ts';
 import {
   ACTIVE_STATE,
@@ -81,7 +83,6 @@ import {
   STATE_EVENTS,
 } from './events.ts';
 import { eventFacts, pressFacts } from './cross-thread-event.ts';
-import { EntryStyle } from './entry-style.ts';
 import { ElementAnimations } from './element-animations.ts';
 import { elementRect } from './element-rect.ts';
 import {
@@ -106,17 +107,21 @@ import {
   fallbackFonts,
   missingFontMessage,
 } from './fonts.ts';
-import { loadBundle, type LoadedBundle } from './resource-loader.ts';
+import { buffersOf, pageRequests } from './page-requests.ts';
+import { loadBundle } from './resource-loader.ts';
 import type {
-  BackgroundMessage,
   ElementRectMessage,
   EngineToMain,
   EventMessage,
   FallbackAnsweredMessage,
   FallbackRequestMessage,
   FontLoad,
+  LoadedBundle,
   MainToEngine,
+  ModuleUrls,
+  PageRequestMessage,
   ScreenMetrics,
+  SendToBackgroundMessage,
   Viewport,
 } from './protocol.ts';
 
@@ -177,8 +182,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #shadowRoot: ShadowRoot;
   readonly #engine: EngineCard;
   readonly #background: BackgroundThread;
-  readonly #containers: Containers;
-  readonly #entryStyle: EntryStyle;
+  readonly #answerRequest: (message: PageRequestMessage) => void;
   readonly #applier: UiOpApplier;
   readonly #resizeObserver: ResizeObserver;
   /** The card's `@font-face` files being loaded. */
@@ -384,7 +388,20 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#fail(error);
       },
     );
-    const engine = this.#engine;
+    const cardUrl = new URL(init.url, document.baseURI).href;
+    this.#answerRequest = pageRequests({
+      element: this.#host,
+      cardUrl,
+      post: (message, transfer) => {
+        this.#engine.postToBackground(message, transfer);
+      },
+      reportError: (error, release) => {
+        this.#reportError(error, release, 'app-service.js');
+      },
+      own: (manifest) => {
+        this.#background.own(manifest);
+      },
+    });
     this.#background = new BackgroundThread(
       joinBackgroundWorker(
         init.lynxGroupId,
@@ -404,26 +421,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         napiModulesMap: init.napiModulesMap ?? {},
         isProfiling: init.isProfiling,
       },
-      {
-        element: this.#host,
-        engine,
-        reportError: (error, release) => {
-          this.#reportError(error, release, 'app-service.js');
-        },
-        fetchBundle: (url) => this.#containers.fetchBundle(url),
-        queryComponent: (url) => this.#containers.queryComponent(url),
-        dispatchNapiModules: (data) => {
-          this.#background.dispatchNapiModule(data);
-        },
-      },
     );
-    this.#containers = new Containers({
-      load: (url) => loadBundle(this.#host, url),
-      engine,
-      background: this.#background,
-    });
-    const cardUrl = new URL(init.url, document.baseURI).href;
-    this.#entryStyle = new EntryStyle(cardUrl, engine);
     const start = {
       type: 'start',
       url: init.url,
@@ -446,20 +444,25 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     Promise.all([
       engineFonts(),
       loadBundle(this.#host, cardUrl).then((bundle) => {
-        this.#prepareBackground(cardUrl, bundle);
-        return bundle.sections;
+        this.#prepareBackground(bundle);
+        return bundle;
       }),
     ])
       .then(([fonts, bundle]) => {
         if (this.#stopped) return;
         this.#started = true;
+        const { sections, manifest } = bundle;
+        const { port } = this.#background;
         this.#engine.post({
           ...start,
           ...this.#earlyData,
-          bundle,
+          bundle: sections,
+          manifest,
+          background: port,
+          mainThreadModules: this.#moduleUrls(),
           fonts: this.#engine.fontAliases(fonts),
           viewport: this.#viewport,
-        });
+        }, [port, ...buffersOf(sections)]);
         for (const waiting of this.#beforeStart.splice(0)) this.#post(waiting);
       })
       .catch((error: unknown) => {
@@ -496,16 +499,21 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   sendGlobalEvent(eventName: string, params: Cloneable[]): void {
-    if (!this.#stopped) this.#background.sendGlobalEvent(eventName, params);
+    this.#sendToBackground('sendGlobalEvent', eventName, params);
   }
 
   sendDevtoolEvent(type: string, data: string): void {
-    if (!this.#stopped) this.#background.sendDevtoolEvent(type, data);
+    this.#sendToBackground('sendDevtoolEvent', type, data);
   }
 
   sendNativeModuleEvent(moduleName: string, data: unknown): void {
-    if (this.#stopped) return;
-    this.#background.sendNativeModuleEvent(moduleName, data);
+    this.#sendToBackground('sendNativeModuleEvent', moduleName, data);
+  }
+
+  setMainThreadModules(): void {
+    // `start` reads the map itself.
+    if (this.#stopped || !this.#started) return;
+    this.#post({ type: 'mainThreadModules', modules: this.#moduleUrls() });
   }
 
   setMouseDragScroll(scrolls: boolean): void {
@@ -529,7 +537,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     return undefined;
   }
 
-  /** Ends the card: the engine's Worker is told first, and the background script after it, as in web-core. */
+  /** Ends the card: the engine's Worker ends the main-thread script first and the background script after it, as in web-core. */
   async dispose(): Promise<void> {
     this.#stopped = true;
     this.#resizeObserver.disconnect();
@@ -546,13 +554,14 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#media.dispose();
     this.#applier.dispose();
     this.#settleRequests();
-    this.#engine.close();
-    if (this.#background.running) await this.#background.dispose();
-    else void this.#background.dispose();
+    const { started } = this.#background;
+    const closed = this.#engine.close(started);
+    if (started) await closed;
+    this.#background.leave();
   }
 
   /** Gives the background thread what it needs of the card's bundle. */
-  #prepareBackground(url: string, { sections, manifest }: LoadedBundle): void {
+  #prepareBackground({ sections, manifest }: LoadedBundle): void {
     const { cardType, longPressDuration } = JSON.parse(
       sections.config ?? '{}',
     ) as {
@@ -560,15 +569,57 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       longPressDuration?: string;
     };
     this.#longPress.configure(longPressDuration);
-    this.#containers.adopt(url, manifest);
-    this.#entryStyle.adopt(sections);
     // Before what can throw: the URLs of the scripts are the view's from here.
     this.#background.own(manifest);
     this.#background.prepare({
       cardType: cardType ?? '',
       customSections: customSections(sections.customSections),
-      manifest,
     });
+  }
+
+  /** The element's `mainThreadModules` with absolute URLs, as they are now; one that is no URL is an `error` event. */
+  #moduleUrls(): ModuleUrls {
+    const urls: ModuleUrls = {};
+    for (
+      const [name, url] of Object.entries(this.#host.mainThreadModules ?? {})
+    ) {
+      try {
+        urls[name] = new URL(url, document.baseURI).href;
+      } catch (error) {
+        this.#reportModuleError(name, String(url), error);
+      }
+    }
+    return urls;
+  }
+
+  #reportModuleError(name: string, url: string, cause: unknown): void {
+    this.#reportError(
+      new Error(
+        `the main-thread module ${name} at ${url} failed to load: ${
+          messageOf(cause)
+        }`,
+        { cause },
+      ),
+      '',
+      url,
+    );
+  }
+
+  #sendToBackground(
+    call: SendToBackgroundMessage['call'],
+    name: string,
+    data: unknown,
+  ): void {
+    if (this.#stopped) return;
+    const message: MainToEngine = {
+      type: 'sendToBackground',
+      call,
+      name,
+      data,
+    };
+    // What waits for the start has the value it had in the call, and one that
+    // cannot be cloned throws in it.
+    this.#post(this.#started ? message : structuredClone(message));
   }
 
   #post(message: MainToEngine): void {
@@ -617,23 +668,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     );
   }
 
-  /** Loads a container the main-thread script asked for. */
-  #loadContainer(url: string): void {
-    const answer = (error: string | undefined): void => {
-      if (!this.#stopped) {
-        this.#engine.post({ type: 'bundleLoaded', url, error });
-      }
-    };
-    this.#containers.register(url).then(
-      () => {
-        answer(undefined);
-      },
-      (error: unknown) => {
-        answer(messageOf(error));
-      },
-    );
-  }
-
   #ownFrame(id: number, view: LynxViewElement): void {
     this.#frames.set(id, view);
     view.mouseDragScroll = this.#host.mouseDragScroll;
@@ -658,21 +692,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       return source;
     }
   };
-
-  /** Makes a call of the main-thread script to the card's background thread. */
-  #relay({ method, args, id }: BackgroundMessage): void {
-    const call = this.#background[method].bind(this.#background) as (
-      ...given: unknown[]
-    ) => void | Promise<void>;
-    const done = call(...args);
-    if (id === undefined) return;
-    const answer = (failed: boolean) => (): void => {
-      if (!this.#stopped) {
-        this.#engine.post({ type: 'backgroundTook', id, failed });
-      }
-    };
-    void Promise.resolve(done).then(answer(false), answer(true));
-  }
 
   #measureElement({ id, target, elementId }: ElementRectMessage): void {
     const element = target === null
@@ -717,6 +736,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   #receive(message: EngineToMain): void {
+    if (message.type === 'pageRequest') {
+      this.#answerRequest(message);
+      return;
+    }
     if (this.#stopped) return;
     switch (message.type) {
       case 'flush':
@@ -752,9 +775,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       case 'sourceMapRelease':
         this.#release = message.release;
         return;
-      case 'loadBundle':
-        this.#loadContainer(message.url);
-        return;
       case 'animate':
       case 'controlAnimation':
         try {
@@ -768,11 +788,11 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           this.#reportScriptError(error);
         }
         return;
-      case 'background':
-        this.#relay(message);
+      case 'startBackground':
+        this.#background.start(message);
         return;
-      case 'replaceStyleSheet':
-        this.#entryStyle.replace(message.bundle, message.entry);
+      case 'moduleFailed':
+        this.#reportModuleError(message.name, message.url, message.error);
         return;
       case 'elementRect':
         this.#measureElement(message);

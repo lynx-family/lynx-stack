@@ -29,11 +29,14 @@
 // - `tap.instances`: the exports of each WebAssembly instance; `tap.fontFiles`:
 //   how many font files were copied into each.
 // - `tap.engines`: a record per `Engine`, in the order they were made: the
-//   number of its `instance`, its `pointer`, `ticks`, `freed` (how often it was
+//   number of its `instance`, its `pointer`, `ticks`, `replacements` (how often
+//   its card's style sheet was replaced), `freed` (how often it was
 //   freed), its `card`, which is known once it has flushed (the flush a card
 //   posts is what the last call of the glue returned), and `exports`, which each
 //   call on this engine goes through, so a check can count, replace or break
 //   the calls of one view.
+// - `tap.logged`: what was written to the Worker's console, by `warn` and
+//   `error`, each call as text.
 // - `tap.late`: the calls made on an engine that was freed already.
 // - `tap.handle(record)`: an `Engine` of the glue over the record's pointer, to
 //   read the layout of a node that has no element.
@@ -112,12 +115,20 @@ const WORKER_TAP = String.raw`
   let opened, last
   self.tap = {
     scopes, instances, fontFiles, engines, late: 0,
+    logged: { warn: [], error: [] },
     engineOf: (card) => engines.findLast((record) => record.card === card),
     run: (card, text) => new Function('scope', 'text', 'with (scope) { return eval(text) }')(scopes.get(card), text),
     async handle({ instance, pointer }) {
       const { Engine } = await import(new URL('../engine/web_core_wasm.js?instance=' + (instance + 1), location.href))
       return Object.assign(Object.create(Engine.prototype), { __wbg_ptr: pointer })
     },
+  }
+  for (const level of ['warn', 'error']) {
+    const log = console[level]
+    console[level] = (...values) => {
+      tap.logged[level].push(values.map(String).join(' '))
+      log.apply(console, values)
+    }
   }
   const { defineProperty } = Object
   const post = self.postMessage
@@ -170,12 +181,16 @@ const WORKER_TAP = String.raw`
     tapped.engine_new = (...viewport) => {
       const pointer = exports.engine_new(...viewport)
       const record = {
-        instance, pointer, ticks: 0, freed: 0, card: undefined,
+        instance, pointer, ticks: 0, replacements: 0, freed: 0, card: undefined,
         exports: {
           ...exports,
           engine_tick(...values) {
             record.ticks += 1
             return exports.engine_tick(...values)
+          },
+          engine_replaceEntrySheet(...values) {
+            record.replacements += 1
+            return exports.engine_replaceEntrySheet(...values)
           },
           __wbg_engine_free(...values) {
             record.freed += 1

@@ -33,10 +33,11 @@
 // use; it does not go back to the system before the Worker is gone, and neither
 // does that of a retired instance, whose glue stays in the Worker's module map.
 //
-// A font's bytes come from the page once (`addFont`) and are copied into the
+// A font's bytes come from the page (`addFont`) and are copied into the
 // instance's memory for the first card that names it; every engine that
-// registers the font shares that copy. The bytes stay in the Worker too, for the
-// instance after this one.
+// registers the font shares that copy, and the bytes that came are let go of.
+// The page has them for the document's `FontFace`, so an instance after this one
+// asks for them again.
 //
 // The page draws with the engine's font for characters without a font, so an
 // instance sends it ahead of any flush.
@@ -62,11 +63,29 @@ export function engineModule(): Promise<WebAssembly.Module> {
   return compiled;
 }
 
-const fontBytes = new Map<string, Uint8Array>();
+/** The fonts that have come and are in no instance yet. */
+const arrived = new Map<string, Uint8Array>();
+/** What waits for the fonts the page was asked for again. */
+const asked = new Map<string, (() => void)[]>();
 
 /** Takes a font of the page, which every card may name from now on. */
 export function addFont({ alias, bytes }: FontMessage['font']): void {
-  fontBytes.set(alias, new Uint8Array(bytes));
+  arrived.set(alias, new Uint8Array(bytes));
+  const waiting = asked.get(alias);
+  asked.delete(alias);
+  for (const resolve of waiting ?? []) resolve();
+}
+
+function askForFont(alias: string): Promise<void> {
+  return new Promise((resolve) => {
+    const waiting = asked.get(alias);
+    if (waiting !== undefined) {
+      waiting.push(resolve);
+      return;
+    }
+    asked.set(alias, [resolve]);
+    scope.postMessage({ fontWanted: alias } satisfies EngineToPage);
+  });
 }
 
 let imports = 0;
@@ -123,18 +142,36 @@ export class EngineInstance {
     return engine;
   }
 
-  /** The instance's one copy of the font the page sent under `alias`. */
+  /** Has the fonts the page sent under `aliases` in the instance: nothing when they are, else what settles once they are. */
+  loadFonts(aliases: readonly string[]): Promise<void> | undefined {
+    const missing = aliases.filter((alias) => !this.#takeFont(alias));
+    return missing.length === 0
+      ? undefined
+      : Promise.all(missing.map((alias) => this.#awaitFont(alias))).then(
+        () => undefined,
+      );
+  }
+
+  /** The instance's one copy of a font `loadFonts` has seen to. */
   fontFile(alias: string): FontFile {
-    let file = this.#fonts.get(alias);
-    if (file === undefined) {
-      const bytes = fontBytes.get(alias);
-      if (bytes === undefined) {
-        throw new Error(`the page sent no font ${alias}`);
-      }
-      file = this.copyFont(bytes);
-      this.#fonts.set(alias, file);
-    }
+    const file = this.#fonts.get(alias);
+    if (file === undefined) throw new Error(`the page sent no font ${alias}`);
     return file;
+  }
+
+  /** Copies the font in if it has come; whether the instance has it. */
+  #takeFont(alias: string): boolean {
+    if (this.#fonts.has(alias)) return true;
+    const bytes = arrived.get(alias);
+    if (bytes === undefined) return false;
+    this.#fonts.set(alias, this.copyFont(bytes));
+    arrived.delete(alias);
+    return true;
+  }
+
+  async #awaitFont(alias: string): Promise<void> {
+    // Another instance may take the bytes first.
+    while (!this.#takeFont(alias)) await askForFont(alias);
   }
 
   /** A copy of `bytes` of its own, which the caller frees. */

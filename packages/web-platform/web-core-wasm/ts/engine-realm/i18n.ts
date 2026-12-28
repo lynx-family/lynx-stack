@@ -14,7 +14,6 @@
 // with an `i18nResourceMissed` event.
 
 import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.ts';
-import { background } from './background.ts';
 
 let resources: I18nResource[] = [];
 
@@ -28,7 +27,7 @@ function matching(
 ): unknown {
   const key = keyOf(options);
   const resource = among.find((each) => keyOf(each.options) === key)?.resource;
-  background.dispatchI18nResource(resource);
+  cardHost.background().dispatchI18nResource(resource);
   return resource;
 }
 

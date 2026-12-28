@@ -165,12 +165,14 @@ A reader reports an unknown kind as a malformed op.
 
 ## Fonts on the channel
 
-The page sends a face's alias and bytes to the engine's Worker once
-(`FontMessage` in `ts/runtime/protocol.ts`), before the first message that names
-it. Every later message has the alias alone: `start` lists the page's own faces,
+The page sends a face's alias and bytes to the engine's Worker
+(`FontMessage` in `ts/runtime/protocol.ts`) before the first message that names
+it, once for each WebAssembly instance. Every later message has the alias alone: `start` lists the page's own faces,
 and each card registers them with its engine before the first layout
 (`Engine::register_font`). The engines of all views share one copy in the
-instance's memory. The Worker keeps the bytes for a later instance. The
+instance's memory. The Worker keeps no other: a later instance
+has it ask the page again (`fontWanted`), which has the bytes for the document's
+`FontFace`. The
 first face is the engine's default for `sans-serif`, `serif` and
 `system-ui`, and it ends every style's family list
 (`Document::set_last_font_family`), so a text whose families match nothing

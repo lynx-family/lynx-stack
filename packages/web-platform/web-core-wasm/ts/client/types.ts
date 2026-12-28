@@ -49,7 +49,7 @@ export interface NativeModuleContext {
   setEventHandler: (handler: NativeModuleEventHandler | undefined) => void;
 }
 
-/** A host-provided module available synchronously through main-thread `lynx.module()`. */
+/** What a module of `mainThreadModules` has as its default export to be called as web-core's are: `lynx.module(name)` answers it to the main-thread script. */
 export interface MainThreadModule {
   /** Invokes a method synchronously with the supplied arguments. */
   invoke(method: string, ...args: unknown[]): unknown;

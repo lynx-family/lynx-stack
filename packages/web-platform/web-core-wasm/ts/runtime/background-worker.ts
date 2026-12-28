@@ -6,8 +6,8 @@
 // `ts/client/mainthread/Background.ts`.
 //
 // A card's place in a background-thread (BTS) Worker: which Worker the card runs
-// in, and when the Worker ends. What the card and the page say to each other
-// there is `background-thread.ts`'s.
+// in, and when the Worker ends. How the card starts there is
+// `background-thread.ts`'s.
 //
 // The views of one document that carry the same `lynx-group-id` share a
 // Worker, web-core's rule (`Background.ts`); a view without one has a Worker

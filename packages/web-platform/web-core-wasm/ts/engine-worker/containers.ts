@@ -6,9 +6,10 @@
 // (`lynx.QueryComponent`) and external bundles (`lynx.fetchBundle`), from
 // either script thread.
 //
-// A container is fetched and installed once per view, whoever asks: its
-// sections go to the engine, which answers the main-thread script's loads from
-// them, and the URLs of its background scripts to the Worker. The Worker finds
+// A container is fetched and installed once per view, whoever asks. The page
+// fetches it (`PageRequests.loadBundle`). Its sections go to the engine, which
+// answers the main-thread script's loads from them, and the URLs of its
+// background scripts to the background thread's Worker. That Worker finds
 // them by the name the script used, which may be relative, while the engine
 // knows a container by its absolute URL; so each name is told to the Worker
 // once more. A failure is not kept: the next call loads again.
@@ -17,17 +18,24 @@
 // `StyleInfo`, applies to the whole page when the container is installed, so
 // once, and after the sheets that are there. A script that adopts a section of
 // the same rules by name adds nothing (`src/realm/sources.rs`).
+//
+// The installation is a call into the realm in its turn; the main-thread
+// script hears of it from here, outside that order, since what waits for its
+// turn may wait for the container.
 
 import type { ExternalBundleResponse } from '@lynx-js/web-core/endpoints';
 
+import type { CardProgram } from '../engine-realm/card-host.ts';
+import type { LoadedBundle } from '../runtime/protocol.ts';
+import { messageOf } from '../shared/describe.ts';
 import type { BackgroundThread } from './background-thread.ts';
-import type { EngineCard } from './engine-worker.ts';
-import type { LoadedBundle } from './resource-loader.ts';
 
 export interface ContainerHost {
+  /** What the names of the containers resolve against. */
+  readonly baseUrl: string;
   load(url: string): Promise<LoadedBundle>;
-  readonly engine: Pick<EngineCard, 'request'>;
-  readonly background: BackgroundThread;
+  readonly request: CardProgram['request'];
+  readonly background: Pick<BackgroundThread, 'addChunks'>;
 }
 
 export class Containers {
@@ -51,13 +59,13 @@ export class Containers {
   /** Has the container a script names by `name` in both threads. */
   register(name: string): Promise<void> {
     return once(this.#named, name, async () => {
-      const url = new URL(name, document.baseURI).href;
+      const url = new URL(name, this.#host.baseUrl).href;
       const manifest = await once(
         this.#manifests,
         url,
         () => this.#install(url),
       );
-      void this.#host.background.addChunks(name, manifest);
+      this.#host.background.addChunks(name, manifest);
     });
   }
 
@@ -75,22 +83,16 @@ export class Containers {
   queryComponent(name: string): Promise<void> {
     return once(this.#components, name, async () => {
       await this.register(name);
-      const url = new URL(name, document.baseURI).href;
-      await this.#host.engine.request('evaluateComponent', url, name);
+      const url = new URL(name, this.#host.baseUrl).href;
+      await this.#host.request('evaluateComponent', url, name);
     });
   }
 
   async #install(url: string): Promise<Record<string, string>> {
     const { sections, manifest } = await this.#host.load(url);
-    this.#host.background.own(manifest);
-    await this.#host.engine.request('installContainer', url, sections);
+    await this.#host.request('installContainer', url, sections);
     return manifest;
   }
-}
-
-export function messageOf(error: unknown): string {
-  const { message } = (error ?? {}) as { message?: unknown };
-  return typeof message === 'string' ? message : String(error);
 }
 
 /** The value of `key`, made by `make` when there is none; one that fails is not kept. */

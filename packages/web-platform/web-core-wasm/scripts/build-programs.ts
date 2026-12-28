@@ -4,8 +4,7 @@
 //
 // Bundles the package's programs with esbuild: the engine's Worker
 // (`ts/engine-worker/index.ts` to `dist/engine-worker/`); the background-thread
-// Worker's (`ts/background/index.ts` to `dist/background/`), with the page
-// module that speaks to it; the decode worker
+// Worker's (`ts/background/index.ts` to `dist/background/`); the decode worker
 // (`ts/decode-worker/`), with the page module that speaks to it; and the
 // inspector (`ts/cdp/index.ts` to `dist/cdp/`), a module of the page.
 //
@@ -268,11 +267,6 @@ const programs: Program[] = [
     entry: 'ts/background/index.ts',
     as: 'split',
     outfile: 'dist/background/index.js',
-  },
-  {
-    entry: 'ts/runtime/background-thread.ts',
-    as: 'module',
-    outfile: 'dist/runtime/background-thread.js',
   },
   {
     entry: 'ts/decode-worker/index.ts',

@@ -12,13 +12,12 @@
 // `bundles.json`. The module then hands the host the realm's entry points,
 // which it calls by name: the timer and frame callbacks,
 // `__WebCoreWasmDispatchEvent` and `__WebCoreWasmIntersections`. What the page
-// asks of the realm (`CardRequests` in `protocol.ts`) and tells it is exported
-// here, each an entry of its own.
+// and the card's background script ask of the realm (`CardCalls` in
+// `card-host.ts`) and tell it is exported here, each an entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
-// the `LynxViewElement` element. This module adds web-core's, which answers
-// `undefined`: the element's modules are objects of the page's thread, and no
-// call can reach them from here.
+// the `LynxViewElement` element. This module adds web-core's, which answers from
+// those the Worker has imported (`ts/engine-worker/main-thread-modules.ts`).
 //
 // Boot is a text the engine writes (`Engine.bootText`,
 // `web-core-engine/src/lynx/page/script.rs`). It runs as the body of an async
@@ -36,11 +35,7 @@ import { compileAsyncFunction } from './compile.ts';
 import { context } from './host/context.ts';
 import * as host from './host/host.ts';
 import { namespaces } from './host/namespaces.ts';
-import type { CardRequests } from '../runtime/protocol.ts';
-import type {
-  ContextMessage,
-  IntersectionObserverCommand,
-} from '../shared/background-calls.ts';
+import type { CardCalls } from './card-host.ts';
 
 for (
   const [name, namespace] of namespacesOf(modules, bundles, {
@@ -86,7 +81,7 @@ context.entries = {
 };
 
 Object.assign(namespaces.get('web-core-wasm:runtime')!['lynx'] as object, {
-  module: (_name: string): unknown => undefined,
+  module: (name: string): unknown => cardHost.mainThreadModule(name),
 });
 
 function requireBuiltin(name: string): Record<string, unknown> {
@@ -133,7 +128,7 @@ export function updateGlobalProps(data: unknown): void {
   });
 }
 
-export const requests: CardRequests = {
+export const requests: CardCalls = {
   callLepusMethod: (name, data) =>
     host.call(() => runtime('__WebCoreWasmCallLepusMethod')(name, data)),
   queryNodes: (request) =>
@@ -149,27 +144,22 @@ export const requests: CardRequests = {
       runtime('__WebCoreWasmEvaluateComponent')(url, name);
     });
   },
+  receiveContextEvent(event) {
+    host.enter(() => {
+      runtime('__WebCoreWasmReceiveContextEvent')(event);
+    });
+  },
+  switchExposure(on, sendEvent) {
+    host.enter(() => {
+      runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
+    });
+  },
+  intersectionObserverCommand(command) {
+    host.enter(() => {
+      runtime('__WebCoreWasmIntersectionCommand')(command);
+    });
+  },
 };
-
-export function receiveContextEvent(event: ContextMessage): void {
-  host.enter(() => {
-    runtime('__WebCoreWasmReceiveContextEvent')(event);
-  });
-}
-
-export function switchExposure(on: boolean, sendEvent: boolean): void {
-  host.enter(() => {
-    runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
-  });
-}
-
-export function intersectionObserverCommand(
-  command: IntersectionObserverCommand,
-): void {
-  host.enter(() => {
-    runtime('__WebCoreWasmIntersectionCommand')(command);
-  });
-}
 
 export function dispose(): void {
   runtime('__WebCoreWasmDispose')();

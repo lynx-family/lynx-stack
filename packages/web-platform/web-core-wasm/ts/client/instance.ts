@@ -18,7 +18,8 @@
 // `mainThreadModules`, `resolveResource` and `fallbackFonts` are not copied:
 // web-core's instance reads them from its host each time it needs them, so a
 // later assignment on the element takes effect, and this seam keeps that by
-// passing the element as `host`.
+// passing the element as `host`. The instance is told of an assignment of
+// `mainThreadModules`, which it loads ahead of their use.
 //
 // The factory may be registered after views are connected: the element's
 // render waits for it, as web-core's render waits for its dynamic import of
@@ -72,6 +73,8 @@ export interface LynxViewInstance {
   sendGlobalEvent(eventName: string, params: Cloneable[]): void;
   sendDevtoolEvent(type: string, data: string): void;
   sendNativeModuleEvent(moduleName: string, data: unknown): void;
+  /** The element's `mainThreadModules` was assigned. */
+  setMainThreadModules(): void;
   /** Whether a drag of the mouse scrolls as a finger's does. */
   setMouseDragScroll(scrolls: boolean): void;
   updateI18nResources(

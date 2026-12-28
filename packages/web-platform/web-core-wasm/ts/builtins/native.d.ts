@@ -711,7 +711,7 @@ declare module 'web-core-wasm-internal:host' {
     bundle: string,
     entry: string | undefined,
   ): void;
-  /** The card's background thread, as functions of the page (`ts/shared/background-calls.ts`). */
+  /** The card's background thread, as functions of the host (`ts/shared/background-calls.ts`). */
   export function background(): import('../shared/background-calls.ts').BackgroundCalls;
   /**
    * The `NodeId` of the nested page (`page[part=page]`) the `frame` element

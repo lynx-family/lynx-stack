@@ -10,20 +10,26 @@
 // not there: where the entry could not, and after it failed to load.
 //
 // A card is a number in every message (`protocol.ts`). `EngineCard` makes the
-// card in the Worker as it is constructed, and closes it with a message, which
-// is not answered: what the Worker sent before it read that is dropped here.
+// card in the Worker as it is constructed, and closes it with a message. What the
+// Worker sent before it read that is dropped here. Only what the card's
+// background script asks of the page still passes, until the Worker answers that
+// the script has ended (`backgroundEnded`), or the time limit is over. The same
+// goes for a card whose engine failed, whose background script runs on.
 // `request` waits for an answer. The card is asked nothing more once it has
 // failed or is closed, and what was asked then ends without a value, as a call
 // into it did nothing.
 //
 // The bytes of a font go to the Worker with the first card that names it
-// (`fontAliases`); every later message has the alias alone.
+// (`fontAliases`); every later message has the alias alone. They stay here: the
+// Worker keeps them only in its WebAssembly instance and asks for them again
+// when it makes another (`fontWanted`).
 //
 // The Worker failed to load when its `error` event comes before its first
 // message, since it sends one with its WebAssembly instance. That ends every
 // card. A later `error` event is of code nothing could be tied to, and the
 // browser has logged it.
 
+import { withinDeadline } from '../shared/dispose-deadline.ts';
 import { type EngineFont, registerMissingFont } from './fonts.ts';
 import type {
   CardMessage,
@@ -31,14 +37,16 @@ import type {
   EngineToMain,
   EngineToPage,
   MainToEngine,
+  NapiDispatchMessage,
+  PageAnswerMessage,
   PageToEngine,
 } from './protocol.ts';
 
 interface EngineWorker {
   worker: Worker;
   cards: Map<number, EngineCard>;
-  /** The aliases of the fonts the Worker has. */
-  fonts: Set<string>;
+  /** The fonts the Worker was sent, by alias. */
+  fonts: Map<string, EngineFont>;
 }
 
 let current: EngineWorker | undefined;
@@ -49,12 +57,17 @@ function start(): EngineWorker {
     new URL('../engine-worker/index.js', import.meta.url),
     { type: 'module', name: 'lynx-engine' },
   );
-  const started: EngineWorker = { worker, cards: new Map(), fonts: new Set() };
+  const started: EngineWorker = { worker, cards: new Map(), fonts: new Map() };
   let loaded = false;
   worker.addEventListener('message', ({ data }: MessageEvent<EngineToPage>) => {
     loaded = true;
     if ('missingFont' in data) {
       registerMissingFont(data.missingFont.alias, data.missingFont.bytes);
+    } else if ('fontWanted' in data) {
+      const font = started.fonts.get(data.fontWanted);
+      if (font !== undefined) {
+        worker.postMessage({ font } satisfies PageToEngine);
+      }
     } else started.cards.get(data.card)?.receive(data.message);
   });
   worker.addEventListener('error', () => {
@@ -87,7 +100,9 @@ export class EngineCard {
     { resolve: (value: unknown) => void; reject: (error: unknown) => void }
   >();
   #asked = 0;
+  /** The main-thread script has ended. */
   #over = false;
+  #backgroundEnded: () => void = () => undefined;
 
   constructor(
     receive: (message: EngineToMain) => void,
@@ -103,8 +118,16 @@ export class EngineCard {
     this.#send({ type: 'open' });
   }
 
-  post(message: MainToEngine): void {
-    if (!this.#over) this.#send(message);
+  post(message: MainToEngine, transfer: Transferable[] = []): void {
+    if (!this.#over) this.#send(message, transfer);
+  }
+
+  /** Posts what the card's background script gets, which may outlive the main-thread script. */
+  postToBackground(
+    message: PageAnswerMessage | NapiDispatchMessage,
+    transfer: Transferable[],
+  ): void {
+    if (this.#worker.cards.has(this.#number)) this.#send(message, transfer);
   }
 
   /** The aliases of `fonts`, once the Worker has their bytes. */
@@ -112,7 +135,7 @@ export class EngineCard {
     const { worker, fonts: sent } = this.#worker;
     return fonts.map((font) => {
       if (!this.#over && !sent.has(font.alias)) {
-        sent.add(font.alias);
+        sent.set(font.alias, font);
         worker.postMessage({ font } satisfies PageToEngine);
       }
       return font.alias;
@@ -138,6 +161,14 @@ export class EngineCard {
 
   /** Takes a message of the Worker for this card. */
   receive(message: EngineToMain): void {
+    if (message.type === 'pageRequest') {
+      this.#receive(message);
+      return;
+    }
+    if (message.type === 'backgroundEnded') {
+      this.#backgroundEnded();
+      return;
+    }
     if (this.#over) return;
     if (message.type !== 'answer') {
       if (message.type === 'error') this.#end();
@@ -153,14 +184,24 @@ export class EngineCard {
   fail(error: Error): void {
     this.#worker.cards.delete(this.#number);
     this.#end();
+    this.#backgroundEnded();
     this.#failed(error);
   }
 
-  /** Ends the card in the Worker; a second call does nothing. */
-  close(): void {
-    if (!this.#worker.cards.delete(this.#number)) return;
+  /** Ends the card in the Worker, and settles once its background script has ended, if `waits`. */
+  async close(waits: boolean): Promise<void> {
+    const { cards } = this.#worker;
+    if (!cards.has(this.#number)) return;
     this.#end();
     this.#send({ type: 'close' });
+    if (waits) {
+      await withinDeadline(
+        new Promise((resolve) => {
+          this.#backgroundEnded = resolve;
+        }),
+      );
+    }
+    cards.delete(this.#number);
   }
 
   #end(): void {
@@ -169,9 +210,13 @@ export class EngineCard {
     this.#requests.clear();
   }
 
-  #send(message: CardMessage['message']): void {
+  #send(
+    message: CardMessage['message'],
+    transfer: Transferable[] = [],
+  ): void {
     this.#worker.worker.postMessage(
       { card: this.#number, message } satisfies CardMessage,
+      transfer,
     );
   }
 }

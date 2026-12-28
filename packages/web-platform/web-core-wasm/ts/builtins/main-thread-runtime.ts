@@ -7,12 +7,11 @@
 //
 // `NativeModules` is `undefined` here, as it is on native's main thread and in
 // web-core. `lynx.module(name)`, which native's main thread has off by default
-// and web-core's reads from the element's `mainThreadModules`, is not here: the
-// page's own object is added to `lynx` by the host
-// (`ts/engine-realm/realm.ts`).
+// and which reads the element's `mainThreadModules`, is not here: the host adds
+// it to `lynx` (`ts/engine-realm/realm.ts`).
 //
 // The background script runs in a Worker of web-core's, whose RPC is the
-// page's. What this realm tells it are calls of the page's functions
+// host's. What this realm tells it are calls of the host's functions
 // (`ts/shared/background-calls.ts`), behind the host member `background()`, and
 // what it asks of this realm arrives as calls of the exports below.
 //

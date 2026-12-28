@@ -11,7 +11,7 @@
 //! installed before a script names a section of it. The card's own bundle is
 //! the first container; `lynx.fetchBundle` installs the others, each under
 //! the URL it was fetched from, with the text and the URLs a page's own
-//! sections have. The page installs a URL once (`ts/runtime/containers.ts`), so
+//! sections have. The page installs a URL once (`ts/engine-worker/containers.ts`), so
 //! nothing here is ever replaced and the sections of every container share one map.
 //!
 //! A container's page configuration is decoded and not kept: page policy is the

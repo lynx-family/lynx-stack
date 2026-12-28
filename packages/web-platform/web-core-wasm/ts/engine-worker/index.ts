@@ -13,7 +13,8 @@
 // by the number the page gave it, so the messages of all views have one order.
 // `open` makes the card and `close` ends it; a message for a card that is not
 // there is dropped, since the page may have sent it before it heard of an end.
-// A font comes once and is every card's.
+// A font is every card's. A closed card stays until its background script has
+// ended, for what that script asks of the page meanwhile.
 // Neither thread ever waits for the other inside a call.
 //
 // The compile of the module starts as this file evaluates, which the client
@@ -40,6 +41,8 @@ const send: (message: EngineToPage, transfer: Transferable[]) => void = scope
 
 const frames = new FrameClock();
 const cards = new Map<number, Card>();
+/** The closed cards whose background script has not ended. */
+const ending = new Map<number, Card>();
 
 scope.addEventListener(
   'message',
@@ -61,11 +64,13 @@ scope.addEventListener(
       case 'close': {
         const closing = cards.get(card);
         cards.delete(card);
-        closing?.close();
+        if (closing === undefined) return;
+        ending.set(card, closing);
+        void closing.close().then(() => ending.delete(card));
         return;
       }
       default:
-        cards.get(card)?.receive(message);
+        (cards.get(card) ?? ending.get(card))?.receive(message);
     }
   },
 );

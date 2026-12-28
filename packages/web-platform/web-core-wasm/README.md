@@ -16,7 +16,7 @@ the `tap`. Both have the event object of native Lynx and that of web-core in one
 (`docs/lynx-view-compat.md`, "Input").
 
 The CSS hot update of `@lynx-js/css-extract-webpack-plugin` replaces the style sheet
-of a shown card (`ts/runtime/entry-style.ts`), not that of a lazy bundle.
+of a shown card (`ts/engine-worker/entry-style.ts`), not that of a lazy bundle.
 
 The `./cdp` entry (`ts/cdp/`) inspects the card a view shows through methods of the
 Chrome DevTools Protocol, with the interface of `@lynx-js/web-core/cdp`. It is a
