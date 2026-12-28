@@ -255,7 +255,7 @@ index c9a970985de7..3b9eeb272401 100644
          }
          GenericAnchorSizeFunction::parse_inner(context, input, |i| {
 diff --git a/values/specified/length.rs b/values/specified/length.rs
-index a4803de9f6a6..1e35cd4cc029 100644
+index f1dc3d8ea385..291fb7e2cd88 100644
 --- a/values/specified/length.rs
 +++ b/values/specified/length.rs
 @@ -19,7 +19,8 @@ use crate::values::computed::{self, CSSPixelLength, Context, FontSize};
@@ -268,7 +268,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
      GenericLengthPercentageOrNormal, GenericMargin, GenericMaxSize, GenericSize,
  };
  use crate::values::specified::NonNegativeNumber;
-@@ -1598,7 +1599,7 @@ impl LengthPercentage {
+@@ -1613,7 +1614,7 @@ impl LengthPercentage {
      /// Parses allowing the unitless length quirk, as well as allowing
      /// anchor-positioning related function, `anchor-size()`.
      #[inline]
@@ -277,7 +277,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
          context: &ParserContext,
          input: &mut Parser,
          allow_quirks: AllowQuirks,
-@@ -1936,6 +1937,50 @@ enum ParseAnchorFunctions {
+@@ -1951,6 +1952,50 @@ enum ParseAnchorFunctions {
      No,
  }
  
@@ -328,7 +328,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
  impl Size {
      /// Parses, with quirks.
      pub fn parse_quirky(
-@@ -1982,8 +2027,8 @@ impl Size {
+@@ -1997,8 +2042,8 @@ impl Size {
                                 "auto" => Auto);
          parse_fit_content_function!(Size, input, context, allow_quirks);
  
@@ -339,7 +339,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
          match input
              .try_parse(|i| NonNegativeLengthPercentage::parse_quirky(context, i, allow_quirks))
          {
-@@ -2001,7 +2046,20 @@ impl Size {
+@@ -2016,7 +2061,20 @@ impl Size {
              return Ok(GenericSize::AnchorContainingCalcFunction(length));
          }
          Ok(Self::AnchorSizeFunction(Box::new(
@@ -361,7 +361,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
          )))
      }
  
-@@ -2061,6 +2119,45 @@ impl Parse for MaxSize {
+@@ -2076,6 +2134,45 @@ impl Parse for MaxSize {
  }
  
  impl MaxSize {
@@ -407,7 +407,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
      /// Parses, with quirks.
      pub fn parse_quirky(
          context: &ParserContext,
-@@ -2076,9 +2173,7 @@ impl MaxSize {
+@@ -2091,9 +2188,7 @@ impl MaxSize {
              .try_parse(|i| NonNegativeLengthPercentage::parse_quirky(context, i, allow_quirks))
          {
              Ok(length) => return Ok(GenericMaxSize::LengthPercentage(length)),
@@ -418,7 +418,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
              Err(_) => (),
          };
          if let Ok(length) = input.try_parse(|i| {
-@@ -2091,7 +2186,20 @@ impl MaxSize {
+@@ -2106,7 +2201,20 @@ impl MaxSize {
              return Ok(GenericMaxSize::AnchorContainingCalcFunction(length));
          }
          Ok(Self::AnchorSizeFunction(Box::new(
@@ -440,7 +440,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
          )))
      }
  }
-@@ -2117,9 +2225,7 @@ impl Margin {
+@@ -2132,9 +2240,7 @@ impl Margin {
          }
          match input.try_parse(|i| i.expect_ident_matching("auto")) {
              Ok(_) => return Ok(Self::Auto),
@@ -451,7 +451,7 @@ index a4803de9f6a6..1e35cd4cc029 100644
              Err(_) => (),
          };
          if let Ok(l) = input.try_parse(|i| {
-@@ -2127,7 +2233,20 @@ impl Margin {
+@@ -2142,7 +2248,20 @@ impl Margin {
          }) {
              return Ok(Self::AnchorContainingCalcFunction(l));
          }

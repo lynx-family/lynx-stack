@@ -13,6 +13,7 @@
 //! them. Evaluation against an element (the cascade, the cycle rule,
 //! invalidation) needs a document and is not tested here.
 
+use crate::lynx_anchor_positioning::computed;
 use cssparser::Parser as CssParser;
 use euclid::{Scale, Size2D};
 use servo_arc::Arc;
@@ -463,6 +464,63 @@ fn style_tests_evaluate_against_the_subject() {
   ] {
     assert_eq!(evaluate(css, &subject), expected, "`{css}`");
   }
+}
+
+#[test]
+fn a_style_test_depends_on_the_font_size_only_to_compute_a_length() {
+  const LENGTH: &str = "@property --len { syntax: \"<length>\"; inherits: false; \
+                        initial-value: 0px; }";
+  for (declarations, expected) in [
+    // An unregistered value compares as tokens.
+    (
+      "--x: 1em; --f: if(style(--x: 1em): 12px; else: 14px)",
+      "12px",
+    ),
+    (
+      "--x: 2em; --f: if(style(--x: 1em): 12px; else: 14px)",
+      "14px",
+    ),
+    (
+      "--x: 1em; --len: 5px; --f: if(style((--x: 1em) and (--len: 5px)): 12px; else: 14px)",
+      "12px",
+    ),
+    (
+      "--x: 1em; --f: if(style((--x: 1em) and (1px < 2px)): 12px; else: 14px)",
+      "12px",
+    ),
+    // media() and supports() do not read this element's font.
+    ("--f: if(media(width > 1em): 12px; else: 14px)", "12px"),
+    ("--f: if(supports(width: 1em): 12px; else: 14px)", "12px"),
+    // These compute a length against the font size that depends on them.
+    (
+      "--len: 16px; --f: if(style(--len: 1em): 12px; else: 14px)",
+      "16px",
+    ),
+    ("--f: if(style(1em > 1px): 12px; else: 14px)", "16px"),
+    (
+      "--f: if(style(calc(1px + 1em) > 1px): 12px; else: 14px)",
+      "16px",
+    ),
+  ] {
+    assert_eq!(
+      computed(
+        LENGTH,
+        &format!("{declarations}; font-size: var(--f)"),
+        "font-size"
+      ),
+      expected,
+      "`{declarations}`"
+    );
+  }
+  // The property that holds the if() may itself be registered.
+  assert_eq!(
+    computed(
+      "@property --f { syntax: \"<length>\"; inherits: false; initial-value: 0px; }",
+      "--x: 1em; --f: if(style(--x: 1em): 12px; else: 14px); font-size: var(--f)",
+      "font-size"
+    ),
+    "12px"
+  );
 }
 
 // ---------------------------------------------------------------------------

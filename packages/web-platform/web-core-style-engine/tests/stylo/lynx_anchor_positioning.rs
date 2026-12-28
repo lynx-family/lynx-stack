@@ -2640,7 +2640,7 @@ fn style_for(sheet: &str, declarations: &str) -> Arc<ComputedValues> {
 }
 
 /// The computed value of `property` for the test element.
-fn computed(sheet: &str, declarations: &str, property: &str) -> String {
+pub(crate) fn computed(sheet: &str, declarations: &str, property: &str) -> String {
   value_of(&style_for(sheet, declarations), property)
 }
 

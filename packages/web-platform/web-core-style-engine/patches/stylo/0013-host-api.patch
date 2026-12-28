@@ -17,7 +17,7 @@ Add three functions the engine calls.
 License: MPL-2.0, as the files it changes.
 
 diff --git a/properties/cascade.rs b/properties/cascade.rs
-index a7ac2cb5f2f8..6ff0a4f761f8 100644
+index b3123a568ee7..dd2d786d6116 100644
 --- a/properties/cascade.rs
 +++ b/properties/cascade.rs
 @@ -155,9 +155,11 @@ impl<'a> DeclarationIterator<'a> {
