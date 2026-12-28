@@ -1029,7 +1029,6 @@ fn measure_all<T>(
   items: &mut [RelativeItem<T::NodeId>],
   parent_size: Size<Option<f32>>,
   available_content: Size<AvailableSpace>,
-  allow_item_references: bool,
   container_independent: Option<Size<bool>>,
 ) where
   T: LayoutTree,
@@ -1042,10 +1041,85 @@ fn measure_all<T>(
       index,
       parent_size,
       available_content,
-      allow_item_references,
+      false,
       container_independent,
     );
   }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure_and_position_axis<T>(
+  tree: &T,
+  state: &mut T::State,
+  items: &mut [RelativeItem<T::NodeId>],
+  order: &[usize],
+  axis: Axis,
+  parent_size: Size<Option<f32>>,
+  available_content: Size<AvailableSpace>,
+  container_independent: Option<Size<bool>>,
+) -> Bounds
+where
+  T: LayoutTree,
+{
+  let mut bounds = Bounds::new(axis.size(parent_size));
+  for ordinal in 0..items.len() {
+    let index = order.get(ordinal).copied().unwrap_or(ordinal);
+    let constraints = measure_one(
+      tree,
+      state,
+      items,
+      index,
+      parent_size,
+      available_content,
+      true,
+      container_independent,
+    );
+    let position = position_from_constraints(&items[index], axis, axis.size(constraints), bounds);
+    axis.set_size(&mut items[index].positions, position);
+    bounds.include(position);
+  }
+  bounds
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure_and_position_axes<T>(
+  tree: &T,
+  state: &mut T::State,
+  items: &mut [RelativeItem<T::NodeId>],
+  horizontal_order: &[usize],
+  vertical_order: &[usize],
+  parent_size: Size<Option<f32>>,
+  available_content: Size<AvailableSpace>,
+  container_independent: Option<Size<bool>>,
+) -> Size<Bounds>
+where
+  T: LayoutTree,
+{
+  let horizontal = measure_and_position_axis(
+    tree,
+    state,
+    items,
+    horizontal_order,
+    Axis::Horizontal,
+    parent_size,
+    available_content,
+    container_independent,
+  );
+  let vertical = if vertical_order.is_empty() {
+    position_axis(items, vertical_order, Axis::Vertical, parent_size)
+  } else {
+    measure_and_position_axis(
+      tree,
+      state,
+      items,
+      vertical_order,
+      Axis::Vertical,
+      parent_size,
+      available_content,
+      container_independent,
+    )
+  };
+  Size::new(horizontal, vertical)
 }
 
 fn one_pass_layout<T>(
@@ -1175,7 +1249,6 @@ where
     items,
     initial_parent_size,
     available_content,
-    false,
     container_independent,
   );
   let _ = position_axis(
@@ -1186,23 +1259,19 @@ where
   );
   let _ = position_axis(items, vertical_order, Axis::Vertical, initial_parent_size);
 
-  measure_all(
+  let Size {
+    width: horizontal_bounds,
+    height: mut vertical_bounds,
+  } = measure_and_position_axes(
     tree,
     state,
     items,
+    horizontal_order,
+    vertical_order,
     initial_parent_size,
     available_content,
-    true,
     container_independent,
   );
-  let horizontal_bounds = position_axis(
-    items,
-    horizontal_order,
-    Axis::Horizontal,
-    initial_parent_size,
-  );
-  let mut vertical_bounds =
-    position_axis(items, vertical_order, Axis::Vertical, initial_parent_size);
 
   let outer_width = final_outer_axis(
     initial_outer.width,
@@ -1235,22 +1304,17 @@ where
       Axis::Horizontal,
       resolved_parent_size,
     );
-    measure_all(
+    vertical_bounds = measure_and_position_axes(
       tree,
       state,
       items,
+      horizontal_order,
+      vertical_order,
       resolved_parent_size,
       available_content,
-      true,
       container_independent,
-    );
-    let _ = position_axis(
-      items,
-      horizontal_order,
-      Axis::Horizontal,
-      resolved_parent_size,
-    );
-    vertical_bounds = position_axis(items, vertical_order, Axis::Vertical, resolved_parent_size);
+    )
+    .height;
   }
 
   let outer_height = final_outer_axis(

@@ -1519,3 +1519,62 @@ fn container_aspect_ratio_applies_to_a_width_the_caller_sets() {
     Size::new(100.0, 70.0),
   );
 }
+
+fn area_bounded_by_available(
+  input: crate::layout_engine::compute::LeafMeasureInput,
+) -> crate::layout_engine::compute::LeafMetrics {
+  let width = input
+    .known_dimensions
+    .width
+    .or(input.available_space.width.definite_value())
+    .unwrap_or(200.0)
+    .min(200.0);
+  crate::layout_engine::compute::LeafMetrics::new(Size::new(width, 1000.0 / width))
+}
+
+#[test]
+fn a_dependent_is_sized_from_the_final_position_of_its_anchor() {
+  for layout_once in [
+    relative_layout_once::T::True,
+    relative_layout_once::T::False,
+  ] {
+    for reversed in [false, true] {
+      let mut tree = TestTree::default();
+      let first = relative_leaf(&mut tree, 20.0, 10.0, 1);
+      let mut anchor_style = TestStyle {
+        relative_id: id(2),
+        ..TestStyle::default()
+      };
+      anchor_style.relative_adjacent.right = id(1);
+      let anchor = tree.push_measured_leaf(anchor_style, area_bounded_by_available);
+      let mut wide_style = TestStyle::default();
+      wide_style.relative_align.left = RELATIVE_PARENT;
+      wide_style.relative_align.right = id(2);
+      let wide = tree.push_measured_leaf(wide_style, area_bounded_by_available);
+      let mut tall_style = TestStyle::default();
+      tall_style.relative_align.top = RELATIVE_PARENT;
+      tall_style.relative_align.bottom = id(2);
+      let tall = tree.push_measured_leaf(tall_style, area_bounded_by_available);
+      let mut children = vec![first, anchor, wide, tall];
+      if reversed {
+        children.reverse();
+      }
+      let root = relative_container(
+        &mut tree,
+        TestStyle {
+          relative_layout_once: layout_once,
+          ..TestStyle::default()
+        },
+        &children,
+      );
+
+      definite_layout(&tree, root, 100.0, 100.0);
+
+      let case = format!("{layout_once:?}, reversed: {reversed}");
+      assert_case_close(&case, tree.layout(anchor).size.width, 80.0);
+      assert_case_close(&case, tree.layout(anchor).size.height, 12.5);
+      assert_case_close(&case, tree.layout(wide).size.width, 100.0);
+      assert_case_close(&case, tree.layout(tall).size.height, 12.5);
+    }
+  }
+}
