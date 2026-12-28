@@ -156,10 +156,13 @@ where
     measured_content.height.max(0.0) + padding_border_size.height,
   );
   let originally_indefinite = Size::new(node_size.width.is_none(), node_size.height.is_none());
-  node_size = node_size.or(Size::new(
-    Some(measured_border_box.width),
-    Some(measured_border_box.height),
-  ));
+  node_size = clamp_resolved_size(
+    node_size.or(measured_border_box.map(Some)),
+    input.known_dimensions,
+    min_size,
+    max_size,
+    padding_border_size,
+  );
   node_size = apply_measured_aspect_ratio(
     node_size,
     originally_indefinite,
@@ -445,11 +448,27 @@ fn resolve_leaf_sizing(
         preferred_aspect_ratio(style.aspect_ratio(), natural_aspect_ratio, box_sizing);
 
       let style_size = resolve_size(style.size(), input.parent_size);
-      let preferred_border_box = input.known_dimensions.or(apply_box_sizing(
-        style_size,
+      let min_size = apply_box_sizing(
+        resolve_size(style.min_size(), input.parent_size),
         box_sizing,
         padding_border_size,
-      ));
+      );
+      let max_size = apply_box_sizing(
+        resolve_max_sizes(style.max_size(), input.parent_size),
+        box_sizing,
+        padding_border_size,
+      );
+      let preferred_border_box = clamp_resolved_size(
+        input.known_dimensions.or(apply_box_sizing(
+          style_size,
+          box_sizing,
+          padding_border_size,
+        )),
+        input.known_dimensions,
+        min_size,
+        max_size,
+        padding_border_size,
+      );
       let ratio_applied_border_box =
         aspect_ratio
           .components()
@@ -463,16 +482,6 @@ fn resolve_leaf_sizing(
             )
           });
       let node_size = input.known_dimensions.or(ratio_applied_border_box);
-      let min_size = apply_box_sizing(
-        resolve_size(style.min_size(), input.parent_size),
-        box_sizing,
-        padding_border_size,
-      );
-      let max_size = apply_box_sizing(
-        resolve_max_sizes(style.max_size(), input.parent_size),
-        box_sizing,
-        padding_border_size,
-      );
       let min_max_definite = min_size.zip_map(max_size, |min, max| match (min, max) {
         (Some(min), Some(max)) if max <= min => Some(min),
         _ => None,
@@ -1194,6 +1203,51 @@ mod tests {
     fn max_size(&self) -> Size<&MaxSize> {
       self.max_size.as_ref()
     }
+  }
+
+  struct BoundedStyle {
+    size: Size<StyleSize>,
+    max_width: MaxSize,
+  }
+
+  impl CoreStyle for BoundedStyle {
+    fn display(&self) -> Display {
+      Display::Flex
+    }
+
+    fn size(&self) -> Size<&StyleSize> {
+      self.size.as_ref()
+    }
+
+    fn max_size(&self) -> Size<&MaxSize> {
+      Size::new(&self.max_width, &MaxSize::None)
+    }
+  }
+
+  #[test]
+  fn an_automatic_height_follows_the_clamped_width() {
+    let size = |width: StyleSize, height: StyleSize| {
+      let style = BoundedStyle {
+        size: Size::new(width, height),
+        max_width: max_px(50.0),
+      };
+      compute_leaf_layout(
+        LayoutInput::default(),
+        &style,
+        NaturalSize::from_size(Size::new(100.0, 50.0)),
+      )
+      .size
+    };
+
+    assert_eq!(
+      size(size_px(100.0), StyleSize::auto()),
+      Size::new(50.0, 25.0)
+    );
+    assert_eq!(
+      size(StyleSize::auto(), StyleSize::auto()),
+      Size::new(50.0, 25.0)
+    );
+    assert_eq!(size(size_px(100.0), size_px(50.0)), Size::new(50.0, 50.0));
   }
 
   #[test]

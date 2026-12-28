@@ -1577,7 +1577,7 @@ fn leaf_max_width_constrains_measurement_and_preserves_overflow_extent() {
     &style,
     NaturalSize::from_size(Size::new(200.0, 30.0)),
   );
-  assert_size(output.size, Size::new(120.0, 50.0));
+  assert_size(output.size, Size::new(120.0, 35.0));
   assert_size(output.content_size, Size::new(220.0, 50.0));
   assert_eq!(output.first_baseline, None);
 }
@@ -2682,7 +2682,7 @@ fn leaf_content_size_ends_at_its_padding_edge() {
     &style,
     NaturalSize::from_size(Size::new(120.0, 20.0)),
   );
-  assert_size(output.size, Size::new(100.0, 50.0));
+  assert_size(output.size, Size::new(100.0, 70.0 / 6.0 + 30.0));
   assert_size(output.content_size, Size::new(140.0, 40.0));
 }
 
