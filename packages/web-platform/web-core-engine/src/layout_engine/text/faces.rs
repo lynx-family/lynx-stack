@@ -23,8 +23,12 @@
 //! value, and italic is one value rather than the numeric italic axis of the
 //! current draft. A loaded face registers with its declared descriptors as
 //! fontique's override, so the matching after a load follows the declaration
-//! rather than the values inside the file; a range registers as its point
-//! nearest the normal value, the one value fontique keeps per font.
+//! rather than the values inside the file. fontique keeps one value per
+//! descriptor, so a range registers as its point nearest the normal value, and
+//! of equal fonts it takes the one registered last. Both can choose another
+//! face than the declarations do. When they would for a run, its selected
+//! faces register again in the order of their rules, at the point of each
+//! range nearest the run's value.
 //!
 //! A face that fails is absent (§5.2 step 3): selection skips it, and a family
 //! whose every face failed matches nothing, never a platform font of the same
@@ -97,6 +101,7 @@ struct Face {
   unicode_range: Option<UnicodeRangeSet>,
   covered: Box<[(u32, u32)]>,
   state: State,
+  registered: Vec<(Attributes, usize)>,
 }
 
 enum Candidates {
@@ -156,6 +161,7 @@ impl Face {
         .map_or_else(|| Box::new([ALL_CODE_POINTS]) as Box<[_]>, merged),
       unicode_range: unicode_range.map(UnicodeRangeSet::new),
       state: State::Declared,
+      registered: Vec::new(),
     }
   }
 
@@ -180,13 +186,59 @@ impl Face {
     )
   }
 
-  fn registered_style(&self) -> FontStyle {
-    match self.slope {
+  fn nearest(&self, desired: Attributes) -> Attributes {
+    let style = match self.slope {
       Slope::Italic => FontStyle::Italic,
-      Slope::Oblique(low, high) if low <= 0.0 && 0.0 <= high => FontStyle::Normal,
-      Slope::Oblique(low, _) if low > 0.0 => FontStyle::Oblique(Some(low)),
-      Slope::Oblique(_, high) => FontStyle::Oblique(Some(high)),
+      Slope::Oblique(low, high) => {
+        let angle = match desired.style {
+          FontStyle::Italic => OBLIQUE_THRESHOLD,
+          style => oblique_angle(style),
+        };
+        let angle = nearest_to((low, high), angle);
+        if angle == 0.0 {
+          FontStyle::Normal
+        } else {
+          FontStyle::Oblique(Some(angle))
+        }
+      }
+    };
+    Attributes {
+      width: FontWidth::from_ratio(nearest_to(self.width, desired.width.ratio())),
+      style,
+      weight: FontWeight::new(nearest_to(self.weight, desired.weight.value())),
     }
+  }
+
+  fn register_at(
+    &mut self,
+    font: &mut FontContext,
+    blob: Blob<u8>,
+    attributes: Attributes,
+    serial: usize,
+  ) -> Vec<CharmapIndex> {
+    let registered = font.collection.register_fonts(
+      blob,
+      Some(FontInfoOverride {
+        family_name: Some(&self.family),
+        width: Some(attributes.width),
+        style: Some(attributes.style),
+        weight: Some(attributes.weight),
+        axes: None,
+        unicode_range: self.unicode_range.as_ref(),
+      }),
+    );
+    self.registered.push((attributes, serial));
+    registered
+      .iter()
+      .flat_map(|(_, fonts)| fonts.iter().map(FontInfo::charmap_index))
+      .collect()
+  }
+}
+
+fn oblique_angle(style: FontStyle) -> f32 {
+  match style {
+    FontStyle::Oblique(angle) => angle.unwrap_or(f32::from(CssFontStyle::DEFAULT_OBLIQUE_DEGREES)),
+    FontStyle::Normal | FontStyle::Italic => 0.0,
   }
 }
 
@@ -273,8 +325,7 @@ fn slope_point(
         .or_else(|| highest_in(f32::MIN_POSITIVE, OBLIQUE_THRESHOLD))
         .or_else(|| highest_in(f32::NEG_INFINITY, 0.0));
     }
-    FontStyle::Normal => 0.0,
-    FontStyle::Oblique(angle) => angle.unwrap_or(f32::from(CssFontStyle::DEFAULT_OBLIQUE_DEGREES)),
+    style => oblique_angle(style),
   };
   if obliques().any(|interval| contains(interval, angle)) {
     return Some(SlopePoint::Angle(angle));
@@ -314,6 +365,7 @@ fn has_slope(slope: Slope, point: SlopePoint) -> bool {
 pub(super) struct DeclaredFaces {
   faces: Vec<Face>,
   families: Vec<String>,
+  registrations: usize,
 }
 
 impl DeclaredFaces {
@@ -349,21 +401,13 @@ impl DeclaredFaces {
     if !matches!(face.state, State::Declared | State::Requested) {
       return 0;
     }
-    let registered = font.collection.register_fonts(
-      blob.clone(),
-      Some(FontInfoOverride {
-        family_name: Some(&face.family),
-        width: Some(FontWidth::from_ratio(nearest_to(face.width, NORMAL_WIDTH))),
-        style: Some(face.registered_style()),
-        weight: Some(FontWeight::new(nearest_to(face.weight, NORMAL_WEIGHT))),
-        axes: None,
-        unicode_range: face.unicode_range.as_ref(),
-      }),
-    );
-    let charmaps: Vec<CharmapIndex> = registered
-      .iter()
-      .flat_map(|(_, fonts)| fonts.iter().map(FontInfo::charmap_index))
-      .collect();
+    let normal = face.nearest(Attributes {
+      width: FontWidth::from_ratio(NORMAL_WIDTH),
+      style: FontStyle::Normal,
+      weight: FontWeight::new(NORMAL_WEIGHT),
+    });
+    self.registrations += 1;
+    let charmaps = face.register_at(font, blob.clone(), normal, self.registrations);
     let count = charmaps.len();
     face.state = if count == 0 {
       State::Failed
@@ -410,6 +454,54 @@ impl DeclaredFaces {
       set.retain(|&index| contains(faces[index].weight, weight));
     }
     set
+  }
+
+  fn registered_in_order(&self, selected: &[usize], at: impl Fn(&Face) -> Attributes) -> bool {
+    selected
+      .iter()
+      .map(|&index| &self.faces[index])
+      .filter(|face| matches!(face.state, State::Loaded(..)))
+      .try_fold(0, |last, face| {
+        let at = at(face);
+        let found = face.registered.iter().rfind(|(known, _)| *known == at);
+        found.map(|&(_, serial)| serial).filter(|&next| next > last)
+      })
+      .is_some()
+  }
+
+  fn match_as_declared(
+    &mut self,
+    font: &mut FontContext,
+    family: &str,
+    selected: &[usize],
+    desired: Attributes,
+  ) {
+    let Some(registered) = font.collection.family_by_name(family) else {
+      return;
+    };
+    let Some(best) = registered.match_font(desired.width, desired.style, desired.weight, true)
+    else {
+      return;
+    };
+    let best = Attributes::new(best.width(), best.style(), best.weight());
+    let shared = self.faces.iter().enumerate().any(|(index, face)| {
+      !selected.contains(&index)
+        && face.family.eq_ignore_ascii_case(family)
+        && face.registered.iter().any(|(known, _)| *known == best)
+    });
+    if (!shared && self.registered_in_order(selected, |_| best))
+      || self.registered_in_order(selected, |face| face.nearest(desired))
+    {
+      return;
+    }
+    for &index in selected {
+      let face = &mut self.faces[index];
+      if let State::Loaded(blob, _) = &face.state {
+        let blob = blob.clone();
+        self.registrations += 1;
+        face.register_at(font, blob, face.nearest(desired), self.registrations);
+      }
+    }
   }
 
   fn claim(&self, coverage: &[Coverage<'_>], ch: char) -> Option<usize> {
@@ -466,7 +558,9 @@ impl DeclaredFaces {
       .iter()
       .map(|name| match name {
         FontFamilyName::Named(declared) if self.declares(declared) => {
-          Candidates::Faces(self.select(declared, attributes))
+          let selected = self.select(declared, attributes);
+          self.match_as_declared(font, declared, &selected, attributes);
+          Candidates::Faces(selected)
         }
         _ => {
           let mut families = Vec::new();

@@ -983,6 +983,55 @@ mod tests {
     assert_eq!(context.take_font_waits(), [FontRequest::Emoji]);
   }
 
+  fn font_of(context: &mut TextContext, family: &str, weight: f32, text: &str) -> u64 {
+    let block = one_run(context, family, weight, text);
+    let run = glyph_runs(&block).next().expect("the text shapes");
+    run.run().font().data.id()
+  }
+  #[test]
+  fn a_loaded_face_sets_every_weight_its_declaration_selects_it_for() {
+    let (ahem, roboto) = (FontBlob::from_static(AHEM), FontBlob::from_static(ROBOTO));
+    for ((low, high), other, weight) in [
+      ((400.0, 900.0), 700.0, 800.0),
+      ((400.0, 600.0), 700.0, 600.0),
+      ((200.0, 900.0), 300.0, 100.0),
+    ] {
+      let (mut context, faces) = ahem_with_faces(&[
+        FontFaceDescriptor {
+          weight: Some(stylo::font_face::ComputedFontWeightRange(
+            FontWeight::from_float(low),
+            FontWeight::from_float(high),
+          )),
+          ..declared("Family")
+        },
+        weighted("Family", other),
+      ]);
+      assert_eq!(context.register_font_face(faces[0], roboto.clone()), 1);
+      assert_eq!(context.register_font_face(faces[1], ahem.clone()), 1);
+      for _ in 0..2 {
+        assert_eq!(font_of(&mut context, "Family", other, "abc"), ahem.id());
+        assert_eq!(
+          font_of(&mut context, "Family", weight, "abc"),
+          roboto.id(),
+          "{low} to {high} beside {other} at {weight}"
+        );
+      }
+    }
+  }
+  #[test]
+  fn the_face_declared_last_sets_what_two_ranges_hold_whichever_loads_last() {
+    let data = [FontBlob::from_static(ROBOTO), FontBlob::from_static(AHEM)];
+    for order in [[0, 1], [1, 0]] {
+      let (mut context, faces) =
+        ahem_with_faces(&[declared("Family"), ranged("Family", 0x30..=0x39)]);
+      for at in order {
+        assert_eq!(context.register_font_face(faces[at], data[at].clone()), 1);
+      }
+      assert_eq!(font_of(&mut context, "Family", 400.0, "1"), data[1].id());
+      assert_eq!(font_of(&mut context, "Family", 400.0, "a"), data[0].id());
+    }
+  }
+
   #[test]
   fn an_emoji_requests_the_declared_face_whose_range_holds_it() {
     let (mut context, faces) = ahem_with_faces(&[
