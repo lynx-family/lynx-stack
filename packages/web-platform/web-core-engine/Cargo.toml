@@ -1,0 +1,47 @@
+[package]
+name = "web-core-engine"
+version = "0.0.0"
+autobenches = false
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "CSS flexbox, grid and grid lanes, Lynx linear and relative layout, and text layout"
+
+[lib]
+bench = false
+
+[features]
+layout-test-utils = []
+
+[dependencies]
+icu_properties = { workspace = true }
+icu_segmenter = { workspace = true }
+parley_emoji = { workspace = true }
+smallvec = { workspace = true }
+stylo = { workspace = true }
+stylo_traits = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+parley = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parley = { workspace = true, features = ["complex-scripts"] }
+
+[dev-dependencies]
+divan = { workspace = true }
+
+[[bench]]
+name = "layout_benches"
+harness = false
+required-features = ["layout-test-utils"]
+
+[lints.rust]
+unsafe_code = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
