@@ -462,10 +462,13 @@ impl TextBlock {
     let width = width?;
     let [line] = natural_lines else { return None };
     let line = *line;
-    let visible_advance = {
+    let (visible_advance, width) = {
       let rendered = self.paragraph.natural.get(0)?;
       let metrics = rendered.metrics();
-      metrics.advance - metrics.hanging_advance
+      (
+        metrics.advance - metrics.hanging_advance,
+        width - metrics.indent,
+      )
     };
     if visible_advance <= width + shape::FIT_SLACK {
       return None;

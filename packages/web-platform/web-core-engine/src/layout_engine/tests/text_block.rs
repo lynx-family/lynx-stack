@@ -636,6 +636,37 @@ fn text_indent_shifts_and_shortens_the_first_line_only() {
 }
 
 #[test]
+fn an_indented_nowrap_line_is_ellipsized_within_the_width_after_the_indent() {
+  let style = ahem_style();
+  let mut context = text_context();
+  for (text, indent, tail, cut, advance) in [
+    ("abcdefghij", 20.0, None, 3, 60.0),
+    ("abcdefg", 20.0, None, 3, 60.0),
+    ("abcdef", 20.0, None, 6, 60.0),
+    ("abcdefghij", -20.0, None, 10, 100.0),
+    ("abcdefghij", 20.0, Some("XX"), 4, 60.0),
+  ] {
+    let tail = tail.map(|tail| [run(&style, tail)]);
+    let block = laid_out_at(
+      &mut context,
+      BlockStyle {
+        text_wrap: TextWrap::NoWrap,
+        overflow: TextOverflow::Ellipsis,
+        ..BlockStyle::default()
+      },
+      &[run(&style, text)],
+      tail.as_ref().map(|tail| &tail[..]),
+      BlockConstraint::new(Some(80.0), indent),
+    );
+    assert_eq!(
+      (block.offset_map().cut_byte(), block.line_advance(0)),
+      (cut, advance),
+      "{text} {indent}"
+    );
+  }
+}
+
+#[test]
 fn content_widths_cover_words_and_boxes() {
   let style = ahem_style();
   let mut context = text_context();
