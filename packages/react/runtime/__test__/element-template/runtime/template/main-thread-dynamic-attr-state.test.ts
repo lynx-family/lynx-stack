@@ -4,6 +4,17 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
+import { createBackgroundFunctionHandle } from '../../../../src/core/background-function/handle.js';
+import {
+  dispatchWorklets,
+  resetBackgroundFunctionRuntime,
+  runBackgroundFunction,
+} from '../../../../src/core/background-function/run-on-background.js';
+import {
+  createElementTemplateUpdateEvent,
+  parseElementTemplateUpdateEventPayload,
+} from '../../../../src/element-template/protocol/update-event.js';
 import { BackgroundElementTemplateRoot } from '../../../../src/element-template/background/instance.js';
 import { backgroundElementTemplateInstanceManager } from '../../../../src/element-template/background/manager.js';
 import { flushElementTemplate } from '../../../../src/element-template/native/flush.js';
@@ -792,6 +803,81 @@ describe('main-thread dynamic attr state', () => {
     } finally {
       restoreRefs();
       restore();
+    }
+  });
+
+  it('preserves a spread ref with a method getter across serialized sibling updates', () => {
+    const env = new ElementTemplateEnvManager();
+    const sdk = SystemInfo.lynxSdkVersion;
+    const cleanup = vi.fn();
+    const attach = vi.fn(() => cleanup);
+    try {
+      SystemInfo.lynxSdkVersion = '4.0';
+      env.switchToBackground();
+      const ref = {
+        _wkltId: 'ref',
+        _c: {
+          get method() {
+            return { _wkltId: 'inner', _jsFn: { cb: createBackgroundFunctionHandle(vi.fn()) } };
+          },
+        },
+      };
+      setEtAttrPlan('_et_ref_resend', [0, adaptSpreadAttrSlot]);
+      const doc = new BackgroundElementTemplateRoot();
+      doc.hydrated = true;
+      const parent = doc.createElement('parent');
+      parent.markMaterializedByHydration();
+      const child = doc.createElement('_et_ref_resend');
+      child.setAttribute('attributeSlots', [{ id: 'one', 'main-thread:ref': ref }]);
+      const send = () => {
+        const event = createElementTemplateUpdateEvent({
+          ops: doc.takePatch(),
+          flushOptions: {},
+          reloadVersion: 0,
+        });
+        return parseElementTemplateUpdateEventPayload(event.data).ops;
+      };
+      parent.appendChild(child);
+      const initial = send()[4] as unknown[];
+      child.setAttribute('attributeSlots', [{ id: 'two', 'main-thread:ref': ref }]);
+      const next = send()[3];
+      parent.removeChild(child);
+      send();
+      parent.appendChild(child);
+      const recreated = send()[4] as unknown[];
+      const replacement = { ...ref };
+      child.setAttribute('attributeSlots', [{ id: 'three', 'main-thread:ref': replacement }]);
+      expect(() =>
+        dispatchWorklets(() => {
+          send();
+          throw new Error('delivery failed');
+        })
+      ).toThrow('delivery failed');
+      child.setAttribute('attributeSlots', [{ id: 'four', 'main-thread:ref': replacement }]);
+      const retried = send()[3];
+      for (const spread of [initial[0], recreated[0], retried]) {
+        const ctx =
+          (spread as { 'main-thread:ref': { value: typeof ref & { _execId: number } } })['main-thread:ref'].value;
+        runBackgroundFunction({
+          obj: { _execId: ctx._execId, _jsFnId: ctx._c.method._jsFn.cb._jsFnId },
+          params: [],
+          resolveId: 1,
+        });
+      }
+      parent.tearDown();
+      env.switchToMainThread();
+      vi.stubGlobal('runWorklet', attach);
+      initializeMainThreadDynamicAttrSlots(21, '_et_ref_resend', initial, 'patch');
+      attachAndComplete([{ uid: 21, ref: TEST_NATIVE_REF }]);
+      updateSpreadAttrSlot(21, 0, next, TEST_NATIVE_REF);
+      completeRefAttachments();
+      expect(attach).toHaveBeenCalledOnce();
+      expect(cleanup).not.toHaveBeenCalled();
+    } finally {
+      env.switchToBackground();
+      vi.unstubAllGlobals();
+      SystemInfo.lynxSdkVersion = sdk;
+      resetBackgroundFunctionRuntime();
     }
   });
 

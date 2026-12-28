@@ -95,6 +95,10 @@ export function registerBackgroundFunctionCtx(ctx: Worklet): void {
   execIdMap!.add(ctx);
 }
 
+export function hasBackgroundCallbacks(execId: number): boolean {
+  return execIdMap!.has(execId);
+}
+
 export function serializeWorklets(payload: object): string {
   return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
 }

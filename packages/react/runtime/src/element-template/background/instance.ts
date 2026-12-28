@@ -13,6 +13,7 @@ import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
 import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
+import { prepareSpreadUpdate } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
 import { parseElementTemplateType } from '../protocol/template-type.js';
@@ -531,8 +532,12 @@ export class BackgroundElementTemplateInstance {
       this.instanceId,
       this.rawAttributeSlots,
       {
-        previousPreparedSlots: this.attributeSlots,
-        previousRawSlots: this.rawAttributeSlots,
+        // A created subtree has a new lifetime. Old callback handles may
+        // still be live on MTS after removal and must keep their original IDs.
+        ...(options?.publishRefEffects === false && {
+          previousPreparedSlots: this.attributeSlots,
+          previousRawSlots: this.rawAttributeSlots,
+        }),
         attributePlan: this.getAttributeSlotPlan(),
       },
     );
@@ -618,7 +623,7 @@ export class BackgroundElementTemplateInstance {
           getAttributeSlotUpdateOp(this.type, slotIndex),
           this.instanceId,
           slotIndex,
-          nextValue ?? null,
+          prepareSpreadUpdate(nextValue ?? null, previousValue),
         );
       }
     }

@@ -15,7 +15,7 @@ const createCounter = () => ({ lastIndex: 0 });
  * publish functions when packing the actual message for the host. */
 export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
   private readonly counter = cardLifetime('backgroundFunctionCtxId', createCounter);
-  private batch?: number[] | undefined;
+  private readonly batches: Map<number, boolean>[] = [];
 
   add(ctx: Worklet): number {
     const id = ++this.counter.lastIndex;
@@ -75,10 +75,11 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
       if (changed) json = JSON.stringify(wire);
     }
     if (groups) {
+      const batch = this.batches[this.batches.length - 1];
       for (const [id, group] of groups) {
-        if (this.has(id)) continue;
-        this.set(id, group);
-        this.batch?.push(id);
+        const isNew = !this.has(id);
+        if (batch && !batch.has(id)) batch.set(id, isNew);
+        if (isNew) this.set(id, group);
       }
     }
     return json;
@@ -87,17 +88,20 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
   // Publish before dispatch so synchronous replies work. Nested sends have
   // their own cleanup scope, even if an outer commit later fails.
   dispatch(send: () => void, calls?: readonly { resolveId: number }[]): void {
-    const prev = this.batch;
-    const ids: number[] = [];
-    this.batch = ids;
+    const batch = new Map<number, boolean>();
+    this.batches.push(batch);
     try {
       send();
     } catch (error) {
-      for (const id of ids) this.delete(id);
+      for (const [id, isNew] of batch) if (isNew) this.delete(id);
       if (calls) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
       throw error;
     } finally {
-      this.batch = prev;
+      this.batches.pop();
+    }
+    // A successful nested delivery takes ownership even if an outer send fails.
+    for (const outer of this.batches) {
+      for (const id of batch.keys()) outer.delete(id);
     }
   }
 }

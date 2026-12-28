@@ -6,6 +6,7 @@ import {
 } from '../../src/core/background-function/handle.js';
 import { BackgroundFunctionExecMap } from '../../src/core/background-function/exec-map.js';
 import {
+  hasBackgroundCallbacks,
   registerBackgroundFunctionCtx,
   resetBackgroundFunctionRuntime,
   runOnBackground,
@@ -170,6 +171,21 @@ describe('background-function core primitives', () => {
     expect(map.size).toBe(1);
   });
 
+  it('preserves a binding delivered by a nested send even when the outer dispatch fails', () => {
+    const map = new BackgroundFunctionExecMap();
+    const cb = createBackgroundFunctionHandle(vi.fn());
+    const ctx = { _wkltId: 'event', _jsFn: { cb } };
+    const id = map.add(ctx);
+    expect(() =>
+      map.dispatch(() => {
+        map.serialize(ctx);
+        map.dispatch(() => map.serialize(ctx));
+        throw new Error('outer failed');
+      })
+    ).toThrow('outer failed');
+    expect(map.get(id)?.get(cb._jsFnId!)).toBe(cb._fn);
+  });
+
   it('ignores opaque descriptor contents and keeps invalid handle diagnostics on the wire', () => {
     const map = new BackgroundFunctionExecMap();
     const hidden = createBackgroundFunctionHandle(vi.fn());
@@ -203,7 +219,9 @@ describe('background-function core primitives', () => {
     };
 
     registerBackgroundFunctionCtx(ctx);
+    expect(hasBackgroundCallbacks(ctx._execId)).toBe(false);
     serializeWorklets(ctx);
+    expect(hasBackgroundCallbacks(ctx._execId)).toBe(true);
     const ret = runOnBackground(
       {
         _jsFnId: 1,
@@ -217,6 +235,7 @@ describe('background-function core primitives', () => {
     expect(jsContext.addEventListener).toHaveBeenCalledTimes(1);
 
     resetBackgroundFunctionRuntime();
+    expect(hasBackgroundCallbacks(ctx._execId)).toBe(false);
     resetFunctionCallReturnListener();
     expect(coreContext.removeEventListener).toHaveBeenCalledTimes(2);
     expect(jsContext.removeEventListener).toHaveBeenCalledTimes(1);
