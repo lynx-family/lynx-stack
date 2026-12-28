@@ -15,7 +15,12 @@
 // live binding the checks call `send` on directly.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { createServer, type IncomingHttpHeaders } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -205,8 +210,8 @@ export async function swipe(
   return late;
 }
 
-/** A response a check's server gives: a file on disk, or a body with its type and its Content-Security-Policy. */
-export type Served = { file: string } | {
+/** A response a check's server gives: a file on disk or a body with its type, and its Content-Security-Policy. */
+export type Served = { file: string; policy?: string } | {
   text: string | Uint8Array;
   type: string;
   policy?: string;
@@ -249,6 +254,11 @@ export interface CheckPage {
   html: string;
   /** What the server answers besides `/` and `/dist/`. */
   serve?: (url: URL, headers: IncomingHttpHeaders) => Served | undefined;
+  /** What the server answers for a path under `/dist/` in place of the plain file. */
+  serveDist?: (
+    url: URL,
+    headers: IncomingHttpHeaders,
+  ) => Served | Promise<Served> | undefined;
   /** The viewport, when the check sets one. */
   metrics?: { width: number; height: number };
   /** Command line flags for Chrome besides those every check has. */
@@ -268,11 +278,13 @@ function served(
   url: URL,
   headers: IncomingHttpHeaders,
   page: CheckPage,
-): Served | undefined {
+): Served | Promise<Served> | undefined {
   if (url.pathname === '/') {
     return { text: page.html, type: 'text/html; charset=utf-8' };
   }
   if (url.pathname.startsWith('/dist/')) {
+    const answer = page.serveDist?.(url, headers);
+    if (answer !== undefined) return answer;
     const file = path.join(
       dist,
       path.normalize(url.pathname.slice('/dist/'.length)),
@@ -290,18 +302,21 @@ export async function runCheckPage(page: CheckPage): Promise<void> {
       );
     }
   }
-  const server = createServer((request, response) => {
-    const answer = served(
+  const respond = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> => {
+    const answer = await served(
       new URL(request.url ?? '/', 'http://localhost'),
       request.headers,
       page,
     );
     response.setHeader('Cache-Control', 'no-store');
+    if (answer?.policy !== undefined) {
+      response.setHeader('Content-Security-Policy', answer.policy);
+    }
     if (answer !== undefined && 'text' in answer) {
       response.setHeader('Content-Type', answer.type);
-      if (answer.policy !== undefined) {
-        response.setHeader('Content-Security-Policy', answer.policy);
-      }
       response.end(answer.text);
       return;
     }
@@ -312,6 +327,9 @@ export async function runCheckPage(page: CheckPage): Promise<void> {
     }
     response.statusCode = 404;
     response.end();
+  };
+  const server = createServer((request, response) => {
+    void respond(request, response);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;

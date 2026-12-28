@@ -26,6 +26,7 @@ import {
   same,
   waitFor,
 } from './chrome-check.ts';
+import { ENGINE_TAP, inEngine, tapEngineWorkers } from './engine-tap.ts';
 
 const xml = (color: string): string =>
   `<lynx engine-version="4.2"><style>.a { color: ${color} }</style><script thread="main">
@@ -84,7 +85,7 @@ function lazyBundle(
   );
 }
 
-/** A card that leaves the page one function per step. The first two flush nothing. */
+/** A card with one function per step. The first two flush nothing. */
 const lazyStyles = `<lynx engine-version="4.2"><style>
 .both, .first, .second, .apart { background-color: red; height: 10px }
 </style><script thread="main">
@@ -97,9 +98,9 @@ for (const name of ['both', 'first', 'second', 'apart']) {
 }
 __FlushElementTree()
 const adopt = (section) => __AdoptStyleSheet(__LoadStyleSheet(section, '/first.web.bundle'))
-parent.styleSteps = {
-  first: () => lynx.fetchBundle('/first.web.bundle').then(() => parent.stepped('first')),
-  second: () => __QueryComponent('/second.web.bundle', () => parent.stepped('second')),
+globalThis.styleSteps = {
+  first: () => new Promise((resolve) => { lynx.fetchBundle('/first.web.bundle').then(() => resolve(true)) }),
+  second: () => new Promise((resolve) => { __QueryComponent('/second.web.bundle', () => resolve(true)) }),
   adopt: () => { adopt('CSS'); adopt('CSS'); __FlushElementTree() },
   apart: () => { adopt('apart'); __FlushElementTree() },
 }
@@ -130,6 +131,7 @@ const files: Record<string, string | Uint8Array> = {
 const accepts: [string, string | undefined][] = [];
 
 const html = `<!doctype html><meta charset="utf-8"><body><script type="module">
+${ENGINE_TAP}
 window.errors = []
 document.addEventListener('error', (event) => { if (event.detail) errors.push([event.target.id, event.detail.error.message, event.detail.release, event.detail.fileName]) }, true)
 window.loads = []
@@ -357,40 +359,38 @@ async function checkLazyStyles(): Promise<void> {
     evaluate(
       `Object.fromEntries(['both', 'first', 'second', 'apart'].map((id) => [id, getComputedStyle(document.getElementById('styles').shadowRoot.querySelector('#' + id)).backgroundColor]))`,
     );
+  const step = (name: string): Promise<boolean> =>
+    inEngine(`styleSteps.${name}()`, 'styles');
   const [red, green, blue] = [
     'rgb(255, 0, 0)',
     'rgb(0, 128, 0)',
     'rgb(0, 0, 255)',
   ] as const;
-  await evaluate(
-    `(window.steps = [], window.stepped = (name) => { steps.push(name) }, openCard('styles', '/lazy-styles.xml'), void 0)`,
-  );
+  await evaluate(`openCard('styles', '/lazy-styles.xml')`);
   await waitFor(`loads.includes('styles')`, 'the card of the lazy styles');
   const card = { both: red, first: red, second: red, apart: red };
   same(await colors(), card, 'the card has its own colours');
-  await evaluate(`void styleSteps.first()`);
-  await waitFor(`steps.includes('first')`, 'the first lazy bundle');
+  check(await step('first'), 'the first lazy bundle');
   const first = { ...card, both: blue, first: blue };
   same(
     await colors(),
     first,
     'the sheet of a fetched bundle applies to the page, with no call of the card',
   );
-  await evaluate(`void styleSteps.second()`);
-  await waitFor(`steps.includes('second')`, 'the second lazy bundle');
+  check(await step('second'), 'the second lazy bundle');
   const second = { ...first, both: green, second: green };
   same(
     await colors(),
     second,
     'so does the sheet of a queried component, after the one before it',
   );
-  await evaluate(`void styleSteps.adopt()`);
+  await step('adopt');
   same(
     await colors(),
     second,
     'adopting the section of a sheet that applies already adds nothing',
   );
-  await evaluate(`void styleSteps.apart()`);
+  await step('apart');
   same(
     await colors(),
     { ...second, apart: blue },
@@ -409,5 +409,6 @@ await runCheckPage({
       ? undefined
       : { text, type: 'application/octet-stream' };
   },
+  prepare: tapEngineWorkers,
   run,
 });

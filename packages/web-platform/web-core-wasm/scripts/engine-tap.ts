@@ -12,7 +12,8 @@
 // `view`, the number of its `card`, the `worker`, and the messages of both
 // directions, `sent` to the engine and `received` from it; the last sent is
 // `close`. A check that has to look at a message before it is handled defines
-// `engineReceived` or `engineSent`. `deliver` hands the page a message as if the
+// `engineReceived` or `engineSent`. `window.engineFonts` has the alias of each
+// font sent to the Worker. `deliver` hands the page a message as if the
 // card had sent it, and `deliverToEngine` sends the card one. A record's view is
 // the one whose size is observed next after the card's `open`, which the view's
 // constructor does in the same call.
@@ -35,14 +36,17 @@
 // - `tap.handle(record)`: an `Engine` of the glue over the record's pointer, to
 //   read the layout of a node that has no element.
 //
-// `inEngine` evaluates an expression in a card's scope, `inWorker` in the
-// Worker, and `engineRecord` is the expression of a view's record there.
+// `inEngine` evaluates an expression in a card's scope and answers once the page
+// has applied what the card posted by then. `inWorker` evaluates in the Worker,
+// and `engineRecord` is the expression of a view's record there.
 
 import type { DevToolsEvent } from './chrome.ts';
-import { evaluate, lynxViewTag, session } from './chrome-check.ts';
+import { evaluate, lynxViewTag, session, waitFor } from './chrome-check.ts';
 
 export const ENGINE_TAP: string = String.raw`
 window.engines = []
+window.engineMark = 0
+window.engineFonts = []
 {
   let opened
   const { observe } = ResizeObserver.prototype
@@ -55,7 +59,8 @@ window.engines = []
   }
   const tapWorker = (worker) => {
     const cards = new Map()
-    worker.addEventListener('message', ({ data: { card, message } }) => {
+    worker.addEventListener('message', ({ data: { card, message, mark } }) => {
+      if (mark !== undefined) engineMark = mark
       const record = cards.get(card)
       if (record === undefined) return
       record.received.push(message)
@@ -63,7 +68,10 @@ window.engines = []
     })
     const post = worker.postMessage
     worker.postMessage = function (data, ...rest) {
-      if ('font' in data) return post.call(this, data, ...rest)
+      if ('font' in data) {
+        engineFonts.push(data.font.alias)
+        return post.call(this, data, ...rest)
+      }
       const { card, message } = data
       if (message.type === 'open') {
         opened = {
@@ -99,6 +107,7 @@ const WORKER_TAP = String.raw`
     scopes, instances, fontFiles, engines, late: 0,
     engineOf: (card) => engines.findLast((record) => record.card === card),
     run: (card, text) => new Function('scope', 'text', 'with (scope) { return eval(text) }')(scopes.get(card), text),
+    mark(number) { post.call(self, { mark: number }) },
     async handle({ instance, pointer }) {
       const { Engine } = await import(new URL('../engine/web_core_wasm.js?instance=' + (instance + 1), location.href))
       return Object.assign(Object.create(Engine.prototype), { __wbg_ptr: pointer })
@@ -106,11 +115,11 @@ const WORKER_TAP = String.raw`
   }
   self.addEventListener('message', ({ data: { card, message } }) => { if (message?.type === 'open') opened = card })
   const { defineProperty } = Object
+  const post = self.postMessage
   Object.defineProperty = (target, name, descriptor) => {
     if (name === 'globalThis' && descriptor.value === target) scopes.set(opened, target)
     return defineProperty(target, name, descriptor)
   }
-  const post = self.postMessage
   self.postMessage = function (data, ...rest) {
     if (data?.message?.type === 'flush' && last !== undefined) last.card ??= data.card
     return post.call(self, data, ...rest)
@@ -205,6 +214,8 @@ export function inWorker<T>(expression: string): Promise<T> {
   return evaluate<T>(expression, engineWorkers[0]);
 }
 
+let marks = 0;
+
 const cardOf = (view: string): Promise<number> =>
   evaluate<number>(`engineOf(${JSON.stringify(view)}).card`);
 
@@ -213,9 +224,13 @@ export async function inEngine<T>(
   expression: string,
   view = 'view',
 ): Promise<T> {
-  return inWorker<T>(
+  const value = await inWorker<T>(
     `tap.run(${String(await cardOf(view))}, ${JSON.stringify(expression)})`,
   );
+  marks += 1;
+  await inWorker(`tap.mark(${String(marks)})`);
+  await waitFor(`engineMark >= ${String(marks)}`, 'the engine to be heard');
+  return value;
 }
 
 /** What `inWorker` finds the engine record of the view with this id by. */

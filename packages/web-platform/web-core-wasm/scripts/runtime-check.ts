@@ -5,7 +5,7 @@
 // The whole runtime in a real Chrome: `LynxViewElement` elements running the
 // compiled `web-core-wasm-page` card of
 // `packages/web-platform/web-core-wasm-fixtures` (its main-thread script beside
-// the crate's WebAssembly in the view's hidden frame, its app code in the BTS
+// the crate's WebAssembly in the engine's Worker, its app code in the BTS
 // Worker), the flushes the engine posts, and the applier drawing them with
 // plain elements.
 //
@@ -54,7 +54,7 @@ import {
   session,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP } from './engine-tap.ts';
+import { ENGINE_TAP, inWorker, tapEngineWorkers } from './engine-tap.ts';
 import { LOOSE_CASES, UNCOVERED, looseTextCard } from './loose-text-card.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -157,7 +157,7 @@ window.engineReceived = (engine, message) => {
 window.engineSent = (engine, message) => {
   const record = recordOf(engine)
   if (message.type === 'start') record.startedAt = performance.now()
-  record.sent.push(message.type === 'font' ? { type: 'font', alias: message.alias, byteLength: message.bytes.byteLength } : JSON.parse(JSON.stringify(message)))
+  record.sent.push(JSON.parse(JSON.stringify(message)))
 }
 
 const NativeWorker = Worker
@@ -408,19 +408,21 @@ body { margin: 0; height: 3000px }
 <script type="module">${pageScript}</script>
 </body></html>`;
 
+const FAILS = 'module-fails';
+
 /**
  * A page of its own, whose first request for the engine's module fails once
- * `failModule` is called. Its last view starts after the failure.
+ * `failModule` is called. Its last view starts after the failure. The server
+ * knows its engine Worker, which asks for the module, by the query of its URL.
  */
 const failurePage = `<!doctype html>
 <html><head><meta charset="utf-8">
 <script>
-  window.moduleRequests = 0
   window.seen = []
-  const real = fetch
-  window.fetch = (input, init) => {
-    if (!String(input).endsWith('.wasm') || ++moduleRequests > 1) return real(input, init)
-    return new Promise((_, reject) => { window.failModule = () => reject(new TypeError('no engine module')) })
+  window.Worker = class extends Worker {
+    constructor(url, options) {
+      super(String(url).includes('/engine-worker/') ? url + '?${FAILS}' : url, options)
+    }
   }
   addEventListener('unhandledrejection', (event) => seen.push('unhandled: ' + event.reason))
   window.open = (id) => {
@@ -440,6 +442,9 @@ const failurePage = `<!doctype html>
 </script>
 </body></html>`;
 
+let moduleRequests = 0;
+let failModule: (() => void) | undefined;
+
 async function checkModuleFailure(): Promise<void> {
   await evaluate(
     `(() => { const frame = document.createElement('iframe'); frame.src = '/module-failure'; document.body.append(frame); window.failure = frame.contentWindow; frame.onload = () => { window.failure = frame.contentWindow } })()`,
@@ -452,18 +457,21 @@ async function checkModuleFailure(): Promise<void> {
   ) return;
   await evaluate(`(failure.open('one'), failure.open('two'), settle(200))`);
   same(
-    await evaluate(`[failure.moduleRequests, failure.seen]`),
+    [moduleRequests, await evaluate(`failure.seen`)],
     [1, []],
     'two views wait for one request for the engine module',
   );
-  await evaluate(`(failure.failModule(), settle(100))`);
-  same(await evaluate(`failure.seen`), [
-    'one error: no engine module',
-    'two error: no engine module',
-  ], 'each waiting view reports the failure');
+  failModule?.();
+  await waitFor(`failure.seen.length === 2`, 'the two views to fail');
+  const [one, two] = await evaluate<string[]>(`failure.seen`);
+  check(
+    one?.startsWith('one error: ') === true && one.includes('application/wasm')
+      && two === one.replace('one', 'two'),
+    `each waiting view reports the failure: ${JSON.stringify([one, two])}`,
+  );
   await evaluate(`failure.open('three')`);
   await waitFor(`failure.seen.length === 3`, 'the view after the failure');
-  same(await evaluate(`[failure.moduleRequests, failure.seen[2]]`), [
+  same([moduleRequests, await evaluate(`failure.seen[2]`)], [
     2,
     'three load',
   ], 'the next view asks for the module again');
@@ -743,6 +751,16 @@ async function rectOf(
   );
 }
 
+async function engineFreed(index: number): Promise<void> {
+  await evaluate(`settle(50)`);
+  const card = await evaluate<number>(`engines[${String(index)}].card`);
+  same(
+    await inWorker(`tap.engineOf(${String(card)}).freed`),
+    1,
+    'the engine is freed with the view',
+  );
+}
+
 async function run(): Promise<void> {
   same(await evaluate(`isolation`), {
     crossOriginIsolated: false,
@@ -770,21 +788,19 @@ async function run(): Promise<void> {
   );
   let a = await record(0);
   same(
-    await evaluate(`(() => {
-      const frames = [...a.shadowRoot.querySelectorAll('iframe')]
-      const [frame] = frames
-      const realm = frame.contentWindow
-      return [frames.length, frame === engines[0].frame, frame.getAttribute('sandbox'), getComputedStyle(frame).display, 'connectEngine' in realm, realm.performance === performance]
-    })()`),
-    [1, true, 'allow-same-origin allow-scripts', 'none', false, true],
-    'the engine runs in one hidden frame of the view, on the clock of the page',
+    [
+      await evaluate(`a.shadowRoot.querySelectorAll('iframe').length`),
+      await inWorker(`[...tap.scopes.keys()]`),
+    ],
+    [0, [await evaluate(`engines[0].card`)]],
+    'the card runs in the engine\'s Worker, and the view has no frame',
   );
   same(
     await evaluate(
       `workerUrls.map((url) => /\\/dist\\/([\\w-]+)\\//.exec(url)[1]).sort()`,
     ),
-    ['background', 'decode-worker', 'warm-up'],
-    'the Workers are the BTS, the decode worker and the one that compiles the engine',
+    ['background', 'decode-worker', 'engine-worker'],
+    'the Workers are the BTS, the decode worker and the engine\'s',
   );
   check(
     a.flushes.length === 1
@@ -794,16 +810,11 @@ async function run(): Promise<void> {
     }`,
   );
   same(
-    a.sent.slice(0, 3).map((
+    a.sent.slice(0, 1).map((
       m,
-    ) => (m.type === 'font'
-      ? [m.type, m['alias']]
-      : [m.type, m['url'], m['viewport']])
-    ),
+    ) => [m.type, m['fonts'], m['url'], m['viewport']]),
     [
-      ['font', 'Roboto'],
-      ['font', 'Ahem'],
-      ['start', '/card-a.web.bundle', {
+      ['start', ['Roboto', 'Ahem'], '/card-a.web.bundle', {
         width: 400,
         height: 300,
         snapRatio: 1,
@@ -811,7 +822,7 @@ async function run(): Promise<void> {
         autoHeight: false,
       }],
     ],
-    'the fonts, then start with the url and the host content box',
+    'start with the aliases of the fonts, the url and the host content box',
   );
   console.log(
     `start to first flush: ${
@@ -1230,6 +1241,11 @@ async function run(): Promise<void> {
     'the second view has its own engine and first screen',
   );
   await compareTree('b', 1, 'second view');
+  same(
+    await evaluate(`engineFonts`),
+    ['Roboto', 'Ahem'],
+    'the bytes of the fonts are sent once for both views',
+  );
 
   // A view with height="auto" takes the page root's height and settles.
   await evaluate(
@@ -1353,24 +1369,18 @@ async function run(): Promise<void> {
     }`,
   );
   await evaluate(`c.remove()`);
-  check(
-    await evaluate<boolean>(`!engines[2].frame.isConnected`),
-    'the frame of the engine is gone with the view',
-  );
+  await engineFreed(2);
 
-  // Removing a view removes its engine's frame and empties its shadow root.
+  // Removing a view frees its engine and empties its shadow root.
   const flushesOfA = (await record(0)).flushes.length;
   await evaluate(`a.remove()`);
-  check(
-    await evaluate<boolean>(`!engines[0].frame.isConnected`),
-    'the frame of the engine is gone with the view',
-  );
+  await engineFreed(0);
   await evaluate(`settle(200)`);
   a = await record(0);
   same(
     [a.sent.at(-1)?.type, a.flushes.length],
-    ['dispose', flushesOfA],
-    'dispose is the last message and no flush follows',
+    ['close', flushesOfA],
+    'close is the last message and no flush follows',
   );
   same(
     await evaluate(
@@ -1411,10 +1421,7 @@ async function run(): Promise<void> {
     'after an error the view reports no more input',
   );
   await evaluate(`b.remove()`);
-  check(
-    await evaluate<boolean>(`!engines[1].frame.isConnected`),
-    'the frame of the engine is gone with the view',
-  );
+  await engineFreed(1);
   same(
     (await record(0)).errors.concat((await record(1)).errors),
     [],
@@ -1436,6 +1443,20 @@ await runCheckPage({
   ],
   html: page,
   metrics: { width: 800, height: 800 },
+  prepare: tapEngineWorkers,
+  serveDist(url, headers) {
+    if (
+      !url.pathname.endsWith('.wasm')
+      || headers.referer?.endsWith(`?${FAILS}`) !== true
+    ) return undefined;
+    moduleRequests += 1;
+    if (moduleRequests > 1) return undefined;
+    return new Promise((resolve) => {
+      failModule = () => {
+        resolve({ text: '', type: 'text/plain' });
+      };
+    });
+  },
   serve(url) {
     if (url.pathname === '/module-failure') {
       return { text: failurePage, type: 'text/html; charset=utf-8' };
