@@ -35,10 +35,10 @@ use stylo::values::generics::{NonNegative, Optional, grid as generic_grid};
 use stylo::values::specified::align::AlignFlags;
 use stylo_traits::values::specified::AllowedNumericType;
 use web_core_engine::layout_engine::compute::{
-  LeafMeasureInput, LeafMetrics, compute_cached_layout, compute_flexbox_layout,
-  compute_grid_lanes_layout, compute_grid_layout, compute_leaf_layout_with_measurement_for_testing,
-  compute_linear_layout, compute_relative_layout, compute_skipped_contents_size,
-  hide_skipped_contents, hide_subtree,
+  LeafMeasureInput, LeafMetrics, NaturalSize, compute_cached_layout, compute_flexbox_layout,
+  compute_grid_lanes_layout, compute_grid_layout, compute_leaf_layout,
+  compute_leaf_layout_with_measurement_for_testing, compute_linear_layout, compute_relative_layout,
+  compute_skipped_contents_size, hide_skipped_contents, hide_subtree,
 };
 use web_core_engine::layout_engine::geometry::{Edges, Line, Point, Rect, Size};
 use web_core_engine::layout_engine::style::containment::effective_containment;
@@ -752,6 +752,7 @@ pub(super) enum TestMeasure {
     last_baseline: Option<f32>,
   },
   Function(fn(LeafMeasureInput) -> LeafMetrics),
+  Picture(Size<f32>),
 }
 
 impl TestMeasure {
@@ -780,6 +781,7 @@ impl TestMeasure {
           .with_last_baseline(last_baseline)
       }
       Self::Function(measure) => measure(input),
+      Self::Picture(_) => unreachable!("a picture is sized by its natural size"),
     };
 
     LeafMetrics::new(Size::new(
@@ -1065,6 +1067,9 @@ impl LayoutTree for TestTree {
       TestDisplay::Leaf => {
         let style = &source.style;
         let measure = source.measure;
+        if let TestMeasure::Picture(size) = measure {
+          return compute_leaf_layout(input, style, NaturalSize::from_size(size));
+        }
         let session = &tree.session[node.index];
         compute_leaf_layout_with_measurement_for_testing(input, style, |measure_input| {
           tree
@@ -1240,6 +1245,18 @@ impl TestTree {
       style,
       children: Vec::new(),
       measure: TestMeasure::Function(measure),
+    })
+  }
+
+  pub(super) fn push_picture(&mut self, style: TestStyle, size: Size<f32>) -> TestId {
+    self.push(TestSourceNode {
+      display: TestDisplay::Leaf,
+      style: TestStyle {
+        natural_size: Size::new(Some(size.width), Some(size.height)),
+        ..style
+      },
+      children: Vec::new(),
+      measure: TestMeasure::Picture(size),
     })
   }
 

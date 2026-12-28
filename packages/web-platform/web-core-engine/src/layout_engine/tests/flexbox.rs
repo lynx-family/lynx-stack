@@ -3966,3 +3966,184 @@ fn overflowing_distributed_alignment_falls_back_to_the_start_edge() {
     assert_eq!(observed, expected, "{alignment:?}");
   }
 }
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Limits {
+  size: Size<Option<f32>>,
+  min: Size<Option<f32>>,
+  max: Size<Option<f32>>,
+}
+
+impl Limits {
+  const NONE: Self = Self {
+    size: Size::NONE,
+    min: Size::NONE,
+    max: Size::NONE,
+  };
+
+  const fn size(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let size = Size::new(width, height);
+    Self { size, ..self }
+  }
+
+  const fn min(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let min = Size::new(width, height);
+    Self { min, ..self }
+  }
+
+  const fn max(self, width: Option<f32>, height: Option<f32>) -> Self {
+    let max = Size::new(width, height);
+    Self { max, ..self }
+  }
+
+  fn style(self) -> TestStyle {
+    let size = |value: Option<f32>| value.map_or_else(size_auto, size_px);
+    TestStyle {
+      size: self.size.map(size),
+      min_size: self.min.map(size),
+      max_size: self.max.map(|value| value.map_or_else(max_none, max_px)),
+      ..TestStyle::default()
+    }
+  }
+}
+
+const LIMITED_RATIO_LEAVES: [(Limits, Size<f32>); 13] = [
+  (Limits::NONE.max(None, Some(25.0)), Size::new(50.0, 25.0)),
+  (Limits::NONE.min(None, Some(100.0)), Size::new(200.0, 100.0)),
+  (Limits::NONE.max(Some(50.0), None), Size::new(50.0, 25.0)),
+  (Limits::NONE.min(Some(200.0), None), Size::new(200.0, 100.0)),
+  (
+    Limits::NONE.max(Some(80.0), Some(20.0)),
+    Size::new(40.0, 20.0),
+  ),
+  (
+    Limits::NONE.max(Some(50.0), Some(40.0)),
+    Size::new(50.0, 25.0),
+  ),
+  (
+    Limits::NONE.min(Some(150.0), Some(60.0)),
+    Size::new(150.0, 75.0),
+  ),
+  (
+    Limits::NONE.min(Some(120.0), Some(100.0)),
+    Size::new(200.0, 100.0),
+  ),
+  (
+    Limits::NONE.min(None, Some(60.0)).max(Some(50.0), None),
+    Size::new(50.0, 60.0),
+  ),
+  (
+    Limits::NONE.min(Some(80.0), None).max(None, Some(25.0)),
+    Size::new(80.0, 25.0),
+  ),
+  (
+    Limits::NONE.min(None, Some(60.0)).max(None, Some(60.0)),
+    Size::new(120.0, 60.0),
+  ),
+  (
+    Limits::NONE
+      .size(None, Some(50.0))
+      .min(None, Some(100.0))
+      .max(Some(120.0), None),
+    Size::new(120.0, 100.0),
+  ),
+  (
+    Limits::NONE.size(Some(200.0), None).max(None, Some(25.0)),
+    Size::new(200.0, 25.0),
+  ),
+];
+
+fn ratio_content(input: LeafMeasureInput) -> LeafMetrics {
+  let width = match input.available_space.width {
+    AvailableSpace::Definite(width) => width.min(100.0),
+    AvailableSpace::MinContent | AvailableSpace::MaxContent => 100.0,
+  };
+  LeafMetrics::new(Size::new(width, 10.0))
+}
+
+fn push_ratio_leaf(
+  tree: &mut TestTree,
+  limits: Limits,
+  position: PositionProperty,
+  natural: bool,
+) -> TestId {
+  let style = TestStyle {
+    position,
+    ..limits.style()
+  };
+  if natural {
+    tree.push_picture(style, Size::new(100.0, 50.0))
+  } else {
+    let style = TestStyle {
+      aspect_ratio: support::ratio(2.0),
+      ..style
+    };
+    tree.push_measured_leaf(style, ratio_content)
+  }
+}
+
+#[test]
+fn a_ratio_leaf_transfers_the_limits_of_either_axis() {
+  for natural in [true, false] {
+    for (limits, expected) in LIMITED_RATIO_LEAVES {
+      let mut sizes = Vec::new();
+      for parent in ["root", "absolute", "grid", "linear", "relative"] {
+        let mut tree = TestTree::default();
+        let position = if parent == "absolute" {
+          PositionProperty::Absolute
+        } else {
+          PositionProperty::Relative
+        };
+        let leaf = push_ratio_leaf(&mut tree, limits, position, natural);
+        let style = TestStyle {
+          align_items: items(AlignFlags::START),
+          justify_items: support::justify_items(AlignFlags::START),
+          ..TestStyle::default()
+        };
+        let container = match parent {
+          "root" => leaf,
+          "absolute" => tree.push_flex(style, vec![leaf]),
+          "grid" => tree.push_grid(style, vec![leaf]),
+          "linear" => tree.push_linear(style, vec![leaf]),
+          _ => tree.push_relative(style, vec![leaf]),
+        };
+        if parent == "root" {
+          tree.compute_root_layout(
+            leaf,
+            Size::new(
+              AvailableSpace::Definite(300.0),
+              AvailableSpace::Definite(300.0),
+            ),
+          );
+        } else {
+          definite_layout(&tree, container, 300.0, 300.0);
+        }
+        sizes.push(tree.layout(leaf).size);
+      }
+      assert_eq!(sizes, vec![expected; 5], "natural={natural} {limits:?}");
+    }
+  }
+}
+
+#[test]
+fn a_ratio_leaf_answers_one_axis_with_the_size_it_commits() {
+  for natural in [true, false] {
+    for (limits, expected) in LIMITED_RATIO_LEAVES {
+      let mut tree = TestTree::default();
+      let leaf = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, natural);
+      let measured = |axis| {
+        tree
+          .compute_layout(
+            leaf,
+            LayoutInput::measure(Size::NONE, Size::NONE, Size::MAX_CONTENT, axis),
+          )
+          .size
+      };
+      let answered = Size::new(
+        measured(RequestedAxis::Horizontal).width,
+        measured(RequestedAxis::Vertical).height,
+      );
+      assert_eq!(answered, expected, "natural={natural} {limits:?}");
+    }
+  }
+}

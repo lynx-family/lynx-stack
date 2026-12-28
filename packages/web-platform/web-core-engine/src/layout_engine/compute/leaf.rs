@@ -7,9 +7,9 @@
 use stylo::computed_values::box_sizing;
 
 use super::util::{
-  apply_aspect_ratio, apply_box_sizing, auto_edges_to_zero, clamp, padding_box_end, resolve_border,
-  resolve_margins, resolve_max_sizes, resolve_padding, resolve_size, subtract_available_space,
-  used_aspect_ratio,
+  apply_aspect_ratio, apply_box_sizing, auto_edges_to_zero, clamp, padding_box_end, ratio_project,
+  resolve_border, resolve_margins, resolve_max_sizes, resolve_padding, resolve_size,
+  subtract_available_space, used_aspect_ratio,
 };
 use crate::layout_engine::geometry::{Edges, Point, Size};
 use crate::layout_engine::style::CoreStyle;
@@ -166,7 +166,6 @@ where
   node_size = apply_measured_aspect_ratio(
     node_size,
     originally_indefinite,
-    measurement_axis,
     aspect_ratio,
     padding_border_size,
   );
@@ -338,7 +337,6 @@ impl From<Size<f32>> for LeafMetrics {
 fn apply_measured_aspect_ratio(
   mut size: Size<Option<f32>>,
   originally_indefinite: Size<bool>,
-  measurement_axis: Option<RequestedAxis>,
   aspect_ratio: PreferredAspectRatio,
   padding_border_size: Size<f32>,
 ) -> Size<Option<f32>> {
@@ -349,32 +347,16 @@ fn apply_measured_aspect_ratio(
     return size;
   }
 
-  match measurement_axis {
-    Some(RequestedAxis::Vertical) => {
-      let sizing_height = sizing_box_axis(
-        size.height.unwrap_or(0.0),
-        padding_border_size.height,
-        sizing_box,
-      );
-      size.width = Some(border_box_axis(
-        sizing_height * ratio,
-        padding_border_size.width,
-        sizing_box,
-      ));
-    }
-    None | Some(RequestedAxis::Horizontal | RequestedAxis::Both) => {
-      let sizing_width = sizing_box_axis(
-        size.width.unwrap_or(0.0),
-        padding_border_size.width,
-        sizing_box,
-      );
-      size.height = Some(border_box_axis(
-        sizing_width / ratio,
-        padding_border_size.height,
-        sizing_box,
-      ));
-    }
-  }
+  let sizing_width = sizing_box_axis(
+    size.width.unwrap_or(0.0),
+    padding_border_size.width,
+    sizing_box,
+  );
+  size.height = Some(border_box_axis(
+    sizing_width / ratio,
+    padding_border_size.height,
+    sizing_box,
+  ));
   size
 }
 
@@ -448,22 +430,46 @@ fn resolve_leaf_sizing(
         preferred_aspect_ratio(style.aspect_ratio(), natural_aspect_ratio, box_sizing);
 
       let style_size = resolve_size(style.size(), input.parent_size);
-      let min_size = apply_box_sizing(
+      let mut min_size = apply_box_sizing(
         resolve_size(style.min_size(), input.parent_size),
         box_sizing,
         padding_border_size,
       );
-      let max_size = apply_box_sizing(
+      let mut max_size = apply_box_sizing(
         resolve_max_sizes(style.max_size(), input.parent_size),
         box_sizing,
         padding_border_size,
       );
+      let preferred_size = input.known_dimensions.or(apply_box_sizing(
+        style_size,
+        box_sizing,
+        padding_border_size,
+      ));
+      if let Some((ratio, sizing_box)) = aspect_ratio.components()
+        && preferred_size.width.is_none()
+        && preferred_size.height.is_none()
+      {
+        let own_width = (min_size.width, max_size.width);
+        let transfer = |height: f32| {
+          let width = ratio_project(
+            height,
+            ratio,
+            false,
+            sizing_box,
+            padding_border_size.height,
+            padding_border_size.width,
+          );
+          clamp(width, own_width.0, own_width.1)
+        };
+        min_size.width = min_size.height.map(transfer).or(min_size.width);
+        max_size.width = max_size.height.map(transfer).or(max_size.width);
+      }
+      let min_max_definite = min_size.zip_map(max_size, |min, max| match (min, max) {
+        (Some(min), Some(max)) if max <= min => Some(min),
+        _ => None,
+      });
       let preferred_border_box = clamp_resolved_size(
-        input.known_dimensions.or(apply_box_sizing(
-          style_size,
-          box_sizing,
-          padding_border_size,
-        )),
+        preferred_size.or(min_max_definite),
         input.known_dimensions,
         min_size,
         max_size,
@@ -481,14 +487,9 @@ fn resolve_leaf_sizing(
               padding_border_size,
             )
           });
-      let node_size = input.known_dimensions.or(ratio_applied_border_box);
-      let min_max_definite = min_size.zip_map(max_size, |min, max| match (min, max) {
-        (Some(min), Some(max)) if max <= min => Some(min),
-        _ => None,
-      });
 
       (
-        node_size.or(min_max_definite),
+        input.known_dimensions.or(ratio_applied_border_box),
         min_size,
         max_size,
         aspect_ratio,
@@ -1111,32 +1112,21 @@ mod tests {
   }
 
   #[test]
-  fn measured_aspect_ratio_respects_requested_axis_and_sizing_box() {
+  fn measured_aspect_ratio_derives_the_height_in_the_sizing_box() {
     let both_indefinite = Size::new(true, true);
     let padding_border = Size::new(10.0, 10.0);
 
-    let vertical = apply_measured_aspect_ratio(
-      Size::new(Some(40.0), Some(50.0)),
-      both_indefinite,
-      Some(RequestedAxis::Vertical),
-      PreferredAspectRatio::content_box(2.0),
-      padding_border,
-    );
-    assert_eq!(vertical, Size::new(Some(90.0), Some(50.0)));
-
-    let horizontal = apply_measured_aspect_ratio(
+    let content_box = apply_measured_aspect_ratio(
       Size::new(Some(100.0), Some(20.0)),
       both_indefinite,
-      Some(RequestedAxis::Both),
       PreferredAspectRatio::content_box(2.0),
       padding_border,
     );
-    assert_eq!(horizontal, Size::new(Some(100.0), Some(55.0)));
+    assert_eq!(content_box, Size::new(Some(100.0), Some(55.0)));
 
     let border_box = apply_measured_aspect_ratio(
       Size::new(Some(100.0), Some(20.0)),
       both_indefinite,
-      None,
       PreferredAspectRatio::border_box(2.0),
       padding_border,
     );
@@ -1147,7 +1137,6 @@ mod tests {
       apply_measured_aspect_ratio(
         unchanged,
         Size::new(false, true),
-        None,
         PreferredAspectRatio::content_box(2.0),
         padding_border,
       ),
@@ -1157,7 +1146,6 @@ mod tests {
       apply_measured_aspect_ratio(
         unchanged,
         both_indefinite,
-        None,
         PreferredAspectRatio(0.0),
         padding_border,
       ),
