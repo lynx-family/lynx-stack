@@ -1257,12 +1257,8 @@ fn absolute_axis_lines(
   placement: Line<GridPlacement>,
   explicit_tracks: usize,
 ) -> (Option<i32>, Option<i32>) {
-  let both_line = matches!(placement.start, GridPlacement::Line(_))
-    && matches!(placement.end, GridPlacement::Line(_));
-  if !both_line
-    && !matches!(placement.start, GridPlacement::Auto)
-    && !matches!(placement.end, GridPlacement::Auto)
-  {
+  let is_auto = |edge| matches!(edge, GridPlacement::Auto | GridPlacement::Line(0));
+  if !is_auto(placement.start) && !is_auto(placement.end) {
     return match resolve_axis_placement(placement, explicit_tracks) {
       AxisPlacement::Definite(span) => (Some(span.start), Some(span.end)),
       AxisPlacement::Indefinite { .. } => (None, None),
@@ -1950,7 +1946,7 @@ mod tests {
   fn absolute_axis_lines_resolve_edges_independently() {
     assert_eq!(
       absolute_axis_lines(Line::new(line(3), line(2)), 4),
-      (Some(2), Some(1))
+      (Some(1), Some(2))
     );
     assert_eq!(
       absolute_axis_lines(Line::new(line(0), line(2)), 4),

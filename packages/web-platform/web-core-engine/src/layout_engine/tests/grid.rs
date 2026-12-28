@@ -1210,6 +1210,35 @@ fn direct_absolute_child_uses_its_definite_grid_area_as_containing_block() {
 }
 
 #[test]
+fn conflicting_lines_of_an_absolute_child_name_the_area_of_an_in_flow_child() {
+  for (start, end, x, width) in [
+    (2, 3, 50.0, 50.0),
+    (3, 2, 50.0, 50.0),
+    (4, 2, 50.0, 100.0),
+    (-2, 2, 50.0, 100.0),
+    (2, 2, 50.0, 50.0),
+  ] {
+    let mut tree = TestTree::default();
+    let child_style = TestStyle {
+      position: PositionProperty::Absolute,
+      inset: Edges::uniform(inset_px(0.0)),
+      grid_column: placement(line(start), line(end)),
+      ..grid_default()
+    };
+    let child = tree.push_leaf(child_style, Size::ZERO, Size::ZERO);
+    let root = tree.push_grid(
+      grid_style(&[px(50.0), px(50.0), px(50.0), px(50.0)], &[px(30.0)]),
+      vec![child],
+    );
+
+    definite_layout(&tree, root, 300.0, 30.0);
+
+    assert_point(tree.layout(child).location, Point::new(x, 0.0));
+    assert_size(tree.layout(child).size, Size::new(width, 30.0));
+  }
+}
+
+#[test]
 fn rtl_grid_areas_keep_absolute_left_insets_physical() {
   let mut tree = TestTree::default();
   let mut child_style = fixed_leaf_style(5.0, 10.0);
