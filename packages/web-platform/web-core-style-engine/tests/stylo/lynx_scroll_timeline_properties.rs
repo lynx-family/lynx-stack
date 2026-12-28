@@ -9,6 +9,8 @@
 // sheets of refresh-view and swiper use the timelines.
 // `animation-timeline` and `animation-range-start`/`-end` were already
 // content-enabled; they are covered here for the `scroll()`/`view()` surface.
+// The file also tests the time `Animation::expires_at` returns for an animation
+// on the document timeline.
 
 use crate::lynx_anchor_positioning::Env;
 use crate::support::test_element::TestElement;

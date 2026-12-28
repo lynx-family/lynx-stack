@@ -10,8 +10,10 @@
 //!
 //! The experimental web runtime needs both because its UA sheets select the
 //! child at the initial index of a scroll-view, list, swiper or viewpager with
-//! them. Evaluation against an element (the cascade, the cycle rule,
-//! invalidation) needs a document and is not tested here.
+//! them. The file also tests, on the detached test element, which `style()`
+//! tests make the property that holds an `if()` depend on the font size (the
+//! cycle with `font-size`). Invalidation needs a document and is not tested
+//! here.
 
 use crate::lynx_anchor_positioning::computed;
 use cssparser::Parser as CssParser;
