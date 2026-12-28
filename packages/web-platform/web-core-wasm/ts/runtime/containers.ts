@@ -21,12 +21,12 @@
 import type { ExternalBundleResponse } from '@lynx-js/web-core/endpoints';
 
 import type { BackgroundThread } from './background-thread.ts';
-import type { RealmCalls } from './protocol.ts';
+import type { EngineCard } from './engine-worker.ts';
 import type { LoadedBundle } from './resource-loader.ts';
 
 export interface ContainerHost {
   load(url: string): Promise<LoadedBundle>;
-  realm(): RealmCalls | undefined;
+  readonly engine: Pick<EngineCard, 'request'>;
   readonly background: BackgroundThread;
 }
 
@@ -76,20 +76,19 @@ export class Containers {
     return once(this.#components, name, async () => {
       await this.register(name);
       const url = new URL(name, document.baseURI).href;
-      this.#host.realm()?.evaluateComponent(url, name);
+      await this.#host.engine.request('evaluateComponent', url, name);
     });
   }
 
   async #install(url: string): Promise<Record<string, string>> {
     const { sections, manifest } = await this.#host.load(url);
     this.#host.background.own(manifest);
-    this.#host.realm()?.installContainer(url, sections);
+    await this.#host.engine.request('installContainer', url, sections);
     return manifest;
   }
 }
 
 export function messageOf(error: unknown): string {
-  // An error of the realm's frame is no `Error` of this one.
   const { message } = (error ?? {}) as { message?: unknown };
   return typeof message === 'string' ? message : String(error);
 }

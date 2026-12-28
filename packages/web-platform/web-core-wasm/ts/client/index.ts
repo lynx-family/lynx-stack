@@ -15,16 +15,15 @@
 // The runtime (`ts/runtime/`) is imported dynamically after the element is
 // defined, as web-core's element imports its instance module
 // (`LynxView.ts:23-27`): a view connected before it arrives waits for its
-// factory. The engine's module and its glue are asked for here and not there,
-// with the Worker that compiles its functions, so that they load beside the
-// runtime (`ts/runtime/warm-up.ts`).
+// factory. The engine's Worker is started here and not there, so that it loads
+// beside the runtime (`ts/runtime/engine-worker.ts`).
 
 import './lynx-view.ts';
-import { warmUpEngine } from '../runtime/warm-up.ts';
+import { startEngineWorker } from '../runtime/engine-worker.ts';
 import { installLynxViewDocumentStyle } from './document-style.ts';
 
 installLynxViewDocumentStyle();
-warmUpEngine();
+startEngineWorker();
 void import('../runtime/index.ts');
 
 export type { LynxViewElement } from './lynx-view.ts';

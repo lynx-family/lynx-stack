@@ -5,16 +5,16 @@
 // The main-thread half of one rendered card: the `LynxViewInstance` the
 // `LynxViewElement` element creates through `ts/client/instance.ts`.
 //
-// It owns the card's engine (the main-thread script, the document, layout),
-// which runs in a hidden frame of the shadow root (`engine-realm.ts`), its
-// place in a BTS Worker (the card's app code, `background-worker.ts`), and the
-// applier that draws the engine's flushes into the element's shadow root. The
-// engine is on this thread, and the two exchange only the messages of
-// `protocol.ts`, so neither runs inside the other (`microtask-delivery.ts`).
+// It owns the card's place in the engine's Worker (the main-thread script, the
+// document, layout; `engine-worker.ts`), its place in a BTS Worker (the card's
+// app code, `background-worker.ts`), and the applier that draws the engine's
+// flushes into the element's shadow root, each as it arrives. The two Workers
+// know nothing of each other: what the card's two scripts say to one another
+// passes here.
 //
 // Every resource a card's scripts load is fetched for the element
-// (`resource-loader.ts`). The bundle is requested while the engine's realm is
-// made and its sections go with `start`, so every synchronous load a realm
+// (`resource-loader.ts`). The bundle is requested while the engine loads
+// and its sections go with `start`, so every synchronous load a realm
 // makes later is answered from memory.
 //
 // A card script's error is web-core's `error` event and the card goes on; an
@@ -37,7 +37,7 @@
 // one capturing, passive listener per DOM name, attached while some node
 // listens for its Lynx name. Positions are relative to the host's border
 // box, read at the event, as web-core's `lynxViewClientLeft`/`Top`. The input
-// the engine scrolls by is called in at the event (`scroll-input.ts`). The scroll
+// the engine scrolls by is sent as it comes (`scroll-input.ts`). The scroll
 // containers are the applier's (`ts/scroll/`), whose reports of what the
 // browser itself moved go on to the engine.
 //
@@ -68,7 +68,7 @@ import { lynxViewTag } from '../shared/lynx-view-tag.ts';
 import { BackgroundThread } from './background-thread.ts';
 import { joinBackgroundWorker } from './background-worker.ts';
 import { Containers, messageOf } from './containers.ts';
-import { EngineRealm } from './engine-realm.ts';
+import { EngineCard } from './engine-worker.ts';
 import {
   ACTIVE_STATE,
   DOCUMENT_LEVEL_EVENTS,
@@ -86,13 +86,14 @@ import { ElementAnimations } from './element-animations.ts';
 import { elementRect } from './element-rect.ts';
 import {
   ExportedAnimations,
+  onPageClock,
   progressTimelines,
 } from './exported-animations.ts';
 import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
-import { LongPress, madeByPointer } from './long-press.ts';
-import { pressScrolled, ScrollInput } from './scroll-input.ts';
+import { LongPress } from './long-press.ts';
+import { ScrollInput } from './scroll-input.ts';
 import { MediaElements } from './media-elements.ts';
 import { PictureLoader } from './picture-loader.ts';
 import { TextFields } from './text-fields.ts';
@@ -107,6 +108,7 @@ import {
 } from './fonts.ts';
 import { loadBundle, type LoadedBundle } from './resource-loader.ts';
 import type {
+  BackgroundMessage,
   ElementRectMessage,
   EngineToMain,
   EventMessage,
@@ -173,7 +175,7 @@ let loadCount = 0;
 export class EngineLynxViewInstance implements LynxViewInstance {
   readonly #host: LynxViewElement;
   readonly #shadowRoot: ShadowRoot;
-  readonly #engine: EngineRealm;
+  readonly #engine: EngineCard;
   readonly #background: BackgroundThread;
   readonly #containers: Containers;
   readonly #entryStyle: EntryStyle;
@@ -254,15 +256,16 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           };
       },
       (message) => {
-        this.#post(
-          pressScrolled() ? { ...message, afterScroll: true } : message,
-        );
+        this.#post(message);
       },
     );
     this.#scrollInput = new ScrollInput(
       this.#host,
       (event) => this.#targetOf(event),
-      () => this.#stopped ? undefined : this.#engine.calls,
+      (id) => this.#applier.elementOf(id),
+      (message) => {
+        if (!this.#stopped) this.#post(message);
+      },
     );
     this.#selectionSync = new SelectionSync(
       this.#shadowRoot,
@@ -327,7 +330,14 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       },
     );
     this.#applier = new UiOpApplier(this.#shadowRoot, {
-      animations: this.#exported,
+      animations: {
+        replace: (animations) => {
+          this.#exported.replace(onPageClock(animations));
+        },
+        afterFlush: () => {
+          this.#exported.afterFlush();
+        },
+      },
       fields: this.#textFields,
       onListen: (id, name, enabled) => {
         this.#listening.set(
@@ -366,7 +376,15 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     if (init.mouseDragScroll) this.setMouseDragScroll(true);
     this.#host.style.display = 'flex';
     this.#viewport = this.#measure(contentBox(this.#host));
-    const realm = () => this.#engine.calls;
+    this.#engine = new EngineCard(
+      (message) => {
+        this.#receive(message);
+      },
+      (error) => {
+        this.#fail(error);
+      },
+    );
+    const engine = this.#engine;
     this.#background = new BackgroundThread(
       joinBackgroundWorker(
         init.lynxGroupId,
@@ -388,7 +406,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       },
       {
         element: this.#host,
-        realm,
+        engine,
         reportError: (error, release) => {
           this.#reportError(error, release, 'app-service.js');
         },
@@ -401,22 +419,11 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     );
     this.#containers = new Containers({
       load: (url) => loadBundle(this.#host, url),
-      realm,
+      engine,
       background: this.#background,
     });
     const cardUrl = new URL(init.url, document.baseURI).href;
-    this.#entryStyle = new EntryStyle(cardUrl, realm);
-    this.#engine = new EngineRealm(
-      this.#shadowRoot,
-      (message) => {
-        this.#receive(message);
-      },
-      (name) => this.#host.mainThreadModules?.[name],
-      this.#background,
-      (bundle, entry) => {
-        this.#entryStyle.replace(bundle, entry);
-      },
-    );
+    this.#entryStyle = new EntryStyle(cardUrl, engine);
     const start = {
       type: 'start',
       url: init.url,
@@ -442,11 +449,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#prepareBackground(cardUrl, bundle);
         return bundle.sections;
       }),
-      this.#engine.ready,
     ])
-      .then(async ([fonts, bundle]) => {
-        if (this.#stopped) return;
-        await this.#engine.takeInstance();
+      .then(([fonts, bundle]) => {
         if (this.#stopped) return;
         for (const { alias, bytes } of fonts) {
           this.#engine.post({ type: 'font', alias, bytes });
@@ -523,20 +527,11 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   get inspectedCard(): InspectedCard | undefined {
-    const { engine, calls } = this.#engine;
-    if (
-      !this.#loaded || this.#stopped || engine === undefined
-      || calls === undefined
-    ) return undefined;
-    return {
-      engine,
-      calls,
-      idOf: (target) => this.#applier.idOf(target),
-      elementOf: (id) => this.#applier.elementOf(id),
-    };
+    // An inspector reads the engine in the call, which no message can answer.
+    return undefined;
   }
 
-  /** Ends the card: the main-thread script first and the background script after it, as in web-core, and then the engine. */
+  /** Ends the card: the engine's Worker is told first, and the background script after it, as in web-core. */
   async dispose(): Promise<void> {
     this.#stopped = true;
     this.#resizeObserver.disconnect();
@@ -553,14 +548,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#media.dispose();
     this.#applier.dispose();
     this.#settleRequests();
-    try {
-      this.#engine.calls?.dispose();
-    } catch (error) {
-      console.error(error);
-    }
+    this.#engine.close();
     if (this.#background.running) await this.#background.dispose();
     else void this.#background.dispose();
-    this.#engine.close();
   }
 
   /** Gives the background thread what it needs of the card's bundle. */
@@ -671,6 +661,21 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     }
   };
 
+  /** Makes a call of the main-thread script to the card's background thread. */
+  #relay({ method, args, id }: BackgroundMessage): void {
+    const call = this.#background[method].bind(this.#background) as (
+      ...given: unknown[]
+    ) => void | Promise<void>;
+    const done = call(...args);
+    if (id === undefined) return;
+    const answer = (failed: boolean) => (): void => {
+      if (!this.#stopped) {
+        this.#engine.post({ type: 'backgroundTook', id, failed });
+      }
+    };
+    void Promise.resolve(done).then(answer(false), answer(true));
+  }
+
   #measureElement({ id, target, elementId }: ElementRectMessage): void {
     const element = target === null
       ? undefined
@@ -764,6 +769,12 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         } catch (error) {
           this.#reportScriptError(error);
         }
+        return;
+      case 'background':
+        this.#relay(message);
+        return;
+      case 'replaceStyleSheet':
+        this.#entryStyle.replace(message.bundle, message.entry);
         return;
       case 'elementRect':
         this.#measureElement(message);
@@ -1018,9 +1029,6 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       ...(over === undefined ? {} : { over }),
       ...(event.type === 'click' && this.#longPress.endsWith(event)
         ? { afterLongPress: true }
-        : {}),
-      ...(event.type === 'click' && pressScrolled() && madeByPointer(event)
-        ? { afterScroll: true }
         : {}),
     });
   };

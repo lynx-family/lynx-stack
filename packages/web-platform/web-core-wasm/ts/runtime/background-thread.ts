@@ -6,9 +6,10 @@
 // runs the card's app code on `@lynx-js/lynx-core`, spoken to through the
 // endpoints web-core exports for it (`@lynx-js/web-core/endpoints`).
 //
-// One `Rpc` over one `MessageChannel`, in the page's realm. The main-thread
-// script realm is on the same thread, so its functions are called directly by
-// the handlers (`background-handlers.ts`) and nothing is relayed.
+// One `Rpc` over one `MessageChannel`, whose page end is here. The main-thread
+// script runs in the engine's Worker, so the page passes on what it calls
+// (`BackgroundMessage` in `protocol.ts`) and what the Worker of the card's app
+// code asks of it (`background-handlers.ts`).
 //
 // The order at the start is web-core's. `start` posts the start message, with
 // the data the card's processor made and the other end of the channel, while

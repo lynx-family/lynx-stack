@@ -2,36 +2,40 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The messages between a `LynxViewElement`'s instance and its engine, defined once
-// and imported as types by both, and what each gives the other to call.
+// The messages between the page's side of a card, its `LynxViewElement`'s
+// instance and applier, and the card in the engine's Worker, defined once and
+// imported as types by both.
 //
-// The two are on the page's thread and exchange the message objects themselves,
-// each delivered in a microtask (`MainToEngine`, `EngineToMain`;
-// `microtask-delivery.ts`). A value that must be answered in the call is a
-// function instead (`EnginePage`). So is everything about the card's background
-// thread, whose RPC the page ends (`background-thread.ts`): the realm calls the
-// page's `BackgroundCalls`, and the page's handlers call the realm's
-// `RealmCalls`.
+// One channel serves every card of the page, the port of the one Worker:
+// `PageToEngine` and `EngineToPage` name the card by the number the page gave
+// it. So the messages of all cards have one order in each direction, and each
+// side drops what comes for a card it has closed.
+//
+// Neither side waits for the other inside a call. What the page needs an answer
+// to is a request (`CardRequests`), which the card answers with the same number;
+// `updateData` and `updateGlobalProps` are answered by `updated`, and what the
+// card asks of the page has an answer message of its own kind.
+//
+// The card's background thread is another Worker, and the page has the port to
+// it (`background-thread.ts`). What the main-thread script tells it is relayed
+// by the page (`BackgroundMessage`), and what it asks of that script comes from
+// the page's handlers (`background-handlers.ts`) as messages and requests.
 //
 // Every message is a small tagged object. No message carries a
-// `SharedArrayBuffer`. Values the card consumes (init
-// data, global props) are the ones the element received: the engine's side
-// decides what to read from them.
+// `SharedArrayBuffer`. Values the card consumes (init data, global props) are
+// the ones the element received: the engine's side decides what to read from
+// them. They are typed `unknown` here, which every `Cloneable` is.
+//
+// A time in a message is on the base of `ts/shared/message-time.ts`, the start
+// times in a flush included, because the engine's own clock counts on it.
 //
 // A bundle the main-thread script loads after boot is fetched by the instance,
-// which dispatches the element's `fetch` event: `LoadBundleMessage` and `BundleLoadedMessage`, whose sections the instance has
-// installed through `RealmCalls.installContainer` before it answers.
+// which dispatches the element's `fetch` event: `LoadBundleMessage` and
+// `BundleLoadedMessage`, whose sections the card has installed
+// (`CardRequests.installContainer`) before it is answered.
 //
-// The set is shaped for the engine and the script runtimes, which add
-// members and message kinds here rather than a second channel; the engine
-// ignores what it has no use for until the script runtime reads it.
-//
-// Below, the main thread is the page's side of a view, its instance and
-// applier, and the engine is the realm in the hidden frame.
-//
-// The card's values are typed `unknown` here, which every `Cloneable` is.
+// Below, the main thread is the page's side.
 
-import type { Engine, FontFile } from '../engine/web_core_wasm.js';
 import type {
   BackgroundCalls,
   ContextMessage,
@@ -274,8 +278,6 @@ export interface EventMessage {
   over?: number | null;
   /** The `click` of the press a `longpress` was posted for: no `tap` when a listener heard that `longpress`. */
   afterLongPress?: true;
-  /** The `click` or the `longpress` of a press that scrolled something or stopped it, which makes no `tap` and no `longpress`. */
-  afterScroll?: true;
 }
 
 /** One scroll container the browser moved, in CSS px: the arguments of `Components::adopt_scroll`. */
@@ -299,6 +301,46 @@ export interface ScrollMessage {
 export interface MouseDragScrollMessage {
   type: 'mouseDragScroll';
   scrolls: boolean;
+}
+
+/** A press the engine may scroll by (`scroll-input.ts`), with the members of its `pointerdown`. */
+export interface PointerDownMessage {
+  type: 'pointerDown';
+  target: number;
+  pointer: number;
+  pointerType: string;
+  x: number;
+  y: number;
+  time: number;
+  prevented: boolean;
+}
+
+/** A move of the pointer of the last `pointerDown`. */
+export interface PointerMoveMessage {
+  type: 'pointerMove';
+  pointer: number;
+  x: number;
+  y: number;
+  time: number;
+  prevented: boolean;
+}
+
+/** The end of the press of the last `pointerDown`. */
+export interface PointerEndMessage {
+  type: 'pointerEnd';
+  pointer: number;
+  time: number;
+  cancelled: boolean;
+}
+
+/** A turn of the wheel the page has taken for the engine: the browser does not scroll by it. */
+export interface WheelMessage {
+  type: 'wheel';
+  target: number;
+  deltaX: number;
+  deltaY: number;
+  deltaMode: number;
+  time: number;
 }
 
 /** What the user did in a text field's control (`docs/text-field.md`), from node `field`. Offsets are UTF-16 units. */
@@ -365,7 +407,7 @@ export interface ExposureRecordsMessage {
 /**
  * What the browser reported of one intersection observer in one call:
  * `__WebCoreWasmIntersections`' sixteen numbers per entry, the target by its engine
- * node id.
+ * node id. The fourth number of an entry is its time.
  */
 export interface IntersectionsMessage {
   type: 'intersections';
@@ -438,6 +480,64 @@ export interface ElementRect {
   height: number;
 }
 
+/** An event of the background script's `lynx.getCoreContext()`. */
+export interface ContextEventMessage {
+  type: 'contextEvent';
+  event: ContextMessage;
+}
+
+/** `lynx.stopExposure` or `lynx.resumeExposure` of the background script. */
+export interface BackgroundExposureMessage {
+  type: 'backgroundExposure';
+  on: boolean;
+  sendEvent: boolean;
+}
+
+export interface IntersectionCommandMessage {
+  type: 'intersectionCommand';
+  command: IntersectionObserverCommand;
+}
+
+/** The answer to the `updateData` that background message `id` asked for; `failed` when the background script threw at it. */
+export interface BackgroundTookMessage {
+  type: 'backgroundTook';
+  id: number;
+  failed: boolean;
+}
+
+/**
+ * What the page asks of a card and waits for, each an entry of its own into the
+ * card's script. The answer has the value a call returns, or what it threw.
+ */
+export interface CardRequests {
+  /** Calls the global function `name`, and throws what it throws; a message on the console when there is none. */
+  callLepusMethod(name: string, data: unknown): unknown;
+  /** Runs a query of `__WebCoreWasmQueryNodes`, whose answer may be a promise. */
+  queryNodes(request: NodeQueryRequest): unknown;
+  /** Installs the container fetched from the absolute `url`, mounts its `StyleInfo` for the whole page after the sheets already there, and flushes; throws when it cannot be. */
+  installContainer(url: string, bundle: BundleSections): void;
+  /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
+  replaceEntrySheet(styleInfo: Uint8Array): void;
+  /** Mounts a style sheet an inspector wrote after the card's own, flushes, and answers its number; nothing once the card is over. */
+  createInspectorSheet(css: string): number | undefined;
+  /** Replaces the text of an inspector sheet at its place and flushes; throws for a number that names none. */
+  replaceInspectorSheet(sheet: number, css: string): void;
+  /** Removes an inspector sheet and flushes; throws for a number that names none. */
+  removeInspectorSheet(sheet: number): void;
+  /** Replaces the whole inline style of an element, named by its node number, and flushes; a blank text removes the attribute; throws for a number that names none. */
+  setInlineStyleText(node: number, css: string): void;
+  /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
+  evaluateComponent(url: string, name: string): void;
+}
+
+export interface RequestMessage {
+  type: 'request';
+  /** Matches the answer to the request. */
+  id: number;
+  call: keyof CardRequests;
+  args: unknown[];
+}
+
 export type MainToEngine =
   | FontMessage
   | FontAnswerMessage
@@ -449,6 +549,10 @@ export type MainToEngine =
   | EventMessage
   | ScrollMessage
   | MouseDragScrollMessage
+  | PointerDownMessage
+  | PointerMoveMessage
+  | PointerEndMessage
+  | WheelMessage
   | FieldMessage
   | SelectionMessage
   | ExposureRecordsMessage
@@ -458,7 +562,18 @@ export type MainToEngine =
   | UpdateI18nResourcesMessage
   | BundleLoadedMessage
   | ElementRectResultMessage
-  | MethodAnsweredMessage;
+  | MethodAnsweredMessage
+  | ContextEventMessage
+  | BackgroundExposureMessage
+  | IntersectionCommandMessage
+  | BackgroundTookMessage
+  | RequestMessage;
+
+/** What the page sends the engine's Worker: `open` makes the card `card`, before any other message for it, and `close` ends it, the last. */
+export interface PageToEngine {
+  card: number;
+  message: MainToEngine | { type: 'open' } | { type: 'close' };
+}
 
 /** One UI-op flush (`docs/ui-ops.md`). */
 export interface FlushMessage {
@@ -629,6 +744,34 @@ export interface ControlAnimationMessage {
   operation: 'play' | 'pause' | 'finish' | 'cancel' | 'release';
 }
 
+/** The answer to request `id`: its value, or what it threw. */
+export interface AnswerMessage {
+  type: 'answer';
+  id: number;
+  failed: boolean;
+  value: unknown;
+}
+
+/**
+ * One call of the card's background thread (`BackgroundCalls`), which the page
+ * makes. `id` is there when the card waits for its end.
+ */
+export type BackgroundMessage = {
+  [Method in keyof BackgroundCalls]: {
+    type: 'background';
+    method: Method;
+    args: Parameters<BackgroundCalls[Method]>;
+    id?: number;
+  };
+}[keyof BackgroundCalls];
+
+/** The CSS hot update of the bundle `entry` names, the card's when there is none (`entry-style.ts`): `bundle` is a whole bundle in base64. */
+export interface ReplaceStyleSheetMessage {
+  type: 'replaceStyleSheet';
+  bundle: string;
+  entry: string | undefined;
+}
+
 export type EngineToMain =
   | FlushMessage
   | FontLoadsMessage
@@ -647,109 +790,17 @@ export type EngineToMain =
   | CreateIntersectionObserverMessage
   | ObserveIntersectionMessage
   | DropIntersectionObserverMessage
-  | I18nResourceMissedMessage;
+  | I18nResourceMissedMessage
+  | AnswerMessage
+  | BackgroundMessage
+  | ReplaceStyleSheetMessage;
 
-/**
- * What the view gives the engine's program. All are functions of the page: a
- * browser calls no function of the program's realm once the view has left the
- * document (`engine-realm.ts`).
- */
-export interface EnginePage {
-  post(message: EngineToMain): void;
-  /** The card's background thread. */
-  background: BackgroundCalls;
-  /**
-   * `lynx.module(name)` of the main-thread script: the entry of the element's
-   * `mainThreadModules` at the time of the call. A read whose
-   * value the call returns, so it is a function and not a message.
-   */
-  mainThreadModule(name: string): unknown;
-  /** The CSS hot update of the bundle `entry` names, the card's when there is none (`entry-style.ts`): `bundle` is a whole bundle in base64. */
-  replaceStyleSheet(bundle: string, entry: string | undefined): void;
-  /**
-   * The card's engine, asked for once, at `start`. It is an object of the page's
-   * realm (`engine-instance.ts`), and so are the arrays its calls return and the
-   * errors they throw (`ts/engine-realm/page-errors.ts`). The page frees it.
-   */
-  createEngine(
-    width: number,
-    height: number,
-    snapRatio: number,
-    autoHeight: boolean,
-  ): Engine;
-  /** The page's instance's copy of a font's bytes, for the engine to register. */
-  fontFile(bytes: ArrayBuffer): FontFile;
-  /** `Engine.checkFinish`, the one function of the glue that needs no engine. */
-  checkFinish(duration: number, iterations: number): string | undefined;
+/** The engine's font for characters without a font, which every document that draws its text needs. */
+export interface MissingFontMessage {
+  missingFont: { alias: string; bytes: Uint8Array };
 }
 
-/** The input the engine scrolls by, called in the listener of the event with its members (`scroll-input.ts`). */
-export interface ScrollInputCalls {
-  /**
-   * A press the engine may scroll by. The answer's bits: 1, the engine follows the press and
-   * hears its moves and its end; 2, it scrolled something or stopped it.
-   */
-  pointerDown(
-    target: number,
-    pointerId: number,
-    pointerType: string,
-    x: number,
-    y: number,
-    timestamp: number,
-    prevented: boolean,
-  ): number | undefined;
-  /** Answers as `pointerDown`. */
-  pointerMove(
-    pointerId: number,
-    x: number,
-    y: number,
-    timestamp: number,
-    prevented: boolean,
-  ): number | undefined;
-  pointerEnd(pointerId: number, timestamp: number, cancelled: boolean): void;
-  /** Whether the engine takes the event, scrolled or not: then the browser does not scroll by it. */
-  wheel(
-    target: number,
-    deltaX: number,
-    deltaY: number,
-    deltaMode: number,
-    timestamp: number,
-    prevented: boolean,
-  ): boolean | undefined;
-}
-
-/**
- * What the page calls of the main-thread script realm, each an entry of its
- * own. Once the card has failed or been disposed of they do nothing.
- */
-export interface RealmCalls extends ScrollInputCalls {
-  /** Calls the global function `name`, and throws what it throws; a message on the console when there is none. */
-  callLepusMethod(name: string, data: unknown): unknown;
-  receiveContextEvent(event: ContextMessage): void;
-  /** Runs a query of `__WebCoreWasmQueryNodes`, whose answer may be a promise. */
-  queryNodes(request: NodeQueryRequest): unknown;
-  switchExposure(on: boolean, sendEvent: boolean): void;
-  intersectionObserverCommand(command: IntersectionObserverCommand): void;
-  /** Installs the container fetched from the absolute `url`, mounts its `StyleInfo` for the whole page after the sheets already there, and flushes; throws when it cannot be. */
-  installContainer(url: string, bundle: BundleSections): void;
-  /** Puts the sheet of a `StyleInfo` section at the place of the card's own and flushes; throws when the bytes are none, and then changes nothing. */
-  replaceEntrySheet(styleInfo: Uint8Array): void;
-  /** Mounts a style sheet an inspector wrote after the card's own, flushes, and answers its number; nothing once the card is over. */
-  createInspectorSheet(css: string): number | undefined;
-  /** Replaces the text of an inspector sheet at its place and flushes; throws for a number that names none. */
-  replaceInspectorSheet(sheet: number, css: string): void;
-  /** Removes an inspector sheet and flushes; throws for a number that names none. */
-  removeInspectorSheet(sheet: number): void;
-  /** Replaces the whole inline style of an element, named by its node number, and flushes; a blank text removes the attribute; throws for a number that names none. */
-  setInlineStyleText(node: number, css: string): void;
-  /** Runs the main-thread root of the installed container at `url`, the component a script named by `name`; throws what it throws. */
-  evaluateComponent(url: string, name: string): void;
-  /** The realm's disposal, over when it returns. */
-  dispose(): void;
-}
-
-/** What the engine's program leaves on its realm's global: takes the view's side and gives its own, the function its messages go to and the calls. */
-export type ConnectEngine = (page: EnginePage) => {
-  receive: (message: MainToEngine) => void;
-  calls: RealmCalls;
-};
+/** What the engine's Worker sends the page. */
+export type EngineToPage =
+  | { card: number; message: EngineToMain }
+  | MissingFontMessage;

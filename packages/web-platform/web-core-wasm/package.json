@@ -39,6 +39,7 @@
     "check:card": "node scripts/card-check.ts",
     "check:cdp": "node scripts/cdp-check.ts",
     "check:engine-realm": "node scripts/engine-realm-check.ts",
+    "check:engine-worker": "node scripts/engine-worker-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
     "check:gesture": "node scripts/gesture-check.ts",
     "check:hot-update": "node scripts/hot-update-check.ts",

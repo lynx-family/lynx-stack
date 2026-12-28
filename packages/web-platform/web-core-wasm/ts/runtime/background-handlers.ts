@@ -7,9 +7,9 @@
 //
 // web-core's own handlers work on the DOM of its main thread, which this
 // runtime does not have: the tree is the engine's, behind the main-thread
-// script realm. So a handler either speaks to the `LynxViewElement` element, or
-// calls the realm (`RealmCalls` in `protocol.ts`) and puts the answer in the
-// shape web-core's handler gives it.
+// script realm in the engine's Worker. So a handler either speaks to the
+// `LynxViewElement` element, or sends the realm a message or a request
+// (`protocol.ts`) and puts the answer in the shape web-core's handler gives it.
 //
 // The `Rpc` logs what a handler throws and rejects the Worker's promise. It can
 // not do so for an endpoint without a reply, so the handlers of those throw
@@ -65,13 +65,13 @@ import type {
   QueryOperation,
   QueryStatus,
 } from '../shared/background-calls.ts';
-import type { RealmCalls } from './protocol.ts';
+import type { EngineCard } from './engine-worker.ts';
 
 /** What the handlers work on. */
 export interface BackgroundHost {
   readonly element: LynxViewElement;
-  /** The main-thread script realm, while there is one. */
-  realm(): RealmCalls | undefined;
+  /** The card in the engine's Worker. */
+  readonly engine: Pick<EngineCard, 'post' | 'request'>;
   /** Reports an error of the background script with the element's `error` event. */
   reportError(error: Error, release: string): void;
   fetchBundle(url: string): Promise<ExternalBundleResponse>;
@@ -117,7 +117,7 @@ async function fetchEvent(
 
 /** Registers every handler; the card's background thread is told to start right after. */
 export function registerHandlers(rpc: Rpc, host: BackgroundHost): void {
-  const { element } = host;
+  const { element, engine } = host;
   const dispatch = (type: string, detail: unknown): void => {
     element.dispatchEvent(
       new CustomEvent(type, {
@@ -131,10 +131,12 @@ export function registerHandlers(rpc: Rpc, host: BackgroundHost): void {
 
   rpc.registerHandler(
     callLepusMethodEndpoint,
-    (name, data) => host.realm()?.callLepusMethod(name, data),
+    async (name, data) => {
+      await engine.request('callLepusMethod', name, data);
+    },
   );
   rpc.registerHandler(dispatchJSContextOnMainThreadEndpoint, (event) => {
-    host.realm()?.receiveContextEvent(event);
+    engine.post({ type: 'contextEvent', event });
   });
   rpc.registerHandler(reportErrorEndpoint, (error, _info, release) => {
     host.reportError(error, release);
@@ -179,10 +181,10 @@ export function registerHandlers(rpc: Rpc, host: BackgroundHost): void {
   registerQueries(rpc, host);
 
   rpc.registerHandler(switchExposureServiceEndpoint, (on, sendEvent) => {
-    host.realm()?.switchExposure(on, sendEvent);
+    engine.post({ type: 'backgroundExposure', on, sendEvent });
   });
   rpc.registerHandler(intersectionObserverCommandEndpoint, (command) => {
-    host.realm()?.intersectionObserverCommand(command);
+    engine.post({ type: 'intersectionCommand', command });
   });
 
   rpc.registerHandler(
@@ -205,7 +207,7 @@ function registerQueries(rpc: Rpc, host: BackgroundHost): void {
     token: NodeSelectToken,
     params: unknown,
   ): Promise<T | undefined> =>
-    await host.realm()?.queryNodes({ operation, token, params }) as
+    await host.engine.request('queryNodes', { operation, token, params }) as
       | T
       | undefined;
 

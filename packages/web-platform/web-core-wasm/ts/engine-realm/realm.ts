@@ -2,8 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The main-thread script realm: the global of the view's hidden frame, running
-// the built-ins of `ts/builtins`'s `core` and `main-thread` layers.
+// The main-thread script realm: the card's scope
+// (`ts/engine-worker/scope.ts`), which the built-ins of `ts/builtins`'s `core`
+// and `main-thread` layers write their names on.
 //
 // The program imports this module once the card's startup values are in the
 // host's context, since evaluating the built-ins reads them; the build
@@ -11,12 +12,13 @@
 // `bundles.json`. The module then hands the host the realm's entry points,
 // which it calls by name: the timer and frame callbacks,
 // `__WebCoreWasmDispatchEvent` and `__WebCoreWasmIntersections`. What the page
-// calls of the realm (`RealmCalls` in `protocol.ts`) is exported here, each an
-// entry of its own.
+// asks of the realm (`CardRequests` in `protocol.ts`) and tells it is exported
+// here, each an entry of its own.
 //
 // The shared `lynx` object has no `module`, since the modules are a property of
-// the `LynxViewElement` element. This module adds web-core's: it returns the
-// page's own object, whose `invoke` runs inside the card's call.
+// the `LynxViewElement` element. This module adds web-core's, which answers
+// `undefined`: the element's modules are objects of the page's thread, and no
+// call can reach them from here.
 //
 // Boot is a text the engine writes (`Engine.bootText`,
 // `web-core-engine/src/lynx/page/script.rs`). It runs as the body of an async
@@ -34,7 +36,11 @@ import { compileAsyncFunction } from './compile.ts';
 import { context } from './host/context.ts';
 import * as host from './host/host.ts';
 import { namespaces } from './host/namespaces.ts';
-import type { RealmCalls, ScrollInputCalls } from '../runtime/protocol.ts';
+import type { CardRequests } from '../runtime/protocol.ts';
+import type {
+  ContextMessage,
+  IntersectionObserverCommand,
+} from '../shared/background-calls.ts';
 
 for (
   const [name, namespace] of namespacesOf(modules, bundles, {
@@ -80,7 +86,7 @@ context.entries = {
 };
 
 Object.assign(namespaces.get('web-core-wasm:runtime')!['lynx'] as object, {
-  module: (name: string): unknown => context.mainThreadModule(name),
+  module: (_name: string): unknown => undefined,
 });
 
 function requireBuiltin(name: string): Record<string, unknown> {
@@ -114,7 +120,7 @@ export function updateData(
 ): Promise<void> | undefined {
   return host.enter(() =>
     runtime('__WebCoreWasmUpdateData')(
-      structuredClone(data ?? {}),
+      data ?? {},
       processorName ?? '',
       false,
     ) as Promise<void> | undefined
@@ -123,30 +129,15 @@ export function updateData(
 
 export function updateGlobalProps(data: unknown): void {
   host.enter(() => {
-    runtime('__WebCoreWasmUpdateGlobalProps')(structuredClone(data ?? {}));
+    runtime('__WebCoreWasmUpdateGlobalProps')(data ?? {});
   });
 }
 
-export const calls: Omit<RealmCalls, keyof ScrollInputCalls> = {
+export const requests: CardRequests = {
   callLepusMethod: (name, data) =>
     host.call(() => runtime('__WebCoreWasmCallLepusMethod')(name, data)),
-  receiveContextEvent(event) {
-    host.enter(() => {
-      runtime('__WebCoreWasmReceiveContextEvent')(event);
-    });
-  },
   queryNodes: (request) =>
     host.call(() => runtime('__WebCoreWasmAnswerQuery')(request)),
-  switchExposure(on, sendEvent) {
-    host.enter(() => {
-      runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
-    });
-  },
-  intersectionObserverCommand(command) {
-    host.enter(() => {
-      runtime('__WebCoreWasmIntersectionCommand')(command);
-    });
-  },
   installContainer: host.installContainer,
   replaceEntrySheet: host.replaceEntrySheet,
   createInspectorSheet: host.createInspectorSheet,
@@ -158,7 +149,28 @@ export const calls: Omit<RealmCalls, keyof ScrollInputCalls> = {
       runtime('__WebCoreWasmEvaluateComponent')(url, name);
     });
   },
-  dispose() {
-    runtime('__WebCoreWasmDispose')();
-  },
 };
+
+export function receiveContextEvent(event: ContextMessage): void {
+  host.enter(() => {
+    runtime('__WebCoreWasmReceiveContextEvent')(event);
+  });
+}
+
+export function switchExposure(on: boolean, sendEvent: boolean): void {
+  host.enter(() => {
+    runtime('__WebCoreWasmBackgroundExposure')(on, sendEvent);
+  });
+}
+
+export function intersectionObserverCommand(
+  command: IntersectionObserverCommand,
+): void {
+  host.enter(() => {
+    runtime('__WebCoreWasmIntersectionCommand')(command);
+  });
+}
+
+export function dispose(): void {
+  runtime('__WebCoreWasmDispose')();
+}

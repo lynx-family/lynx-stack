@@ -14,7 +14,7 @@
 // with an `i18nResourceMissed` event.
 
 import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.ts';
-import { context } from './host/context.ts';
+import { background } from './background.ts';
 
 let resources: I18nResource[] = [];
 
@@ -28,7 +28,7 @@ function matching(
 ): unknown {
   const key = keyOf(options);
   const resource = among.find((each) => keyOf(each.options) === key)?.resource;
-  context.background?.dispatchI18nResource(resource);
+  background.dispatchI18nResource(resource);
   return resource;
 }
 
@@ -39,7 +39,7 @@ export function installI18n(initial: I18nResource[]): void {
     _I18nResourceTranslation(options: I18nResourceOptions): unknown {
       const resource = matching(resources, options);
       if (resource === undefined) {
-        context.post({ type: 'i18nResourceMissed', options });
+        cardHost.post({ type: 'i18nResourceMissed', options });
       }
       return resource;
     },

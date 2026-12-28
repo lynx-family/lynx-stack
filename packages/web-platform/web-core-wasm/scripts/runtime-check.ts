@@ -1428,7 +1428,7 @@ await runCheckPage({
   name: 'runtime check',
   needs: [
     'client/index.js',
-    'engine-realm/index.js',
+    'engine-worker/index.js',
     'engine/web_core_wasm.js',
     'engine/web_core_wasm_bg.wasm',
     'ops.js',

@@ -369,7 +369,7 @@ async function run(): Promise<void> {
 
 await runCheckPage({
   name: 'intersection check',
-  needs: ['client/index.js', 'engine-realm/index.js', 'background/index.js'],
+  needs: ['client/index.js', 'engine-worker/index.js', 'background/index.js'],
   html,
   metrics: { width: 800, height: 600 },
   serve: (

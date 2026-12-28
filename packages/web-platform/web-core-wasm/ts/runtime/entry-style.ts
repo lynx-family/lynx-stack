@@ -22,7 +22,8 @@
 // The engine keeps no handle of a lazy bundle's sheet (`containers.ts`), so an
 // update that names one is refused.
 
-import type { BundleSections, RealmCalls } from './protocol.ts';
+import type { EngineCard } from './engine-worker.ts';
+import type { BundleSections } from './protocol.ts';
 import { decodeBundle } from './resource-loader.ts';
 
 function isLazy({ config }: BundleSections): boolean {
@@ -31,7 +32,7 @@ function isLazy({ config }: BundleSections): boolean {
 
 export class EntryStyle {
   readonly #cardUrl: string;
-  readonly #realm: () => RealmCalls | undefined;
+  readonly #engine: Pick<EngineCard, 'request'>;
   #lazy = false;
   /** The bundle of the last update that applied. */
   #applied: string | undefined;
@@ -40,9 +41,9 @@ export class EntryStyle {
   /** The lazy bundles whose update was refused. */
   readonly #refused = new Set<string>();
 
-  constructor(cardUrl: string, realm: () => RealmCalls | undefined) {
+  constructor(cardUrl: string, engine: Pick<EngineCard, 'request'>) {
     this.#cardUrl = cardUrl;
-    this.#realm = realm;
+    this.#engine = engine;
   }
 
   /** Takes the card's own bundle. */
@@ -82,7 +83,7 @@ export class EntryStyle {
     const sections = await decodeBundle(this.#cardUrl, bytes);
     const { styleInfo } = sections;
     if (styleInfo === undefined || isLazy(sections) !== this.#lazy) return;
-    this.#realm()?.replaceEntrySheet(styleInfo);
+    await this.#engine.request('replaceEntrySheet', styleInfo);
     this.#applied = bundle;
   }
 }

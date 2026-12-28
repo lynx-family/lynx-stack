@@ -34,6 +34,7 @@
 // and options read from the element, and ends the exposure of a node whose
 // element goes. The two have no code in common beyond a set of numbers.
 
+import { toMessageTime } from '../shared/message-time.ts';
 import type { CreateIntersectionObserverMessage } from './protocol.ts';
 
 export interface IntersectionObserversOptions {
@@ -177,7 +178,12 @@ export class IntersectionObservers {
     ) {
       const node = nodes.get(target);
       if (node === undefined) continue;
-      fields.push(node, isIntersecting ? 1 : 0, intersectionRatio, time);
+      fields.push(
+        node,
+        isIntersecting ? 1 : 0,
+        intersectionRatio,
+        toMessageTime(time),
+      );
       for (
         const rect of [
           rootBounds ?? new DOMRect(),

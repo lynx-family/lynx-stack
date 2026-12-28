@@ -10,10 +10,9 @@
 // the bytes, and this module fetches it once, registers a `FontFace` under
 // the alias in the document (so the text runs the applier draws, whose
 // style names the alias, use the same file), and hands each instance the
-// bytes for its engine before `start`. The engines of a page share one copy of
-// them, found by the `ArrayBuffer` (`engine-instance.ts`), so a face gives the
-// same one to every view. The first face added
-// is the engine's default for the generic families.
+// bytes for its engine before `start`: each view's message carries a copy, and
+// each engine has one of its own. The first face added is the engine's default
+// for the generic families.
 //
 // A card's own `@font-face` faces go the same way, but only once its text uses
 // one: the engine names the `src` URLs, `cardFont` takes the first it can
@@ -28,8 +27,9 @@
 // answer and gives it to each view has one `FontFace`.
 //
 // One font is the engine's own: the boxes it sets a character in that no font
-// has. Its module holds the bytes and the alias, and the document gets a
-// `FontFace` of them with the page's first instance, ahead of any text.
+// has. Its module holds the bytes and the alias, which the engine's Worker
+// sends as it starts, ahead of any text, and the document gets a `FontFace` of
+// them.
 //
 // An alias has one face, so the browser takes it whatever a text asks for, and
 // what the `FontFace` declares decides something else. A declared stretch range

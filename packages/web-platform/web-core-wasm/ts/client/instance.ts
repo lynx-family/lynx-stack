@@ -8,8 +8,8 @@
 // web-core's element constructs a `LynxViewInstance` (
 // `packages/web-platform/web-core/ts/client/mainthread/LynxViewInstance.ts`)
 // with sixteen positional arguments and later calls a handful of its members.
-// This package's runtime is the engine in a hidden frame of the view plus the
-// UI-op applier, built separately; the element must not depend on it. So
+// This package's runtime is the engine in a Worker of the page plus the UI-op
+// applier, built separately; the element must not depend on it. So
 // the element talks to an interface shaped from exactly what web-core's
 // element uses of its instance, and the runtime registers one factory.
 //
@@ -80,7 +80,7 @@ export interface LynxViewInstance {
   ): void;
   /** What an inspector reads and edits the card through; nothing before the card's `load` and once it is over. */
   readonly inspectedCard: InspectedCard | undefined;
-  /** Stops the card, removes its engine's frame and leaves its BTS Worker; the element empties its shadow root afterwards. */
+  /** Stops the card, closes it in the engine's Worker and leaves its BTS Worker; the element empties its shadow root afterwards. */
   dispose(): Promise<void>;
 }
 

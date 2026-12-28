@@ -2,16 +2,15 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm-internal:host` of the main-thread script realm, the
-// global of the view's hidden frame: every member
+// `web-core-wasm-internal:host` of the main-thread script realm: every member
 // `ts/builtins/native.d.ts` declares, for the built-ins of the
 // `core` and `main-thread` layers.
 //
 // A member that reads or changes the tree calls the wasm `Engine`'s export of
 // the same name (`src/binding/members.rs`), which runs it over the engine's
 // document and throws the member's own error text. The rest are written over
-// browser APIs (timers, frames, the console, URLs), are the page's (the card's
-// background thread) or are answered from what the engine holds (the startup
+// browser APIs (timers, frames, the console, URLs), are messages to the page
+// (the card's background thread) or are answered from what the engine holds (the startup
 // values, the containers' function bodies and named style sheets). `docs/host-members.md`
 // lists every member with its status.
 //
@@ -33,9 +32,7 @@
 //
 // Every entry the host makes into the realm (a timer, a frame, a call of
 // the page's, a routed event) is followed by one commit; a commit that changed
-// nothing sends nothing. It runs in a later task, a posted message
-// (`queueTask`) and not a timer, which HTML would clamp inside a card's
-// `setInterval`, and at the latest before the next frame (`queueBeforeFrame`).
+// nothing sends nothing. It runs in a later task (`Natives.queueTask`).
 
 import {
   createFrameDemand,
@@ -43,8 +40,6 @@ import {
   createTimers,
   type ModuleSources,
   loadModuleSync as loadFrom,
-  natives,
-  queueTask,
   resolveUrl as resolveAgainst,
 } from '../../shared/realm-host.ts';
 import type {
@@ -61,16 +56,21 @@ import type {
   MethodAnsweredMessage,
 } from '../../runtime/protocol.ts';
 import type { BackgroundCalls } from '../../shared/background-calls.ts';
+import { fromMessageTime } from '../../shared/message-time.ts';
 import { isMainThreadMethod } from '../../runtime/main-thread-methods.ts';
+import { background as backgroundThread } from '../background.ts';
 import { compileFunction } from '../compile.ts';
-import { context, engine, entries } from './context.ts';
+import { context, engine, engineTime, entries } from './context.ts';
 import { namespaces } from './namespaces.ts';
+
+const { natives } = cardHost;
 
 /** The event `web-core-wasm:element` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';
 
-/** Numbers per entry of `__WebCoreWasmIntersections`, the first of them the target. */
+/** Numbers per entry of `__WebCoreWasmIntersections`, the first of them the target and the fourth the time. */
 const INTERSECTION_FIELDS = 16;
+const INTERSECTION_TIME = 3;
 
 function unsupported(member: string, feature: string): Error {
   return new Error(
@@ -80,12 +80,12 @@ function unsupported(member: string, feature: string): Error {
 
 /** Reports what a card's main-thread script threw, as web-core reports it. */
 export function reportThrown(error: unknown): void {
-  context.post({ type: 'scriptError', error });
+  cardHost.post({ type: 'scriptError', error });
 }
 
 /** One flush, whose restyle finds every animation where it is by now. */
 function flushNow(): void {
-  engine().syncClock(performance.now());
+  engine().syncClock(engineTime());
   context.postFlush(engine().flush());
 }
 
@@ -94,33 +94,16 @@ function commit(): void {
   if (context.engine !== undefined) flushNow();
 }
 
-/**
- * Runs `run` once, in a later task or before the next frame is drawn,
- * whichever comes first: after a press or a key Chrome holds a queued task
- * back until that frame has been drawn.
- */
-function queueBeforeFrame(run: () => void): void {
-  let waits = true;
-  const once = (): void => {
-    if (!waits) return;
-    waits = false;
-    natives.cancelAnimationFrame(frame);
-    run();
-  };
-  const frame = natives.requestAnimationFrame(once);
-  queueTask(once);
-}
-
 /** Commits once after the entry and the promise jobs it queued. */
 export function scheduleCommit(): void {
   if (context.commitScheduled) return;
   context.commitScheduled = true;
-  queueBeforeFrame(commit);
+  natives.queueTask(commit);
 }
 
 /** Runs one entry into the realm, whose exception is the caller's, and schedules the commit. */
 export function call<T>(run: () => T): T {
-  engine().syncClock(performance.now());
+  engine().syncClock(engineTime());
   try {
     return run();
   } finally {
@@ -193,7 +176,7 @@ function beginRouted(message: EventMessage, timestamp: number): boolean {
         facts.pageX,
         facts.pageY,
         message.afterLongPress === true,
-        message.afterScroll === true,
+        false,
         timestamp,
       );
     case 'pointer':
@@ -316,7 +299,7 @@ export function scheduleEngineEvents(): void {
   if (context.engineEventsScheduled) return;
   if (!engine().collectDocumentEvents()) return;
   context.engineEventsScheduled = true;
-  queueBeforeFrame(dispatchEngineEvents);
+  natives.queueTask(dispatchEngineEvents);
 }
 
 const timers = createTimers((id) => {
@@ -352,7 +335,7 @@ function requestContainer(
     return;
   }
   fetching.set(url, [done]);
-  context.post({ type: 'loadBundle', url });
+  cardHost.post({ type: 'loadBundle', url });
 }
 
 /** The page's answer to `requestContainer`, for all that wait for it. */
@@ -362,7 +345,7 @@ export function bundleLoaded({ url, error }: BundleLoadedMessage): void {
   for (const each of waiting) each(error);
 }
 
-/** `RealmCalls.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
+/** `CardRequests.installContainer`: a container with a style sheet of its own changes the page without a flush of the card's. */
 export function installContainer(url: string, bundle: BundleSections): void {
   const styled = engine().installContainer(
     url,
@@ -376,32 +359,32 @@ export function installContainer(url: string, bundle: BundleSections): void {
   if (styled) flushNow();
 }
 
-/** `RealmCalls.replaceEntrySheet`: the page changes without a flush of the card's. */
+/** `CardRequests.replaceEntrySheet`: the page changes without a flush of the card's. */
 export function replaceEntrySheet(styleInfo: Uint8Array): void {
   engine().replaceEntrySheet(styleInfo);
   flushNow();
 }
 
-/** `RealmCalls.createInspectorSheet`. */
+/** `CardRequests.createInspectorSheet`. */
 export function createInspectorSheet(css: string): number {
   const sheet = engine().createInspectorSheet(css);
   flushNow();
   return sheet;
 }
 
-/** `RealmCalls.replaceInspectorSheet`. */
+/** `CardRequests.replaceInspectorSheet`. */
 export function replaceInspectorSheet(sheet: number, css: string): void {
   engine().replaceInspectorSheet(sheet, css);
   flushNow();
 }
 
-/** `RealmCalls.removeInspectorSheet`. */
+/** `CardRequests.removeInspectorSheet`. */
 export function removeInspectorSheet(sheet: number): void {
   engine().removeInspectorSheet(sheet);
   flushNow();
 }
 
-/** `RealmCalls.setInlineStyleText`: by the attribute, whose text the engine keeps as written; a blank text removes it. */
+/** `CardRequests.setInlineStyleText`: by the attribute, whose text the engine keeps as written; a blank text removes it. */
 export function setInlineStyleText(node: number, css: string): void {
   if (css.trim() === '') engine().removeAttribute(node, 'style');
   else engine().setAttribute(node, 'style', css);
@@ -455,7 +438,7 @@ export function replaceStyleSheet(
   bundle: string,
   entry: string | undefined,
 ): void {
-  context.replaceStyleSheet(bundle, entry);
+  cardHost.post({ type: 'replaceStyleSheet', bundle, entry });
 }
 
 export function reportScriptError(level: string, error: unknown): void {
@@ -464,7 +447,7 @@ export function reportScriptError(level: string, error: unknown): void {
 }
 
 export function setSourceMapRelease(release: string | undefined): void {
-  context.post({ type: 'sourceMapRelease', release });
+  cardHost.post({ type: 'sourceMapRelease', release });
 }
 
 export function logScriptMessage(level: string, message: string): void {
@@ -619,13 +602,13 @@ export function callElementMethod(
   return new Promise((resolve) => {
     if (runsThere) {
       methodCalls.set(id, resolve);
-      context.post({ type: 'callMethod', id, target, method, params });
+      cardHost.post({ type: 'callMethod', id, target, method, params });
       return;
     }
     rectCalls.set(id, (rect) => {
       resolve({ code: SUCCESS, data: rect });
     });
-    context.post({ type: 'elementRect', id, target, elementId });
+    cardHost.post({ type: 'elementRect', id, target, elementId });
   });
 }
 
@@ -710,7 +693,7 @@ export function animateElement(
   animations.set(id, { duration, iterations });
   if (target !== undefined) {
     const timing = { duration, delay, iterations, direction, fill, easing };
-    context.post({
+    cardHost.post({
       type: 'animate',
       id,
       target,
@@ -727,7 +710,7 @@ function controlAnimation(
 ): void {
   if (!animations.has(id)) return;
   if (operation === 'cancel' || operation === 'release') animations.delete(id);
-  context.post({ type: 'controlAnimation', id, operation });
+  cardHost.post({ type: 'controlAnimation', id, operation });
 }
 
 export function playAnimation(id: number): void {
@@ -745,7 +728,7 @@ export function cancelAnimation(id: number): void {
 export function finishAnimation(id: number): string | undefined {
   const timing = animations.get(id);
   if (timing === undefined) return undefined;
-  const refusal = context.checkFinish(timing.duration, timing.iterations);
+  const refusal = cardHost.checkFinish(timing.duration, timing.iterations);
   if (refusal === undefined) controlAnimation(id, 'finish');
   return refusal;
 }
@@ -871,10 +854,7 @@ export function markLoadTiming(
 export function openNativePipeline(_origin: string, _flag: string): void {}
 
 export function background(): BackgroundCalls {
-  if (context.background === undefined) {
-    throw new Error('the realm called the host before the page connected it');
-  }
-  return context.background;
+  return backgroundThread;
 }
 
 export function framePage(_frame: number): number {
@@ -940,7 +920,7 @@ export function switchExposure(
   sendEvent: 0 | 1,
   _ids: ArrayBuffer,
 ): number {
-  context.post({
+  cardHost.post({
     type: 'switchExposure',
     on: on === 1,
     sendEvent: sendEvent === 1,
@@ -1013,7 +993,7 @@ export function createIntersectionObserver(
   const observer = nextIntersection;
   nextIntersection += 1;
   intersections.set(observer, new Map());
-  context.post({ type: 'createIntersectionObserver', observer, ...message });
+  cardHost.post({ type: 'createIntersectionObserver', observer, ...message });
   return observer;
 }
 
@@ -1021,13 +1001,13 @@ export function observeIntersection(observer: number, nodeId: number): void {
   const targets = intersectionTargets('observeIntersection', observer);
   const target = engine().numberElement('observeIntersection', nodeId);
   targets.set(target, nodeId);
-  context.post({ type: 'observeIntersection', observer, target });
+  cardHost.post({ type: 'observeIntersection', observer, target });
 }
 
 export function dropIntersectionObserver(observer: number): void {
   intersectionTargets('dropIntersectionObserver', observer);
   intersections.delete(observer);
-  context.post({ type: 'dropIntersectionObserver', observer });
+  cardHost.post({ type: 'dropIntersectionObserver', observer });
 }
 
 /** What the browser reported of one observer, unless it was dropped meanwhile. */
@@ -1036,10 +1016,16 @@ export function deliverIntersections(
 ): void {
   const targets = intersections.get(observer);
   if (targets === undefined) return;
-  const fields = reported.map((
-    field,
-    at,
-  ) => (at % INTERSECTION_FIELDS === 0 ? targets.get(field)! : field));
+  const fields = reported.map((field, at) => {
+    switch (at % INTERSECTION_FIELDS) {
+      case 0:
+        return targets.get(field)!;
+      case INTERSECTION_TIME:
+        return fromMessageTime(field);
+      default:
+        return field;
+    }
+  });
   enter(() => {
     entries().intersections(observer, fields.buffer as ArrayBuffer);
   });

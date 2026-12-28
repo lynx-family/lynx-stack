@@ -6,28 +6,20 @@
 //
 // Chrome compiles a WebAssembly function at its first call, so a first screen
 // waits for the compilation of each function it calls. The instances of a module
-// share its compiled functions, on whichever thread they run. So as the client
-// entry evaluates, beside the module's download (`engine-module.ts`), a Worker
-// is started that runs a small built-in card through an engine of its own
-// (`ts/warm-up/`) and then ends.
+// share its compiled functions, on whichever thread they run. So as the
+// engine's Worker starts, beside the module's download (`instance.ts`), a Worker
+// of its own is started that runs a small built-in card through an engine of its
+// own (`ts/warm-up/`) and then ends.
 //
-// A view does not wait for it and does not use it. One that is there when the
+// A card does not wait for it and does not use it: one that is there when the
 // page loads starts beside it. A Worker that cannot start or fails is not
-// reported: the views compile what they call, as they would without it.
-//
-// The glue of the page's own instance is asked for here too, beside the module
-// (`engine-instance.ts`).
-//
-// Where there is no `Worker`, nothing is started and nothing is downloaded.
+// reported: the cards compile what they call, as they would without it.
 
-import { loadEngineGlue } from './engine-instance.ts';
-import { engineModule } from './engine-module.ts';
+import { engineModule } from './instance.ts';
 
-/** Asks for the engine's module and glue and starts the sample; the client entry calls it once. */
+/** Starts the sample; the engine's Worker calls it once, as it starts. */
 export function warmUpEngine(): void {
   if (typeof Worker === 'undefined') return;
-  const compiled = engineModule();
-  void loadEngineGlue();
   let worker: Worker;
   try {
     worker = new Worker(new URL('../warm-up/index.js', import.meta.url), {
@@ -40,7 +32,7 @@ export function warmUpEngine(): void {
     event.preventDefault();
     worker.terminate();
   });
-  compiled.then(
+  engineModule().then(
     (module) => {
       worker.postMessage(module);
     },

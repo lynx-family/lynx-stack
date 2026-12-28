@@ -24,7 +24,7 @@ const DURATION_MS = 500;
 const SLOP = 8;
 
 /** Whether a pointer made `click`, and not the keyboard or `HTMLElement.click()`. */
-export function madeByPointer(click: Event): boolean {
+function madeByPointer(click: Event): boolean {
   return (click as UIEvent).detail > 0;
 }
 

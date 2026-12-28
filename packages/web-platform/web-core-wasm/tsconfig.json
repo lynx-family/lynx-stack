@@ -5,6 +5,7 @@
   "references": [
     { "path": "ts" },
     { "path": "ts/engine-realm" },
+    { "path": "ts/engine-worker" },
     { "path": "ts/warm-up" },
     { "path": "ts/background" },
     { "path": "ts/decode-worker" },

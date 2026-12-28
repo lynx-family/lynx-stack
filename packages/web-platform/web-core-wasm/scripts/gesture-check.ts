@@ -402,7 +402,7 @@ async function run(): Promise<void> {
 
 await runCheckPage({
   name: 'gesture check',
-  needs: ['client/index.js', 'engine-realm/index.js'],
+  needs: ['client/index.js', 'engine-worker/index.js'],
   html,
   serve: ({ pathname }) => {
     const text = cards.get(pathname);

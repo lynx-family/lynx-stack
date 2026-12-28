@@ -7,17 +7,12 @@
 // load of a function body. `ts/engine-realm/host/host.ts` makes its exports of
 // them.
 //
-// The browser's own timer, frame and console functions are read off the global
-// when this module is evaluated, which is before any built-in:
-// `web-core-wasm:timers` replaces the global `setTimeout` family with its own,
-// written over this host's `setTimer`, so a host that read the globals later
-// would call itself.
-//
-// `queueTask` queues a task through a `MessageChannel` port posted to
-// itself, created here before any built-in runs. A commit after an entry and
-// a future's settle each wait for one task, not for a timer: HTML clamps a
-// timer to 4 ms once its nesting level passes 5, which every entry inside a
-// card's `setInterval` reaches, and a task posted on a port has no clamp.
+// The timers, the frames, the queued tasks and the console are what the Worker
+// gave the card (`ts/engine-realm/card-host.ts`), and not the functions of the
+// card's global object: `web-core-wasm:timers` replaces the `setTimeout` family
+// there with its own, written over this host's `setTimer`. They end with the
+// card. A commit after an entry and a future's settle each wait for one queued
+// task, not for a timer, which HTML would clamp inside a card's `setInterval`.
 //
 // A synchronous load is answered from the function bodies the realm's side
 // already holds (no thread waits on another), and
@@ -25,43 +20,7 @@
 // by its URL through `sourceURL` so a stack frame shows it. An engine name
 // answers the built-in's namespace.
 
-const scope = globalThis as unknown as
-  & WindowOrWorkerGlobalScope
-  & AnimationFrameProvider;
-
-export interface Natives {
-  setTimeout: (handler: () => void, delay: number) => number;
-  setInterval: (handler: () => void, delay: number) => number;
-  clearTimeout: (id: number) => void;
-  requestAnimationFrame: (callback: (time: number) => void) => number;
-  cancelAnimationFrame: (id: number) => void;
-  console: Console;
-}
-
-const setTimeoutNative = scope.setTimeout.bind(scope);
-const setIntervalNative = scope.setInterval.bind(scope);
-
-export const natives: Natives = {
-  setTimeout: (handler, delay) => setTimeoutNative(handler, delay),
-  setInterval: (handler, delay) => setIntervalNative(handler, delay),
-  clearTimeout: scope.clearTimeout.bind(scope),
-  requestAnimationFrame: scope.requestAnimationFrame.bind(scope),
-  cancelAnimationFrame: scope.cancelAnimationFrame.bind(scope),
-  console,
-};
-
-const taskChannel = new MessageChannel();
-const tasks: (() => void)[] = [];
-taskChannel.port1.addEventListener('message', () => {
-  tasks.shift()?.();
-});
-taskChannel.port1.start();
-
-/** Runs `task` in a later task of this realm, with no timer clamp. */
-export function queueTask(task: () => void): void {
-  tasks.push(task);
-  taskChannel.port2.postMessage(undefined);
-}
+const { natives } = cardHost;
 
 /** A built-in module's namespace, by its engine name. */
 export type Namespaces = ReadonlyMap<string, Record<string, unknown>>;
@@ -72,7 +31,7 @@ export interface Timers {
 }
 
 /**
- * The timer pair over the browser's timers, calling `fire` with the id when
+ * The timer pair over the card's timers, calling `fire` with the id when
  * one fires. The browser applies HTML's `long` conversion and nesting clamp.
  */
 export function createTimers(fire: (id: number) => void): Timers {
@@ -94,7 +53,7 @@ export function createTimers(fire: (id: number) => void): Timers {
 }
 
 /**
- * `requestScriptFrame` over the browser's animation frames: one frame asked
+ * `requestScriptFrame` over the card's animation frames: one frame asked
  * for while the realm has a callback waiting, `begin` called with the
  * frame's time.
  */
@@ -172,16 +131,6 @@ export function loadModuleSync(
   return { url: resolved, kind: 'commonjs', value };
 }
 
-/** A thrown value as a message and a stack. */
-export function describe(
-  error: unknown,
-): { message: string; stack: string | undefined } {
-  if (error instanceof Error) {
-    return { message: `${error.name}: ${error.message}`, stack: error.stack };
-  }
-  return { message: String(error), stack: undefined };
-}
-
 /**
  * The namespace of a bundle (`web-core-wasm:main-thread`): every export of its
  * modules, read through on each access, as a live import reads it.
@@ -244,7 +193,7 @@ export interface Futures {
 
 /**
  * The realm's `web-core-wasm:future` table, over the contract of `ts/builtins/future.ts`: a future is waited on or converted, an id is taken once,
- * and a delivery is a later task of its own (`queueTask`) that calls
+ * and a delivery is a later task of its own (`Natives.queueTask`) that calls
  * `settle` (`__WebCoreWasmSettleFuture`).
  *
  * The one difference: `waitFuture` answers at once, `true` for a settled
@@ -279,7 +228,7 @@ export function createFutures(
   };
   const deliver = (id: number, outcome: Outcome): void => {
     table.delete(id);
-    queueTask(() => {
+    natives.queueTask(() => {
       if ('error' in outcome) {
         settle(id, true, outcome.error);
       } else {

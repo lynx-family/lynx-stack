@@ -8,7 +8,7 @@
 // `ts/client/lynx-view.ts` answers this object.
 
 import type { Engine } from '../engine/web_core_wasm.js';
-import type { RealmCalls } from '../runtime/protocol.ts';
+import type { CardRequests } from '../runtime/protocol.ts';
 
 export interface InspectedCard {
   /** Read directly, between the calls of the card's program; the answers are those of the last flush. */
@@ -33,7 +33,7 @@ export interface InspectedCard {
   >;
   /** The edits, each of which flushes. */
   calls: Pick<
-    RealmCalls,
+    CardRequests,
     | 'createInspectorSheet'
     | 'removeInspectorSheet'
     | 'replaceInspectorSheet'

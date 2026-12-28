@@ -6,11 +6,11 @@
 // background thread. Types alone, for the built-ins, which know no page.
 //
 // The background script runs in web-core's Worker, and the page has the other
-// end of its RPC (`ts/runtime/background-thread.ts`). The realm is on the
-// page's thread, so both directions are plain calls. `BackgroundCalls` are
-// functions of the page, which the built-ins reach through the host member
-// `background()`. What the page calls of the realm is `RealmCalls`
-// (`ts/runtime/protocol.ts`), whose queries and commands are defined here.
+// end of its RPC (`ts/runtime/background-thread.ts`). The realm is in the
+// engine's Worker, so both directions are messages (`ts/runtime/protocol.ts`).
+// The built-ins reach `BackgroundCalls` through the host member
+// `background()`, and the page makes each call. What the page asks of the realm
+// for the background script has its queries and commands defined here.
 
 /** An event of `lynx.getJSContext()` and of the background's `lynx.getCoreContext()`. */
 export interface ContextMessage {

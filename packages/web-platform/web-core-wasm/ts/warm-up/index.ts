@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 //
 // The Worker that runs a small card through the engine while the page has no
-// view yet (`ts/runtime/warm-up.ts` says why), and then ends.
+// view yet (`ts/engine-worker/warm-up.ts` says why), and then ends.
 //
 // The calls are those a card's boot makes, in its order: the engine, a font,
 // the bundle, the page, then a flush each for a box, a styled box in it, a

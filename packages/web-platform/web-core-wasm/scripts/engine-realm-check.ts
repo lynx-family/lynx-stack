@@ -1265,7 +1265,7 @@ await runCheckPage({
   name: 'engine realm check',
   needs: [
     'client/index.js',
-    'engine-realm/index.js',
+    'engine-worker/index.js',
     'background/index.js',
     'engine/web_core_wasm.js',
     'engine/web_core_wasm_bg.wasm',

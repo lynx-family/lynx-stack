@@ -2,17 +2,23 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Bundles the package's programs with esbuild: the engine's
-// (`ts/engine-realm/index.ts` to `dist/engine-realm/`), a classic script a
-// view's hidden frame runs; the background-thread Worker's
-// (`ts/background/index.ts` to `dist/background/`), with the page module that
-// speaks to it; the Worker's that compiles the engine's functions
+// Bundles the package's programs with esbuild: the engine's Worker
+// (`ts/engine-worker/index.ts` to `dist/engine-worker/`); the background-thread
+// Worker's (`ts/background/index.ts` to `dist/background/`), with the page
+// module that speaks to it; the Worker's that compiles the engine's functions
 // (`ts/warm-up/index.ts` to `dist/warm-up/`); the decode worker
 // (`ts/decode-worker/`), with the page module that speaks to it; and the
 // inspector (`ts/cdp/index.ts` to `dist/cdp/`), a module of the page.
 //
-// The first carries the built-ins of `ts/builtins`: each engine name
-// (`web-core-wasm:runtime`) resolves to the source file the directory's
+// The engine's Worker runs the program of a card (`ts/engine-realm/index.ts`)
+// once per card. That program is bundled first, as one function whose
+// parameters are the names `globalThis` and `cardHost`
+// (`ts/engine-realm/card-host.ts`), and is the Worker's module
+// `web-core-wasm:card`. So a call evaluates every module of it anew, over the
+// card's scope, and the Worker is one request.
+//
+// The program of a card carries the built-ins of `ts/builtins`: each engine
+// name (`web-core-wasm:runtime`) resolves to the source file the directory's
 // `tsconfig.json` maps it to, so this script holds no second list. Which
 // modules it carries, and in which order they evaluate, is `bundles.json`'s.
 // The script writes that list as one module, `web-core-wasm:builtins`, which
@@ -22,20 +28,15 @@
 // to `ts/engine-realm/host/host.ts`. A built-in whose behaviour here is the
 // browser's own rather than the shared module's is replaced the same way, by its
 // engine name; the replacement importing that name gets the shared module. The
-// wasm-bindgen glue is a part of the sample's program; the engine's gets its
-// engine from the page, which loads the glue as a file of its own
-// (`ts/runtime/engine-instance.ts`).
+// wasm-bindgen glue is a part of the sample's program; the engine's Worker loads
+// it as a file of its own (`ts/engine-worker/instance.ts`).
 //
-// The engine's program imports its realm dynamically, after the startup data
-// has arrived. Its output is not split into chunks, so the realm is a part of
-// the one file, which esbuild evaluates at that import: the program is one
-// request, and the built-ins are evaluated when the card needs them.
+// A card's program imports its realm dynamically, after the startup data has
+// arrived. Its output is not split into chunks, so the realm is a part of
+// the one text, which esbuild evaluates at that import: the built-ins are
+// evaluated when the card needs them.
 //
-// The page's import of the glue is corrected here too: `tsc` puts a call around
-// the argument of an `import()` that is no literal
-// (`rewriteRelativeImportExtensions`), and rspack reads `webpackIgnore` only in
-// front of the argument itself. The sample's card is Lynx XML that
-// `@lynx-js/web-core/encode` makes a bundle.
+// The sample's card is Lynx XML that `@lynx-js/web-core/encode` makes a bundle.
 //
 // The background-thread Worker is `@lynx-js/web-core`'s and carries
 // `@lynx-js/lynx-core`, which web-core imports dynamically and which stays in a
@@ -46,7 +47,7 @@
 // which the worker uses only for loads this package never makes, is left out:
 // esbuild does not follow the URLs the module names its files by.
 
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -84,8 +85,8 @@ function sourcePaths(): Map<string, string> {
 const builtinPaths = sourcePaths();
 
 interface Program {
-  /** One module; one that keeps its dynamic imports in files of their own; or a classic script. */
-  as: 'module' | 'split' | 'script';
+  /** One module, or one that keeps its dynamic imports in files of their own. */
+  as: 'module' | 'split';
   entry: string;
   /** The output, from the crate's directory. */
   outfile: string;
@@ -161,11 +162,25 @@ function resolver(program: Program): Plugin {
         { filter: /^web-core-wasm:builtins$/ },
         () => ({ path: 'builtins', namespace: 'web-core-wasm' }),
       );
-      setup.onLoad({ filter: /.*/, namespace: 'web-core-wasm' }, () => ({
-        contents: builtinsModule(program),
-        loader: 'js',
-        resolveDir: crate,
-      }));
+      setup.onResolve(
+        { filter: /^web-core-wasm:card$/ },
+        () => ({ path: 'card', namespace: 'web-core-wasm' }),
+      );
+      setup.onLoad(
+        { filter: /^card$/, namespace: 'web-core-wasm' },
+        async () => ({
+          contents: await cardModule(),
+          loader: 'js',
+        }),
+      );
+      setup.onLoad(
+        { filter: /^builtins$/, namespace: 'web-core-wasm' },
+        () => ({
+          contents: builtinsModule(program),
+          loader: 'js',
+          resolveDir: crate,
+        }),
+      );
       setup.onResolve(
         { filter: /^web-core-wasm(-internal)?(:.*)?$/ },
         (args) => {
@@ -209,17 +224,49 @@ function resolver(program: Program): Plugin {
   };
 }
 
+const card: Program = {
+  entry: 'ts/engine-realm/index.ts',
+  as: 'module',
+  outfile: 'dist/engine-realm/index.js',
+  bundles: ['web-core-wasm:core', 'web-core-wasm:main-thread'],
+  hosts: {
+    'web-core-wasm:diagnostics': 'ts/shared/diagnostics.ts',
+    'web-core-wasm:frame': 'ts/engine-realm/frame.ts',
+    'web-core-wasm-internal:host': 'ts/engine-realm/host/host.ts',
+  },
+};
+
+const common: BuildOptions = {
+  absWorkingDir: crate,
+  bundle: true,
+  platform: 'browser',
+  target: 'chrome135',
+  define: { LAYOUT_OUTPUT: 'true' },
+  logLevel: 'warning',
+  loader: { '.ttf': 'binary' },
+};
+
+/** The program of one card as a module that exports it as a function (`ts/engine-worker/card.d.ts`). */
+async function cardModule(): Promise<string> {
+  const { outputFiles } = await build({
+    ...common,
+    entryPoints: [card.entry],
+    write: false,
+    format: 'iife',
+    globalName: 'program',
+    keepNames: true,
+    banner: { js: 'export function createCard(globalThis, cardHost) {' },
+    footer: { js: 'return program.card;\n}' },
+    plugins: [resolver(card)],
+  });
+  return outputFiles[0]!.text;
+}
+
 const programs: Program[] = [
   {
-    entry: 'ts/engine-realm/index.ts',
-    as: 'script',
-    outfile: 'dist/engine-realm/index.js',
-    bundles: ['web-core-wasm:core', 'web-core-wasm:main-thread'],
-    hosts: {
-      'web-core-wasm:diagnostics': 'ts/shared/diagnostics.ts',
-      'web-core-wasm:frame': 'ts/engine-realm/frame.ts',
-      'web-core-wasm-internal:host': 'ts/engine-realm/host/host.ts',
-    },
+    entry: 'ts/engine-worker/index.ts',
+    as: 'module',
+    outfile: 'dist/engine-worker/index.js',
   },
   {
     entry: 'ts/background/index.ts',
@@ -266,21 +313,16 @@ function output({ entry, outfile, as }: Program): BuildOptions {
   return {
     entryPoints: [entry],
     outfile,
-    format: as === 'module' ? 'esm' : 'iife',
+    format: 'esm',
   };
 }
 
 for (const program of programs) {
   const result = await build({
-    absWorkingDir: crate,
+    ...common,
     ...output(program),
-    bundle: true,
-    platform: 'browser',
-    target: 'chrome135',
-    define: { LAYOUT_OUTPUT: 'true' },
-    keepNames: true,
-    logLevel: 'warning',
-    loader: { '.ttf': 'binary' },
+    // The card's program has its names already; the Worker's own need none.
+    keepNames: program.entry !== 'ts/engine-worker/index.ts',
     metafile: true,
     plugins: [resolver(program)],
   });
@@ -290,19 +332,6 @@ for (const program of programs) {
     } bytes of JavaScript`,
   );
 }
-
-const importer = path.join(crate, 'dist/runtime/engine-instance.js');
-const emitted = readFileSync(importer, 'utf8');
-const direct = emitted.replace(
-  /import\(__rewriteRelativeImportExtension\(([^]*?)\)\);/,
-  'import($1);',
-);
-if (direct === emitted) {
-  throw new Error(
-    `${importer}: the import of the glue is not what tsc writes for it`,
-  );
-}
-writeFileSync(importer, direct);
 
 // The font in the sample's program, whose licence asks for its text beside a
 // copy.

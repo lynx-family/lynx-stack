@@ -27,8 +27,9 @@
 // not a non-replaced inline, which has no transform. An element that
 // replaces a node's element needs its set again.
 //
-// Time. The engine's clock is the page's `performance.now()`
-// (`ts/engine-realm/page-clock.ts`), which is `document.timeline`'s too.
+// Time. The start times are on the clock of `document.timeline`, the page's
+// `performance.now()`. Those in a flush are on the base of all times in
+// messages, and `onPageClock` takes them to the page's.
 // An animation gets an explicit start time and is never play-pending, so the
 // first frame shows where it is by then, however late the message is.
 // A flush that replaces a set mid-flight starts the new one at the engine's
@@ -43,6 +44,8 @@
 // apart, and creation order gives the cascade order. A script's animations
 // (`element-animations.ts`) come after all of these in web-animations-1's
 // composite order, so `onReplaced` lets them be created again after a set.
+
+import { fromMessageTime } from '../shared/message-time.ts';
 
 export interface ExportedKeyframe {
   offset: number;
@@ -87,6 +90,25 @@ export interface ExportedEffect {
 export interface NodeAnimations {
   node: number;
   effects: ExportedEffect[];
+}
+
+/** A set as a flush has it, with its start times on the page's clock. */
+export function onPageClock({ node, effects }: NodeAnimations): NodeAnimations {
+  return {
+    node,
+    effects: effects.map((effect) => {
+      const { timeline } = effect;
+      return timeline.type === 'running'
+        ? {
+          ...effect,
+          timeline: {
+            type: 'running',
+            startTime: fromMessageTime(timeline.startTime),
+          },
+        }
+        : effect;
+    }),
+  };
 }
 
 export function progressTimelines(): { scroll: boolean; view: boolean } {

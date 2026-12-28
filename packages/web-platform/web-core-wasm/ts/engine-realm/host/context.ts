@@ -4,18 +4,21 @@
 //
 // The state the engine realm's host modules read: the card's `Engine`, the
 // card's URL and the page's base URL, the URLs of the containers installed
-// so far, the startup values the realm reads once, the page's functions for
-// the BTS, and the realm's own entry points the host calls (a timer's
-// callback, a frame, a dispatch segment, intersection entries).
+// so far, the startup values the realm reads once, and the realm's own entry
+// points the host calls (a timer's callback, a frame, a dispatch segment,
+// intersection entries).
 //
 // The program (`../index.ts`) fills it before it imports the realm
 // (`../realm.ts`), because the built-ins read the startup values while
 // they are evaluated; the realm module hands over its entry points as it
 // evaluates. Nothing here runs JavaScript of a card.
+//
+// The engine's clock is the base of the times in messages
+// (`ts/shared/message-time.ts`): the events the page reports then need no
+// conversion, and the start times the engine writes in a flush are on it.
 
 import type { Engine } from '../../engine/web_core_wasm.js';
-import type { EngineToMain } from '../../runtime/protocol.ts';
-import type { BackgroundCalls } from '../../shared/background-calls.ts';
+import { toMessageTime } from '../../shared/message-time.ts';
 
 /** The realm's exports the host calls into, by name. */
 export interface RealmEntries {
@@ -39,15 +42,12 @@ export interface EngineContext {
   fetched: Set<string>;
   startup: Startup;
   entries: RealmEntries | undefined;
-  background: BackgroundCalls | undefined;
   timeOrigin: number;
   commitScheduled: boolean;
   engineEventsScheduled: boolean;
-  post(message: EngineToMain): void;
   postFlush(bytes: Uint8Array | undefined): void;
-  mainThreadModule(name: string): unknown;
-  replaceStyleSheet(bundle: string, entry: string | undefined): void;
-  checkFinish(duration: number, iterations: number): string | undefined;
+  /** The card is closed, and its engine is freed. */
+  ended: boolean;
 }
 
 export const context: EngineContext = {
@@ -61,18 +61,20 @@ export const context: EngineContext = {
     initialProcessor: undefined,
   },
   entries: undefined,
-  background: undefined,
   timeOrigin: performance.now(),
   commitScheduled: false,
   engineEventsScheduled: false,
-  post: () => {},
   postFlush: () => {},
-  mainThreadModule: () => undefined,
-  replaceStyleSheet: () => {},
-  checkFinish: () => undefined,
+  ended: false,
 };
 
+/** The engine's clock, in milliseconds. */
+export function engineTime(): number {
+  return toMessageTime(performance.now());
+}
+
 export function engine(): Engine {
+  if (context.ended) throw cardHost.closed;
   if (context.engine === undefined) {
     throw new Error('the realm called the host before the engine exists');
   }
