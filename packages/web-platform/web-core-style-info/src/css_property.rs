@@ -244,6 +244,7 @@ lazy_static! {
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 pub enum CSSPropertyEnum {
   Unknown = 0,
   Top = 1,
@@ -475,6 +476,7 @@ impl CSSPropertyEnum {
 
 #[derive(Debug, Clone, PartialEq, Eq, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 pub struct CSSProperty {
   pub id: CSSPropertyEnum,
   pub unknown_name: Option<String>,
@@ -571,6 +573,7 @@ impl std::fmt::Display for CSSProperty {
 
 #[derive(Clone, PartialEq, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 pub struct ValueToken {
   pub token_type: u8,
   pub value: String,
@@ -578,6 +581,7 @@ pub struct ValueToken {
 
 #[derive(Clone, Archive, Deserialize)]
 #[cfg_attr(feature = "encode", derive(Serialize))]
+#[cfg_attr(feature = "validation", archive(check_bytes))]
 pub struct ParsedDeclaration {
   pub property_id: CSSProperty,
   pub value_token_list: Vec<ValueToken>,

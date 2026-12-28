@@ -27,10 +27,14 @@ The Rust code forms the logic backbone, compiled into WASM.
     - **`style_apis.rs`**: Provides style manipulation APIs, utilizing `CSSProperty::from_id`.
   - **`js_binding`**: Defines the `RustMainthreadContextBinding` to expose these Rust methods to JavaScript.
 
-- **`css_tokenizer`**: A CSS tokenizer ported from `css-tree`, fully compliant with CSS Syntax Level 3.
 - **`style_transformer`**: Transforms Lynx CSS into Web CSS using the strongly-typed `CSSProperty` enum for efficiency. Handles `rpx` unit resolution (via `token_transformer`) and complex property rules.
-- **`template`**: Defines the schema for binary templates (`RawStyleInfo`) and handles their `rkyv` serialization.
+- **`template`**: Encodes and decodes the style sections of binary templates. The schema (`RawStyleInfo`) is in the `web-core-style-info` crate.
+- **`../web-core-style-info`** (crate `web-core-style-info`): The wire types of the `StyleInfo` and `CustomSectionsStyleInfo` sections and their `rkyv` serialization. It has no dependency on web-core, so that other crates can read the sections too. The order and types of the fields and the enum discriminants are the wire format of published bundles: do not change them.
+  - **`raw_style_info.rs`**, **`raw_style_info_map.rs`**: `RawStyleInfo` and `RawStyleInfoMap`.
   - **`css_property.rs`**: Defines the `CSSProperty` enum (u16 IDs) and shared `ParsedDeclaration` struct. Uses `rkyv` instead of `serde`. Unknown properties are treated homogeneously.
+  - **`css_tokenizer`**: A CSS tokenizer ported from `css-tree`, fully compliant with CSS Syntax Level 3. web-core re-exports it.
+  - **`validation.rs`**: `check_style_info` and `check_style_info_map`, for sections from untrusted bytes.
+  - Features: `encode` derives `rkyv::Serialize` (enabled by web-core's `encode`), `wasm-bindgen` exports the builders to JS (always enabled by web-core), `validation` adds the checked reading (not enabled by web-core, which reads the sections unchecked). Without `wasm-bindgen` the crate must not depend on `wasm-bindgen` or `js-sys`.
 - **`leo_asm`**: Defines "Leo Assembly" opcodes (e.g., `CreateElement`, `SetAttribute`) used to efficiently reconstruct DOM trees from templates.
 - **`utils`**: General purpose utilities.
   - **`hyphenate_style_name.rs`**: Converts camelCase style names to kebab-case (e.g., `backgroundColor` -> `background-color`). **Note**: Assumes no `ms` vendor prefix.
@@ -49,7 +53,7 @@ Handles DOM rendering and user interaction.
 - **`LynxView.ts`**: The `<lynx-view>` custom element. It initializes the `LynxViewInstance` and acts as the entry point.
 - **`pageWorkerGroup.ts`**: Finds the background worker for `lynx-group-scope="page"`. A same-origin top-level page owns a dedicated worker. Otherwise, the frames use a `SharedWorker` with a random name, which they look up in each other.
 - `ts/client/mainthread/TemplateManager.ts`: Manages template loading and processing. a dedicated `decode.worker.js` to parse binary templates off-main-thread.
-- `src/template/template_sections/style_info`: Contains style information modules (`raw_style_info.rs`, `css_property.rs`, `style_info_decoder.rs`) which define the schema and decoding logic for styles.
+- `src/template/template_sections/style_info`: Contains the encoding (`style_info_encoder.rs`) and decoding (`style_info_decoder.rs`) logic for styles, whose schema is in `web-core-style-info`.
 - `src/main_thread/style_manager.rs`: Manages styles, handles CSS selector logic and CSS OG style updates.
 - **`elementAPIs/createElementAPI.ts`**: A JavaScript facade over the Wasm `MainThreadWasmContext`. It provides methods like `__CreateElement` and `__SetAttribute` that bridge JS calls to the underlying Rust logic.
 - **`elementAPIs/WASMJSBinding.ts`**: Mocks or proxies the Wasm binding for testing or non-Wasm environments.

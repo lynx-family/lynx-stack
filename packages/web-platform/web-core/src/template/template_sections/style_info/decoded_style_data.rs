@@ -73,7 +73,7 @@ fn decode_raw_style_info(
   options: DecodeOptions,
 ) -> Result<StyleInfoDecoder, wasm_bindgen::JsError> {
   let bytes = copy_to_aligned_vec(buffer);
-  // SAFETY: the buffer is a `StyleInfo` section written by `RawStyleInfo::encode`.
+  // SAFETY: the buffer is a `StyleInfo` section written by `encode_style_info`.
   let archived = unsafe { rkyv::archived_root::<RawStyleInfo>(&bytes) };
   StyleInfoDecoder::from_archived(archived, options)
 }

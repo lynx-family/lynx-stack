@@ -1111,6 +1111,8 @@ mod tests_roundtrip {
   use crate::template::template_sections::style_info::raw_style_info::{
     RawStyleInfo, Rule, RulePrelude, Selector,
   };
+  #[cfg(feature = "encode")]
+  use crate::template::template_sections::style_info::style_info_encoder::encode_style_info;
   use wasm_bindgen_test::*;
 
   wasm_bindgen_test_configure!(run_in_node_experimental);
@@ -1185,7 +1187,7 @@ mod tests_roundtrip {
     // Enable encode feature usage manually or assume it's available since tests run with it
     #[cfg(feature = "encode")]
     {
-      let bytes = _raw.encode().expect("Should encode");
+      let bytes = encode_style_info(&mut _raw).expect("Should encode");
 
       // decode manually using accessing internal logic via new
       // We can use StyleInfoDecoder::new directly as we are in the same module
@@ -1240,7 +1242,7 @@ mod tests_roundtrip {
 
     #[cfg(feature = "encode")]
     {
-      let bytes = raw.encode().expect("Should encode");
+      let bytes = encode_style_info(&mut raw).expect("Should encode");
 
       let mut buf = vec![0u8; bytes.length() as usize];
       bytes.copy_to(&mut buf);
