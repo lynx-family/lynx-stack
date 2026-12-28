@@ -285,42 +285,29 @@ where
   );
   let mut geometry = resolve_item_geometry(style, container_inner_size);
   if geometry.aspect_ratio.is_some() {
-    if axes
-      .main
-      .size(resolve_size(style.min_size(), container_inner_size))
-      .is_none()
-    {
-      axes.main.set_size(&mut geometry.min_size, None);
-    }
-    if axes
-      .main
-      .size(resolve_max_sizes(style.max_size(), container_inner_size))
-      .is_none()
-    {
-      axes.main.set_size(&mut geometry.max_size, None);
-    }
-    if axes
-      .main
-      .size(resolve_size(style.size(), container_inner_size))
-      .is_none()
-      && axes.cross.size(geometry.preferred_size).is_some()
-    {
-      let inset = geometry.box_floor();
-      let cross = axes.cross.size(geometry.preferred_size).map(|cross| {
-        clamp_axis(
-          cross,
-          axes.cross.size(geometry.min_size),
-          axes.cross.size(geometry.max_size),
-          axes.cross.size(inset),
-        )
-      });
-      geometry.preferred_size = apply_border_box_ratio(
+    let inset = geometry.box_floor();
+    let own = |size| apply_box_sizing(size, geometry.box_sizing, inset);
+    let preferred = own(resolve_size(style.size(), container_inner_size));
+    geometry.min_size = own(resolve_size(style.min_size(), container_inner_size));
+    geometry.max_size = own(resolve_max_sizes(style.max_size(), container_inner_size));
+    let cross = axes.cross.size(preferred).map(|cross| {
+      clamp_axis(
+        cross,
+        axes.cross.size(geometry.min_size),
+        axes.cross.size(geometry.max_size),
+        axes.cross.size(inset),
+      )
+    });
+    geometry.preferred_size = if axes.main.size(preferred).is_none() && cross.is_some() {
+      apply_border_box_ratio(
         axes.main.pack(None, cross),
         geometry.aspect_ratio,
         geometry.box_sizing,
         inset,
-      );
-    }
+      )
+    } else {
+      preferred
+    };
   }
   let direction = style.direction();
   let relative_offset = if style.position() == PositionProperty::Relative {
@@ -409,23 +396,12 @@ where
     let container_inner_size = container.size;
     let inset_size = item.box_floor();
     let cross_inset = axes.cross.size(inset_size);
-    let (mut min_size, mut max_size) = (item.min_size, item.max_size);
     let aspect_ratio = item.aspect_ratio.filter(|_| {
       let style = tree.style(item.key.node);
-      min_size = apply_box_sizing(
-        resolve_size(style.min_size(), container_inner_size),
-        item.box_sizing,
-        inset_size,
-      );
-      max_size = apply_box_sizing(
-        resolve_max_sizes(style.max_size(), container_inner_size),
-        item.box_sizing,
-        inset_size,
-      );
       !style.aspect_ratio().auto || style.natural_size().height.is_none()
     });
-    let cross_min = axes.cross.size(min_size);
-    let cross_max = axes.cross.size(max_size);
+    let cross_min = axes.cross.size(item.min_size);
+    let cross_max = axes.cross.size(item.max_size);
     let mut cross_is_stretched = false;
     let cross_preferred = axes
       .cross

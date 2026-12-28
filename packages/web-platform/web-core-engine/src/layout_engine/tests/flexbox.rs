@@ -4415,3 +4415,256 @@ fn a_leaf_measures_its_content_at_its_limited_width() {
     );
   }
 }
+
+const RATIO_ITEMS: &[(bool, bool, f32, Limits, [f32; 10])] = &[
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.max(None, Some(20.0)),
+    [40.0, 20.0, 0.0, 20.0, 0.0, 20.0, 300.0, 20.0, 300.0, 0.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.max(None, Some(20.0)),
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.max(Some(50.0), None),
+    [50.0, 300.0, 0.0, 300.0, 0.0, 80.0, 50.0, 25.0, 50.0, 0.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.max(Some(50.0), None),
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.min(None, Some(200.0)),
+    [
+      600.0, 300.0, 400.0, 210.0, 400.0, 200.0, 300.0, 200.0, 400.0, 200.0,
+    ],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.min(None, Some(200.0)),
+    [
+      400.0, 200.0, 400.0, 200.0, 400.0, 200.0, 400.0, 200.0, 400.0, 200.0,
+    ],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.min(Some(200.0), None),
+    [
+      600.0, 300.0, 200.0, 300.0, 200.0, 100.0, 300.0, 150.0, 300.0, 100.0,
+    ],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.min(Some(200.0), None),
+    [
+      200.0, 100.0, 200.0, 100.0, 200.0, 100.0, 200.0, 100.0, 200.0, 100.0,
+    ],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.max(Some(100.0), Some(20.0)),
+    [40.0, 20.0, 0.0, 20.0, 0.0, 20.0, 100.0, 20.0, 100.0, 0.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.size(None, Some(100.0)).max(None, Some(20.0)),
+    [40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 300.0, 20.0, 300.0, 20.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.size(None, Some(100.0)).max(None, Some(20.0)),
+    [40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 40.0, 20.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.size(Some(100.0), None).max(Some(50.0), None),
+    [50.0, 300.0, 50.0, 300.0, 50.0, 80.0, 50.0, 25.0, 50.0, 25.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.size(Some(100.0), None).max(Some(50.0), None),
+    [50.0, 25.0, 50.0, 25.0, 50.0, 25.0, 50.0, 25.0, 50.0, 25.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.size(None, Some(20.0)),
+    [40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 300.0, 20.0, 300.0, 20.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.size(None, Some(20.0)),
+    [40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 40.0, 20.0],
+  ),
+  (
+    false,
+    true,
+    0.0,
+    Limits::NONE.size(Some(60.0), None),
+    [60.0, 300.0, 60.0, 300.0, 60.0, 80.0, 60.0, 30.0, 60.0, 30.0],
+  ),
+  (
+    false,
+    false,
+    0.0,
+    Limits::NONE.size(Some(60.0), None),
+    [60.0, 30.0, 60.0, 30.0, 60.0, 30.0, 60.0, 30.0, 60.0, 30.0],
+  ),
+  (
+    false,
+    true,
+    1.0,
+    Limits::NONE.size(None, Some(40.0)),
+    [
+      220.0, 40.0, 220.0, 40.0, 220.0, 40.0, 300.0, 40.0, 440.0, 220.0,
+    ],
+  ),
+  (
+    false,
+    false,
+    1.0,
+    Limits::NONE.size(None, Some(40.0)),
+    [
+      220.0, 40.0, 220.0, 40.0, 220.0, 40.0, 80.0, 40.0, 440.0, 220.0,
+    ],
+  ),
+  (
+    false,
+    true,
+    1.0,
+    Limits::NONE.size(Some(40.0), None),
+    [
+      220.0, 300.0, 220.0, 300.0, 220.0, 110.0, 40.0, 20.0, 40.0, 220.0,
+    ],
+  ),
+  (
+    false,
+    false,
+    1.0,
+    Limits::NONE.size(Some(40.0), None),
+    [
+      220.0, 110.0, 220.0, 110.0, 220.0, 110.0, 40.0, 20.0, 40.0, 220.0,
+    ],
+  ),
+  (
+    true,
+    true,
+    0.0,
+    Limits::NONE.max(None, Some(20.0)),
+    [40.0, 20.0, 40.0, 20.0, 40.0, 20.0, 300.0, 20.0, 300.0, 20.0],
+  ),
+  (
+    true,
+    true,
+    0.0,
+    Limits::NONE.max(Some(50.0), None),
+    [50.0, 300.0, 50.0, 300.0, 50.0, 80.0, 50.0, 25.0, 50.0, 25.0],
+  ),
+  (
+    true,
+    true,
+    0.0,
+    Limits::NONE.min(None, Some(200.0)),
+    [
+      600.0, 300.0, 400.0, 210.0, 400.0, 200.0, 300.0, 200.0, 400.0, 200.0,
+    ],
+  ),
+  (
+    true,
+    true,
+    0.0,
+    Limits::NONE.size(Some(60.0), None),
+    [60.0, 300.0, 60.0, 300.0, 60.0, 80.0, 60.0, 30.0, 60.0, 30.0],
+  ),
+  (
+    true,
+    true,
+    1.0,
+    Limits::NONE.size(None, Some(40.0)),
+    [
+      220.0, 40.0, 220.0, 40.0, 220.0, 40.0, 300.0, 40.0, 440.0, 220.0,
+    ],
+  ),
+];
+
+#[test]
+fn a_ratio_item_is_stretched_and_transfers_its_used_size() {
+  let mut wrong = Vec::new();
+  for (natural, stretched, grow, limits, expected) in RATIO_ITEMS.iter().copied() {
+    let containers = [
+      (flex_direction::T::Row, Some(300.0), flex_wrap::T::NOWRAP),
+      (flex_direction::T::Row, Some(300.0), flex_wrap::T::WRAP),
+      (flex_direction::T::Row, None, flex_wrap::T::NOWRAP),
+      (flex_direction::T::Column, None, flex_wrap::T::NOWRAP),
+      (flex_direction::T::Column, Some(300.0), flex_wrap::T::WRAP),
+    ];
+    for ((direction, height, wrap), size) in containers.into_iter().zip(expected.chunks_exact(2)) {
+      let mut tree = TestTree::default();
+      let mut style = TestStyle {
+        flex_grow: nn(grow),
+        flex_shrink: nn(0.0),
+        ..limits.style()
+      };
+      if !stretched {
+        style.align_self = support::self_align(AlignFlags::START);
+      }
+      let item = if natural {
+        tree.push_picture(style, Size::new(100.0, 50.0))
+      } else {
+        style.aspect_ratio = support::ratio(2.0);
+        tree.push_leaf(style, Size::ZERO, None)
+      };
+      let sibling = support::fixed_leaf(&mut tree, 80.0, 80.0);
+      let container = TestStyle {
+        flex_direction: direction,
+        flex_wrap: wrap,
+        ..TestStyle::default()
+      };
+      let root = flex_container(&mut tree, container, &[item, sibling]);
+      let known = Size::new(Some(300.0), height);
+      let available = known.map(|size| size.map_or(AvailableSpace::MaxContent, Into::into));
+      perform_layout(&tree, root, known, available);
+      let (found, size) = (tree.layout(item).size, Size::new(size[0], size[1]));
+      if found != size {
+        wrong.push(format!(
+          "natural={natural} stretched={stretched} grow={grow} {limits:?} in {direction:?} {height:?} {wrap:?}: {found:?}, expected {size:?}"
+        ));
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
