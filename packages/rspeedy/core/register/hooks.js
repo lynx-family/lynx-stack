@@ -7,13 +7,17 @@
 
 // @ts-check
 
+import nodeModule from 'node:module'
 import { URL } from 'node:url'
-
-import tsBlankSpace from 'ts-blank-space'
 
 /**
  * @typedef {import('./data').Options} Options
  */
+
+/**
+ * @type {{ transpileModule: (source: string, options: { compilerOptions: { module: number; target: number }; fileName: string }) => { outputText: string } } | null}
+ */
+let typescript7 = null
 
 /**
  * @type {{ active: boolean; port: import('worker_threads').MessagePort | null; options: Options | null }}
@@ -115,9 +119,10 @@ export const load = async function load(url, context, nextLoad) {
   }
 
   const result = await nextLoad(url, { ...context, format: 'module' })
-  const transformedSource = tsBlankSpace(
+  const transformedSource = await transformTypeScript(
     // @ts-expect-error result.source should not be `undefined`
     result.source.toString(),
+    pathname,
   )
 
   return {
@@ -125,6 +130,80 @@ export const load = async function load(url, context, nextLoad) {
     shortCircuit: true,
     source: transformedSource + '\n//# sourceURL=' + url,
   }
+}
+
+/**
+ * Transform a TypeScript source file to JavaScript.
+ *
+ * Node.js ships a built-in type stripper since v22.13. For older Node.js
+ * versions, TypeScript 5 and 6 keep the legacy compiler API at the package
+ * root and use `ts-blank-space`. TypeScript 7 removed that API, so projects on
+ * TypeScript 7 use the new synchronous compiler API under `typescript/sync`.
+ *
+ * @param {string} source - The TypeScript source.
+ * @param {string} fileName - The file name of the source.
+ * @returns {Promise<string>} The transformed JavaScript source.
+ */
+async function transformTypeScript(source, fileName) {
+  // eslint-disable-next-line n/no-unsupported-features/node-builtins
+  const stripTypeScriptTypes = nodeModule.stripTypeScriptTypes
+  if (typeof stripTypeScriptTypes === 'function') {
+    return stripTypeScriptTypes(source, { mode: 'strip' })
+  }
+
+  const typescript = await import('typescript')
+  if (typeof typescript.default?.createSourceFile === 'function') {
+    const { default: tsBlankSpace } = await import('ts-blank-space')
+    return tsBlankSpace(source)
+  }
+
+  const compiler = await getTypeScript7()
+  if (typeof compiler.transpileModule !== 'function') {
+    throw new Error(
+      'Loading TypeScript config files with TypeScript 7.0 requires Node.js >= 22.13',
+    )
+  }
+  return compiler.transpileModule(source, {
+    compilerOptions: {
+      // ModuleKind.ESNext and ScriptTarget.ESNext
+      module: 99,
+      target: 99,
+    },
+    fileName,
+  }).outputText
+}
+
+/**
+ * Load the TypeScript 7 synchronous compiler API.
+ *
+ * TypeScript 7.1 exports it as `typescript/sync`; TypeScript 7.0 exported it
+ * as `typescript/unstable/sync`.
+ *
+ * @returns {Promise<NonNullable<typeof typescript7>>} The TypeScript 7 compiler.
+ */
+async function getTypeScript7() {
+  if (typescript7) {
+    return typescript7
+  }
+
+  // Keep the subpaths in variables so the TypeScript version used to typecheck
+  // this file does not need to know about the TypeScript 7-only modules.
+  for (const specifier of ['typescript/sync', 'typescript/unstable/sync']) {
+    try {
+      const { API } = await import(specifier)
+      typescript7 = new API({ cwd: process.cwd() })
+      return typescript7
+    } catch (error) {
+      if (
+        error?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+        && error?.code !== 'ERR_MODULE_NOT_FOUND'
+      ) {
+        throw error
+      }
+    }
+  }
+
+  throw new Error('Cannot find the TypeScript 7 synchronous compiler API')
 }
 
 /**
