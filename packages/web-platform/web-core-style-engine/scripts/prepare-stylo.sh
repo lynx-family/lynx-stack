@@ -170,7 +170,8 @@ rm -f "$stamp"
 find "$out" -mindepth 1 -maxdepth 1 \
   ! -name Cargo.toml ! -name .gitignore ! -name .lock ! -name '.work.*' \
   -exec rm -rf {} +
-find "$work/tree" -mindepth 1 -maxdepth 1 -exec mv {} "$out/" \;
+# find reports a failed command only in the `{} +` form.
+find "$work/tree" -mindepth 1 -maxdepth 1 -exec sh -c 'mv "$@" "$0"' "$out/" {} +
 printf '%s\n' "$wanted" > "$work/stamp"
 mv "$work/stamp" "$stamp"
 
