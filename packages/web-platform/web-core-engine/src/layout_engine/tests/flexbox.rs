@@ -4147,3 +4147,202 @@ fn a_ratio_leaf_answers_one_axis_with_the_size_it_commits() {
     }
   }
 }
+
+fn wrapping_text(input: LeafMeasureInput) -> LeafMetrics {
+  let width = input
+    .known_dimensions
+    .width
+    .unwrap_or(match input.available_space.width {
+      AvailableSpace::Definite(width) => width.min(200.0),
+      AvailableSpace::MinContent => 10.0,
+      AvailableSpace::MaxContent => 200.0,
+    });
+  LeafMetrics::new(Size::new(width, (200.0 / width).ceil() * 10.0))
+}
+
+fn vertical_text(input: LeafMeasureInput) -> LeafMetrics {
+  let transposed = wrapping_text(LeafMeasureInput {
+    known_dimensions: Size::new(input.known_dimensions.height, input.known_dimensions.width),
+    available_space: Size::new(input.available_space.height, input.available_space.width),
+    ..input
+  });
+  LeafMetrics::new(Size::new(transposed.size.height, transposed.size.width))
+}
+
+#[test]
+fn an_item_is_measured_at_its_limited_cross_size() {
+  let cases = [
+    (
+      Limits::NONE.max(Some(50.0), None),
+      0.0,
+      [50.0, 40.0],
+      [50.0, 40.0],
+    ),
+    (
+      Limits::NONE.size(Some(100.0), None).max(Some(50.0), None),
+      0.0,
+      [50.0, 40.0],
+      [50.0, 40.0],
+    ),
+    (
+      Limits::NONE.size(Some(20.0), None).min(Some(50.0), None),
+      0.0,
+      [50.0, 40.0],
+      [50.0, 40.0],
+    ),
+    (
+      Limits::NONE.max(Some(50.0), None),
+      10.0,
+      [50.0, 40.0],
+      [50.0, 40.0],
+    ),
+    (
+      Limits::NONE.min(Some(250.0), None),
+      0.0,
+      [250.0, 10.0],
+      [300.0, 10.0],
+    ),
+    (
+      Limits::NONE.min(Some(5.0), None).max(Some(280.0), None),
+      0.0,
+      [200.0, 10.0],
+      [280.0, 10.0],
+    ),
+  ];
+  for (limits, margin, at_start, stretched) in cases {
+    for (alignment, [cross, main]) in [
+      (AlignFlags::START, at_start),
+      (AlignFlags::STRETCH, stretched),
+    ] {
+      let column = {
+        let mut tree = TestTree::default();
+        let mut style = limits.style();
+        style.margin.left = margin_px(margin);
+        style.margin.right = margin_px(margin);
+        let item = tree.push_measured_leaf(style, wrapping_text);
+        let container = TestStyle {
+          flex_direction: flex_direction::T::Column,
+          align_items: items(alignment),
+          ..TestStyle::default()
+        };
+        let root = flex_container(&mut tree, container, &[item]);
+        definite_layout(&tree, root, 300.0, 300.0);
+        tree.layout(item).size
+      };
+      let row = {
+        let turned = |size: Size<Option<f32>>| Size::new(size.height, size.width);
+        let limits = Limits {
+          size: turned(limits.size),
+          min: turned(limits.min),
+          max: turned(limits.max),
+        };
+        let mut tree = TestTree::default();
+        let mut style = limits.style();
+        style.margin.top = margin_px(margin);
+        style.margin.bottom = margin_px(margin);
+        let item = tree.push_measured_leaf(style, vertical_text);
+        let container = TestStyle {
+          align_items: items(alignment),
+          ..TestStyle::default()
+        };
+        let root = flex_container(&mut tree, container, &[item]);
+        definite_layout(&tree, root, 300.0, 300.0);
+        tree.layout(item).size
+      };
+      assert_eq!(
+        (column, row),
+        (Size::new(cross, main), Size::new(main, cross)),
+        "{limits:?} {alignment:?}"
+      );
+    }
+  }
+}
+
+#[test]
+fn a_picture_item_follows_its_limited_cross_size() {
+  let cases = [
+    (
+      flex_direction::T::Column,
+      Limits::NONE.max(Some(50.0), None),
+      Size::new(50.0, 25.0),
+    ),
+    (
+      flex_direction::T::Column,
+      Limits::NONE.size(Some(100.0), None).max(Some(50.0), None),
+      Size::new(50.0, 25.0),
+    ),
+    (
+      flex_direction::T::Column,
+      Limits::NONE.min(Some(200.0), None),
+      Size::new(200.0, 100.0),
+    ),
+    (
+      flex_direction::T::Row,
+      Limits::NONE.max(None, Some(25.0)),
+      Size::new(50.0, 25.0),
+    ),
+    (
+      flex_direction::T::Row,
+      Limits::NONE.size(None, Some(50.0)).max(None, Some(25.0)),
+      Size::new(50.0, 25.0),
+    ),
+    (
+      flex_direction::T::Row,
+      Limits::NONE.min(None, Some(100.0)),
+      Size::new(200.0, 100.0),
+    ),
+  ];
+  for (flex_direction, limits, expected) in cases {
+    let mut tree = TestTree::default();
+    let picture = tree.push_picture(limits.style(), Size::new(100.0, 50.0));
+    let container = TestStyle {
+      flex_direction,
+      align_items: items(AlignFlags::START),
+      ..TestStyle::default()
+    };
+    let root = flex_container(&mut tree, container, &[picture]);
+    definite_layout(&tree, root, 300.0, 300.0);
+    assert_eq!(
+      tree.layout(picture).size,
+      expected,
+      "{flex_direction:?} {limits:?}"
+    );
+  }
+}
+
+#[test]
+fn a_wrapping_column_item_is_as_wide_as_its_limited_height_needs() {
+  for limits in [
+    Limits::NONE.max(None, Some(40.0)),
+    Limits::NONE.size(None, Some(80.0)).max(None, Some(40.0)),
+    Limits::NONE.size(None, Some(20.0)).min(None, Some(40.0)),
+  ] {
+    for alignment in [AlignFlags::START, AlignFlags::STRETCH] {
+      let mut tree = TestTree::default();
+      let boxes = (0..4)
+        .map(|_| {
+          let mut style = fixed_leaf_style(10.0, 20.0);
+          style.flex_shrink = nn(0.0);
+          tree.push_leaf(style, Size::new(10.0, 20.0), None)
+        })
+        .collect::<Vec<_>>();
+      let style = TestStyle {
+        flex_direction: flex_direction::T::Column,
+        flex_wrap: flex_wrap::T::WRAP,
+        ..limits.style()
+      };
+      let item = flex_container(&mut tree, style, &boxes);
+      let container = TestStyle {
+        align_items: items(alignment),
+        ..TestStyle::default()
+      };
+      let root = flex_container(&mut tree, container, &[item]);
+      definite_layout(&tree, root, 300.0, 300.0);
+      assert_eq!(
+        tree.layout(item).size,
+        Size::new(20.0, 40.0),
+        "{limits:?} {alignment:?}"
+      );
+    }
+  }
+}

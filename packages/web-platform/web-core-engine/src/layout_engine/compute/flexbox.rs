@@ -27,13 +27,14 @@ use super::single_axis::{
 use super::util::{
   Axis, BaselineSet, ItemGeometry, OrderedItem, PendingLayoutItem, ResolvedContainerBox,
   accumulate_scrollable_overflow, apply_border_box_ratio, axis_has_intrinsic_style,
-  axis_sizing_is_stable, clamp_axis, container_content_independence, debug_assert_tree_order,
-  edges_depend_on_inline_basis, fit_content_size, is_scroll_container, mirror_ratio_definiteness,
-  normalize_content_alignment, normalize_item_alignment_with_last_baseline,
-  own_scrollable_overflow, padding_box_end, ratio_project, relative_offset, resolve_container_box,
-  resolve_gap, resolve_gap_axis, resolve_insets, resolve_item_geometry, resolve_max_sizes,
-  resolve_size, resolve_style_size, sort_and_assign_layout_order, store_committed_child,
-  style_size_behaves_auto, style_size_depends_on_basis,
+  axis_sizing_is_stable, clamp, clamp_axis, container_content_independence,
+  debug_assert_tree_order, edges_depend_on_inline_basis, fit_content_size, is_scroll_container,
+  mirror_ratio_definiteness, normalize_content_alignment,
+  normalize_item_alignment_with_last_baseline, own_scrollable_overflow, padding_box_end,
+  ratio_project, relative_offset, resolve_container_box, resolve_gap, resolve_gap_axis,
+  resolve_insets, resolve_item_geometry, resolve_max_sizes, resolve_size, resolve_style_size,
+  sort_and_assign_layout_order, store_committed_child, style_size_behaves_auto,
+  style_size_depends_on_basis,
 };
 use super::{AbsoluteContainingBlock, compute_absolute_layout_in};
 use crate::layout_engine::geometry::{Edges, Point, Size};
@@ -360,6 +361,9 @@ where
   parent_size: Size<Option<f32>>,
   available_space: Size<AvailableSpace>,
   main_inset: f32,
+  cross_inset: f32,
+  cross_min: Option<f32>,
+  cross_max: Option<f32>,
   box_sizing: box_sizing::T,
   values: [f32; 3],
   measured: u8,
@@ -380,26 +384,33 @@ where
   ) -> Self {
     let container_inner_size = container.size;
     let inset_size = item.box_floor();
+    let cross_inset = axes.cross.size(inset_size);
+    let cross_min = axes.cross.size(item.min_size);
+    let cross_max = axes.cross.size(item.max_size);
     let mut cross_is_stretched = false;
-    let cross_preferred = axes.cross.size(item.preferred_size).or_else(|| {
-      let stretches = single_line
-        && item.align_self == AlignFlags::STRETCH
-        && axes.cross.size(item.size_is_auto)
-        && !item.margin_auto.flow_start(axes.cross, axes.cross_reverse)
-        && !item.margin_auto.flow_end(axes.cross, axes.cross_reverse);
-      stretches
-        .then(|| axes.cross.size(container_inner_size))
-        .flatten()
-        .map(|cross| {
-          cross_is_stretched = true;
-          clamp_axis(
-            cross - axes.cross.sum(item.margin),
-            axes.cross.size(item.min_size),
-            axes.cross.size(item.max_size),
-            axes.cross.size(inset_size),
-          )
-        })
-    });
+    let cross_preferred = axes
+      .cross
+      .size(item.preferred_size)
+      .map(|cross| clamp_axis(cross, cross_min, cross_max, cross_inset))
+      .or_else(|| {
+        let stretches = single_line
+          && item.align_self == AlignFlags::STRETCH
+          && axes.cross.size(item.size_is_auto)
+          && !item.margin_auto.flow_start(axes.cross, axes.cross_reverse)
+          && !item.margin_auto.flow_end(axes.cross, axes.cross_reverse);
+        stretches
+          .then(|| axes.cross.size(container_inner_size))
+          .flatten()
+          .map(|cross| {
+            cross_is_stretched = true;
+            clamp_axis(
+              cross - axes.cross.sum(item.margin),
+              axes.cross.size(item.min_size),
+              axes.cross.size(item.max_size),
+              axes.cross.size(inset_size),
+            )
+          })
+      });
     let mut known = Size::NONE;
     axes.cross.set_size(&mut known, cross_preferred);
     let child_basis = container.child_basis();
@@ -410,6 +421,16 @@ where
         || axes.cross.size(item.preferred_definite),
     );
 
+    let mut available_space = available_space;
+    if (cross_min.is_some() || cross_max.is_some())
+      && let AvailableSpace::Definite(cross) = axes.cross.size(available_space)
+    {
+      let margin = axes.cross.sum(item.margin);
+      axes.cross.set_size(
+        &mut available_space,
+        AvailableSpace::Definite(clamp(cross - margin, cross_min, cross_max) + margin),
+      );
+    }
     let contribution_parent_size = axes.main.pack(None, axes.cross.size(child_basis));
     Self {
       tree,
@@ -421,6 +442,9 @@ where
       parent_size: contribution_parent_size,
       available_space,
       main_inset: axes.main.size(inset_size),
+      cross_inset,
+      cross_min,
+      cross_max,
       box_sizing: item.box_sizing,
       values: [0.0; 3],
       measured: 0,
@@ -432,25 +456,52 @@ impl<T> MainAxisProbes<'_, '_, T>
 where
   T: LayoutTree,
 {
+  #[expect(
+    clippy::float_cmp,
+    reason = "the clamp returns its input unless a limit applies"
+  )]
   fn measure(&mut self, available_main: AvailableSpace) -> f32 {
+    let axes = self.axes;
+    let cross_is_bounded = axes.cross.size(self.known_dimensions).is_none()
+      && (self.cross_min.is_some() || self.cross_max.is_some());
+    if !cross_is_bounded {
+      let size = self.measure_at(self.known_dimensions, available_main, axes.main.requested());
+      return axes.main.size(size);
+    }
+    let size = self.measure_at(self.known_dimensions, available_main, RequestedAxis::Both);
+    let cross = axes.cross.size(size);
+    let used_cross = clamp_axis(cross, self.cross_min, self.cross_max, self.cross_inset);
+    if used_cross == cross {
+      return axes.main.size(size);
+    }
+    let known = axes.main.pack(None, Some(used_cross));
+    axes
+      .main
+      .size(self.measure_at(known, available_main, axes.main.requested()))
+  }
+
+  fn measure_at(
+    &mut self,
+    known_dimensions: Size<Option<f32>>,
+    available_main: AvailableSpace,
+    requested: RequestedAxis,
+  ) -> Size<f32> {
     let available_space = self
       .axes
       .main
       .pack(available_main, self.axes.cross.size(self.available_space));
-    self.axes.main.size(
-      measure_child(
-        self.tree,
-        self.state,
-        self.node,
-        self.known_dimensions,
-        self.definite_dimensions,
-        self.parent_size,
-        available_space,
-        SizingMode::IgnoreSizeStyles,
-        self.axes.main.requested(),
-      )
-      .size,
+    measure_child(
+      self.tree,
+      self.state,
+      self.node,
+      known_dimensions,
+      self.definite_dimensions,
+      self.parent_size,
+      available_space,
+      SizingMode::IgnoreSizeStyles,
+      requested,
     )
+    .size
   }
 
   fn probe(&mut self, slot: usize, available_main: AvailableSpace) -> f32 {
@@ -2660,6 +2711,9 @@ mod tests {
       parent_size: Size::NONE,
       available_space: Size::new(available_main, AvailableSpace::MaxContent),
       main_inset: 0.0,
+      cross_inset: 0.0,
+      cross_min: None,
+      cross_max: None,
       box_sizing: box_sizing::T::ContentBox,
       values: [0.0; 3],
       measured: 0,
