@@ -22,7 +22,7 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
     return id;
   }
 
-  serialize(payload: object, batch?: number[]): string {
+  serialize(payload: object): string {
     let nested: Callbacks | undefined;
     let groups: Map<number, Callbacks> | undefined;
     function record(exec: number, id: number, fn: Fn) {
@@ -107,7 +107,6 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
     if (groups) {
       for (const [id, group] of groups) {
         this.set(id, group);
-        batch?.push(id);
       }
     }
     return json;

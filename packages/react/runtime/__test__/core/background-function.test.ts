@@ -6,7 +6,6 @@ import {
 } from '../../src/core/background-function/handle.js';
 import { BackgroundFunctionExecMap } from '../../src/core/background-function/exec-map.js';
 import {
-  dispatchWorklets,
   hasBackgroundCallbacks,
   registerBackgroundFunctionCtx,
   resetBackgroundFunctionRuntime,
@@ -130,23 +129,6 @@ describe('background-function core primitives', () => {
     });
   });
 
-  it('keeps a delivered binding live when a later dispatch of it fails', () => {
-    createCrossThreadLynxMock();
-    const ctx = { _wkltId: 'event', _jsFn: { cb: createBackgroundFunctionHandle(vi.fn()) } };
-    registerBackgroundFunctionCtx(ctx);
-    const first = JSON.parse(serializeWorklets(ctx));
-    let failed: number;
-    expect(() =>
-      dispatchWorklets(() => {
-        failed = JSON.parse(serializeWorklets(ctx))._execId;
-        expect(hasBackgroundCallbacks(failed)).toBe(true);
-        throw new Error('dispatch failed');
-      })
-    ).toThrow('dispatch failed');
-    expect(hasBackgroundCallbacks(failed!)).toBe(false);
-    expect(hasBackgroundCallbacks(first._execId)).toBe(true);
-  });
-
   it.each([true, false])('isolates refreshed nested handles on resend (top-level callback %s)', (withTop) => {
     const map = new BackgroundFunctionExecMap();
     const top = createBackgroundFunctionHandle(vi.fn());
@@ -184,25 +166,6 @@ describe('background-function core primitives', () => {
     map.delete(id);
     map.delete(second._execId);
     expect(map.get(third._execId)?.get(top._jsFnId!)).toBe(top._fn);
-  });
-
-  it('preserves a binding delivered by a nested send even when the outer dispatch fails', () => {
-    createCrossThreadLynxMock();
-    const ctx = { _wkltId: 'event', _jsFn: { cb: createBackgroundFunctionHandle(vi.fn()) } };
-    registerBackgroundFunctionCtx(ctx);
-    let outer: number;
-    let delivered: number;
-    expect(() =>
-      dispatchWorklets(() => {
-        outer = JSON.parse(serializeWorklets(ctx))._execId;
-        dispatchWorklets(() => {
-          delivered = JSON.parse(serializeWorklets(ctx))._execId;
-        });
-        throw new Error('outer failed');
-      })
-    ).toThrow('outer failed');
-    expect(hasBackgroundCallbacks(outer!)).toBe(false);
-    expect(hasBackgroundCallbacks(delivered!)).toBe(true);
   });
 
   it('ignores opaque descriptor contents and keeps invalid handle diagnostics on the wire', () => {

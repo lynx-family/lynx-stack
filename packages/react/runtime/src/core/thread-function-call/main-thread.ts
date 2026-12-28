@@ -9,11 +9,7 @@ import { onFunctionCall } from './return-value.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import type { Worklet } from '../../worklet-runtime/bindings/types.js';
-import {
-  dispatchWorklets,
-  registerBackgroundFunctionCtx,
-  serializeWorklets,
-} from '../background-function/run-on-background.js';
+import { registerBackgroundFunctionCtx, serializeWorklets } from '../background-function/run-on-background.js';
 import { isMainThreadFunction } from '../main-thread-function.js';
 import { isMtsEnabled } from '../mts-capability.js';
 import { getReloadVersion } from '../reload-version.js';
@@ -89,13 +85,9 @@ function prepareMainThreadFunctionCtx(worklet: Worklet): Worklet {
 function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData, page: BTSPageRuntime | undefined): void {
   /* v8 ignore next */
   if (__JS__) {
-    dispatchWorklets(
-      () =>
-        page!.sendMessage(
-          WorkletEvents.runWorkletCtx,
-          serializeWorklets({ ...data, reloadVersion: getReloadVersion() }),
-        ),
-      [data],
+    page!.sendMessage(
+      WorkletEvents.runWorkletCtx,
+      serializeWorklets({ ...data, reloadVersion: getReloadVersion() }),
     );
   }
 }

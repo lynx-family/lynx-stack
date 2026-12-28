@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
 import { createBackgroundFunctionHandle } from '../../../../src/core/background-function/handle.js';
 import {
-  dispatchWorklets,
   resetBackgroundFunctionRuntime,
   runBackgroundFunction,
 } from '../../../../src/core/background-function/run-on-background.js';
@@ -850,15 +849,8 @@ describe('main-thread dynamic attr state', () => {
       const recreated = send()[4] as unknown[];
       const replacement = { ...ref };
       child.setAttribute('attributeSlots', [{ id: 'three', 'main-thread:ref': replacement }]);
-      expect(() =>
-        dispatchWorklets(() => {
-          send();
-          throw new Error('delivery failed');
-        })
-      ).toThrow('delivery failed');
-      child.setAttribute('attributeSlots', [{ id: 'four', 'main-thread:ref': replacement }]);
-      const retried = send()[3];
-      for (const spread of [initial[0], recreated[0], retried]) {
+      const replaced = send()[3];
+      for (const spread of [initial[0], recreated[0], replaced]) {
         const ctx =
           (spread as { 'main-thread:ref': { value: typeof ref & { _execId: number } } })['main-thread:ref'].value;
         runBackgroundFunction({

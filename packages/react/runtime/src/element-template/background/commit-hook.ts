@@ -6,11 +6,10 @@ import { options } from 'preact';
 
 import { bindPage } from '@lynx-js/lynx-runtime/bts';
 
-import { packElementTemplateCommitUpdateEvent } from './commit-event.js';
+import { dropDelayedRunOnMainThreadReturnIds, packElementTemplateCommitUpdateEvent } from './commit-event.js';
 import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
-import { dispatchWorklets } from '../../core/background-function/run-on-background.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
 import { getCommitRoot } from '../../core/commit-root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
@@ -18,7 +17,6 @@ import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../core/thread-function-call/main-thread.js';
-import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import { COMMIT } from '../../shared/render-constants.js';
 import { hook, isEmptyObject } from '../../shared/utils.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
@@ -89,10 +87,13 @@ function dispatchPagePatch(ops: ElementTemplateUpdateCommandStream): void {
     ? takeDelayedRunOnMainThreadData()
     : undefined;
 
-  dispatchWorklets(() => {
+  try {
     const event = packElementTemplateCommitUpdateEvent(ops, delayedRunOnMainThreadPayload);
     bindPage().sendMessage(event.type, event.data);
-  }, delayedRunOnMainThreadPayload);
+  } catch (error) {
+    dropDelayedRunOnMainThreadReturnIds(delayedRunOnMainThreadPayload);
+    throw error;
+  }
 }
 
 export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, isHydration: boolean): void {
@@ -101,7 +102,7 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
     try {
       sendMTRefInitValueToMainThread();
     } catch (error) {
-      dropFunctionCallReturnIds(takeDelayedRunOnMainThreadData().map(call => call.resolveId));
+      dropDelayedRunOnMainThreadReturnIds(takeDelayedRunOnMainThreadData());
       root.refs.effects.clear();
       root.takePatch();
       scheduleElementTemplateRemovedSubtreeCleanup(root.takeRemovals());
@@ -132,15 +133,13 @@ export function flushElementTemplateRoot(root: BackgroundElementTemplateRoot, is
       if (page) dispatchPagePatch(ops);
       else {
         sendMTRefInitValueToMainThread();
-        dispatchWorklets(() =>
-          root.dispatchPatch!(
-            createElementTemplateUpdateEvent({
-              ops,
-              flushOptions: {},
-              reloadVersion: getReloadVersion(),
-              isRootHydration: isHydration || undefined,
-            }),
-          )
+        root.dispatchPatch!(
+          createElementTemplateUpdateEvent({
+            ops,
+            flushOptions: {},
+            reloadVersion: getReloadVersion(),
+            isRootHydration: isHydration || undefined,
+          }),
         );
       }
     }

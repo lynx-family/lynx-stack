@@ -13,7 +13,7 @@ import type { RunWorkletCtxRetData } from '../../worklet-runtime/bindings/events
 import type { ClosureValueType, JsFnHandle, Worklet } from '../../worklet-runtime/bindings/types.js';
 import { onReloadScopedMessage, sendReloadScopedMessage } from '../reload-scoped-event.js';
 import { isRuntimeDestroyed, registerDestroyTask } from '../runtime-destroy.js';
-import { dropFunctionCallReturnIds, onFunctionCall } from '../thread-function-call/return-value.js';
+import { onFunctionCall } from '../thread-function-call/return-value.js';
 import { isSdkVersionGt } from '../version.js';
 
 /**
@@ -26,7 +26,6 @@ interface RunOnBackgroundData {
 }
 
 let execIdMap: BackgroundFunctionExecMap | undefined;
-let currentBatch: number[] | undefined;
 let boundPage: BTSPageRuntime | undefined;
 let cleanupBackgroundFunctionRuntime: (() => void) | undefined;
 let unregisterBackgroundFunctionCleanup: (() => void) | undefined;
@@ -101,32 +100,7 @@ export function hasBackgroundCallbacks(execId: number): boolean {
 }
 
 export function serializeWorklets(payload: object): string {
-  return execIdMap ? execIdMap.serialize(payload, currentBatch) : JSON.stringify(payload);
-}
-
-export function dispatchWorklets(
-  send: () => void,
-  calls?: readonly { resolveId: number }[],
-  wasApplied?: () => boolean,
-): void {
-  // Nested sends own their registrations, even if the outer send fails.
-  const previous = currentBatch;
-  const batch: number[] | undefined = execIdMap && [];
-  currentBatch = batch;
-  try {
-    send();
-  } catch (error) {
-    if (!wasApplied?.()) {
-      if (batch) {
-        for (const id of batch) execIdMap!.delete(id);
-      }
-      // SDK 2.14 and 2.15 support calls without background callbacks.
-      if (calls) dropFunctionCallReturnIds(calls.map(c => c.resolveId));
-    }
-    throw error;
-  } finally {
-    currentBatch = previous;
-  }
+  return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
 }
 
 function ensureBackgroundFunctionCleanup(): void {

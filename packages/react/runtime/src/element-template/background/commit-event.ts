@@ -4,11 +4,20 @@
 
 import { globalCommitContext } from '../../core/commit-context.js';
 import { getReloadVersion } from '../../core/reload-version.js';
+import { dropFunctionCallReturnIds } from '../../core/thread-function-call/return-value.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import { formatElementTemplateUpdateCommands } from '../debug/alog.js';
 import type { ElementTemplateUpdateCommandStream } from '../protocol/types.js';
 import { createElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
+
+export function dropDelayedRunOnMainThreadReturnIds(
+  delayedRunOnMainThreadPayload: readonly { resolveId: number }[] | undefined,
+): void {
+  if (delayedRunOnMainThreadPayload) {
+    dropFunctionCallReturnIds(delayedRunOnMainThreadPayload.map(data => data.resolveId));
+  }
+}
 
 export function packElementTemplateCommitUpdateEvent(
   ops: ElementTemplateUpdateCommandStream,
