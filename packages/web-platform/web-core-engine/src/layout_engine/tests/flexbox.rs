@@ -1500,7 +1500,7 @@ fn absolute_children_use_order_zero_for_paint_order() {
 }
 
 #[test]
-fn an_absolute_child_inset_on_both_axes_is_not_measured_for_a_static_position() {
+fn an_absolute_child_is_not_measured_for_a_static_position() {
   fn content(_: LeafMeasureInput) -> LeafMetrics {
     LeafMetrics::new(Size::new(30.0, 10.0))
   }
@@ -1536,7 +1536,7 @@ fn an_absolute_child_inset_on_both_axes_is_not_measured_for_a_static_position() 
 
   let (location, measurements) = run(Edges::uniform(inset_auto()));
   assert_point(location, Point::ZERO);
-  assert_eq!(measurements, 1);
+  assert_eq!(measurements, 0);
 }
 
 #[test]
@@ -3754,4 +3754,37 @@ fn a_fit_content_limit_counts_the_box_that_box_sizing_names() {
       );
     }
   }
+}
+
+#[test]
+fn an_absolute_childs_static_position_uses_its_final_size() {
+  let mut tree = TestTree::default();
+  let child = tree.push_leaf(
+    TestStyle {
+      position: PositionProperty::Absolute,
+      inset: Edges {
+        left: inset_px(10.0),
+        right: inset_px(10.0),
+        top: inset_auto(),
+        bottom: inset_auto(),
+      },
+      aspect_ratio: ratio(2.0),
+      ..TestStyle::default()
+    },
+    Size::ZERO,
+    None,
+  );
+  let root = flex_container(
+    &mut tree,
+    TestStyle {
+      align_items: items(AlignFlags::CENTER),
+      ..TestStyle::default()
+    },
+    &[child],
+  );
+
+  definite_layout(&tree, root, 100.0, 100.0);
+
+  assert_size(tree.layout(child).size, Size::new(80.0, 40.0));
+  assert_point(tree.layout(child).location, Point::new(10.0, 30.0));
 }

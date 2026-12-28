@@ -1884,45 +1884,17 @@ where
   for pending in absolute_items {
     hoisted.before(tree, state, node, pending.document_index);
     let style = tree.style(pending.node);
-    let static_axes = super::util::needs_static_position(tree, pending.node, &style);
-    let static_position = if static_axes.width || static_axes.height {
-      let geometry = resolve_item_geometry(&style, parent_size);
-      let align_self = normalize_item_alignment_with_last_baseline(
-        style.align_self().0,
-        axes.cross == Axis::Horizontal,
-        rtl,
-      )
-      .unwrap_or(default_alignment);
-      let mut known = geometry.preferred_size;
-      let available = inner_size.map(AvailableSpace::Definite);
-      let output = measure_child(
-        tree,
-        state,
-        pending.node,
-        known,
-        geometry.preferred_definite,
-        parent_size,
-        available,
-        SizingMode::ApplySizeStyles,
-        RequestedAxis::Both,
-      );
-      let inset_size = geometry.box_floor();
-      known.width = Some(clamp_axis(
-        output.size.width,
-        geometry.min_size.width,
-        geometry.max_size.width,
-        inset_size.width,
-      ));
-      known.height = Some(clamp_axis(
-        output.size.height,
-        geometry.min_size.height,
-        geometry.max_size.height,
-        inset_size.height,
-      ));
+    let align_self = normalize_item_alignment_with_last_baseline(
+      style.align_self().0,
+      axes.cross == Axis::Horizontal,
+      rtl,
+    )
+    .unwrap_or(default_alignment);
+    let static_position = |size: Size<f32>, margin: Edges<f32>| {
       static_position_for_absolute(
-        geometry.margin,
-        axes.main.size(known).unwrap_or(0.0),
-        axes.cross.size(known).unwrap_or(0.0),
+        margin,
+        axes.main.size(size),
+        axes.cross.size(size),
         align_self,
         style.direction(),
         axes,
@@ -1930,22 +1902,19 @@ where
         content_origin,
         justify_content,
       )
-    } else {
-      Point::ZERO
     };
 
     match style.position() {
       PositionProperty::Absolute => {
-        let static_in_padding_space = Point::new(
-          static_position.x - border.left,
-          static_position.y - border.top,
-        );
         let mut layout = compute_absolute_layout_in(
           tree,
           state,
           pending.node,
           AbsoluteContainingBlock::padding_box(padding_box_size, rtl).with_scrollable(scrollable),
-          move |_, _| static_in_padding_space,
+          |size, margin| {
+            let position = static_position(size, margin);
+            Point::new(position.x - border.left, position.y - border.top)
+          },
         );
         layout.order = pending.layout_order;
         layout.location.x += border.left;
@@ -1962,7 +1931,40 @@ where
         hoisted.inside(tree, state, node, pending.document_index);
       }
       PositionProperty::Fixed => {
-        tree.set_static_position(state, pending.node, static_position);
+        let static_axes = super::util::needs_static_position(tree, pending.node, &style);
+        let position = if static_axes.width || static_axes.height {
+          let geometry = resolve_item_geometry(&style, parent_size);
+          let mut known = geometry.preferred_size;
+          let available = inner_size.map(AvailableSpace::Definite);
+          let output = measure_child(
+            tree,
+            state,
+            pending.node,
+            known,
+            geometry.preferred_definite,
+            parent_size,
+            available,
+            SizingMode::ApplySizeStyles,
+            RequestedAxis::Both,
+          );
+          let inset_size = geometry.box_floor();
+          known.width = Some(clamp_axis(
+            output.size.width,
+            geometry.min_size.width,
+            geometry.max_size.width,
+            inset_size.width,
+          ));
+          known.height = Some(clamp_axis(
+            output.size.height,
+            geometry.min_size.height,
+            geometry.max_size.height,
+            inset_size.height,
+          ));
+          static_position(known.unwrap_or(Size::ZERO), geometry.margin)
+        } else {
+          Point::ZERO
+        };
+        tree.set_static_position(state, pending.node, position);
       }
       PositionProperty::Static | PositionProperty::Relative | PositionProperty::Sticky => {}
     }
