@@ -1558,6 +1558,21 @@ fn auto_and_flexible_lanes_size_from_ratio_items() {
 }
 
 #[test]
+fn a_max_content_minimum_sizes_a_flexible_lane_of_a_definite_container() {
+  for (minimum, expected) in [
+    (support::breadth_max_content(), 300.0),
+    (support::breadth_auto(), 50.0),
+  ] {
+    let mut tree = TestTree::default();
+    let item = tree.push_intrinsic_leaf(stretched(), Size::new(20.0, 10.0), Size::new(300.0, 10.0));
+    let lane = support::track_minmax(minimum, support::breadth_fr(0.5));
+    let root = tree.push_grid_lanes(lanes_style(&[lane], &[]), vec![item]);
+    sized_layout(&tree, root, Some(100.0), None);
+    assert_close(tree.layout(item).size.width, expected);
+  }
+}
+
+#[test]
 fn a_spanning_ratio_item_stretches_across_its_lanes_and_their_gutter() {
   let mut tree = TestTree::default();
   let spanning = wide_ratio_item(

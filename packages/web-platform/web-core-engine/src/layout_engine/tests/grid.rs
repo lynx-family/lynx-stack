@@ -340,6 +340,81 @@ fn a_fraction_sum_below_one_keeps_minimum_contributions_in_a_definite_grid() {
 }
 
 #[test]
+fn the_minimum_of_a_flexible_track_names_the_contribution_it_starts_from() {
+  let observe = |minimum: TrackBreadth, factor: f32, width: AvailableSpace| {
+    let mut tree = TestTree::default();
+    let item = intrinsic_leaf(&mut tree, Size::new(20.0, 10.0), Size::new(300.0, 10.0));
+    let column = minmax(minimum, breadth_fr(factor));
+    let root = tree.push_grid(grid_style(&[column], &[px(20.0)]), vec![item]);
+    if let AvailableSpace::Definite(width) = width {
+      definite_layout(&tree, root, width, 20.0);
+      tree.layout(item).size.width
+    } else {
+      support::perform_layout(
+        &tree,
+        root,
+        Size::NONE,
+        Size::new(width, AvailableSpace::MaxContent),
+      )
+      .size
+      .width
+    }
+  };
+  let definite = AvailableSpace::Definite(100.0);
+  let cases = [
+    (
+      "max-content",
+      TrackBreadth::MaxContent,
+      [300.0, 300.0, 300.0, 300.0, 300.0],
+    ),
+    (
+      "min-content",
+      TrackBreadth::MinContent,
+      [50.0, 20.0, 100.0, 150.0, 20.0],
+    ),
+    ("auto", TrackBreadth::Auto, [50.0, 20.0, 100.0, 300.0, 20.0]),
+    (
+      "10px",
+      fixed_breadth(10.0),
+      [50.0, 10.0, 100.0, 150.0, 10.0],
+    ),
+  ];
+  let observed = cases.clone().map(|(name, minimum, _)| {
+    (
+      name,
+      [
+        (0.5, definite),
+        (0.1, definite),
+        (1.0, definite),
+        (0.5, AvailableSpace::MaxContent),
+        (0.5, AvailableSpace::MinContent),
+      ]
+      .map(|(factor, width)| observe(minimum.clone(), factor, width)),
+    )
+  });
+  assert_eq!(observed, cases.map(|(name, _, expected)| (name, expected)));
+}
+
+#[test]
+fn a_spanning_item_fills_max_content_minimums_of_flexible_tracks_by_their_ratio() {
+  let mut tree = TestTree::default();
+  let item = intrinsic_leaf(&mut tree, Size::new(20.0, 10.0), Size::new(300.0, 10.0));
+  tree.source_node_mut(item).style.grid_column = placement(line(1), span(2));
+  let first = intrinsic_leaf(&mut tree, Size::ZERO, Size::ZERO);
+  let second = intrinsic_leaf(&mut tree, Size::ZERO, Size::ZERO);
+  let column = |factor| minmax(TrackBreadth::MaxContent, breadth_fr(factor));
+  let root = tree.push_grid(
+    grid_style(&[column(1.0), column(2.0)], &[px(20.0), px(20.0)]),
+    vec![item, first, second],
+  );
+
+  definite_layout(&tree, root, 90.0, 40.0);
+
+  assert_close(tree.layout(first).size.width, 100.0);
+  assert_close(tree.layout(second).size.width, 200.0);
+}
+
+#[test]
 fn positive_negative_lines_and_spans_resolve_against_the_explicit_grid() {
   let mut tree = TestTree::default();
   let spanning_style = TestStyle {

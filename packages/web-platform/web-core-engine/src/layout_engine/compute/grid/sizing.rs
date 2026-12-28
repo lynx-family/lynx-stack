@@ -1246,12 +1246,6 @@ fn resolve_intrinsic_sizes<T, I>(
   }
 
   if !crosses_flexible.is_empty() {
-    let spanned_flex_sum = items.spanned_flex_sum(crosses_flexible, tracks, axis);
-    let flexible_base_kind = if available == AvailableSpace::MaxContent && spanned_flex_sum < 1.0 {
-      ContributionKind::MaxContent
-    } else {
-      spanning_minimum_kind
-    };
     run_spanning_base_phase(
       tree,
       state,
@@ -1260,7 +1254,7 @@ fn resolve_intrinsic_sizes<T, I>(
       cross_tracks,
       items,
       crosses_flexible,
-      flexible_base_kind,
+      spanning_minimum_kind,
       use_limited_min_content,
       true,
       |track| track.is_flexible() && track.min.is_intrinsic(),
@@ -1278,6 +1272,38 @@ fn resolve_intrinsic_sizes<T, I>(
       false,
       true,
       |track| track.is_flexible() && matches!(track.min, MinKind::MinContent | MinKind::MaxContent),
+      distribution,
+    );
+    if available == AvailableSpace::MaxContent
+      && items.spanned_flex_sum(crosses_flexible, tracks, axis) < 1.0
+    {
+      run_spanning_base_phase(
+        tree,
+        state,
+        axis,
+        tracks,
+        cross_tracks,
+        items,
+        crosses_flexible,
+        ContributionKind::MaxContent,
+        true,
+        true,
+        |track| track.is_flexible() && matches!(track.min, MinKind::Auto | MinKind::MaxContent),
+        distribution,
+      );
+    }
+    run_spanning_base_phase(
+      tree,
+      state,
+      axis,
+      tracks,
+      cross_tracks,
+      items,
+      crosses_flexible,
+      ContributionKind::MaxContent,
+      false,
+      true,
+      |track| track.is_flexible() && track.min == MinKind::MaxContent,
       distribution,
     );
   }
