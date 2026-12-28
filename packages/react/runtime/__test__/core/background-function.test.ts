@@ -224,6 +224,92 @@ describe('background-function core primitives', () => {
     expect(map.size).toBe(0);
   });
 
+  it('does not apply worklet opaque pruning outside worklet roots', () => {
+    const map = new BackgroundFunctionExecMap();
+    const fn1 = vi.fn();
+    const fn2 = vi.fn();
+    const nested1 = {
+      _wkltId: 'tap1',
+      _c: { inner: { _wkltId: 'i1', _jsFn: { cb: createBackgroundFunctionHandle(fn1) } } },
+    };
+    const nested2 = {
+      _wkltId: 'tap2',
+      _c: { inner: { _wkltId: 'i2', _jsFn: { cb: createBackgroundFunctionHandle(fn2) } } },
+    };
+    const id1 = map.add(nested1);
+    const id2 = map.add(nested2);
+    const sent = JSON.parse(map.serialize([
+      { elementRefptr: 'ordinary-value', handler: nested1 },
+      { _wvid: 1, _type: 'custom', handler: nested2 },
+    ]));
+    expect(map.get(id1)).toEqual(new Map([[sent[0].handler._c.inner._jsFn.cb._jsFnId, fn1]]));
+    expect(map.get(id2)).toEqual(new Map([[sent[1].handler._c.inner._jsFn.cb._jsFnId, fn2]]));
+  });
+
+  it('isolates per-instance callbacks on active resends while preserving initial identity and ignoring plain objects', () => {
+    const map = new BackgroundFunctionExecMap();
+    const fns: Array<() => void> = [];
+    const ctx = {
+      _wkltId: 'binding',
+      _c: {
+        get method() {
+          const fn = vi.fn();
+          fns.push(fn);
+          return { _wkltId: 'inner', _jsFn: { cb: createBackgroundFunctionHandle(fn) } };
+        },
+      },
+    };
+    const id = map.add(ctx);
+
+    // Multiple occurrences before first publication share the initial execution ID.
+    const initial = JSON.parse(map.serialize([ctx, ctx]));
+    expect(initial.map((item: { _execId: number }) => item._execId)).toEqual([id, id]);
+    const h0 = initial[0]._c.method._jsFn.cb._jsFnId;
+    const h1 = initial[1]._c.method._jsFn.cb._jsFnId;
+    expect(map.get(id)).toEqual(new Map([[h0, fns[0]], [h1, fns[1]]]));
+
+    // Resending the same live binding twice in one batch isolates each delivery's callbacks
+    // and leaves unrelated objects that collide on _wkltId/_execId untouched.
+    const fake = { _wkltId: 'business', _execId: id, value: 1 };
+    const resent = JSON.parse(map.serialize([ctx, fake, ctx]));
+    const firstId = resent[0]._execId;
+    const secondId = resent[2]._execId;
+    expect(firstId).not.toBe(id);
+    expect(secondId).not.toBe(id);
+    expect(secondId).not.toBe(firstId);
+    expect(resent[1]).toEqual(fake);
+    const h2 = resent[0]._c.method._jsFn.cb._jsFnId;
+    const h3 = resent[2]._c.method._jsFn.cb._jsFnId;
+    expect(map.get(firstId)).toEqual(new Map([[h2, fns[2]]]));
+    expect(map.get(secondId)).toEqual(new Map([[h3, fns[3]]]));
+    expect(map.size).toBe(3);
+  });
+
+  it('does not claim handles that are already bound to another execution ID', () => {
+    const map = new BackgroundFunctionExecMap();
+    const sharedFn = vi.fn();
+    const nestedFn = vi.fn();
+    const sharedHandle = createBackgroundFunctionHandle(sharedFn);
+    const a1 = { _wkltId: 'a', _jsFn: { cb: sharedHandle } };
+    const a1Id = map.add(a1);
+    map.serialize(a1);
+
+    const a2 = { _wkltId: 'a', _jsFn: { cb: sharedHandle } };
+    const prebound = { _jsFnId: sharedHandle._jsFnId, _execId: a1Id };
+    const b = { _wkltId: 'b', _c: { prebound } };
+    const c = { _wkltId: 'c', _c: { nested: createBackgroundFunctionHandle(nestedFn) } };
+    const a2Id = map.add(a2);
+    const bId = map.add(b);
+    const cId = map.add(c);
+    const sent = JSON.parse(map.serialize([a2, b, c]));
+
+    expect(sent.map((item: { _execId: number }) => item._execId)).toEqual([a2Id, bId, cId]);
+    expect(map.has(a1Id)).toBe(true);
+    expect(map.get(a2Id)).toEqual(new Map([[sharedHandle._jsFnId, sharedFn]]));
+    expect(map.has(bId)).toBe(false);
+    expect(map.get(cId)).toEqual(new Map([[sent[2]._c.nested._jsFnId, nestedFn]]));
+  });
+
   it('dispatches a background function call and resolves the returned value', async () => {
     const { coreContext, jsContext } = createCrossThreadLynxMock();
     const fn = vi.fn((value: string) => `${value}-from-background`);

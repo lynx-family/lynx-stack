@@ -884,6 +884,158 @@ describe('main-thread dynamic attr state', () => {
     }
   });
 
+  it('keeps spread ref identity across pre-flush sibling updates and preserves nested callbacks alongside ordinary elementRefptr props', () => {
+    const env = new ElementTemplateEnvManager();
+    const sdk = SystemInfo.lynxSdkVersion;
+    const cleanup = vi.fn();
+    const attach = vi.fn(() => cleanup);
+    const onTap = vi.fn();
+    const refCb = vi.fn();
+    try {
+      SystemInfo.lynxSdkVersion = '4.0';
+      env.switchToBackground();
+      const ref = {
+        _wkltId: 'ref',
+        _c: {
+          get method() {
+            return { _wkltId: 'inner-ref', _jsFn: { cb: createBackgroundFunctionHandle(refCb) } };
+          },
+        },
+      };
+      const tap = {
+        _wkltId: 'tap',
+        _c: {
+          get method() {
+            return { _wkltId: 'inner-tap', _jsFn: { cb: createBackgroundFunctionHandle(onTap) } };
+          },
+        },
+      };
+      setEtAttrPlan('_et_spread_opaque_and_ref', [0, adaptSpreadAttrSlot]);
+      const doc = new BackgroundElementTemplateRoot();
+      doc.hydrated = true;
+      const parent = doc.createElement('parent');
+      parent.markMaterializedByHydration();
+      const child = doc.createElement('_et_spread_opaque_and_ref');
+      child.setAttribute('attributeSlots', [{
+        elementRefptr: 'ordinary-value',
+        id: 'one',
+        'main-thread:bindtap': tap,
+        'main-thread:ref': ref,
+      }]);
+      parent.appendChild(child);
+      // Sibling update before first flush puts create + updateSpread in the same batch.
+      child.setAttribute('attributeSlots', [{
+        elementRefptr: 'ordinary-value',
+        id: 'two',
+        'main-thread:bindtap': tap,
+        'main-thread:ref': ref,
+      }]);
+      const send = () => {
+        const event = createElementTemplateUpdateEvent({
+          ops: doc.takePatch(),
+          flushOptions: {},
+          reloadVersion: 0,
+        });
+        return parseElementTemplateUpdateEventPayload(event.data).ops;
+      };
+      const firstBatch = send();
+      const createdSlots = firstBatch[4] as Array<Record<string, unknown>>;
+      const preFlushSpread = firstBatch[firstBatch.length - 1] as Record<string, unknown>;
+      // Two sibling updates in one post-flush batch emit two active resends of tap
+      // alongside the stable spread ref.
+      child.setAttribute('attributeSlots', [{
+        elementRefptr: 'ordinary-value',
+        id: 'three',
+        'main-thread:bindtap': tap,
+        'main-thread:ref': ref,
+      }]);
+      child.setAttribute('attributeSlots', [{
+        elementRefptr: 'ordinary-value',
+        id: 'four',
+        'main-thread:bindtap': tap,
+        'main-thread:ref': ref,
+      }]);
+      const secondBatch = send();
+      const postFlushSpread1 = secondBatch[3] as Record<string, unknown>;
+      const postFlushSpread2 = secondBatch[secondBatch.length - 1] as Record<string, unknown>;
+
+      type SentRef = { _execId: number; _c: { method: { _jsFn: { cb: { _jsFnId: number } } } } };
+      const createdRef = (createdSlots[0]!['main-thread:ref'] as { value: SentRef }).value;
+      const preFlushRef = (preFlushSpread['main-thread:ref'] as { value: { _execId: number } }).value;
+      const postFlushRef1 = (postFlushSpread1['main-thread:ref'] as { value: { _execId: number } }).value;
+      const postFlushRef2 = (postFlushSpread2['main-thread:ref'] as { value: { _execId: number } }).value;
+      expect(preFlushRef._execId).toBe(createdRef._execId);
+      expect(postFlushRef1._execId).toBe(createdRef._execId);
+      expect(postFlushRef2._execId).toBe(createdRef._execId);
+      runBackgroundFunction({
+        obj: { _execId: createdRef._execId, _jsFnId: createdRef._c.method._jsFn.cb._jsFnId },
+        params: [],
+        resolveId: 0,
+      });
+      expect(refCb).toHaveBeenCalledOnce();
+
+      // The sibling elementRefptr prop must not prune nested callbacks in main-thread:bindtap.
+      type SentTap = { _execId: number; _c: { method: { _jsFn: { cb: { _jsFnId: number } } } } };
+      const sentTap = (createdSlots[0]!['main-thread:bindtap'] as { value: SentTap }).value;
+      const resentTap1 = (postFlushSpread1['main-thread:bindtap'] as { value: SentTap }).value;
+      const resentTap2 = (postFlushSpread2['main-thread:bindtap'] as { value: SentTap }).value;
+      expect(resentTap1._execId).not.toBe(sentTap._execId);
+      expect(resentTap2._execId).not.toBe(sentTap._execId);
+      expect(resentTap2._execId).not.toBe(resentTap1._execId);
+
+      runBackgroundFunction({
+        obj: { _execId: sentTap._execId, _jsFnId: sentTap._c.method._jsFn.cb._jsFnId },
+        params: [],
+        resolveId: 1,
+      });
+      runBackgroundFunction({
+        obj: { _execId: resentTap1._execId, _jsFnId: resentTap1._c.method._jsFn.cb._jsFnId },
+        params: [],
+        resolveId: 2,
+      });
+      runBackgroundFunction({
+        obj: { _execId: resentTap2._execId, _jsFnId: resentTap2._c.method._jsFn.cb._jsFnId },
+        params: [],
+        resolveId: 3,
+      });
+      expect(onTap).toHaveBeenCalledTimes(3);
+      // Resent deliveries in the same batch must not retain each other's callbacks.
+      expect(() =>
+        runBackgroundFunction({
+          obj: { _execId: resentTap1._execId, _jsFnId: resentTap2._c.method._jsFn.cb._jsFnId },
+          params: [],
+          resolveId: 4,
+        })
+      ).toThrow('JS function not found');
+      expect(() =>
+        runBackgroundFunction({
+          obj: { _execId: resentTap2._execId, _jsFnId: resentTap1._c.method._jsFn.cb._jsFnId },
+          params: [],
+          resolveId: 5,
+        })
+      ).toThrow('JS function not found');
+
+      parent.tearDown();
+      env.switchToMainThread();
+      vi.stubGlobal('runWorklet', attach);
+      initializeMainThreadDynamicAttrSlots(22, '_et_spread_opaque_and_ref', createdSlots, 'patch');
+      attachAndComplete([{ uid: 22, ref: TEST_NATIVE_REF }]);
+      updateSpreadAttrSlot(22, 0, preFlushSpread, TEST_NATIVE_REF);
+      completeRefAttachments();
+      updateSpreadAttrSlot(22, 0, postFlushSpread1, TEST_NATIVE_REF);
+      completeRefAttachments();
+      updateSpreadAttrSlot(22, 0, postFlushSpread2, TEST_NATIVE_REF);
+      completeRefAttachments();
+      expect(attach).toHaveBeenCalledOnce();
+      expect(cleanup).not.toHaveBeenCalled();
+    } finally {
+      env.switchToBackground();
+      vi.unstubAllGlobals();
+      SystemInfo.lynxSdkVersion = sdk;
+      resetBackgroundFunctionRuntime();
+    }
+  });
+
   it('reconciles multi-slot MTRef overrides, key-deletion fallbacks, and JSON.parse sibling updates without disturbing distinct elements', () => {
     const previousRunWorklet = globalThis.runWorklet;
     const { updateWorkletRef, restore } = installRefRuntime();

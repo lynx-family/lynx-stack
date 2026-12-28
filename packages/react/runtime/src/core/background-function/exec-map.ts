@@ -51,45 +51,61 @@ export class BackgroundFunctionExecMap extends Map<number, Callbacks> {
     // Inspect the actual JSON only for resends or handles with no known
     // owner. Never re-read a user getter or call its serializer twice.
     if (nested || reused) {
+      const all: Callbacks = nested ?? new Map<number, Fn>();
+      if (groups) {
+        for (const group of groups.values()) {
+          for (const [id, fn] of group) all.set(id, fn);
+        }
+      }
       const wire: unknown = JSON.parse(json);
+      const wireGroups = new Map<number, Callbacks>();
       let changed = false;
-      const visit = (value: unknown, root?: number): void => {
+      const visit = (value: unknown, local?: Callbacks): void => {
         if (!value || typeof value !== 'object') return;
         const obj = value as Record<string, unknown>;
-        // transformWorkletInner treats these descriptors as opaque.
-        if (
-          'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
-            && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
-        ) return;
+        if (local) {
+          // transformWorkletInner treats these descriptors as opaque inside a worklet.
+          if (
+            'elementRefptr' in obj || (typeof obj['_wvid'] === 'number'
+              && typeof obj['_type'] === 'string' && obj['_type'] !== 'main-thread')
+          ) return;
+          const id = obj['_jsFnId'];
+          // Align with MTS bindCapturedJsFnHandle (handle._execId ?? rootCtx._execId):
+          // prebound handles keep their original execution owner.
+          if (typeof id === 'number' && obj['_execId'] == null) {
+            const fn = all.get(id);
+            if (fn) local.set(id, fn);
+          }
+        }
         const owner = obj['_execId'];
-        const isRoot = root === undefined && obj['_wkltId'] && typeof owner === 'number';
-        if (isRoot) root = owner as number;
-        const id = obj['_jsFnId'];
-        if (root !== undefined && typeof id === 'number') {
-          const fn = nested?.get(id);
-          if (fn) record(root, id, fn);
-        }
+        const isRoot = !local && typeof obj['_wkltId'] === 'string' && typeof owner === 'number';
+        const childLocal = isRoot ? new Map<number, Fn>() : local;
         if (Array.isArray(value)) {
-          for (let i = 0; i < value.length; i++) visit(value[i], root);
+          for (let i = 0; i < value.length; i++) visit(value[i], childLocal);
         } else {
-          for (const key of Object.keys(obj)) visit(obj[key], root);
+          for (const key of Object.keys(obj)) visit(obj[key], childLocal);
         }
-        if (isRoot && this.has(root!)) {
-          const group = groups?.get(root!);
-          if (group) {
+        if (isRoot && childLocal!.size > 0) {
+          const id = owner as number;
+          if (this.has(id)) {
             const fresh = ++this.counter.lastIndex;
             obj['_execId'] = fresh;
-            groups!.set(fresh, group);
+            wireGroups.set(fresh, childLocal!);
             changed = true;
+          } else {
+            const existing = wireGroups.get(id);
+            if (existing) {
+              for (const [fnId, fn] of childLocal!) existing.set(fnId, fn);
+            } else wireGroups.set(id, childLocal!);
           }
         }
       };
       visit(wire);
+      groups = wireGroups;
       if (changed) json = JSON.stringify(wire);
     }
     if (groups) {
       for (const [id, group] of groups) {
-        if (this.has(id)) continue;
         this.set(id, group);
         batch?.push(id);
       }
