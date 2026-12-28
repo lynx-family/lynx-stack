@@ -296,6 +296,8 @@ pub struct TextContext {
   font_waits: Vec<FontRequest>,
   #[cfg(test)]
   shape_count: usize,
+  #[cfg(test)]
+  cover_passes: usize,
 }
 
 impl TextContext {
@@ -330,6 +332,8 @@ impl TextContext {
       font_waits: Vec::new(),
       #[cfg(test)]
       shape_count: 0,
+      #[cfg(test)]
+      cover_passes: 0,
     }
   }
 
@@ -631,7 +635,13 @@ impl TextContext {
       return;
     }
     let spans = spans.into_iter();
+    #[cfg(test)]
+    {
+      self.cover_passes = 0;
+    }
     loop {
+      #[cfg(test)]
+      self.record_cover_pass();
       let registrations = self.faces.registrations;
       self.cover_each(text, spans.clone());
       if self.faces.registrations == registrations {
@@ -759,6 +769,17 @@ impl TextContext {
   #[cfg(test)]
   pub(super) fn record_shape(&mut self) {
     self.shape_count += 1;
+  }
+
+  #[cfg(test)]
+  fn record_cover_pass(&mut self) {
+    self.cover_passes += 1;
+    assert!(self.cover_passes < 100, "`cover` does not end");
+  }
+
+  #[cfg(test)]
+  pub(super) const fn cover_passes(&self) -> usize {
+    self.cover_passes
   }
 
   #[cfg(test)]

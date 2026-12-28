@@ -714,6 +714,8 @@ mod tests {
   use parley::fontique::{Collection, CollectionOptions, SourceCache};
 
   use super::*;
+  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::context::TextContext;
 
   fn face(family: &str) -> FontFaceDescriptor {
     FontFaceDescriptor {
@@ -1078,5 +1080,237 @@ mod tests {
     let fonts = matched(&mut declared, &mut font, regular);
     assert_eq!(declared.registrations, before + 2);
     assert!(fonts.iter().any(|font| font.blob.id() == host.id()));
+  }
+
+  struct Sequence(u64);
+
+  impl Sequence {
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+      self.0 = self
+        .0
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+      let at = (self.0 >> 33) % u64::try_from(from.len()).expect("a short list");
+      from[usize::try_from(at).expect("a short list")]
+    }
+
+    fn family(&mut self) -> Vec<FontFaceDescriptor> {
+      let faces = self.pick(&[2, 3, 4, 5]);
+      (0..faces)
+        .map(|_| {
+          let (low, high) = self.pick(&[
+            (100.0, 900.0),
+            (400.0, 900.0),
+            (400.0, 700.0),
+            (300.0, 450.0),
+            (200.0, 400.0),
+            (400.0, 400.0),
+            (550.0, 550.0),
+            (700.0, 700.0),
+          ]);
+          let (narrow, wide) = self.pick(&[
+            (100.0, 100.0),
+            (100.0, 100.0),
+            (75.0, 100.0),
+            (75.0, 125.0),
+            (75.0, 75.0),
+            (110.0, 150.0),
+            (120.0, 120.0),
+          ]);
+          let slope = self.pick(&[
+            None,
+            None,
+            Some((CssFontStyle::ITALIC, CssFontStyle::ITALIC)),
+            Some((CssFontStyle::oblique(-20.0), CssFontStyle::oblique(20.0))),
+            Some((CssFontStyle::NORMAL, CssFontStyle::oblique(10.0))),
+            Some((CssFontStyle::oblique(-10.0), CssFontStyle::oblique(-5.0))),
+            Some((CssFontStyle::oblique(5.0), CssFontStyle::oblique(5.0))),
+            Some((CssFontStyle::oblique(15.0), CssFontStyle::oblique(40.0))),
+            Some((CssFontStyle::oblique(20.0), CssFontStyle::oblique(20.0))),
+          ]);
+          FontFaceDescriptor {
+            weight: weighted("Family", low, high).weight,
+            style: slope.map(|(low, high)| ComputedFontStyleRange(low, high)),
+            ..stretched("Family", narrow, wide)
+          }
+        })
+        .collect()
+    }
+  }
+
+  const RUN_WEIGHTS: [f32; 10] = [
+    100.0, 250.0, 400.0, 425.0, 500.0, 550.0, 600.0, 700.0, 800.0, 900.0,
+  ];
+  const RUN_WIDTHS: [f32; 6] = [0.75, 0.9, 1.0, 1.15, 1.2, 1.3];
+  const RUN_STYLES: [FontStyle; 9] = [
+    FontStyle::Normal,
+    FontStyle::Italic,
+    FontStyle::Oblique(Some(5.0)),
+    FontStyle::Oblique(Some(8.0)),
+    FontStyle::Oblique(Some(20.0)),
+    FontStyle::Oblique(Some(25.0)),
+    FontStyle::Oblique(Some(-7.0)),
+    FontStyle::Oblique(Some(-15.0)),
+    FontStyle::Oblique(Some(-30.0)),
+  ];
+
+  #[test]
+  fn runs_that_share_a_registration_point_select_the_same_faces() {
+    let mut sequence = Sequence(1);
+    let mut shared = 0;
+    for _ in 0..400 {
+      let faces = sequence.family();
+      let mut declared = DeclaredFaces::default();
+      for descriptor in &faces {
+        declared.declare(descriptor.clone());
+      }
+      let mut points: Vec<(Attributes, Vec<usize>)> = Vec::new();
+      for weight in RUN_WEIGHTS {
+        for width in RUN_WIDTHS {
+          for style in RUN_STYLES {
+            let run = attributes(weight, style, width);
+            let selected = declared.select("Family", run);
+            for &index in &selected {
+              let nearest = declared.faces[index].nearest(run);
+              let point = declared.registration_point("Family", nearest);
+              if let Some((_, known)) = points.iter().find(|(known, _)| *known == point) {
+                assert_eq!(*known, selected, "{point:?} for {run:?} in {faces:?}");
+                shared += 1;
+              } else {
+                points.push((point, selected.clone()));
+              }
+            }
+          }
+        }
+      }
+    }
+    assert!(shared > 100_000, "{shared}");
+  }
+
+  fn fontique_searches_slopes_alike(face: &Face, run: Attributes) -> bool {
+    match (run.style, face.nearest(run).style) {
+      (FontStyle::Italic, FontStyle::Oblique(Some(angle))) => angle != OBLIQUE_THRESHOLD,
+      (FontStyle::Oblique(Some(run)), FontStyle::Oblique(Some(face))) => run * face > 0.0,
+      (FontStyle::Italic, FontStyle::Normal) | (FontStyle::Oblique(_), _) => false,
+      _ => true,
+    }
+  }
+
+  fn cover_all(context: &mut TextContext, runs: &[Attributes]) -> usize {
+    let family = FontFamily::named("Family");
+    let text = "abc";
+    context.cover(
+      text,
+      runs
+        .iter()
+        .enumerate()
+        .map(|(at, &run)| (at..at + 1, &family, run)),
+    );
+    context.cover_passes()
+  }
+
+  #[test]
+  fn covering_a_paragraph_ends_and_leaves_every_span_as_declared() {
+    let mut sequence = Sequence(2);
+    let mut compared = 0;
+    for round in 0..1500 {
+      let faces = sequence.family();
+      let mut context = TextContext::new();
+      let mut declared = DeclaredFaces::default();
+      let ids: Vec<FontFaceId> = faces
+        .iter()
+        .map(|face| {
+          declared.declare(face.clone());
+          context.declare_font_face(face.clone())
+        })
+        .collect();
+      let blobs: Vec<FontBlob> = faces.iter().map(|_| AHEM.to_vec().into()).collect();
+      let unloaded = (round % 4 == 3).then(|| sequence.pick(&[0, 1]));
+      let mut order: Vec<usize> = (0..faces.len())
+        .filter(|&at| Some(at) != unloaded)
+        .collect();
+      if round % 2 == 1 {
+        order.reverse();
+      }
+      for at in order {
+        assert_eq!(context.register_font_face(ids[at], blobs[at].clone()), 1);
+      }
+
+      let paragraphs: Vec<Vec<Attributes>> = (0..4)
+        .map(|paragraph| {
+          let normal = sequence.pick(&[0, 1, 2]);
+          (0..2 + paragraph % 2)
+            .map(|_| {
+              let mut run = attributes(
+                sequence.pick(&RUN_WEIGHTS),
+                sequence.pick(&RUN_STYLES),
+                sequence.pick(&RUN_WIDTHS),
+              );
+              match normal {
+                0 => run.weight = FontWeight::NORMAL,
+                1 => run.style = FontStyle::Normal,
+                _ => run.width = FontWidth::NORMAL,
+              }
+              run
+            })
+            .collect()
+        })
+        .collect();
+      let mut check = |context: &mut TextContext, runs: &[Attributes]| {
+        let passes = cover_all(context, runs);
+        assert!(
+          passes <= runs.len() + 1,
+          "{passes} for {runs:?} in {faces:?}"
+        );
+        for &run in runs {
+          let selected = declared.select("Family", run);
+          if !fontique_searches_slopes_alike(&declared.faces[selected[0]], run) {
+            continue;
+          }
+          compared += 1;
+          let expected: Vec<u64> = selected
+            .iter()
+            .rev()
+            .filter(|&&at| Some(at) != unloaded)
+            .map(|&at| blobs[at].id())
+            .collect();
+          let (font, ..) = context.shaping_parts();
+          let id = font.collection.family_id("Family").expect("a loaded face");
+          let mut fonts = Vec::new();
+          query_fonts(font, &[id], run, &mut fonts);
+          let found: Vec<u64> = fonts.iter().map(|font| font.blob.id()).collect();
+          assert!(
+            found.starts_with(&expected),
+            "{found:?} and not {expected:?} for {run:?} of {runs:?} in {faces:?}"
+          );
+        }
+        assert_eq!(cover_all(context, runs), 1, "{runs:?} in {faces:?}");
+        passes
+      };
+      for pair in paragraphs.chunks(2) {
+        let distinct = pair.iter().map(Vec::len).sum::<usize>();
+        let quiet = (1..=distinct + 1).find(|_| {
+          let passes = pair.iter().map(|runs| check(&mut context, runs));
+          passes.sum::<usize>() == pair.len()
+        });
+        assert!(quiet.is_some(), "{pair:?} in {faces:?}");
+      }
+    }
+    assert!(compared > 15_000, "{compared}");
+  }
+
+  #[test]
+  fn two_alternating_paragraphs_register_once_for_each() {
+    let mut context = TextContext::new();
+    for descriptor in [
+      weighted("Family", 400.0, 900.0),
+      weighted("Family", 400.0, 700.0),
+    ] {
+      let id = context.declare_font_face(descriptor);
+      assert_eq!(context.register_font_face(id, AHEM.to_vec().into()), 1);
+    }
+    let passes = [600.0, 800.0, 600.0, 800.0, 600.0, 800.0]
+      .map(|weight| cover_all(&mut context, &[attributes(weight, FontStyle::Normal, 1.0)]));
+    assert_eq!(passes, [1, 2, 2, 1, 1, 1]);
   }
 }
