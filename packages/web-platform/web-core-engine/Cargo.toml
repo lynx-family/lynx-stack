@@ -5,7 +5,7 @@ autobenches = false
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "CSS flexbox, grid and grid lanes, Lynx linear and relative layout, and text layout"
+description = "A document tree of a subset of the W3C DOM, with its style, scrolling and visual order, and its layout algorithms: CSS flexbox, grid and grid lanes, Lynx linear and relative layout, and text layout"
 
 [lib]
 bench = false
@@ -14,16 +14,35 @@ bench = false
 layout-test-utils = []
 
 [dependencies]
+app_units = { workspace = true }
+cssparser = { workspace = true }
+euclid = { workspace = true }
 icu_properties = { workspace = true }
 icu_segmenter = { workspace = true }
+kurbo = { workspace = true }
 parley = { workspace = true }
 parley_emoji = { workspace = true }
+rustc-hash = { workspace = true }
+selectors = { workspace = true }
+siphasher = { workspace = true }
+slab = { workspace = true }
 smallvec = { workspace = true }
 stylo = { workspace = true }
+stylo_atoms = { workspace = true }
+stylo_dom = { workspace = true }
 stylo_traits = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = { workspace = true }
 
 [dev-dependencies]
 divan = { workspace = true }
+
+[[bench]]
+name = "document_layout_benches"
+harness = false
+required-features = ["layout-test-utils"]
 
 [[bench]]
 name = "layout_benches"

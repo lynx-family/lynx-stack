@@ -1,0 +1,227 @@
+[
+  { "name": "a percentage translate, half way", "now": 250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 1, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 250, "opacity": "1", "transform": "translate(12.5%, 7.5px)" },
+      { "at": 500, "opacity": "1", "transform": "translate(25%, 15px)" },
+      { "at": 968.75, "opacity": "1", "transform": "translate(48.4375%, 29.0625px)" }] },
+  { "name": "the default easing", "now": 250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 1, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "ease", "value": "translate(0px)" }, { "offset": 1, "easing": "ease", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 250, "opacity": "1", "transform": "translate(20.9346%, 12.5608px)" },
+      { "at": 500, "opacity": "1", "transform": "translate(40.2829%, 24.1697px)" },
+      { "at": 750, "opacity": "1", "transform": "translate(48.0344%, 28.8206px)" }] },
+  { "name": "keyframe easings over an infinite fade", "now": 5000,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 2000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "opacity", "keyframes": [{ "offset": 0, "easing": "ease-in", "value": "1" }, { "offset": 0.25, "easing": "linear", "value": "0.2" }, { "offset": 1, "easing": "ease-in", "value": "0.8" }] }] }],
+    "samples": [
+      { "at": 5125, "opacity": "0.45", "transform": "none" },
+      { "at": 5250, "opacity": "0.5", "transform": "none" },
+      { "at": 6250, "opacity": "0.755737", "transform": "none" },
+      { "at": 7500, "opacity": "0.6", "transform": "none" }] },
+  { "name": "steps", "now": 125,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "steps(4)", "value": "rotate(0deg) scale(1)" }, { "offset": 1, "easing": "steps(4)", "value": "rotate(90deg) scale(2)" }] }] }],
+    "samples": [
+      { "at": 125, "opacity": "1", "transform": "rotate(0deg) scale(1)" },
+      { "at": 375, "opacity": "1", "transform": "rotate(22.5deg) scale(1.25)" },
+      { "at": 875, "opacity": "1", "transform": "rotate(67.5deg) scale(1.75)" }] },
+  { "name": "alternate, in its third iteration", "now": 2250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": null, "direction": "alternate", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "rotate(0deg) scale(1)" }, { "offset": 1, "easing": "linear", "value": "rotate(90deg) scale(2)" }] }] }],
+    "samples": [
+      { "at": 2250, "opacity": "1", "transform": "rotate(22.5deg) scale(1.25)" },
+      { "at": 3250, "opacity": "1", "transform": "rotate(67.5deg) scale(1.75)" },
+      { "at": 4750, "opacity": "1", "transform": "rotate(67.5deg) scale(1.75)" }] },
+  { "name": "alternate-reverse", "now": 250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": null, "direction": "alternate-reverse", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 250, "opacity": "1", "transform": "translate(37.5%, 22.5px)" },
+      { "at": 1250, "opacity": "1", "transform": "translate(12.5%, 7.5px)" },
+      { "at": 2250, "opacity": "1", "transform": "translate(37.5%, 22.5px)" }] },
+  { "name": "reverse", "now": 1250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 3, "direction": "reverse", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 1250, "opacity": "1", "transform": "translate(37.5%, 22.5px)" },
+      { "at": 2750, "opacity": "1", "transform": "translate(12.5%, 7.5px)" }] },
+  { "name": "a delay not yet over, unfilled", "now": 500,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 1000 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 1, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "0.5" }, { "offset": 1, "easing": "linear", "value": "0.9" }] }] }],
+    "samples": [
+      { "at": 500, "opacity": "0.5", "transform": "none" },
+      { "at": 750, "opacity": "0.5", "transform": "none" },
+      { "at": 1500, "opacity": "0.7", "transform": "none" }] },
+  { "name": "a delay filled backwards", "now": 500,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 1000 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 1, "direction": "reverse", "fill": "backwards", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 500, "opacity": "1", "transform": "translate(50%, 30px)" },
+      { "at": 1250, "opacity": "1", "transform": "translate(37.5%, 22.5px)" }] },
+  { "name": "a negative delay", "now": 250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": -2500 },
+        "timing": { "duration": 4000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 250, "opacity": "1", "transform": "translate(34.375%, 20.625px)" },
+      { "at": 1000, "opacity": "1", "transform": "translate(43.75%, 26.25px)" },
+      { "at": 3000, "opacity": "1", "transform": "translate(18.75%, 11.25px)" }] },
+  { "name": "a fractional count held forwards", "now": 4000,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 1.5, "direction": "normal", "fill": "forwards", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 4000, "opacity": "1", "transform": "translate(25%, 15px)" },
+      { "at": 5000, "opacity": "1", "transform": "translate(25%, 15px)" }] },
+  { "name": "an alternate end held forwards", "now": 4000,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 2, "direction": "alternate", "fill": "forwards", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 4000, "opacity": "1", "transform": "translate(0px)" },
+      { "at": 5000, "opacity": "1", "transform": "translate(0px)" }] },
+  { "name": "the later of two on one property", "now": 500,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 4000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translateX(10px)" }, { "offset": 1, "easing": "linear", "value": "none" }] }, { "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "0" }, { "offset": 1, "easing": "linear", "value": "1" }] }] },
+      { "timeline": { "type": "running", "startTime": 1000 },
+        "timing": { "duration": 2000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "1" }, { "offset": 1, "easing": "linear", "value": "0.9" }] }] }],
+    "samples": [
+      { "at": 500, "opacity": "0.125", "transform": "translateX(8.75px)" },
+      { "at": 750, "opacity": "0.1875", "transform": "translateX(8.125px)" },
+      { "at": 1500, "opacity": "0.975", "transform": "translateX(6.25px)" },
+      { "at": 2250, "opacity": "0.9375", "transform": "translateX(4.375px)" }] },
+  { "name": "a missing first keyframe", "now": 250,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 0 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": null, "direction": "normal", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "0.25" }, { "offset": 1, "easing": "linear", "value": "0.9" }] }] }],
+    "samples": [
+      { "at": 250, "opacity": "0.4125", "transform": "none" },
+      { "at": 750, "opacity": "0.7375", "transform": "none" }] },
+  { "name": "two properties, delayed, alternating and filled both ways", "now": 125,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 250 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": 3, "direction": "alternate", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "ease-in-out", "value": "translateX(10px)" }, { "offset": 1, "easing": "ease-in-out", "value": "none" }] }, { "property": "opacity", "keyframes": [{ "offset": 0, "easing": "ease-in-out", "value": "0" }, { "offset": 1, "easing": "ease-in-out", "value": "1" }] }] }],
+    "samples": [
+      { "at": 125, "opacity": "0", "transform": "translateX(10px)" },
+      { "at": 500, "opacity": "0.128891", "transform": "translateX(8.71109px)" },
+      { "at": 1000, "opacity": "0.871109", "transform": "translateX(1.28891px)" },
+      { "at": 1625, "opacity": "0.70732", "transform": "translateX(2.9268px)" },
+      { "at": 2500, "opacity": "0.128891", "transform": "translateX(8.71109px)" }] },
+  { "name": "paused in a reversed iteration", "now": 1250,
+    "effects": [
+      { "timeline": { "type": "held", "localTime": 250 },
+        "timing": { "duration": 1000, "delay": 0, "iterations": null, "direction": "alternate-reverse", "fill": "none", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "at": 1500, "opacity": "1", "transform": "translate(37.5%, 22.5px)" },
+      { "at": 9000, "opacity": "1", "transform": "translate(37.5%, 22.5px)" }] },
+  { "name": "a transition reversed in flight", "now": 750,
+    "effects": [
+      { "timeline": { "type": "running", "startTime": 750 },
+        "timing": { "duration": 750, "delay": 0, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translateX(60px)" }, { "offset": 1, "easing": "linear", "value": "translateX(0px)" }] }] }],
+    "samples": [
+      { "at": 750, "opacity": "1", "transform": "translateX(60px)" },
+      { "at": 1000, "opacity": "1", "transform": "translateX(40px)" },
+      { "at": 1250, "opacity": "1", "transform": "translateX(20px)" }] },
+  { "name": "a scroll timeline", "now": 0,
+    "effects": [
+      { "timeline": { "type": "scroll", "source": 1, "axis": "y", "range": ["normal", "normal"] },
+        "timing": { "duration": "auto", "delay": 0, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "1", "transform": "translate(0%)" },
+      { "offset": 160, "opacity": "1", "transform": "translate(12.5%, 7.5px)" },
+      { "offset": 480, "opacity": "1", "transform": "translate(37.5%, 22.5px)" },
+      { "offset": 640, "opacity": "1", "transform": "translate(50%, 30px)" }] },
+  { "name": "a scroll timeline with a range, alternating", "now": 0,
+    "effects": [
+      { "timeline": { "type": "scroll", "source": 1, "axis": "y", "range": ["10%", "420px"] },
+        "timing": { "duration": "auto", "delay": 0, "iterations": 2, "direction": "alternate", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translateX(10px)" }, { "offset": 1, "easing": "linear", "value": "none" }] }, { "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "0" }, { "offset": 1, "easing": "linear", "value": "1" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "0", "transform": "translateX(10px)" },
+      { "offset": 64, "opacity": "0", "transform": "translateX(10px)" },
+      { "offset": 100, "opacity": "0.202247", "transform": "translateX(7.97753px)" },
+      { "offset": 242, "opacity": "1", "transform": "none" },
+      { "offset": 300, "opacity": "0.674157", "transform": "translateX(3.25843px)" },
+      { "offset": 420, "opacity": "0", "transform": "translateX(10px)" },
+      { "offset": 640, "opacity": "0", "transform": "translateX(10px)" }] },
+  { "name": "a scroll timeline with a delay in proportion", "now": 0,
+    "effects": [
+      { "timeline": { "type": "scroll", "source": 1, "axis": "y", "range": ["normal", "normal"] },
+        "timing": { "duration": 3000, "delay": 1000, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "1", "transform": "translate(0px)" },
+      { "offset": 100, "opacity": "1", "transform": "translate(0px)" },
+      { "offset": 160, "opacity": "1", "transform": "translate(0%)" },
+      { "offset": 400, "opacity": "1", "transform": "translate(25%, 15px)" },
+      { "offset": 640, "opacity": "1", "transform": "translate(50%, 30px)" }] },
+  { "name": "a view timeline", "now": 0,
+    "effects": [
+      { "timeline": { "type": "view", "subject": 2, "axis": "y", "inset": [0, 0], "range": ["normal", "normal"] },
+        "timing": { "duration": "auto", "delay": 0, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "rotate(0deg) scale(1)" }, { "offset": 1, "easing": "linear", "value": "rotate(90deg) scale(2)" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "1", "transform": "rotate(0deg) scale(1)" },
+      { "offset": 200, "opacity": "1", "transform": "rotate(0deg) scale(1)" },
+      { "offset": 260, "opacity": "1", "transform": "rotate(22.5deg) scale(1.25)" },
+      { "offset": 320, "opacity": "1", "transform": "rotate(45deg) scale(1.5)" },
+      { "offset": 440, "opacity": "1", "transform": "rotate(90deg) scale(2)" },
+      { "offset": 640, "opacity": "1", "transform": "rotate(90deg) scale(2)" }] },
+  { "name": "a view timeline with insets and a range", "now": 0,
+    "effects": [
+      { "timeline": { "type": "view", "subject": 2, "axis": "y", "inset": [20, 20], "range": ["entry 50%", "exit 25%"] },
+        "timing": { "duration": "auto", "delay": 0, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "transform", "keyframes": [{ "offset": 0, "easing": "linear", "value": "translate(0px)" }, { "offset": 1, "easing": "linear", "value": "translate(50%, 30px)" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "1", "transform": "translate(0px)" },
+      { "offset": 239, "opacity": "1", "transform": "translate(0px)" },
+      { "offset": 241, "opacity": "1", "transform": "translate(0.333333%, 0.2px)" },
+      { "offset": 300, "opacity": "1", "transform": "translate(20%, 12px)" },
+      { "offset": 350, "opacity": "1", "transform": "translate(36.6667%, 22px)" },
+      { "offset": 389, "opacity": "1", "transform": "translate(49.6667%, 29.8px)" },
+      { "offset": 391, "opacity": "1", "transform": "translate(50%, 30px)" },
+      { "offset": 640, "opacity": "1", "transform": "translate(50%, 30px)" }] },
+  { "name": "range keyframes inside the attachment range", "now": 0,
+    "effects": [
+      { "timeline": { "type": "view", "subject": 2, "axis": "y", "inset": [0, 0], "range": ["normal", "normal"] },
+        "timing": { "duration": "auto", "delay": 0, "iterations": 1, "direction": "normal", "fill": "both", "easing": "linear" },
+        "tracks": [{ "property": "opacity", "keyframes": [{ "offset": 0, "easing": "linear", "value": "0" }, { "offset": 0.16666666666666666, "easing": "linear", "value": "1" }, { "offset": 0.8333333333333334, "easing": "linear", "value": "1" }, { "offset": 1, "easing": "linear", "value": "0.4" }] }] }],
+    "samples": [
+      { "offset": 0, "opacity": "0", "transform": "none" },
+      { "offset": 220, "opacity": "0.5", "transform": "none" },
+      { "offset": 300, "opacity": "1", "transform": "none" },
+      { "offset": 420, "opacity": "0.7", "transform": "none" },
+      { "offset": 640, "opacity": "0.4", "transform": "none" }] }
+]

@@ -28,6 +28,7 @@ icu_properties = { version = "2.4", default-features = false, features = ["compi
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 indexmap = "2.14.0"
 js-sys = "0.3.103"
+kurbo = "0.13"
 lazy_static = "1.5.0"
 # Pinned exactly: napi 2.16 emits a second `napi_register_wasm_v1` definition,
 # which breaks the wasm32 build of `react-transform` with `symbol multiply
@@ -47,11 +48,14 @@ serde_json = "1.0.151"
 servo_arc = "0.6.0"
 sha-1 = "0.10.1"
 sha2 = "0.11.0"
+siphasher = "1.0"
+slab = "0.4"
 smallvec = { version = "1", features = ["const_new", "union"] }
 # Pinned exactly: the git source in `[patch.crates-io]` replaces exactly this
 # version. `package` makes the key the crate's name in Rust; the library is
 # named `style`.
 stylo = { version = "=0.25.0", package = "stylo", features = ["lynx"] }
+stylo_atoms = "=0.25.0"
 stylo_dom = "=0.25.0"
 stylo_traits = { version = "=0.25.0", package = "stylo_traits" }
 sugar_path = "1.2.1"
@@ -65,6 +69,7 @@ version-compare = "0.2.1"
 # instead of letting `cargo update` drift it. Bump both together.
 wasm-bindgen = "=0.2.126"
 web-sys = "0.3.103"
+web-time = "1.1.0"
 
 [profile.release]
 codegen-units = 1
