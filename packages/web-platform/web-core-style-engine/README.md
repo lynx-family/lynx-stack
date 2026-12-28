@@ -16,7 +16,9 @@ packages/web-platform/web-core-style-engine/scripts/prepare-stylo.sh
 ```
 
 Run it once after a checkout and again after a change to a patch. It does
-nothing when the sources are current. `--force` generates them again.
+nothing when the sources are current. `--force` generates them again. The script
+replaces the sources in place, so a build of the same checkout has to be
+finished before the script generates them again.
 
 - Commands that only read manifests (`cargo metadata`, `cargo fmt`) work without
   the generated sources. Commands that compile stylo do not.
