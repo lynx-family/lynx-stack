@@ -79,7 +79,8 @@ where
     padding_border_size,
   );
 
-  if (measurement_axis.is_some_and(|axis| axis != RequestedAxis::Both)
+  let baseline_requested = input.reads_first_baseline || input.reads_last_baseline;
+  if ((measurement_axis.is_some_and(|axis| axis != RequestedAxis::Both) && !baseline_requested)
     || (!requires_known_measurement && !contained.any()))
     && node_size.width.is_some()
     && node_size.height.is_some()

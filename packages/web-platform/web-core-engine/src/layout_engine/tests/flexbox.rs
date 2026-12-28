@@ -4698,3 +4698,49 @@ fn a_ratio_item_transfers_the_cross_size_of_the_probe_it_reads() {
     );
   }
 }
+
+#[test]
+fn a_leaf_with_a_resolved_size_answers_the_baselines_asked_for() {
+  let mut tree = TestTree::default();
+  let limits = Limits::NONE.min(Some(80.0), None).max(Some(80.0), None);
+  let style = TestStyle {
+    aspect_ratio: support::ratio(2.0),
+    ..limits.style()
+  };
+  let leaf = tree.push_measured_leaf(style, |input| {
+    wrapping_text(input)
+      .with_first_baseline(Some(8.0))
+      .with_last_baseline(Some(18.0))
+  });
+  let size = Size::new(80.0, 40.0);
+  let measured = |axis| LayoutInput::measure(Size::NONE, Size::NONE, Size::MAX_CONTENT, axis);
+  let committed = LayoutInput::commit(
+    Size::NONE,
+    Size::NONE,
+    Size::MAX_CONTENT,
+    Size::new(false, false),
+  );
+  for axis in [
+    RequestedAxis::Horizontal,
+    RequestedAxis::Vertical,
+    RequestedAxis::Both,
+  ] {
+    let first = tree.compute_layout(leaf, measured(axis).reading_first_baseline(true));
+    let last = tree.compute_layout(leaf, measured(axis).reading_last_baseline(true));
+    assert_eq!(
+      (
+        first.size,
+        first.first_baseline,
+        last.size,
+        last.last_baseline
+      ),
+      (size, Some(8.0), size, Some(18.0)),
+      "{axis:?}"
+    );
+  }
+  let output = tree.compute_layout(leaf, committed);
+  assert_eq!(
+    (output.size, output.first_baseline, output.last_baseline),
+    (size, Some(8.0), Some(18.0))
+  );
+}
