@@ -1101,18 +1101,46 @@ pub(super) fn resolve_quantitative_sizes(
 }
 
 #[inline]
-pub(super) fn resolve_quantitative_max_sizes(
-  value: Size<&MaxSize>,
+pub(super) fn resolve_quantitative_limits(
+  min: Size<&StyleSize>,
+  max: Size<&MaxSize>,
+  preferred: Size<&StyleSize>,
   basis: Size<Option<f32>>,
   aspect_ratio: Option<f32>,
   box_sizing: box_sizing::T,
   box_inset: Size<f32>,
-) -> Size<Option<f32>> {
-  apply_box_sizing(
-    apply_aspect_ratio(resolve_max_sizes(value, basis), aspect_ratio),
-    box_sizing,
-    box_inset,
+) -> (Size<Option<f32>>, Size<Option<f32>>) {
+  let mut min = resolve_size(min, basis);
+  let mut max = resolve_max_sizes(max, basis);
+  if aspect_ratio.is_some() {
+    (min, max) = transfer_limits(min, max, resolve_size(preferred, basis), aspect_ratio);
+  }
+  (
+    apply_box_sizing(min, box_sizing, box_inset),
+    apply_box_sizing(max, box_sizing, box_inset),
   )
+}
+
+fn transfer_limits(
+  min: Size<Option<f32>>,
+  max: Size<Option<f32>>,
+  preferred: Size<Option<f32>>,
+  aspect_ratio: Option<f32>,
+) -> (Size<Option<f32>>, Size<Option<f32>>) {
+  let capped = apply_aspect_ratio(min, aspect_ratio)
+    .zip_map(preferred, |min, preferred| {
+      min.map(|min| min.min(preferred.unwrap_or(f32::INFINITY)))
+    })
+    .zip_map(max, |min, max| {
+      min.map(|min| min.min(max.unwrap_or(f32::INFINITY)))
+    });
+  let min = min.or(capped);
+  let floored = apply_aspect_ratio(max, aspect_ratio)
+    .zip_map(preferred, |max, preferred| {
+      max.map(|max| max.max(preferred.unwrap_or(0.0)))
+    })
+    .zip_map(min, |max, min| max.map(|max| max.max(min.unwrap_or(0.0))));
+  (min, max.or(floored))
 }
 
 #[inline]
@@ -1194,15 +1222,10 @@ pub(super) fn resolve_item_geometry_with_bases(
     box_sizing,
     box_inset,
   );
-  let min_size = resolve_quantitative_sizes(
+  let (min_size, max_size) = resolve_quantitative_limits(
     raw_min_size,
-    size_percentage_basis,
-    aspect_ratio,
-    box_sizing,
-    box_inset,
-  );
-  let max_size = resolve_quantitative_max_sizes(
     raw_max_size,
+    raw_size,
     size_percentage_basis,
     aspect_ratio,
     box_sizing,
@@ -1248,8 +1271,8 @@ pub(super) fn resolve_container_box(
   let padding = resolve_padding(style.padding(), input.parent_size.width);
   let border = resolve_border(&style.border());
   let box_inset = box_inset_size(padding, border);
-  let (preferred, min, max) = if input.sizing_mode == SizingMode::IgnoreSizeStyles {
-    (Size::NONE, Size::NONE, Size::NONE)
+  let (preferred, (min, max)) = if input.sizing_mode == SizingMode::IgnoreSizeStyles {
+    (Size::NONE, (Size::NONE, Size::NONE))
   } else {
     (
       resolve_quantitative_sizes(
@@ -1259,15 +1282,10 @@ pub(super) fn resolve_container_box(
         box_sizing,
         box_inset,
       ),
-      resolve_quantitative_sizes(
+      resolve_quantitative_limits(
         style.min_size(),
-        input.parent_size,
-        aspect_ratio,
-        box_sizing,
-        box_inset,
-      ),
-      resolve_quantitative_max_sizes(
         style.max_size(),
+        raw_size,
         input.parent_size,
         aspect_ratio,
         box_sizing,

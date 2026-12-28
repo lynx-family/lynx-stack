@@ -46,8 +46,7 @@ use super::util::{
   item_end_margin, item_value_stability, normalize_content_alignment,
   normalize_item_alignment_with_last_baseline, own_scrollable_overflow, relative_offset,
   resolve_container_box, resolve_gap, resolve_insets, resolve_item_geometry, resolve_max_sizes,
-  resolve_quantitative_max_sizes, resolve_quantitative_sizes, sort_and_assign_layout_order,
-  style_size_behaves_auto,
+  resolve_quantitative_limits, sort_and_assign_layout_order, style_size_behaves_auto,
 };
 use super::{AbsoluteContainingBlock, compute_absolute_layout_in, hide_child_at_order};
 use crate::layout_engine::geometry::{Edges, Line, Point, Size};
@@ -635,21 +634,14 @@ fn repeat_count_limits<S: CoreStyle>(
   if input.sizing_mode != SizingMode::IgnoreSizeStyles {
     return (metrics.min, metrics.max);
   }
-  (
-    resolve_quantitative_sizes(
-      style.min_size(),
-      input.parent_size,
-      metrics.aspect_ratio,
-      metrics.box_sizing,
-      metrics.box_inset,
-    ),
-    resolve_quantitative_max_sizes(
-      style.max_size(),
-      input.parent_size,
-      metrics.aspect_ratio,
-      metrics.box_sizing,
-      metrics.box_inset,
-    ),
+  resolve_quantitative_limits(
+    style.min_size(),
+    style.max_size(),
+    style.size(),
+    input.parent_size,
+    metrics.aspect_ratio,
+    metrics.box_sizing,
+    metrics.box_inset,
   )
 }
 

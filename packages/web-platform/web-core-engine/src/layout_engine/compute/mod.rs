@@ -73,7 +73,7 @@ use self::anchor::GeometryValues;
 use self::util::{
   apply_box_sizing, auto_edges_to_zero, box_inset_size, clamp, clamp_axis, resolve_border,
   resolve_container_box, resolve_insets, resolve_length_percentage, resolve_margins,
-  resolve_max_sizes, resolve_padding, resolve_quantitative_max_sizes, resolve_quantitative_sizes,
+  resolve_max_sizes, resolve_padding, resolve_quantitative_limits, resolve_quantitative_sizes,
   resolve_size, style_size_behaves_auto, used_aspect_ratio,
 };
 use crate::layout_engine::cache::InputReads;
@@ -1165,12 +1165,17 @@ fn settle_anchored_axes<T: LayoutTree>(
     resolve_padding(style.padding(), parent_size.width),
     resolve_border(&style.border()),
   );
-  let quantitative =
-    |value| resolve_quantitative_sizes(value, parent_size, aspect_ratio, box_sizing, box_inset);
-  let preferred = quantitative(values.size);
-  let min = quantitative(values.min_size);
-  let max = resolve_quantitative_max_sizes(
+  let preferred = resolve_quantitative_sizes(
+    values.size,
+    parent_size,
+    aspect_ratio,
+    box_sizing,
+    box_inset,
+  );
+  let (min, max) = resolve_quantitative_limits(
+    values.min_size,
     values.max_size,
+    values.size,
     parent_size,
     aspect_ratio,
     box_sizing,

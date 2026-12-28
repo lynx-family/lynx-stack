@@ -3923,3 +3923,70 @@ fn relative_item_with_left_and_right_uses_right_in_rtl_and_left_in_ltr() {
     assert_point(tree.layout(item).location, Point::new(expected, 0.0));
   }
 }
+
+#[test]
+fn a_transferred_limit_yields_to_the_definite_sizes_of_its_axis() {
+  let any = || size_auto();
+  let none = || max_none();
+  let cases = [
+    (
+      Size::new(size_px(100.0), size_px(100.0)),
+      Size::new(any(), any()),
+      Size::new(max_px(50.0), none()),
+      Size::new(50.0, 100.0),
+    ),
+    (
+      Size::new(size_px(100.0), size_px(100.0)),
+      Size::new(any(), any()),
+      Size::new(none(), max_px(20.0)),
+      Size::new(100.0, 20.0),
+    ),
+    (
+      Size::new(size_px(20.0), size_px(20.0)),
+      Size::new(size_px(100.0), any()),
+      Size::new(none(), none()),
+      Size::new(100.0, 20.0),
+    ),
+    (
+      Size::new(any(), size_px(50.0)),
+      Size::new(any(), size_px(100.0)),
+      Size::new(max_px(120.0), none()),
+      Size::new(120.0, 100.0),
+    ),
+    (
+      Size::new(size_px(100.0), any()),
+      Size::new(any(), any()),
+      Size::new(max_px(50.0), none()),
+      Size::new(50.0, 25.0),
+    ),
+  ];
+  for (size, min_size, max_size, expected) in cases {
+    for position in [PositionProperty::Relative, PositionProperty::Absolute] {
+      let mut tree = TestTree::default();
+      let style = TestStyle {
+        size: size.clone(),
+        min_size: min_size.clone(),
+        max_size: max_size.clone(),
+        aspect_ratio: ratio(2.0, 1.0),
+        justify_self: SelfAlignment(AlignFlags::START),
+        align_self: SelfAlignment(AlignFlags::START),
+        position,
+        ..grid_default()
+      };
+      let child = tree.push_grid(style.clone(), vec![]);
+      let root = tree.push_grid(grid_style(&[], &[]), vec![child]);
+      definite_layout(&tree, root, 400.0, 400.0);
+      assert_size(tree.layout(child).size, expected);
+
+      let alone = tree.push_grid(style, vec![]);
+      tree.compute_root_layout(
+        alone,
+        Size::new(
+          AvailableSpace::Definite(400.0),
+          AvailableSpace::Definite(400.0),
+        ),
+      );
+      assert_size(tree.layout(alone).size, expected);
+    }
+  }
+}
