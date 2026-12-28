@@ -39,6 +39,13 @@ export class WASMJSBinding implements RustMainthreadContextBinding {
   disposeWasmContext?: () => void;
   #addedEventListeners: Set<string> = new Set();
   #documentEventListeners: Set<string> = new Set();
+  /**
+   * Per-element generation of the callbacks bound through
+   * `__AddEventListener`. `__RemoveEventListeners` advances it, so callbacks
+   * that a dispatch has already queued for that element are dropped instead of
+   * run.
+   */
+  #closureGenerations = new WeakMap<HTMLElement, number>();
   toBeEnabledElement: Set<HTMLElement> = new Set();
   toBeDisabledElement: Set<HTMLElement> = new Set();
 
@@ -142,6 +149,17 @@ export class WASMJSBinding implements RustMainthreadContextBinding {
    * The callback is queued in that loop's capture, catch and bubble order, but
    * runs one microtask later.
    */
+  /**
+   * Drops the callbacks already queued by `runElementClosure` for
+   * `currentTarget`. Callbacks queued after this call run as usual.
+   */
+  invalidateQueuedElementClosures(currentTarget: HTMLElement): void {
+    this.#closureGenerations.set(
+      currentTarget,
+      (this.#closureGenerations.get(currentTarget) ?? 0) + 1,
+    );
+  }
+
   runElementClosure(
     closure: unknown,
     eventObject: LynxCrossThreadEvent,
@@ -170,7 +188,16 @@ export class WASMJSBinding implements RustMainthreadContextBinding {
     eventTarget.elementRefptr = resolvedTarget;
     // @ts-expect-error
     eventCurrentTarget.elementRefptr = currentTarget;
+    const generation = currentTarget
+      ? this.#closureGenerations.get(currentTarget)
+      : undefined;
     queueMicrotask(() => {
+      if (
+        currentTarget
+        && this.#closureGenerations.get(currentTarget) !== generation
+      ) {
+        return;
+      }
       eventObject.target = eventTarget;
       eventObject.currentTarget = eventCurrentTarget;
       (closure as (event: LynxCrossThreadEvent) => void)(eventObject);

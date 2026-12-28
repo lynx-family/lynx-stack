@@ -7,6 +7,7 @@ import type {
   AddEventListenerPAPI,
   ElementEventListenerOptions,
   RemoveEventListenerPAPI,
+  RemoveEventListenersPAPI,
 } from '../../../types/index.js';
 import { __GetElementUniqueID } from './pureElementPAPIs.js';
 import type { WASMJSBinding } from './WASMJSBinding.js';
@@ -69,8 +70,8 @@ function eventTypeOf(options: ElementEventListenerOptions | undefined): string {
 }
 
 /**
- * Element-level event listener PAPIs (`__AddEventListener` /
- * `__RemoveEventListener`).
+ * Element-level event listener PAPIs (`__AddEventListener`,
+ * `__RemoveEventListener` and `__RemoveEventListeners`).
  *
  * These are the *function callback* form of element event binding used by
  * buildless (vanilla) Lynx cards, as opposed to `__AddEvent`, which binds a
@@ -94,6 +95,7 @@ export function createElementEventListenerAPIs(
 ): {
   __AddEventListener: AddEventListenerPAPI;
   __RemoveEventListener: RemoveEventListenerPAPI;
+  __RemoveEventListeners: RemoveEventListenersPAPI;
 } {
   /**
    * The wrapper filed for a `once` registration, so that
@@ -275,5 +277,30 @@ export function createElementEventListenerAPIs(
     );
   };
 
-  return { __AddEventListener, __RemoveEventListener };
+  /**
+   * Clears every binding on `element` - handler names and worklets from
+   * `__AddEvent`, callbacks from `__AddEventListener`, and global-bind handlers
+   * - but not on its descendants.
+   *
+   * Callbacks run one microtask after the dispatch that queued them, so a
+   * dispatch that has already started may have queued callbacks of this element
+   * that have not run yet. They are dropped, as on the engine, where the
+   * remaining listeners of a dispatch in progress are skipped. Callbacks that
+   * have already run, and events already posted to the background thread, are
+   * not undone.
+   */
+  const __RemoveEventListeners: RemoveEventListenersPAPI = (element) => {
+    const uniqueId = __GetElementUniqueID(element);
+    if (uniqueId === -1) {
+      return;
+    }
+    onceWrappers.delete(element);
+    mtsBinding.invalidateQueuedElementClosures(element);
+    const cleared = mtsBinding.wasmContext?.remove_all_events(uniqueId) ?? [];
+    if (cleared.includes('uiappear') || cleared.includes('uidisappear')) {
+      mtsBinding.markExposureRelatedElementByUniqueId(element, false);
+    }
+  };
+
+  return { __AddEventListener, __RemoveEventListener, __RemoveEventListeners };
 }
