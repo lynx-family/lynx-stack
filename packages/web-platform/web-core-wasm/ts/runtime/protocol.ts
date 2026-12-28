@@ -9,7 +9,8 @@
 // One channel serves every card of the page, the port of the one Worker:
 // `PageToEngine` and `EngineToPage` name the card by the number the page gave
 // it. So the messages of all cards have one order in each direction, and each
-// side drops what comes for a card it has closed.
+// side drops what comes for a card it has closed. A font is every card's: its
+// bytes are sent once, and the cards name it by its alias.
 //
 // Neither side waits for the other inside a call. What the page needs an answer
 // to is a request (`CardRequests`), which the card answers with the same number;
@@ -76,25 +77,15 @@ export interface Viewport {
 }
 
 /**
- * One face the engine lays text out in, sent before `start`: the
- * bytes the main thread registered as a `FontFace` under the same alias.
- */
-export interface FontMessage {
-  type: 'font';
-  alias: string;
-  bytes: ArrayBuffer;
-}
-
-/**
  * The answer to one entry of a `fontLoads` message: the alias the main thread
- * registered the face under and its bytes,
+ * registered the face under, whose bytes a `FontMessage` has brought,
  * or `null` when no source of the face could be used. It is sent once the
  * document has the `FontFace`, so a flush that names the alias finds it.
  */
 export interface FontAnswerMessage {
   type: 'fontAnswer';
   key: number;
-  face: { alias: string; bytes: ArrayBuffer } | null;
+  alias: string | null;
 }
 
 /**
@@ -105,7 +96,7 @@ export interface FontAnswerMessage {
 export interface FallbackAnswerMessage {
   type: 'fallbackAnswer';
   key: number;
-  faces: { alias: string; bytes: ArrayBuffer }[];
+  aliases: string[];
 }
 
 /**
@@ -146,7 +137,7 @@ export interface BundleSections {
   customSections?: Uint8Array;
 }
 
-/** Starts the card, after every `font` message. */
+/** Starts the card. */
 export interface StartMessage {
   type: 'start';
   /** The element's `url`, as it was given. */
@@ -161,6 +152,8 @@ export interface StartMessage {
   baseUrl: string;
   /** The card's bundle. */
   bundle: BundleSections;
+  /** The aliases of the page's own fonts (`addEngineFont`), whose bytes a `FontMessage` has brought. */
+  fonts: string[];
   screen: ScreenMetrics;
   initData: unknown;
   /** The data processor `initData` goes through, given by an `updateData` made before the card started. */
@@ -539,7 +532,6 @@ export interface RequestMessage {
 }
 
 export type MainToEngine =
-  | FontMessage
   | FontAnswerMessage
   | FallbackAnswerMessage
   | StartMessage
@@ -569,11 +561,23 @@ export type MainToEngine =
   | BackgroundTookMessage
   | RequestMessage;
 
-/** What the page sends the engine's Worker: `open` makes the card `card`, before any other message for it, and `close` ends it, the last. */
-export interface PageToEngine {
+/** What the page sends one card: `open` makes it, before any other message for it, and `close` ends it, the last. */
+export interface CardMessage {
   card: number;
   message: MainToEngine | { type: 'open' } | { type: 'close' };
 }
+
+/**
+ * One face any card lays text out in, sent once, before the first message that
+ * names it: the bytes the main thread registered as a `FontFace` under the same
+ * alias. An alias is given to one file of the page's lifetime (`fonts.ts`).
+ */
+export interface FontMessage {
+  font: { alias: string; bytes: ArrayBuffer };
+}
+
+/** What the page sends the engine's Worker. */
+export type PageToEngine = CardMessage | FontMessage;
 
 /** One UI-op flush (`docs/ui-ops.md`). */
 export interface FlushMessage {

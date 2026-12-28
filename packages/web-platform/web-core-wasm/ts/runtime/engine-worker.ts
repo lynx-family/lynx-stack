@@ -16,13 +16,17 @@
 // failed or is closed, and what was asked then ends without a value, as a call
 // into it did nothing.
 //
+// The bytes of a font go to the Worker with the first card that names it
+// (`fontAliases`); every later message has the alias alone.
+//
 // The Worker failed to load when its `error` event comes before its first
 // message, since it sends one with its WebAssembly instance. That ends every
 // card. A later `error` event is of code nothing could be tied to, and the
 // browser has logged it.
 
-import { registerMissingFont } from './fonts.ts';
+import { type EngineFont, registerMissingFont } from './fonts.ts';
 import type {
+  CardMessage,
   CardRequests,
   EngineToMain,
   EngineToPage,
@@ -33,6 +37,8 @@ import type {
 interface EngineWorker {
   worker: Worker;
   cards: Map<number, EngineCard>;
+  /** The aliases of the fonts the Worker has. */
+  fonts: Set<string>;
 }
 
 let current: EngineWorker | undefined;
@@ -43,7 +49,7 @@ function start(): EngineWorker {
     new URL('../engine-worker/index.js', import.meta.url),
     { type: 'module', name: 'lynx-engine' },
   );
-  const started: EngineWorker = { worker, cards: new Map() };
+  const started: EngineWorker = { worker, cards: new Map(), fonts: new Set() };
   let loaded = false;
   worker.addEventListener('message', ({ data }: MessageEvent<EngineToPage>) => {
     loaded = true;
@@ -101,6 +107,18 @@ export class EngineCard {
     if (!this.#over) this.#send(message);
   }
 
+  /** The aliases of `fonts`, once the Worker has their bytes. */
+  fontAliases(fonts: readonly EngineFont[]): string[] {
+    const { worker, fonts: sent } = this.#worker;
+    return fonts.map((font) => {
+      if (!this.#over && !sent.has(font.alias)) {
+        sent.add(font.alias);
+        worker.postMessage({ font } satisfies PageToEngine);
+      }
+      return font.alias;
+    });
+  }
+
   /** Makes one call into the card and answers what it answered, or rejects with what it threw. */
   request<Call extends keyof CardRequests>(
     call: Call,
@@ -151,9 +169,9 @@ export class EngineCard {
     this.#requests.clear();
   }
 
-  #send(message: PageToEngine['message']): void {
+  #send(message: CardMessage['message']): void {
     this.#worker.worker.postMessage(
-      { card: this.#number, message } satisfies PageToEngine,
+      { card: this.#number, message } satisfies CardMessage,
     );
   }
 }

@@ -165,10 +165,12 @@ A reader reports an unknown kind as a malformed op.
 
 ## Fonts on the channel
 
-The engine receives each face as a `font` message (`ts/runtime/protocol.ts`:
-alias and bytes) before `start`, and registers it
-with the engine before the first layout (`Engine::register_font`). Each view's
-message has a copy of the bytes, and each engine one in its memory. The
+The page sends a face's alias and bytes to the engine's Worker once
+(`FontMessage` in `ts/runtime/protocol.ts`), before the first message that names
+it. Every later message has the alias alone: `start` lists the page's own faces,
+and each card registers them with its engine before the first layout
+(`Engine::register_font`). The engines of all views share one copy in the
+instance's memory. The Worker keeps the bytes for a later instance. The
 first face is the engine's default for `sans-serif`, `serif` and
 `system-ui`, and it ends every style's family list
 (`Document::set_last_font_family`), so a text whose families match nothing
@@ -200,7 +202,7 @@ that flush: a key per face and its `src` URLs in order, made absolute against
 can use (`ts/runtime/fonts.ts`, `cardFont`): it fetches the file once per URL
 and page, registers a `FontFace` under an alias of its own
 (`lynx-card-font-<n>`) from those bytes, and only then answers `fontAnswer` with
-the alias and the bytes, or `null` when no source could be used. The engine lays
+the alias, or `null` when no source could be used. The engine lays
 out the paragraphs that waited and sends them in an ordinary flush. Until then
 they are shown in the fonts at hand, and after a `null` they stay so. Two
 sources are passed over: `local()`, since the engine sees no installed font, and
@@ -215,7 +217,7 @@ one whose `font-family` does not name it
 one `fallbackRequest` per weight. The main thread calls the element's
 `fallbackFonts` callback, if it has one, registers each font of the answer as a
 `FontFace` under an alias of its own (`lynx-fallback-font-<n>`), and posts
-`fallbackAnswer` with the aliases and the bytes, none for an empty answer. The
+`fallbackAnswer` with the aliases, none for an empty answer. The
 engine lays out the paragraphs that waited and sends them in an ordinary flush.
 An alias belongs to the `Uint8Array` the page answered with, so a page that
 gives the same array to every view has one `FontFace`; it stays for the page's

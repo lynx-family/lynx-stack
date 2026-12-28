@@ -452,14 +452,12 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     ])
       .then(([fonts, bundle]) => {
         if (this.#stopped) return;
-        for (const { alias, bytes } of fonts) {
-          this.#engine.post({ type: 'font', alias, bytes });
-        }
         this.#started = true;
         this.#engine.post({
           ...start,
           ...this.#earlyData,
           bundle,
+          fonts: this.#engine.fontAliases(fonts),
           viewport: this.#viewport,
         });
         for (const waiting of this.#beforeStart.splice(0)) this.#post(waiting);
@@ -827,7 +825,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#engine.post({
       type: 'fontAnswer',
       key: load.key,
-      face: font ?? null,
+      alias: font === undefined ? null : this.#engine.fontAliases([font])[0]!,
     });
   }
 
@@ -862,7 +860,11 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     if (faces.length === 0) await Promise.allSettled(this.#cardFonts);
     if (this.#stopped) return;
     this.#fallbacks.set(key, { request, failure });
-    this.#engine.post({ type: 'fallbackAnswer', key, faces });
+    this.#engine.post({
+      type: 'fallbackAnswer',
+      key,
+      aliases: this.#engine.fontAliases(faces),
+    });
   }
 
   #fallbackAnswered({ key, missing }: FallbackAnsweredMessage): void {

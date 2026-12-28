@@ -73,7 +73,7 @@ export class Card {
         this.#engine = instance.createEngine(...viewport);
         return this.#engine;
       },
-      fontFile: (bytes) => this.#running().fontFile(bytes),
+      fontFile: (alias) => this.#running().fontFile(alias),
       checkFinish: (duration, iterations) =>
         this.#running().checkFinish(duration, iterations),
       closed: CLOSED,

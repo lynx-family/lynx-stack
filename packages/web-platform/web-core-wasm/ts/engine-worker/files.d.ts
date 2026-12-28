@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The two files `scripts/build-programs.ts` puts into the sample's program.
+// The two files `scripts/build-programs.ts` puts into the program for the sample (`warm-up.ts`).
 
 declare module '*.ttf' {
   const bytes: Uint8Array<ArrayBuffer>;

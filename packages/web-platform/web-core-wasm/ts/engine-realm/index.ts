@@ -41,13 +41,12 @@
 // (`syncClock`) before each message, entry and flush, so that a style change
 // finds every animation where it is.
 
-import type { Engine, FontFile } from '../engine/web_core_wasm.js';
+import type { Engine } from '../engine/web_core_wasm.js';
 import type {
   BackgroundTookMessage,
   BundleLoadedMessage,
   ElementRectResultMessage,
   FontLoad,
-  FontMessage,
   MainToEngine,
   MethodAnsweredMessage,
   PictureEvent,
@@ -86,7 +85,6 @@ let failed = false;
 let ended = false;
 let frameRequested = false;
 let realm: typeof import('./realm.ts') | undefined;
-const fonts: FontMessage[] = [];
 
 function postFlush(bytes: Uint8Array | undefined): void {
   // The engine's flush is a copy of its own, whose buffer holds nothing else.
@@ -258,32 +256,19 @@ function answerPicture(event: PictureEvent): void {
   requestFrame();
 }
 
-/** Gives `register` a copy of a font's bytes in the engine's memory, which only the engines that registered it hold afterwards. */
-function withFont(
-  bytes: ArrayBuffer,
-  register: (file: FontFile) => void,
-): void {
-  const file = cardHost.fontFile(bytes);
-  try {
-    register(file);
-  } finally {
-    file.free();
-  }
-}
-
 async function create(viewport: Viewport): Promise<Engine> {
   const created = await cardHost.createEngine(...viewportArguments(viewport));
   engine = created;
   context.engine = created;
   context.postFlush = postFlush;
-  for (const font of fonts.splice(0)) {
-    withFont(font.bytes, (file) => created.registerFont(font.alias, file));
-  }
   return created;
 }
 
 async function start(message: StartMessage): Promise<void> {
   const created = await create(message.viewport);
+  for (const alias of message.fonts) {
+    created.registerFont(alias, cardHost.fontFile(alias));
+  }
   created.setProgressTimelines(
     message.timelines.scroll,
     message.timelines.view,
@@ -338,24 +323,16 @@ function updateData({ id, data, processorName }: UpdateDataMessage): void {
 
 function handle(message: Queued): void | Promise<void> {
   switch (message.type) {
-    case 'font':
-      fonts.push(message);
-      return;
-    case 'fontAnswer':
-      if (message.face === null) live().failFontLoad(message.key);
-      else {
-        const { alias, bytes } = message.face;
-        withFont(bytes, (file) => {
-          live().answerFontLoad(message.key, alias, file);
-        });
-      }
+    case 'fontAnswer': {
+      const { key, alias } = message;
+      if (alias === null) live().failFontLoad(key);
+      else live().answerFontLoad(key, alias, cardHost.fontFile(alias));
       postFlush(live().flush());
       return;
+    }
     case 'fallbackAnswer':
-      for (const { alias, bytes } of message.faces) {
-        withFont(bytes, (file) => {
-          live().addFallbackFont(message.key, alias, file);
-        });
+      for (const alias of message.aliases) {
+        live().addFallbackFont(message.key, alias, cardHost.fontFile(alias));
       }
       post({
         type: 'fallbackAnswered',

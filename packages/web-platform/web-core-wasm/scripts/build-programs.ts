@@ -5,8 +5,7 @@
 // Bundles the package's programs with esbuild: the engine's Worker
 // (`ts/engine-worker/index.ts` to `dist/engine-worker/`); the background-thread
 // Worker's (`ts/background/index.ts` to `dist/background/`), with the page
-// module that speaks to it; the Worker's that compiles the engine's functions
-// (`ts/warm-up/index.ts` to `dist/warm-up/`); the decode worker
+// module that speaks to it; the decode worker
 // (`ts/decode-worker/`), with the page module that speaks to it; and the
 // inspector (`ts/cdp/index.ts` to `dist/cdp/`), a module of the page.
 //
@@ -28,15 +27,16 @@
 // to `ts/engine-realm/host/host.ts`. A built-in whose behaviour here is the
 // browser's own rather than the shared module's is replaced the same way, by its
 // engine name; the replacement importing that name gets the shared module. The
-// wasm-bindgen glue is a part of the sample's program; the engine's Worker loads
-// it as a file of its own (`ts/engine-worker/instance.ts`).
+// wasm-bindgen glue is no part of a program: the engine's Worker loads it as a
+// file of its own (`ts/engine-worker/instance.ts`).
 //
 // A card's program imports its realm dynamically, after the startup data has
 // arrived. Its output is not split into chunks, so the realm is a part of
 // the one text, which esbuild evaluates at that import: the built-ins are
 // evaluated when the card needs them.
 //
-// The sample's card is Lynx XML that `@lynx-js/web-core/encode` makes a bundle.
+// The card the engine's Worker runs as a sample (`ts/engine-worker/warm-up.ts`)
+// is Lynx XML that `@lynx-js/web-core/encode` makes a bundle.
 //
 // The background-thread Worker is `@lynx-js/web-core`'s and carries
 // `@lynx-js/lynx-core`, which web-core imports dynamically and which stays in a
@@ -198,10 +198,6 @@ function resolver(program: Program): Plugin {
           };
         },
       );
-      setup.onResolve(
-        { filter: /\/engine\/web_core_wasm\.js$/ },
-        () => ({ path: path.join(crate, 'dist/engine/web_core_wasm.js') }),
-      );
       setup.onLoad({ filter: /\.xml$/ }, ({ path: file }) => {
         const encoded = encodeLynxXML(readFileSync(file, 'utf8'));
         if (!encoded.success) throw new Error(`${file}: ${encoded.message}`);
@@ -279,11 +275,6 @@ const programs: Program[] = [
     outfile: 'dist/runtime/background-thread.js',
   },
   {
-    entry: 'ts/warm-up/index.ts',
-    as: 'module',
-    outfile: 'dist/warm-up/index.js',
-  },
-  {
     entry: 'ts/decode-worker/index.ts',
     as: 'split',
     outfile: 'dist/decode-worker/index.js',
@@ -333,9 +324,9 @@ for (const program of programs) {
   );
 }
 
-// The font in the sample's program, whose licence asks for its text beside a
+// The font of the engine Worker's sample, whose licence asks for its text beside a
 // copy.
 copyFileSync(
   path.resolve(crate, '../web-core-engine/tests/fixtures/Ahem.LICENSE.md'),
-  path.join(crate, 'dist/warm-up/Ahem.LICENSE.md'),
+  path.join(crate, 'dist/engine-worker/Ahem.LICENSE.md'),
 );

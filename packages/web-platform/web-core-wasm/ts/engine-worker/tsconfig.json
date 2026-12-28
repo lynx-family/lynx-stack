@@ -17,6 +17,7 @@
     "index.ts",
     "card.ts",
     "card.d.ts",
+    "files.d.ts",
     "frame-clock.ts",
     "instance.ts",
     "natives.ts",

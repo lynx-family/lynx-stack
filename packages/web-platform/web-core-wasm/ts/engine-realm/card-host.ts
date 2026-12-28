@@ -42,8 +42,8 @@ export interface CardHost {
     snapRatio: number,
     autoHeight: boolean,
   ): Promise<Engine>;
-  /** A copy of a font's bytes in the memory of the card's engine, which the caller frees once it is registered. */
-  fontFile(bytes: ArrayBuffer): FontFile;
+  /** The font the page sent under `alias`, in the memory of the card's engine. Every card is given the same one. */
+  fontFile(alias: string): FontFile;
   /** `Engine.checkFinish`, the one function of the glue that needs no engine. */
   checkFinish(duration: number, iterations: number): string | undefined;
   /** What a call of the engine throws once the card is closed, which nobody reports. */

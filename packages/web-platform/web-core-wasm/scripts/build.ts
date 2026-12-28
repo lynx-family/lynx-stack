@@ -25,7 +25,6 @@ run('pnpm', [
   'ts/tsconfig.json',
   'ts/engine-realm/tsconfig.json',
   'ts/engine-worker/tsconfig.json',
-  'ts/warm-up/tsconfig.json',
   'ts/background/tsconfig.json',
   'ts/decode-worker/tsconfig.json',
   'ts/cdp/tsconfig.json',

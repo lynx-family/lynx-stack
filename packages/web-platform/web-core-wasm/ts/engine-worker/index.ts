@@ -13,10 +13,12 @@
 // by the number the page gave it, so the messages of all views have one order.
 // `open` makes the card and `close` ends it; a message for a card that is not
 // there is dropped, since the page may have sent it before it heard of an end.
+// A font comes once and is every card's.
 // Neither thread ever waits for the other inside a call.
 //
 // The compile of the module starts as this file evaluates, which the client
-// entry causes before there is a view.
+// entry causes before there is a view. The sample of `warm-up.ts` runs once the
+// first instance is there, unless a card is waiting for it.
 //
 // The Worker has one event for the rejections and one for the errors nothing
 // caught, whichever card's code they come from. A card's own calls report what
@@ -29,8 +31,8 @@
 import type { EngineToPage, PageToEngine } from '../runtime/protocol.ts';
 import { Card, CLOSED } from './card.ts';
 import { FrameClock } from './frame-clock.ts';
-import { engineInstance } from './instance.ts';
-import { warmUpEngine } from './warm-up.ts';
+import { addFont, engineInstance } from './instance.ts';
+import { warmUp } from './warm-up.ts';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const send: (message: EngineToPage, transfer: Transferable[]) => void = scope
@@ -41,7 +43,12 @@ const cards = new Map<number, Card>();
 
 scope.addEventListener(
   'message',
-  ({ data: { card, message } }: MessageEvent<PageToEngine>) => {
+  ({ data }: MessageEvent<PageToEngine>) => {
+    if ('font' in data) {
+      addFont(data.font);
+      return;
+    }
+    const { card, message } = data;
     switch (message.type) {
       case 'open':
         cards.set(
@@ -79,5 +86,6 @@ scope.addEventListener('error', (event) => {
 });
 
 // Its failure is reported by the cards that need an instance.
-engineInstance().catch(() => undefined);
-warmUpEngine();
+engineInstance().then((instance) => {
+  if (cards.size === 0) warmUp(instance);
+}, () => undefined);

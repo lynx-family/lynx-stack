@@ -33,11 +33,16 @@
 // use; it does not go back to the system before the Worker is gone, and neither
 // does that of a retired instance, whose glue stays in the Worker's module map.
 //
+// A font's bytes come from the page once (`addFont`) and are copied into the
+// instance's memory for the first card that names it; every engine that
+// registers the font shares that copy. The bytes stay in the Worker too, for the
+// instance after this one.
+//
 // The page draws with the engine's font for characters without a font, so an
 // instance sends it ahead of any flush.
 
 import type { Engine, FontFile } from '../engine/web_core_wasm.js';
-import type { EngineToPage } from '../runtime/protocol.ts';
+import type { EngineToPage, FontMessage } from '../runtime/protocol.ts';
 
 type Glue = typeof import('../engine/web_core_wasm.js');
 
@@ -55,6 +60,13 @@ export function engineModule(): Promise<WebAssembly.Module> {
     });
   }
   return compiled;
+}
+
+const fontBytes = new Map<string, Uint8Array>();
+
+/** Takes a font of the page, which every card may name from now on. */
+export function addFont({ alias, bytes }: FontMessage['font']): void {
+  fontBytes.set(alias, new Uint8Array(bytes));
 }
 
 let imports = 0;
@@ -79,6 +91,7 @@ function loadGlue(): Promise<Glue> {
 export class EngineInstance {
   readonly #glue: Glue;
   readonly #engines = new Set<Engine>();
+  readonly #fonts = new Map<string, FontFile>();
   #trapped = false;
 
   constructor(glue: Glue) {
@@ -110,9 +123,23 @@ export class EngineInstance {
     return engine;
   }
 
-  /** A copy of a font's bytes in the instance's memory, which stays there once the caller has registered it with an engine and freed it. */
-  fontFile(bytes: ArrayBuffer): FontFile {
-    return this.#watched(() => new this.#glue.FontFile(new Uint8Array(bytes)));
+  /** The instance's one copy of the font the page sent under `alias`. */
+  fontFile(alias: string): FontFile {
+    let file = this.#fonts.get(alias);
+    if (file === undefined) {
+      const bytes = fontBytes.get(alias);
+      if (bytes === undefined) {
+        throw new Error(`the page sent no font ${alias}`);
+      }
+      file = this.copyFont(bytes);
+      this.#fonts.set(alias, file);
+    }
+    return file;
+  }
+
+  /** A copy of `bytes` of its own, which the caller frees. */
+  copyFont(bytes: Uint8Array): FontFile {
+    return this.#watched(() => new this.#glue.FontFile(bytes));
   }
 
   checkFinish(duration: number, iterations: number): string | undefined {
