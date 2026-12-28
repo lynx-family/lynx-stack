@@ -466,6 +466,22 @@ async function touches(): Promise<void> {
   await touch('touchEnd', []);
   await wait(200);
   same(await presses(), [], 'and makes no tap and no longpress');
+  const click = async (detail: number): Promise<string[]> => {
+    await forget();
+    await evaluate(
+      `void target('column').dispatchEvent(new MouseEvent('click', { detail: ${
+        String(detail)
+      }, bubbles: true, composed: true }))`,
+    );
+    await drawn();
+    return presses();
+  };
+  same(await click(1), [], 'a click a pointer made is still of that press');
+  same(await click(0), ['tap column'], 'one no pointer made is a tap');
+  await touch('touchStart', [{ x: 20, y: 20 }]);
+  await touch('touchEnd', []);
+  await wait(200);
+  same(await click(1), ['tap column'], 'a press outside the view ends that');
   const frames = await evaluate<number[]>(`frames`);
   check(
     frames.every((top, i) => i === 0 || top >= frames[i - 1]! - 1),

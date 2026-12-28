@@ -176,7 +176,7 @@ function beginRouted(message: EventMessage, timestamp: number): boolean {
         facts.pageX,
         facts.pageY,
         message.afterLongPress === true,
-        false,
+        message.press === cardHost.scrolledPress(),
         timestamp,
       );
     case 'pointer':

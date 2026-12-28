@@ -601,10 +601,11 @@ Both messages carry the facts `press`: the point from the `<lynx-view-exp>`, fro
 browser's viewport and from its document. The message of the `click` that ends a
 press a `longpress` was posted for has `afterLongPress`. The engine keeps whether a
 listener on the path heard the last `longpress` (`DispatchStack::admits_press`), and
-dispatches no `tap` when both hold. Both messages have `afterScroll` when the
-press scrolled something or stopped it, and then neither is dispatched. A
-`click` of the keyboard or of
-`HTMLElement.click()` is never marked.
+dispatches no `tap` when both hold. Both messages have the number of their
+press (`press`), as `pointerDown` and `pointerMove` do. The Worker keeps the
+number of the last press that scrolled something or stopped it, one for all
+cards, and dispatches neither message of that press. A `click` of the keyboard or
+of `HTMLElement.click()` has no number and is never marked.
 
 **Scrolling.** The engine scrolls; the browser shows. Every scroll container is
 a real one in the page, whose `scrollLeft` and `scrollTop` the engine writes, so

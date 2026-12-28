@@ -73,6 +73,9 @@ import {
 /** The longest wait `setTimeout` takes; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
 
+/** The bit of the engine's answer to a press that scrolled something or stopped it (`src/binding/scroll.rs`). */
+const SCROLLED = 2;
+
 const { natives, post } = cardHost;
 
 let engine: Engine | undefined;
@@ -386,7 +389,8 @@ function handle(message: Queued): void | Promise<void> {
       live().setMouseDragScrolls(message.scrolls);
       return;
     case 'pointerDown':
-      scrollBy(
+      pressBy(
+        message.press,
         live().pointerDown(
           message.target,
           message.pointer,
@@ -395,18 +399,19 @@ function handle(message: Queued): void | Promise<void> {
           message.y,
           message.time,
           message.prevented,
-        ) !== 0,
+        ),
       );
       return;
     case 'pointerMove':
-      scrollBy(
+      pressBy(
+        message.press,
         live().pointerMove(
           message.pointer,
           message.x,
           message.y,
           message.time,
           message.prevented,
-        ) !== 0,
+        ),
       );
       return;
     case 'pointerEnd':
@@ -465,6 +470,12 @@ function handle(message: Queued): void | Promise<void> {
 /** What an input event moved is drawn in the next frame; one the engine had no use for draws nothing. */
 function scrollBy(used: boolean): void {
   if (used) requestFrame();
+}
+
+/** Takes the engine's answer to a pointer of the page's press number `press`. */
+function pressBy(press: number, answer: number): void {
+  if ((answer & SCROLLED) !== 0) cardHost.pressScrolled(press);
+  scrollBy(answer !== 0);
 }
 
 const request: CardProgram['request'] = (call, ...args) => {

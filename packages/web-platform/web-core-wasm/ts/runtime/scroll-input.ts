@@ -29,6 +29,12 @@
 // listeners are of the bubble phase, so the inner view hears it first, and an
 // event over a container of its own is kept in `taken` for the outer one to
 // leave. Any other is the outer view's, at the frame's node.
+//
+// A press that scrolled something, or stopped it, makes no `tap` and no
+// `longpress`, in the view it was in and in every one around that. Only the
+// engine's Worker knows which press did, so the presses have numbers, which
+// the messages name. A press is over for this at the next primary `pointerdown`
+// anywhere, also one no view is told of.
 
 import { SCROLLS_ATTRIBUTE } from '../engine-layout.ts';
 import { toMessageTime } from '../shared/message-time.ts';
@@ -49,6 +55,24 @@ const DURING = ['pointermove', 'pointerup', 'pointercancel'] as const;
 const CAPTURE = { capture: true, passive: true };
 
 const taken = new WeakSet<Event>();
+let press = 1;
+
+function nextPress(event: PointerEvent): void {
+  if (!event.isPrimary) return;
+  press += 1;
+  document.removeEventListener('pointerdown', nextPress, CAPTURE);
+}
+
+/** The number of the last press, for a message the engine may scroll by; the next press gets another. */
+function scrollingPress(): number {
+  document.addEventListener('pointerdown', nextPress, CAPTURE);
+  return press;
+}
+
+/** The number of the last press. Only a press the engine may scroll by surely has one of its own; the others may share theirs. */
+export function lastPress(): number {
+  return press;
+}
 
 /** Whether a control the browser runs has something of its own to scroll at `event`. */
 function overScrollingControl(event: Event): boolean {
@@ -143,6 +167,7 @@ export class ScrollInput {
     if (claimedAxes(this.#elementOf(target)) !== '') taken.add(event);
     this.#send({
       type: 'pointerDown',
+      press: scrollingPress(),
       target,
       pointer: event.pointerId,
       pointerType: event.pointerType,
@@ -168,6 +193,7 @@ export class ScrollInput {
     }
     this.#send({
       type: 'pointerMove',
+      press: scrollingPress(),
       pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,

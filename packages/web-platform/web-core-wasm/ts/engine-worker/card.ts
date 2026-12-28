@@ -46,6 +46,9 @@ import { createScope } from './scope.ts';
 /** What the engine of a closed card answers a call with. */
 export const CLOSED: Error = new Error('the card is closed');
 
+/** The last press that scrolled something or stopped it: a press is the page's, and frames share it. The page counts from 1. */
+let scrolledPress = 0;
+
 type Send = (message: EngineToMain, transfer: Transferable[]) => void;
 
 function transferOf(message: EngineToMain): Transferable[] {
@@ -123,6 +126,10 @@ export class Card {
       },
       loadFonts: (aliases) => this.#running().loadFonts(aliases),
       fontFile: (alias) => this.#running().fontFile(alias),
+      pressScrolled: (press) => {
+        scrolledPress = Math.max(scrolledPress, press);
+      },
+      scrolledPress: () => scrolledPress,
       checkFinish: (duration, iterations) =>
         this.#running().checkFinish(duration, iterations),
       background: () => this.#afterStart().background,

@@ -109,6 +109,10 @@ export interface CardHost {
   modulesLoaded(): Promise<void>;
   /** The page's main-thread module `name`, `undefined` when there is none. */
   mainThreadModule(name: string): unknown;
+  /** Notes that the press of that number scrolled something or stopped it, for every card. */
+  pressScrolled(press: number): void;
+  /** The last press that did, in whichever card. */
+  scrolledPress(): number;
   /** `Engine.checkFinish`, the one function of the glue that needs no engine. */
   checkFinish(duration: number, iterations: number): string | undefined;
   /** Answers a call of an inspector; the Worker has imported what does before it hands the program such a request. */

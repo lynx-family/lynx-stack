@@ -284,6 +284,11 @@ export interface EventMessage {
   over?: number | null;
   /** The `click` of the press a `longpress` was posted for: no `tap` when a listener heard that `longpress`. */
   afterLongPress?: true;
+  /**
+   * The press a `longpress`, or a `click` a pointer made, is of: neither is
+   * dispatched when that press scrolled something or stopped it.
+   */
+  press?: number;
 }
 
 /** One scroll container the browser moved, in CSS px: the arguments of `Components::adopt_scroll`. */
@@ -312,6 +317,8 @@ export interface MouseDragScrollMessage {
 /** A press the engine may scroll by (`scroll-input.ts`), with the members of its `pointerdown`. */
 export interface PointerDownMessage {
   type: 'pointerDown';
+  /** The number of the press, from 1: the next press of the page after this message has a greater one. */
+  press: number;
   target: number;
   pointer: number;
   pointerType: string;
@@ -324,6 +331,8 @@ export interface PointerDownMessage {
 /** A move of the pointer of the last `pointerDown`. */
 export interface PointerMoveMessage {
   type: 'pointerMove';
+  /** The number of the page's last press. */
+  press: number;
   pointer: number;
   x: number;
   y: number;

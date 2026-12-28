@@ -93,8 +93,8 @@ import {
 import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
-import { LongPress } from './long-press.ts';
-import { ScrollInput } from './scroll-input.ts';
+import { LongPress, madeByPointer } from './long-press.ts';
+import { lastPress, ScrollInput } from './scroll-input.ts';
 import { MediaElements } from './media-elements.ts';
 import { PictureLoader } from './picture-loader.ts';
 import { TextFields } from './text-fields.ts';
@@ -260,7 +260,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           };
       },
       (message) => {
-        this.#post(message);
+        this.#post({ ...message, press: lastPress() });
       },
     );
     this.#scrollInput = new ScrollInput(
@@ -1060,6 +1060,9 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       ...(over === undefined ? {} : { over }),
       ...(event.type === 'click' && this.#longPress.endsWith(event)
         ? { afterLongPress: true }
+        : {}),
+      ...(event.type === 'click' && madeByPointer(event)
+        ? { press: lastPress() }
         : {}),
     });
   };
