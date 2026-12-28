@@ -26,10 +26,10 @@ use super::single_axis::{
 };
 use super::util::{
   Axis, BaselineSet, ItemGeometry, OrderedItem, PendingLayoutItem, ResolvedContainerBox,
-  accumulate_scrollable_overflow, apply_border_box_ratio, axis_has_intrinsic_style,
-  axis_sizing_is_stable, clamp, clamp_axis, container_content_independence,
-  debug_assert_tree_order, edges_depend_on_inline_basis, fit_content_size, is_scroll_container,
-  mirror_ratio_definiteness, normalize_content_alignment,
+  accumulate_scrollable_overflow, apply_border_box_ratio, apply_box_sizing,
+  axis_has_intrinsic_style, axis_sizing_is_stable, clamp, clamp_axis,
+  container_content_independence, debug_assert_tree_order, edges_depend_on_inline_basis,
+  fit_content_size, is_scroll_container, mirror_ratio_definiteness, normalize_content_alignment,
   normalize_item_alignment_with_last_baseline, own_scrollable_overflow, padding_box_end,
   ratio_project, relative_offset, resolve_container_box, resolve_gap, resolve_gap_axis,
   resolve_insets, resolve_item_geometry, resolve_max_sizes, resolve_size, resolve_style_size,
@@ -299,6 +299,28 @@ where
     {
       axes.main.set_size(&mut geometry.max_size, None);
     }
+    if axes
+      .main
+      .size(resolve_size(style.size(), container_inner_size))
+      .is_none()
+      && axes.cross.size(geometry.preferred_size).is_some()
+    {
+      let inset = geometry.box_floor();
+      let cross = axes.cross.size(geometry.preferred_size).map(|cross| {
+        clamp_axis(
+          cross,
+          axes.cross.size(geometry.min_size),
+          axes.cross.size(geometry.max_size),
+          axes.cross.size(inset),
+        )
+      });
+      geometry.preferred_size = apply_border_box_ratio(
+        axes.main.pack(None, cross),
+        geometry.aspect_ratio,
+        geometry.box_sizing,
+        inset,
+      );
+    }
   }
   let direction = style.direction();
   let relative_offset = if style.position() == PositionProperty::Relative {
@@ -364,6 +386,8 @@ where
   cross_inset: f32,
   cross_min: Option<f32>,
   cross_max: Option<f32>,
+  used_cross: f32,
+  aspect_ratio: Option<f32>,
   box_sizing: box_sizing::T,
   values: [f32; 3],
   measured: u8,
@@ -385,8 +409,23 @@ where
     let container_inner_size = container.size;
     let inset_size = item.box_floor();
     let cross_inset = axes.cross.size(inset_size);
-    let cross_min = axes.cross.size(item.min_size);
-    let cross_max = axes.cross.size(item.max_size);
+    let (mut min_size, mut max_size) = (item.min_size, item.max_size);
+    let aspect_ratio = item.aspect_ratio.filter(|_| {
+      let style = tree.style(item.key.node);
+      min_size = apply_box_sizing(
+        resolve_size(style.min_size(), container_inner_size),
+        item.box_sizing,
+        inset_size,
+      );
+      max_size = apply_box_sizing(
+        resolve_max_sizes(style.max_size(), container_inner_size),
+        item.box_sizing,
+        inset_size,
+      );
+      !style.aspect_ratio().auto || style.natural_size().height.is_none()
+    });
+    let cross_min = axes.cross.size(min_size);
+    let cross_max = axes.cross.size(max_size);
     let mut cross_is_stretched = false;
     let cross_preferred = axes
       .cross
@@ -445,6 +484,8 @@ where
       cross_inset,
       cross_min,
       cross_max,
+      used_cross: 0.0,
+      aspect_ratio,
       box_sizing: item.box_sizing,
       values: [0.0; 3],
       measured: 0,
@@ -463,18 +504,18 @@ where
   fn measure(&mut self, available_main: AvailableSpace) -> f32 {
     let axes = self.axes;
     let cross_is_bounded = axes.cross.size(self.known_dimensions).is_none()
-      && (self.cross_min.is_some() || self.cross_max.is_some());
+      && (self.aspect_ratio.is_some() || self.cross_min.is_some() || self.cross_max.is_some());
     if !cross_is_bounded {
       let size = self.measure_at(self.known_dimensions, available_main, axes.main.requested());
       return axes.main.size(size);
     }
     let size = self.measure_at(self.known_dimensions, available_main, RequestedAxis::Both);
     let cross = axes.cross.size(size);
-    let used_cross = clamp_axis(cross, self.cross_min, self.cross_max, self.cross_inset);
-    if used_cross == cross {
+    self.used_cross = clamp_axis(cross, self.cross_min, self.cross_max, self.cross_inset);
+    if self.used_cross == cross || (self.aspect_ratio.is_some() && axes.main == Axis::Horizontal) {
       return axes.main.size(size);
     }
-    let known = axes.main.pack(None, Some(used_cross));
+    let known = axes.main.pack(None, Some(self.used_cross));
     axes
       .main
       .size(self.measure_at(known, available_main, axes.main.requested()))
@@ -502,6 +543,40 @@ where
       requested,
     )
     .size
+  }
+
+  fn main_from_cross(&self, ratio: f32, cross: f32) -> f32 {
+    ratio_project(
+      cross,
+      ratio,
+      self.axes.cross == Axis::Horizontal,
+      self.box_sizing,
+      self.cross_inset,
+      self.main_inset,
+    )
+  }
+
+  fn within_cross_limits(&self, content: f32) -> f32 {
+    self.aspect_ratio.map_or(content, |ratio| {
+      clamp(
+        content,
+        self
+          .cross_min
+          .map(|cross| self.main_from_cross(ratio, cross)),
+        self
+          .cross_max
+          .map(|cross| self.main_from_cross(ratio, cross)),
+      )
+    })
+  }
+
+  fn automatic_main(&self, content: f32) -> f32 {
+    match self.aspect_ratio {
+      Some(ratio) if self.axes.main == Axis::Vertical && self.known_dimensions.width.is_none() => {
+        self.main_from_cross(ratio, self.used_cross)
+      }
+      _ => self.within_cross_limits(content),
+    }
   }
 
   fn probe(&mut self, slot: usize, available_main: AvailableSpace) -> f32 {
@@ -738,11 +813,12 @@ fn determine_flex_base_sizes<'tree, T>(
         }
         StyleSize::LengthPercentage(lp) if lp.0.to_percentage().is_none() => probes.max_content(),
         StyleSize::Auto | StyleSize::LengthPercentage(_) => {
-          if available_main == AvailableSpace::MinContent {
+          let content = if available_main == AvailableSpace::MinContent {
             probes.min_content()
           } else {
             probes.max_content()
-          }
+          };
+          probes.automatic_main(content)
         }
         StyleSize::FitContent | StyleSize::Stretch | StyleSize::WebkitFillAvailable => {
           if available_main == AvailableSpace::MinContent {
@@ -773,7 +849,8 @@ fn determine_flex_base_sizes<'tree, T>(
       let transferred_suggestion = (item.aspect_ratio.is_some() && !cross_is_auto)
         .then_some(preferred_main)
         .flatten();
-      let mut content_suggestion = probes.min_content();
+      let content = probes.min_content();
+      let mut content_suggestion = probes.within_cross_limits(content);
       if let Some(transferred) = transferred_suggestion {
         content_suggestion = content_suggestion.max(transferred);
       }
@@ -831,7 +908,10 @@ fn determine_flex_base_sizes<'tree, T>(
         .map(|transferred| main_contribution(item, axes, transferred))
     });
     item.max_content_contribution = if needs_max_content_contribution {
-      content_free.unwrap_or_else(|| main_contribution(item, axes, probes.max_content()))
+      content_free.unwrap_or_else(|| {
+        let content = probes.max_content();
+        main_contribution(item, axes, probes.automatic_main(content))
+      })
     } else {
       0.0
     };
@@ -843,7 +923,10 @@ fn determine_flex_base_sizes<'tree, T>(
     {
       0.0
     } else {
-      content_free.unwrap_or_else(|| main_contribution(item, axes, probes.min_content()))
+      content_free.unwrap_or_else(|| {
+        let content = probes.min_content();
+        main_contribution(item, axes, probes.automatic_main(content))
+      })
     };
     item.target_main = item.hypothetical_main;
   }
@@ -958,7 +1041,7 @@ fn resolve_deferred_min_content_contributions<'tree, T>(
   T::Style<'tree>: FlexboxStyle,
 {
   for item in items.iter_mut().filter(|item| item.min_content_deferred) {
-    let min_content = MainAxisProbes::for_item(
+    let mut probes = MainAxisProbes::for_item(
       tree,
       &mut *state,
       item,
@@ -966,9 +1049,9 @@ fn resolve_deferred_min_content_contributions<'tree, T>(
       container,
       available_space,
       single_line,
-    )
-    .min_content();
-    item.min_content_contribution = main_contribution(item, axes, min_content);
+    );
+    let content = probes.min_content();
+    item.min_content_contribution = main_contribution(item, axes, probes.automatic_main(content));
     item.min_content_deferred = false;
   }
 }
@@ -2714,6 +2797,8 @@ mod tests {
       cross_inset: 0.0,
       cross_min: None,
       cross_max: None,
+      used_cross: 0.0,
+      aspect_ratio: None,
       box_sizing: box_sizing::T::ContentBox,
       values: [0.0; 3],
       measured: 0,

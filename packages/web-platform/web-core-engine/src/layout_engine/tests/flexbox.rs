@@ -4346,3 +4346,92 @@ fn a_wrapping_column_item_is_as_wide_as_its_limited_height_needs() {
     }
   }
 }
+
+#[test]
+fn a_ratio_item_transfers_the_limits_of_its_cross_axis() {
+  let cases = LIMITED_RATIO_LEAVES.into_iter().chain([(
+    Limits::NONE.size(Some(100.0), None).max(Some(50.0), None),
+    Size::new(50.0, 25.0),
+  )]);
+  for (limits, expected) in cases {
+    for flex_direction in [flex_direction::T::Row, flex_direction::T::Column] {
+      for natural in [true, false] {
+        let mut tree = TestTree::default();
+        let item = push_ratio_leaf(&mut tree, limits, PositionProperty::Relative, natural);
+        let container = TestStyle {
+          flex_direction,
+          align_items: items(AlignFlags::START),
+          ..TestStyle::default()
+        };
+        let root = flex_container(&mut tree, container, &[item]);
+        definite_layout(&tree, root, 300.0, 300.0);
+        assert_eq!(
+          tree.layout(item).size,
+          expected,
+          "natural={natural} {flex_direction:?} {limits:?}"
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn an_empty_ratio_item_takes_its_size_from_its_limits() {
+  let cases = [
+    (
+      Limits::NONE.min(None, Some(60.0)).max(Some(50.0), None),
+      Size::new(50.0, 60.0),
+    ),
+    (Limits::NONE.min(None, Some(60.0)), Size::new(120.0, 60.0)),
+    (Limits::NONE.min(Some(60.0), None), Size::new(60.0, 30.0)),
+  ];
+  for (limits, expected) in cases {
+    for flex_direction in [flex_direction::T::Row, flex_direction::T::Column] {
+      for is_leaf in [true, false] {
+        let mut tree = TestTree::default();
+        let style = TestStyle {
+          aspect_ratio: support::ratio(2.0),
+          ..limits.style()
+        };
+        let item = if is_leaf {
+          tree.push_leaf(style, Size::ZERO, None)
+        } else {
+          flex_container(&mut tree, style, &[])
+        };
+        let container = TestStyle {
+          flex_direction,
+          align_items: items(AlignFlags::START),
+          ..TestStyle::default()
+        };
+        let root = flex_container(&mut tree, container, &[item]);
+        let output = perform_layout(&tree, root, Size::NONE, Size::MAX_CONTENT);
+        assert_eq!(
+          (tree.layout(item).size, output.size),
+          (expected, expected),
+          "leaf={is_leaf} {flex_direction:?} {limits:?}"
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn a_ratio_item_keeps_the_natural_ratio_when_its_ratio_is_auto() {
+  for flex_direction in [flex_direction::T::Row, flex_direction::T::Column] {
+    let mut tree = TestTree::default();
+    let mut style = TestStyle {
+      aspect_ratio: support::ratio(1.0),
+      ..TestStyle::default()
+    };
+    style.aspect_ratio.auto = true;
+    let picture = tree.push_picture(style, Size::new(100.0, 50.0));
+    let container = TestStyle {
+      flex_direction,
+      align_items: items(AlignFlags::START),
+      ..TestStyle::default()
+    };
+    let root = flex_container(&mut tree, container, &[picture]);
+    definite_layout(&tree, root, 300.0, 300.0);
+    assert_eq!(tree.layout(picture).size, Size::new(100.0, 50.0));
+  }
+}
