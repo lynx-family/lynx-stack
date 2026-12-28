@@ -10,6 +10,8 @@ Add the `lynx` cargo feature and cut the generated property table down to it.
   upstream key in the `lynx` build.
 - properties.mako.rs: only listed names enter the name map, and a compiled
   property is enabled whatever its servo pref says.
+- A property that is listed only under an alias (`text-stroke*`) also
+  serializes under that alias, because its canonical name does not parse.
 - cascade.rs, style_adjuster.rs, shorthands.rs, mod.rs: code that names a
   property which is not compiled is under `not(feature = "lynx")`.
 
@@ -169,7 +171,7 @@ index 047c3720694f..73436df25eb0 100644
          }
  
 diff --git a/properties/data.py b/properties/data.py
-index bde5c81729a3..20b0c1f05221 100644
+index bde5c81729a3..8c3e377e6e43 100644
 --- a/properties/data.py
 +++ b/properties/data.py
 @@ -125,7 +125,6 @@ PRIORITARY_PROPERTY_DEPENDENCIES = {
@@ -551,7 +553,25 @@ index bde5c81729a3..20b0c1f05221 100644
          self.shorthand_aliases += shorthand.aliases
          self.shorthands.append(shorthand)
          self.shorthands_by_name[name] = shorthand
-@@ -1148,22 +1425,22 @@ def _add_logical_props(data, props):
+@@ -1122,6 +1399,17 @@ class PropertiesData(object):
+     def all_aliases(self):
+         return self.longhand_aliases + self.shorthand_aliases
+ 
++    def serialized_name(self, prop):
++        # The parser of the Lynx build knows a property that is not exposed only
++        # by its exposed aliases. Without one, no author can write the property.
++        if prop.lynx_exposed or not prop.aliases:
++            return prop.name
++        assert len(prop.aliases) == 1, "%r has more than one exposed alias: %r" % (
++            prop.name,
++            [alias.name for alias in prop.aliases],
++        )
++        return prop.aliases[0].name
++
+     def all_properties_and_aliases(self):
+         return (
+             self.longhands
+@@ -1148,22 +1436,22 @@ def _add_logical_props(data, props):
  # These are probably Gecko bugs and should be supported per spec.
  def _remove_common_first_line_and_first_letter_properties(props, engine):
      if engine == "gecko":
@@ -589,7 +609,7 @@ index bde5c81729a3..20b0c1f05221 100644
  
  
  class PropertyRestrictions:
-@@ -1276,10 +1553,10 @@ class PropertyRestrictions:
+@@ -1276,10 +1564,10 @@ class PropertyRestrictions:
  
          # These are probably Gecko bugs and should be supported per spec.
          for prop in PropertyRestrictions.shorthand(data, "border"):
@@ -603,7 +623,7 @@ index bde5c81729a3..20b0c1f05221 100644
  
          _remove_common_first_line_and_first_letter_properties(props, data.engine)
          return props
-@@ -1306,7 +1583,7 @@ class PropertyRestrictions:
+@@ -1306,7 +1594,7 @@ class PropertyRestrictions:
          # ::placeholder can't be SVG text
          props -= PropertyRestrictions.svg_text_properties()
          # Historically ::placeholder's line-height was !important in the UA sheet.
@@ -1053,9 +1073,18 @@ index 1688ed1af0c7..0fe840890dc1 100644
  impl SourcePropertyDeclaration {
      /// Create one with a single PropertyDeclaration.
 diff --git a/properties/properties.mako.rs b/properties/properties.mako.rs
-index d1cae42c3ea8..e0a668391c67 100644
+index d1cae42c3ea8..456e732a7c89 100644
 --- a/properties/properties.mako.rs
 +++ b/properties/properties.mako.rs
+@@ -349,7 +349,7 @@ impl NonCustomPropertyId {
+     pub fn name(self) -> &'static str {
+         static MAP: [&str; property_counts::NON_CUSTOM] = [
+             % for property in data.longhands + data.shorthands + data.all_aliases():
+-            "${property.name}",
++            "${data.serialized_name(property)}",
+             % endfor
+         ];
+         MAP[self.0 as usize]
 @@ -367,8 +367,17 @@ impl NonCustomPropertyId {
      #[inline]
      pub(super) fn enabled_for_all_content(self) -> bool {

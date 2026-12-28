@@ -47,7 +47,7 @@ index fa8dc79f27f5..f82b76716a95 100644
  ignored_when_colors_disabled = true
  spec = "https://drafts.csswg.org/css-color/#color"
 diff --git a/properties/properties.mako.rs b/properties/properties.mako.rs
-index e0a668391c67..5fa0dc6bc98d 100644
+index 456e732a7c89..3fa85be8fcfa 100644
 --- a/properties/properties.mako.rs
 +++ b/properties/properties.mako.rs
 @@ -1847,7 +1847,10 @@ impl ComputedValues {

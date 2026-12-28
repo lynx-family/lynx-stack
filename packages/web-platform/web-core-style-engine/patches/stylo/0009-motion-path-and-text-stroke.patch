@@ -87,39 +87,6 @@ index 4560205f0e60..69505d631ccb 100644
  sub_properties = ["-webkit-text-stroke-width", "-webkit-text-stroke-color"]
  spec = "https://compat.spec.whatwg.org/#the-webkit-text-stroke"
  derive_serialize = true
-diff --git a/values/specified/animation.rs b/values/specified/animation.rs
-index 103f52dfbfc1..7ecec8b46a84 100644
---- a/values/specified/animation.rs
-+++ b/values/specified/animation.rs
-@@ -7,6 +7,8 @@
- use crate::Atom;
- use crate::derives::*;
- use crate::parser::{Parse, ParserContext};
-+#[cfg(feature = "lynx")]
-+use crate::properties::LonghandId;
- use crate::properties::{NonCustomPropertyId, PropertyId, ShorthandId};
- use crate::typed_om::ToTyped;
- use crate::values::generics::animation as generics;
-@@ -41,6 +43,19 @@ impl ToCss for TransitionProperty {
-         W: Write,
-     {
-         match *self {
-+            // The Lynx name table has these properties under their unprefixed aliases only.
-+            #[cfg(feature = "lynx")]
-+            TransitionProperty::NonCustom(id) if id == ShorthandId::WebkitTextStroke.into() => {
-+                dest.write_str("text-stroke")
-+            },
-+            #[cfg(feature = "lynx")]
-+            TransitionProperty::NonCustom(id) if id == LonghandId::WebkitTextStrokeWidth.into() => {
-+                dest.write_str("text-stroke-width")
-+            },
-+            #[cfg(feature = "lynx")]
-+            TransitionProperty::NonCustom(id) if id == LonghandId::WebkitTextStrokeColor.into() => {
-+                dest.write_str("text-stroke-color")
-+            },
-             TransitionProperty::NonCustom(ref id) => id.to_css(dest),
-             TransitionProperty::Custom(ref name) => {
-                 dest.write_str("--")?;
 diff --git a/values/specified/motion.rs b/values/specified/motion.rs
 index db8a19f78b40..cf15c882f314 100644
 --- a/values/specified/motion.rs

@@ -3,9 +3,17 @@
 // LICENSE file in the root directory of this source tree.
 
 // Verifies that the properties in lynx_properties.txt, and the shorthands and
-// longhands related to them, are the ones an author may write.
+// longhands related to them, are the ones an author may write, and that a
+// property serializes under a name that parses to it.
 
-use stylo::properties::PropertyId;
+use std::collections::HashSet;
+
+use stylo::context::QuirksMode;
+use stylo::properties::declaration_block::parse_style_attribute;
+use stylo::properties::{
+  LonghandId, NonCustomPropertyId, PropertyDeclarationBlock, PropertyId, ShorthandId,
+};
+use stylo::stylesheets::{CssRuleType, UrlExtraData};
 
 /// Whether `name` parses as a content-enabled property (the gate every author
 /// stylesheet / CSSOM `setProperty` funnels through).
@@ -156,6 +164,85 @@ fn undocumented_canonical_spellings_do_not_leak_through_aliases() {
     "all",
   ] {
     assert!(!is_content_enabled(name), "`{name}` is not a Lynx spelling");
+  }
+}
+
+#[test]
+fn text_stroke_ids_have_the_names_authors_write() {
+  assert_eq!(ShorthandId::WebkitTextStroke.name(), "text-stroke");
+  assert_eq!(
+    LonghandId::WebkitTextStrokeWidth.name(),
+    "text-stroke-width"
+  );
+  assert_eq!(
+    LonghandId::WebkitTextStrokeColor.name(),
+    "text-stroke-color"
+  );
+  for name in [
+    "-webkit-text-stroke",
+    "-webkit-text-stroke-width",
+    "-webkit-text-stroke-color",
+  ] {
+    assert!(
+      PropertyId::parse_unchecked_for_testing(name).is_err(),
+      "`{name}` must not be in the name table"
+    );
+  }
+}
+
+fn parse_block(css: &str) -> PropertyDeclarationBlock {
+  let url_data = UrlExtraData::from(::url::Url::parse("https://example.com/").unwrap());
+  parse_style_attribute(
+    css,
+    &url_data,
+    None,
+    QuirksMode::NoQuirks,
+    CssRuleType::Style,
+  )
+}
+
+#[test]
+fn text_stroke_declarations_serialize_to_text_that_parses() {
+  for css in [
+    "text-stroke: 1px red;",
+    "text-stroke-width: 2px;",
+    "text-stroke-color: red;",
+  ] {
+    let block = parse_block(css);
+    assert!(!block.is_empty(), "`{css}` must parse");
+    let mut text = String::new();
+    block.to_css(&mut text).unwrap();
+    assert_eq!(text, css);
+    assert_eq!(parse_block(&text).declarations(), block.declarations());
+  }
+}
+
+/// The longhand or shorthand an author selects by writing `name`, if any.
+fn authored_property(name: &str) -> Option<NonCustomPropertyId> {
+  let id = PropertyId::parse_enabled_for_all_content(name).ok()?;
+  Some(id.non_custom_id()?.unaliased())
+}
+
+#[test]
+fn every_authorable_property_has_a_name_that_parses_to_it() {
+  // A property without any name that parses is internal storage or UA-only.
+  let authorable: HashSet<_> = NonCustomPropertyId::iter()
+    .map(NonCustomPropertyId::name)
+    .chain(lynx_property_seeds())
+    .filter_map(authored_property)
+    .collect();
+  for name in lynx_property_seeds() {
+    assert!(authored_property(name).is_some(), "`{name}`");
+  }
+  for id in &authorable {
+    let name = id.name();
+    assert_eq!(authored_property(name), Some(*id), "`{name}`");
+    for longhand in id.as_shorthand().iter().flat_map(|id| id.longhands()) {
+      assert!(
+        authorable.contains(&longhand.into()),
+        "`{longhand:?}`, a longhand of `{name}`"
+      );
+    }
   }
 }
 

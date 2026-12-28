@@ -90,7 +90,7 @@ index b30b25a81263..6d636e2bb33c 100644
  gecko_pref = "layout.css.scroll-driven-animations.enabled"
  spec = "https://drafts.csswg.org/scroll-animations-1/#timeline-scope"
 diff --git a/properties/properties.mako.rs b/properties/properties.mako.rs
-index 5fa0dc6bc98d..7ba135f75a08 100644
+index 3fa85be8fcfa..ede01eb48928 100644
 --- a/properties/properties.mako.rs
 +++ b/properties/properties.mako.rs
 @@ -1531,7 +1531,6 @@ pub mod style_structs {
@@ -2037,10 +2037,10 @@ index 4217c9f141a0..77108e9db886 100644
                      Ok(())
                  } else {
 diff --git a/values/specified/animation.rs b/values/specified/animation.rs
-index 7ecec8b46a84..666c7a0b49da 100644
+index 103f52dfbfc1..78be00af9686 100644
 --- a/values/specified/animation.rs
 +++ b/values/specified/animation.rs
-@@ -175,11 +175,34 @@ impl TransitionBehavior {
+@@ -160,11 +160,34 @@ impl TransitionBehavior {
  /// A specified value for the `animation-duration` property.
  pub type AnimationDuration = generics::GenericAnimationDuration<Time>;
  
@@ -2078,7 +2078,7 @@ index 7ecec8b46a84..666c7a0b49da 100644
              return Ok(Self::auto());
          }
  
-@@ -602,6 +625,15 @@ impl TimelineIdent {
+@@ -587,6 +610,15 @@ impl TimelineIdent {
      pub fn is_none(&self) -> bool {
          self.0.is_empty()
      }

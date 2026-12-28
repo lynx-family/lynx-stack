@@ -19,7 +19,7 @@ swiper, viewpager, refresh-view, scroll-coordinator and list set them.
 License: MPL-2.0, as the files it changes.
 
 diff --git a/properties/data.py b/properties/data.py
-index 20b0c1f05221..4250b4f35c52 100644
+index 8c3e377e6e43..0edf978836c6 100644
 --- a/properties/data.py
 +++ b/properties/data.py
 @@ -1209,7 +1209,7 @@ class PropertiesData(object):
