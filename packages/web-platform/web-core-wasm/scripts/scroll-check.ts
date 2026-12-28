@@ -31,7 +31,7 @@ import {
   touch,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+import { ENGINE_TAP, inEngine, tapEngineWorkers } from './engine-tap.ts';
 
 const card = (body: string): Uint8Array => {
   const encoded = encodeLynxXML(
@@ -859,6 +859,7 @@ const shared = {
   },
   metrics: { width: 400, height: 600 },
   prepare: async (): Promise<void> => {
+    await tapEngineWorkers();
     await session.send('Emulation.setTouchEmulationEnabled', {
       enabled: true,
       maxTouchPoints: 1,

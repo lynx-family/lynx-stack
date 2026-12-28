@@ -29,7 +29,7 @@ import {
   touch,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+import { ENGINE_TAP, inEngine, tapEngineWorkers } from './engine-tap.ts';
 
 /** Longer than the time of a long press, and shorter. */
 const LONG_MS = 600;
@@ -409,5 +409,6 @@ await runCheckPage({
     return text && { text, type: 'application/octet-stream' };
   },
   metrics: { width: 800, height: 600 },
+  prepare: tapEngineWorkers,
   run,
 });

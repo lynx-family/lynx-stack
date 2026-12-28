@@ -2,144 +2,223 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// What the checks see of a view's engine: its program, which runs in a hidden
-// frame of the view (`ts/runtime/engine-realm.ts`), and its `Engine`, one of
-// the page's WebAssembly instance (`ts/runtime/engine-instance.ts`).
+// What the checks see of a view's engine, which runs in the page's one engine
+// Worker (`ts/engine-worker/`). The shipped program has nothing for it: both
+// halves replace functions of the browser before the program runs.
 //
 // `ENGINE_TAP` is script text for a check's page, run before the client entry
-// is imported. It keeps one record per engine in `window.engines`, in the
-// order the views started: the view, its frame, and the messages of both
-// directions as they are delivered; the page's call of the card's disposal is
-// written there as `dispose`, and its return as `disposed`. The program leaves one function on the
-// frame's global, which the runtime reads in the frame's `load` event; the tap
-// replaces it in a capture listener of that event. A check that
-// has to look at a message before it is handled defines `engineReceived` or
-// `engineSent`.
+// is imported. It replaces `Worker` and so sees the Worker's channel. It keeps
+// one record per card in `window.engines`, in the order the views started: the
+// `view`, the number of its `card`, the `worker`, and the messages of both
+// directions, `sent` to the engine and `received` from it; the last sent is
+// `close`. A check that has to look at a message before it is handled defines
+// `engineReceived` or `engineSent`. `deliver` hands the page a message as if the
+// card had sent it, and `deliverToEngine` sends the card one. A record's view is
+// the one whose size is observed next after the card's `open`, which the view's
+// constructor does in the same call.
 //
-// `window.instances` has the exports of each WebAssembly instance the page
-// made, and `window.fontFiles` how many font files were copied into each. The
-// glue is given exports that pass each call on an `Engine` (their first
-// argument is its pointer) to its record's `exports`, so a check can count,
-// replace or break the calls of one view. A record has the number of its
-// `instance`, `pointer`, and `freed`, how often its engine was freed, and the
-// `engine` itself, for the layout of a node that has no element, and `calls`,
-// what the page calls of the card's realm (`RealmCalls`).
+// `tapEngineWorkers` is called in a check's `prepare`. Every Worker then waits
+// as it starts, and `WORKER_TAP` is evaluated in the engine's over the DevTools
+// protocol before its program runs. It leaves `tap` on the Worker's global:
 //
-// `inEngine` evaluates an expression in the engine's realm.
+// - `tap.scopes`: each card's scope, by the card's number. The program marks a
+//   scope by defining `globalThis` on it, in the call that handles `open`.
+// - `tap.instances`: the exports of each WebAssembly instance; `tap.fontFiles`:
+//   how many font files were copied into each.
+// - `tap.engines`: a record per `Engine`, in the order they were made: the
+//   number of its `instance`, its `pointer`, `ticks`, `freed` (how often it was
+//   freed), its `card`, which is known once it has flushed (the flush a card
+//   posts is what the last call of the glue returned), and `exports`, which each
+//   call on this engine goes through, so a check can count, replace or break
+//   the calls of one view.
+// - `tap.late`: the calls made on an engine that was freed already.
+// - `tap.handle(record)`: an `Engine` of the glue over the record's pointer, to
+//   read the layout of a node that has no element.
+//
+// `inEngine` evaluates an expression in a card's scope, `inWorker` in the
+// Worker, and `engineRecord` is the expression of a view's record there.
 
-import { evaluate } from './chrome-check.ts';
+import type { DevToolsEvent } from './chrome.ts';
+import { evaluate, lynxViewTag, session } from './chrome-check.ts';
 
-export const ENGINE_TAP = String.raw`
+export const ENGINE_TAP: string = String.raw`
 window.engines = []
-window.instances = []
-window.fontFiles = []
-let creating
-function recordCalls(record, exports, instance, pointer) {
-  record.instance = instance
-  record.pointer = pointer
-  record.exports = {
-    ...exports,
-    engine_tick(...values) {
-      record.ticks += 1
-      return exports.engine_tick(...values)
-    },
-    __wbg_engine_free(...values) {
-      record.freed += 1
-      return exports.__wbg_engine_free(...values)
-    },
-  }
-}
-const { instantiate } = WebAssembly
-WebAssembly.instantiate = async (...given) => {
-  const { exports } = await instantiate.apply(WebAssembly, given)
-  const index = instances.push(exports) - 1
-  const records = new Map()
-  const tapped = {
-    ...exports,
-    fontfile_new(...bytes) {
-      fontFiles[index] += 1
-      return exports.fontfile_new(...bytes)
-    },
-  }
-  fontFiles[index] = 0
-  for (const [name, call] of Object.entries(exports)) {
-    if (!name.startsWith('engine_') && name !== '__wbg_engine_free') continue
-    tapped[name] = (pointer, ...values) => (records.get(pointer)?.exports[name] ?? call)(pointer, ...values)
-  }
-  tapped.engine_new = (...viewport) => {
-    const pointer = exports.engine_new(...viewport)
-    records.delete(pointer)
-    if (creating !== undefined) {
-      recordCalls(creating, exports, index, pointer)
-      records.set(pointer, creating)
+{
+  let opened
+  const { observe } = ResizeObserver.prototype
+  ResizeObserver.prototype.observe = function (target, ...rest) {
+    if (opened !== undefined && target.localName === '${lynxViewTag}') {
+      opened.view = target
+      opened = undefined
     }
-    return pointer
+    return observe.call(this, target, ...rest)
   }
-  const free = tapped.__wbg_engine_free
-  tapped.__wbg_engine_free = (pointer, ...values) => {
-    free(pointer, ...values)
-    records.delete(pointer)
-  }
-  return { module: given[0], instance: { exports: tapped } }
-}
-const appendChild = Node.prototype.appendChild
-Node.prototype.appendChild = function (child) {
-  if (child instanceof HTMLIFrameElement && child.srcdoc.includes('/dist/engine-realm/')) {
-    const record = { view: this.host, frame: child, engine: undefined, sent: [], received: [], ticks: 0, exports: undefined, instance: undefined, pointer: undefined, freed: 0, deliver: undefined, deliverToEngine: undefined, calls: undefined }
-    engines.push(record)
-    child.addEventListener('load', () => tapEngine(record, child.contentWindow), { capture: true, once: true })
-  }
-  return appendChild.call(this, child)
-}
-function tapEngine(record, realm) {
-  const { connectEngine } = realm
-  realm.connectEngine = (page) => {
-    record.deliver = page.post
-    const { receive, calls } = connectEngine({
-      ...page,
-      post(message) {
-        record.received.push(message)
-        window.engineReceived?.(record, message)
-        page.post(message)
-      },
-      createEngine(...viewport) {
-        creating = record
-        try {
-          return record.engine = page.createEngine(...viewport)
-        } finally {
-          creating = undefined
-        }
-      },
+  const tapWorker = (worker) => {
+    const cards = new Map()
+    worker.addEventListener('message', ({ data: { card, message } }) => {
+      const record = cards.get(card)
+      if (record === undefined) return
+      record.received.push(message)
+      window.engineReceived?.(record, message)
     })
-    record.calls = calls
-    record.deliverToEngine = (message) => {
-      record.sent.push(message)
-      window.engineSent?.(record, message)
-      receive(message)
+    const post = worker.postMessage
+    worker.postMessage = function (data, ...rest) {
+      if ('font' in data) return post.call(this, data, ...rest)
+      const { card, message } = data
+      if (message.type === 'open') {
+        opened = {
+          view: undefined, card, worker, sent: [], received: [],
+          deliver: (message) => worker.dispatchEvent(new MessageEvent('message', { data: { card, message } })),
+          deliverToEngine: (message) => worker.postMessage({ card, message }),
+        }
+        cards.set(card, opened)
+        engines.push(opened)
+      } else {
+        const record = cards.get(card)
+        record.sent.push(message)
+        window.engineSent?.(record, message)
+      }
+      return post.call(this, data, ...rest)
     }
-    return {
-      receive: record.deliverToEngine,
-      calls: {
-        ...calls,
-        dispose() {
-          const message = { type: 'dispose' }
-          record.sent.push(message)
-          window.engineSent?.(record, message)
-          calls.dispose()
-          record.received.push({ type: 'disposed' })
-        },
-      },
+  }
+  window.Worker = class extends Worker {
+    constructor(url, options) {
+      super(url, options)
+      if (String(url).includes('/dist/engine-worker/')) tapWorker(this)
     }
   }
 }
 window.engineOf = (id) => engines.findLast(({ view }) => view === document.getElementById(id))
 `;
 
-/** The value of `expression` in the realm of the engine of the view with this id. */
-export function inEngine<T>(expression: string, view = 'view'): Promise<T> {
-  return evaluate<T>(
-    `engineOf(${JSON.stringify(view)}).frame.contentWindow.eval(${
-      JSON.stringify(expression)
-    })`,
+const WORKER_TAP = String.raw`
+{
+  const scopes = new Map(), instances = [], fontFiles = [], engines = []
+  let opened, last
+  self.tap = {
+    scopes, instances, fontFiles, engines, late: 0,
+    engineOf: (card) => engines.findLast((record) => record.card === card),
+    run: (card, text) => new Function('scope', 'text', 'with (scope) { return eval(text) }')(scopes.get(card), text),
+    async handle({ instance, pointer }) {
+      const { Engine } = await import(new URL('../engine/web_core_wasm.js?instance=' + (instance + 1), location.href))
+      return Object.assign(Object.create(Engine.prototype), { __wbg_ptr: pointer })
+    },
+  }
+  self.addEventListener('message', ({ data: { card, message } }) => { if (message?.type === 'open') opened = card })
+  const { defineProperty } = Object
+  Object.defineProperty = (target, name, descriptor) => {
+    if (name === 'globalThis' && descriptor.value === target) scopes.set(opened, target)
+    return defineProperty(target, name, descriptor)
+  }
+  const post = self.postMessage
+  self.postMessage = function (data, ...rest) {
+    if (data?.message?.type === 'flush' && last !== undefined) last.card ??= data.card
+    return post.call(self, data, ...rest)
+  }
+  const { instantiate } = WebAssembly
+  WebAssembly.instantiate = async (module, imports) => {
+    const { exports } = await instantiate.call(WebAssembly, module, imports)
+    const instance = instances.push(exports) - 1
+    const live = new Map()
+    fontFiles[instance] = 0
+    const tapped = {
+      ...exports,
+      fontfile_new(...bytes) {
+        fontFiles[instance] += 1
+        return exports.fontfile_new(...bytes)
+      },
+    }
+    for (const name of Object.keys(exports)) {
+      if (!name.startsWith('engine_') && name !== '__wbg_engine_free') continue
+      // The one static function of Engine.
+      if (name === 'engine_checkFinish') continue
+      tapped[name] = (pointer, ...values) => {
+        const record = live.get(pointer)
+        if (record === undefined) {
+          tap.late += 1
+          return exports[name](pointer, ...values)
+        }
+        last = record
+        return record.exports[name](pointer, ...values)
+      }
+    }
+    tapped.engine_new = (...viewport) => {
+      const pointer = exports.engine_new(...viewport)
+      const record = {
+        instance, pointer, ticks: 0, freed: 0, card: undefined,
+        exports: {
+          ...exports,
+          engine_tick(...values) {
+            record.ticks += 1
+            return exports.engine_tick(...values)
+          },
+          __wbg_engine_free(...values) {
+            record.freed += 1
+            live.delete(pointer)
+            return exports.__wbg_engine_free(...values)
+          },
+        },
+      }
+      live.set(pointer, record)
+      engines.push(record)
+      return pointer
+    }
+    return { module, instance: { exports: tapped } }
+  }
+}
+`;
+
+/** The engine Workers that live, by DevTools session, in the order they started. */
+export const engineWorkers: string[] = [];
+
+async function attached({ method, params }: DevToolsEvent): Promise<void> {
+  const id = params['sessionId'] as string;
+  if (method === 'Target.detachedFromTarget') {
+    const at = engineWorkers.indexOf(id);
+    if (at !== -1) engineWorkers.splice(at, 1);
+  }
+  if (method !== 'Target.attachedToTarget') return;
+  const { url } = params['targetInfo'] as { url: string };
+  if (url.includes('/dist/engine-worker/')) {
+    engineWorkers.push(id);
+    await evaluate(WORKER_TAP, id);
+  }
+  await session.send('Runtime.runIfWaitingForDebugger', {}, id);
+}
+
+/** Attaches to every Worker the page starts from now on, and taps the engine's. */
+export async function tapEngineWorkers(): Promise<void> {
+  engineWorkers.length = 0;
+  session.listen((event) => {
+    // A Worker that ends as it starts has no session to answer.
+    attached(event).catch(() => undefined);
+  });
+  await session.send('Target.setAutoAttach', {
+    autoAttach: true,
+    waitForDebuggerOnStart: true,
+    flatten: true,
+  });
+}
+
+/** The value of `expression` in the page's engine Worker, the first that lives. */
+export function inWorker<T>(expression: string): Promise<T> {
+  return evaluate<T>(expression, engineWorkers[0]);
+}
+
+const cardOf = (view: string): Promise<number> =>
+  evaluate<number>(`engineOf(${JSON.stringify(view)}).card`);
+
+/** The value of `expression` in the scope of the card of the view with this id. */
+export async function inEngine<T>(
+  expression: string,
+  view = 'view',
+): Promise<T> {
+  return inWorker<T>(
+    `tap.run(${String(await cardOf(view))}, ${JSON.stringify(expression)})`,
   );
+}
+
+/** What `inWorker` finds the engine record of the view with this id by. */
+export async function engineRecord(view = 'view'): Promise<string> {
+  return `tap.engineOf(${String(await cardOf(view))})`;
 }

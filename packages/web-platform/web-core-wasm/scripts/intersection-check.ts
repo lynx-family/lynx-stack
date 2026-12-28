@@ -27,7 +27,7 @@ import {
   session,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP, inEngine } from './engine-tap.ts';
+import { ENGINE_TAP, inEngine, tapEngineWorkers } from './engine-tap.ts';
 
 const MAIN = `
 globalThis.els = {}
@@ -355,12 +355,13 @@ async function run(): Promise<void> {
   await sleep(300);
   same(
     await evaluate(
-      `[last.sent.filter(({ type }) => type === 'intersections').length > 0, last.sent.slice(ended[0]).filter(({ type }) => type === 'intersections').length, [...new Set(last.received.slice(ended[1]).map(({ type }) => type))].sort(), errors]`,
+      `[last.sent.filter(({ type }) => type === 'intersections').length > 0, last.sent.slice(ended[0]).filter(({ type }) => type === 'intersections').length, last.sent.at(-1).type, [...new Set(last.received.slice(ended[1]).map(({ type }) => type))], errors]`,
     ),
     [
       true,
       0,
-      ['disposed', 'dropIntersectionObserver'],
+      'close',
+      ['dropIntersectionObserver'],
       [],
     ],
     'a view removed with observers live drops them and is sent no entry',
@@ -379,11 +380,7 @@ await runCheckPage({
     : undefined),
   prepare: async () => {
     session.listen(watchWorkers);
-    await session.send('Target.setAutoAttach', {
-      autoAttach: true,
-      waitForDebuggerOnStart: false,
-      flatten: true,
-    });
+    await tapEngineWorkers();
   },
   run,
 });
