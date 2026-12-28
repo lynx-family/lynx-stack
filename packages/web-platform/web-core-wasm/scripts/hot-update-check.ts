@@ -26,7 +26,7 @@ import {
   session,
   waitFor,
 } from './chrome-check.ts';
-import { ENGINE_TAP } from './engine-tap.ts';
+import { ENGINE_TAP, tapEngineWorkers } from './engine-tap.ts';
 
 const LISTENER = readFileSync(
   new URL(
@@ -171,18 +171,13 @@ window.revoked = 0
 const { revokeObjectURL } = URL
 URL.revokeObjectURL = (url) => { revoked += 1; revokeObjectURL.call(URL, url) }
 await import('/dist/client/index.js')
-window.replacements = 0
+window.replacements = () => engineOf('view').sent.filter(({ type, call }) => type === 'request' && call === 'replaceEntrySheet').length
 window.openCard = () => new Promise((resolve) => {
   const view = document.createElement('${lynxViewTag}')
   view.id = 'view'
   view.style.cssText = 'display: flex; width: 300px; height: 300px'
   view.url = '/card.web.bundle'
-  view.addEventListener('load', () => {
-    const { exports } = engineOf('view')
-    const { engine_replaceEntrySheet } = exports
-    exports.engine_replaceEntrySheet = (...values) => { replacements += 1; return engine_replaceEntrySheet(...values) }
-    resolve()
-  }, { once: true })
+  view.addEventListener('load', () => { resolve() }, { once: true })
   document.body.append(view)
 })
 window.drawn = () => {
@@ -200,7 +195,7 @@ window.browserRun = (id) => element(id).getAnimations().map((animation) => ({
 window.progress = () => (document.timeline.currentTime - element('still').getAnimations()[0].startTime) / ${DURATION}
 window.fadesTo = (end) => Math.abs(Number(getComputedStyle(element('fade')).opacity) - progress() * end) < 1e-3
 window.growsTo = (end) => Math.abs(element('grow').getBoundingClientRect().width - progress() * end) < 10
-window.counts = () => ({ decodes, replacements, fetches, warnings: logged.warn.length, errors: logged.error.length })
+window.counts = () => ({ decodes, replacements: replacements(), fetches, warnings: logged.warn.length, errors: logged.error.length })
 window.ready = true
 </script>`;
 
@@ -341,7 +336,7 @@ async function run(): Promise<void> {
   same(
     await added(
       () => send([blue], '__Card__', '1000', { '1000': ['1001', '1002'] }),
-      ({ replacements }) => `replacements > ${String(replacements)}`,
+      ({ replacements }) => `replacements() > ${String(replacements)}`,
     ),
     { decodes: 1, replacements: 1 },
     'the three calls of one event replace once and fetch nothing',
@@ -362,7 +357,7 @@ async function run(): Promise<void> {
   same(
     await added(
       () => send([green, yellow]),
-      ({ replacements }) => `replacements > ${String(replacements + 1)}`,
+      ({ replacements }) => `replacements() > ${String(replacements + 1)}`,
     ),
     { decodes: 2, replacements: 2 },
     'two updates of one task both apply, without an entry',
@@ -474,11 +469,7 @@ await runCheckPage({
   html,
   async prepare() {
     session.listen(watchWorkers);
-    await session.send('Target.setAutoAttach', {
-      autoAttach: true,
-      waitForDebuggerOnStart: false,
-      flatten: true,
-    });
+    await tapEngineWorkers();
   },
   serve(url) {
     requested.push(url.pathname);

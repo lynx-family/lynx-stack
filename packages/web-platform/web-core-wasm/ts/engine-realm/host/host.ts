@@ -434,10 +434,21 @@ export function adoptStyleSheet(url: string, shadowRoot?: number): void {
   engine().adoptStyleSheet(resolveAgainst(url, context.baseUrl));
 }
 
+/** What this task asked to replace. */
+let replaced: { bundle: string; entry: string | undefined } | undefined;
+
+/** The hot update runtime calls it once per CSS id of one update, each time with the same bundle, which is one message to the page. */
 export function replaceStyleSheet(
   bundle: string,
   entry: string | undefined,
 ): void {
+  if (replaced?.bundle === bundle && replaced.entry === entry) return;
+  if (replaced === undefined) {
+    natives.queueTask(() => {
+      replaced = undefined;
+    });
+  }
+  replaced = { bundle, entry };
   cardHost.post({ type: 'replaceStyleSheet', bundle, entry });
 }
 
