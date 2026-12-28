@@ -493,6 +493,20 @@ fn a_style_test_depends_on_the_font_size_only_to_compute_a_length() {
     // media() and supports() do not read this element's font.
     ("--f: if(media(width > 1em): 12px; else: 14px)", "12px"),
     ("--f: if(supports(width: 1em): 12px; else: 14px)", "12px"),
+    // A range computes the value of a custom property, which here has no unit
+    // of the font or is registered.
+    (
+      "--x: 5px; --f: if(style(--x > 1px): 12px; else: 14px)",
+      "12px",
+    ),
+    (
+      "--y: 5px; --x: var(--y); --f: if(style(1px < --x < 4px): 12px; else: 14px)",
+      "14px",
+    ),
+    (
+      "--len: 5px; --f: if(style(--len > 1px): 12px; else: 14px)",
+      "12px",
+    ),
     // These compute a length against the font size that depends on them.
     (
       "--len: 16px; --f: if(style(--len: 1em): 12px; else: 14px)",
@@ -501,6 +515,26 @@ fn a_style_test_depends_on_the_font_size_only_to_compute_a_length() {
     ("--f: if(style(1em > 1px): 12px; else: 14px)", "16px"),
     (
       "--f: if(style(calc(1px + 1em) > 1px): 12px; else: 14px)",
+      "16px",
+    ),
+    (
+      "--x: 1em; --f: if(style(--x > 1px): 12px; else: 14px)",
+      "16px",
+    ),
+    (
+      "--x: 1em; --f: if(style(1px < --x): 12px; else: 14px)",
+      "16px",
+    ),
+    (
+      "--x: 1em; --f: if(style(1px < 2px < --x): 12px; else: 14px)",
+      "16px",
+    ),
+    (
+      "--y: 1em; --x: var(--y); --f: if(style(--x > 1px): 12px; else: 14px)",
+      "16px",
+    ),
+    (
+      "--len: 1em; --f: if(style(--len > 1px): 12px; else: 14px)",
       "16px",
     ),
   ] {

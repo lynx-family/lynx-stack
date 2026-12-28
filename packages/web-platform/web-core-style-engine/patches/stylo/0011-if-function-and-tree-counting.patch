@@ -30,7 +30,7 @@ index 0906f5d422d9..408ffe30977b 100644
  }
  
 diff --git a/properties/cascade.rs b/properties/cascade.rs
-index 73436df25eb0..b3123a568ee7 100644
+index 73436df25eb0..aa7a4c6b0435 100644
 --- a/properties/cascade.rs
 +++ b/properties/cascade.rs
 @@ -35,6 +35,8 @@ use crate::style_adjuster::StyleAdjuster;
@@ -65,7 +65,7 @@ index 73436df25eb0..b3123a568ee7 100644
                  };
  
                  visit_link(
-@@ -2434,6 +2452,115 @@ fn substitute_all(
+@@ -2434,6 +2452,116 @@ fn substitute_all(
          }
      }
  
@@ -117,26 +117,6 @@ index 73436df25eb0..b3123a568ee7 100644
 +            let Some(condition) = condition else {
 +                continue;
 +            };
-+            if let Some(VarType::Custom(..)) = var {
-+                // A `style()` test computes the value of a typed property and the values of a
-+                // range against this element's font.
-+                let is_root = context.computed_context.is_root_element();
-+                condition
-+                    .non_custom_references(context.stylist)
-+                    .for_each_non_custom(is_root, |r| {
-+                        visit_link(
-+                            VarType::NonCustom(r),
-+                            index,
-+                            references_from_non_custom_properties,
-+                            context,
-+                            lowlink,
-+                            self_ref,
-+                        );
-+                    });
-+                if in_cycle(context, *lowlink, *self_ref) {
-+                    return;
-+                }
-+            }
 +            let mut queried = SmallVec::<[Name; 2]>::new();
 +            condition.for_each_queried_property(&mut |name| queried.push(name.clone()));
 +            for name in queried {
@@ -151,6 +131,27 @@ index 73436df25eb0..b3123a568ee7 100644
 +            }
 +            if in_cycle(context, *lowlink, *self_ref) {
 +                return;
++            }
++            if let Some(VarType::Custom(..)) = var {
++                // A `style()` test computes the value of a typed property and the values of a
++                // range against this element's font. The value of a range may be the one of a
++                // custom property, which is resolved by now.
++                let is_root = context.computed_context.is_root_element();
++                condition
++                    .non_custom_references(context.stylist, context.map())
++                    .for_each_non_custom(is_root, |r| {
++                        visit_link(
++                            VarType::NonCustom(r),
++                            index,
++                            references_from_non_custom_properties,
++                            context,
++                            lowlink,
++                            self_ref,
++                        );
++                    });
++                if in_cycle(context, *lowlink, *self_ref) {
++                    return;
++                }
 +            }
 +            let computed_context = &*context.computed_context;
 +            let subject = ElementStyleQuery::new(&computed_context.builder.substitution_functions);
@@ -182,7 +183,7 @@ index 73436df25eb0..b3123a568ee7 100644
      /// `lowlink`/`self_ref` from the result.
      fn visit_link<'a, 'b, 'c, 'd, 'e>(
 diff --git a/queries/condition.rs b/queries/condition.rs
-index 35fb90222d4f..9b3c9a4a310a 100644
+index 35fb90222d4f..1ec266b9a5fa 100644
 --- a/queries/condition.rs
 +++ b/queries/condition.rs
 @@ -24,6 +24,8 @@ use crate::stylesheets::{CssRuleType, CustomMediaEvaluator, Origin, UrlExtraData
@@ -351,7 +352,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
      fn parse_in_parenthesis_block(
          context: &ParserContext,
          input: &mut Parser,
-@@ -249,32 +378,60 @@ impl StyleQuery {
+@@ -249,32 +378,66 @@ impl StyleQuery {
          Err(feature_error)
      }
  
@@ -406,15 +407,21 @@ index 35fb90222d4f..9b3c9a4a310a 100644
 +
 +    /// The font-relative units this query computes against its subject.
 +    #[cfg(feature = "lynx")]
-+    pub(crate) fn non_custom_references(&self, stylist: &Stylist) -> ReferenceFlags {
++    pub(crate) fn non_custom_references(
++        &self,
++        stylist: &Stylist,
++        functions: &custom_properties::ComputedSubstitutionFunctions,
++    ) -> ReferenceFlags {
 +        match self {
 +            Self::Feature(StyleFeature::Plain(plain)) => plain.non_custom_references(stylist),
-+            Self::Feature(StyleFeature::Range(range)) => range.non_custom_references(),
++            Self::Feature(StyleFeature::Range(range)) => {
++                range.non_custom_references(stylist, functions)
++            },
 +            Self::GeneralEnclosed(_) => ReferenceFlags::empty(),
-+            Self::InParens(c) | Self::Not(c) => c.non_custom_references(stylist),
++            Self::InParens(c) | Self::Not(c) => c.non_custom_references(stylist, functions),
 +            Self::Operation(c, _) => c
 +                .iter()
-+                .map(|c| c.non_custom_references(stylist))
++                .map(|c| c.non_custom_references(stylist, functions))
 +                .fold(ReferenceFlags::empty(), ReferenceFlags::union),
 +        }
 +    }
@@ -422,7 +429,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
      fn collect_attribute_references(&self, references: &mut AttrReferenceSet) {
          match self {
              Self::Feature(c) => c.collect_attribute_references(references),
-@@ -349,11 +506,20 @@ impl StyleFeature {
+@@ -349,11 +512,20 @@ impl StyleFeature {
      fn matches(
          &self,
          ctx: &computed::Context,
@@ -445,7 +452,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
          }
      }
  
-@@ -419,6 +585,21 @@ impl StyleFeaturePlain {
+@@ -419,6 +591,21 @@ impl StyleFeaturePlain {
          Ok(Self { name, value })
      }
  
@@ -467,7 +474,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
      // Substitute custom-property references in `value`, then re-parse and compute it,
      // and compare against `current_value`.
      fn substitute_and_compare(
-@@ -426,13 +607,11 @@ impl StyleFeaturePlain {
+@@ -426,13 +613,11 @@ impl StyleFeaturePlain {
          registration: &PropertyDescriptors,
          stylist: &Stylist,
          ctx: &computed::Context,
@@ -483,7 +490,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
          let substitution::SubstitutionResult { css, attr_taint } = match substitution::substitute(
              value,
              /* property_id */ None,
-@@ -442,8 +621,11 @@ impl StyleFeaturePlain {
+@@ -442,8 +627,11 @@ impl StyleFeaturePlain {
              attribute_tracker,
          ) {
              Ok(sub) => sub,
@@ -496,7 +503,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
          if registration.is_universal() {
              return match current_value {
                  Some(v) => v.as_universal().is_some_and(|v| v.css == css),
-@@ -467,21 +649,22 @@ impl StyleFeaturePlain {
+@@ -467,21 +655,22 @@ impl StyleFeaturePlain {
      fn matches(
          &self,
          ctx: &computed::Context,
@@ -524,7 +531,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
                      false
                  } else if v.has_references() {
                      // If there are --var() references in the query value,
-@@ -491,6 +674,7 @@ impl StyleFeaturePlain {
+@@ -491,6 +680,7 @@ impl StyleFeaturePlain {
                          registration,
                          stylist,
                          ctx,
@@ -532,7 +539,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
                          attribute_tracker,
                          current_value,
                      )
-@@ -505,8 +689,30 @@ impl StyleFeaturePlain {
+@@ -505,8 +695,30 @@ impl StyleFeaturePlain {
                          == current_value
                  }
              },
@@ -564,7 +571,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
                  match kw {
                      CSSWideKeyword::Unset => current_value.is_none(),
                      CSSWideKeyword::Initial => {
-@@ -523,16 +729,9 @@ impl StyleFeaturePlain {
+@@ -523,16 +735,9 @@ impl StyleFeaturePlain {
                          }
                      },
                      CSSWideKeyword::Inherit => {
@@ -584,7 +591,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
                          }
                      },
                      // Cascade-dependent keywords, such as revert and revert-layer,
-@@ -731,7 +930,7 @@ impl ToCss for QueryCondition {
+@@ -731,7 +936,7 @@ impl ToCss for QueryCondition {
  }
  
  /// <https://drafts.csswg.org/css-syntax-3/#typedef-any-value>
@@ -593,7 +600,7 @@ index 35fb90222d4f..9b3c9a4a310a 100644
      input.expect_no_error_token().map_err(Into::into)
  }
  
-@@ -833,7 +1032,7 @@ impl QueryCondition {
+@@ -833,7 +1038,7 @@ impl QueryCondition {
              },
              Self::InParens(ref c) => c.matches(context, custom, attribute_tracker),
              Self::Not(ref c) => !c.matches(context, custom, attribute_tracker),
@@ -603,10 +610,10 @@ index 35fb90222d4f..9b3c9a4a310a 100644
              Self::Operation(ref conditions, op) => {
                  debug_assert!(!conditions.is_empty(), "We never create an empty op");
 diff --git a/queries/feature_expression.rs b/queries/feature_expression.rs
-index 3d5c8826057f..41945d51eff5 100644
+index 3d5c8826057f..b5543c2a5953 100644
 --- a/queries/feature_expression.rs
 +++ b/queries/feature_expression.rs
-@@ -5,12 +5,11 @@
+@@ -5,12 +5,13 @@
  //! Parsing for query feature expressions, like `(foo: bar)` or
  //! `(width >= 400px)`.
  
@@ -617,20 +624,24 @@ index 3d5c8826057f..41945d51eff5 100644
 -use crate::custom_properties::{
 -    ComputedSubstitutionFunctions, VariableValue as CustomVariableValue,
 -};
++#[cfg(feature = "lynx")]
++use crate::custom_properties::ComputedSubstitutionFunctions;
 +use crate::custom_properties::VariableValue as CustomVariableValue;
  use crate::derives::*;
  use crate::dom::AttributeTracker;
  use crate::parser::{Parse, ParserContext};
-@@ -20,6 +19,8 @@ use crate::selector_map::PrecomputedHashSet;
+@@ -20,6 +21,10 @@ use crate::selector_map::PrecomputedHashSet;
  use crate::str::{starts_with_ignore_ascii_case, string_as_ascii_lowercase};
  use crate::stylesheets::container_rule::AttrReferenceSet;
  use crate::stylesheets::{CssRuleType, Origin, UrlExtraData};
++#[cfg(feature = "lynx")]
++use crate::stylist::Stylist;
 +#[cfg(feature = "lynx")]
 +use crate::substitution::ReferenceFlags;
  use crate::substitution::{self, SubstitutionFunctionKind};
  use crate::values::DashedIdent;
  use crate::values::computed::{self, CSSPixelLength, ToComputedValue};
-@@ -917,10 +918,12 @@ impl QueryStyleRange {
+@@ -917,10 +922,12 @@ impl QueryStyleRange {
          })
      }
  
@@ -644,7 +655,7 @@ index 3d5c8826057f..41945d51eff5 100644
          attribute_tracker: &mut AttributeTracker,
      ) -> KleeneValue {
          match self {
-@@ -932,6 +935,7 @@ impl QueryStyleRange {
+@@ -932,6 +939,7 @@ impl QueryStyleRange {
                  Self::resolve_value(
                      value1,
                      context,
@@ -652,7 +663,7 @@ index 3d5c8826057f..41945d51eff5 100644
                      attribute_tracker,
                      &mut PrecomputedHashSet::default(),
                  )
-@@ -939,6 +943,7 @@ impl QueryStyleRange {
+@@ -939,6 +947,7 @@ impl QueryStyleRange {
                  Self::resolve_value(
                      value2,
                      context,
@@ -660,7 +671,7 @@ index 3d5c8826057f..41945d51eff5 100644
                      attribute_tracker,
                      &mut PrecomputedHashSet::default(),
                  )
-@@ -957,12 +962,14 @@ impl QueryStyleRange {
+@@ -957,12 +966,14 @@ impl QueryStyleRange {
                  let v1 = Self::resolve_value(
                      value1,
                      context,
@@ -675,7 +686,7 @@ index 3d5c8826057f..41945d51eff5 100644
                      attribute_tracker,
                      &mut PrecomputedHashSet::default(),
                  );
-@@ -974,6 +981,7 @@ impl QueryStyleRange {
+@@ -974,6 +985,7 @@ impl QueryStyleRange {
                                  Self::resolve_value(
                                      value3,
                                      context,
@@ -683,7 +694,7 @@ index 3d5c8826057f..41945d51eff5 100644
                                      attribute_tracker,
                                      &mut PrecomputedHashSet::default(),
                                  )
-@@ -990,6 +998,7 @@ impl QueryStyleRange {
+@@ -990,6 +1002,7 @@ impl QueryStyleRange {
      fn resolve_value(
          value: &QueryExpressionValue,
          context: &computed::Context,
@@ -691,7 +702,7 @@ index 3d5c8826057f..41945d51eff5 100644
          attribute_tracker: &mut AttributeTracker,
          visited_set: &mut PrecomputedHashSet<DashedIdent>,
      ) -> Option<Component> {
-@@ -998,14 +1007,15 @@ impl QueryStyleRange {
+@@ -998,14 +1011,15 @@ impl QueryStyleRange {
                  // `ident` is the dashed ident, but we need the name
                  // without "--" for custom-property lookup.
                  let name = ident.undashed();
@@ -710,7 +721,7 @@ index 3d5c8826057f..41945d51eff5 100644
                  match &current_value.v {
                      ValueInner::Component(component) => Some(component.clone()),
                      ValueInner::Universal(v) => {
-@@ -1017,6 +1027,7 @@ impl QueryStyleRange {
+@@ -1017,6 +1031,7 @@ impl QueryStyleRange {
                                  &v.css,
                                  &v.url_data,
                                  context,
@@ -718,7 +729,7 @@ index 3d5c8826057f..41945d51eff5 100644
                                  attribute_tracker,
                                  visited_set,
                              )
-@@ -1031,10 +1042,7 @@ impl QueryStyleRange {
+@@ -1031,10 +1046,7 @@ impl QueryStyleRange {
                  }
              },
              QueryExpressionValue::Function(value) => {
@@ -730,7 +741,7 @@ index 3d5c8826057f..41945d51eff5 100644
                  let stylist = context
                      .builder
                      .stylist
-@@ -1048,10 +1056,14 @@ impl QueryStyleRange {
+@@ -1048,10 +1060,14 @@ impl QueryStyleRange {
                      attribute_tracker,
                  )
                  .ok()?;
@@ -745,7 +756,7 @@ index 3d5c8826057f..41945d51eff5 100644
                      attribute_tracker,
                      visited_set,
                  )
-@@ -1088,6 +1100,7 @@ impl QueryStyleRange {
+@@ -1088,9 +1104,16 @@ impl QueryStyleRange {
          css_text: &str,
          url_data: &UrlExtraData,
          context: &computed::Context,
@@ -753,16 +764,26 @@ index 3d5c8826057f..41945d51eff5 100644
          attribute_tracker: &mut AttributeTracker,
          visited_set: &mut PrecomputedHashSet<DashedIdent>,
      ) -> Option<Component> {
-@@ -1105,7 +1118,7 @@ impl QueryStyleRange {
++        Self::parse_universal(css_text, url_data).and_then(|parsed| {
++            Self::resolve_value(&parsed, context, subject, attribute_tracker, visited_set)
++        })
++    }
++
++    fn parse_universal(css_text: &str, url_data: &UrlExtraData) -> Option<QueryExpressionValue> {
+         let parser_context = ParserContext::new(
+             Origin::Author,
+             url_data,
+@@ -1104,9 +1127,6 @@ impl QueryStyleRange {
+         );
          QueryExpressionValue::parse_for_style_range(&parser_context, &mut Parser::new(css_text))
              .ok()
-             .and_then(|parsed| {
+-            .and_then(|parsed| {
 -                Self::resolve_value(&parsed, context, attribute_tracker, visited_set)
-+                Self::resolve_value(&parsed, context, subject, attribute_tracker, visited_set)
-             })
+-            })
      }
  
-@@ -1139,6 +1152,53 @@ impl QueryStyleRange {
+     fn compare_values(value1: Option<&Component>, value2: Option<&Component>) -> Option<Ordering> {
+@@ -1139,6 +1159,76 @@ impl QueryStyleRange {
          }
      }
  
@@ -799,15 +820,38 @@ index 3d5c8826057f..41945d51eff5 100644
 +        });
 +    }
 +
-+    /// The font-relative units the values of this range compute against.
++    /// The font-relative units the values of this range compute against. A custom property that is
++    /// compared by name is read from `functions` and must be resolved there.
 +    #[cfg(feature = "lynx")]
-+    pub(crate) fn non_custom_references(&self) -> ReferenceFlags {
++    pub(crate) fn non_custom_references(
++        &self,
++        stylist: &Stylist,
++        functions: &ComputedSubstitutionFunctions,
++    ) -> ReferenceFlags {
++        let units = |length: &Length| {
++            let mut flags = ReferenceFlags::empty();
++            length.for_each_length(|length| {
++                flags |= ReferenceFlags::from_unit(&length.unit().into());
++            });
++            flags
++        };
 +        let mut flags = ReferenceFlags::empty();
 +        self.for_each_value(|value| match value {
-+            QueryExpressionValue::Length(length) => length.for_each_length(|length| {
-+                flags |= ReferenceFlags::from_unit(&length.unit().into());
-+            }),
++            QueryExpressionValue::Length(length) => flags |= units(length),
 +            QueryExpressionValue::Function(value) => flags |= value.references.flags,
++            QueryExpressionValue::Custom(ident) => {
++                let name = ident.undashed();
++                let registration = stylist.get_custom_property_registration(&name);
++                // A typed value is already computed. Other text is parsed as `resolve_value` does,
++                // because a substituted value does not carry the flags of its units.
++                if let Some(value) = functions.get_var(registration, &name)
++                    && let Some(value) = value.as_universal()
++                    && let Some(QueryExpressionValue::Length(length)) =
++                        Self::parse_universal(&value.css, &value.url_data)
++                {
++                    flags |= units(&length);
++                }
++            },
 +            _ => {},
 +        });
 +        flags
@@ -818,10 +862,10 @@ index 3d5c8826057f..41945d51eff5 100644
      pub fn collect_attribute_references(&self, references: &mut AttrReferenceSet) {
 diff --git a/queries/if_condition.rs b/queries/if_condition.rs
 new file mode 100644
-index 000000000000..5a23f350af56
+index 000000000000..88f54d8b9a86
 --- /dev/null
 +++ b/queries/if_condition.rs
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,287 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -847,7 +891,7 @@ index 000000000000..5a23f350af56
 +};
 +use super::{FeatureType, QueryCondition, QueryFeatureExpression};
 +use crate::context::QuirksMode;
-+use crate::custom_properties::Name;
++use crate::custom_properties::{ComputedSubstitutionFunctions, Name};
 +use crate::dom::AttributeTracker;
 +use crate::parser::ParserContext;
 +use crate::stylesheets::supports_rule::{SupportsCondition, parse_condition_or_declaration};
@@ -943,10 +987,14 @@ index 000000000000..5a23f350af56
 +    /// The font-relative units the `style()` tests in this condition compute
 +    /// against the element. A test that compares token text computes nothing,
 +    /// and `media()` and `supports()` do not read the element.
-+    pub(crate) fn non_custom_references(&self, stylist: &Stylist) -> ReferenceFlags {
++    pub(crate) fn non_custom_references(
++        &self,
++        stylist: &Stylist,
++        functions: &ComputedSubstitutionFunctions,
++    ) -> ReferenceFlags {
 +        match self {
 +            Self::Else => ReferenceFlags::empty(),
-+            Self::Expression(expression) => expression.non_custom_references(stylist),
++            Self::Expression(expression) => expression.non_custom_references(stylist, functions),
 +        }
 +    }
 +}
@@ -1048,14 +1096,18 @@ index 000000000000..5a23f350af56
 +        }
 +    }
 +
-+    fn non_custom_references(&self, stylist: &Stylist) -> ReferenceFlags {
++    fn non_custom_references(
++        &self,
++        stylist: &Stylist,
++        functions: &ComputedSubstitutionFunctions,
++    ) -> ReferenceFlags {
 +        match self {
-+            Self::Not(c) | Self::InParens(c) => c.non_custom_references(stylist),
++            Self::Not(c) | Self::InParens(c) => c.non_custom_references(stylist, functions),
 +            Self::Operation(conditions, _) => conditions
 +                .iter()
-+                .map(|c| c.non_custom_references(stylist))
++                .map(|c| c.non_custom_references(stylist, functions))
 +                .fold(ReferenceFlags::empty(), ReferenceFlags::union),
-+            Self::Style(query) => query.non_custom_references(stylist),
++            Self::Style(query) => query.non_custom_references(stylist, functions),
 +            Self::Media(..) | Self::Supports(..) | Self::GeneralEnclosed => ReferenceFlags::empty(),
 +        }
 +    }
