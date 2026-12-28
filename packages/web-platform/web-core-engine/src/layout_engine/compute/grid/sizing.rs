@@ -153,14 +153,13 @@ fn cross_area_size<N>(
 ) -> Option<f32> {
   let cross = axis.other();
   let span = span_for(item, cross);
-  let size = match cross_tracks? {
+  match cross_tracks? {
     CrossAxisTracks::DefiniteMaximums {
       tracks,
       distributed_gap,
-    } => tracks.definite_max_area_size(span.start, span.end, distributed_gap)?,
-    CrossAxisTracks::Resolved(tracks) => tracks.area_size(span.start, span.end),
-  };
-  Some((size - margin_sum(item, cross)).max(0.0))
+    } => tracks.definite_max_area_size(span.start, span.end, distributed_gap),
+    CrossAxisTracks::Resolved(tracks) => Some(tracks.area_size(span.start, span.end)),
+  }
 }
 
 #[expect(
@@ -188,13 +187,15 @@ where
 
   let cross = axis.other();
   let cross_area = cross_area_size(item, axis, cross_tracks);
-  let cross_stretches = item.stretches(cross);
+  let stretched_cross = cross_area
+    .filter(|_| item.stretches(cross))
+    .map(|area| (area - margin_sum(item, cross)).max(0.0));
   let mut known = crate::layout_engine::geometry::Size::NONE;
   let (cross_min, cross_max) = (cross.size(item.min_size), cross.size(item.max_size));
   let cross_inset = cross.sum(item.padding) + cross.sum(item.border);
   let mut used_cross = cross
     .size(item.preferred_size)
-    .or_else(|| cross_stretches.then_some(cross_area).flatten())
+    .or(stretched_cross)
     .map(|value| clamp(value, cross_min, cross_max));
   cross.set_size(&mut known, used_cross);
   let cross_is_limited = cross_min.is_some() || cross_max.is_some();
@@ -2310,7 +2311,7 @@ mod tests {
     };
     assert_eq!(
       cross_area_size(&item, Axis::Horizontal, Some(estimated)),
-      Some(33.0)
+      Some(38.0)
     );
 
     rows.tracks[1].growth_limit = f32::INFINITY;
@@ -2330,7 +2331,7 @@ mod tests {
         Axis::Horizontal,
         Some(CrossAxisTracks::resolved(&rows)),
       ),
-      Some(10.0)
+      Some(15.0)
     );
   }
 

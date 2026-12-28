@@ -4381,3 +4381,103 @@ fn a_ratio_item_stretched_in_both_axes_fills_its_row_up_to_its_own_maximum() {
     assert_eq!(tree.layout(text).size, expected, "{limits:?}");
   }
 }
+
+fn margin_item_layout(
+  lanes: bool,
+  rows: &[TrackSize],
+  alignment: AlignFlags,
+  item: impl FnOnce(&mut TestTree) -> TestId,
+) -> (Size<f32>, f32, f32) {
+  let mut tree = TestTree::default();
+  let item = item(&mut tree);
+  let marker = support::fixed_leaf(&mut tree, 10.0, 10.0);
+  let container = TestStyle {
+    align_items: ItemPlacement(alignment),
+    justify_items: justify_items(alignment),
+    ..grid_style(&[], rows)
+  };
+  let root = if lanes {
+    tree.push_grid_lanes(container, vec![item, marker])
+  } else {
+    tree.push_grid(container, vec![item, marker])
+  };
+  let known = Size::new(Some(300.0), None);
+  let available = Size::new(AvailableSpace::Definite(300.0), AvailableSpace::MaxContent);
+  let output = support::perform_layout(&tree, root, known, available);
+  (
+    tree.layout(item).size,
+    tree.layout(marker).location.y,
+    output.size.height,
+  )
+}
+
+#[test]
+fn the_margins_of_an_item_come_off_its_grid_area_once() {
+  let start = &[AlignFlags::START, AlignFlags::CENTER][..];
+  let all = &[AlignFlags::START, AlignFlags::CENTER, AlignFlags::STRETCH][..];
+  let margin = TestStyle {
+    margin: Edges::uniform(margin_px(60.0)),
+    ..TestStyle::default()
+  };
+  let mut half = margin.clone();
+  half.size.width = size_pct(0.5);
+  let mut limited = margin.clone();
+  limited.max_size.width = max_px(100.0);
+  let mut half_limited = margin.clone();
+  half_limited.max_size.width = support::max_pct(0.5);
+  let mut ratio = margin.clone();
+  ratio.aspect_ratio = support::ratio(2.0);
+  let mut padded = margin.clone();
+  padded.padding = Edges::uniform(support::npct(0.05));
+  let cases = [
+    ("margin", all, &margin, Size::new(180.0, 20.0)),
+    ("max-width: 100px", all, &limited, Size::new(100.0, 20.0)),
+    ("max-width: 50%", all, &half_limited, Size::new(150.0, 20.0)),
+    ("width: 50%", all, &half, Size::new(150.0, 20.0)),
+    ("aspect-ratio: 2", start, &ratio, Size::new(180.0, 90.0)),
+    ("padding: 5%", all, &padded, Size::new(180.0, 50.0)),
+  ];
+  let mut wrong = Vec::new();
+  for (name, alignments, style, size) in cases {
+    for &alignment in alignments {
+      for (lanes, nested) in [(false, false), (false, true), (true, false), (true, true)] {
+        if nested && name == "aspect-ratio: 2" {
+          continue;
+        }
+        let found = margin_item_layout(lanes, &[], alignment, |tree| {
+          if nested {
+            let text = tree.push_measured_leaf(TestStyle::default(), support::wrapping_text);
+            tree.push_flex(style.clone(), vec![text])
+          } else {
+            tree.push_measured_leaf(style.clone(), support::wrapping_text)
+          }
+        });
+        let row = size.height + 120.0;
+        if found != (size, row, row + 10.0) {
+          wrong.push(format!(
+            "{name} {alignment:?} lanes={lanes} nested={nested}: {found:?}, expected {size:?}"
+          ));
+        }
+      }
+    }
+  }
+  assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_vertical_margins_of_an_item_come_off_its_row_once() {
+  for alignment in [AlignFlags::START, AlignFlags::CENTER] {
+    let found = margin_item_layout(false, &[px(200.0)], alignment, |tree| {
+      let style = TestStyle {
+        margin: Edges::uniform(margin_px(30.0)),
+        ..TestStyle::default()
+      };
+      tree.push_measured_leaf(style, support::vertical_text)
+    });
+    assert_eq!(
+      found,
+      (Size::new(20.0, 140.0), 200.0, 210.0),
+      "{alignment:?}"
+    );
+  }
+}

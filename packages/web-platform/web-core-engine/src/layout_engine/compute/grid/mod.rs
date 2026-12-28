@@ -1007,7 +1007,7 @@ fn item_area_geometry<N>(
       .size(resolved_preferred)
       .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
     IntrinsicTag::None => axis
-      .size(inner)
+      .size(area)
       .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
   };
   (
