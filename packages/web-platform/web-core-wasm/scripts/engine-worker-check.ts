@@ -442,7 +442,7 @@ globalThis.renderPage = () => {
 
 const NONCE = 'bm9uY2U=';
 const PAGE_POLICY =
-  `script-src 'nonce-${NONCE}' 'strict-dynamic' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'`;
+  `script-src 'nonce-${NONCE}' 'strict-dynamic'; object-src 'none'; base-uri 'none'`;
 /** The policies the engine Worker's file is served with, by the query of its URL. */
 const WORKER_POLICIES: Record<string, string> = {
   'with-eval': `script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'`,
