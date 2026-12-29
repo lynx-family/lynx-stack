@@ -2,33 +2,19 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! css-scroll-snap-1: the snap positions of a scroll container, and which of
-//! them a scroll ends on.
+//! css-scroll-snap-1: the snap positions of a scroll container, computed from
+//! live layout, and the area each of them belongs to.
 //!
-//! The document computes the positions from live layout, and each names its
-//! area. A component reads them to name the item it shows and to scroll to
-//! another. The choice of one is a function over those numbers; when a scroll
-//! settles is [`super::motion`]'s.
-//!
-//! Two ways to choose (§6.2): a scroll with an intended end position settles
-//! on the position nearest to that end, and one with an intended direction
-//! does too, except that it does not go back to where it started or behind it
-//! while a position lies further in its direction. Neither passes an area with
-//! `scroll-snap-stop: always`. The specification leaves the range of
-//! `proximity` to the user agent: a third of the scrollport, as in Blink.
+//! A component reads the positions to name the item it shows and to scroll to
+//! another. Which position a scroll ends on is a function over the numbers
+//! alone ([`super::snap_table`]), so the areas are kept beside the table that
+//! goes to the page, one for each point.
 //!
 //! After a layout a container stays on the area it was snapped to (§4.1.3).
 //! `snapped_area` names that area from the positions before the layout and
 //! `position_of` finds it among those after, so nothing is recorded between.
 //!
-//! A scroll container of the page can hold an offset that differs from the
-//! position by less than a pixel, so a start that close to a position counts
-//! as standing on it.
-//!
 //! `scroll-padding: auto` is `0`, since this engine has no UA-chosen inset.
-//! A circular axis's positions repeat every period, and are given within one.
-//! The choice moves the query into one period and searches it and its two
-//! neighbours, so its work does not depend on how far the offset is.
 //!
 //! Not implemented: §7's preference for the same element on both axes, since
 //! the axes are chosen independently, and §6.2.1's preference for a focused
@@ -46,162 +32,67 @@ use stylo::values::computed::{
 };
 use stylo::values::specified::box_::ScrollSnapAlignKeyword;
 
-use super::{is_scroll_container, wrap_axis};
+use super::area::wrap_axis;
+use super::is_scroll_container;
+use super::snap_table::{SnapPoint, SnapTable};
 use crate::layout::{DisplayMode, StyleView, box_parent};
 use crate::tree::document::{Document, NodeId};
 
-const PROXIMITY_RATIO: f32 = 1.0 / 3.0;
-
-const SNAPPED_TOLERANCE: f32 = 0.5;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SnapPoint {
-  pub min: f32,
-  pub max: f32,
-  pub area: NodeId,
-  pub(super) stop: bool,
-  pub(super) order: u32,
-}
-
-impl SnapPoint {
-  fn distance(&self, offset: f32) -> f32 {
-    (self.min - offset).max(offset - self.max).max(0.0)
-  }
-
-  fn nearest(&self, offset: f32) -> f32 {
-    offset.clamp(self.min, self.max)
-  }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SnapArea {
+  node: NodeId,
+  order: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct SnapAxis<'a> {
   pub points: &'a [SnapPoint],
   pub period: Option<f32>,
-  pub(super) mandatory: bool,
+  areas: &'a [SnapArea],
 }
 
 impl SnapAxis<'_> {
-  fn copies_around(&self, value: f32) -> impl Iterator<Item = SnapPoint> + '_ {
-    let period = self
-      .period
-      .filter(|period| period.is_finite() && *period > 0.0);
-    let base = period.map_or(0.0, |period| (value / period).floor() * period);
-    let periods = if period.is_some() { -1..=1 } else { 0..=0 };
-    periods.flat_map(move |k: i8| {
-      let shift = period.map_or(0.0, |period| base + f32::from(k) * period);
-      self.points.iter().map(move |point| SnapPoint {
-        min: point.min + shift,
-        max: point.max + shift,
-        ..*point
-      })
-    })
-  }
-
-  fn stop_between(&self, from: f32, to: f32) -> Option<f32> {
-    let stops = self.copies_around(from).filter(|point| point.stop);
-    if to > from {
-      stops
-        .map(|point| point.min)
-        .filter(|&at| at > from && at < to)
-        .min_by(f32::total_cmp)
-    } else {
-      stops
-        .map(|point| point.max)
-        .filter(|&at| at < from && at > to)
-        .max_by(f32::total_cmp)
-    }
-  }
-
-  fn next_after(&self, from: f32, forward: bool) -> Option<f32> {
-    let copies = self.copies_around(from);
-    if forward {
-      copies
-        .map(|point| point.min)
-        .filter(|&at| at > from)
-        .min_by(f32::total_cmp)
-    } else {
-      copies
-        .map(|point| point.max)
-        .filter(|&at| at < from)
-        .max_by(f32::total_cmp)
-    }
-  }
-
-  fn seated(&self, offset: f32) -> f32 {
-    self
-      .copies_around(offset)
-      .find(|point| point.distance(offset) <= SNAPPED_TOLERANCE)
-      .map_or(offset, |point| point.nearest(offset))
-  }
-
   #[must_use]
-  pub(super) fn settle(&self, start: f32, end: f32, extent: f32) -> f32 {
-    if let Some(stop) = self.stop_between(self.seated(start), end) {
-      return stop;
-    }
-    let Some(point) = self
-      .copies_around(end)
-      .min_by(|a, b| a.distance(end).total_cmp(&b.distance(end)))
-    else {
-      return end;
-    };
-    self.admit(end, point.nearest(end), extent)
+  pub fn area(&self, point: usize) -> NodeId {
+    self.areas[point].node
   }
+}
 
-  #[must_use]
-  pub(super) fn settle_directed(&self, start: f32, end: f32, extent: f32) -> f32 {
-    let settled = self.settle(start, end, extent);
-    let (forward, backward) = (end > start, end < start);
-    let start = self.seated(start);
-    if !(forward && settled <= start || backward && settled >= start) {
-      return settled;
-    }
-    self
-      .next_after(start, forward)
-      .map_or(settled, |next| self.admit(end, next, extent))
-  }
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SnapAxisPositions {
+  pub(crate) table: SnapTable,
+  areas: Vec<SnapArea>,
+}
 
-  fn admit(&self, end: f32, position: f32, extent: f32) -> f32 {
-    if self.mandatory || (position - end).abs() <= extent * PROXIMITY_RATIO {
-      position
-    } else {
-      end
+impl SnapAxisPositions {
+  fn axis(&self) -> SnapAxis<'_> {
+    SnapAxis {
+      points: &self.table.points,
+      period: self.table.period,
+      areas: &self.areas,
     }
   }
 
   #[must_use]
   pub(super) fn snapped_area(&self, offset: f32) -> Option<NodeId> {
     self
+      .table
       .copies_around(offset)
-      .filter(|point| point.distance(offset) <= SNAPPED_TOLERANCE)
-      .min_by_key(|point| point.order)
-      .map(|point| point.area)
+      .filter(|(_, point)| point.holds(offset))
+      .map(|(index, _)| self.areas[index])
+      .min_by_key(|area| area.order)
+      .map(|area| area.node)
   }
 
   #[must_use]
   pub(super) fn position_of(&self, area: NodeId, offset: f32) -> Option<f32> {
     self
+      .table
       .copies_around(offset)
-      .filter(|point| point.area == area)
+      .filter(|(index, _)| self.areas[*index].node == area)
+      .map(|(_, point)| point)
       .min_by(|a, b| a.distance(offset).total_cmp(&b.distance(offset)))
       .map(|point| point.nearest(offset))
-  }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SnapAxisPositions {
-  mandatory: bool,
-  pub(crate) points: Vec<SnapPoint>,
-  pub(crate) period: Option<f32>,
-}
-
-impl SnapAxisPositions {
-  fn axis(&self) -> SnapAxis<'_> {
-    SnapAxis {
-      points: &self.points,
-      period: self.period,
-      mandatory: self.mandatory,
-    }
   }
 }
 
@@ -333,12 +224,13 @@ impl Document {
             rect.min_y() - values.get_scroll_margin_top().px(),
             rect.max_y() + values.get_scroll_margin_bottom().px(),
           );
-          let point = |(min, max): (f32, f32)| SnapPoint {
-            min,
-            max,
-            area: child_id,
-            stop: *values.get_scroll_snap_stop() == ScrollSnapStop::Always,
-            order,
+          let point = |(min, max): (f32, f32)| {
+            let stop = *values.get_scroll_snap_stop() == ScrollSnapStop::Always;
+            let area = SnapArea {
+              node: child_id,
+              order,
+            };
+            (SnapPoint { min, max, stop }, area)
           };
           let (inline, block) = (align.inline(), align.block());
           if wants_x {
@@ -357,13 +249,18 @@ impl Document {
       }
       pending.extend(child.flat_children().iter().rev());
     }
-    x.sort_by(|a, b| a.min.total_cmp(&b.min));
-    y.sort_by(|a, b| a.min.total_cmp(&b.min));
-    let axis = |snaps: bool, points: Vec<SnapPoint>, period: Option<f32>| {
-      snaps.then_some(SnapAxisPositions {
-        mandatory: strictness == ScrollSnapStrictness::Mandatory,
-        points,
-        period,
+    let axis = |snaps: bool, mut found: Vec<(SnapPoint, SnapArea)>, period: Option<f32>| {
+      snaps.then(|| {
+        found.sort_by(|(a, _), (b, _)| a.min.total_cmp(&b.min));
+        let (points, areas) = found.into_iter().unzip();
+        SnapAxisPositions {
+          table: SnapTable {
+            points,
+            period,
+            mandatory: strictness == ScrollSnapStrictness::Mandatory,
+          },
+          areas,
+        }
       })
     };
     Some(SnapPositions {
@@ -416,194 +313,45 @@ mod tests {
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::tests::device;
 
-  fn range(min: f32, max: f32, key: u32) -> SnapPoint {
-    SnapPoint {
-      min,
-      max,
-      stop: false,
-      area: NodeId::from_bits(u64::from(key)).expect("a well-formed handle"),
-      order: key,
+  fn found(points: &[(f32, u32)]) -> SnapAxisPositions {
+    SnapAxisPositions {
+      table: SnapTable {
+        points: points
+          .iter()
+          .map(|&(at, _)| SnapPoint {
+            min: at,
+            max: at,
+            stop: false,
+          })
+          .collect(),
+        period: None,
+        mandatory: true,
+      },
+      areas: points
+        .iter()
+        .map(|&(_, key)| SnapArea {
+          node: area(key),
+          order: key,
+        })
+        .collect(),
     }
   }
 
-  fn point(offset: f32) -> SnapPoint {
-    range(offset, offset, 1)
-  }
-
-  fn stop(offset: f32) -> SnapPoint {
-    SnapPoint {
-      stop: true,
-      ..point(offset)
-    }
-  }
-
-  fn mandatory(points: &[SnapPoint]) -> SnapAxis<'_> {
-    SnapAxis {
-      points,
-      period: None,
-      mandatory: true,
-    }
-  }
-
-  fn proximity(points: &[SnapPoint]) -> SnapAxis<'_> {
-    SnapAxis {
-      mandatory: false,
-      ..mandatory(points)
-    }
-  }
-
-  fn periodic(points: &[SnapPoint]) -> SnapAxis<'_> {
-    SnapAxis {
-      period: Some(600.0),
-      ..mandatory(points)
-    }
-  }
-
-  #[test]
-  fn settling_picks_the_nearest_position_within_the_strictness() {
-    let points = [point(0.0), point(100.0), point(200.0)];
-    assert_eq!(mandatory(&points).settle(0.0, 140.0, 99.0), 100.0);
-    assert_eq!(mandatory(&points).settle(0.0, 160.0, 99.0), 200.0);
-    assert_eq!(
-      proximity(&points).settle(0.0, 140.0, 99.0),
-      140.0,
-      "out of range"
-    );
-    assert_eq!(
-      proximity(&points).settle(0.0, 120.0, 99.0),
-      100.0,
-      "in range"
-    );
-    assert_eq!(
-      mandatory(&[]).settle(0.0, 140.0, 99.0),
-      140.0,
-      "no positions, no snapping",
-    );
-  }
-
-  #[test]
-  fn a_range_position_is_valid_anywhere_inside_it() {
-    let points = [point(0.0), range(100.0, 300.0, 2)];
-    let axis = mandatory(&points);
-    assert_eq!(axis.settle(0.0, 180.0, 0.0), 180.0);
-    assert_eq!(axis.settle(0.0, 320.0, 0.0), 300.0);
-    assert_eq!(axis.settle_directed(180.0, 220.0, 0.0), 220.0);
-    assert_eq!(axis.settle_directed(0.0, 30.0, 0.0), 100.0);
-  }
-
-  #[test]
-  fn an_always_stop_is_never_passed_in_either_direction() {
-    let points = [point(0.0), stop(100.0), point(200.0)];
-    let axis = mandatory(&points);
-    assert_eq!(axis.settle(0.0, 190.0, 0.0), 100.0);
-    assert_eq!(axis.settle(200.0, 10.0, 0.0), 100.0);
-    assert_eq!(
-      axis.settle(100.0, 190.0, 0.0),
-      200.0,
-      "from the stop itself"
-    );
-    assert_eq!(axis.settle_directed(0.0, 250.0, 0.0), 100.0);
-    assert_eq!(proximity(&points).settle(0.0, 150.0, 30.0), 100.0);
-  }
-
-  #[test]
-  fn a_directed_scroll_does_not_return_while_a_position_lies_further() {
-    let points = [point(0.0), point(100.0), point(200.0)];
-    let axis = mandatory(&points);
-    assert_eq!(axis.settle_directed(0.0, 30.0, 99.0), 100.0);
-    assert_eq!(axis.settle_directed(100.0, 90.0, 99.0), 0.0);
-    assert_eq!(
-      axis.settle_directed(40.0, 45.0, 99.0),
-      100.0,
-      "a position behind the start is no end either"
-    );
-    assert_eq!(
-      axis.settle_directed(200.0, 230.0, 99.0),
-      200.0,
-      "nothing lies further"
-    );
-    assert_eq!(axis.settle_directed(100.0, 100.0, 99.0), 100.0);
-    assert_eq!(
-      axis.settle_directed(0.0, 130.0, 99.0),
-      100.0,
-      "the nearest to where it ended, also when that is behind it"
-    );
-
-    let axis = proximity(&points);
-    assert_eq!(axis.settle_directed(0.0, 30.0, 99.0), 30.0, "out of range");
-    assert_eq!(axis.settle_directed(0.0, 80.0, 99.0), 100.0);
-    assert_eq!(axis.settle_directed(130.0, 110.0, 99.0), 100.0);
-    assert_eq!(axis.settle_directed(20.0, 10.0, 99.0), 0.0);
-  }
-
-  #[test]
-  fn a_start_within_half_a_pixel_of_a_position_stands_on_it() {
-    let points = [point(0.0), stop(100.3), point(200.0)];
-    let axis = mandatory(&points);
-    assert_eq!(axis.settle(100.0, 190.0, 0.0), 200.0);
-    assert_eq!(axis.settle_directed(100.0, 130.0, 0.0), 200.0);
-    assert_eq!(axis.settle_directed(100.6, 90.0, 0.0), 0.0);
-  }
-
-  #[test]
-  fn a_periodic_axis_settles_on_the_nearest_copy_across_the_seam() {
-    let points = [point(0.0), point(200.0), point(400.0)];
-    let axis = periodic(&points);
-    assert_eq!(axis.settle(400.0, 560.0, 0.0), 600.0);
-    assert_eq!(axis.settle(0.0, -40.0, 0.0), 0.0);
-    assert_eq!(axis.settle(0.0, -150.0, 0.0), -200.0);
-  }
-
-  #[test]
-  fn a_periodic_axis_always_has_a_position_further_on() {
-    let points = [point(0.0), point(200.0), point(400.0)];
-    let axis = periodic(&points);
-    assert_eq!(axis.settle_directed(400.0, 450.0, 0.0), 600.0);
-    assert_eq!(axis.settle_directed(0.0, -10.0, 0.0), -200.0);
-  }
-
-  #[test]
-  fn a_periodic_always_stop_is_found_in_a_later_period() {
-    let points = [point(0.0), stop(200.0), point(400.0)];
-    let axis = periodic(&points);
-    assert_eq!(axis.stop_between(550.0, 850.0), Some(800.0));
-    assert_eq!(axis.stop_between(850.0, 550.0), Some(800.0));
-    assert_eq!(
-      axis.stop_between(200.0, 1000.0),
-      Some(800.0),
-      "standing on a stop, its next copy still holds",
-    );
-    assert_eq!(axis.stop_between(800.0, 0.0), Some(200.0));
-    assert_eq!(axis.settle(-500.0, 1900.0, 0.0), -400.0);
-  }
-
-  #[test]
-  fn a_far_offset_searches_three_periods_around_it() {
-    let points = [point(0.0), point(200.0), point(400.0)];
-    let axis = periodic(&points);
-    assert_eq!(axis.copies_around(1.0e9).count(), 3 * 3);
-    assert_eq!(axis.settle(0.0, 6_000_560.0, 0.0), 6_000_600.0);
-    assert_eq!(axis.settle_directed(60_000.0, 60_010.0, 0.0), 60_200.0);
-    assert_eq!(mandatory(&points).copies_around(1.0e9).count(), 3);
+  fn area(key: u32) -> NodeId {
+    NodeId::from_bits(u64::from(key)).expect("a well-formed handle")
   }
 
   #[test]
   fn an_area_is_found_again_where_the_layout_moved_it() {
-    let before = [range(0.0, 0.0, 1), range(100.0, 100.0, 2)];
-    let area = mandatory(&before).snapped_area(100.4);
-    assert_eq!(area, Some(before[1].area));
-    assert_eq!(mandatory(&before).snapped_area(60.0), None, "between two");
-    let after = [range(0.0, 0.0, 1), range(140.0, 140.0, 2)];
+    let before = found(&[(0.0, 1), (100.0, 2)]);
+    assert_eq!(before.snapped_area(100.4), Some(area(2)));
+    assert_eq!(before.snapped_area(60.0), None, "between two");
+    let mut after = found(&[(0.0, 1), (140.0, 2)]);
+    assert_eq!(after.position_of(area(2), 100.0), Some(140.0));
+    assert_eq!(found(&[(0.0, 1)]).position_of(area(2), 100.0), None);
+    after.table.period = Some(600.0);
     assert_eq!(
-      mandatory(&after).position_of(before[1].area, 100.0),
-      Some(140.0)
-    );
-    assert_eq!(
-      mandatory(&after[..1]).position_of(before[1].area, 100.0),
-      None
-    );
-    assert_eq!(
-      periodic(&after).position_of(before[1].area, 700.0),
+      after.position_of(area(2), 700.0),
       Some(740.0),
       "the copy nearest to the offset"
     );
@@ -611,8 +359,8 @@ mod tests {
 
   #[test]
   fn of_two_areas_at_one_position_the_first_in_tree_order_holds_it() {
-    let points = [range(100.0, 100.0, 7), range(100.0, 100.0, 3)];
-    assert_eq!(mandatory(&points).snapped_area(100.0), Some(points[1].area));
+    let points = found(&[(100.0, 7), (100.0, 3)]);
+    assert_eq!(points.snapped_area(100.0), Some(area(3)));
   }
 
   fn snapping_page(container_css: &str, page_css: &str, heights: &[f32]) -> (Document, NodeId) {
@@ -642,6 +390,7 @@ mod tests {
 
   fn offsets(positions: &SnapAxisPositions) -> Vec<(f32, f32)> {
     positions
+      .table
       .points
       .iter()
       .map(|point| (point.min, point.max))
@@ -655,7 +404,7 @@ mod tests {
     let positions = document.snap_positions(scroller).expect("snaps on y");
     assert!(positions.x.is_none(), "y only");
     let y = positions.y.as_ref().expect("y axis");
-    assert!(y.mandatory);
+    assert!(y.table.mandatory);
     assert_eq!(
       offsets(y),
       [(0.0, 0.0), (50.0, 50.0), (100.0, 100.0), (100.0, 100.0)]
@@ -665,7 +414,7 @@ mod tests {
       snapping_page("scroll-snap-type: y;", "scroll-snap-align: end;", &heights);
     let positions = document.snap_positions(scroller).expect("snaps on y");
     let y = positions.y.as_ref().expect("y axis");
-    assert!(!y.mandatory, "`proximity` is the default");
+    assert!(!y.table.mandatory, "`proximity` is the default");
     assert_eq!(
       offsets(y),
       [(0.0, 0.0), (0.0, 0.0), (50.0, 50.0), (100.0, 100.0)]
@@ -729,8 +478,8 @@ mod tests {
     let positions = document.snap_positions(scroller).expect("snaps on y");
     let y = positions.y.as_ref().expect("y axis");
     assert_eq!(offsets(y), [(0.0, 0.0), (50.0, 250.0), (300.0, 300.0)]);
-    assert!(y.points[1].stop);
-    assert!(!y.points[0].stop);
+    assert!(y.table.points[1].stop);
+    assert!(!y.table.points[0].stop);
   }
 
   #[test]
@@ -769,7 +518,7 @@ mod tests {
     );
     let positions = document.snap_positions(scroller).expect("snaps on y");
     let y = positions.y.as_ref().expect("y axis");
-    assert_eq!(y.period, Some(200.0));
+    assert_eq!(y.table.period, Some(200.0));
     assert_eq!(
       y.axis().period,
       Some(200.0),
@@ -793,7 +542,7 @@ mod tests {
     document.layout();
     let positions = document.snap_positions(scroller).expect("snaps on y");
     let y = positions.y.as_ref().expect("y axis");
-    assert_eq!(y.period, Some(400.0));
+    assert_eq!(y.table.period, Some(400.0));
     assert_eq!(
       offsets(y),
       [(300.0, 300.0), (350.0, 350.0), (380.0, 600.0)],
@@ -802,6 +551,6 @@ mod tests {
 
     let (document, scroller) = snapping_page("scroll-snap-type: y mandatory;", "", &[50.0; 4]);
     let positions = document.snap_positions(scroller).expect("snaps on y");
-    assert_eq!(positions.y.expect("y axis").period, None, "bounded");
+    assert_eq!(positions.y.expect("y axis").table.period, None, "bounded");
   }
 }

@@ -810,10 +810,10 @@ impl DocumentLayoutState {
     }
     self.initial_target_candidates.retain(|node| *node != slot);
     self.snapping_containers.retain(|node| *node != slot);
-    self.scroll_motion.forget(slot);
-    if !self.scroll_offsets.is_empty() {
-      self.scroll_offsets.remove(&slot);
-    }
+    let scrolled = self.scroll_offsets.remove(&slot).is_some();
+    self
+      .scroll_motion
+      .forget(slot, euclid::default::Vector2D::zero(), scrolled);
     if !self.scroll_anchors.is_empty() {
       self.scroll_anchors.remove(&slot);
     }

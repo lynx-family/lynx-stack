@@ -2,171 +2,63 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! What moves a scroll container: flings, glides, auto-scrolls and wheel
-//! sequences, on a clock the runtime passes in.
+//! What the document knows of the motion of its scroll containers, and what it
+//! asks for: the state each one had in the last report of the page
+//! ([`super::data`]), and the commands the page has not confirmed.
 //!
-//! The document owns every offset. A motion changes one only through
-//! `Document::scroll_to`, and layout, which can move content under a running
-//! motion, corrects the motion where it corrects the offset ([`super::anchoring`],
-//! the clamp in [`super`]). Nothing here reads a clock or sets a timer:
-//! `advance_scrolls` moves everything to a time and says whether to call again.
+//! Nothing moves here. A command has a number, and a report names the last one
+//! the page had applied, so a report that was made before a command is read
+//! with it: the reported offset is moved by each later `Shift`, and is not the
+//! container's place any more after a later `Place`. The state is read the
+//! same way: a glide or an auto-scroll that was asked for counts as moving
+//! before any report of it. What the user did before the command that a list's
+//! aim came with does not end the aim.
 //!
-//! A gesture is one press and the fling it leaves. It holds each container it
-//! moved, with the offset that one started from, until it ends; the held
-//! containers then settle on their snap positions. A glide either settles a
-//! container or carries out a request, and a request that yields gives way to
-//! one that does not. The two differ in who may stop them: a
-//! press stops what the user's own input left moving, and only a drag that
-//! moves something takes a requested glide over ([`super::drag`]).
+//! A clamp after a layout is no command, because the page clamps by itself
+//! when it gets the new data. A command that follows it before the page got
+//! that data counts from the clamped offset, so the clamp is then given first,
+//! as a `Shift`. So it is when a later layout widened the range again before
+//! the page got the data, which then would not clamp.
 //!
-//! css-scroll-snap-1 §6.2 for a wheel: each event moves the offset at once and
-//! snaps nothing. When no event came for [`WHEEL_REST_SECONDS`], the sequence
-//! ends and settles as one scroll with an intended direction. A move the
-//! browser made (a key, a focused box brought into view) is such a sequence
-//! too, whose end the browser reports.
-//!
-//! The container that took the last step of a drag on an axis is the one that
-//! snaps at the release. A snap position within one scrollport of the release
-//! is reached by a glide. One further away is reached by the fling, whose
-//! velocity is changed so that it ends there. An auto-scroll adds nothing
-//! while anything else moves its container, and goes on after it.
+//! A container that lost its box is forgotten with its motion. It may have a
+//! box again before the page hears that it had none, so the page is also told
+//! to stop it, by a `Place` at the offset it keeps here.
 //!
 //! A container that a motion or a request left at rest settles in the layout
 //! after the next report, not at once: a snap position can come from a scroll
 //! timeline, which takes the offset it has when it is reported, and the style
 //! of that sample is in the layout after it. Until then the container moves.
+//! Where a press or a fling was reported on the container of a request, whether
+//! it still moves is known when the request is confirmed, and it waits so long.
+//! `owes_scroll_settle` says whether a layout is all that is missing: what the
+//! page moves needs none of the document's frames.
 //!
 //! What moved is kept until `take_scroll_moves`: how far, for one `scroll`
 //! event, and whether the container came to rest, for one `scrollend`.
 //! Anchoring, the clamp, and following the snapped area through a layout change
 //! the offset without an event.
 
-use euclid::default::{Size2D, Vector2D};
+use euclid::default::Vector2D;
 use smallvec::SmallVec;
 
-use super::chain::{ChainLink, drive_chain};
-use super::curves::{
-  fling_distance, fling_travel, fling_velocity, fling_velocity_for_travel, glide, glide_speed,
-  glide_velocity, rest_threshold,
+#[cfg(test)]
+use super::ScrollBehavior;
+use super::area::Axis;
+use super::{
+  AutoScrollState, ScrollAction, ScrollBox, ScrollCommand, ScrollReport, ScrollRun, ScrollState,
 };
-use super::drag::Press;
-use super::snap::{SnapAxis, SnapPositions};
-use super::{ScrollAxes, ScrollBehavior, ScrollBox};
 use crate::tree::document::{Document, NodeId};
-
-pub(super) const WHEEL_REST_SECONDS: f64 = 0.1;
-
-const AUTO_SCROLL_MIN_INTERVAL_SECONDS: f64 = 1.0 / 80.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct GestureId(u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Axis {
-  X,
-  Y,
-}
-
-impl Axis {
-  pub(super) const BOTH: [Self; 2] = [Self::X, Self::Y];
-
-  pub(super) const fn of(self, vector: Vector2D<f32>) -> f32 {
-    match self {
-      Self::X => vector.x,
-      Self::Y => vector.y,
-    }
-  }
-
-  pub(super) const fn set(self, vector: &mut Vector2D<f32>, value: f32) {
-    match self {
-      Self::X => vector.x = value,
-      Self::Y => vector.y = value,
-    }
-  }
-
-  const fn flag(self, axes: ScrollAxes) -> bool {
-    match self {
-      Self::X => axes.x,
-      Self::Y => axes.y,
-    }
-  }
-
-  const fn extent(self, size: Size2D<f32>) -> f32 {
-    match self {
-      Self::X => size.width,
-      Self::Y => size.height,
-    }
-  }
-
-  fn snap(self, positions: &SnapPositions) -> Option<SnapAxis<'_>> {
-    match self {
-      Self::X => positions.x(),
-      Self::Y => positions.y(),
-    }
-  }
-}
-
-#[derive(Debug)]
-struct Hold {
-  gesture: GestureId,
-  node: NodeId,
-  origin: Vector2D<f32>,
-  took_last: ScrollAxes,
-}
-
-#[derive(Debug)]
-struct Fling {
-  gesture: GestureId,
-  from: NodeId,
-  velocity: Vector2D<f32>,
-  last: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GlideCause {
-  Settle,
-  Request,
-  Yielding,
-}
-
-#[derive(Debug)]
-struct Glide {
-  node: NodeId,
-  axis: Axis,
-  cause: GlideCause,
-  target: f32,
-  displacement: f32,
-  velocity: f32,
-  started: Option<f64>,
-  elapsed: f32,
-}
-
-impl Glide {
-  fn speed(&self) -> f32 {
-    glide_speed(self.displacement, self.velocity, self.elapsed)
-  }
-}
-
-#[derive(Debug)]
-struct AutoScroll {
-  node: NodeId,
-  axis: Axis,
-  rate: f32,
-  stop_at_edge: bool,
-  since: Option<f64>,
-}
-
-#[derive(Debug)]
-struct Wheel {
-  node: NodeId,
-  start: Vector2D<f32>,
-  last: Option<f64>,
-}
 
 #[derive(Debug)]
 struct Rested {
   node: NodeId,
   reported: bool,
+}
+
+#[derive(Debug)]
+struct Aim {
+  node: NodeId,
+  since: u32,
 }
 
 #[derive(Debug)]
@@ -184,69 +76,152 @@ pub(crate) struct ScrollMoved {
   pub(crate) ended: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(super) enum MovedBy {
-  Gesture(GestureId),
-  Wheel(f64),
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct ScrollMotion {
-  pub(super) mouse_drags: bool,
-  pub(super) presses: SmallVec<[Press; 1]>,
-  gestures: u32,
-  holds: SmallVec<[Hold; 2]>,
-  flings: SmallVec<[Fling; 1]>,
-  glides: SmallVec<[Glide; 2]>,
-  auto_scrolls: SmallVec<[AutoScroll; 1]>,
-  wheels: SmallVec<[Wheel; 1]>,
+  numbered: u32,
+  taken: u32,
+  commands: SmallVec<[ScrollCommand<NodeId>; 2]>,
+  clamped: SmallVec<[(NodeId, Vector2D<f32>); 1]>,
+  states: SmallVec<[(NodeId, ScrollState); 2]>,
   rested: SmallVec<[Rested; 1]>,
-  aimed: SmallVec<[NodeId; 1]>,
+  aimed: SmallVec<[Aim; 1]>,
   moves: SmallVec<[Move; 2]>,
 }
 
 impl ScrollMotion {
-  pub(crate) fn forget(&mut self, node: NodeId) {
-    self.holds.retain(|hold| hold.node != node);
-    self.glides.retain(|glide| glide.node != node);
-    self.auto_scrolls.retain(|run| run.node != node);
-    self.wheels.retain(|wheel| wheel.node != node);
+  pub(crate) fn forget(&mut self, node: NodeId, offset: Vector2D<f32>, scrolled: bool) {
+    let runs = self.state_of(node).auto_scroll != AutoScrollState::Off;
+    let known = scrolled || self.known_nodes().contains(&node);
+    self.commands.retain(|command| command.id != node);
+    self.clamped.retain(|(clamped, _)| *clamped != node);
+    if known {
+      self.number(node, ScrollAction::Place { to: offset });
+    }
+    if runs {
+      let stops = ScrollAction::AutoScroll {
+        rate: 0.0,
+        horizontal: false,
+        stop_at_edge: false,
+      };
+      self.number(node, stops);
+    }
+    self.states.retain(|(known, _)| *known != node);
     self.rested.retain(|rested| rested.node != node);
-    self.aimed.retain(|aimed| *aimed != node);
+    self.end_aim(node);
     self.moves.retain(|moved| moved.node != node);
   }
 
-  fn moving_nodes(&self) -> SmallVec<[NodeId; 4]> {
-    let holds = self.holds.iter().map(|hold| hold.node);
-    let glides = self.glides.iter().map(|glide| glide.node);
-    let runs = self.auto_scrolls.iter().map(|run| run.node);
-    let wheels = self.wheels.iter().map(|wheel| wheel.node);
-    holds.chain(glides).chain(runs).chain(wheels).collect()
+  pub(super) fn command(&mut self, id: NodeId, action: ScrollAction) {
+    let clamped = self.clamped.iter().position(|(node, _)| *node == id);
+    if let Some(index) = clamped {
+      let (_, by) = self.clamped.remove(index);
+      if !matches!(action, ScrollAction::Place { .. }) {
+        self.number(id, ScrollAction::Shift { by });
+      }
+    }
+    self.number(id, action);
   }
 
-  pub(super) fn next_gesture(&mut self) -> GestureId {
-    self.gestures = self.gestures.wrapping_add(1);
-    GestureId(self.gestures)
+  fn number(&mut self, id: NodeId, action: ScrollAction) {
+    self.numbered += 1;
+    self.commands.push(ScrollCommand {
+      number: self.numbered,
+      id,
+      action,
+    });
   }
 
-  fn is_held(&self, node: NodeId) -> bool {
-    self.holds.iter().any(|hold| hold.node == node)
+  pub(super) fn note_clamped(&mut self, id: NodeId, by: Vector2D<f32>) {
+    match self.clamped.iter_mut().find(|(node, _)| *node == id) {
+      Some((_, clamped)) => *clamped += by,
+      None => self.clamped.push((id, by)),
+    }
   }
 
-  fn is_gliding(&self, node: NodeId) -> bool {
-    self.glides.iter().any(|glide| glide.node == node)
+  fn actions(&self, id: NodeId) -> impl Iterator<Item = ScrollAction> + '_ {
+    let of_node = move |command: &&ScrollCommand<NodeId>| command.id == id;
+    self
+      .commands
+      .iter()
+      .filter(of_node)
+      .map(|command| command.action)
   }
 
-  fn is_wheeling(&self, node: NodeId) -> bool {
-    self.wheels.iter().any(|wheel| wheel.node == node)
+  pub(super) fn untaken(&self) -> &[ScrollCommand<NodeId>] {
+    let taken = |command: &ScrollCommand<NodeId>| command.number <= self.taken;
+    &self.commands[self.commands.partition_point(taken)..]
   }
 
-  fn is_moved(&self, node: NodeId) -> bool {
-    self.is_held(node) || self.is_gliding(node) || self.is_wheeling(node)
+  pub(super) fn untaken_shift(&self, id: NodeId) -> Vector2D<f32> {
+    let of_node = self.untaken().iter().filter(|command| command.id == id);
+    shift_after_place(of_node.map(|command| command.action)).0
+  }
+
+  pub(super) fn state_of(&self, id: NodeId) -> ScrollState {
+    let known = self.states.iter().find(|(node, _)| *node == id);
+    let mut state = known.map_or_else(ScrollState::default, |(_, state)| *state);
+    for action in self.actions(id) {
+      let run = match action {
+        ScrollAction::Shift { .. } => continue,
+        ScrollAction::AutoScroll { rate, .. } => {
+          state.auto_scroll = if rate == 0.0 {
+            AutoScrollState::Off
+          } else {
+            AutoScrollState::Runs
+          };
+          continue;
+        }
+        ScrollAction::Place { .. } => ScrollRun::None,
+        ScrollAction::Glide {
+          yields_to_pointer: true,
+          ..
+        } => ScrollRun::Settles,
+        ScrollAction::Glide { .. } => ScrollRun::Requested,
+      };
+      state = ScrollState {
+        flung: false,
+        run,
+        reach: Vector2D::zero(),
+        ..state
+      };
+    }
+    state
+  }
+
+  fn glide_target(&self, id: NodeId) -> Option<Vector2D<f32>> {
+    let mut target = None;
+    for action in self.actions(id) {
+      match action {
+        ScrollAction::Shift { by } => target = target.map(|to: Vector2D<f32>| to + by),
+        ScrollAction::Place { .. } => target = None,
+        ScrollAction::Glide { to, .. } => target = Some(to),
+        ScrollAction::AutoScroll { .. } => {}
+      }
+    }
+    target
+  }
+
+  pub(super) fn refuses_yielding(&self, id: NodeId) -> bool {
+    let state = self.state_of(id);
+    state.is_held() || state.run == ScrollRun::Requested
+  }
+
+  fn known_nodes(&self) -> SmallVec<[NodeId; 4]> {
+    let mut nodes: SmallVec<[NodeId; 4]> = self.states.iter().map(|(node, _)| *node).collect();
+    for command in &self.commands {
+      if !nodes.contains(&command.id) {
+        nodes.push(command.id);
+      }
+    }
+    nodes
   }
 
   fn is_rested(&self, node: NodeId) -> bool {
     self.rested.iter().any(|rested| rested.node == node)
+  }
+
+  fn is_unconfirmed(&self, node: NodeId) -> bool {
+    self.state_of(node).is_moved() && self.actions(node).next().is_some()
   }
 
   fn is_unreported(&self, node: NodeId) -> bool {
@@ -256,49 +231,13 @@ impl ScrollMotion {
       .any(|moved| moved.node == node && moved.changed)
   }
 
-  fn has_auto_scroll(&self, node: NodeId) -> bool {
-    self.auto_scrolls.iter().any(|run| run.node == node)
-  }
-
-  fn hold(&mut self, gesture: GestureId, node: NodeId, origin: Vector2D<f32>) {
-    let held = |hold: &Hold| hold.gesture == gesture && hold.node == node;
-    if !self.holds.iter().any(held) {
-      self.holds.push(Hold {
-        gesture,
-        node,
-        origin,
-        took_last: ScrollAxes::NONE,
-      });
-    }
-  }
-
-  fn take_step(&mut self, gesture: GestureId, node: NodeId, step: Vector2D<f32>) {
-    for hold in &mut self.holds {
-      if hold.gesture == gesture {
-        let took = hold.node == node;
-        if step.x != 0.0 {
-          hold.took_last.x = took;
-        }
-        if step.y != 0.0 {
-          hold.took_last.y = took;
-        }
-      }
-    }
-  }
-
-  fn turn_wheel(&mut self, node: NodeId, start: Vector2D<f32>, at: Option<f64>) {
-    match self.wheels.iter_mut().find(|wheel| wheel.node == node) {
-      Some(wheel) => wheel.last = at,
-      None => self.wheels.push(Wheel {
-        node,
-        start,
-        last: at,
-      }),
-    }
+  fn stays_where_it_is(&self, node: NodeId) -> bool {
+    let state = self.state_of(node);
+    !state.is_moved() && state.auto_scroll == AutoScrollState::Off
   }
 
   fn end_aim(&mut self, node: NodeId) {
-    self.aimed.retain(|aimed| *aimed != node);
+    self.aimed.retain(|aimed| aimed.node != node);
   }
 
   fn move_of(&mut self, node: NodeId) -> &mut Move {
@@ -322,46 +261,28 @@ impl ScrollMotion {
     self.move_of(node).changed = true;
   }
 
-  pub(super) fn shift(&mut self, node: NodeId, by: Vector2D<f32>) {
-    for hold in self.holds.iter_mut().filter(|hold| hold.node == node) {
-      hold.origin += by;
-    }
-    for glide in self.glides.iter_mut().filter(|glide| glide.node == node) {
-      glide.target += glide.axis.of(by);
-    }
-    for wheel in self.wheels.iter_mut().filter(|wheel| wheel.node == node) {
-      wheel.start += by;
+  fn note_travelled(&mut self, node: NodeId, by: Vector2D<f32>) {
+    if by != Vector2D::zero() {
+      let moved = self.move_of(node);
+      moved.delta += by;
+      moved.changed = true;
     }
   }
 }
 
-fn elapsed_seconds(from: f64, to: f64) -> f32 {
-  #[expect(
-    clippy::cast_possible_truncation,
-    reason = "the seconds of one motion are well inside f32"
-  )]
-  let elapsed = (to - from).max(0.0) as f32;
-  elapsed
-}
-
-fn nearest_copy(scroll_box: &ScrollBox, target: Vector2D<f32>) -> Vector2D<f32> {
-  let (period_x, period_y) = scroll_box.wrap_period();
-  let axis = |live: f32, target: f32, period: Option<f32>| match period {
-    Some(period) if target - live > period / 2.0 => target - period,
-    Some(period) if target - live < -period / 2.0 => target + period,
-    _ => target,
-  };
-  Vector2D::new(
-    axis(scroll_box.offset.x, target.x, period_x),
-    axis(scroll_box.offset.y, target.y, period_y),
-  )
+fn shift_after_place(actions: impl Iterator<Item = ScrollAction>) -> (Vector2D<f32>, bool) {
+  let (mut shift, mut placed) = (Vector2D::zero(), false);
+  for action in actions {
+    match action {
+      ScrollAction::Shift { by } => shift += by,
+      ScrollAction::Place { .. } => (shift, placed) = (Vector2D::zero(), true),
+      ScrollAction::Glide { .. } | ScrollAction::AutoScroll { .. } => {}
+    }
+  }
+  (shift, placed)
 }
 
 impl Document {
-  pub fn set_mouse_drag_scrolls(&mut self, scrolls: bool) {
-    self.motion_mut().mouse_drags = scrolls;
-  }
-
   pub(crate) fn scroll_motion(&self) -> &ScrollMotion {
     &self.layout_state().scroll_motion
   }
@@ -370,62 +291,102 @@ impl Document {
     &mut self.layout_state_mut().scroll_motion
   }
 
-  pub fn advance_scrolls(&mut self, now: f64) -> bool {
-    self.advance_flings(now);
-    self.advance_glides(now);
-    self.advance_auto_scrolls(now);
-    self.advance_wheels(now);
-    self.scrolls_move()
+  pub fn take_scroll_commands(&mut self) -> Vec<ScrollCommand<NodeId>> {
+    let motion = self.motion_mut();
+    let commands = motion.untaken().to_vec();
+    motion.taken = motion.numbered;
+    motion.clamped.clear();
+    commands
+  }
+
+  pub fn adopt_scroll_reports(&mut self, reports: &[ScrollReport<NodeId>], applied: u32) {
+    let motion = self.motion_mut();
+    let confirmed = motion
+      .commands
+      .partition_point(|command| command.number <= applied);
+    let confirmed: SmallVec<[ScrollCommand<NodeId>; 2]> =
+      motion.commands.drain(..confirmed).collect();
+    for command in confirmed {
+      if matches!(command.action, ScrollAction::Glide { .. }) {
+        let output = &mut self.layout_state_mut().output;
+        output.note_relevance_moved(command.id);
+      }
+    }
+    for report in reports {
+      self.adopt_scroll_report(report, applied);
+    }
+  }
+
+  fn adopt_scroll_report(&mut self, report: &ScrollReport<NodeId>, applied: u32) {
+    let id = report.id;
+    let Some(scroll_box) = self.scroll_box(id) else {
+      return;
+    };
+    let motion = self.motion_mut();
+    let known = motion.states.iter().position(|(node, _)| *node == id);
+    let before = known.map_or_else(ScrollState::default, |at| motion.states.remove(at).1);
+    if report.state != ScrollState::default() {
+      motion.states.push((id, report.state));
+    }
+    if report.user_moved {
+      motion
+        .aimed
+        .retain(|aimed| aimed.node != id || aimed.since > applied);
+    }
+    let (shift, placed) = shift_after_place(motion.actions(id));
+    if !placed {
+      motion.note_travelled(id, report.delta);
+      let admitted = self.write_scroll_offset(id, report.offset + shift);
+      if admitted != scroll_box.offset {
+        self.motion_mut().note_unannounced(id);
+      }
+      if report.ended {
+        self.settle_at_rest(id);
+      }
+    }
+    let moved = report.state.is_moved();
+    if moved != before.is_moved() || (moved && report.state.reach != before.reach) {
+      self.layout_state_mut().output.note_relevance_moved(id);
+    }
   }
 
   #[must_use]
-  pub fn scrolls_move(&self) -> bool {
+  pub fn owes_scroll_settle(&self) -> bool {
     let motion = self.scroll_motion();
-    !motion.flings.is_empty()
-      || !motion.glides.is_empty()
-      || !motion.wheels.is_empty()
-      || !motion.rested.is_empty()
-      || motion
-        .auto_scrolls
-        .iter()
-        .any(|run| self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
+    let mut rested = motion.rested.iter();
+    rested.any(|rested| !motion.is_unconfirmed(rested.node))
   }
 
   #[must_use]
   pub fn is_scroll_moving(&self, id: NodeId) -> bool {
     let motion = self.scroll_motion();
-    motion.is_moved(id)
-      || motion.is_rested(id)
-      || motion
-        .auto_scrolls
-        .iter()
-        .any(|run| run.node == id && self.auto_scroll_room(run).is_some_and(|room| room > 0.0))
+    motion.state_of(id).is_moving() || motion.is_rested(id)
   }
 
   #[cfg(test)]
   pub(crate) fn requested_scroll(&self, id: NodeId) -> Option<(Vector2D<f32>, ScrollBehavior)> {
     let motion = self.scroll_motion();
-    let mut target = self.scroll_offset(id);
-    let mut glides = false;
-    for glide in &motion.glides {
-      if glide.node == id && glide.cause != GlideCause::Settle {
-        glide.axis.set(&mut target, glide.target);
-        glides = true;
-      }
+    if let Some(target) = motion.glide_target(id) {
+      let target = self.scroll_box(id)?.admit(target);
+      let leaves = target != self.scroll_offset(id);
+      return leaves.then_some((target, ScrollBehavior::Smooth));
     }
-    if glides {
-      return Some((target, ScrollBehavior::Smooth));
-    }
-    motion
-      .is_unreported(id)
-      .then_some((target, ScrollBehavior::Instant))
+    let placed = motion.is_unreported(id);
+    placed.then(|| (self.scroll_offset(id), ScrollBehavior::Instant))
   }
 
   #[cfg(test)]
   pub(crate) fn running_auto_scroll(&self, id: NodeId) -> Option<(f32, bool, bool)> {
-    let runs = &self.scroll_motion().auto_scrolls;
-    let run = runs.iter().find(|run| run.node == id)?;
-    Some((run.rate, run.axis == Axis::X, run.stop_at_edge))
+    let run = |action| match action {
+      ScrollAction::AutoScroll {
+        rate,
+        horizontal,
+        stop_at_edge,
+      } => Some((rate, horizontal, stop_at_edge)),
+      _ => None,
+    };
+    let last = self.scroll_motion().actions(id).filter_map(run).last();
+    last.filter(|(rate, ..)| *rate != 0.0)
   }
 
   pub(crate) fn take_scroll_moves(&mut self) -> SmallVec<[ScrollMoved; 2]> {
@@ -455,188 +416,23 @@ impl Document {
     taken
   }
 
-  fn move_scroller(&mut self, id: NodeId, to: Vector2D<f32>) {
+  pub(super) fn move_scroller(&mut self, id: NodeId, to: Vector2D<f32>) -> Vector2D<f32> {
     let Some(scroll_box) = self.scroll_box(id) else {
-      return;
+      return Vector2D::zero();
     };
-    let admitted = self.scroll_to(id, to);
-    let (period_x, period_y) = scroll_box.wrap_period();
-    let wrap = |to: f32, admitted: f32, period: Option<f32>| {
-      period.map_or(0.0, |period| ((admitted - to) / period).round() * period)
-    };
-    let wrapped = Vector2D::new(
-      wrap(to.x, admitted.x, period_x),
-      wrap(to.y, admitted.y, period_y),
-    );
-    let travelled = admitted - wrapped - scroll_box.offset;
-    let motion = self.motion_mut();
-    if wrapped != Vector2D::zero() {
-      motion.shift(id, wrapped);
-    }
-    if travelled != Vector2D::zero() {
-      let moved = motion.move_of(id);
-      moved.delta += travelled;
-      moved.changed = true;
+    let travelled = scroll_box.travelled(scroll_box.offset, to);
+    self.write_scroll_offset(id, to);
+    self.motion_mut().note_travelled(id, travelled);
+    travelled
+  }
+
+  pub(super) fn shift_scroll(&mut self, id: NodeId, by: Vector2D<f32>) {
+    if by != Vector2D::zero() {
+      self.motion_mut().command(id, ScrollAction::Shift { by });
     }
   }
 
-  pub(super) fn move_chain(
-    &mut self,
-    from: NodeId,
-    delta: Vector2D<f32>,
-    by: MovedBy,
-  ) -> Vector2D<f32> {
-    let (nodes, links): (SmallVec<[NodeId; 4]>, SmallVec<[ChainLink; 4]>) =
-      self.scroll_chain(from).into_iter().unzip();
-    drive_chain(&links, delta, |index, admitted| {
-      let id = nodes[index];
-      let Some(scroll_box) = self.scroll_box(id) else {
-        return Vector2D::zero();
-      };
-      let (offset, max, wraps) = (
-        scroll_box.offset,
-        scroll_box.max_offset(),
-        scroll_box.wrap_axes(),
-      );
-      let mut to = offset;
-      let mut absorbed = Vector2D::zero();
-      for axis in Axis::BOTH {
-        let (at, by) = (axis.of(offset), axis.of(admitted));
-        let end = if axis.flag(wraps) {
-          at + by
-        } else {
-          (at + by).clamp(0.0, axis.of(max))
-        };
-        axis.set(&mut to, end);
-        let whole = end.to_bits() == (at + by).to_bits();
-        axis.set(&mut absorbed, if whole { by } else { end - at });
-      }
-      if to == offset {
-        return Vector2D::zero();
-      }
-      let motion = self.motion_mut();
-      match by {
-        MovedBy::Gesture(gesture) => {
-          motion.hold(gesture, id, offset);
-          motion.take_step(gesture, id, to - offset);
-          motion.wheels.retain(|wheel| wheel.node != id);
-        }
-        MovedBy::Wheel(at) => {
-          motion.glides.retain(|glide| glide.node != id);
-          motion.turn_wheel(id, offset, Some(at));
-        }
-      }
-      motion.end_aim(id);
-      self.move_scroller(id, to);
-      absorbed
-    })
-  }
-
-  pub(super) fn take_over_motion(
-    &mut self,
-    from: NodeId,
-    gesture: GestureId,
-    requested: bool,
-  ) -> bool {
-    let motion = self.motion_mut();
-    if motion.flings.is_empty() && motion.glides.is_empty() {
-      return false;
-    }
-    let chain: SmallVec<[NodeId; 4]> = self
-      .scroll_chain(from)
-      .into_iter()
-      .map(|(id, _)| id)
-      .collect();
-    let motion = self.motion_mut();
-    let mut taken: SmallVec<[NodeId; 2]> = SmallVec::new();
-    motion.glides.retain(|glide| {
-      let stops = chain.contains(&glide.node) && (requested || glide.cause == GlideCause::Settle);
-      if stops {
-        taken.push(glide.node);
-      }
-      !stops
-    });
-    let ScrollMotion { flings, holds, .. } = motion;
-    flings.retain(|fling| {
-      let holds_link = |hold: &Hold| hold.gesture == fling.gesture && chain.contains(&hold.node);
-      let stops = chain.contains(&fling.from) || holds.iter().any(holds_link);
-      if stops {
-        holds.retain(|hold| {
-          let held = hold.gesture == fling.gesture;
-          if held {
-            taken.push(hold.node);
-          }
-          !held
-        });
-      }
-      !stops
-    });
-    for &node in &taken {
-      let offset = self.scroll_offset(node);
-      let motion = self.motion_mut();
-      motion.hold(gesture, node, offset);
-      motion.end_aim(node);
-      self.layout_state_mut().output.note_relevance_moved(node);
-    }
-    !taken.is_empty()
-  }
-
-  pub(super) fn end_gesture(&mut self, gesture: GestureId, now: Option<f64>) {
-    let mut held: SmallVec<[(NodeId, Vector2D<f32>); 2]> = SmallVec::new();
-    self.motion_mut().holds.retain(|hold| {
-      let ends = hold.gesture == gesture;
-      if ends {
-        held.push((hold.node, hold.origin));
-      }
-      !ends
-    });
-    for (node, origin) in held {
-      let Some(scroll_box) = self.scroll_box(node) else {
-        continue;
-      };
-      if self.motion_mut().is_held(node) {
-        continue;
-      }
-      let to = self.settled(node, &scroll_box, origin, scroll_box.offset, false);
-      self.glide_to(
-        node,
-        &scroll_box,
-        to,
-        GlideCause::Settle,
-        Vector2D::zero(),
-        now,
-      );
-    }
-  }
-
-  fn settled(
-    &self,
-    id: NodeId,
-    scroll_box: &ScrollBox,
-    start: Vector2D<f32>,
-    end: Vector2D<f32>,
-    directed: bool,
-  ) -> Vector2D<f32> {
-    let Some(positions) = self.snap_positions(id) else {
-      return end;
-    };
-    let mut settled = end;
-    for axis in Axis::BOTH {
-      if let Some(snap) = axis.snap(&positions) {
-        let extent = axis.extent(scroll_box.scrollport);
-        let (start, end) = (axis.of(start), axis.of(end));
-        let to = if directed {
-          snap.settle_directed(start, end, extent)
-        } else {
-          snap.settle(start, end, extent)
-        };
-        axis.set(&mut settled, to);
-      }
-    }
-    settled
-  }
-
-  fn settle_at_rest(&mut self, id: NodeId) {
+  pub(super) fn settle_at_rest(&mut self, id: NodeId) {
     if self.layout_state().snapping_containers.contains(&id) {
       let rested = &mut self.motion_mut().rested;
       rested.retain(|rested| rested.node != id);
@@ -648,461 +444,73 @@ impl Document {
   }
 
   pub(crate) fn settle_rested(&mut self) {
-    let motion = self.motion_mut();
     let mut settling: SmallVec<[NodeId; 1]> = SmallVec::new();
-    motion.rested.retain(|rested| {
-      if rested.reported {
-        settling.push(rested.node);
-      }
-      !rested.reported
-    });
-    for id in settling {
+    for rested in std::mem::take(&mut self.motion_mut().rested) {
       let motion = self.motion_mut();
-      if !motion.is_moved(id)
-        && !motion.has_auto_scroll(id)
-        && let Some(settled) = self.unsettled(id)
-      {
-        self.move_scroller(id, settled);
+      let node = rested.node;
+      if !rested.reported || motion.is_unconfirmed(node) {
+        motion.rested.push(rested);
+      } else if motion.stays_where_it_is(node) {
+        settling.push(node);
       }
+    }
+    for id in settling {
+      self.settle_by_layout(id);
+    }
+  }
+
+  fn settle_by_layout(&mut self, id: NodeId) {
+    if let Some(settled) = self.unsettled(id) {
+      let travelled = self.move_scroller(id, settled);
+      self.shift_scroll(id, travelled);
     }
   }
 
   fn unsettled(&self, id: NodeId) -> Option<Vector2D<f32>> {
-    let scroll_box = self.scroll_box(id)?;
-    let offset = scroll_box.offset;
-    let settled = self.settled(id, &scroll_box, offset, offset, false);
+    let offset = self.scroll_offset(id);
+    let settled = self.scroll_data(id)?.settled(offset);
     (settled != offset).then_some(settled)
-  }
-
-  fn glide_to(
-    &mut self,
-    id: NodeId,
-    scroll_box: &ScrollBox,
-    to: Vector2D<f32>,
-    cause: GlideCause,
-    velocity: Vector2D<f32>,
-    now: Option<f64>,
-  ) {
-    let threshold = rest_threshold(self.device_pixel_ratio());
-    let mut written = scroll_box.offset;
-    let motion = self.motion_mut();
-    for axis in Axis::BOTH {
-      let displacement = axis.of(scroll_box.offset) - axis.of(to);
-      let glides = |glide: &Glide| glide.node == id && glide.axis == axis;
-      if displacement == 0.0 || motion.glides.iter().any(glides) {
-        continue;
-      }
-      if displacement.abs() < threshold {
-        axis.set(&mut written, axis.of(to));
-        continue;
-      }
-      motion.glides.push(Glide {
-        node: id,
-        axis,
-        cause,
-        target: axis.of(to),
-        displacement,
-        velocity: glide_velocity(displacement, axis.of(velocity)),
-        started: now,
-        elapsed: 0.0,
-      });
-    }
-    self.layout_state_mut().output.note_relevance_moved(id);
-    if written != scroll_box.offset {
-      self.move_scroller(id, written);
-    }
-  }
-
-  pub(super) fn release_drag(
-    &mut self,
-    from: NodeId,
-    gesture: GestureId,
-    mut velocity: Vector2D<f32>,
-    now: f64,
-  ) {
-    let threshold = rest_threshold(self.device_pixel_ratio());
-    for axis in Axis::BOTH {
-      let aimed = self.release_onto_position(gesture, axis, axis.of(velocity), threshold, now);
-      if let Some(aimed) = aimed {
-        axis.set(&mut velocity, aimed);
-      }
-    }
-    let fling = Fling {
-      gesture,
-      from,
-      velocity,
-      last: now,
-    };
-    self.keep_fling(fling, threshold, now);
-  }
-
-  fn release_onto_position(
-    &mut self,
-    gesture: GestureId,
-    axis: Axis,
-    velocity: f32,
-    threshold: f32,
-    now: f64,
-  ) -> Option<f32> {
-    let took = |hold: &&Hold| hold.gesture == gesture && axis.flag(hold.took_last);
-    let hold = self.scroll_motion().holds.iter().find(took)?;
-    let (node, origin) = (hold.node, axis.of(hold.origin));
-    let scroll_box = self.scroll_box(node)?;
-    let positions = self.snap_positions(node)?;
-    let snap = axis.snap(&positions)?;
-    let at = axis.of(scroll_box.offset);
-    let mut predicted = at + fling_travel(velocity);
-    if !axis.flag(scroll_box.wrap_axes()) {
-      predicted = predicted.clamp(0.0, axis.of(scroll_box.max_offset()));
-    }
-    let extent = axis.extent(scroll_box.scrollport);
-    let target = snap.settle(origin, predicted, extent);
-    let distance = (target - at).abs();
-    if distance < threshold {
-      return Some(0.0);
-    }
-    if velocity != 0.0 && distance > extent {
-      return Some(fling_velocity_for_travel(target - at));
-    }
-    let (mut to, mut landing) = (scroll_box.offset, Vector2D::zero());
-    axis.set(&mut to, target);
-    axis.set(&mut landing, velocity * 1000.0);
-    self.glide_to(
-      node,
-      &scroll_box,
-      to,
-      GlideCause::Settle,
-      landing,
-      Some(now),
-    );
-    Some(0.0)
-  }
-
-  fn keep_fling(&mut self, mut fling: Fling, threshold: f32, now: f64) {
-    for axis in Axis::BOTH {
-      if fling_travel(axis.of(fling.velocity)).abs() < threshold {
-        axis.set(&mut fling.velocity, 0.0);
-      }
-    }
-    if fling.velocity == Vector2D::zero() {
-      self.end_gesture(fling.gesture, Some(now));
-    } else {
-      self.motion_mut().flings.push(fling);
-    }
-  }
-
-  fn advance_flings(&mut self, now: f64) {
-    let threshold = rest_threshold(self.device_pixel_ratio());
-    for mut fling in std::mem::take(&mut self.motion_mut().flings) {
-      let elapsed_ms = elapsed_seconds(fling.last, now) * 1000.0;
-      fling.last = now;
-      let mut delta = Vector2D::zero();
-      for axis in Axis::BOTH {
-        let v = axis.of(fling.velocity);
-        axis.set(&mut delta, fling_distance(v, elapsed_ms));
-        axis.set(&mut fling.velocity, fling_velocity(v, elapsed_ms));
-      }
-      if delta != Vector2D::zero() {
-        let absorbed = self.move_chain(fling.from, delta, MovedBy::Gesture(fling.gesture));
-        for axis in Axis::BOTH {
-          if axis.of(delta) != 0.0 && axis.of(absorbed) == 0.0 {
-            axis.set(&mut fling.velocity, 0.0);
-          }
-        }
-      }
-      self.keep_fling(fling, threshold, now);
-    }
-  }
-
-  fn advance_glides(&mut self, now: f64) {
-    let threshold = rest_threshold(self.device_pixel_ratio());
-    let mut landed: SmallVec<[NodeId; 2]> = SmallVec::new();
-    let mut index = 0;
-    while let Some(glide) = self.motion_mut().glides.get_mut(index) {
-      glide.elapsed = elapsed_seconds(*glide.started.get_or_insert(now), now);
-      let remaining = self::glide(glide.displacement, glide.velocity, glide.elapsed);
-      let (node, axis, target) = (glide.node, glide.axis, glide.target);
-      let done = remaining.abs() < threshold;
-      if done {
-        self.motion_mut().glides.remove(index);
-        landed.push(node);
-      } else {
-        index += 1;
-      }
-      let mut offset = self.scroll_offset(node);
-      axis.set(&mut offset, if done { target } else { target + remaining });
-      self.move_scroller(node, offset);
-    }
-    for node in landed {
-      let motion = self.motion_mut();
-      if !motion.is_moved(node) && !motion.has_auto_scroll(node) {
-        self.settle_at_rest(node);
-      }
-    }
-  }
-
-  fn advance_wheels(&mut self, now: f64) {
-    let mut ended: SmallVec<[Wheel; 1]> = SmallVec::new();
-    let wheels = &mut self.motion_mut().wheels;
-    let mut index = 0;
-    while let Some(wheel) = wheels.get_mut(index) {
-      if now - *wheel.last.get_or_insert(now) >= WHEEL_REST_SECONDS {
-        ended.push(wheels.remove(index));
-      } else {
-        index += 1;
-      }
-    }
-    for wheel in ended {
-      self.end_wheel(&wheel, Some(now));
-    }
-  }
-
-  fn end_wheel(&mut self, wheel: &Wheel, now: Option<f64>) {
-    if self.motion_mut().is_moved(wheel.node) {
-      return;
-    }
-    let Some(scroll_box) = self.scroll_box(wheel.node) else {
-      return;
-    };
-    let to = self.settled(
-      wheel.node,
-      &scroll_box,
-      wheel.start,
-      scroll_box.offset,
-      true,
-    );
-    self.glide_to(
-      wheel.node,
-      &scroll_box,
-      to,
-      GlideCause::Settle,
-      Vector2D::zero(),
-      now,
-    );
-  }
-
-  fn stop_flings_through(&mut self, id: NodeId) {
-    let reaches = |fling: &&Fling| {
-      self
-        .scroll_chain(fling.from)
-        .iter()
-        .any(|(link, _)| *link == id)
-    };
-    let through: SmallVec<[GestureId; 1]> = self
-      .scroll_motion()
-      .flings
-      .iter()
-      .filter(reaches)
-      .map(|fling| fling.gesture)
-      .collect();
-    for gesture in through {
-      let motion = self.motion_mut();
-      motion.flings.retain(|fling| fling.gesture != gesture);
-      motion
-        .holds
-        .retain(|hold| hold.gesture != gesture || hold.node != id);
-      self.end_gesture(gesture, None);
-    }
-  }
-
-  fn place_scroller(&mut self, id: NodeId, to: Vector2D<f32>) {
-    let motion = self.motion_mut();
-    motion.glides.retain(|glide| glide.node != id);
-    for hold in motion.holds.iter_mut().filter(|hold| hold.node == id) {
-      hold.origin = to;
-    }
-    self.move_scroller(id, to);
-  }
-
-  pub(super) fn apply_scroll_request(
-    &mut self,
-    id: NodeId,
-    scroll_box: &ScrollBox,
-    target: Vector2D<f32>,
-    behavior: ScrollBehavior,
-    yields_to_pointer: bool,
-    keeps_speed: bool,
-  ) -> Option<Vector2D<f32>> {
-    let motion = self.scroll_motion();
-    let requested = |glide: &Glide| glide.node == id && glide.cause == GlideCause::Request;
-    if yields_to_pointer && (motion.is_held(id) || motion.glides.iter().any(requested)) {
-      return None;
-    }
-    let cause = if yields_to_pointer {
-      GlideCause::Yielding
-    } else {
-      GlideCause::Request
-    };
-    self.stop_flings_through(id);
-    self.motion_mut().wheels.retain(|wheel| wheel.node != id);
-    match behavior {
-      ScrollBehavior::Instant => {
-        self.place_scroller(id, target);
-        let motion = self.motion_mut();
-        if !motion.is_moved(id) && !motion.has_auto_scroll(id) {
-          self.settle_at_rest(id);
-        }
-      }
-      ScrollBehavior::Smooth => {
-        let to = self.settled(id, scroll_box, target, target, false);
-        let to = nearest_copy(scroll_box, to);
-        let mut speed = Vector2D::zero();
-        let mut since = None;
-        self.motion_mut().glides.retain(|glide| {
-          let replaced = glide.node == id && glide.target.to_bits() != glide.axis.of(to).to_bits();
-          if replaced && keeps_speed {
-            glide.axis.set(&mut speed, glide.speed());
-            since = glide.started.map(|at| at + f64::from(glide.elapsed));
-          }
-          !replaced
-        });
-        for glide in &mut self.motion_mut().glides {
-          if glide.node == id {
-            glide.cause = cause;
-          }
-        }
-        self.glide_to(id, scroll_box, to, cause, speed, since);
-      }
-    }
-    Some(target)
-  }
-
-  pub(crate) fn place_adopted_scroll(&mut self, id: NodeId, offset: Vector2D<f32>, at_rest: bool) {
-    let Some(scroll_box) = self.scroll_box(id) else {
-      return;
-    };
-    let admitted = scroll_box.admit(offset);
-    if admitted != scroll_box.offset {
-      self.stop_flings_through(id);
-      let motion = self.motion_mut();
-      motion.end_aim(id);
-      motion.turn_wheel(id, scroll_box.offset, None);
-      self.place_scroller(id, admitted);
-    }
-    if at_rest {
-      let wheels = &mut self.motion_mut().wheels;
-      let adopted = |wheel: &Wheel| wheel.node == id && wheel.last.is_none();
-      if let Some(index) = wheels.iter().position(adopted) {
-        let wheel = wheels.remove(index);
-        self.end_wheel(&wheel, None);
-      }
-    }
   }
 
   pub(crate) fn aim_scroll(&mut self, id: NodeId) {
     let motion = self.motion_mut();
     motion.end_aim(id);
-    motion.aimed.push(id);
+    motion.aimed.push(Aim {
+      node: id,
+      since: motion.numbered,
+    });
   }
 
   pub(crate) fn is_scroll_aimed(&self, id: NodeId) -> bool {
-    self.scroll_motion().aimed.contains(&id)
+    self
+      .scroll_motion()
+      .aimed
+      .iter()
+      .any(|aimed| aimed.node == id)
   }
 
   pub(super) fn end_scroll_aim(&mut self, id: NodeId) {
     self.motion_mut().end_aim(id);
   }
 
-  pub(super) fn run_auto_scroll(
-    &mut self,
-    id: NodeId,
-    rate: f32,
-    horizontal: bool,
-    stop_at_edge: bool,
-  ) {
-    let motion = self.motion_mut();
-    motion.end_aim(id);
-    motion.auto_scrolls.retain(|run| run.node != id);
-    if rate != 0.0 {
-      motion.auto_scrolls.push(AutoScroll {
-        node: id,
-        axis: if horizontal { Axis::X } else { Axis::Y },
-        rate,
-        stop_at_edge,
-        since: None,
-      });
-    } else if !motion.is_moved(id) {
-      self.settle_at_rest(id);
-    }
-  }
-
-  fn auto_scroll_room(&self, run: &AutoScroll) -> Option<f32> {
-    let scroll_box = self.scroll_box(run.node)?;
-    if self.scroll_motion().is_moved(run.node) {
-      return None;
-    }
-    if run.axis.flag(scroll_box.wrap_axes()) {
-      return Some(f32::INFINITY);
-    }
-    let offset = run.axis.of(scroll_box.offset);
-    Some(if run.rate > 0.0 {
-      run.axis.of(scroll_box.max_offset()) - offset
-    } else {
-      offset
-    })
-  }
-
-  fn advance_auto_scrolls(&mut self, now: f64) {
-    let pixel = rest_threshold(self.device_pixel_ratio());
-    let mut runs = std::mem::take(&mut self.motion_mut().auto_scrolls);
-    runs.retain(|run| {
-      let goes_on = self.advance_auto_scroll(run, pixel, now);
-      if !goes_on {
-        self.settle_at_rest(run.node);
-      }
-      goes_on
-    });
-    self.motion_mut().auto_scrolls = runs;
-  }
-
-  fn advance_auto_scroll(&mut self, run: &mut AutoScroll, pixel: f32, now: f64) -> bool {
-    let Some(room) = self.auto_scroll_room(run) else {
-      run.since = None;
-      return true;
-    };
-    if room <= 0.0 {
-      run.since = None;
-      return !run.stop_at_edge;
-    }
-    let Some(since) = run.since else {
-      run.since = Some(now);
-      return true;
-    };
-    let travel = run.rate.abs() * elapsed_seconds(since, now);
-    if now - since < AUTO_SCROLL_MIN_INTERVAL_SECONDS || travel < pixel {
-      return true;
-    }
-    let mut offset = self.scroll_offset(run.node);
-    let to = run.axis.of(offset) + travel.min(room).copysign(run.rate);
-    run.axis.set(&mut offset, to);
-    self.move_scroller(run.node, offset);
-    run.since = Some(now);
-    travel < room || !run.stop_at_edge
-  }
-
   pub(super) fn motion_reach(&self, id: NodeId, scroll_box: &ScrollBox) -> Vector2D<f32> {
-    let mut reach = Vector2D::zero();
     let motion = self.scroll_motion();
-    let fling = motion.flings.iter().find(|fling| {
-      self
-        .scroll_chain(fling.from)
-        .iter()
-        .any(|(link, _)| *link == id)
-    });
-    for axis in Axis::BOTH {
-      if axis.flag(scroll_box.wrap_axes()) {
-        continue;
+    let offset = scroll_box.offset;
+    let end = motion
+      .glide_target(id)
+      .unwrap_or_else(|| offset + motion.state_of(id).reach);
+    let (max, wraps) = (scroll_box.max_offset(), scroll_box.wrap_axes());
+    let axis = |offset: f32, end: f32, max: f32, wraps: bool| {
+      if wraps {
+        0.0
+      } else {
+        end.clamp(0.0, max) - offset
       }
-      let at = axis.of(scroll_box.offset);
-      let glides = |glide: &&Glide| glide.node == id && glide.axis == axis;
-      let end = motion.glides.iter().find(glides).map_or_else(
-        || at + fling.map_or(0.0, |fling| fling_travel(axis.of(fling.velocity))),
-        |glide| glide.target,
-      );
-      let end = end.clamp(0.0, axis.of(scroll_box.max_offset()));
-      axis.set(&mut reach, end - at);
-    }
-    reach
+    };
+    Vector2D::new(
+      axis(offset.x, end.x, max.x, wraps.x),
+      axis(offset.y, end.y, max.y, wraps.y),
+    )
   }
 
   pub(crate) fn file_snapping_container(&mut self, id: NodeId) {
@@ -1125,17 +533,15 @@ impl Document {
     }
     let motion = self.scroll_motion();
     let read = |&scroller: &NodeId| {
-      if motion.is_moved(scroller) || motion.has_auto_scroll(scroller) || motion.is_rested(scroller)
-      {
+      if !motion.stays_where_it_is(scroller) || motion.is_rested(scroller) {
         return None;
       }
       let positions = self.snap_positions(scroller)?;
       let offset = self.scroll_offset(scroller);
-      let areas = Axis::BOTH.map(|axis| {
-        axis
-          .snap(&positions)
-          .and_then(|snap| snap.snapped_area(axis.of(offset)))
-      });
+      let areas = [
+        positions.x.and_then(|snap| snap.snapped_area(offset.x)),
+        positions.y.and_then(|snap| snap.snapped_area(offset.y)),
+      ];
       areas
         .iter()
         .any(Option::is_some)
@@ -1153,19 +559,17 @@ impl Document {
     let containers: SmallVec<[NodeId; 4]> =
       SmallVec::from_slice(&self.layout_state().snapping_containers);
     for id in containers {
-      let motion = self.motion_mut();
-      if motion.is_moved(id) || motion.has_auto_scroll(id) || motion.is_rested(id) {
+      let motion = self.scroll_motion();
+      if !motion.stays_where_it_is(id) || motion.is_rested(id) {
         continue;
       }
       if let Some(snapped) = before.iter().find(|read| read.scroller == id) {
         self.follow_snapped_areas(snapped);
       }
-      if let Some(settled) = self.unsettled(id) {
-        if self.motion_mut().is_unreported(id) {
-          self.settle_at_rest(id);
-        } else {
-          self.move_scroller(id, settled);
-        }
+      if !self.scroll_motion().is_unreported(id) {
+        self.settle_by_layout(id);
+      } else if self.unsettled(id).is_some() {
+        self.settle_at_rest(id);
       }
     }
   }
@@ -1180,9 +584,10 @@ impl Document {
     };
     let offset = scroll_box.offset;
     let mut followed = offset;
-    for (axis, area) in Axis::BOTH.into_iter().zip(snapped.areas) {
+    let axes = [positions.x, positions.y].into_iter().zip(snapped.areas);
+    for (axis, (snap, area)) in Axis::BOTH.into_iter().zip(axes) {
       let at = area
-        .zip(axis.snap(&positions))
+        .zip(snap)
         .and_then(|(area, snap)| snap.position_of(area, axis.of(offset)));
       if let Some(at) = at {
         axis.set(&mut followed, at);
@@ -1191,28 +596,31 @@ impl Document {
     if followed != offset {
       let admitted = scroll_box.admit(followed);
       self.scroll_to_admitted(id, admitted);
+      self.shift_scroll(id, admitted - offset);
     }
   }
 
-  pub(super) fn fit_motion_to_layout(&mut self) {
-    let mut motion = std::mem::take(self.motion_mut());
-    for node in motion.moving_nodes() {
-      let gone = !self.has_layout_box(node) && !self.in_skipped_subtree(node);
-      if gone || !self.is_connected(node) {
-        motion.forget(node);
+  pub(super) fn command_clamps_undone(&mut self) {
+    for (id, by) in self.scroll_motion().clamped.clone() {
+      let Some(scroll_box) = self.scroll_box(id) else {
+        continue;
+      };
+      if scroll_box.admit(scroll_box.offset - by) != scroll_box.offset {
+        let motion = self.motion_mut();
+        motion.clamped.retain(|(node, _)| *node != id);
+        motion.number(id, ScrollAction::Shift { by });
       }
     }
-    motion.glides.retain_mut(|glide| {
-      let Some(scroll_box) = self.scroll_box(glide.node) else {
-        return false;
-      };
-      if !glide.axis.flag(scroll_box.wrap_axes()) {
-        let max = glide.axis.of(scroll_box.max_offset());
-        glide.target = glide.target.clamp(0.0, max);
+  }
+
+  pub(super) fn forget_lost_scrollers(&mut self) {
+    for node in self.scroll_motion().known_nodes() {
+      let idle = self.scroll_motion().state_of(node) == ScrollState::default();
+      if !idle && (self.scroll_box(node).is_none() || self.has_lost_its_box(node)) {
+        let offset = self.stored_scroll_offset(node);
+        self.motion_mut().forget(node, offset, true);
       }
-      true
-    });
-    *self.motion_mut() = motion;
+    }
   }
 }
 

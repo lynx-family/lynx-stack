@@ -30,7 +30,8 @@
 //! event.
 //!
 //! An adjustment moves the offset and, by the same distance, whatever holds or
-//! moves the container ([`super::motion`]). Each container keeps the sum of its
+//! moves the container: the document writes its own offset and gives the
+//! page a `Shift` ([`super::motion`]). Each container keeps the sum of its
 //! adjustments, in which a list compares its target.
 
 use crate::layout_engine::style::PositionProperty;
@@ -42,7 +43,7 @@ use stylo::servo_arc::Arc;
 use stylo::values::computed::{ContentVisibility, ScrollSnapAxis, ScrollSnapStrictness};
 
 use super::snap::scroll_padding;
-use super::{ScrollBox, is_scroll_container};
+use super::{ScrollAction, ScrollBox, is_scroll_container};
 use crate::layout::{DisplayMode, StyleView, box_parent};
 use crate::tree::document::{Document, NodeId};
 
@@ -178,7 +179,12 @@ impl Document {
       let state = self.layout_state_mut();
       state.scroll_offsets.insert(slot, target);
       state.output.note_relevance_moved(slot);
-      state.scroll_motion.shift(slot, Vector2D::new(0.0, moved));
+      state.scroll_motion.command(
+        slot,
+        ScrollAction::Shift {
+          by: Vector2D::new(0.0, moved),
+        },
+      );
       state.scroll_motion.note_unannounced(slot);
       state.scroll_anchors.entry(scroller).or_default().shift.y += moved;
     }

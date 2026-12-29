@@ -18,8 +18,14 @@
 //! writes the clamp back, so the area growing again does not carry the
 //! container out to where it stood.
 //!
-//! The engine moves the containers itself ([`motion`], [`drag`], [`request`]);
-//! a runtime shows the offsets, and gives back what a browser moved by itself.
+//! What moves a container is decided on the page's thread
+//! (`web-core-wasm/ts/scroll/machine/`), over a table of the numbers
+//! `Document::scroll_container` reads. The document holds a copy of each offset.
+//! The page is the authority for them: `Document::adopt_scroll_reports` takes
+//! what it reports. What the document changes by itself, for a request or after
+//! a layout, it writes into its copy and gives the page as a command
+//! ([`motion`]). [`data`] has the types of both directions.
+//!
 //! A `circular` axis of `overscroll-behavior` has no boundary, so every offset
 //! and snap position on it is normalized into its period instead of clamped.
 //!
@@ -34,6 +40,8 @@
 //!   container, so `overscroll-behavior: contain-bounce` clamps as `contain` does.
 
 use crate::layout_engine::style::PositionProperty;
+use std::ops::Deref;
+
 use euclid::default::{Size2D, Vector2D};
 use smallvec::SmallVec;
 use stylo::properties::ComputedValues;
@@ -45,90 +53,53 @@ use crate::layout::{
 use crate::tree::document::{Document, NodeId};
 use crate::tree::node::Node;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ScrollAxes {
-  pub x: bool,
-  pub y: bool,
-}
-
 pub(crate) mod anchoring;
+mod area;
 #[cfg(test)]
 mod behavior_tests;
 mod chain;
-mod curves;
-mod drag;
+mod data;
 pub(crate) mod initial_target;
 mod into_view;
 pub(crate) mod motion;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+pub(crate) mod played_page;
 mod request;
 pub(crate) mod snap;
+mod snap_table;
 #[cfg(test)]
 mod sticky_geometry_tests;
+mod wire;
 
-pub use drag::{PointerAnswer, WheelAnswer, WheelUnit};
+use area::wrap_axis;
+pub use area::{CaptureAxes, ScrollArea, ScrollAxes, ScrollCapture};
+pub use data::{
+  AutoScrollState, ScrollAction, ScrollCommand, ScrollContainer, ScrollData, ScrollReport,
+  ScrollReports, ScrollRun, ScrollState,
+};
 pub use into_view::{ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition};
 pub use request::ScrollBehavior;
-pub use snap::{SnapAxis, SnapPoint};
-
-impl ScrollAxes {
-  pub(crate) const NONE: Self = Self { x: false, y: false };
-}
+pub use snap::SnapAxis;
+pub use snap_table::{SnapPoint, SnapTable};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollBox {
-  pub scrollport: Size2D<f32>,
-  pub scroll_size: Size2D<f32>,
+  pub area: ScrollArea,
   pub offset: Vector2D<f32>,
-  pub user_scrollable: ScrollAxes,
   pub(crate) bounce: ScrollAxes,
-  pub(crate) circular: ScrollAxes,
-  pub(crate) chains: ScrollAxes,
-  pub(crate) capture: chain::CaptureAxes,
+}
+
+impl Deref for ScrollBox {
+  type Target = ScrollArea;
+
+  fn deref(&self) -> &ScrollArea {
+    &self.area
+  }
 }
 
 impl ScrollBox {
-  #[must_use]
-  pub fn max_offset(&self) -> Vector2D<f32> {
-    Vector2D::new(
-      (self.scroll_size.width - self.scrollport.width).max(0.0),
-      (self.scroll_size.height - self.scrollport.height).max(0.0),
-    )
-  }
-
-  #[must_use]
-  pub fn wrap_period(&self) -> (Option<f32>, Option<f32>) {
-    let max = self.max_offset();
-    (
-      wrap_period_axis(self.circular.x, max.x, self.scrollport.width),
-      wrap_period_axis(self.circular.y, max.y, self.scrollport.height),
-    )
-  }
-
-  #[must_use]
-  pub(crate) fn wrap_axes(&self) -> ScrollAxes {
-    let (x, y) = self.wrap_period();
-    ScrollAxes {
-      x: x.is_some(),
-      y: y.is_some(),
-    }
-  }
-
-  #[must_use]
-  pub(crate) fn admit(&self, offset: Vector2D<f32>) -> Vector2D<f32> {
-    let max = self.max_offset();
-    let (period_x, period_y) = self.wrap_period();
-    let axis = |value: f32, max: f32, period: Option<f32>| match period {
-      Some(period) => wrap_axis(value, period),
-      None => clamp_axis(value, max),
-    };
-    Vector2D::new(
-      axis(offset.x, max.x, period_x),
-      axis(offset.y, max.y, period_y),
-    )
-  }
-
   #[must_use]
   pub(crate) fn unwrapped_offset(&self) -> Vector2D<f32> {
     let max = self.max_offset();
@@ -140,20 +111,7 @@ impl ScrollBox {
   }
 }
 
-pub(crate) fn wrap_period_axis(circular: bool, max: f32, extent: f32) -> Option<f32> {
-  (circular && max > 0.0).then_some(max + extent)
-}
-
-pub(crate) fn wrap_axis(value: f32, period: f32) -> f32 {
-  let wrapped = value.rem_euclid(period);
-  if wrapped.is_finite() && wrapped < period {
-    wrapped
-  } else {
-    0.0
-  }
-}
-
-pub(crate) fn unwrap_axis(value: f32, max: f32, period: Option<f32>) -> f32 {
+fn unwrap_axis(value: f32, max: f32, period: Option<f32>) -> f32 {
   let Some(period) = period else {
     return value;
   };
@@ -194,14 +152,6 @@ fn circular_axes(style: &ComputedValues) -> ScrollAxes {
   }
 }
 
-fn clamp_axis(value: f32, max: f32) -> f32 {
-  if value.is_finite() {
-    value.clamp(0.0, max)
-  } else {
-    0.0
-  }
-}
-
 pub(crate) fn resolve(
   style: &ComputedValues,
   layout: &crate::layout_engine::tree::Layout,
@@ -218,18 +168,19 @@ pub(crate) fn resolve(
     (layout.content_size.width - layout.border.left).max(scrollport.width),
     (layout.content_size.height - layout.border.top).max(scrollport.height),
   );
-  let mut scroll_box = ScrollBox {
+  let area = ScrollArea {
     scrollport,
     scroll_size,
-    offset: Vector2D::zero(),
     user_scrollable: user_scrollable_axes(style),
-    bounce: bouncing_axes(style),
-    circular: circular_axes(style),
     chains: chain::chaining_axes(style),
+    circular: circular_axes(style),
     capture: chain::capture_axes(style),
   };
-  scroll_box.offset = scroll_box.admit(stored);
-  Some(scroll_box)
+  Some(ScrollBox {
+    area,
+    offset: area.admit(stored),
+    bounce: bouncing_axes(style),
+  })
 }
 
 impl Document {
@@ -266,11 +217,47 @@ impl Document {
       .unwrap_or_default()
   }
 
+  #[must_use]
+  pub fn scroll_data(&self, id: NodeId) -> Option<ScrollData> {
+    if self.has_lost_its_box(id) {
+      return None;
+    }
+    let area = self.scroll_box(id)?.area;
+    let (x, y) = self
+      .snap_positions(id)
+      .map_or((None, None), |positions| (positions.x, positions.y));
+    Some(ScrollData {
+      area,
+      x: x.map(|positions| positions.table),
+      y: y.map(|positions| positions.table),
+    })
+  }
+
+  #[must_use]
+  pub fn scroll_container(&self, id: NodeId) -> Option<ScrollContainer<NodeId>> {
+    Some(ScrollContainer {
+      id,
+      data: self.scroll_data(id)?,
+      offset: self.scroll_offset(id) - self.scroll_motion().untaken_shift(id),
+    })
+  }
+
+  fn has_lost_its_box(&self, id: NodeId) -> bool {
+    !self.is_connected(id) || (!self.has_layout_box(id) && !self.in_skipped_subtree(id))
+  }
+
   pub fn scroll_to(&mut self, id: NodeId, offset: Vector2D<f32>) -> Vector2D<f32> {
     debug_assert!(
       offset.x.is_finite() && offset.y.is_finite(),
       "scroll offsets must be finite, got {offset:?}"
     );
+    let before = self.scroll_offset(id);
+    let admitted = self.write_scroll_offset(id, offset);
+    self.shift_scroll(id, admitted - before);
+    admitted
+  }
+
+  fn write_scroll_offset(&mut self, id: NodeId, offset: Vector2D<f32>) -> Vector2D<f32> {
     let Some(scroll_box) = self.scroll_box(id) else {
       return Vector2D::zero();
     };
@@ -290,7 +277,8 @@ impl Document {
   }
 
   pub(crate) fn clamp_scroll_offsets_after_layout(&mut self) {
-    self.fit_motion_to_layout();
+    self.forget_lost_scrollers();
+    self.command_clamps_undone();
     if self.layout_state().scroll_offsets.is_empty() {
       return;
     }
@@ -307,6 +295,9 @@ impl Document {
       };
       if scroll_box.offset != offset && !self.in_skipped_subtree(scroller) {
         self.scroll_to_admitted(scroller, scroll_box.offset);
+        self
+          .motion_mut()
+          .note_clamped(scroller, scroll_box.offset - offset);
       }
     }
   }
@@ -397,7 +388,6 @@ mod tests {
   use super::*;
   use crate::style::engine::StylesheetOrigin;
   use crate::tree::document::tests::device;
-  use stylo::values::computed::ScrollCapture;
 
   pub(super) fn nested_scrollers() -> (Document, NodeId, NodeId) {
     nested_scrollers_with("")
@@ -630,17 +620,15 @@ mod tests {
   #[test]
   fn a_circular_box_admits_the_period_and_unwraps_past_the_seams_midpoint() {
     let scroll_box = |offset: Vector2D<f32>, circular: ScrollAxes| ScrollBox {
-      scrollport: Size2D::new(100.0, 100.0),
-      scroll_size: Size2D::new(400.0, 400.0),
-      offset,
-      user_scrollable: ScrollAxes { x: true, y: true },
-      bounce: ScrollAxes::NONE,
-      circular,
-      chains: ScrollAxes::NONE,
-      capture: chain::CaptureAxes {
-        x: ScrollCapture::Auto,
-        y: ScrollCapture::Auto,
+      area: ScrollArea {
+        scrollport: Size2D::new(100.0, 100.0),
+        scroll_size: Size2D::new(400.0, 400.0),
+        user_scrollable: ScrollAxes { x: true, y: true },
+        circular,
+        ..ScrollArea::default()
       },
+      offset,
+      bounce: ScrollAxes::NONE,
     };
     let y = ScrollAxes { x: false, y: true };
     let at = |offset: f32| scroll_box(Vector2D::new(330.0, offset), y).unwrapped_offset();
@@ -659,9 +647,9 @@ mod tests {
       Vector2D::zero(),
       "a hair below the start is the start, never the period itself",
     );
-    let flat = ScrollBox {
+    let flat = ScrollArea {
       scroll_size: Size2D::new(400.0, 100.0),
-      ..circle
+      ..circle.area
     };
     assert_eq!(
       flat.wrap_period(),

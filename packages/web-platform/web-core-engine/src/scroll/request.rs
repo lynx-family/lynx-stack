@@ -5,10 +5,11 @@
 //! Programmatic scroll requests: CSSOM-View's `scrollTo({behavior})`, Lynx's
 //! `autoScroll`, and the re-aim of a scroll whose target moved.
 //!
-//! A request is carried out where it is made: an instant one writes the offset,
-//! a smooth one starts a glide ([`super::motion`]). Neither waits for a layout,
-//! and a request on a node that is no scroll container, or has no box, does
-//! nothing.
+//! An instant request writes the document's own offset where it is made, so a
+//! script that reads the offset next sees it, and the page places the
+//! container there. A smooth one leaves the offset and gives the page the
+//! target of a glide. Neither waits for a layout, and a request on a node that
+//! is no scroll container, or has no box, does nothing.
 //!
 //! One that yields to the pointer moves nothing while a press or its fling
 //! holds the container, nor while a glide runs that a script asked for.
@@ -19,6 +20,7 @@
 
 use euclid::default::Vector2D;
 
+use super::{AutoScrollState, ScrollAction};
 use crate::tree::document::{Document, NodeId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,8 +32,18 @@ pub enum ScrollBehavior {
 impl Document {
   pub fn auto_scroll(&mut self, id: NodeId, rate: f32, horizontal: bool, stop_at_edge: bool) {
     debug_assert!(rate.is_finite(), "an auto-scroll rate must be finite");
-    if self.scroll_box(id).is_some() {
-      self.run_auto_scroll(id, rate, horizontal, stop_at_edge);
+    if self.scroll_box(id).is_none() {
+      return;
+    }
+    self.end_scroll_aim(id);
+    let run = ScrollAction::AutoScroll {
+      rate,
+      horizontal,
+      stop_at_edge,
+    };
+    self.motion_mut().command(id, run);
+    if rate == 0.0 && !self.scroll_motion().state_of(id).is_moved() {
+      self.settle_at_rest(id);
     }
   }
 
@@ -63,7 +75,7 @@ impl Document {
   ) {
     if let Some(scroll_box) = self.scroll_box(id) {
       let target = scroll_box.admit(offset);
-      self.apply_scroll_request(id, &scroll_box, target, behavior, false, true);
+      self.command_scroll(id, target, behavior, false, true);
     }
   }
 
@@ -81,7 +93,40 @@ impl Document {
     let scroll_box = self.scroll_box(id)?;
     let target = scroll_box.admit(offset);
     self.end_scroll_aim(id);
-    self.apply_scroll_request(id, &scroll_box, target, behavior, yields_to_pointer, false)
+    if yields_to_pointer && self.scroll_motion().refuses_yielding(id) {
+      return None;
+    }
+    self.command_scroll(id, target, behavior, yields_to_pointer, false);
+    Some(target)
+  }
+
+  fn command_scroll(
+    &mut self,
+    id: NodeId,
+    target: Vector2D<f32>,
+    behavior: ScrollBehavior,
+    yields_to_pointer: bool,
+    keeps_speed: bool,
+  ) {
+    match behavior {
+      ScrollBehavior::Instant => {
+        self.move_scroller(id, target);
+        let motion = self.motion_mut();
+        motion.command(id, ScrollAction::Place { to: target });
+        if motion.state_of(id).auto_scroll == AutoScrollState::Off {
+          self.settle_at_rest(id);
+        }
+      }
+      ScrollBehavior::Smooth => {
+        let glide = ScrollAction::Glide {
+          to: target,
+          yields_to_pointer,
+          keeps_speed,
+        };
+        self.motion_mut().command(id, glide);
+        self.layout_state_mut().output.note_relevance_moved(id);
+      }
+    }
   }
 }
 
@@ -225,7 +270,7 @@ mod tests {
     document.scroll_to_with(scroller, y(100.0), ScrollBehavior::Smooth);
     document.auto_scroll(scroller, 60.0, false, true);
     document.drop_subtree(scroller);
-    assert!(!document.scrolls_move());
+    assert!(!document.is_scroll_moving(scroller));
     assert_eq!(document.running_auto_scroll(scroller), None);
   }
 
