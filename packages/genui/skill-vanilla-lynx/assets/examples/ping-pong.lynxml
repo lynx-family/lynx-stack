@@ -11,6 +11,7 @@
 }
 
 .status {
+  color: #111827;
   font-size: 24px;
   font-weight: 700;
 }
@@ -28,134 +29,115 @@
   font-weight: 700;
 }
 </style>
+<page class="page">
+  <text id="status" class="status">Tap to send ping</text>
+  <view id="ping-button" class="button" aria-label="Send ping">
+    <text class="button-text">Send ping</text>
+  </view>
+</page>
+<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"></script>
 <script thread="main">
-const engine = lynx.getEngine();
-const mainNative = lynx.getNative();
-const backgroundThread = lynx.getJSContext();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
 const tapOptions = {};
-const mainPingEventName = "PingBackground";
-const mainPongEventName = "PongMain";
-const renderPageEventName = "__RenderPage";
-const mainDestroyEventName = "__DestroyLifetime";
 
 let sequence = 0;
-let statusText;
+let btsReady = false;
+let pendingPing;
 let statusRawText;
 let button;
-let rendered = false;
-
-__SetClasses(page, "page");
-
-Object.assign(globalThis, {
-  processData(data) {
-    return data;
-  },
-});
 
 function sendPing() {
   if (!statusRawText) return;
   sequence += 1;
+  pendingPing = { sequence };
   __SetAttribute(statusRawText, "text", `Ping ${sequence}…`);
-  __FlushElementTree();
-  backgroundThread.dispatchEvent({
-    type: mainPingEventName,
-    data: { sequence },
-  });
+  LynxRuntime.flushElementTree();
+  if (btsReady) {
+    LynxRuntime.sendMessage("ping:request", pendingPing);
+  }
 }
 
-function onPong(event) {
-  const pongSequence = event.data?.sequence;
-  if (typeof pongSequence !== "number" || !statusRawText) return;
-  __SetAttribute(statusRawText, "text", `Pong ${pongSequence}`);
-  __FlushElementTree();
-}
-
-// Consume unused host updates so Native skips its global fallback.
-function ignoreUpdate() {}
-
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  statusText = __CreateText(pageId);
-  __SetClasses(statusText, "status");
-  statusRawText = __CreateRawText("Tap to send ping");
-  __AppendElement(statusText, statusRawText);
-  __AppendElement(page, statusText);
-
-  button = __CreateView(pageId);
-  __SetClasses(button, "button");
-  __SetAttribute(button, "aria-label", "Send ping");
-  const buttonText = __CreateText(pageId);
-  __SetClasses(buttonText, "button-text");
-  __AppendElement(buttonText, __CreateRawText("Send ping"));
-  __AppendElement(button, buttonText);
+function mountPage() {
+  const page = __GetPageElement();
+  const statusText = __QuerySelector(page, "#status", {});
+  button = __QuerySelector(page, "#ping-button", {});
+  statusRawText = __GetChildren(statusText)[0];
   __AddEventListener(button, "tap", sendPing, tapOptions);
-  __AppendElement(page, button);
 }
 
-function cleanupMainThread() {
-  backgroundThread.removeEventListener(mainPongEventName, onPong);
+const stopReady = LynxRuntime.onMessage("ping:ready", () => {
+  if (btsReady) return;
+  btsReady = true;
+  if (pendingPing) {
+    LynxRuntime.sendMessage("ping:request", pendingPing);
+  }
+});
+
+const stopPong = LynxRuntime.onMessage("ping:reply", (payload) => {
+  if (payload?.sequence !== sequence || !statusRawText) return;
+  pendingPing = undefined;
+  __SetAttribute(statusRawText, "text", `Pong ${payload.sequence}`);
+  LynxRuntime.flushElementTree();
+});
+
+LynxRuntime.onRenderPage(mountPage);
+
+LynxRuntime.onReload((_data, options) => {
+  sequence += 1;
+  pendingPing = undefined;
+  if (statusRawText) {
+    __SetAttribute(statusRawText, "text", "Tap to send ping");
+  }
+  LynxRuntime.flushElementTree(options);
+});
+
+LynxRuntime.onDestroy(() => {
+  stopReady();
+  stopPong();
   if (button) {
     __RemoveEventListener(button, "tap", sendPing, tapOptions);
   }
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener("__UpdatePage", ignoreUpdate);
-  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
-  mainNative.removeEventListener(mainDestroyEventName, cleanupMainThread);
-  statusText = undefined;
-  statusRawText = undefined;
   button = undefined;
-}
+  statusRawText = undefined;
+  pendingPing = undefined;
+});
 
-backgroundThread.addEventListener(mainPongEventName, onPong);
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener("__UpdatePage", ignoreUpdate);
-engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
-mainNative.addEventListener(mainDestroyEventName, cleanupMainThread);
+LynxRuntime.sendMessage("ping:probe", {});
 </script>
+<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"></script>
 <script thread="background">
-const mainThread = lynx.getCoreContext();
-const backgroundNative = lynx.getNative();
-const backgroundPingEventName = "PingBackground";
-const backgroundPongEventName = "PongMain";
-const backgroundDestroyEventName = "__DestroyLifetime";
+const page = LynxRuntime.bindPage();
 
 let pongTimer;
 
-function onPing(event) {
-  const sequence = event.data?.sequence;
+function announceReady() {
+  if (!page.isDestroyed()) {
+    page.sendMessage("ping:ready", {});
+  }
+}
+
+const stopProbe = page.onMessage("ping:probe", announceReady);
+const stopPing = page.onMessage("ping:request", (payload) => {
+  const sequence = payload?.sequence;
   if (typeof sequence !== "number") return;
 
   if (pongTimer !== undefined) clearTimeout(pongTimer);
   // The timer stands in for background-owned async or heavier work.
   pongTimer = setTimeout(() => {
     pongTimer = undefined;
-    mainThread.dispatchEvent({
-      type: backgroundPongEventName,
-      data: { sequence },
-    });
+    if (page.isDestroyed()) return;
+    page.sendMessage("ping:reply", { sequence });
   }, 100);
-}
+});
 
-function cleanupBackgroundThread() {
-  mainThread.removeEventListener(backgroundPingEventName, onPing);
-  backgroundNative.removeEventListener(
-    backgroundDestroyEventName,
-    cleanupBackgroundThread,
-  );
+announceReady();
+
+page.onDestroy(() => {
+  stopProbe();
+  stopPing();
   if (pongTimer !== undefined) {
     clearTimeout(pongTimer);
     pongTimer = undefined;
   }
-}
-
-mainThread.addEventListener(backgroundPingEventName, onPing);
-backgroundNative.addEventListener(
-  backgroundDestroyEventName,
-  cleanupBackgroundThread,
-);
+});
 </script>
 </lynx>

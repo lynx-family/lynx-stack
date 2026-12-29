@@ -122,7 +122,7 @@ describe('buildLynxXmlSystemPrompt', () => {
         'never mutate tree membership or flush synchronously; defer structural edits with the flush into requestAnimationFrame, or coalesce property/class flushes into the next frame with LynxRuntime.requestNextFlush()',
       );
       expect(prompt).toContain('LynxRuntime.onDestroy');
-      expect(prompt).toContain('##### Host Callback Reentrancy');
+      expect(prompt).toContain('#### Host Callback Reentrancy');
       expect(prompt).toContain('Never mutate tree membership');
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,

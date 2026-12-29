@@ -38,86 +38,67 @@
   font-weight: 700;
 }
 </style>
+<page class="page">
+  <view class="counter">
+    <text id="count" class="count">0</text>
+    <view id="increment" class="button" aria-label="Increment counter">
+      <text class="button-text">Add one</text>
+    </view>
+  </view>
+</page>
+<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"></script>
 <script thread="main">
-const engine = lynx.getEngine();
-const native = lynx.getNative();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
 const tapOptions = {};
-const renderPageEventName = "__RenderPage";
-const destroyLifetimeEventName = "__DestroyLifetime";
 
 let count = 0;
-let countText;
 let countRawText;
 let button;
-let rendered = false;
 
-__SetClasses(page, "page");
-
-Object.assign(globalThis, {
-  processData(data) {
-    return data;
-  },
-});
-
-function createText(className, value) {
-  const text = __CreateText(pageId);
-  __SetClasses(text, className);
-  const rawText = __CreateRawText(value);
-  __AppendElement(text, rawText);
-  return { text, rawText };
+function setCount(nextCount) {
+  count = nextCount;
+  if (countRawText) {
+    __SetAttribute(countRawText, "text", String(count));
+  }
 }
 
 function increment() {
   if (!countRawText) return;
-  count += 1;
-  __SetAttribute(countRawText, "text", String(count));
-  __FlushElementTree();
+  setCount(count + 1);
+  LynxRuntime.flushElementTree();
 }
 
-// Consume unused host updates so Native skips its global fallback.
-function ignoreUpdate() {}
+function mountPage(data) {
+  const page = __GetPageElement();
+  const countText = __QuerySelector(page, "#count", {});
+  button = __QuerySelector(page, "#increment", {});
+  countRawText = __GetChildren(countText)[0];
 
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  const counter = __CreateView(pageId);
-  __SetClasses(counter, "counter");
-
-  ({ text: countText, rawText: countRawText } = createText(
-    "count",
-    String(count),
-  ));
-  __AppendElement(counter, countText);
-
-  button = __CreateView(pageId);
-  __SetClasses(button, "button");
-  __SetAttribute(button, "aria-label", "Increment counter");
-  __AppendElement(button, createText("button-text", "Add one").text);
+  setCount(typeof data?.count === "number" ? data.count : 0);
   __AddEventListener(button, "tap", increment, tapOptions);
-  __AppendElement(counter, button);
-
-  __AppendElement(page, counter);
 }
 
-function cleanup() {
+LynxRuntime.onRenderPage(mountPage);
+
+LynxRuntime.onUpdateData((patch, options) => {
+  if (options?.resetPageData) {
+    setCount(typeof patch?.count === "number" ? patch.count : 0);
+  } else if (typeof patch?.count === "number") {
+    setCount(patch.count);
+  }
+  LynxRuntime.flushElementTree(options);
+});
+
+LynxRuntime.onReload((data, options) => {
+  setCount(typeof data?.count === "number" ? data.count : 0);
+  LynxRuntime.flushElementTree(options);
+});
+
+LynxRuntime.onDestroy(() => {
   if (button) {
     __RemoveEventListener(button, "tap", increment, tapOptions);
   }
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener("__UpdatePage", ignoreUpdate);
-  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
-  native.removeEventListener(destroyLifetimeEventName, cleanup);
-  countText = undefined;
-  countRawText = undefined;
   button = undefined;
-}
-
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener("__UpdatePage", ignoreUpdate);
-engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
-native.addEventListener(destroyLifetimeEventName, cleanup);
+  countRawText = undefined;
+});
 </script>
 </lynx>
