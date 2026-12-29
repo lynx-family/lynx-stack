@@ -291,71 +291,23 @@ export interface EventMessage {
   press?: number;
 }
 
-/** One scroll container the browser moved, in CSS px: the arguments of `Components::adopt_scroll`. */
-export interface ScrollReport {
-  id: number;
-  left: number;
-  top: number;
-  atRest: boolean;
-}
-
 /**
- * Where the scroll containers are that the browser itself moved: at most one
- * message per animation frame for the view (`ts/scroll/scrollers.ts`).
+ * Where the page's scroll machine moved the containers, for
+ * `Engine.adoptScrollReports`: the flat forms of `ts/scroll/machine/wire.ts`, in the
+ * order they were taken. At most one message an animation frame, but for those that go ahead
+ * of another message and those of a flush (`ts/scroll/driver.ts`).
  */
 export interface ScrollMessage {
   type: 'scroll';
-  reports: ScrollReport[];
+  reports: Float64Array[];
 }
 
-/** The element's `mouseDragScroll`: whether a drag of the mouse scrolls as a finger's does. */
-export interface MouseDragScrollMessage {
-  type: 'mouseDragScroll';
-  scrolls: boolean;
-}
-
-/** A press the engine may scroll by (`scroll-input.ts`), with the members of its `pointerdown`. */
-export interface PointerDownMessage {
-  type: 'pointerDown';
-  /** The number of the press, from 1: the next press of the page after this message has a greater one. */
-  press: number;
-  target: number;
-  pointer: number;
-  pointerType: string;
-  x: number;
-  y: number;
-  time: number;
-  prevented: boolean;
-}
-
-/** A move of the pointer of the last `pointerDown`. */
-export interface PointerMoveMessage {
-  type: 'pointerMove';
-  /** The number of the page's last press. */
+/** A press scrolled something or stopped it: said once, as it first does (`scroll-input.ts`). */
+export interface PressScrolledMessage {
+  type: 'pressScrolled';
+  /** The number of the press, from 1: the next press of the page has a greater one. */
   press: number;
   pointer: number;
-  x: number;
-  y: number;
-  time: number;
-  prevented: boolean;
-}
-
-/** The end of the press of the last `pointerDown`. */
-export interface PointerEndMessage {
-  type: 'pointerEnd';
-  pointer: number;
-  time: number;
-  cancelled: boolean;
-}
-
-/** A turn of the wheel the page has taken for the engine: the browser does not scroll by it. */
-export interface WheelMessage {
-  type: 'wheel';
-  target: number;
-  deltaX: number;
-  deltaY: number;
-  deltaMode: number;
-  time: number;
 }
 
 /** What the user did in a text field's control (`docs/text-field.md`), from node `field`. Offsets are UTF-16 units. */
@@ -531,11 +483,7 @@ export type MainToEngine =
   | PictureEventMessage
   | EventMessage
   | ScrollMessage
-  | MouseDragScrollMessage
-  | PointerDownMessage
-  | PointerMoveMessage
-  | PointerEndMessage
-  | WheelMessage
+  | PressScrolledMessage
   | FieldMessage
   | SelectionMessage
   | ExposureRecordsMessage

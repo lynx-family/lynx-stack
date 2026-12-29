@@ -28,7 +28,7 @@ import type { ExportedEffect } from './runtime/exported-animations.ts';
 import { readScrollOp, SCROLL_OPERANDS, type ScrollOp } from './scroll/ops.ts';
 
 export const MAGIC = 0x504f554c;
-export const VERSION = 4;
+export const VERSION = 5;
 export const HEADER_WORDS = 6;
 /**
  * No node; as the parent of an `Insert` or a `Remove` the layer above the
@@ -640,7 +640,7 @@ export class UiOpFlush {
         }
         default:
           if (code in SCROLL_OPERANDS) {
-            visitor.scroll(readScrollOp(code, w, f, o));
+            visitor.scroll(readScrollOp(code, w, f, o, at));
           }
       }
     }

@@ -3,9 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Scrolling in headless Chrome: first the page's modules (`ts/scroll/`) over
-// plain `div`s with this script as the engine, then cards whose engine
-// scrolls them by the mouse, the wheel, the keys and touch, sent over the
-// DevTools protocol.
+// plain `div`s with this script as the scroll machine, then cards that are
+// scrolled by the mouse, the wheel, the keys and touch, sent over the DevTools
+// protocol. What has to be done before the listener of an event returns is asked
+// with events the page dispatches itself, and read in the same task.
 //
 //   pnpm turbo build --filter @lynx-js/web-core-wasm
 //   node scripts/scroll-check.ts [--chrome <path>]
@@ -114,6 +115,21 @@ const cards = new Map([
     '/still.web.bundle',
     card(`add(page, 'view', 'box', 'width: 300px; height: 50px')`),
   ],
+  // The boxes a press may be the browser's own on, and texts, in a long column.
+  [
+    '/presses.web.bundle',
+    card(`column(page, 'column', '${PORT}', 400)
+  const into = (at, tag, id) => add(elements['column' + at], tag, id, 'width: 100%; height: 50px')
+  into(0, 'x-input', 'input')
+  into(1, 'x-textarea', 'area')
+  into(2, 'video', 'video')
+  into(3, 'x-webview', 'web')
+  for (const id of ['text', 'unselectable']) {
+    const text = into(id === 'text' ? 4 : 5, 'text', id)
+    __AppendElement(text, __CreateRawText('some words to press on'))
+  }
+  __AddInlineStyle(elements.text, 'user-select', 'text')`),
+  ],
   [
     '/swiper.web.bundle',
     card(
@@ -148,17 +164,18 @@ window.start = (css, count, horizontal, width = 400, height = 500, length = 100)
   const root = document.getElementById('root')
   root.replaceChildren()
   window.reports = []
-  window.scrollers = new Scrollers(document.body, (batch) => { reports.push(...batch) })
+  window.scrollers = new Scrollers(document.body, (id, { left, top }, atRest) => { reports.push({ left, top, atRest }) })
   window.s = box(root, 0, 0, width, height, css)
   window.cells = Array.from({ length: count }, (_, i) => horizontal
     ? box(s, i * length, 0, length, height, '', String(i))
     : box(s, 0, i * length, width, length, '', String(i)))
   scrollers.track(1, s, horizontal ? 'x' : 'y')
-  scrollers.afterFlush()
 }
-window.write = (left, top, moving = false) => {
-  scrollers.offset(1, { left, top }, moving)
-  scrollers.afterFlush()
+window.write = (left, top, moving = false) => { scrollers.write(1, { left, top }, moving) }
+// The period of the row that is laid out, and whatever a flush moved in it.
+window.wrap = (period) => {
+  scrollers.wrap(1, period, 0)
+  scrollers.afterFlush([], () => ({ left: 0, top: 0 }))
 }
 
 await import('/dist/client/index.js')
@@ -175,6 +192,21 @@ window.openCard = (url) => {
 window.target = (id, root = document.getElementById('view')?.shadowRoot) => root?.getElementById(id) ?? null
 window.scrollerOf = (id) => { const host = target(id); return host && [host, ...host.querySelectorAll('*')].find((e) => e.matches(':has(> [l-extent])')) }
 window.at = (id) => { const e = scrollerOf(id); return [e.scrollLeft, e.scrollTop] }
+// One pointer event the page makes itself, on \`element\`; what it does is done when this returns.
+window.point = (element, type, pointerType, y, pointerId = 77) => element.dispatchEvent(new PointerEvent(type, {
+  pointerId, pointerType, isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+  clientX: 200, clientY: y, bubbles: true, composed: true, cancelable: true,
+}))
+// How far a press on \`element\` that moves up by 60 px scrolls \`scroller\`, in one task.
+window.pull = (element, pointerType, scroller) => {
+  const before = scroller.scrollTop
+  point(element, 'pointerdown', pointerType, 200)
+  point(element, 'pointermove', pointerType, 140)
+  const moved = scroller.scrollTop - before
+  point(element, 'pointercancel', pointerType, 140)
+  return Math.round(moved)
+}
+window.control = (id, tag) => [...target(id).querySelectorAll('*'), target(id)].find((e) => e.localName === tag)
 window.wheels = []
 window.addEventListener('wheel', (event) => wheels.push(event.defaultPrevented))
 // What \`read\` gives, every frame until the next watch.
@@ -276,7 +308,7 @@ async function offsets(): Promise<void> {
   );
   await evaluate(`void (reports.length = 0)`);
   await evaluate(
-    `scrollers.moving(s); s.parentElement.append(document.createElement('div')); s.parentElement.append(s); window.lost = s.scrollTop; scrollers.afterFlush()`,
+    `scrollers.moving(s); s.parentElement.append(document.createElement('div')); s.parentElement.append(s); window.lost = s.scrollTop; scrollers.afterFlush([], () => ({ left: 0, top: 1234 }))`,
   );
   await drawn();
   same(
@@ -365,7 +397,7 @@ async function stickyBoxes(): Promise<void> {
 
 async function circular(): Promise<void> {
   await evaluate(
-    `start('overflow-x:scroll;overflow-y:clip;', 4, true, 400, 200, 400); scrollers.circular(1, { horizontal: true, period: 1600 }); scrollers.afterFlush()`,
+    `start('overflow-x:scroll;overflow-y:clip;', 4, true, 400, 200, 400); wrap(1600)`,
   );
   const shown = (left: number): Promise<unknown> =>
     evaluate(
@@ -378,7 +410,7 @@ async function circular(): Promise<void> {
   same(await shown(1599.7), [1600, '0', '0', '0'], 'to the end of the period');
   same(await shown(0.2), [1, '0', '0', '1'], 'and on at its start');
   same(await shown(1599.7), [1599, '3', '0', '0'], 'and back over the seam');
-  await evaluate(`scrollers.circular(1, undefined); scrollers.afterFlush()`);
+  await evaluate(`wrap(0)`);
   same(
     await evaluate(
       `[s.scrollWidth, s.children.length, cells.every((c) => c.style.marginLeft === '')]`,
@@ -433,6 +465,153 @@ async function wheels(): Promise<void> {
   await evaluate(`scrollTo({ top: 0, behavior: 'instant' })`);
   same(await wheel(200, 0), true, 'the pager has a horizontal one');
   same(await rest('pager'), [300, 0], 'which ends on a page');
+}
+
+/** What the listener of an event has to have done as it returns. */
+async function inTheListener(): Promise<void> {
+  await open('column', 'column');
+  same(
+    await evaluate(`(() => {
+      const scroller = scrollerOf('column'), row = target('column0'), tops = []
+      point(row, 'pointerdown', 'touch', 200)
+      for (const y of [195, 140, 100]) {
+        point(row, 'pointermove', 'touch', y)
+        tops.push(scroller.scrollTop)
+      }
+      point(row, 'pointercancel', 'touch', 100)
+      return tops
+    })()`),
+    [0, 52, 92],
+    'a drag has moved the column when the event was dispatched',
+  );
+  same(
+    await evaluate(`(() => {
+      const row = target('column0'), scroller = scrollerOf('column')
+      const prevent = (event) => { event.preventDefault() }
+      row.addEventListener('pointerdown', prevent, { once: true })
+      const prevented = pull(row, 'touch', scroller)
+      return [prevented, pull(row, 'touch', scroller)]
+    })()`),
+    [0, 52],
+    'a press whose pointerdown the page prevented drags nothing, and the next one drags',
+  );
+  const turn = (id: string, deltaX: number, deltaY: number): Promise<unknown> =>
+    evaluate(`(() => {
+      const scroller = scrollerOf('${id}')
+      const before = [scroller.scrollLeft, scroller.scrollTop]
+      const event = new WheelEvent('wheel', { deltaX: ${
+      String(deltaX)
+    }, deltaY: ${
+      String(deltaY)
+    }, bubbles: true, composed: true, cancelable: true })
+      const goesOn = target('${id}').dispatchEvent(event)
+      return [event.defaultPrevented, goesOn, scroller.scrollLeft - before[0], scroller.scrollTop - before[1]]
+    })()`);
+  same(
+    await turn('column', 0, 30),
+    [true, false, 0, 30],
+    'a wheel along the column is taken and has scrolled it',
+  );
+  same(
+    await turn('column', 30, 0),
+    [false, true, 0, 0],
+    'one across it is not taken',
+  );
+  same(await turn('column', 0, 0), [false, true, 0, 0], 'nor one of no turn');
+  same(
+    await evaluate(`(() => {
+      const row = target('column0'), scroller = scrollerOf('column'), before = scroller.scrollTop
+      row.addEventListener('wheel', (event) => { event.preventDefault() }, { once: true })
+      row.dispatchEvent(new WheelEvent('wheel', { deltaY: 30, bubbles: true, composed: true, cancelable: true }))
+      return scroller.scrollTop - before
+    })()`),
+    0,
+    'one the page prevented moves nothing',
+  );
+}
+
+/** Which presses scroll and stop, by what they are on and what makes them. */
+async function pressed(): Promise<void> {
+  await open('presses', 'column');
+  await waitFor(
+    `['input', 'textarea', 'video', 'iframe'].every((tag, at) => control(['input', 'area', 'video', 'web'][at], tag)) && target('text').childNodes.length > 0`,
+    'the controls',
+  );
+  const view = `document.getElementById('view')`;
+  const parts: [string, string][] = [
+    ['input', `control('input', 'input')`],
+    ['textarea', `control('area', 'textarea')`],
+    ['video', `control('video', 'video')`],
+    ['iframe', `control('web', 'iframe')`],
+    ['text', `(target('text').querySelector('[l-run]') ?? target('text'))`],
+    [
+      'unselectable',
+      `(target('unselectable').querySelector('[l-run]') ?? target('unselectable'))`,
+    ],
+    ['row', `target('column6')`],
+  ];
+  const all = async (pointerType: string): Promise<unknown> => {
+    const moved: Record<string, number> = {};
+    for (const [name, element] of parts) {
+      moved[name] = await evaluate<number>(
+        `pull(${element}, '${pointerType}', scrollerOf('column'))`,
+      );
+    }
+    return moved;
+  };
+  const none = {
+    input: 0,
+    textarea: 0,
+    video: 0,
+    iframe: 0,
+    text: 0,
+    unselectable: 0,
+    row: 0,
+  };
+  same(
+    await all('touch'),
+    { ...none, input: 52, text: 52, unselectable: 52, row: 52 },
+    'a finger drags but on what the browser operates by it',
+  );
+  same(await all('mouse'), none, 'a mouse does not drag');
+  await evaluate(`void (${view}.mouseDragScroll = true)`);
+  same(
+    await all('mouse'),
+    { ...none, unselectable: 52, row: 52 },
+    'with the option it does, but on a control and on text it can select',
+  );
+  await evaluate(`void (${view}.mouseDragScroll = false)`);
+
+  for (
+    const [name, pointerType, stops] of [
+      ['textarea', 'touch', false],
+      ['video', 'touch', false],
+      ['iframe', 'touch', false],
+      ['input', 'mouse', false],
+      ['input', 'touch', true],
+    ] as const
+  ) {
+    await swipe(200, 300, 0, -120, 1500);
+    const element = parts.find(([part]) => part === name)![1];
+    const [first, second, later] = await evaluate<number[]>(`(async () => {
+      const scroller = scrollerOf('column')
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const first = scroller.scrollTop
+      await frame(); await frame(); await frame()
+      const second = scroller.scrollTop
+      point(${element}, 'pointerdown', '${pointerType}', 200)
+      for (let i = 0; i < 6; i += 1) await frame()
+      return [first, second, scroller.scrollTop]
+    })()`);
+    check(
+      second! > first! && later! > second! === !stops,
+      `a press of a ${pointerType} on ${name} ${
+        stops ? 'stops' : 'leaves'
+      } a fling: ${String([first, second, later])}`,
+    );
+    await evaluate(`point(${element}, 'pointercancel', '${pointerType}', 200)`);
+    await rest('column');
+  }
 }
 
 async function touches(): Promise<void> {
@@ -522,11 +701,21 @@ async function touches(): Promise<void> {
 async function browserMoves(): Promise<void> {
   await open('column', 'column');
   await forget();
-  await evaluate(`void (scrollerOf('column').scrollTop = 333)`);
+  await evaluate(`(() => {
+    const scroller = scrollerOf('column')
+    window.writes = 0
+    scroller.scrollTo = function (...to) { writes += 1; return Element.prototype.scrollTo.apply(this, to) }
+    scroller.scrollTop = 333
+  })()`);
   await wait(700);
   check(
     (await heard()).includes('scroll column'),
     'the card hears of a scroll by the page',
+  );
+  same(
+    [await at('column'), await evaluate(`writes`)],
+    [[0, 333], 0],
+    'which is not written back',
   );
   await wheel(0, 100);
   same(await rest('column'), [0, 433], 'and the engine goes on from there');
@@ -856,6 +1045,8 @@ async function run(): Promise<void> {
   await stickyBoxes();
   await circular();
   await wheels();
+  await inTheListener();
+  await pressed();
   await touches();
   await browserMoves();
   await mouseDrags();
@@ -867,7 +1058,10 @@ async function run(): Promise<void> {
 }
 
 const shared = {
-  needs: ['scroll/scrollers.js', 'client/index.js'],
+  needs: [
+    'scroll/scrollers.js',
+    'client/index.js',
+  ],
   html: page,
   serve: ({ pathname }: URL): Served | undefined => {
     const bundle = cards.get(pathname);

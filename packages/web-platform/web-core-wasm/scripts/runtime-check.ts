@@ -45,6 +45,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { encodeReports } from '../ts/scroll/machine/wire.ts';
 import {
   check,
   evaluate,
@@ -937,16 +938,26 @@ async function run(): Promise<void> {
   a = await record(0);
   const listId = await evaluate<number>(`elementOf(a, 0, 'list').id`);
   same(
-    a.sent.findLast((m) => m.type === 'scroll'),
-    {
-      type: 'scroll',
+    await evaluate(
+      `[...engines[0].sent.filter(({ type }) => type === 'scroll').at(-1).reports.at(-1)]`,
+    ),
+    [...encodeReports({
+      applied: 0,
       reports: [{
         id: listId,
-        left: 0,
-        top: 50,
-        atRest: true,
+        offset: { x: 0, y: 50 },
+        delta: { x: 0, y: 0 },
+        ended: false,
+        userMoved: false,
+        state: {
+          pressed: false,
+          flung: false,
+          run: 'none',
+          autoScroll: 'off',
+          reach: { x: 0, y: 0 },
+        },
       }],
-    },
+    })],
     'the scroll offset the browser reached is posted to the engine',
   );
   same(

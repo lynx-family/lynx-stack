@@ -1,0 +1,10 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The Rstest program of the scroll machine, which reads nothing of a page.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2025", "dom"],
+    "types": ["node"],
+  },
+  "include": ["*.ts"],
+}

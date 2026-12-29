@@ -61,7 +61,13 @@ import {
   NONE,
 } from '../ts/ops.ts';
 import { ScrollOpcode } from '../ts/scroll/ops.ts';
-import { Encoder, f32, kindNames, type Line } from './encoder.ts';
+import {
+  Encoder,
+  f32,
+  kindNames,
+  type Line,
+  scrollContainerWords,
+} from './encoder.ts';
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8"><style>body { margin: 0 } #host::part(page), .outer::part(page) { width: 10px; height: 10px }</style></head>
@@ -70,6 +76,21 @@ const page = `<!doctype html>
 <script type="module">
 import { UiOpApplier, engineLayoutSheet } from '/dist/applier.js'
 import { ExposureServices } from '/dist/runtime/exposure-services.js'
+import { ScrollDriver } from '/dist/scroll/driver.js'
+import { Machine } from '/dist/scroll/machine/machine.js'
+import { ScrollMachine } from '/dist/scroll/machine/scroll-machine.js'
+// The names of the calls into any scroll machine, in their order.
+window.machineCalls = []
+for (const prototype of [Machine.prototype, ScrollMachine.prototype]) {
+  for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
+    if (typeof value !== 'function' || name === 'constructor') continue
+    prototype[name] = function (...given) {
+      window.machineCalls.push(name)
+      return value.apply(this, given)
+    }
+  }
+}
+window.ScrollDriver = ScrollDriver
 const host = document.getElementById('host')
 const shadow = host.attachShadow({ mode: 'open' })
 shadow.adoptedStyleSheets = [engineLayoutSheet()]
@@ -84,7 +105,7 @@ window.engineSheet = engineLayoutSheet()
 window.applier = new UiOpApplier(shadow, {
   onFlush: (info) => window.flushes.push(info),
   onListen: (id, name, enabled) => window.listens.push([id, name, enabled]),
-  onScroll: (reports) => window.reports.push(...reports),
+  scroll: new ScrollDriver(shadow, devicePixelRatio, (reports) => window.reports.push(...reports.map((taken) => [...taken]))),
 })
 const bytes = (base64) => {
   const text = atob(base64)
@@ -1737,8 +1758,11 @@ async function run(): Promise<void> {
     width: 50,
     height: 10,
   });
-  encoder.raw(ScrollOpcode.Track, [61, 2]);
-  encoder.raw(ScrollOpcode.SetOffset, [61, f32(0), f32(30), 0]);
+  encoder.setScrollContainer(
+    61,
+    2,
+    scrollContainerWords([0, 30], [50, 40], [50, 400], 2 | 4 | 8),
+  );
   encoder.raw(ScrollOpcode.SetSticky, [
     63,
     1,
@@ -1786,7 +1810,15 @@ async function run(): Promise<void> {
     [30, [-30, 0], [[61, null], [62, null], [61, 63]]],
     'a scroller that moves in the tree keeps its offset, and a sticky box its place among its siblings',
   );
-  encoder.raw(ScrollOpcode.SetOffset, [61, f32(0), f32(100), 0]).raw(
+  // Command 1 puts node 61 at (0, 100).
+  encoder.raw(ScrollOpcode.ScrollCommand, [
+    61,
+    1,
+    1,
+    f32(0),
+    f32(100),
+    0,
+  ]).raw(
     ScrollOpcode.ClearSticky,
     [63],
   ).setLayout(63, { x: 0, y: 110, width: 50, height: 10 });
@@ -1808,13 +1840,39 @@ async function run(): Promise<void> {
     { x: 0, y: 0, width: 50, height: 40 },
     LAYOUT_SCROLL_EXTENT,
     [50, 500],
+  ).setScrollContainer(
+    61,
+    2,
+    scrollContainerWords([0, 100], [50, 40], [50, 500], 2 | 4 | 8),
   );
   await apply(encoder.finish());
   await evaluate(frames);
   same(
-    await evaluate(`reports.length`),
-    0,
-    'a scroller whose content grew reports nothing',
+    await evaluate(`reports`),
+    [[1]],
+    'the command is confirmed without a report, and a scroller whose content grew reports nothing',
+  );
+  await evaluate(`void (machineCalls.length = 0)`);
+  encoder.setLayout(64, { x: 0, y: 0, width: 70, height: 60 });
+  await apply(encoder.finish());
+  same(
+    await evaluate(`machineCalls`),
+    [],
+    'a flush with nothing for the scroll machine does not call it',
+  );
+  encoder.insert(60, 61);
+  await apply(encoder.finish());
+  same(
+    [await scrolled(61), await evaluate(`machineCalls`)],
+    [100, ['offset']],
+    'a flush that only moves a scroller asks for its offset and writes it back',
+  );
+  same(
+    await evaluate(
+      `(() => { machineCalls.length = 0; const driver = new ScrollDriver(shadow, 1, () => {}); driver.afterFlush(); driver.dispose(); return machineCalls })()`,
+    ),
+    [],
+    'a view without a scroll container calls no machine',
   );
   encoder.destroy(60).destroy(64).destroy(61).destroy(62).destroy(63);
   await apply(encoder.finish());

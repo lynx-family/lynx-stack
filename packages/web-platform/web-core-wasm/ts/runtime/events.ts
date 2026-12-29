@@ -26,8 +26,8 @@
 // the view can end anywhere, so its release is heard on `document` too.
 //
 // `:scroll` is such a name too, asked for while a container of the card can
-// scroll. Its events are heard by `scroll-input.ts`, whose answer is needed at
-// the event.
+// scroll. Its events are heard by `scroll-input.ts`, which scrolls by them at the
+// event.
 //
 // A name is the same in both, but for `click`, which a card hears as `tap`. No
 // DOM event is a `longpress`: `long-press.ts` makes it.
@@ -88,7 +88,7 @@ export const ACTIVE_STATE = ':active';
 /** The name the engine asks for the card's `:hover` under. */
 export const HOVER_STATE = ':hover';
 
-/** The name the engine asks for the input it scrolls by under. */
+/** The name the engine asks for the scrolling by pointer and wheel under. */
 export const SCROLL_INPUT = ':scroll';
 
 /** The DOM events that end a press, heard on `document` too while the engine follows `:active`. */

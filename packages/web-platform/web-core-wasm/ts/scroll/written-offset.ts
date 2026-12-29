@@ -2,25 +2,25 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The scroll offset the page writes for the engine's.
+// The scroll offset the page writes for the scroll machine's.
 //
-// The engine's offsets have fractions. A browser that keeps whole pixels alone
+// The machine's offsets have fractions. A browser that keeps whole pixels alone
 // would round each write by itself, and a slow motion would then stand still
 // for some frames and jump in others against its direction. So the value is
 // rounded here: up while the offset grows, down while it shrinks, and to the
-// nearest pixel at rest. The engine keeps the fraction.
+// nearest pixel at rest. The machine keeps the fraction.
 //
 // On a circular axis the offset goes back by the period at the seam. The
 // direction is that of the shorter way there, so a step from just under the
 // period to just over 0 is a growing offset.
 
-/** One axis of a container: the engine's offset and what was written for it. */
+/** One axis of a container: the machine's offset and what was written for it. */
 export interface WrittenAxis {
   offset: number;
   written: number;
 }
 
-/** What to write for the engine's `offset`, `before` being the one last sent and `period` that of a circular axis. */
+/** What to write for the machine's `offset`, `before` being the one last sent and `period` that of a circular axis. */
 export function writtenOffset(
   offset: number,
   before: WrittenAxis,

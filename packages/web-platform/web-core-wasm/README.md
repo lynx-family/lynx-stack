@@ -7,7 +7,9 @@ compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The engine runs in one Worker of the page, with the main-thread script
 of every view, and a card's background script in the Worker of
-`@lynx-js/web-core`, on `@lynx-js/lynx-core`. The package is private and not published.
+`@lynx-js/web-core`, on `@lynx-js/lynx-core`. Scrolling is decided on the page's
+thread, by TypeScript (`ts/scroll/machine/`), so that a drag does not wait for the
+Worker. The page itself loads no WebAssembly. The package is private and not published.
 
 A card's `tap` is the browser's `click`, as in web-core. Its `longpress`, which
 web-core does not have, is found on the page (`ts/runtime/long-press.ts`) and
@@ -47,9 +49,9 @@ From the repository root:
 pnpm turbo build --filter @lynx-js/web-core-wasm
 ```
 
-`build:wasm` writes `binary/engine`, `build` writes `dist`. When a change of the
-engine's exports makes `build:wasm` fail, copy `binary/engine/web_core_wasm.d.ts`
-to `ts/engine/`.
+`build:wasm` writes `binary/engine`, `build` writes `dist`.
+When a change of the module's exports makes `build:wasm` fail, copy
+`binary/engine/web_core_wasm.d.ts` to `ts/engine/`.
 
 ## Test
 

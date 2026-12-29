@@ -5,7 +5,7 @@ export class Engine {
     free(): void;
     [Symbol.dispose](): void;
     addFallbackFont(key: number, alias: string, file: FontFile): void;
-    adoptScrolls(reports: Float64Array): boolean;
+    adoptScrollReports(reports: Float64Array): boolean;
     adoptSelection(target: number | null | undefined, anchor_run: number, anchor_offset: number, focus_run: number, focus_offset: number): void;
     adoptStyleSheet(url: string): void;
     answerDispatchCall(outcome?: number | null): void;
@@ -72,9 +72,7 @@ export class Engine {
     pictureFailed(source: string): void;
     pictureLoaded(source: string, width: number, height: number): void;
     pictureReady(source: string): void;
-    pointerDown(target: number, pointer_id: number, pointer_type: string, x: number, y: number, timestamp: number, prevented: boolean): number;
-    pointerEnd(pointer_id: number, timestamp: number, cancelled: boolean): void;
-    pointerMove(pointer_id: number, x: number, y: number, timestamp: number, prevented: boolean): number;
+    pressScrolled(pointer_id: number): void;
     queryElementIds(root: number, selector: string, first_only: number, include_root: number): Uint8Array;
     registerFont(alias: string, file: FontFile): number;
     releaseElement(node_id: number): void;
@@ -95,7 +93,6 @@ export class Engine {
     setFrameHeight(frame: number, height: number): Uint8Array | undefined;
     setInlineStyleProperty(node_id: number, name: string, value: string): void;
     setInlineStyles(node_id: number, declarations: string[]): void;
-    setMouseDragScrolls(scrolls: boolean): void;
     setProgressTimelines(scroll: boolean, view: boolean): void;
     shadowHost(node_id: number): number | undefined;
     shadowRoot(node_id: number): number | undefined;
@@ -105,9 +102,8 @@ export class Engine {
     tagName(node_id: number): string;
     takeFallbackRequests(): any[];
     takeFontLoads(): any[];
-    tick(now: number, input_now: number): Uint8Array | undefined;
+    tick(now: number): Uint8Array | undefined;
     wantsFrame(): boolean;
-    wheel(target: number, delta_x: number, delta_y: number, delta_mode: number, timestamp: number, prevented: boolean): boolean;
     wireId(node_id: number): number | undefined;
 }
 
@@ -126,7 +122,7 @@ export interface InitOutput {
     readonly __wbg_engine_free: (a: number, b: number) => void;
     readonly __wbg_fontfile_free: (a: number, b: number) => void;
     readonly engine_addFallbackFont: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly engine_adoptScrolls: (a: number, b: number, c: number) => number;
+    readonly engine_adoptScrollReports: (a: number, b: number, c: number) => number;
     readonly engine_adoptSelection: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly engine_adoptStyleSheet: (a: number, b: number, c: number) => [number, number];
     readonly engine_answerDispatchCall: (a: number, b: number, c: number) => void;
@@ -193,9 +189,7 @@ export interface InitOutput {
     readonly engine_pictureFailed: (a: number, b: number, c: number) => void;
     readonly engine_pictureLoaded: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly engine_pictureReady: (a: number, b: number, c: number) => void;
-    readonly engine_pointerDown: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
-    readonly engine_pointerEnd: (a: number, b: number, c: number, d: number) => void;
-    readonly engine_pointerMove: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly engine_pressScrolled: (a: number, b: number) => void;
     readonly engine_queryElementIds: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly engine_registerFont: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly engine_releaseElement: (a: number, b: number) => [number, number];
@@ -216,7 +210,6 @@ export interface InitOutput {
     readonly engine_setFrameHeight: (a: number, b: number, c: number) => [number, number];
     readonly engine_setInlineStyleProperty: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly engine_setInlineStyles: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly engine_setMouseDragScrolls: (a: number, b: number) => void;
     readonly engine_setProgressTimelines: (a: number, b: number, c: number) => void;
     readonly engine_shadowHost: (a: number, b: number) => [number, number, number, number];
     readonly engine_shadowRoot: (a: number, b: number) => [number, number, number, number];
@@ -226,9 +219,8 @@ export interface InitOutput {
     readonly engine_tagName: (a: number, b: number) => [number, number, number, number];
     readonly engine_takeFallbackRequests: (a: number) => [number, number];
     readonly engine_takeFontLoads: (a: number) => [number, number];
-    readonly engine_tick: (a: number, b: number, c: number) => [number, number];
+    readonly engine_tick: (a: number, b: number) => [number, number];
     readonly engine_wantsFrame: (a: number) => number;
-    readonly engine_wheel: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly engine_wireId: (a: number, b: number) => [number, number, number];
     readonly fontfile_missingAlias: () => [number, number];
     readonly fontfile_missingBytes: () => [number, number];

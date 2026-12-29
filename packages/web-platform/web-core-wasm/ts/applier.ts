@@ -76,15 +76,17 @@ import {
   type UiOpVisitor,
 } from './ops.ts';
 
-import { ScrollDriver } from './scroll/driver.ts';
-import type { ScrollOp } from './scroll/ops.ts';
+import { type ScrollOp, ScrollOpcode } from './scroll/ops.ts';
 import type {
   ExportedEffect,
   NodeAnimations,
 } from './runtime/exported-animations.ts';
-import type { ScrollReport } from './runtime/protocol.ts';
 import { lynxViewTag } from './shared/lynx-view-tag.ts';
-import { stickyWrapperOf } from './scroll/sticky.ts';
+import {
+  placeSticky,
+  releaseSticky,
+  stickyWrapperOf,
+} from './scroll/sticky.ts';
 
 export { engineLayoutCss, engineLayoutSheet } from './engine-layout.ts';
 
@@ -124,8 +126,8 @@ export interface UiOpApplierOptions {
   onListen?: (id: number, name: string, enabled: boolean) => void;
   /** Called after a whole flush has been applied. */
   onFlush?: (info: UiOpFlushInfo) => void;
-  /** The scroll containers the browser itself moved, at most once a frame (`ts/scroll/scrollers.ts`). */
-  onScroll?: (reports: ScrollReport[]) => void;
+  /** Scrolls the containers of the view (`scroll/driver.ts`); without it none is scrolled. */
+  scroll?: ScrollSink;
   /** Called when node `id` gets an element (`Create`, with its kind) and when it loses it (`Destroy`). */
   onElement?: (id: number, kind?: Kind) => void;
   /** Called after an attribute of node `id`'s element was set or removed. */
@@ -143,6 +145,23 @@ export interface UiOpApplierOptions {
 /** What the animations of a flush are given to, with every other op of it applied. */
 export interface AnimationSink {
   replace(animations: NodeAnimations): void;
+  afterFlush(): void;
+}
+
+/** What the scroll ops of a flush are given to, where they stand in it. */
+export interface ScrollSink {
+  container(
+    id: number,
+    element: HTMLElement,
+    axes: string,
+    data: Uint32Array,
+  ): void;
+  command(command: Uint32Array): void;
+  /** Node `id` has no element any more, or one that does not scroll. */
+  removed(id: number): void;
+  /** Called before `element` leaves its place in the document, or when it gets its first one. */
+  moving(element: HTMLElement): void;
+  /** Called with every other op of the flush applied but its animations. */
   afterFlush(): void;
 }
 
@@ -253,7 +272,7 @@ class Tree implements UiOpVisitor {
   readonly #textLayers = new Map<number, HTMLElement>();
   readonly #extents = new Map<number, HTMLElement>();
   readonly #written = new Map<number, number>();
-  readonly #scroll: ScrollDriver;
+  readonly #scroll: ScrollSink | undefined;
   #topLayer: HTMLElement | null = null;
   #root: HTMLElement | null = null;
   #next = 0;
@@ -269,13 +288,7 @@ class Tree implements UiOpVisitor {
     this.#onFlush = options.onFlush;
     this.#onElement = options.onElement;
     this.#onAttribute = options.onAttribute;
-    this.#scroll = new ScrollDriver(
-      container,
-      (id) => this.#node(Opcode.SetLayout, id),
-      (reports) => {
-        options.onScroll?.(reports);
-      },
-    );
+    this.#scroll = options.scroll;
     this.#onParameter = options.onParameter;
     this.#pictures = options.pictures;
     this.#fields = options.fields;
@@ -297,7 +310,7 @@ class Tree implements UiOpVisitor {
         'flush ended without Finish',
       );
     }
-    this.#scroll.afterFlush();
+    this.#scroll?.afterFlush();
     for (const animations of this.#animated) {
       this.#animations?.replace(animations);
     }
@@ -328,7 +341,6 @@ class Tree implements UiOpVisitor {
   }
 
   dispose(): void {
-    this.#scroll.dispose();
     this.#topLayer?.remove();
     this.#topLayer = null;
     this.#root?.remove();
@@ -409,7 +421,7 @@ class Tree implements UiOpVisitor {
         `node is not a child of ${String(parent)}`,
       );
     }
-    this.#scroll.moving(childElement);
+    this.#scroll?.moving(childElement);
     parentElement.insertBefore(childElement, reference);
   }
 
@@ -422,14 +434,14 @@ class Tree implements UiOpVisitor {
         `node is not a child of ${String(parent)}`,
       );
     }
-    this.#scroll.moving(element);
+    this.#scroll?.moving(element);
     element.remove();
   }
 
   destroy(id: number): void {
     const element = this.#node(Opcode.Destroy, id);
     stickyWrapperOf(element).remove();
-    this.#scroll.untrack(id);
+    this.#scroll?.removed(id);
     this.#nodes.delete(id);
     this.#inlineParents.delete(id);
     this.#textLayers.delete(id);
@@ -495,7 +507,7 @@ class Tree implements UiOpVisitor {
     } else if (extent !== undefined) {
       extent.remove();
       this.#extents.delete(id);
-      this.#scroll.untrack(id);
+      this.#scroll?.removed(id);
     }
     style.left = px(x);
     style.top = px(y);
@@ -539,7 +551,21 @@ class Tree implements UiOpVisitor {
   }
 
   scroll(op: ScrollOp): void {
-    this.#scroll.apply(op);
+    if (op.type === 'command') {
+      this.#scroll?.command(op.command);
+      return;
+    }
+    if (op.type === 'container') {
+      const element = this.#node(ScrollOpcode.SetScrollContainer, op.id);
+      this.#scroll?.container(op.id, element, op.axes, op.data);
+      return;
+    }
+    const element = this.#node(ScrollOpcode.SetSticky, op.id);
+    if (op.box === undefined || stickyWrapperOf(element) === element) {
+      this.#scroll?.moving(element);
+    }
+    if (op.box === undefined) releaseSticky(element);
+    else placeSticky(element, op.box);
   }
 
   setAnimations(id: number, effects: ExportedEffect[]): void {

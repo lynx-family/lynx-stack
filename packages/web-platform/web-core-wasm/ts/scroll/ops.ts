@@ -6,41 +6,46 @@
 // `src/ops/scroll.rs` writes them. `ts/ops.ts` checks a record's length against
 // `SCROLL_OPERANDS` and passes the op on as one object. `driver.ts` carries them
 // out.
+//
+// What a container is and what a command asks for is read by `machine/wire.ts`:
+// their words are handed on as they are. Of a container the page reads its id
+// and the claimed axes, which stand before those words.
 
-import type { CircularAxis } from './circular.ts';
-import type { Offset } from './scrollers.ts';
 import type { StickyBox, StickyRect } from './sticky.ts';
 
 export const ScrollOpcode = {
-  Track: 16,
-  SetCircular: 17,
-  SetOffset: 18,
+  SetScrollContainer: 16,
+  ScrollCommand: 17,
   SetSticky: 19,
   ClearSticky: 20,
 } as const;
 
-/** The operand words of each. */
+/** The operand words each has at least; the snap tables of a container come after these. */
 export const SCROLL_OPERANDS: Readonly<Partial<Record<number, number>>> = {
-  [ScrollOpcode.Track]: 2,
-  [ScrollOpcode.SetCircular]: 3,
-  [ScrollOpcode.SetOffset]: 4,
+  [ScrollOpcode.SetScrollContainer]: 9,
+  [ScrollOpcode.ScrollCommand]: 6,
   [ScrollOpcode.SetSticky]: 14,
   [ScrollOpcode.ClearSticky]: 1,
 };
 
 export type ScrollOp =
-  /** `axes`: those the engine scrolls at the node or at a container above it. */
-  | { type: 'track'; id: number; axes: '' | 'x' | 'y' | 'xy' }
-  | { type: 'circular'; id: number; axis: CircularAxis | undefined }
-  | { type: 'offset'; id: number; offset: Offset; moving: boolean }
+  /** `axes`: those the machine takes input for at the node or at a container above it. */
+  | {
+    type: 'container';
+    id: number;
+    axes: '' | 'x' | 'y' | 'xy';
+    data: Uint32Array;
+  }
+  | { type: 'command'; command: Uint32Array }
   | { type: 'sticky'; id: number; box: StickyBox | undefined };
 
-/** The op of opcode `code` whose operands start at word `o` of `w`, which `f` reads as floats. */
+/** The op of opcode `code` whose operands are the words from `o` to `end` of `w`, which `f` reads as floats. */
 export function readScrollOp(
   code: number,
   w: Uint32Array,
   f: Float32Array,
   o: number,
+  end: number,
 ): ScrollOp {
   const id = w[o]!;
   const rect = (at: number): StickyRect => ({
@@ -51,29 +56,17 @@ export function readScrollOp(
   });
   const set = (at: number, bit: number): boolean => (w[at]! & bit) !== 0;
   switch (code) {
-    case ScrollOpcode.Track:
+    case ScrollOpcode.SetScrollContainer:
       return {
-        type: 'track',
+        type: 'container',
         id,
         axes: set(o + 1, 1)
           ? (set(o + 1, 2) ? 'xy' : 'x')
           : (set(o + 1, 2) ? 'y' : ''),
+        data: w.subarray(o + 2, end),
       };
-    case ScrollOpcode.SetCircular:
-      return {
-        type: 'circular',
-        id,
-        axis: f[o + 2]! > 0
-          ? { horizontal: set(o + 1, 1), period: f[o + 2]! }
-          : undefined,
-      };
-    case ScrollOpcode.SetOffset:
-      return {
-        type: 'offset',
-        id,
-        offset: { left: f[o + 1]!, top: f[o + 2]! },
-        moving: set(o + 3, 1),
-      };
+    case ScrollOpcode.ScrollCommand:
+      return { type: 'command', command: w.subarray(o, end) };
     case ScrollOpcode.SetSticky: {
       const inset = (
         side: number,

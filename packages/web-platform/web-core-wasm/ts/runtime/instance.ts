@@ -38,18 +38,15 @@
 // engine node a DOM event was at, whether it bubbles and its facts, through
 // one capturing, passive listener per DOM name, attached while some node
 // listens for its Lynx name. Positions are relative to the host's border
-// box, read at the event, as web-core's `lynxViewClientLeft`/`Top`. The input
-// the engine scrolls by is sent as it comes (`scroll-input.ts`). The scroll
-// containers are the applier's (`ts/scroll/`), whose reports of what the
-// browser itself moved go on to the engine.
+// box, read at the event, as web-core's `lynxViewClientLeft`/`Top`.
+//
+// Scrolling is this side's (`ts/scroll/driver.ts`, `scroll-input.ts`). The
+// engine hears where the containers are before any other message, so that a later
+// event finds what the user saw.
 //
 // The components are the engine's. What stays here is what only the browser
-// has: it loads the pictures (`picture-loader.ts`), runs web views and
-// sounds (`media-elements.ts`) and the animations a card starts
-// (`element-animations.ts`), observes exposure and intersections
-// (`exposure-services.ts`, `intersection-observers.ts`), finds long presses
-// (`long-press.ts`) and answers where an element is on the screen
-// (`element-rect.ts`).
+// has: pictures, web views, sounds, the animations a card starts, exposure and
+// intersections, long presses, and where an element is on the screen.
 
 import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.ts';
 import { UiOpApplier, type UiOpFlushInfo } from '../applier.ts';
@@ -94,6 +91,7 @@ import { ExposureServices } from './exposure-services.ts';
 import { IntersectionObservers } from './intersection-observers.ts';
 import { ownFrame, reportFrameHeight } from './frame-height.ts';
 import { LongPress, madeByPointer } from './long-press.ts';
+import { ScrollDriver } from '../scroll/driver.ts';
 import { lastPress, ScrollInput } from './scroll-input.ts';
 import { MediaElements } from './media-elements.ts';
 import { PictureLoader } from './picture-loader.ts';
@@ -199,6 +197,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   /** The pointers pressed in the view, while the engine follows `:active`. */
   readonly #pressed = new Set<number>();
   readonly #longPress: LongPress<EventMessage>;
+  readonly #scroll: ScrollDriver;
   readonly #scrollInput: ScrollInput;
   readonly #selectionSync: SelectionSync;
   readonly #exposure: ExposureServices;
@@ -263,12 +262,26 @@ export class EngineLynxViewInstance implements LynxViewInstance {
         this.#post({ ...message, press: lastPress() });
       },
     );
+    this.#transformVH = init.transformVH;
+    this.#host.style.display = 'flex';
+    this.#viewport = this.#measure(contentBox(this.#host));
+    this.#scroll = new ScrollDriver(
+      this.#shadowRoot,
+      this.#viewport.snapRatio,
+      (reports) => {
+        this.#engine.post({ type: 'scroll', reports });
+      },
+    );
     this.#scrollInput = new ScrollInput(
       this.#host,
-      (event) => this.#targetOf(event),
-      (id) => this.#applier.elementOf(id),
-      (message) => {
-        if (!this.#stopped) this.#post(message);
+      init.mouseDragScroll,
+      (event) => {
+        const target = this.#targetOf(event);
+        return target === null ? undefined : this.#applier.elementOf(target);
+      },
+      this.#scroll,
+      (press, pointer) => {
+        this.#post({ type: 'pressScrolled', press, pointer });
       },
     );
     this.#selectionSync = new SelectionSync(
@@ -372,15 +385,8 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       onFlush: (info) => {
         this.#afterFlush(info);
       },
-      onScroll: (reports) => {
-        if (!this.#stopped) this.#post({ type: 'scroll', reports });
-      },
+      scroll: this.#scroll,
     });
-
-    this.#transformVH = init.transformVH;
-    if (init.mouseDragScroll) this.setMouseDragScroll(true);
-    this.#host.style.display = 'flex';
-    this.#viewport = this.#measure(contentBox(this.#host));
     this.#engine = new EngineCard(
       (message) => {
         this.#receive(message);
@@ -394,6 +400,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       element: this.#host,
       cardUrl,
       post: (message, transfer) => {
+        this.#scroll.postReports();
         this.#engine.postToBackground(message, transfer);
       },
       reportError: (error, release) => {
@@ -519,7 +526,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
 
   setMouseDragScroll(scrolls: boolean): void {
     if (this.#stopped) return;
-    this.#post({ type: 'mouseDragScroll', scrolls });
+    this.#scrollInput.mouseDragScroll = scrolls;
     // A page cannot reach a frame's view to set it.
     for (const frame of this.#frames.values()) frame.mouseDragScroll = scrolls;
   }
@@ -536,10 +543,12 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   get inspectedCard(): InspectedCard | undefined {
     if (!this.#loaded || this.#stopped) return undefined;
     return {
-      ask: (call, ...args) =>
-        this.#engine.request('inspect', call, args) as ReturnType<
+      ask: (call, ...args) => {
+        this.#scroll.postReports();
+        return this.#engine.request('inspect', call, args) as ReturnType<
           InspectedCard['ask']
-        > as Promise<never>,
+        > as Promise<never>;
+      },
       idOf: (target) => this.#applier.idOf(target),
       elementOf: (id) => this.#applier.elementOf(id),
     };
@@ -560,6 +569,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#exported.dispose();
     this.#pictures.dispose();
     this.#media.dispose();
+    this.#scroll.dispose();
     this.#applier.dispose();
     this.#settleRequests();
     const { started } = this.#background;
@@ -631,8 +641,10 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   }
 
   #post(message: MainToEngine): void {
-    if (this.#started) this.#engine.post(message);
-    else this.#beforeStart.push(message);
+    if (this.#started) {
+      this.#scroll.postReports();
+      this.#engine.post(message);
+    } else this.#beforeStart.push(message);
   }
 
   #request(message: (id: number) => MainToEngine): Promise<void> {
@@ -740,6 +752,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
       return;
     }
     this.#viewport = next;
+    this.#scroll.setDevicePixelRatio(next.snapRatio);
     if (this.#started) this.#post({ type: 'resize', viewport: next });
   }
 
@@ -850,7 +863,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
   async #loadFont(load: FontLoad): Promise<void> {
     const font = await cardFont(load.urls);
     if (this.#stopped) return;
-    this.#engine.post({
+    this.#post({
       type: 'fontAnswer',
       key: load.key,
       alias: font === undefined ? null : this.#engine.fontAliases([font])[0]!,
@@ -888,7 +901,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     if (faces.length === 0) await Promise.allSettled(this.#cardFonts);
     if (this.#stopped) return;
     this.#fallbacks.set(key, { request, failure });
-    this.#engine.post({
+    this.#post({
       type: 'fallbackAnswer',
       key,
       aliases: this.#engine.fontAliases(faces),
@@ -1116,6 +1129,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
     this.#media.dispose();
     this.#exposure.dispose();
     this.#intersections.dispose();
+    this.#scroll.dispose();
     this.#resizeObserver.disconnect();
     this.#attributeObserver.disconnect();
     globalThis.removeEventListener('resize', this.#remeasure);

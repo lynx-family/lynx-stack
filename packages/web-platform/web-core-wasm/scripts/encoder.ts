@@ -5,7 +5,7 @@
 // A test-only UI-op writer in TypeScript, for building flushes in Node that
 // the applier check sends to Chrome and the reader tests corrupt. The
 // product's writer is the engine's Rust `OpWriter`; the byte agreement
-// between the two formats is pinned by `tests/data/ops-v4.bin`, which the
+// between the two formats is pinned by `tests/data/ops-v5.bin`, which the
 // Rust writer produces and `tests/runtime/ops.test.ts` decodes. This file is not part of
 // the package's `dist`.
 
@@ -18,6 +18,7 @@ import {
   Opcode,
   VERSION,
 } from '../ts/ops.ts';
+import { ScrollOpcode } from '../ts/scroll/ops.ts';
 
 /** The kinds by the names `src/ops/dump.rs` prints, in the order of their numbers. */
 export const kindNames = [
@@ -82,6 +83,20 @@ export function f32(value: number): number {
   return bitsWords[0]!;
 }
 
+/**
+ * The words of a scroll container without snap tables, in the order of
+ * `ts/scroll/machine/wire.ts`: of `flags`, 1 and 2 are the axes
+ * the user scrolls and 4 and 8 those that chain.
+ */
+export function scrollContainerWords(
+  offset: [number, number],
+  port: [number, number],
+  size: [number, number],
+  flags: number,
+): number[] {
+  return [...[...offset, ...port, ...size].map(f32), flags];
+}
+
 export class Encoder {
   sequence = 0;
   #ops: number[] = [];
@@ -103,6 +118,11 @@ export class Encoder {
   raw(code: number, operands: number[]): this {
     this.#ops.push(code | (operands.length << 8), ...operands);
     return this;
+  }
+
+  /** `axes`, the claimed ones: 1 for x and 2 for y. `words`: `scrollContainerWords`. */
+  setScrollContainer(id: number, axes: number, words: number[]): this {
+    return this.raw(ScrollOpcode.SetScrollContainer, [id, axes, ...words]);
   }
 
   create(id: number, kind: KindName): this {

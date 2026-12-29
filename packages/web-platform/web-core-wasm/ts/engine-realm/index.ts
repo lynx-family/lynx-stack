@@ -20,12 +20,12 @@
 // because what waits in the queue may wait for them. What the BTS or the page
 // asks of the script (`request`) takes its turn.
 //
-// The engine scrolls. The page sends each pointer and wheel event, which writes
-// nothing: what moved is flushed in the next frame, and each frame moves on
-// what moves by itself. A `scroll` message has the offsets of the containers the
-// browser itself moved. The components make the scrollers' events, which are
-// dispatched in an entry of their own. The turns of an `autoplay` swiper are
-// theirs too; the program waits for the next one with a timer.
+// The page scrolls (`ts/scroll/driver.ts`): a flush gives its scroll machine the
+// containers and the document's commands, and a `scroll` message says where the
+// machine moved them. The document lays out again only for what depends on an
+// offset. The components make the scrollers' events, which are dispatched in an
+// entry of their own. The turns of an `autoplay` swiper are theirs too; the
+// program waits for the next one with a timer.
 // A layout may ask for `@font-face` files: after each flush the program passes
 // the requests on (`fontLoads`), and each `fontAnswer` is followed by a flush
 // that sends the texts the face changed. The page's own fallback fonts are
@@ -49,7 +49,6 @@ import type {
   MethodAnsweredMessage,
   PictureEvent,
   RequestMessage,
-  ScrollReport,
   StartMessage,
   UpdateDataMessage,
   Viewport,
@@ -72,9 +71,6 @@ import {
 
 /** The longest wait `setTimeout` takes; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;
-
-/** The bit of the engine's answer to a press that scrolled something or stopped it (`src/binding/scroll.rs`). */
-const SCROLLED = 2;
 
 const { natives, post } = cardHost;
 
@@ -202,7 +198,7 @@ function requestFrame(): void {
   natives.requestAnimationFrame((now) => {
     inTurn(() => {
       frameRequested = false;
-      postFlush(engine?.tick(toMessageTime(now), engineTime()));
+      postFlush(engine?.tick(toMessageTime(now)));
     });
   });
 }
@@ -226,14 +222,12 @@ function awaitTick(): void {
   }, Math.min(Math.ceil(at - engineTime()), LONGEST_TIMER));
 }
 
-function adoptScrolls(live: Engine, reports: ScrollReport[]): void {
-  const flat = reports.flatMap((report) => [
-    report.id,
-    report.left,
-    report.top,
-    report.atRest ? 1 : 0,
-  ]);
-  if (live.adoptScrolls(new Float64Array(flat))) postFlush(live.flush());
+function adoptScrollReports(live: Engine, reports: Float64Array[]): void {
+  let moved = false;
+  for (const taken of reports) {
+    if (live.adoptScrollReports(taken)) moved = true;
+  }
+  if (moved) postFlush(live.flush());
   else scheduleEngineEvents();
 }
 
@@ -383,52 +377,12 @@ function handle(message: Queued): void | Promise<void> {
       dispatchRouted(message);
       return;
     case 'scroll':
-      adoptScrolls(live(), message.reports);
+      adoptScrollReports(live(), message.reports);
       return;
-    case 'mouseDragScroll':
-      live().setMouseDragScrolls(message.scrolls);
-      return;
-    case 'pointerDown':
-      pressBy(
-        message.press,
-        live().pointerDown(
-          message.target,
-          message.pointer,
-          message.pointerType,
-          message.x,
-          message.y,
-          message.time,
-          message.prevented,
-        ),
-      );
-      return;
-    case 'pointerMove':
-      pressBy(
-        message.press,
-        live().pointerMove(
-          message.pointer,
-          message.x,
-          message.y,
-          message.time,
-          message.prevented,
-        ),
-      );
-      return;
-    case 'pointerEnd':
-      live().pointerEnd(message.pointer, message.time, message.cancelled);
+    case 'pressScrolled':
+      cardHost.pressScrolled(message.press);
+      live().pressScrolled(message.pointer);
       requestFrame();
-      return;
-    case 'wheel':
-      scrollBy(
-        live().wheel(
-          message.target,
-          message.deltaX,
-          message.deltaY,
-          message.deltaMode,
-          message.time,
-          false,
-        ),
-      );
       return;
     case 'field':
       postFlush(reportToField(live(), message));
@@ -465,17 +419,6 @@ function handle(message: Queued): void | Promise<void> {
       cardHost.background()[message.call](message.name, message.data);
       return;
   }
-}
-
-/** What an input event moved is drawn in the next frame; one the engine had no use for draws nothing. */
-function scrollBy(used: boolean): void {
-  if (used) requestFrame();
-}
-
-/** Takes the engine's answer to a pointer of the page's press number `press`. */
-function pressBy(press: number, answer: number): void {
-  if ((answer & SCROLLED) !== 0) cardHost.pressScrolled(press);
-  scrollBy(answer !== 0);
 }
 
 const request: CardProgram['request'] = (call, ...args) => {

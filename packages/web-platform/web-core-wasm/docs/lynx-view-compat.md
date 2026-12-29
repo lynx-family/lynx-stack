@@ -543,9 +543,7 @@ edits of the call, is of one moment. The answers are the card's:
   - `tap` is the browser's `click`, as in web-core. How far the pointer may move,
     a second finger, the keyboard and `HTMLElement.click()` are the
     browser's to decide; native Lynx has limits of its own. A press that scrolled
-    something, or stopped a container that was moving, makes a `tap` as well where
-    the browser makes a `click`: the engine's Worker knows of the scroll and the page
-    does not. That is to change.
+    something, or stopped a container that was moving, makes none.
   - `longpress` is native's; web-core makes none. It is dispatched while the
     pointer is still down, 500 ms after the primary pointer went down, at the
     element and the point it went down at (`docs/ui-ops.md`, "Taps and long
@@ -554,8 +552,8 @@ edits of the call, is of one moment. The answers are the card's:
     8 CSS px, for a finger too, and a press of the mouse's primary button makes one.
     What the browser itself does on a long press, its context menu and its text
     selection, is left to it, and where it sends `pointercancel` for that before
-    the time is up there is no `longpress`. A press that stopped a container that
-    was moving can make one, for the reason given above.
+    the time is up there is no `longpress`. A press that scrolled something, or
+    stopped a container that was moving, makes none.
   - A `longpress` that a listener on its capture or bubble path heard takes the
     place of the `tap` of the same press, as in native Lynx; a `global-bindEvent`
     listener does not count. Without such a listener the `tap` follows. web-core has
@@ -623,8 +621,8 @@ edits of the call, is of one moment. The answers are the card's:
     it: at a device pixel ratio of 2.75, a box 50 px from the edge is
     50.17 px from it.
   - a method that scrolls answers when the engine has recorded the request;
-    the next flush writes the offset
-    (`ts/scroll/scrollers.ts`).
+    the next flush carries it to the page, which writes the offset
+    (`ts/scroll/driver.ts`).
 - **Fonts.** web-core's text is laid out by the browser, which finds a system
   font for every character. The engine lays text out itself and sees no
   system font: it has the fonts added with `addEngineFont` and the card's
@@ -820,10 +818,16 @@ edits of the call, is of one moment. The answers are the card's:
   description; the events come from the engine, in the frame after their
   instant; and the ease of a reversed iteration is the browser's, where
   the engine's own values ease it as a forward one.
-- **Scrolling.** The engine scrolls, by the pointer and wheel events of the view,
-  and writes its offsets to real scroll containers of the browser
+- **Scrolling.** The runtime scrolls on the page's thread, by the pointer and
+  wheel events of the view, and writes its offsets to real scroll containers of the browser
   (`docs/ui-ops.md`, "Scrolling"). In web-core the browser scrolls. So:
-  - the way of a fling, of a snap and of a smooth scroll is the engine's, the
+  - a drag, a fling and a wheel wait for no Worker, but for the page's thread: a
+    long task of the page holds them up, where a browser goes on with a scroll of its own;
+  - what a card's `scroll` handler changes, and a scroll-linked animation the
+    engine samples, is drawn a round trip to the Worker after the offset;
+  - in a hidden page nothing scrolls by itself: a fling, a smooth scroll or an
+    auto-scroll goes on when the page is shown;
+  - the way of a fling, of a snap and of a smooth scroll is the runtime's, the
     same in every browser, and not the platform's. A fling can go further, and
     longer, than that browser's, so a swiper can pass an item it would stop at;
   - a drag begins after 8 CSS px, which are taken off it. The Chrome of
@@ -835,11 +839,11 @@ edits of the call, is of one moment. The answers are the card's:
   - a wheel moves a container by its delta at once, and a container that snaps
     goes to its snap position when no wheel event has come for a while;
   - the page around the view does not go on with a scroll when a container is at
-    its end. From inside a container of the engine the page scrolls only along
+    its end. From inside a container of the card the page scrolls only along
     an axis that no container there claims: one claims an axis when the user can
     scroll it on that axis and it has a range there, or when its
     `overscroll-behavior` ends the chain there. A wheel is judged whole, by its
-    larger component. One the engine leaves to the browser has its smaller
+    larger component. One that is left to the browser has its smaller
     component too, by which the browser can scroll a container of that axis
     under it, and snapping then ends on the next item;
   - a card hears no `pointercancel` when a finger begins to scroll, and hears
@@ -850,7 +854,7 @@ edits of the call, is of one moment. The answers are the card's:
   - a text control and a web view scroll what is in them themselves, and a
     `<textarea>` keeps the finger, and the wheel while it has more to show;
   - keys, focus, assistive tools and scripts of the page scroll a container
-    through the browser. The engine takes the offset over; in a circular
+    through the browser. The runtime takes the offset over; in a circular
     swiper such a scroll stops at the end of the browser's range and does not
     go over the seam;
   - in a browser that keeps whole offsets a container is written the pixel ahead

@@ -167,7 +167,7 @@ const painted = (selector: string, names: string[]): string =>
     JSON.stringify(selector)
   })); return ${
     JSON.stringify(names)
-  }.map((name) => s.getPropertyValue(name).replace(name === 'mask-size' ? /^[\\d.]+px$/ : /$^/, '$& auto')) })()`;
+  }.map((name) => s.getPropertyValue(name).replace(name === 'mask-size' ? /(?<=^|, )[\\d.]+px(?=,|$)/g : /$^/, '$& auto')) })()`;
 
 /** The first scroll container of a card. A scroller's first child holds the engine's extent; no tag name reaches the page. */
 const SCROLLER = ':has(> [l-extent])';

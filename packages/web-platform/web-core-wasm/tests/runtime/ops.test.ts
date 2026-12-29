@@ -26,7 +26,13 @@ import type {
   ExportedEffect,
   ExportedTimeline,
 } from '../../ts/runtime/exported-animations.ts';
-import type { ScrollOp } from '../../ts/scroll/ops.ts';
+import { AXES, type Size, type Vector } from '../../ts/scroll/machine/area.ts';
+import type {
+  ScrollCommand,
+  ScrollContainer,
+} from '../../ts/scroll/machine/data.ts';
+import { readCommand, readContainer } from '../../ts/scroll/machine/wire.ts';
+import { ScrollOpcode, type ScrollOp } from '../../ts/scroll/ops.ts';
 import type { StickyRect } from '../../ts/scroll/sticky.ts';
 import { Encoder, kindNames } from '../../scripts/encoder.ts';
 
@@ -84,24 +90,87 @@ function effectText({ timeline, timing, tracks }: ExportedEffect): string {
   return [head, ...frames].join(' ');
 }
 
+const CAPTURES = {
+  auto: 'Auto',
+  nearest: 'Nearest',
+  'nearest-forward': 'NearestForward',
+  'nearest-backward': 'NearestBackward',
+} as const;
+
+function pair({ x, y }: Vector): string {
+  return `${String(x)},${String(y)}`;
+}
+
+/** The data of a container as `src/ops/scroll.rs` prints it. */
+function containerText({ data, offset }: ScrollContainer): string {
+  const { area } = data;
+  const size = ({ width, height }: Size): string =>
+    `${String(width)},${String(height)}`;
+  const parts = [
+    `at=${pair(offset)}`,
+    `port=${size(area.scrollport)}`,
+    `size=${size(area.scrollSize)}`,
+  ];
+  const flags = {
+    user: area.userScrollable,
+    chains: area.chains,
+    circular: area.circular,
+  };
+  for (const [name, axes] of Object.entries(flags)) {
+    const set = AXES.filter((axis) => axes[axis]).join('');
+    if (set !== '') parts.push(`${name}=${set}`);
+  }
+  const captures = AXES.map((axis) => CAPTURES[area.capture[axis]]);
+  if (captures.some((capture) => capture !== 'Auto')) {
+    parts.push(`capture=${captures.join(',')}`);
+  }
+  for (const axis of AXES) {
+    const table = data[axis];
+    if (table === undefined) continue;
+    const { points, period, mandatory } = table;
+    const kind = mandatory ? 'mandatory' : 'proximity';
+    const every = period === undefined ? '' : `/${String(period)}`;
+    const positions = points.map(({ min, max, stop }) =>
+      `,${String(min)}..${String(max)}${stop ? '!' : ''}`
+    );
+    parts.push(`snap-${axis}=${kind}${every}${positions.join('')}`);
+  }
+  return parts.join(' ');
+}
+
+function commandText({ id, number, action }: ScrollCommand): string {
+  const node = `${String(id)} #${String(number)}`;
+  const word = (set: boolean, text: string): string => (set ? ` ${text}` : '');
+  switch (action.type) {
+    case 'shift':
+      return `shift-scroll ${node} ${pair(action.by)}`;
+    case 'place':
+      return `place-scroll ${node} ${pair(action.to)}`;
+    case 'glide':
+      return `glide-scroll ${node} ${pair(action.to)}${
+        word(action.yieldsToPointer, 'yields')
+      }${word(action.keepsSpeed, 'keeps-speed')}`;
+    case 'auto-scroll':
+      return `auto-scroll ${node} ${action.horizontal ? 'x' : 'y'} ${
+        String(action.rate)
+      }${word(action.stopAtEdge, 'stop-at-edge')}`;
+  }
+}
+
 function scrollLine(op: ScrollOp): string {
-  const node = String(op.id);
   const frame = ({ left, top, width, height }: StickyRect): string =>
     [left, top, width, height].join(',');
   switch (op.type) {
-    case 'track':
-      return `track-scroller ${[node, ...op.axes].join(' ')}`;
-    case 'circular':
-      return `set-circular ${node} ${
-        op.axis === undefined
-          ? 'none'
-          : `${op.axis.horizontal ? 'x' : 'y'} ${String(op.axis.period)}`
+    case 'container': {
+      const claimed = op.axes === '' ? '' : ` claimed=${op.axes}`;
+      return `set-scroll-container ${String(op.id)}${claimed} ${
+        containerText(readContainer(op.id, op.data))
       }`;
-    case 'offset':
-      return `set-scroll-offset ${node} ${String(op.offset.left)},${
-        String(op.offset.top)
-      }${op.moving ? ' moving' : ''}`;
+    }
+    case 'command':
+      return commandText(readCommand(op.command));
     case 'sticky': {
+      const node = String(op.id);
       if (op.box === undefined) return `clear-sticky ${node}`;
       const insets = Object.entries(op.box.insets).filter(([, inset]) =>
         inset !== null
@@ -213,7 +282,7 @@ function dump(buffer: ArrayBuffer): string[] {
 }
 
 function fixture(): ArrayBuffer {
-  const bytes = readFileSync(path.join(data, 'ops-v4.bin'));
+  const bytes = readFileSync(path.join(data, 'ops-v5.bin'));
   return bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
@@ -221,7 +290,7 @@ function fixture(): ArrayBuffer {
 }
 
 test('the Rust writer fixture decodes to the op list the Rust reader dumps', () => {
-  const expected = readFileSync(path.join(data, 'ops-v4.txt'), 'utf8').trimEnd()
+  const expected = readFileSync(path.join(data, 'ops-v5.txt'), 'utf8').trimEnd()
     .split('\n');
   expect(dump(fixture())).toStrictEqual(expected);
   expect(expected.length).toBe(53);
@@ -377,4 +446,13 @@ test('malformed buffers throw UiOpDecodeError', () => {
   rejects(loose(Opcode.SetLooseText | (1 << 8), 6), 'malformed-op');
   rejects(loose(1, 9), 'malformed-op');
   rejects(loose(7, 8), 'string-out-of-range');
+  for (
+    const [code, least] of [
+      [ScrollOpcode.SetScrollContainer, 9],
+      [ScrollOpcode.ScrollCommand, 6],
+    ] as const
+  ) {
+    const short = Array.from({ length: least - 1 }, () => 0);
+    rejects(new Encoder().raw(code, short).finish(), 'malformed-op');
+  }
 });

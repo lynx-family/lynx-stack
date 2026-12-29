@@ -20,7 +20,7 @@
 // selection, which a later press would drag, ending its pointer events; `text`
 // on a text host (`l-host`), where `auto` would take the `none` of the box
 // above. No scroller shows a scrollbar, as in web-core, and none anchors by
-// itself: the engine corrects its offset (`ts/scroll/scrollers.ts`). `*` must
+// itself: the engine corrects the offset by a command (`ts/scroll/ops.ts`). `*` must
 // not hold `display`, `contain`, `width` or `height`: it also matches a nested
 // `LynxViewElement`, whose own sheet it wins over. The page root and the layer of
 // the overlays are the containing blocks of fixed boxes and end the inheritance
@@ -60,7 +60,7 @@ export const LOOSE_TEXT_ATTRIBUTE = 'l-loose';
 export const LINE_BREAK_ATTRIBUTE = 'l-break';
 export const LINE_HANG_ATTRIBUTE = 'l-hang';
 export const SCROLL_EXTENT_ATTRIBUTE = 'l-extent';
-/** The axes the engine scrolls at an element or above it (`scroll/scrollers.ts`). */
+/** The axes the scroll machine takes input for at an element or above it (`scroll/scrollers.ts`). */
 export const SCROLLS_ATTRIBUTE = 'l-scrolls';
 export const STRUT_HEIGHT = 1024;
 

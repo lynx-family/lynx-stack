@@ -15,5 +15,6 @@
     { "path": "tests/builtins" },
     { "path": "tests/cdp" },
     { "path": "tests/runtime" },
+    { "path": "tests/scroll" },
   ],
 }

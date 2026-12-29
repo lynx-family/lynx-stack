@@ -4,19 +4,18 @@
 //
 // `overscroll-behavior: circular` on a scroll container.
 //
-// The engine lays the items out once, over one period (`wrap_period`), and its
-// offsets are in `[0, period)`. At the end of that range the scrollport shows
+// The engine lays the items out once, over one period, and the scroll machine
+// (`driver.ts`) keeps the offset in `[0, period)`. At the end of that range the scrollport shows
 // the first items again, so the container gets an invisible box that makes it
 // one scrollport longer than the period. Each item stands in the copy of the
 // period nearest the middle of the scrollport, moved there by a margin: the
 // engine gives an absolutely placed box none, and unlike a transform a margin
 // moves what a view timeline reads.
 //
-// When the engine's offset passes the end of the period, the offset and the
-// items go back by one period. `Scroller.#scrollTo` places the items and writes
-// the offset in one step of applying the flush, and nothing between the two
-// yields: no frame can show one without the other, which is what makes the wrap
-// invisible. One period and one scrollport of room are enough, because no
+// When the offset passes the end of the period, the offset and the items go
+// back by one period. `Scroller.write` places the items and writes the offset in
+// one step, and nothing between the two yields: no frame can show one without
+// the other, which is what makes the wrap invisible. One period and one scrollport of room are enough, because no
 // scroll of the browser's own is running that the write could end and that
 // would need more room to run on in.
 //

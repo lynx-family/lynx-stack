@@ -2,27 +2,30 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The scroll containers of one view. The engine scrolls them; this module writes
-// its offsets to the elements and tells it of the moves the browser made.
+// The scroll containers of one view, as real scroll containers of the browser.
+// The scroll machine decides their offsets (`driver.ts`); this module writes them
+// to the elements and says which moves the browser made itself.
 //
-// - Offsets are written after a whole flush was applied, when every box is in
-//   place, and read back at once. What the browser then holds is `#held`.
+// - An offset is read back as it is written. What the browser then holds is
+//   `#held`. One that is written already is not written again: the write would
+//   end a scroll of the browser's own.
 // - A `scroll` event at `#held` is the page's own write. At any other offset
 //   the browser moved the container: for a key, a focused box it brought into
-//   view, an assistive tool, a script. That is reported, at most once a frame
-//   for the view, and once more when it is at rest: at `scrollend`, or
-//   where the browser has none after SETTLE_MS without a `scroll`. Where it has
-//   one, a move with no end (a clamp by a layout) rests after BACKSTOP_MS.
+//   view, an assistive tool, a script. That offset is the container's from then
+//   on, so it is told at once (`moved`), and once more when it is at rest: at
+//   `scrollend`, or where the browser has none after SETTLE_MS without a
+//   `scroll`. Where it has one, a move with no end (a clamp by a layout) rests
+//   after BACKSTOP_MS. A write in between does not take the end away.
+// - At rest the offset told is the last exact one, unless the browser moved on:
+//   the one read back may be rounded, and would then be a move of its own.
 // - An element that is taken out of the document or put elsewhere in it loses
-//   its offset, and so does every scroller inside it. The engine does not know
-//   that and need not: where each was is read before the move and written
-//   back after the flush.
-// - `l-scrolls` names the axes the engine scrolls at a container or at one
+//   its offset, and so does every scroller inside it. Nobody is told: the offset
+//   is the machine's, and is written back after the flush.
+// - `l-scrolls` names the axes the machine takes input for at a container or at one
 //   above it, `x`, `y` or `xy`. `engine-layout.ts` leaves the others to the
 //   browser's own panning, which scrolls the page around the view.
 
 import { SCROLLS_ATTRIBUTE } from '../engine-layout.ts';
-import type { ScrollReport } from '../runtime/protocol.ts';
 import { CircularTrack, type CircularAxis } from './circular.ts';
 import {
   keepsFractions,
@@ -35,48 +38,52 @@ export interface Offset {
   top: number;
 }
 
+/** The browser moved container `id` to `offset`; `atRest` when that move is over. */
+type Moved = (id: number, offset: Offset, atRest: boolean) => void;
+
 const SETTLE_MS = 100;
 const BACKSTOP_MS = 500;
 
 class Scroller {
-  readonly #id: number;
   readonly #element: HTMLElement;
   readonly #container: ParentNode;
-  readonly #changed: () => void;
+  readonly #moved: (offset: Offset, atRest: boolean) => void;
   #circular: CircularTrack | undefined;
   #wrap: CircularAxis | undefined;
   #left: WrittenAxis;
   #top: WrittenAxis;
-  /** The offset the browser holds since the last write or report. */
+  /** The offset the browser holds since the last write or `scroll`. */
   #held: Offset;
-  #owed: { offset: Offset; moving: boolean } | undefined;
-  #lost: Offset | undefined;
+  /** Whether the machine is still moving it, which decides the rounding. */
+  #moves = false;
+  #lost = false;
   #moving = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    id: number,
     element: HTMLElement,
     container: ParentNode,
-    changed: () => void,
+    moved: (offset: Offset, atRest: boolean) => void,
   ) {
-    this.#id = id;
     this.#element = element;
     this.#container = container;
-    this.#changed = changed;
+    this.#moved = moved;
     this.#held = this.#live();
-    const { left, top } = this.#held;
-    this.#left = { offset: left, written: left };
-    this.#top = { offset: top, written: top };
+    [this.#left, this.#top] = this.#heldAxes();
     element.addEventListener('scroll', this.#scrolled, { passive: true });
     element.addEventListener('scrollend', this.#ended, { passive: true });
   }
 
-  dispose(): void {
+  /** Leaves the element as it is and listens to it no longer. */
+  stop(): void {
     this.#element.removeEventListener('scroll', this.#scrolled);
     this.#element.removeEventListener('scrollend', this.#ended);
-    this.#element.removeAttribute(SCROLLS_ATTRIBUTE);
     clearTimeout(this.#timer);
+  }
+
+  dispose(): void {
+    this.stop();
+    this.#element.removeAttribute(SCROLLS_ATTRIBUTE);
     this.#circular?.dispose();
   }
 
@@ -89,76 +96,49 @@ class Scroller {
     else this.#element.setAttribute(SCROLLS_ATTRIBUTE, axes);
   }
 
-  offset(offset: Offset, moving: boolean): void {
-    this.#owed = { offset, moving };
-  }
-
   /** The element is about to lose its offset. */
-  moving(): void {
-    this.#lost ??= this.#live();
+  lose(): void {
+    this.#lost = true;
   }
 
-  circular(wrap: CircularAxis | undefined): void {
-    this.#wrap = wrap;
+  wrap(axis: CircularAxis | undefined): void {
+    this.#wrap = axis;
   }
 
-  afterFlush(): void {
-    this.#layCircular();
-    const owed = this.#owed;
-    const lost = this.#lost;
-    this.#owed = undefined;
-    this.#lost = undefined;
-    if (owed !== undefined) this.#write(owed.offset, owed.moving);
-    else if (lost !== undefined) this.#scrollTo(lost);
-  }
-
-  /** What to tell the engine of the browser's move. */
-  report(): ScrollReport {
-    this.#held = this.#live();
-    const { left, top } = this.#held;
-    this.#left = { offset: left, written: left };
-    this.#top = { offset: top, written: top };
-    return { id: this.#id, left, top, atRest: !this.#moving };
-  }
-
-  #live(): Offset {
-    return { left: this.#element.scrollLeft, top: this.#element.scrollTop };
-  }
-
-  /** The items of a circular container and the offset in one step (`circular.ts`). */
-  #scrollTo(to: Offset): void {
-    this.#circular?.place(to);
-    this.#element.scrollTo({ ...to, behavior: 'instant' });
-  }
-
-  #write({ left, top }: Offset, moving: boolean): void {
+  write({ left, top }: Offset, moves = this.#moves): void {
     const fractions = keepsFractions(this.#container);
     const wrap = this.#wrap;
     const to = {
       left: writtenOffset(
         left,
         this.#left,
-        moving,
+        moves,
         fractions,
         wrap?.horizontal === true ? wrap.period : undefined,
       ),
       top: writtenOffset(
         top,
         this.#top,
-        moving,
+        moves,
         fractions,
         wrap?.horizontal === false ? wrap.period : undefined,
       ),
     };
+    const written = to.left === this.#left.written
+      && to.top === this.#top.written;
     this.#left = { offset: left, written: to.left };
     this.#top = { offset: top, written: to.top };
-    this.#scrollTo(to);
+    this.#moves = moves;
+    if (written && !this.#lost) return;
+    this.#lost = false;
+    // The items of a circular container and the offset in one step (`circular.ts`).
+    this.#circular?.place(to);
+    this.#element.scrollTo({ ...to, behavior: 'instant' });
     this.#held = this.#live();
-    this.#moving = false;
-    clearTimeout(this.#timer);
   }
 
-  #layCircular(): void {
+  /** Whether the container is circular. One that is no longer gives up its track. */
+  layCircular(): boolean {
     const wrap = this.#wrap;
     const track = this.#circular;
     if (
@@ -167,26 +147,45 @@ class Scroller {
     ) {
       track.read();
       track.place(this.#live());
-      return;
+      return true;
     }
-    if (track === undefined && wrap === undefined) return;
     track?.dispose();
     this.#circular = wrap && new CircularTrack(this.#element, wrap);
     this.#circular?.place(this.#live());
+    return wrap !== undefined;
+  }
+
+  #live(): Offset {
+    return { left: this.#element.scrollLeft, top: this.#element.scrollTop };
+  }
+
+  /** Takes over where the browser put the element; whether that is another place. */
+  #adopt(): boolean {
+    const live = this.#live();
+    if (live.left === this.#held.left && live.top === this.#held.top) {
+      return false;
+    }
+    this.#circular?.place(live);
+    this.#held = live;
+    [this.#left, this.#top] = this.#heldAxes();
+    return true;
+  }
+
+  /** `#held` as the machine has it once it was told. */
+  #heldAxes(): [WrittenAxis, WrittenAxis] {
+    const { left, top } = this.#held;
+    return [{ offset: left, written: left }, { offset: top, written: top }];
   }
 
   readonly #scrolled = (event: Event): void => {
-    if (event.target !== this.#element) return;
-    const live = this.#live();
-    if (live.left === this.#held.left && live.top === this.#held.top) return;
-    this.#circular?.place(live);
+    if (event.target !== this.#element || !this.#adopt()) return;
     this.#moving = true;
-    this.#changed();
     clearTimeout(this.#timer);
     this.#timer = setTimeout(
       this.#rest,
       'onscrollend' in window ? BACKSTOP_MS : SETTLE_MS,
     );
+    this.#moved(this.#held, false);
   };
 
   readonly #ended = (event: Event): void => {
@@ -197,26 +196,23 @@ class Scroller {
     if (!this.#moving) return;
     clearTimeout(this.#timer);
     this.#moving = false;
-    this.#changed();
+    this.#adopt();
+    this.#moved({ left: this.#left.offset, top: this.#top.offset }, true);
   };
 }
 
 export class Scrollers {
   readonly #container: ParentNode;
-  readonly #post: (reports: ScrollReport[]) => void;
+  readonly #moved: Moved;
   readonly #scrollers = new Map<number, Scroller>();
-  readonly #changed = new Set<number>();
-  /** Those a flush has something for, and those whose items it can have moved. */
-  readonly #flushed = new Set<number>();
+  readonly #ids = new WeakMap<Element, number>();
+  readonly #lost = new Set<number>();
+  /** Those with a period, whose items any flush can have moved, and those that had one until this flush. */
   readonly #circular = new Set<number>();
-  #frame: number | undefined;
 
-  constructor(
-    container: ParentNode,
-    post: (reports: ScrollReport[]) => void,
-  ) {
+  constructor(container: ParentNode, moved: Moved) {
     this.#container = container;
-    this.#post = post;
+    this.#moved = moved;
   }
 
   /** Node `id` is a scroll container; `axes` is the value of `l-scrolls`. */
@@ -224,11 +220,11 @@ export class Scrollers {
     let scroller = this.#scrollers.get(id);
     if (scroller?.element !== element) {
       this.untrack(id);
-      scroller = new Scroller(id, element, this.#container, () => {
-        this.#changed.add(id);
-        this.#wake();
+      scroller = new Scroller(element, this.#container, (offset, atRest) => {
+        this.#moved(id, offset, atRest);
       });
       this.#scrollers.set(id, scroller);
+      this.#ids.set(element, id);
     }
     scroller.claim(axes);
   }
@@ -236,52 +232,69 @@ export class Scrollers {
   moving(element: HTMLElement): void {
     for (const [id, scroller] of this.#scrollers) {
       if (!element.contains(scroller.element)) continue;
-      scroller.moving();
-      this.#flushed.add(id);
+      scroller.lose();
+      this.#lost.add(id);
     }
   }
 
-  untrack(id: number): void {
-    this.#scrollers.get(id)?.dispose();
-    this.#scrollers.delete(id);
-    this.#changed.delete(id);
+  /** Whether `id` was a scroll container. */
+  untrack(id: number): boolean {
+    const scroller = this.#scrollers.get(id);
+    if (scroller === undefined) return false;
+    scroller.dispose();
+    this.#ids.delete(scroller.element);
+    this.#lost.delete(id);
     this.#circular.delete(id);
+    return this.#scrollers.delete(id);
   }
 
-  offset(id: number, offset: Offset, moving: boolean): void {
-    this.#flushed.add(id);
-    this.#scrollers.get(id)?.offset(offset, moving);
+  /** The period of each axis of `id`; 0 for one that is not circular. */
+  wrap(id: number, x: number, y: number): void {
+    const scroller = this.#scrollers.get(id);
+    if (scroller === undefined) return;
+    const horizontal = x !== 0;
+    if (horizontal || y !== 0) {
+      scroller.wrap({ horizontal, period: horizontal ? x : y });
+      this.#circular.add(id);
+    } else {
+      scroller.wrap(undefined);
+    }
   }
 
-  circular(id: number, wrap: CircularAxis | undefined): void {
-    this.#flushed.add(id);
-    if (wrap === undefined) this.#circular.delete(id);
-    else this.#circular.add(id);
-    this.#scrollers.get(id)?.circular(wrap);
+  /** Lays the circular containers out and writes the offsets of `moved` and of those that lost theirs. */
+  afterFlush(moved: Iterable<number>, offsetOf: (id: number) => Offset): void {
+    for (const id of this.#circular) {
+      if (this.#scrollers.get(id)?.layCircular() !== true) {
+        this.#circular.delete(id);
+      }
+    }
+    for (const id of new Set([...moved, ...this.#lost])) {
+      this.#scrollers.get(id)?.write(offsetOf(id));
+    }
+    this.#lost.clear();
   }
 
-  afterFlush(): void {
-    for (const id of this.#circular) this.#flushed.add(id);
-    for (const id of this.#flushed) this.#scrollers.get(id)?.afterFlush();
-    this.#flushed.clear();
+  write(id: number, offset: Offset, moves: boolean): void {
+    this.#scrollers.get(id)?.write(offset, moves);
+  }
+
+  /** The ids of the containers `element` is in, the nearest first. The engine follows containing blocks, and that of an element drawn `position: fixed` is the viewport. */
+  chainOf(element: HTMLElement): number[] {
+    const chain: number[] = [];
+    for (
+      let at: HTMLElement | null = element;
+      at !== null;
+      at = at.style.position === 'fixed' ? null : at.parentElement
+    ) {
+      const id = this.#ids.get(at);
+      if (id !== undefined) chain.push(id);
+    }
+    return chain;
   }
 
   dispose(): void {
-    for (const id of [...this.#scrollers.keys()]) this.untrack(id);
-    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
-    this.#frame = undefined;
-  }
-
-  #wake(): void {
-    this.#frame ??= requestAnimationFrame(() => {
-      this.#frame = undefined;
-      const reports: ScrollReport[] = [];
-      for (const id of this.#changed) {
-        const scroller = this.#scrollers.get(id);
-        if (scroller !== undefined) reports.push(scroller.report());
-      }
-      this.#changed.clear();
-      if (reports.length > 0) this.#post(reports);
-    });
+    for (const scroller of this.#scrollers.values()) scroller.stop();
+    this.#scrollers.clear();
+    this.#circular.clear();
   }
 }
