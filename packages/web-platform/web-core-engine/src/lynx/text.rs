@@ -204,9 +204,6 @@ fn text_selection_in(
   element: NodeId,
   selection: DocumentSelection,
 ) -> Option<(Range<u32>, bool)> {
-  if selection.anchor == selection.focus {
-    return None;
-  }
   let (anchor, focus) = if document.focused() == Some(selection.host) {
     let mut current = Some(selection.host);
     while current != Some(element) {
@@ -221,10 +218,7 @@ fn text_selection_in(
   } else {
     selectable_offsets(document, element, selection)?
   };
-  Some((
-    anchor.min(focus)..anchor.max(focus),
-    selection.anchor <= selection.focus,
-  ))
+  (anchor != focus).then(|| (anchor.min(focus)..anchor.max(focus), anchor < focus))
 }
 
 fn selectable_offsets(
@@ -352,26 +346,41 @@ fn set_text_selection(document: &mut LynxDocument, text: NodeId, params: &str) -
   let Ok([start_x, start_y, end_x, end_y]) = selection_points(params) else {
     return MethodOutcome::Failed(MethodError::InvalidParams);
   };
+  let held = document
+    .selection()
+    .filter(|selection| selection.host == text);
   if [start_x, start_y, end_x, end_y]
     .iter()
     .any(|&value| value < 0.0)
   {
-    if document.selection_host() == Some(text) {
-      document.clear_selection();
+    if let Some(held) = held {
+      let end = held.focus as usize;
+      if !document.clear_selection() {
+        document.apply_editing(&Command::SetSelection { range: end..end });
+      }
     }
     return MethodOutcome::Done;
   }
   if !document.begin_selection(text) {
     return MethodOutcome::Failed(MethodError::Operation);
   }
-  document.apply_editing(&Command::SelectFromPoint {
-    point: crate::link::Point2D::new(start_x, start_y),
-    extend: false,
+  let points = [(start_x, start_y, false), (end_x, end_y, true)];
+  let selected = points.into_iter().all(|(x, y, extend)| {
+    document.apply_editing(&Command::SelectFromPoint {
+      point: crate::link::Point2D::new(x, y),
+      extend,
+    })
   });
-  document.apply_editing(&Command::SelectFromPoint {
-    point: crate::link::Point2D::new(end_x, end_y),
-    extend: true,
-  });
+  if !selected {
+    if let Some(held) = held {
+      document.apply_editing(&Command::SetSelection {
+        range: held.anchor as usize..held.focus as usize,
+      });
+    } else {
+      document.clear_selection();
+    }
+    return MethodOutcome::Failed(MethodError::Operation);
+  }
   for direction in [Direction::Forward, Direction::Backward] {
     if document
       .selection()
@@ -1419,6 +1428,17 @@ mod tests {
   }
 
   #[test]
+  fn a_selection_of_an_inline_box_alone_is_the_empty_record() {
+    let (mut document, text, _) = selectable_paragraph(document());
+    select_in(&mut document, text, 4, 5);
+    assert_eq!(record_of(&document, text), None);
+    select_in(&mut document, text, 4, 6);
+    assert_eq!(record_of(&document, text), Some((4..5, true)));
+    select_in(&mut document, text, 6, 4);
+    assert_eq!(record_of(&document, text), Some((4..5, false)));
+  }
+
+  #[test]
   fn an_inline_text_host_s_selection_counts_from_its_text() {
     let mut document = document();
     let text = child(&mut document, "text", "");
@@ -1799,5 +1819,88 @@ mod tests {
       operation,
       "a text without text-selection cannot hold the selection"
     );
+  }
+
+  #[test]
+  fn set_text_selection_collapses_or_leaves_the_selection_of_a_focused_text() {
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
+    let mut document = document();
+    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
+    let text = child(
+      &mut document,
+      "text",
+      "width:400px;font-family:Ahem;font-size:20px;line-height:20px",
+    );
+    document.set_attribute(text, "contenteditable", "");
+    document.set_attribute(text, "text-selection", "true");
+    append_text(&mut document, text, "ab");
+    document.layout();
+    let selected = |document: &LynxDocument| {
+      let selection = document.selection().expect("the focused text's");
+      (selection.host, selection.anchor, selection.focus)
+    };
+    let negative = r#"{"startX":-1,"startY":0,"endX":1,"endY":1}"#;
+    for (anchor, focus) in [(0, 2), (2, 0)] {
+      select(&mut document, text, anchor, focus);
+      assert_eq!(
+        invoke(&mut document, text, "setTextSelection", negative),
+        crate::link::MethodOutcome::Done
+      );
+      let at = u32::try_from(focus).unwrap();
+      assert_eq!(selected(&document), (text, at, at));
+      assert_eq!(document.focused(), Some(text));
+    }
+
+    let points = r#"{"startX":1,"startY":10,"endX":79,"endY":10}"#;
+    assert_eq!(
+      invoke(&mut document, text, "setTextSelection", points),
+      selection_record(&[[0.0, 0.0, 40.0, 20.0]], [[0.0, 20.0], [40.0, 20.0]])
+    );
+    assert_eq!(selected(&document), (text, 0, 2));
+
+    let inline = element_under(&mut document, text, "inline-text", "");
+    append_text(&mut document, inline, "cd");
+    document.layout();
+    select(&mut document, text, 0, 1);
+    assert_eq!(
+      invoke(&mut document, text, "setTextSelection", points),
+      crate::link::MethodOutcome::Failed(crate::link::MethodError::Operation)
+    );
+    assert_eq!(selected(&document), (text, 0, 1));
+  }
+
+  #[test]
+  fn set_text_selection_selects_nothing_when_a_point_is_on_the_truncation_marker() {
+    const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
+    let mut document = document();
+    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
+    let text = child(
+      &mut document,
+      "text",
+      "width:80px;font-family:Ahem;font-size:20px;line-height:20px",
+    );
+    for (name, value) in [
+      ("text-selection", "true"),
+      ("text-maxline", "1"),
+      ("text-overflow", "ellipsis"),
+    ] {
+      document.set_attribute(text, name, value);
+    }
+    append_run(&mut document, text, "abcdefgh");
+    document.layout();
+    let points = r#"{"startX":1,"startY":10,"endX":79,"endY":10}"#;
+    let operation = crate::link::MethodOutcome::Failed(crate::link::MethodError::Operation);
+    assert_eq!(
+      invoke(&mut document, text, "setTextSelection", points),
+      operation
+    );
+    assert_eq!(document.selection(), None);
+    select_in(&mut document, text, 2, 1);
+    assert_eq!(
+      invoke(&mut document, text, "setTextSelection", points),
+      operation
+    );
+    let selection = document.selection().expect("the one before the call");
+    assert_eq!((selection.anchor, selection.focus), (2, 1));
   }
 }
