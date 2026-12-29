@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! What text layout asks of its host: how wide a string is in a font, and how
-//! far the font reaches above and below its baseline.
+//! What text layout asks of its host: how wide a string is in a font, how far
+//! the font reaches above and below its baseline, and how high its "x" is.
 //!
 //! The engine holds no font data. The host has a text measurer (a canvas, in
 //! a browser) and [`TextMeasurer`] is the whole of what the engine uses of it.
@@ -38,6 +38,7 @@ pub trait TextMeasurer: Debug {
 pub struct FontMetrics {
   pub ascent: f32,
   pub descent: f32,
+  pub x_height: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -58,8 +59,6 @@ pub struct FontDescription {
   pub direction: Direction,
 }
 
-const NORMAL_STRETCH: f32 = 100.0;
-
 impl FontDescription {
   #[must_use]
   pub fn of(style: &RunStyle, direction: Direction) -> Self {
@@ -76,7 +75,7 @@ impl FontDescription {
           degrees: style.font_style.oblique_degrees(),
         }
       },
-      stretch: NORMAL_STRETCH,
+      stretch: style.font_width.0.to_float(),
       letter_spacing: style.letter_spacing,
       direction,
     }

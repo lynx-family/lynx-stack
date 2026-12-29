@@ -19,16 +19,17 @@ fn counted() -> (Box<dyn TextMeasurer>, Rc<Cell<Asked>>) {
 
 #[test]
 fn a_font_is_described_by_the_values_a_canvas_takes() {
-  use stylo::values::computed::{FontStyle, FontWeight};
+  use stylo::values::computed::{FontStyle, FontWeight, FontWidth};
 
   let style = RunStyle {
     font_style: FontStyle::oblique(20.0),
     font_weight: FontWeight::from_float(650.0),
+    font_width: FontWidth::CONDENSED,
     letter_spacing: 2.0,
     ..em()
   };
   let font = FontDescription::of(&style, Direction::Rtl);
-  assert_eq!((font.size, font.weight, font.stretch), (10.0, 650.0, 100.0));
+  assert_eq!((font.size, font.weight, font.stretch), (10.0, 650.0, 75.0));
   assert_eq!((font.letter_spacing, font.direction), (2.0, Direction::Rtl));
   assert!(matches!(font.slant, FontSlant::Oblique { degrees } if degrees == 20.0));
   assert_eq!(font, FontDescription::of(&style, Direction::Rtl));
@@ -81,6 +82,22 @@ fn a_string_used_in_each_generation_is_measured_once() {
   assert_eq!(asked.get().strings, 10_001);
   let _ = measures.advance(&font, "0");
   assert_eq!(asked.get().strings, 10_002);
+}
+
+#[test]
+fn long_strings_fill_a_generation_by_their_bytes() {
+  let (host, asked) = counted();
+  let measures = Measures::new(host);
+  let font = measures.font(FontDescription::of(&em(), Direction::Ltr));
+  let line = |index: usize| format!("{index:0>1024}");
+  for index in 0..256 {
+    let _ = measures.advance(&font, &line(index));
+  }
+  let _ = measures.advance(&font, &line(0));
+  assert_eq!(asked.get().strings, 256);
+  let _ = measures.advance(&font, &line(256));
+  let _ = measures.advance(&font, &line(1));
+  assert_eq!(asked.get().strings, 258);
 }
 
 #[test]
@@ -141,13 +158,31 @@ fn a_paragraph_knows_the_families_it_names() {
   assert!(laid.paragraph.forget_families(&["other"]));
 }
 
-#[test]
-fn a_paragraph_on_one_line_measures_one_string() {
+fn strings_asked(text: &str, setting: Setting) -> (usize, usize, usize) {
   let (host, asked) = counted();
   let style = em();
-  let laid = Laid::with(host, &[run(&style, "one two three")], &[], at(200.0));
-  assert_eq!(laid.texts(), ["one two three"]);
-  assert_eq!((asked.get().calls, asked.get().strings), (1, 1));
+  let laid = Laid::with(host, &[run(&style, text)], &[], setting);
+  (
+    laid.lines.lines.len(),
+    asked.get().calls,
+    asked.get().strings,
+  )
+}
+
+#[test]
+fn a_paragraph_on_one_line_measures_its_words_and_the_line() {
+  assert_eq!(
+    strings_asked("one two three", Setting::default()),
+    (1, 1, 1)
+  );
+  assert_eq!(strings_asked("one", at(200.0)), (1, 1, 1));
+  assert_eq!(strings_asked("one two three", at(200.0)), (1, 2, 5));
+}
+
+#[test]
+fn a_paragraph_far_wider_than_its_line_is_not_measured_whole() {
+  assert_eq!(strings_asked("one two three", at(70.0)), (2, 3, 6));
+  assert_eq!(strings_asked("one two three", at(120.0)), (2, 3, 7));
 }
 
 #[test]
@@ -195,5 +230,5 @@ fn a_long_paragraph_takes_a_few_calls_at_each_width() {
       after.strings - before.strings,
     ));
   }
-  assert_eq!(asked_at, [(6, 5, 65), (8, 3, 15), (4, 2, 7)]);
+  assert_eq!(asked_at, [(6, 4, 64), (8, 3, 15), (4, 2, 7)]);
 }

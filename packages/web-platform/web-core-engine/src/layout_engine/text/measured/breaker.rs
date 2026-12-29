@@ -14,8 +14,8 @@
 //! across a space for example. The words are measured too, once per paragraph,
 //! but only their sum is used, and only to choose where to start:
 //!
-//! - The content up to the next forced break is tried as one line first. It is one string, a
-//!   one-line paragraph needs no other, and its width is also the maximum content width.
+//! - The content up to the next forced break is tried as one line first, unless the sum of its words
+//!   is too wide by more than half an em for each place where two of them join.
 //! - Otherwise the sum of the words proposes a break. The line up to there is measured; when it
 //!   does not fit, it gives its last piece back and is measured again, so there is at most one
 //!   measurement per piece given back.
@@ -171,6 +171,7 @@ impl Breaker<'_> {
             indent,
           };
           let fits_whole = previous != Some(BreakReason::Soft)
+            && self.may_fit(start, content_end, room)
             && self.shown_advance(start, paragraph.place(content_end), indent) <= room.available;
           if fits_whole {
             None
@@ -193,6 +194,25 @@ impl Breaker<'_> {
       start = end;
     }
     lines
+  }
+
+  fn junction(&self) -> f32 {
+    self.paragraph.fonts(self.measures).largest / 2.0
+  }
+
+  fn may_fit(&self, start: Place, end: u32, room: Room) -> bool {
+    let origin = self.tab_origin(room.indent);
+    let mut advance = 0.0;
+    let mut shown = 0.0;
+    let mut pieces = 0.0;
+    for chunk in start.chunk..end {
+      advance += self.chunk_advance(chunk, start, origin + advance);
+      if !self.paragraph.chunks[chunk as usize].hangs {
+        shown = advance;
+        pieces += 1.0;
+      }
+    }
+    shown - room.available <= self.junction() * (pieces - 1.0_f32).max(0.0)
   }
 
   fn shown_advance(&self, start: Place, end: Place, indent: f32) -> f32 {
@@ -340,7 +360,7 @@ impl Breaker<'_> {
 
   fn extend(&self, start: Place, fitting: u32, advance: f32, content_end: u32, room: Room) -> u32 {
     let paragraph = self.paragraph;
-    let tolerance = paragraph.fonts(self.measures).largest / 2.0;
+    let tolerance = self.junction();
     let origin = self.tab_origin(room.indent);
     let (mut fitting, mut advance) = (fitting, advance);
     while fitting < content_end {

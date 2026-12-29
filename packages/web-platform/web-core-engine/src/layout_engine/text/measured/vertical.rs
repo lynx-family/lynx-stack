@@ -15,14 +15,12 @@
 //! baseline. A box aligned to the line's top or bottom is placed last and
 //! extends the line on the other side only.
 //!
-//! The host gives no x-height, so `vertical-align: middle` uses the
-//! proportion of the ascent that stands for one in a font without it.
+//! `vertical-align: middle` puts the middle of a box half an x-height above the
+//! baseline.
 
 use super::font::FontMetrics;
 use crate::layout_engine::text::paragraph::content::InlineBoxSpec;
 use crate::layout_engine::text::paragraph::{LineHeight, RunStyle, VerticalAlign};
-
-const X_HEIGHT_OF_ASCENT: f32 = 0.56;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Extent {
@@ -37,7 +35,9 @@ impl Extent {
   };
 
   pub(super) fn of(style: &RunStyle, metrics: FontMetrics) -> Self {
-    let FontMetrics { ascent, descent } = metrics;
+    let FontMetrics {
+      ascent, descent, ..
+    } = metrics;
     let height = match style.line_height {
       LineHeight::Normal => {
         return Self {
@@ -84,9 +84,7 @@ fn above_baseline(spec: &InlineBoxSpec, root: RootFont) -> Option<f32> {
     VerticalAlign::Super => above + root.size / 3.0,
     VerticalAlign::TextTop => root.metrics.ascent,
     VerticalAlign::TextBottom => height - root.metrics.descent,
-    VerticalAlign::Middle | VerticalAlign::Center => {
-      f32::midpoint(root.metrics.ascent * X_HEIGHT_OF_ASCENT, height)
-    }
+    VerticalAlign::Middle | VerticalAlign::Center => f32::midpoint(root.metrics.x_height, height),
     VerticalAlign::Length(raise) => above + raise,
     VerticalAlign::Percent(fraction) => fraction.mul_add(root.percent_basis, above),
   };

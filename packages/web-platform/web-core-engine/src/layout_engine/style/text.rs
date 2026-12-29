@@ -13,8 +13,8 @@ use stylo::custom_properties::Name;
 use stylo::properties::ComputedValues;
 use stylo::properties_and_values::value::ComputedValueComponent;
 use stylo::values::computed::{
-  FontFamily, FontFeatureSettings, FontStyle, FontVariationSettings, FontWeight, LetterSpacing,
-  LineHeight, TextAlign, TextIndent, TextOverflow, WordBreak,
+  FontFamily, FontFeatureSettings, FontStyle, FontVariationSettings, FontWeight, FontWidth,
+  LetterSpacing, LineHeight, TextAlign, TextIndent, TextOverflow, WordBreak,
 };
 use stylo_traits::ToCss;
 
@@ -89,6 +89,9 @@ style_protocol! {
             font_style -> FontStyle = style
                 .computed_text_values()
                 .map_or(FontStyle::NORMAL, |values| *values.get_font().get_font_style()),
+            font_width -> FontWidth = style
+                .computed_text_values()
+                .map_or(FontWidth::NORMAL, |values| *values.get_font().get_font_width()),
             letter_spacing -> LetterSpacing = style.computed_text_values().map_or_else(
                 LetterSpacing::normal,
                 |values| values.get_inherited_text().slow_clone_letter_spacing(),

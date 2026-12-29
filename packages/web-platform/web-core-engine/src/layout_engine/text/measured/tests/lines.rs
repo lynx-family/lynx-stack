@@ -50,6 +50,7 @@ fn the_half_of_the_leading_above_the_text_is_rounded_down() {
   let metrics = FontMetrics {
     ascent: 8.0,
     descent: 2.0,
+    x_height: 5.0,
   };
   let extent = Extent::of(&small, metrics);
   assert_eq!((extent.above, extent.below), (6.0, 1.0));

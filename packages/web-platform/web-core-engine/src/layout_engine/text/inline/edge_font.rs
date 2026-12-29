@@ -100,6 +100,7 @@ pub(super) fn style(advance: f32, side: EdgeSide) -> RunStyle {
     font_size: advance.abs(),
     font_weight: FontWeight::NORMAL,
     font_style: FontStyle::NORMAL,
+    font_width: stylo::values::computed::font::FontWidth::NORMAL,
     font_features: FEATURES[usize::from(advance < 0.0)][side].clone(),
     font_variations: FontVariationSettings::normal(),
     letter_spacing: 0.0,

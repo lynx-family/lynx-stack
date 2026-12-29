@@ -6,7 +6,7 @@
 //!
 //! [`EmSquares`] has the metrics of the Ahem test font: every character that
 //! has an advance is one em wide, 0.8 em is above the baseline and 0.2 em
-//! below. A character has none when it needs no glyph and is not white space,
+//! below, and an "x" is 0.8 em high. A character has none when it needs no glyph and is not white space,
 //! which is where a font that has the character draws nothing.
 //!
 //! [`Kerned`] has characters of different widths and moves one pair of them,
@@ -28,6 +28,8 @@ const ASCENT: f32 = 0.8;
 
 const DESCENT: f32 = 0.2;
 
+const X_HEIGHT: f32 = 0.8;
+
 fn has_advance(character: char) -> bool {
   matches!(character, ' ' | '\u{A0}' | '\u{3000}') || !needs_no_glyph(character)
 }
@@ -36,6 +38,7 @@ fn em_metrics(font: &FontDescription) -> FontMetrics {
   FontMetrics {
     ascent: ASCENT * font.size,
     descent: DESCENT * font.size,
+    x_height: X_HEIGHT * font.size,
   }
 }
 

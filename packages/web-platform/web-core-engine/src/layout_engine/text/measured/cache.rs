@@ -20,6 +20,11 @@
 //! doubled. Both bound the cache for a page whose text or font size changes
 //! without end.
 //!
+//! A generation is full at [`GENERATION`] strings or [`GENERATION_BYTES`] of
+//! text, whichever comes first. The answers to one batch go into one generation
+//! whole, so the most one font description holds is 8,192 strings and 256 KiB of
+//! text, and beyond that what the last batch of each generation brought.
+//!
 //! The maps are behind a `RefCell` because positions inside a run are measured
 //! when a query asks for them, and a query reads the document.
 
@@ -32,6 +37,8 @@ use slab::Slab;
 use super::font::{FontDescription, FontMetrics, TextMeasurer, names_any};
 
 const GENERATION: usize = 4096;
+
+const GENERATION_BYTES: usize = 128 << 10;
 
 const FEWEST_FONTS: usize = 64;
 
@@ -61,7 +68,24 @@ struct Fonts {
   sweep_at: usize,
 }
 
-type Widths = FxHashMap<Box<str>, f32>;
+#[derive(Debug, Default)]
+struct Widths {
+  advances: FxHashMap<Box<str>, f32>,
+  bytes: usize,
+}
+
+impl Widths {
+  fn insert(&mut self, string: Box<str>, advance: f32) {
+    let bytes = string.len();
+    if self.advances.insert(string, advance).is_none() {
+      self.bytes += bytes;
+    }
+  }
+
+  fn is_full(&self) -> bool {
+    self.advances.len() >= GENERATION || self.bytes >= GENERATION_BYTES
+  }
+}
 
 #[derive(Debug)]
 struct FontEntry {
@@ -73,16 +97,17 @@ struct FontEntry {
 
 impl FontEntry {
   fn known(&mut self, string: &str) -> Option<f32> {
-    if let Some(&advance) = self.recent.get(string) {
+    if let Some(&advance) = self.recent.advances.get(string) {
       return Some(advance);
     }
-    let (string, advance) = self.older.remove_entry(string)?;
+    let (string, advance) = self.older.advances.remove_entry(string)?;
+    self.make_room();
     self.recent.insert(string, advance);
     Some(advance)
   }
 
   fn make_room(&mut self) {
-    if self.recent.len() >= GENERATION {
+    if self.recent.is_full() {
       self.older = core::mem::take(&mut self.recent);
     }
   }
@@ -196,8 +221,8 @@ impl Measures {
     for (_, entry) in &mut self.fonts.borrow_mut().entries {
       if names_any(&entry.description.family, families) {
         entry.metrics = None;
-        entry.recent.clear();
-        entry.older.clear();
+        entry.recent = Widths::default();
+        entry.older = Widths::default();
       }
     }
   }

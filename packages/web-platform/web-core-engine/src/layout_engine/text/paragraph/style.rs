@@ -23,7 +23,7 @@ use parley::{
 };
 use stylo::values::computed::font::{GenericFontFamily, SingleFontFamily};
 use stylo::values::computed::{
-  FontFamily, FontFeatureSettings, FontStyle, FontVariationSettings, FontWeight,
+  FontFamily, FontFeatureSettings, FontStyle, FontVariationSettings, FontWeight, FontWidth,
 };
 
 use crate::layout_engine::style::TextBrush;
@@ -34,6 +34,7 @@ pub struct RunStyle {
   pub font_size: f32,
   pub font_weight: FontWeight,
   pub font_style: FontStyle,
+  pub font_width: FontWidth,
   pub font_features: FontFeatureSettings,
   pub font_variations: FontVariationSettings,
   pub letter_spacing: f32,
@@ -47,6 +48,7 @@ impl Default for RunStyle {
       font_size: 16.0,
       font_weight: FontWeight::NORMAL,
       font_style: FontStyle::NORMAL,
+      font_width: FontWidth::NORMAL,
       font_features: FontFeatureSettings::normal(),
       font_variations: FontVariationSettings::normal(),
       letter_spacing: 0.0,
@@ -320,6 +322,7 @@ impl RunStyle {
       font_size: style.font_size(),
       font_weight: style.font_weight(),
       font_style: style.font_style(),
+      font_width: style.font_width(),
       font_features: style.font_feature_settings(),
       font_variations: style.font_variation_settings(),
       letter_spacing: style
