@@ -1,0 +1,201 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+//! Which content goes on which line.
+
+use super::super::samples::Kerned;
+use super::*;
+use crate::layout_engine::text::paragraph::{OverflowWrap, TextWrap, WordBreak};
+
+const WIDER: Kerned = Kerned {
+  before: 'A',
+  after: 'V',
+  ems: 0.4,
+};
+
+const NARROWER: Kerned = Kerned {
+  before: 'A',
+  after: 'V',
+  ems: -0.4,
+};
+
+fn breaking(word_break: WordBreak, overflow_wrap: OverflowWrap) -> BreakStyle {
+  BreakStyle {
+    word_break,
+    overflow_wrap,
+    text_wrap: TextWrap::Wrap,
+  }
+}
+
+#[test]
+fn a_line_whose_words_add_up_to_less_than_the_width_gives_a_word_back() {
+  let style = em();
+  let laid = Laid::with(Box::new(WIDER), &[run(&style, "aaA Vbb cc")], &[], at(34.0));
+  assert_eq!(laid.texts(), ["aaA ", "Vbb cc"]);
+  assert_eq!(laid.runs(0), [("aaA ", 0.0, 17.5)]);
+  assert_eq!(laid.lines.lines[0].hanging, 2.5);
+}
+
+#[test]
+fn a_line_whose_words_add_up_to_more_than_the_width_keeps_a_word_that_fits() {
+  let style = em();
+  let laid = Laid::with(
+    Box::new(NARROWER),
+    &[run(&style, "aaA Vbb cc")],
+    &[],
+    at(30.0),
+  );
+  assert_eq!(laid.texts(), ["aaA Vbb ", "cc"]);
+  assert_eq!(laid.runs(0), [("aaA Vbb ", 0.0, 31.0)]);
+}
+
+#[test]
+fn a_paragraph_fits_in_its_own_maximum_width() {
+  let style = em();
+  for measurer in [WIDER, NARROWER] {
+    let items = [run(&style, "aaA Vbb A Vcc")];
+    let mut laid = Laid::with(Box::new(measurer), &items, &[], Setting::default());
+    let widths = laid.widths();
+    assert_eq!(widths.max, laid.lines.size.width);
+    assert_eq!(widths.min, 15.0);
+    laid.again(widths.max);
+    assert_eq!(laid.lines.lines.len(), 1);
+  }
+}
+
+#[test]
+fn a_word_too_wide_for_the_line_overflows_or_breaks_between_graphemes() {
+  let style = em();
+  let text = "a bcde\u{301}fg h";
+  let whole = Laid::new(&[run(&style, text)], at(25.0));
+  assert_eq!(whole.texts(), ["a ", "bcde\u{301}fg ", "h"]);
+  let broken = run_with(
+    &style,
+    text,
+    WhiteSpaceCollapse::Collapse,
+    breaking(WordBreak::Normal, OverflowWrap::BreakWord),
+  );
+  let laid = Laid::new(&[broken], at(25.0));
+  assert_eq!(laid.texts()[..2], ["a ", "bc"]);
+  assert!(laid.texts().iter().all(|line| !line.starts_with('\u{301}')));
+}
+
+#[test]
+fn a_long_word_breaks_at_the_longest_beginning_that_fits() {
+  let style = em();
+  let text = "a".repeat(300);
+  let item = run_with(
+    &style,
+    &text,
+    WhiteSpaceCollapse::Collapse,
+    breaking(WordBreak::Normal, OverflowWrap::Anywhere),
+  );
+  let laid = Laid::new(&[item], at(705.0));
+  let lengths: Vec<usize> = laid.texts().iter().map(|line| line.len()).collect();
+  assert_eq!(lengths, [70, 70, 70, 70, 20]);
+  assert_eq!(laid.widths().min, 10.0);
+  let mut laid = laid;
+  laid.again(5.0);
+  assert_eq!(laid.lines.lines.len(), 300);
+}
+
+#[test]
+fn an_edge_makes_no_opportunity_and_goes_with_its_content() {
+  let style = em();
+  let inside = [
+    run(&style, "aa"),
+    open(&style, 5.0, 5.0),
+    run(&style, "bb"),
+    CLOSE,
+    run(&style, "cc"),
+  ];
+  assert_eq!(Laid::new(&inside, at(25.0)).texts(), ["aabbcc"]);
+
+  let after_space = [
+    run(&style, "aa "),
+    open(&style, 5.0, 5.0),
+    run(&style, "bb"),
+    CLOSE,
+    run(&style, " cc"),
+  ];
+  let laid = Laid::new(&after_space, at(30.0));
+  assert_eq!(laid.texts(), ["aa ", "bb ", "cc"]);
+  assert_eq!(laid.runs(1)[0], ("bb", 5.0, 20.0));
+  assert_eq!(laid.lines.lines[1].advance, 40.0);
+  assert_eq!(laid.lines.lines[1].hanging, 10.0);
+
+  let laid = Laid::new(&after_space, at(29.0));
+  assert_eq!(laid.texts(), ["aa ", "bb ", "cc"]);
+  assert_eq!(Laid::new(&after_space, at(60.0)).texts()[0], "aa bb ");
+  assert_eq!(Laid::new(&after_space, at(59.0)).texts()[0], "aa ");
+}
+
+#[test]
+fn an_empty_box_goes_with_what_follows_it() {
+  let style = em();
+  let items = [
+    run(&style, "aa "),
+    open(&style, 5.0, 5.0),
+    CLOSE,
+    run(&style, "bb"),
+  ];
+  let laid = Laid::new(&items, at(35.0));
+  assert_eq!(laid.texts(), ["aa ", "bb"]);
+  assert_eq!(laid.runs(1), [("bb", 10.0, 20.0)]);
+}
+
+#[test]
+fn an_atomic_box_breaks_on_both_sides() {
+  let style = em();
+  let items = [
+    run(&style, "aa"),
+    atom(VerticalAlign::Baseline),
+    run(&style, "bb"),
+  ];
+  let sizes = [(Size::new(15.0, 10.0), None)];
+  let laid = Laid::with(Box::new(EmSquares), &items, &sizes, at(20.0));
+  assert_eq!(laid.texts(), ["aa", "\u{FFFC}", "bb"]);
+  let laid = Laid::with(Box::new(EmSquares), &items, &sizes, at(35.0));
+  assert_eq!(laid.texts(), ["aa\u{FFFC}", "bb"]);
+}
+
+#[test]
+fn the_line_limit_stops_the_lines_and_says_so() {
+  let style = em();
+  let items = [run(&style, "aa bb cc")];
+  let limited = Setting {
+    max_lines: Some(2),
+    ..at(25.0)
+  };
+  let laid = Laid::new(&items, limited);
+  assert_eq!(laid.texts(), ["aa ", "bb "]);
+  assert!(!laid.lines.complete);
+  assert!(Laid::new(&items, at(25.0)).lines.complete);
+}
+
+#[test]
+fn a_final_forced_break_opens_a_line_only_where_the_content_says_so() {
+  let laid = Laid::verbatim("a\n", BreakStyle::default(), at(50.0));
+  assert_eq!(
+    laid.lines.lines.len(),
+    1 + usize::from(laid.block.map.final_empty_line())
+  );
+  assert!(laid.block.map.final_empty_line());
+}
+
+#[test]
+fn han_and_kana_break_between_characters_and_the_strict_rules_hold() {
+  let style = em();
+  let text = "\u{6587}\u{5b57}\u{3002}\u{30ab}\u{30fc}\u{30c9}";
+  let laid = Laid::new(&[run(&style, text)], at(20.0));
+  assert_eq!(
+    laid.texts(),
+    [
+      "\u{6587}",
+      "\u{5b57}\u{3002}",
+      "\u{30ab}\u{30fc}",
+      "\u{30c9}"
+    ]
+  );
+}

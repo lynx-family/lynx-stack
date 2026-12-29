@@ -45,11 +45,11 @@ use crate::layout_engine::text::context::LastFamily;
 
 pub(in crate::layout_engine::text) const OBJECT: char = '\u{FFFC}';
 
-const OBJECT_LEN: u32 = 3;
+pub(in crate::layout_engine::text) const OBJECT_LEN: u32 = 3;
 
 #[derive(Debug, Default)]
 pub(in crate::layout_engine::text) struct Objects {
-  at: Vec<u32>,
+  pub(in crate::layout_engine::text) at: Vec<u32>,
 }
 
 impl Objects {

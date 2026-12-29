@@ -63,6 +63,7 @@ sugar_path = "1.2.1"
 swc_core = "77.1.2"
 swc_sourcemap = "10.0.2"
 tokio = "1.53.1"
+unicode-bidi = { version = "0.3.18", default-features = false }
 url = "2.5"
 version-compare = "0.2.1"
 # The bindgen schema must match the `wasm-bindgen` CLI pinned by dotslash in

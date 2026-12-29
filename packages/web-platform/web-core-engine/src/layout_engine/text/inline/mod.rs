@@ -32,7 +32,7 @@
 //! of an inline box whose own font has no text on a line.
 
 mod boxes;
-mod edge;
+pub(in crate::layout_engine::text) mod edge;
 pub(in crate::layout_engine::text) mod edge_font;
 mod fragment;
 

@@ -1,0 +1,199 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+//! What the host is asked, and what is kept of its answers.
+
+use core::cell::Cell;
+use std::rc::Rc;
+
+use super::super::cache::Measures;
+use super::super::font::{FontDescription, FontSlant};
+use super::super::samples::{Asked, Counted, Kerned};
+use super::*;
+
+fn counted() -> (Box<dyn TextMeasurer>, Rc<Cell<Asked>>) {
+  let (host, asked) = Counted::new(EmSquares);
+  (Box::new(host), asked)
+}
+
+#[test]
+fn a_font_is_described_by_the_values_a_canvas_takes() {
+  use stylo::values::computed::{FontStyle, FontWeight};
+
+  let style = RunStyle {
+    font_style: FontStyle::oblique(20.0),
+    font_weight: FontWeight::from_float(650.0),
+    letter_spacing: 2.0,
+    ..em()
+  };
+  let font = FontDescription::of(&style, Direction::Rtl);
+  assert_eq!((font.size, font.weight, font.stretch), (10.0, 650.0, 100.0));
+  assert_eq!((font.letter_spacing, font.direction), (2.0, Direction::Rtl));
+  assert!(matches!(font.slant, FontSlant::Oblique { degrees } if degrees == 20.0));
+  assert_eq!(font, FontDescription::of(&style, Direction::Rtl));
+  assert_ne!(font, FontDescription::of(&style, Direction::Ltr));
+  let italic = RunStyle {
+    font_style: FontStyle::ITALIC,
+    ..em()
+  };
+  assert!(matches!(
+    FontDescription::of(&italic, Direction::Ltr).slant,
+    FontSlant::Italic
+  ));
+}
+
+#[test]
+fn a_batch_asks_once_for_each_font_and_each_new_string() {
+  let (host, asked) = counted();
+  let measures = Measures::new(host);
+  let small = measures.font(FontDescription::of(&em(), Direction::Ltr));
+  let large = RunStyle {
+    font_size: 20.0,
+    ..em()
+  };
+  let large = measures.font(FontDescription::of(&large, Direction::Ltr));
+  measures.prime(&mut vec![
+    (&small, "ab"),
+    (&large, "ab"),
+    (&small, "c"),
+    (&small, "ab"),
+    (&small, ""),
+  ]);
+  assert_eq!((asked.get().calls, asked.get().strings), (2, 3));
+  assert_eq!(measures.advance(&small, "ab"), 20.0);
+  assert_eq!(measures.advance(&large, "ab"), 40.0);
+  assert_eq!(measures.advance(&small, ""), 0.0);
+  assert_eq!(asked.get().calls, 2);
+  assert_eq!(measures.advance(&small, "abc"), 30.0);
+  assert_eq!(asked.get().calls, 3);
+}
+
+#[test]
+fn a_string_used_in_each_generation_is_measured_once() {
+  let (host, asked) = counted();
+  let measures = Measures::new(host);
+  let font = measures.font(FontDescription::of(&em(), Direction::Ltr));
+  for index in 0..10_000 {
+    let _ = measures.advance(&font, "kept");
+    let _ = measures.advance(&font, &index.to_string());
+  }
+  assert_eq!(asked.get().strings, 10_001);
+  let _ = measures.advance(&font, "0");
+  assert_eq!(asked.get().strings, 10_002);
+}
+
+#[test]
+fn a_font_nothing_refers_to_is_dropped() {
+  let (host, asked) = counted();
+  let measures = Measures::new(host);
+  let sized = |size: u16| {
+    let style = RunStyle {
+      font_size: f32::from(size),
+      ..em()
+    };
+    measures.font(FontDescription::of(&style, Direction::Ltr))
+  };
+  let held = sized(1);
+  assert_eq!(measures.advance(&held, "a"), 1.0);
+  for size in 2..500 {
+    assert_eq!(measures.advance(&sized(size), "a"), f32::from(size));
+  }
+  assert_eq!(asked.get().calls, 499);
+  assert_eq!(measures.advance(&held, "a"), 1.0);
+  assert_eq!(measures.advance(&sized(2), "a"), 2.0);
+  assert_eq!(asked.get().calls, 500);
+}
+
+#[test]
+fn a_changed_family_is_asked_about_again_and_only_it() {
+  let (host, asked) = counted();
+  let measures = Measures::new(host);
+  let other = RunStyle {
+    font_family: family("Other"),
+    ..em()
+  };
+  let ahem = measures.font(FontDescription::of(&em(), Direction::Ltr));
+  let kept = measures.font(FontDescription::of(&other, Direction::Ltr));
+  for font in [&ahem, &kept] {
+    let _ = (measures.advance(font, "a"), measures.metrics(font));
+  }
+  let before = asked.get();
+  measures.forget_families(&["AHEM"]);
+  for font in [&ahem, &kept] {
+    let _ = (measures.advance(font, "a"), measures.metrics(font));
+  }
+  let after = asked.get();
+  assert_eq!(after.strings - before.strings, 1);
+  assert_eq!(after.metrics - before.metrics, 1);
+}
+
+#[test]
+fn a_paragraph_knows_the_families_it_names() {
+  let other = RunStyle {
+    font_family: family("Other"),
+    ..em()
+  };
+  let mut laid = Laid::new(&[run(&other, "a")], Setting::default());
+  let names: Vec<String> = laid.paragraph.families().map(ToString::to_string).collect();
+  assert_eq!(names, ["Ahem", "Other"]);
+  assert!(!laid.paragraph.forget_families(&["Third"]));
+  assert!(laid.paragraph.forget_families(&["other"]));
+}
+
+#[test]
+fn a_paragraph_on_one_line_measures_one_string() {
+  let (host, asked) = counted();
+  let style = em();
+  let laid = Laid::with(host, &[run(&style, "one two three")], &[], at(200.0));
+  assert_eq!(laid.texts(), ["one two three"]);
+  assert_eq!((asked.get().calls, asked.get().strings), (1, 1));
+}
+
+#[test]
+fn breaking_again_at_the_same_width_asks_nothing() {
+  let (host, asked) = counted();
+  let style = em();
+  let items = [run(&style, "one two three four five six seven")];
+  let mut laid = Laid::with(host, &items, &[], at(90.0));
+  let first = asked.get();
+  laid.again(140.0);
+  let second = asked.get();
+  assert!(second.strings > first.strings);
+  laid.again(90.0);
+  laid.again(140.0);
+  assert_eq!(asked.get(), second);
+}
+
+const PROSE: &str = "The committee met on the first floor of the old library, where the windows \
+  look over the river and the noise of the street does not reach. Nobody had expected the \
+  meeting to last beyond noon, but the plan for the new bridge had been changed twice since \
+  the spring, and every change had to be read aloud, discussed and voted on before the next \
+  one could be opened.";
+
+#[test]
+fn a_long_paragraph_takes_a_few_calls_at_each_width() {
+  let (host, asked) = Counted::new(Kerned {
+    before: 'e',
+    after: 'o',
+    ems: -0.05,
+  });
+  let style = em();
+  let mut laid = Laid::with(Box::new(host), &[run(&style, PROSE)], &[], at(320.0));
+  let mut asked_at = vec![(
+    laid.lines.lines.len(),
+    asked.get().calls,
+    asked.get().strings,
+  )];
+  for width in [240.0, 480.0] {
+    let before = asked.get();
+    laid.again(width);
+    let after = asked.get();
+    asked_at.push((
+      laid.lines.lines.len(),
+      after.calls - before.calls,
+      after.strings - before.strings,
+    ));
+  }
+  assert_eq!(asked_at, [(6, 5, 65), (8, 3, 15), (4, 2, 7)]);
+}

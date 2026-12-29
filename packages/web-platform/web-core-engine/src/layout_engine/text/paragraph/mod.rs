@@ -39,7 +39,7 @@ pub(in crate::layout_engine::text) mod position;
 pub(in crate::layout_engine::text) mod query;
 pub(in crate::layout_engine::text) mod shape;
 pub(in crate::layout_engine::text) mod style;
-mod tab;
+pub(in crate::layout_engine::text) mod tab;
 
 use core::ops::Range;
 

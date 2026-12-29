@@ -35,11 +35,11 @@ impl InlineEdges {
     self.end_inset + self.end_margin
   }
 
-  pub(super) fn has_start(&self) -> bool {
+  pub(in crate::layout_engine::text) fn has_start(&self) -> bool {
     self.start_margin != 0.0 || self.start_inset != 0.0
   }
 
-  pub(super) fn has_end(&self) -> bool {
+  pub(in crate::layout_engine::text) fn has_end(&self) -> bool {
     self.end_margin != 0.0 || self.end_inset != 0.0
   }
 }

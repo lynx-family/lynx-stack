@@ -73,7 +73,7 @@ pub(super) const END_MARK: char = '\u{20DD}';
 pub(super) const FALLBACK_START: char = '\u{20DE}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum EdgeSide {
+pub(in crate::layout_engine::text) enum EdgeSide {
   Start,
   End,
 }
@@ -94,7 +94,7 @@ pub(super) struct SpanAt {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Event {
+pub(in crate::layout_engine::text) enum Event {
   Marker(u32),
   Atom(u32),
 }
@@ -105,9 +105,9 @@ struct Building {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Marker {
-  span: u32,
-  open: bool,
+pub(in crate::layout_engine::text) struct Marker {
+  pub(in crate::layout_engine::text) span: u32,
+  pub(in crate::layout_engine::text) open: bool,
   byte: u32,
   pending: Option<u32>,
   slots_before: u32,
@@ -122,15 +122,18 @@ struct SpanRecord {
   slots: Range<u32>,
 }
 
-struct Boundaries {
+pub(in crate::layout_engine::text) struct Boundaries {
   spans: Vec<SpanRecord>,
-  markers: Vec<Marker>,
+  pub(in crate::layout_engine::text) markers: Vec<Marker>,
   pending_emitted: Vec<bool>,
   item_span: Vec<Option<u32>>,
 }
 
 impl Boundaries {
-  fn of(places: MarkerPlaces, items: &[InlineFlowItem<'_>]) -> Self {
+  pub(in crate::layout_engine::text) fn of(
+    places: MarkerPlaces,
+    items: &[InlineFlowItem<'_>],
+  ) -> Self {
     let mut spans: Vec<SpanRecord> = Vec::new();
     let mut markers: Vec<Marker> = Vec::new();
     let mut open: Vec<u32> = Vec::new();
@@ -568,7 +571,10 @@ pub(super) fn place(
   )
 }
 
-fn events_in_order(boundaries: &Boundaries, block: &NormalizedBlock) -> Vec<(u32, Event)> {
+pub(in crate::layout_engine::text) fn events_in_order(
+  boundaries: &Boundaries,
+  block: &NormalizedBlock,
+) -> Vec<(u32, Event)> {
   let atoms: Vec<u32> = block.boxes.iter().map(|entry| entry.byte).collect();
   let mut events: Vec<(u32, u32, u8, u32, Event)> = boundaries
     .markers
@@ -714,7 +720,7 @@ fn joins_previous(before: &str, character: char, grapheme: GraphemeClusterBreak)
   false
 }
 
-const fn is_mandatory_break(character: char) -> bool {
+pub(in crate::layout_engine::text) const fn is_mandatory_break(character: char) -> bool {
   matches!(
     character,
     '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
