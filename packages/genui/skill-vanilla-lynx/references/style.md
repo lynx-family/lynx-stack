@@ -17,7 +17,7 @@ Use this reference when writing or reviewing Vanilla Lynx styles. Treat the rule
 - Do not rely on browser assumptions: there is no DOM, CSSOM, HTML default semantics, Web block flow, body behavior, or margin collapsing.
 - Do not use `@media`, `@supports`, `@layer`, `@keyframes`, CSS variables, vendor-prefixed properties, or invented properties.
 - Do not use `z-index`.
-- Choose `display: linear` or `display: flex` explicitly. With flex, set `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Inline flow is unavailable.
+- On container elements that lay out child nodes, choose `display: linear` or `display: flex` explicitly. With flex, set `flex-direction: column` for a vertical stack or `flex-direction: row` for a horizontal row. Leaf `<text>` and `<image>` nodes do not need `display: flex`. Inline flow is unavailable.
 - Flex items default to `flex-shrink: 1`. Set `flex-shrink: 0` explicitly on fixed-size icons, badges, or buttons inside flex containers so they are not compressed.
 - Treat the default box model as `border-box`; set `box-sizing` explicitly when exact parity matters.
 - The default `position` is `relative`. Do not use `position: static`.

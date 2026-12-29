@@ -1,6 +1,5 @@
 <!doctype lynx>
 <lynx engine-version="4.2">
-
 <style>
 .page {
   width: 100%;
@@ -13,6 +12,7 @@
 }
 
 .title {
+  color: #111827;
   font-size: 24px;
   font-weight: 700;
 }
@@ -37,139 +37,125 @@
   font-weight: 700;
 }
 </style>
-
+<page class="page">
+  <text class="title">External bundle</text>
+  <text id="status" class="status">Tap to load the index section</text>
+  <view id="load-button" class="button" aria-label="Load external bundle">
+    <text class="button-text">Load bundle</text>
+  </view>
+</page>
+<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"></script>
 <script thread="main">
-const engine = lynx.getEngine();
-const mainNative = lynx.getNative();
-const backgroundThread = lynx.getJSContext();
-const page = __CreatePage("0", 0);
-const pageId = __GetElementUniqueID(page);
 const tapOptions = {};
-const mainLoadBundleEventName = "LoadExampleBundle";
-const mainBundleResultEventName = "ExampleBundleResult";
-const renderPageEventName = "__RenderPage";
-const mainDestroyEventName = "__DestroyLifetime";
 
 // Replace this placeholder URL before running the example. The bundle's
 // "index" entry must export { example, add, minus }.
-const bundleUrl = "https://example.com/example.template.js";
+const bundleUrl = "https://example.com/example.lynx.bundle";
 
-let statusText;
 let statusRawText;
 let button;
 let loading = false;
-let rendered = false;
-
-__SetClasses(page, "page");
-
-Object.assign(globalThis, {
-  processData(data) {
-    return data;
-  },
-});
+let btsReady = false;
+let revision = 0;
+let pendingRequest;
 
 function setStatus(message) {
   if (!statusRawText) return;
   __SetAttribute(statusRawText, "text", message);
-  __FlushElementTree();
+  LynxRuntime.flushElementTree();
 }
 
 function loadBundle() {
   if (loading) return;
   loading = true;
-  setStatus("Loading example.template.js…");
-  backgroundThread.dispatchEvent({
-    type: mainLoadBundleEventName,
-    data: { url: bundleUrl },
-  });
+  revision += 1;
+  pendingRequest = { url: bundleUrl, revision };
+  setStatus("Loading external bundle…");
+  if (btsReady) {
+    LynxRuntime.sendMessage("bundle:load", pendingRequest);
+  }
 }
 
-function onBundleResult(event) {
-  const message = event.data?.message;
-  if (typeof message !== "string") return;
-  loading = false;
-  setStatus(message);
-}
-
-// Consume unused host updates so Native skips its global fallback.
-function ignoreUpdate() {}
-
-function renderPage() {
-  if (rendered) return;
-  rendered = true;
-
-  const title = __CreateText(pageId);
-  __SetClasses(title, "title");
-  __AppendElement(title, __CreateRawText("External bundle"));
-  __AppendElement(page, title);
-
-  statusText = __CreateText(pageId);
-  __SetClasses(statusText, "status");
-  statusRawText = __CreateRawText("Tap to load the index section");
-  __AppendElement(statusText, statusRawText);
-  __AppendElement(page, statusText);
-
-  button = __CreateView(pageId);
-  __SetClasses(button, "button");
-  __SetAttribute(button, "aria-label", "Load external bundle");
-  const buttonText = __CreateText(pageId);
-  __SetClasses(buttonText, "button-text");
-  __AppendElement(buttonText, __CreateRawText("Load bundle"));
-  __AppendElement(button, buttonText);
+function mountPage() {
+  const page = __GetPageElement();
+  const statusText = __QuerySelector(page, "#status", {});
+  button = __QuerySelector(page, "#load-button", {});
+  statusRawText = __GetChildren(statusText)[0];
   __AddEventListener(button, "tap", loadBundle, tapOptions);
-  __AppendElement(page, button);
 }
 
-function cleanupMainThread() {
-  backgroundThread.removeEventListener(mainBundleResultEventName, onBundleResult);
+const stopReady = LynxRuntime.onMessage("bundle:ready", () => {
+  if (btsReady) return;
+  btsReady = true;
+  if (pendingRequest) {
+    LynxRuntime.sendMessage("bundle:load", pendingRequest);
+  }
+});
+
+const stopResult = LynxRuntime.onMessage("bundle:result", (payload) => {
+  if (payload?.revision !== revision || typeof payload?.message !== "string") {
+    return;
+  }
+  loading = false;
+  pendingRequest = undefined;
+  setStatus(payload.message);
+});
+
+LynxRuntime.onRenderPage(mountPage);
+
+LynxRuntime.onReload((_data, options) => {
+  revision += 1;
+  loading = false;
+  pendingRequest = undefined;
+  if (statusRawText) {
+    __SetAttribute(statusRawText, "text", "Tap to load the index section");
+  }
+  LynxRuntime.flushElementTree(options);
+});
+
+LynxRuntime.onDestroy(() => {
+  stopReady();
+  stopResult();
   if (button) {
     __RemoveEventListener(button, "tap", loadBundle, tapOptions);
   }
-  engine.removeEventListener(renderPageEventName, renderPage);
-  engine.removeEventListener("__UpdatePage", ignoreUpdate);
-  engine.removeEventListener("__UpdateGlobalProps", ignoreUpdate);
-  mainNative.removeEventListener(mainDestroyEventName, cleanupMainThread);
-  statusText = undefined;
-  statusRawText = undefined;
   button = undefined;
-}
+  statusRawText = undefined;
+  pendingRequest = undefined;
+});
 
-backgroundThread.addEventListener(mainBundleResultEventName, onBundleResult);
-engine.addEventListener(renderPageEventName, renderPage);
-engine.addEventListener("__UpdatePage", ignoreUpdate);
-engine.addEventListener("__UpdateGlobalProps", ignoreUpdate);
-mainNative.addEventListener(mainDestroyEventName, cleanupMainThread);
+LynxRuntime.sendMessage("bundle:probe", {});
 </script>
-
+<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"></script>
 <script thread="background">
-const mainThread = lynx.getCoreContext();
-const backgroundNative = lynx.getNative();
-const backgroundLoadBundleEventName = "LoadExampleBundle";
-const backgroundBundleResultEventName = "ExampleBundleResult";
-const backgroundDestroyEventName = "__DestroyLifetime";
+const page = LynxRuntime.bindPage();
 
-let destroyed = false;
-
-function reportResult(message) {
-  if (destroyed) return;
-  mainThread.dispatchEvent({
-    type: backgroundBundleResultEventName,
-    data: { message },
-  });
+function announceReady() {
+  if (!page.isDestroyed()) {
+    page.sendMessage("bundle:ready", {});
+  }
 }
 
-function reportFailure(error) {
+function reportResult(message, revision) {
+  if (page.isDestroyed()) return;
+  page.sendMessage("bundle:result", { message, revision });
+}
+
+function reportFailure(error, revision) {
   lynx.reportError(error);
-  reportResult(`Failed: ${error.message}`);
+  reportResult(`Failed: ${error.message}`, revision);
 }
 
-function onLoadBundle(event) {
-  lynx.fetchBundle(event.data?.url, {}).then(function(response) {
-    if (destroyed) return;
+const stopProbe = page.onMessage("bundle:probe", announceReady);
+const stopLoad = page.onMessage("bundle:load", (payload) => {
+  const revision = payload?.revision;
+  lynx.fetchBundle(payload?.url, {}).then((response) => {
+    if (page.isDestroyed()) return;
     if (response.code !== 0) {
       const detail = response.error_msg ?? response.errorMsg ?? "unknown error";
       reportFailure(
         new Error(`fetchBundle failed: code=${response.code} ${detail}`),
+        revision,
       );
       return;
     }
@@ -189,26 +175,22 @@ function onLoadBundle(event) {
       const difference = bundleExports.minus(7, 5);
       reportResult(
         `example() ran; add(7, 5) = ${sum}; minus(7, 5) = ${difference}`,
+        revision,
       );
     } catch (error) {
-      reportFailure(error instanceof Error ? error : new Error(String(error)));
+      reportFailure(
+        error instanceof Error ? error : new Error(String(error)),
+        revision,
+      );
     }
   });
-}
+});
 
-function cleanupBackgroundThread() {
-  destroyed = true;
-  mainThread.removeEventListener(backgroundLoadBundleEventName, onLoadBundle);
-  backgroundNative.removeEventListener(
-    backgroundDestroyEventName,
-    cleanupBackgroundThread,
-  );
-}
+announceReady();
 
-mainThread.addEventListener(backgroundLoadBundleEventName, onLoadBundle);
-backgroundNative.addEventListener(
-  backgroundDestroyEventName,
-  cleanupBackgroundThread,
-);
+page.onDestroy(() => {
+  stopProbe();
+  stopLoad();
+});
 </script>
 </lynx>

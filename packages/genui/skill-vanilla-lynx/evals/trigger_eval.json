@@ -4,35 +4,27 @@
     "should_trigger": true
   },
   {
+    "query": "帮我从零写一个带计数按钮的 .lynxml 页面。",
+    "should_trigger": true
+  },
+  {
+    "query": "给这个已有静态 <page> 的 .lynxml 页面加上点击展开和状态切换。",
+    "should_trigger": true
+  },
+  {
     "query": "请搭一个能由 Rspeedy 生成原生的 Vanilla Lynx 项目，包含 main-thread.ts、可选 background.ts 和 style.css。",
     "should_trigger": true
   },
   {
-    "query": "Vanilla Lynx 里，__CreatePage、__CreateView、__CreateText 和 __AppendElement 应该怎样组织页面树，并在后续更新后 flush？",
+    "query": "Vanilla Lynx 双线程数据同步里，后台线程怎么通过 LynxRuntime.bindPage() 处理异步任务并把 patch 发回主线程更新 UI？",
     "should_trigger": true
   },
   {
-    "query": "Vanilla Lynx 的 main-thread.ts 怎么监听 __RenderPage、__UpdatePage 和 __DestroyLifetime？",
+    "query": "Vanilla Lynx 主线程里用 __QuerySelector 拿到节点后，运行时应该怎样通过 Element PAPI 应用 class 和动态样式？",
     "should_trigger": true
   },
   {
-    "query": "Vanilla Lynx 的 main-thread.ts 怎么读取初始 GlobalProps 并监听 __UpdateGlobalProps 更新主题？",
-    "should_trigger": true
-  },
-  {
-    "query": "Vanilla Lynx 双线程数据同步里，后台线程怎么执行更新并把 patch 发回 main thread 更新 UI？",
-    "should_trigger": true
-  },
-  {
-    "query": "Vanilla Lynx 主线程里用 __CreateView 创建节点后，运行时应该怎样通过 Element PAPI 应用 class 和动态样式？",
-    "should_trigger": true
-  },
-  {
-    "query": "给 Vanilla Lynx 使用的纯 TypeScript 工具库，怎么用 rslib 构建成 background-only 的外部包？",
-    "should_trigger": true
-  },
-  {
-    "query": "Vanilla Lynx 的后台线程怎么配套使用 lynx.fetchBundle 和 lynx.loadScript，并把 external 方法的结果发回主线程影响 UI？",
+    "query": "给 Vanilla Lynx 使用的纯 TypeScript 工具库，怎么用 rslib 构建成 background-only 的外部包并加载调用？",
     "should_trigger": true
   },
   {
@@ -72,27 +64,15 @@
     "should_trigger": false
   },
   {
-    "query": "请写一个 Lynx 可以直接加载的单文件 .lynxml 页面，不用 ReactLynx、JSX 或构建步骤，UI 由 Element PAPI 创建。",
-    "should_trigger": true
-  },
-  {
-    "query": "我有 Vanilla Lynx 的 main thread、background thread 和 CSS 源码，想组合成一个完整 .lynxml，source blocks 应该怎样组织？",
+    "query": "请写一个无脚本的纯静态 .lynxml 商品展示卡片。",
     "should_trigger": false
   },
   {
-    "query": ".lynxml 文件里可以写几个 <style> 块，静态 <page> 的属性和闭合标签规则是什么？",
+    "query": ".lynxml 文件里可以写几个 <style> 和 <script> 块，静态 <page> 的属性和闭合标签规则是什么？",
     "should_trigger": false
   },
   {
-    "query": "这个 .lynxml 文件解析报错了，帮我检查一下它的 XML 文档格式并转换成旧宿主可用的脚本形式。",
-    "should_trigger": false
-  },
-  {
-    "query": "怎么在本地启动静态服务，让 Lynx Host 或真机通过 URL 访问我刚生成的 .lynxml 文件？",
-    "should_trigger": true
-  },
-  {
-    "query": "Vanilla Lynx 里怎样用 lynx.createCanvasNG 和 attachToCanvasView 实现 Canvas 2D 绘制？",
+    "query": "这个 .lynxml 文件解析报错了，帮我用 lynxml check 检查格式并用 lynxml build 转换成旧宿主可用的形式。",
     "should_trigger": false
   },
   {

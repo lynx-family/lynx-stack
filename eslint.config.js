@@ -293,7 +293,7 @@ export default tseslint.config(
   {
     // The example runs in the reader's project with its own build dependencies.
     files: [
-      'packages/genui/skill-vanilla-lynx/references/external-build.md/**',
+      'packages/genui/skill-vanilla-lynx/references/external-bundles.md/**',
     ],
     rules: {
       'import/no-unresolved': 'off',
