@@ -16,6 +16,7 @@
 mod breaking;
 mod host;
 mod lines;
+mod parity;
 mod queries;
 
 use stylo::Atom;

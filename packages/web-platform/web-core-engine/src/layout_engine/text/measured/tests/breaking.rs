@@ -161,6 +161,37 @@ fn an_atomic_box_breaks_on_both_sides() {
 }
 
 #[test]
+fn an_atomic_box_can_change_size_after_its_line_was_broken() {
+  let style = em();
+  let items = [run(&style, "aa"), atom(VerticalAlign::Baseline)];
+  let sizes = [(Size::new(15.0, 10.0), None)];
+  let mut laid = Laid::with(Box::new(EmSquares), &items, &sizes, at(35.0));
+  assert_eq!(laid.lines.lines.len(), 1);
+  assert_eq!(laid.widths().max, 35.0);
+  laid.paragraph.set_atom_size(0, Size::new(30.0, 10.0), None);
+  laid.again(35.0);
+  assert_eq!(laid.texts(), ["aa", "\u{FFFC}"]);
+  assert_eq!((laid.widths().min, laid.widths().max), (30.0, 50.0));
+}
+
+#[test]
+fn content_widths_count_the_indent_and_the_unbreakable_pieces() {
+  let style = em();
+  let widths = |text, indent| {
+    let setting = Setting {
+      indent,
+      ..Setting::default()
+    };
+    let widths = Laid::new(&[run(&style, text)], setting).widths();
+    (widths.min, widths.max)
+  };
+  assert_eq!(widths("aa bbb", 0.0), (30.0, 60.0));
+  assert_eq!(widths("aa bbb", 20.0), (40.0, 80.0));
+  assert_eq!(widths("aaaa", -10.0), (40.0, 40.0));
+  assert_eq!(widths("", 10.0), (0.0, 0.0));
+}
+
+#[test]
 fn the_line_limit_stops_the_lines_and_says_so() {
   let style = em();
   let items = [run(&style, "aa bb cc")];
