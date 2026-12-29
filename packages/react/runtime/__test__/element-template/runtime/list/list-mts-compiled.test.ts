@@ -50,6 +50,7 @@ import {
   renderCompiledFixtureOnMainThread,
 } from '../../test-utils/debug/compiledThreadRunner.js';
 import { ElementTemplateEnvManager } from '../../test-utils/debug/envManager.js';
+import { serializeToJSX } from '../../test-utils/debug/serializer.js';
 import { lastMock } from '../../test-utils/mock/mockNativePapi.js';
 import type { CompiledTemplateNode } from '../../test-utils/mock/mockNativePapi/templateTree.js';
 
@@ -268,6 +269,7 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
         entry => Array.isArray(entry) && entry[0] === '__SetAttribute',
       ).length;
       expect(preHydrateSetAttrAfter).toBe(preHydrateSetAttrBefore + 1);
+      expect(serializeToJSX(elementTemplateRegistry.get(itemAUid)!)).toContain('data-mounted="item-a"');
 
       delayedScroll = globalThis.runWorklet(preHydrateScroll, []) as Promise<unknown>;
       delayedGesture = globalThis.runWorklet(preHydrateGesture, []) as Promise<unknown>;
@@ -375,8 +377,7 @@ describe('Compiled ET <list> MTS capabilities and <list-item> MTRef lifecycle', 
 
     env.switchToMainThread();
     const itemCNode = elementTemplateRegistry.get(itemCUid) as CompiledTemplateNode;
-    const itemCBadgeNode = (itemCNode.children?.[0] as { children?: CompiledTemplateNode[] } | undefined)
-      ?.children?.[0];
+    const itemCBadgeNode = itemCNode.__childSlots?.[0]?.[0];
     const expectedItemCBadgeElementRef = __GetElementByAttrSlot(
       itemCBadgeNode as unknown as ElementTemplateHandle,
       1,

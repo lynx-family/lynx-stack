@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { beforeEach, describe } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { formatElementTemplateUpdateCommands } from '../../../../../src/element-template/debug/alog.js';
 import { clearTemplates } from '../../../test-utils/debug/registry.js';
@@ -20,6 +20,17 @@ const FIXTURES_DIR = path.resolve(__dirname, '../../../fixtures/background/hydra
 describe('Compiled background hydrate fixtures', () => {
   beforeEach(() => {
     clearTemplates();
+  });
+
+  it('updates nested raw text in place during hydration', async () => {
+    const sourcePath = path.join(FIXTURES_DIR, 'children.non-string-raw-text-key-on-main', 'index.tsx');
+    const { before, stream, renderedJSX } = await runCompiledHydrationScenario({ sourcePath });
+    const text = before.childSlots![0]![0]!;
+    expect(text.attributeSlots).toEqual(['1']);
+    expect(formatElementTemplateUpdateCommands(stream)).toEqual([
+      { op: 'setAttribute', targetId: text.uid, attrSlotIndex: 0, value: '2' },
+    ]);
+    expect(renderedJSX).toBe('<view>\n  <text>\n    <raw-text text="2" />\n  </text>\n</view>');
   });
 
   runFixtureTests({

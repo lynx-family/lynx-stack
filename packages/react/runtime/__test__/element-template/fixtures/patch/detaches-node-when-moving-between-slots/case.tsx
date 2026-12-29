@@ -53,9 +53,7 @@ export function run() {
       [],
       null,
     ]);
-    const page = __page as unknown as { children?: unknown[] };
-    page.children ??= [];
-    page.children.push(elementTemplateRegistry.get(20)!);
+    __InsertNodeToElementTemplate(__page, 0, elementTemplateRegistry.get(20)!);
 
     applyElementTemplateUpdateCommands([
       ...createRawTextOps(10, 'A'),

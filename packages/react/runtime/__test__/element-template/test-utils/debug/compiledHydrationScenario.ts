@@ -7,6 +7,9 @@ import type {
   ElementTemplateUpdateCommandStream,
   SerializedEtNode,
 } from '../../../../src/element-template/protocol/types.js';
+import { applyElementTemplateUpdateCommands } from '../../../../src/element-template/runtime/patch.js';
+import { elementTemplateRegistry } from '../../../../src/element-template/runtime/template/registry.js';
+import { serializeToJSX } from './serializer.js';
 import { installMockNativePapi } from '../mock/mockNativePapi.js';
 import type { CompiledFixtureTarget } from './compiledFixtureCompiler.js';
 import { loadCompiledFixturePair } from './compiledFixtureModule.js';
@@ -26,6 +29,7 @@ export interface CompiledHydrationScenarioResult {
   after: BackgroundElementTemplateInstance;
   before: SerializedEtNode;
   stream: ElementTemplateUpdateCommandStream;
+  renderedJSX: string;
 }
 
 export async function runCompiledHydrationScenario(
@@ -68,11 +72,11 @@ export async function runCompiledHydrationScenario(
       throw new Error('Missing compiled background root child.');
     }
 
-    return {
-      after,
-      before,
-      stream: hydrateBackground(before, after),
-    };
+    const handle = elementTemplateRegistry.get(before.uid)!;
+    const stream = hydrateBackground(before, after);
+    envManager.switchToMainThread();
+    applyElementTemplateUpdateCommands(stream, true);
+    return { after, before, stream, renderedJSX: serializeToJSX(handle) };
   } finally {
     envManager.switchToBackground();
     lynx.getCoreContext().removeEventListener(ElementTemplateLifecycleConstant.hydrate, onHydrate);

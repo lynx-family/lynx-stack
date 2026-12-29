@@ -129,29 +129,23 @@ export function instantiateCompiledTemplate(
     throw new Error('ElementTemplate: __CreateElementTemplate expects the new compiled template schema.');
   }
 
-  return instantiateCompiledTemplateNode(template, attributeSlots, childSlots);
+  // A logical slot can be nested under static elements or have no mount point.
+  // Keep the caller's slot indices and copy both array levels before updates.
+  const slots = childSlots?.map(group => group?.slice() ?? group) ?? emptyChildSlots(template);
+  const root = instantiateCompiledTemplateNode(template, attributeSlots, slots);
+  Object.defineProperty(root, '__childSlots', { value: slots, writable: true });
+  return root;
 }
 
-function collectChildSlotsFromInstance(root: CompiledTemplateNode): unknown[][] {
-  const childSlots: unknown[][] = [];
-  const children = root.children;
-  if (!isUnknownArray(children)) {
-    return childSlots;
-  }
-
-  for (const child of children) {
-    if (!isRecord(child)) {
-      continue;
+function emptyChildSlots(template: CompiledElementNode, slots: unknown[][] = []): unknown[][] {
+  for (const child of template.children ?? []) {
+    if (isCompiledChildSlotNode(child)) {
+      slots[child.elementSlotIndex] = [];
+    } else {
+      emptyChildSlots(child, slots);
     }
-    const slotId = getSlotId(child);
-    if (slotId === undefined) {
-      continue;
-    }
-    const slotChildren = child.children;
-    childSlots[slotId] = isUnknownArray(slotChildren) ? [...slotChildren] : [];
   }
-
-  return childSlots;
+  return slots;
 }
 
 function assignTemplateInstance(
@@ -168,19 +162,9 @@ function assignTemplateInstance(
   target.children = next.children;
 }
 
-function copyAttributeSlotsForMock(value: unknown): unknown[] {
-  return isUnknownArray(value) ? value.slice() : [];
-}
-
 function rebuildTemplateInstance(root: CompiledTemplateNode): void {
-  const compiledTemplate = root.__compiledTemplate;
-  if (!compiledTemplate) {
-    return;
-  }
-
-  const attributeSlots = copyAttributeSlotsForMock(root.__attributeSlots);
-  const childSlots = collectChildSlotsFromInstance(root);
-  const next = instantiateCompiledTemplate(compiledTemplate, attributeSlots, childSlots);
+  if (!root.__compiledTemplate) return;
+  const next = instantiateCompiledTemplateNode(root.__compiledTemplate, root.__attributeSlots, root.__childSlots);
   assignTemplateInstance(root, next);
 }
 
@@ -236,12 +220,13 @@ function removeNodeFromChildSlot(
   childSlots[childSlotIndex] = targetChildren;
 }
 
-function commitTypedChildSlots(
-  root: CompiledTemplateNode,
-  childSlots: Array<unknown[] | null | undefined>,
-): void {
+function commitChildSlots(root: CompiledTemplateNode, childSlots: Array<unknown[] | null | undefined>): void {
   root.__childSlots = childSlots;
-  root.children = childSlots[0] ?? [];
+  if (root.__typedElementType) {
+    root.children = childSlots[0] ?? [];
+  } else {
+    rebuildTemplateInstance(root);
+  }
 }
 
 export function setAttributeSlotOnTemplateInstance(
@@ -249,7 +234,7 @@ export function setAttributeSlotOnTemplateInstance(
   attrSlotIndex: number,
   value: unknown,
 ): void {
-  const attributeSlots = copyAttributeSlotsForMock(root.__attributeSlots);
+  const attributeSlots = root.__attributeSlots?.slice() ?? [];
   attributeSlots[attrSlotIndex] = value;
   root.__attributeSlots = attributeSlots;
 
@@ -267,24 +252,11 @@ export function insertNodeIntoTemplateInstance(
   node: unknown,
   referenceNode?: unknown,
 ): void {
-  if (root.__typedElementType) {
-    const childSlots = isUnknownArray(root.__childSlots) ? [...root.__childSlots] : [];
-    detachNodeFromChildSlots(childSlots, node);
-    insertNodeIntoChildSlot(childSlots, childSlotIndex, node, referenceNode);
-    commitTypedChildSlots(root, childSlots);
-    return;
-  }
-
-  if (!root.__compiledTemplate) {
-    return;
-  }
-  const attributeSlots = copyAttributeSlotsForMock(root.__attributeSlots);
-  const childSlots = collectChildSlotsFromInstance(root);
+  if (!root.__typedElementType && !root.__compiledTemplate) return;
+  const childSlots = root.__childSlots?.slice() ?? [];
   detachNodeFromChildSlots(childSlots, node);
   insertNodeIntoChildSlot(childSlots, childSlotIndex, node, referenceNode);
-  root.__attributeSlots = attributeSlots;
-  const next = instantiateCompiledTemplate(root.__compiledTemplate, attributeSlots, childSlots);
-  assignTemplateInstance(root, next);
+  commitChildSlots(root, childSlots);
 }
 
 export function removeNodeFromTemplateInstance(
@@ -292,22 +264,10 @@ export function removeNodeFromTemplateInstance(
   childSlotIndex: number,
   node: unknown,
 ): void {
-  if (root.__typedElementType) {
-    const childSlots = isUnknownArray(root.__childSlots) ? [...root.__childSlots] : [];
-    removeNodeFromChildSlot(childSlots, childSlotIndex, node);
-    commitTypedChildSlots(root, childSlots);
-    return;
-  }
-
-  if (!root.__compiledTemplate) {
-    return;
-  }
-  const attributeSlots = copyAttributeSlotsForMock(root.__attributeSlots);
-  const childSlots = collectChildSlotsFromInstance(root);
+  if (!root.__typedElementType && !root.__compiledTemplate) return;
+  const childSlots = root.__childSlots?.slice() ?? [];
   removeNodeFromChildSlot(childSlots, childSlotIndex, node);
-  root.__attributeSlots = attributeSlots;
-  const next = instantiateCompiledTemplate(root.__compiledTemplate, attributeSlots, childSlots);
-  assignTemplateInstance(root, next);
+  commitChildSlots(root, childSlots);
 }
 
 type SerializableValueForMock =
@@ -339,20 +299,6 @@ interface SerializedTypedNodeForMock extends SerializedEtNodeBaseForMock {
 type SerializedEtNodeForMock =
   | SerializedCompiledNodeForMock
   | SerializedTypedNodeForMock;
-
-function getSlotId(node: Record<string, unknown>): number | undefined {
-  const attrs = node['attributes'];
-  if (!isRecord(attrs)) {
-    return undefined;
-  }
-
-  const slotId = attrs['slot-id'];
-  if (typeof slotId === 'string' || typeof slotId === 'number') {
-    return Number(slotId);
-  }
-
-  return undefined;
-}
 
 function decodeDynamicAttrsForNode(
   compiledTemplate: CompiledElementNode,
@@ -474,12 +420,9 @@ function normalizeAttributeSlots(value: unknown): SerializableValueForMock[] {
 }
 
 function serializeChildSlotsFromSlots(
-  childSlots: Array<unknown[] | null | undefined> | null | undefined,
+  childSlots: unknown[],
 ): Array<SerializedEtNodeForMock[] | null | undefined> {
   const serializedSlots: Array<SerializedEtNodeForMock[] | null | undefined> = [];
-  if (!isUnknownArray(childSlots)) {
-    return serializedSlots;
-  }
 
   for (let slotId = 0; slotId < childSlots.length; slotId += 1) {
     const slotChildren = childSlots[slotId];
@@ -505,41 +448,6 @@ function serializeChildSlotsFromSlots(
   return serializedSlots;
 }
 
-function serializeCompiledChildSlotsFromChildren(
-  root: Record<string, unknown>,
-): SerializedEtNodeForMock[][] {
-  const serializedSlots: SerializedEtNodeForMock[][] = [];
-  const children = root['children'];
-  if (!isUnknownArray(children)) {
-    return serializedSlots;
-  }
-
-  for (const child of children) {
-    if (!isRecord(child)) {
-      continue;
-    }
-
-    const slotId = getSlotId(child);
-    if (slotId === undefined) {
-      continue;
-    }
-
-    const slotChildren: SerializedEtNodeForMock[] = [];
-    const childNodes = child['children'];
-    if (isUnknownArray(childNodes)) {
-      for (const childNode of childNodes) {
-        if (isTemplateInstanceForSerialization(childNode)) {
-          slotChildren.push(serializeTemplateNode(childNode));
-        }
-      }
-    }
-
-    serializedSlots[slotId] = slotChildren;
-  }
-
-  return serializedSlots;
-}
-
 function serializeTemplateNode(
   root: unknown,
 ): SerializedEtNodeForMock {
@@ -552,12 +460,12 @@ function serializeTemplateNode(
     throw new Error('ElementTemplate: __SerializeElementTemplate expects a template instance handleId.');
   }
 
+  const childSlots = isUnknownArray(root['__childSlots'])
+    ? serializeChildSlotsFromSlots(root['__childSlots'])
+    : null;
   if (typeof root['__typedElementType'] === 'string') {
     const typedElementType = root['__typedElementType'];
     const attributeSlots = normalizeAttributeSlots(root['__attributeSlots']);
-    const childSlots = isUnknownArray(root['__childSlots'])
-      ? serializeChildSlotsFromSlots(root['__childSlots'])
-      : null;
     const options = serializeRuntimeOptions(root['__options']);
     return {
       tag: typedElementType,
@@ -577,7 +485,7 @@ function serializeTemplateNode(
     attributeSlots: templateId === '_et_builtin_raw_text'
       ? [String((isRecord(root['attributes']) ? root['attributes']?.['text'] : '') ?? '')]
       : normalizeAttributeSlots(root['__attributeSlots']),
-    childSlots: serializeCompiledChildSlotsFromChildren(root),
+    childSlots: childSlots ?? [],
     uid: handleId,
     ...(options ? { options } : {}),
   };

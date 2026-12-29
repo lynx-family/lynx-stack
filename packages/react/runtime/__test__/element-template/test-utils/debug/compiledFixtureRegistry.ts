@@ -9,9 +9,7 @@ export function resetCompiledFixtureTemplates(): void {
 export function installCompiledFixtureTemplates(
   artifact: Pick<CompiledFixtureArtifact, 'elementTemplates'>,
 ): void {
-  if (artifact.elementTemplates.length > 0) {
-    registerTemplates(artifact.elementTemplates);
-  }
+  registerTemplates(artifact.elementTemplates, globalThis.globDynamicComponentEntry);
 }
 
 export function primeCompiledFixtureTemplates(

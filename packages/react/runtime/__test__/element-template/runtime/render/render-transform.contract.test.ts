@@ -62,20 +62,7 @@ function registerCompiledTemplates(
 
   clearTemplates();
   registerBuiltinRawTextTemplate();
-  registerTemplates(templates);
-
-  if (!entryName) {
-    return;
-  }
-
-  registerTemplates(
-    templates
-      .filter(template => template.templateId !== '_et_builtin_raw_text')
-      .map(template => ({
-        ...template,
-        templateId: `${entryName}:${template.templateId}`,
-      })),
-  );
+  registerTemplates(templates, entryName);
 }
 
 function createTransformOptions(options: CompileOptions = {}) {

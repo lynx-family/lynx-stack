@@ -105,6 +105,7 @@ function setup(): CaseContext {
   const installed = installMockNativePapi({ clearTemplatesOnCleanup: false });
   registerBuiltinRawTextTemplate();
   registerTemplates(templates);
+  registerTemplates([{ ...templates[1], templateId: 'dynamic-entry:_et_foo' }]);
 
   return {
     root: __CreateTypedElementTemplate('page', null, null, 0, null) as RootNode,

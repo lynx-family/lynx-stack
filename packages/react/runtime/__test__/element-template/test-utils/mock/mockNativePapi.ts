@@ -4,7 +4,8 @@
 
 import { afterEach, vi } from 'vitest';
 
-// removed context import
+import { trackHandle } from './mockNativePapi/identity.js';
+
 import {
   formatNode,
   instantiateCompiledTemplate,
@@ -93,13 +94,16 @@ export function installMockNativePapi(
       options,
     ]);
 
-    if (!templateRepo.has(templateKey)) {
+    const key = bundleUrl == null || templateKey === '_et_builtin_raw_text'
+      ? templateKey
+      : bundleUrl + ':' + templateKey;
+    if (!Object.hasOwn(templateRepo, key)) {
       throw new Error(
-        `ElementTemplate: Template '${templateKey}' not found in registry. Please register it using __REGISTER_ELEMENT_TEMPLATES__ before rendering.`,
+        `ElementTemplate: Template '${key}' not found in registry. Please register it using __REGISTER_ELEMENT_TEMPLATES__ before rendering.`,
       );
     }
 
-    const template = templateRepo.get(templateKey) as unknown;
+    const template = templateRepo[key];
     const element = instantiateCompiledTemplate(template, attributeSlots, childSlots);
     attachMockNativeId(element);
     element.templateId = templateKey;
@@ -130,7 +134,7 @@ export function installMockNativePapi(
       writable: true,
       configurable: true,
     });
-    return element;
+    return trackHandle(element);
   });
 
   const mockReportError = vi.fn().mockImplementation((error: Error) => {
@@ -180,7 +184,7 @@ export function installMockNativePapi(
       writable: true,
       configurable: true,
     });
-    return element;
+    return trackHandle(element);
   });
 
   const mockSerializeElementTemplate = vi.fn().mockImplementation((templateInstance: unknown) => {
