@@ -101,7 +101,7 @@ export const waitForFirstContent = async (page: Page): Promise<void> => {
   // `page.evaluate` and not `page.waitForFunction`: after the latter the
   // page's first screenshot resizes the viewport to 1x1 and back, which a card
   // sees as its elements disappearing and appearing (`uidisappear`,
-  // `uiappear`). Seen with Playwright 1.66.1 and Chrome 160.
+  // `uiappear`). Seen with Playwright 1.61.1 and Chrome 160.
   await page.evaluate(async ([tag, timeout]) => {
     const haveContent = (root: ParentNode): boolean =>
       [...root.querySelectorAll(tag)].every(
