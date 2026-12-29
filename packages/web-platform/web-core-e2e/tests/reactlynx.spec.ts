@@ -311,15 +311,17 @@ test.describe('reactlynx3 tests', () => {
           await diffScreenShot(page, title, label);
         };
         const expectFont = async (selector: string, font: string) => {
-          if (isWebCoreWasm(test.info())) return;
-          await expect(page.locator(selector)).toHaveCSS('font-family', font);
+          await expect(textRun(page, selector)).toHaveCSS('font-family', font);
         };
         const hostFont = await page.locator(viewTag()).evaluate(
           host => getComputedStyle(host).fontFamily,
         );
         for (const id of ['solid-text', 'wrapped-text', 'nested-text']) {
-          const parentFont = id === 'nested-text' ? 'fantasy' : 'monospace';
-          await expectFont(`#${id}`, enabled ? parentFont : hostFont);
+          const nested = id === 'nested-text';
+          const parentFont = nested ? 'fantasy' : 'monospace';
+          // On web-core-wasm a text in a text inherits its font either way.
+          const inherits = enabled || (nested && isWebCoreWasm(test.info()));
+          await expectFont(`#${id}`, inherits ? parentFont : hostFont);
           await expect(textRun(page, `#${id}`)).toHaveCSS(
             'color',
             enabled ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 0)',

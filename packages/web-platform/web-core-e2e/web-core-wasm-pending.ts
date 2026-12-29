@@ -46,6 +46,8 @@ const BACKGROUND_THREAD: readonly string[] = [
   'lynx-group-scope.spec.ts › lynx-group-scope › page, without a same-origin page › the worker outlives its first frame and stops with its last',
   'lynx-group-scope.spec.ts › lynx-group-scope › page, without a same-origin page › warns and uses the document inside a shadow root',
   'lynx-group-scope.spec.ts › lynx-group-scope › page, without a same-origin page › warns and uses the document without SharedWorker support',
+  'reactlynx.spec.ts › reactlynx3 tests › CSS inheritance › config-css-inheritance-default',
+  'reactlynx.spec.ts › reactlynx3 tests › CSS inheritance › config-css-inheritance-false',
   'reactlynx.spec.ts › reactlynx3 tests › CSS inheritance › config-css-inheritance-true',
   'reactlynx.spec.ts › reactlynx3 tests › apis › api-SelectorQuery',
   'reactlynx.spec.ts › reactlynx3 tests › apis › api-SystemInfo',
@@ -235,16 +237,7 @@ const EXPECTED_IMAGE_NOT_COMMITTED: readonly string[] = [
   'reactlynx.spec.ts › reactlynx3 tests › linear layout › basic-linear-row-cross-gravity',
 ];
 
-const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [
-  [
-    'reactlynx.spec.ts › reactlynx3 tests › CSS inheritance › config-css-inheritance-default',
-    'The font of a text without CSS inheritance: here a text has the font-family of the view that holds it, and in web-core the font of the page around the view.',
-  ],
-  [
-    'reactlynx.spec.ts › reactlynx3 tests › CSS inheritance › config-css-inheritance-false',
-    'The font of a text without CSS inheritance: here a text has the font-family of the view that holds it, and in web-core the font of the page around the view.',
-  ],
-];
+const NOT_RULED: readonly (readonly [key: string, observed: string])[] = [];
 
 /** Every entry as it is listed, so that a key listed twice is here twice. */
 export const PENDING_ENTRIES: readonly (readonly [string, Pending])[] = [
