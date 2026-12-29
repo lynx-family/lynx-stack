@@ -1,0 +1,67 @@
+{
+  "name": "@lynx-js/web-core-wasm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An experimental browser runtime for Lynx cards: a WebAssembly engine lays the page out and plain elements draw it",
+  "license": "Apache-2.0",
+  "sideEffects": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./cdp": {
+      "types": "./dist/types/cdp/index.d.ts",
+      "default": "./dist/cdp/index.js"
+    },
+    "./ui-ops": {
+      "types": "./dist/ops.d.ts",
+      "default": "./dist/ops.js"
+    },
+    "./ui-op-applier": {
+      "types": "./dist/applier.d.ts",
+      "default": "./dist/applier.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/client/index.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:wasm": "node scripts/build-wasm.ts",
+    "check": "node scripts/check.ts",
+    "check:applier": "node scripts/applier-check.ts",
+    "check:audio": "node scripts/audio-check.ts",
+    "check:bundle": "node scripts/bundle-check.ts",
+    "check:card": "node scripts/card-check.ts",
+    "check:cdp": "node scripts/cdp-check.ts",
+    "check:engine-worker": "node scripts/engine-worker-check.ts",
+    "check:exported-animations": "node scripts/exported-animations-check.ts",
+    "check:gesture": "node scripts/gesture-check.ts",
+    "check:lynx-view": "node scripts/lynx-view-check.ts",
+    "check:picture": "node scripts/picture-check.ts",
+    "check:pointer-state": "node scripts/pointer-state-check.ts",
+    "check:progress-animations": "node scripts/progress-animations-check.ts",
+    "check:runtime": "node scripts/runtime-check.ts",
+    "check:scroll": "node scripts/scroll-check.ts",
+    "check:text-control": "node scripts/text-control-check.ts",
+    "check:text-width": "node scripts/text-width-check.ts",
+    "check:web-view": "node scripts/web-view-check.ts",
+    "test": "rstest run",
+    "test:type": "tsc -b"
+  },
+  "dependencies": {
+    "@lynx-js/web-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@lynx-js/web-core-wasm-fixtures": "workspace:*",
+    "@rstest/core": "catalog:rstest",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.1",
+    "fb-dotslash": "^0.5.8",
+    "typescript": "catalog:"
+  }
+}

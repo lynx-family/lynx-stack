@@ -3311,6 +3311,9 @@ importers:
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core
+      '@lynx-js/web-core-wasm':
+        specifier: workspace:*
+        version: link:../web-core-wasm
       '@lynx-js/web-rsbuild-server-middleware':
         specifier: workspace:*
         version: link:../web-rsbuild-server-middleware
@@ -3338,6 +3341,62 @@ importers:
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/debug@4.1.13)(@types/node@26.6.11)(@vitest/ui@3.2.7)(happy-dom@20.14.0)(jiti@2.7.0)(jsdom@31.0.1)(less@4.8.0(supports-color@10.2.2))(lightningcss@1.33.0)(sass-embedded@1.100.0)(sass@1.100.0)(supports-color@10.2.2)(terser@5.48.0)(yaml@2.9.0)
+
+  packages/web-platform/web-core-wasm:
+    dependencies:
+      '@lynx-js/web-core':
+        specifier: workspace:*
+        version: link:../web-core
+    devDependencies:
+      '@lynx-js/web-core-wasm-fixtures':
+        specifier: workspace:*
+        version: link:../web-core-wasm-fixtures
+      '@rstest/core':
+        specifier: catalog:rstest
+        version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
+      fb-dotslash:
+        specifier: ^0.5.8
+        version: 0.5.8
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  packages/web-platform/web-core-wasm-fixtures:
+    dependencies:
+      '@lynx-js/react':
+        specifier: workspace:*
+        version: link:../../react
+    devDependencies:
+      '@lynx-js/react-rsbuild-plugin':
+        specifier: workspace:*
+        version: link:../../rspeedy/plugin-react
+      '@lynx-js/template-webpack-plugin':
+        specifier: workspace:*
+        version: link:../../webpack/template-webpack-plugin
+      '@lynx-js/types':
+        specifier: 4.1.0
+        version: 4.1.0
+      '@rsbuild/core':
+        specifier: catalog:rsbuild
+        version: 2.3.3(core-js@3.50.0)
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      cross-env:
+        specifier: ^10.1.0
+        version: 10.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
 
   packages/web-platform/web-elements:
     dependencies:

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // Every program of the package, each with the library its realm has.
+  "files": [],
+  "references": [
+    { "path": "ts" },
+    { "path": "ts/engine-realm" },
+    { "path": "ts/engine-worker" },
+    { "path": "ts/decode-worker" },
+    { "path": "ts/cdp" },
+    { "path": "scripts" },
+    { "path": "ts/builtins" },
+    { "path": "ts/builtins/globals" },
+    { "path": "tests/builtins" },
+    { "path": "tests/cdp" },
+    { "path": "tests/engine-worker" },
+    { "path": "tests/runtime" },
+    { "path": "tests/scroll" },
+  ],
+}
