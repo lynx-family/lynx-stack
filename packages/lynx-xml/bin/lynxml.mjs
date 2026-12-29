@@ -19,9 +19,14 @@ import {
 } from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
+import {
+  parseResourceMappings,
+  resolveExternalResources,
+} from './resolveResources.mjs';
+
 const usage = `Usage:
   lynxml check <file|->
-  lynxml build --target lynx [--preserve-page] [--merge-resources] [file.page.lynxml|-] [-o <file|->]
+  lynxml build --target lynx [--preserve-page] [--merge-resources] [--map <url>=<file>] [--allow-remote] [file.page.lynxml|-] [-o <file|->]
 
 Commands:
   check   Validate Lynx XML syntax and declarative <page> semantics without executing scripts.
@@ -31,6 +36,8 @@ Options for build:
   --target lynx       Required target for standalone Lynx XML output.
   --preserve-page     Keep <page> when the host supports it.
   --merge-resources   Merge inline scripts per thread and styles in declaration order.
+  --map <url>=<file>  Map an external src URL to a local file (split on last '=', path relative to cwd; repeatable).
+  --allow-remote      Allow fetching unmapped http(s) src URLs when using --merge-resources.
   -o, --output <path> Output path or - for stdout. Omit the input when the current directory contains one .page.lynxml file.`;
 
 function findPage() {
@@ -49,6 +56,7 @@ function runCheck(file, values) {
   if (
     !file || values.target !== undefined || values.output !== undefined
     || values['preserve-page'] || values['merge-resources']
+    || values['allow-remote'] || (values.map && values.map.length > 0)
   ) {
     throw new Error(usage);
   }
@@ -82,7 +90,19 @@ function isSameFile(input, output) {
   return source.ino !== 0n && source.nlink > 1n && target.nlink > 1n;
 }
 
-function runBuild(file, values) {
+function assertDifferentOutput(inputFile, output) {
+  if (
+    inputFile !== '-'
+    && output !== '-'
+    && existsSync(output)
+    && existsSync(inputFile)
+    && isSameFile(inputFile, output)
+  ) {
+    throw new Error('Input and output must be different files.');
+  }
+}
+
+async function runBuild(file, values) {
   if (!values.target) {
     throw new Error(usage);
   }
@@ -91,27 +111,32 @@ function runBuild(file, values) {
       `Unsupported target '${values.target}'. Use --target lynx.`,
     );
   }
+  const hasMap = Boolean(values.map && values.map.length > 0);
+  const allowRemote = Boolean(values['allow-remote']);
+  if ((hasMap || allowRemote) && !values['merge-resources']) {
+    throw new Error('--map and --allow-remote require --merge-resources.');
+  }
+  const mappings = parseResourceMappings(values.map);
+
   const input = file ?? findPage();
   if (!values.output && input !== '-' && !input.endsWith('.page.lynxml')) {
     throw new Error('Expected a .page.lynxml input or an explicit --output.');
   }
   const output = values.output ?? input.replace(/\.page\.lynxml$/, '.lynxml');
-  if (
-    input !== '-'
-    && output !== '-'
-    && existsSync(output)
-    && isSameFile(input, output)
-  ) {
-    throw new Error('Input and output must be different files.');
-  }
+  assertDifferentOutput(input, output);
 
-  const result = compileLynxXMLPage(
-    readFileSync(input === '-' ? 0 : input, 'utf8'),
-    {
-      preservePage: values['preserve-page'],
-      mergeResources: values['merge-resources'],
-    },
-  );
+  const source = readFileSync(input === '-' ? 0 : input, 'utf8');
+  const resolvedResources = values['merge-resources']
+    ? await resolveExternalResources(source, mappings, allowRemote, {
+      onMappedFile: mappedFile => assertDifferentOutput(mappedFile, output),
+    })
+    : undefined;
+
+  const result = compileLynxXMLPage(source, {
+    preservePage: values['preserve-page'],
+    mergeResources: values['merge-resources'],
+    ...(resolvedResources ? { resolvedResources } : {}),
+  });
   if (!result.success) throw new Error(result.message);
   if (output === '-') {
     process.stdout.write(result.xml);
@@ -120,7 +145,7 @@ function runBuild(file, values) {
   }
 }
 
-function main() {
+async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
@@ -128,6 +153,8 @@ function main() {
       target: { type: 'string' },
       'preserve-page': { type: 'boolean' },
       'merge-resources': { type: 'boolean' },
+      map: { type: 'string', multiple: true },
+      'allow-remote': { type: 'boolean' },
       output: { type: 'string', short: 'o' },
     },
   });
@@ -145,14 +172,14 @@ function main() {
     return;
   }
   if (command === 'build') {
-    runBuild(file, values);
+    await runBuild(file, values);
     return;
   }
   throw new Error(usage);
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

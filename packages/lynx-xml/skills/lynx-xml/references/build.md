@@ -24,8 +24,13 @@ Notes:
   main-thread element creation code while preserving scripts, stylesheets,
   `engine-version`, and `config`.
 - `--merge-resources` merges same-thread scripts into a shared scope and
-  concatenates styles in declaration order. It requires inline resources: resolve
-  and inline any external `src` references in your build pipeline first.
+  concatenates styles in declaration order. External `src` references can be
+  inlined via `--map <url>=<file>` (repeatable offline local mapping, split on
+  the last `=`) or opt-in `--allow-remote` (bounded HTTP(S) fetching for
+  trusted inputs; 15s deadline, 5 MiB decoded limit, max 5 `http(s)` redirects).
+  Merging rejects `async` external scripts, hashbang (`#!`) scripts, and
+  external stylesheets containing `@import` or relative `url()` / `image-set()`
+  references.
 - `lynxml check` validates the shared parser and static `<page>` contract.
   Individual hosts may apply stricter delivery rules (for example requiring
   `<!doctype lynx>` or rejecting host-reserved attributes).
@@ -44,6 +49,15 @@ npx @lynx-js/lynx-xml build --target lynx - < card.page.lynxml > dist/card.lynxm
 
 # Lower <page> and merge multiple inline resources into single blocks
 npx @lynx-js/lynx-xml build --target lynx --merge-resources card.page.lynxml -o dist/card.compat.lynxml
+
+# Merge external src resources offline via explicit local mappings
+npx @lynx-js/lynx-xml build --target lynx --merge-resources \
+  --map https://example.org/runtime.js=./runtime.js \
+  card.page.lynxml -o dist/card.compat.lynxml
+
+# Or opt into bounded remote http(s) fetching for unmapped resources
+npx @lynx-js/lynx-xml build --target lynx --merge-resources --allow-remote \
+  card.page.lynxml -o dist/card.compat.lynxml
 ```
 
 ## Programmatic Transform
@@ -51,7 +65,9 @@ npx @lynx-js/lynx-xml build --target lynx --merge-resources card.page.lynxml -o 
 `@lynx-js/lynx-xml/transform` works in Node.js, browsers, and workers without
 executing input scripts:
 
-- `compileLynxXMLPage(source, options)` — compiles a complete document.
+- `compileLynxXMLPage(source, options)` — compiles a complete document (pass
+  `resolvedResources` alongside `mergeResources: true` to inline pre-resolved
+  external `src` resources keyed by canonical URL).
 - `lowerLynxXMLPage(page)` — returns the main-thread creation script for an
   already parsed `page` AST node.
 - `transformLynxXMLResources(resources, { resolveSrc })` — remaps external

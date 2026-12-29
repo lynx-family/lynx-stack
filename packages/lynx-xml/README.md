@@ -67,9 +67,33 @@ support from the document's `engine-version`.
 
 With `--preserve-page` alone, the compiler validates the document and returns
 the original XML unchanged. With `--merge-resources`, scripts share one scope
-per thread and styles concatenate in declaration order. Merging requires
-inline resources. Resolve any `src` references in the build tool first.
-Both options also accept script-only input. External bundles still require one
+per thread and styles concatenate in declaration order. To inline external
+`src` resources when merging, map URLs to local files with
+`--map <url>=<file>` (repeatable) or opt into fetching unmapped `http(s)` URLs
+with `--allow-remote`:
+
+```sh
+# Offline build with explicit local resource mapping
+lynxml build --target lynx --merge-resources \
+  --map https://example.org/runtime.js=./runtime.js \
+  card.page.lynxml -o card.lynxml
+
+# Build by fetching unmapped http(s) resources explicitly
+lynxml build --target lynx --merge-resources --allow-remote \
+  card.page.lynxml -o card.lynxml
+```
+
+Programmatically, pass `resolvedResources` (`ReadonlyMap<string, string>`,
+keyed by canonical URL) alongside `mergeResources: true` in
+`compileLynxXMLPage`. `--map` splits on the last `=` (so URLs with query
+parameters are preserved; local paths are resolved from the current working
+directory and cannot contain `=`). Merging rejects `async` external scripts,
+hashbang (`#!`) scripts, and external stylesheets containing `@import` or
+relative `url()` / `image-set()` references. `--allow-remote` is intended for
+trusted inputs only; each remote resource enforces HTTP 200 UTF-8 decoding, a
+15s total deadline, a 5 MiB decoded size limit, and up to 5 `http(s)`
+redirects (each redirect target also checks `--map` before fetching). Both
+options also accept script-only input. External bundles still require one
 JavaScript entry per thread.
 
 For automation, pass `-` as the input or output path to use a pipe.
