@@ -5,10 +5,9 @@
 // The screenshots on which web-core-wasm is allowed to differ from web-core,
 // each with the owner's ruling it follows.
 //
-// For an image listed here the `web-core-wasm` project compares against an
-// expected image of its own, in `tests/reactlynx.spec.ts-snapshots/web-core-wasm/`,
-// and the `web-core` project against web-core's as before. Any other image is
-// web-core's for both projects.
+// For an image listed here the project `web-core-wasm` compares against an
+// expected image of its own, in `tests/reactlynx.spec.ts-snapshots/web-core-wasm/`.
+// Any other image is the one web-core draws in the project `chromium`.
 //
 // An image is added after somebody has read the card, compared the image with
 // web-core's and found the ruling that makes the difference right. `judged` says
@@ -29,9 +28,11 @@
 // colour, a cut or a marker no other ruling covers, or another value or event.
 // Such an image stays web-core's and its test fails.
 //
-// To rewrite one after such a judgement:
-// `playwright test --project=web-core-wasm --update-snapshots -g '<test>$'`.
-// `reference:update` runs the `web-core` project and never writes these.
+// The expected images are Linux's. To write one after such a judgement, run on
+// Linux
+// `playwright test --project=web-core-wasm --update-snapshots -g '<test>$'`
+// and keep only what it wrote below `web-core-wasm/`: another image of the same
+// test is web-core's.
 
 import type { TestInfo } from '@playwright/test';
 
@@ -464,14 +465,14 @@ export const ACCEPTED_DIFFERENCES: readonly AcceptedDifference[] = [
       image: `config-css-inheritance-${setting}/${state}/index.png`,
       ruling: 'pixels',
       judged:
-        'The text of family cursive is in Roboto where web-core has Apple Chancery, and the line whose element is of family fantasy is not raised by Papyrus. The lines are lower by that, so what is below is up to 9px higher. The words, their order, colours, decorations and shadows are the same. After the click the underline of the first three texts is transparent in both: only its shadow shows, about 1px lower here in the third. By the ruling looseLine the line "Explicit solid color" is 1px higher than the engine places it, and before the click the gap in the underline of "Wrapped text" around the first "p" ends 1px earlier.',
+        'The text of family cursive is in the page\'s font where web-core has the system\'s, and the line whose element is of family fantasy is not raised by that font. The lines are lower by that, so what is below is up to 9px higher. The words, their order, colours, decorations and shadows are the same. After the click the underline of the first three texts is transparent in both: only its shadow shows, about 1px lower here in the third. By the ruling looseLine the line "Explicit solid color" is 1px higher than the engine places it, and before the click the gap in the underline of "Wrapped text" around the first "p" ends 1px earlier.',
     }))
   ),
   ...['initial', 'updated'].map((state): AcceptedDifference => ({
     image: `config-css-inheritance-true/${state}/index.png`,
     ruling: 'pixels',
     judged:
-      'The texts of family monospace, fantasy and cursive are in Roboto where web-core has the system fonts of the Mac, so their words are narrower or wider and one line of text stands a few pixels lower. The words, their order, alignment, colours, gradients, decorations and shadows are the same. By the ruling looseLine the line "Explicit solid color" is 1px higher than the engine places it, and before the click the gap in the underline of "Wrapped text" around the first "p" ends 1px earlier.',
+      'The texts of family monospace, fantasy and cursive are in the page\'s font where web-core has the system\'s, so their words are narrower or wider and one line of text stands a few pixels lower. The words, their order, alignment, colours, gradients, decorations and shadows are the same. By the ruling looseLine the line "Explicit solid color" is 1px higher than the engine places it, and before the click the gap in the underline of "Wrapped text" around the first "p" ends 1px earlier.',
   })),
 ];
 

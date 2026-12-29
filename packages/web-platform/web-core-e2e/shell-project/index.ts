@@ -1,14 +1,25 @@
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import './index.css';
 
+// The tag of the runtime's element, which `fixtures.ts` sets in every page of the
+// specs it is for.
+const viewTag = globalThis.lynxViewTag ?? 'lynx-view';
+const isWebCore = viewTag === 'lynx-view';
+
 export const lynxViewTests = (
   lynxView?: LynxViewElement | undefined,
 ) => {
   if (!lynxView) {
-    lynxView = document.createElement('lynx-view') as LynxViewElement;
+    lynxView = document.createElement(viewTag) as LynxViewElement;
   }
   lynxView.initData = { mockData: 'mockData' };
-  lynxView.setAttribute('height', 'auto');
+  if (!isWebCore && location.search.includes('x-overlay-ng')) {
+    // An overlay of web-core-wasm is as large as its view, so the overlay cards
+    // get a view as tall as the window.
+    lynxView.style.height = '100vh';
+  } else {
+    lynxView.setAttribute('height', 'auto');
+  }
   lynxView.globalProps = { backgroundColor: 'pink' };
   lynxView.addEventListener('error', (e) => {
     console.log(e);
@@ -112,7 +123,7 @@ export const lynxViewTests = (
       };
     }
     if (name === 'bindEvent' && moduleName === 'event_method') {
-      document.querySelector('lynx-view')?.addEventListener('click', () => {
+      document.querySelector(viewTag)?.addEventListener('click', () => {
         dispatchNapiModules('lynx-view');
       });
       return;
@@ -141,9 +152,10 @@ const searchParams = new URLSearchParams(document.location.search);
 if (searchParams.get('enableCDP') === 'true') {
   // Dynamically opt into mocked CDP only when requested so default e2e/lighthouse
   // bundle graphs stay untouched.
-  (globalThis as Record<string, unknown>)['__lynxCDPReady'] = import(
-    '@lynx-js/web-core/cdp'
-  );
+  const webCoreWasmEntry = '/wcw/cdp/index.js';
+  (globalThis as Record<string, unknown>)['__lynxCDPReady'] = isWebCore
+    ? import('@lynx-js/web-core/cdp')
+    : import(/* webpackIgnore: true */ webCoreWasmEntry);
 }
 const casename = searchParams.get('casename');
 const casename2 = searchParams.get('casename2');
@@ -160,7 +172,7 @@ if (casename) {
   }`;
 
   const lynxView = lynxViewTests(
-    document.querySelector('lynx-view') as LynxViewElement | undefined,
+    document.querySelector(viewTag) as LynxViewElement | undefined,
   );
 
   if (casename === 'api-inject-style-rules') {
@@ -214,7 +226,7 @@ if (casename) {
 }
 if (resourceName) {
   const lynxView = lynxViewTests(
-    document.querySelector('lynx-view') as LynxViewElement | undefined,
+    document.querySelector(viewTag) as LynxViewElement | undefined,
   );
   lynxView.setAttribute('url', `/resources/${resourceName}`);
 }

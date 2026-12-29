@@ -3311,6 +3311,9 @@ importers:
       '@lynx-js/web-core':
         specifier: workspace:*
         version: link:../web-core
+      '@lynx-js/web-core-wasm':
+        specifier: workspace:*
+        version: link:../web-core-wasm
       '@lynx-js/web-rsbuild-server-middleware':
         specifier: workspace:*
         version: link:../web-rsbuild-server-middleware
@@ -3326,6 +3329,9 @@ importers:
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
       nyc:
         specifier: ^18.0.0
         version: 18.0.0(supports-color@10.2.2)
@@ -3335,6 +3341,9 @@ importers:
       vitest:
         specifier: ^3.2.7
         version: 3.2.7(@types/debug@4.1.13)(@types/node@26.6.11)(@vitest/ui@3.2.7)(happy-dom@20.14.0)(jiti@2.7.0)(jsdom@31.0.1)(less@4.8.0(supports-color@10.2.2))(lightningcss@1.33.0)(sass-embedded@1.100.0)(sass@1.100.0)(supports-color@10.2.2)(terser@5.48.0)(yaml@2.9.0)
+      woff2-encoder:
+        specifier: ^2.0.0
+        version: 2.0.0
 
   packages/web-platform/web-core-wasm:
     dependencies:
@@ -13524,6 +13533,10 @@ packages:
 
   wildcard@2.0.1:
     resolution: {integrity: sha512-CC1bOL87PIWSBhDcTrdeLo6eGT7mCFtrg0uIJtqJUFyK+eJnzl8A1niH56uu7KMa5XFrtiV+AQuHO3n7DsHnLQ==}
+
+  woff2-encoder@2.0.0:
+    resolution: {integrity: sha512-wH1rcskczCP5+BJABM88aM3hoEX1VUW6U+Ksx/7bmXvctWGqF+O/YQdC6vWQ7lJS7ny21a0MkAqcZyOP2O8CAg==}
+    engines: {node: '>= 18.x'}
 
   word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
@@ -24407,6 +24420,8 @@ snapshots:
       stackback: 0.0.2
 
   wildcard@2.0.1: {}
+
+  woff2-encoder@2.0.0: {}
 
   word-wrap@1.2.5: {}
 
