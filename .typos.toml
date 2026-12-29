@@ -32,5 +32,7 @@ ba = "ba"
 alog = "alog"
 # `loca` is the tag of the TrueType table of glyph offsets, written by the code that builds a font in memory.
 loca = "loca"
+# `wdth` is the tag of the OpenType width variation axis, written in `font-variation-settings` values.
+wdth = "wdth"
 # Yarn Plug'n'Play
 Pn = "Pn"
