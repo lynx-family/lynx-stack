@@ -57,6 +57,25 @@ test('a wheel sequence of small steps turns one page', () => {
   }
 });
 
+test('a wheel sequence that returns to where it began turns no page', () => {
+  for (
+    const [start, steps] of [
+      [100, [30.3, -30.3]],
+      [200, [-0.7, 0.4, 0.3]],
+      [100, [33.3, 33.3, -66.6]],
+    ] as const
+  ) {
+    const page = pager();
+    page.command(place(start));
+    for (const step of steps) {
+      page.wheel(0, step);
+      page.now += 0.05;
+      page.machine.advance(page.now);
+    }
+    expectClose(page.run(), start);
+  }
+});
+
 test('a wheel sequence settles nearest to where it ended', () => {
   for (
     const [total, landing] of [[230, 200], [270, 300], [900, 500]] as const

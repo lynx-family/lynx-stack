@@ -70,6 +70,14 @@ test('a directed scroll does not return while a position lies further', () => {
   expect(settleDirected(near, 20, 10, 99)).toBe(0);
 });
 
+test('a directed scroll that ends where it started has no direction', () => {
+  const table = mandatory(...THREE);
+  expect(settleDirected(table, 100, 100 + 1e-13, 99)).toBe(100);
+  expect(settleDirected(table, 100, 100 - 1e-13, 99)).toBe(100);
+  expect(settleDirected(table, 100, 100.02, 99)).toBe(200);
+  expect(settleDirected(table, 100, 99.98, 99)).toBe(0);
+});
+
 test('a start within half a pixel of a position stands on it', () => {
   const table = mandatory(point(0), stop(100.3), point(200));
   expect(settle(table, 100, 190, 0)).toBe(200);

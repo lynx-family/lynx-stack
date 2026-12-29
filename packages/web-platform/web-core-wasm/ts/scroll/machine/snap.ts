@@ -16,6 +16,11 @@
 // position by less than a pixel, so a start that close to a position counts as
 // standing on it.
 //
+// The direction of a scroll is the sign of the way from its start to its end. A
+// sequence of steps that returns to its start leaves the rounding of its sums
+// there, so a way shorter than a hundredth of a pixel is no direction, and the
+// scroll settles on the nearest position.
+//
 // A circular axis's positions repeat every period, and are given within one. The
 // choice moves the query into one period and searches it and its two neighbours,
 // so its work does not depend on how far the offset is.
@@ -25,6 +30,8 @@ import { clamp } from './area.ts';
 const PROXIMITY_RATIO = 1 / 3;
 
 const SNAPPED_TOLERANCE = 0.5;
+
+const DIRECTION_TOLERANCE = 0.01;
 
 /** The offsets from `min` to `max` are snapped; `stop` for `scroll-snap-stop: always`. */
 export interface SnapPoint {
@@ -154,8 +161,8 @@ export function settleDirected(
   extent: number,
 ): number {
   const settled = settle(table, start, end, extent);
-  const forward = end > start;
-  const backward = end < start;
+  const forward = end - start > DIRECTION_TOLERANCE;
+  const backward = end - start < -DIRECTION_TOLERANCE;
   const from = seated(table, start);
   if (!((forward && settled <= from) || (backward && settled >= from))) {
     return settled;
