@@ -8,6 +8,8 @@
   "include": [
     "./tests/**/*.ts",
     "./shell-project/**/*.ts",
+    "./accepted-differences.ts",
+    "./fixtures.ts",
   ],
   "references": [
     { "path": "../web-core" },
