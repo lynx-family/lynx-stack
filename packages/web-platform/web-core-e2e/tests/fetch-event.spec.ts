@@ -1,7 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { expect, test } from '@lynx-js/playwright-fixtures';
+import { expect, isWebCoreWasm, test } from '../fixtures.js';
 import type { Page } from '@playwright/test';
 import type { LynxFetchEvent } from '@lynx-js/web-core/client';
 
@@ -76,8 +76,12 @@ test.describe('lynx-view fetch event', () => {
     await page.goto('/?casename=fetch-event-alias', { waitUntil: 'load' });
 
     await expect(page.locator('#target')).toHaveCSS('background-color', pink);
-    expect(await page.evaluate(() => globalThis.bodyChunksPosted))
-      .toBeGreaterThan(0);
+    // That the body goes through a port in chunks is how web-core reaches its
+    // decode Worker; web-core-wasm reads it on the page's thread.
+    if (!isWebCoreWasm(test.info())) {
+      expect(await page.evaluate(() => globalThis.bodyChunksPosted))
+        .toBeGreaterThan(0);
+    }
   });
 
   test('answers the external bundles of the view', async ({ page }) => {
