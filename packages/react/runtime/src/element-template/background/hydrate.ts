@@ -726,14 +726,15 @@ function hydrateAttributeSlots(
     // Native serialization and background preparation may represent an absent slot differently.
     const beforeValue = beforeSlots[slotIndex] ?? null;
     const afterValue = afterSlots[slotIndex] ?? null;
+    const kind = slotKinds?.get(slotIndex);
     if (
-      !shouldForceMainThreadHydrateSlot(slotKinds?.get(slotIndex), afterValue, ownerDocument)
+      !shouldForceMainThreadHydrateSlot(kind, afterValue, ownerDocument)
       && isDirectOrDeepEqual(beforeValue, afterValue)
     ) {
       continue;
     }
     ops.push(
-      getAttributeSlotUpdateOp(templateType, slotIndex),
+      getAttributeSlotUpdateOp(kind),
       handleId,
       slotIndex,
       afterValue,

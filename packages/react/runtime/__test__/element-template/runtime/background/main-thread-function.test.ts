@@ -63,15 +63,14 @@ describe('ElementTemplate runOnMainThread', () => {
 
     const promise = runOnMainThread(worklet as unknown as (value: string) => string)('hello');
 
-    expect(dispatchSpy).toHaveBeenCalledWith({
-      type: WorkletEvents.runWorkletCtx,
-      data: JSON.stringify({
-        worklet,
-        params: ['hello'],
-        resolveId: 1,
-        reloadVersion: 0,
-      }),
+    const sent = dispatchSpy.mock.calls.find(([event]) => event.type === WorkletEvents.runWorkletCtx)![0];
+    expect(JSON.parse(sent.data)).toEqual({
+      worklet: { ...worklet, _execId: expect.any(Number) },
+      params: ['hello'],
+      resolveId: 1,
+      reloadVersion: 0,
     });
+    expect(worklet).not.toHaveProperty('_execId');
 
     envManager.switchToMainThread();
     lynx.getJSContext().dispatchEvent({
@@ -98,7 +97,7 @@ describe('ElementTemplate runOnMainThread', () => {
     }));
     expect(takeDelayedRunOnMainThreadData()).toEqual([
       {
-        worklet,
+        worklet: { ...worklet, _execId: expect.any(Number) },
         params: ['hello'],
         resolveId: 1,
       },
@@ -212,20 +211,20 @@ describe('ElementTemplate runOnMainThread', () => {
 
     root.render(createElement(App, null));
 
-    expect(dispatchSpy).toHaveBeenCalledWith({
-      type: WorkletEvents.runWorkletCtx,
-      data: JSON.stringify({
-        worklet,
-        params: ['from-layout-effect'],
-        resolveId: 1,
-        reloadVersion: 0,
-      }),
+    const sent = dispatchSpy.mock.calls.find(([event]) => event.type === WorkletEvents.runWorkletCtx)![0];
+    expect(JSON.parse(sent.data)).toEqual({
+      worklet: { ...worklet, _execId: expect.any(Number) },
+      params: ['from-layout-effect'],
+      resolveId: 1,
+      reloadVersion: 0,
     });
+    expect(worklet).not.toHaveProperty('_execId');
     expect(takeDelayedRunOnMainThreadData()).toEqual([]);
   });
 
   it('registers background function handles inside main-thread function ctx', () => {
     pageElementTemplateRoot.hydrated = true;
+    const dispatch = vi.spyOn(lynx.getCoreContext(), 'dispatchEvent');
     const worklet = {
       _wkltId: 'with-background-function',
       _jsFn: {
@@ -238,7 +237,9 @@ describe('ElementTemplate runOnMainThread', () => {
 
     void runOnMainThread(worklet as unknown as () => void)();
 
-    expect(worklet._execId).toEqual(expect.any(Number));
+    const sent = JSON.parse(dispatch.mock.calls.at(-1)![0].data);
+    expect(sent.worklet._execId).toEqual(expect.any(Number));
+    expect(worklet).not.toHaveProperty('_execId');
   });
 
   it('clears the return listener when background function runtime resets', () => {
@@ -260,7 +261,7 @@ describe('ElementTemplate runOnMainThread', () => {
     void runOnMainThread(worklet as unknown as () => void)();
     expect(takeDelayedRunOnMainThreadData()).toEqual([
       {
-        worklet,
+        worklet: { ...worklet, _execId: expect.any(Number) },
         params: [],
         resolveId: 1,
       },

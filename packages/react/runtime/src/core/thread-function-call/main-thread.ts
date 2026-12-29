@@ -9,10 +9,10 @@ import { onFunctionCall } from './return-value.js';
 import { WorkletEvents } from '../../worklet-runtime/bindings/events.js';
 import type { RunWorkletCtxData } from '../../worklet-runtime/bindings/events.js';
 import type { Worklet } from '../../worklet-runtime/bindings/types.js';
-import { registerBackgroundFunctionCtx } from '../background-function/run-on-background.js';
+import { registerBackgroundFunctionCtx, serializeWorklets } from '../background-function/run-on-background.js';
 import { isMainThreadFunction } from '../main-thread-function.js';
 import { isMtsEnabled } from '../mts-capability.js';
-import { sendReloadScopedMessage } from '../reload-scoped-event.js';
+import { getReloadVersion } from '../reload-version.js';
 import { isRuntimeDestroyed } from '../runtime-destroy.js';
 import { isSdkVersionGt } from '../version.js';
 
@@ -52,8 +52,7 @@ export function createRunOnMainThread(
     return async (...params: Parameters<Fn>): Promise<R> => {
       return new Promise((resolve) => {
         if (isRuntimeDestroyed(page)) return;
-        const worklet = fn as unknown as Worklet;
-        prepareMainThreadFunctionCtx(worklet);
+        const worklet = prepareMainThreadFunctionCtx(fn as unknown as Worklet);
         const data = {
           worklet,
           params,
@@ -75,15 +74,20 @@ function isRunOnBackgroundSupported(): boolean {
   return isSdkVersionGt(2, 15);
 }
 
-function prepareMainThreadFunctionCtx(worklet: unknown): void {
+function prepareMainThreadFunctionCtx(worklet: Worklet): Worklet {
   if (isMainThreadFunction(worklet) && isRunOnBackgroundSupported()) {
+    worklet = Object.assign({}, worklet);
     registerBackgroundFunctionCtx(worklet);
   }
+  return worklet;
 }
 
 function dispatchRunOnMainThreadEvent(data: RunWorkletCtxData, page: BTSPageRuntime | undefined): void {
   /* v8 ignore next */
   if (__JS__) {
-    sendReloadScopedMessage(page!.sendMessage, WorkletEvents.runWorkletCtx, data);
+    page!.sendMessage(
+      WorkletEvents.runWorkletCtx,
+      serializeWorklets({ ...data, reloadVersion: getReloadVersion() }),
+    );
   }
 }

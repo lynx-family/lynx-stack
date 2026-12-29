@@ -25,10 +25,10 @@ export function renderSnapshotRoot(ui, container) {
 
   lynxTestingEnv.switchToBackgroundThread();
   const backgroundRoot = createBackgroundSnapshotRoot({
-    dispatchPatch({ patchList, patchOptions }, onApplied) {
+    dispatchPatch({ data, patchOptions }, onApplied) {
       lynx.getNativeApp().callLepusMethod(
         LifecycleConstant.patchUpdate,
-        { data: JSON.stringify(patchList), patchOptions },
+        { data, patchOptions },
         onApplied,
       );
     },
