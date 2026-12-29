@@ -21,7 +21,9 @@
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock"
       ],
-      "outputs": ["binary/**"]
+      "outputs": ["binary/**"],
+      // stylo's build script runs the Python this names, if it is set.
+      "passThroughEnv": ["PYTHON3"]
     },
     "build": {
       "dependsOn": ["^build", "build:wasm"],
