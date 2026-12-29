@@ -23,6 +23,7 @@
 use core::fmt::Debug;
 use core::hash::{Hash, Hasher};
 
+use stylo::Atom;
 use stylo::values::computed::FontStyle;
 use stylo::values::computed::font::{FontFamily, SingleFontFamily};
 
@@ -113,12 +114,16 @@ impl Hash for FontDescription {
   }
 }
 
+pub(crate) fn family_names(family: &FontFamily) -> impl Iterator<Item = &Atom> {
+  family.families.iter().filter_map(|single| match single {
+    SingleFontFamily::FamilyName(named) => Some(&named.name),
+    SingleFontFamily::Generic(_) => None,
+  })
+}
+
 pub(crate) fn names_any(family: &FontFamily, families: &[&str]) -> bool {
-  family.families.iter().any(|single| match single {
-    SingleFontFamily::FamilyName(named) => {
-      let named: &str = &named.name;
-      families.iter().any(|name| named.eq_ignore_ascii_case(name))
-    }
-    SingleFontFamily::Generic(_) => false,
+  family_names(family).any(|named| {
+    let named: &str = named;
+    families.iter().any(|name| named.eq_ignore_ascii_case(name))
   })
 }

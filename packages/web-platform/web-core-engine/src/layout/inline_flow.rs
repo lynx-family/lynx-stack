@@ -80,6 +80,10 @@ impl InlineFlowStore {
     self.flow.has_committed().then_some(&self.flow)
   }
 
+  pub(crate) fn families(&self) -> impl Iterator<Item = &FontFamily> {
+    self.flow.families().chain(&self.aligned_by)
+  }
+
   pub(crate) fn fonts_changed(&mut self, families: &[&str]) -> bool {
     self.flow.fonts_changed(families)
       || self
@@ -494,6 +498,7 @@ fn refresh(
     store.aligned_by = aligned_by;
     store.dirty = false;
   }
+  state.file_text_families(element);
   Refreshed { atoms, out_of_flow }
 }
 
@@ -1944,5 +1949,65 @@ mod tests {
     assert_eq!(doc.layout_cache_is_empty(p), Some(true));
     doc.layout();
     assert_eq!(doc.inline_flow(custom).unwrap().size().width, 40.0);
+  }
+
+  #[test]
+  fn a_font_change_reaches_the_paragraphs_that_name_the_family_and_no_other() {
+    let (measurer, ems) = Arriving::new("Arriving");
+    let (mut doc, first) = flow_page_measured_by(Box::new(measurer), 300.0, "");
+    text(&mut doc, first, "aa");
+    let root = doc.document_element().id();
+    let mut paragraph = |family: &str| {
+      let p = element(&mut doc, root, "p");
+      doc.set_inline_style(p, &format!("font-family: {family};"));
+      text(&mut doc, p, "aa");
+      p
+    };
+    let stays = paragraph("Other, ARRIVING");
+    let leaves = paragraph("Arriving");
+    let goes = paragraph("Arriving");
+    let joins = paragraph("Other");
+    doc.layout();
+    let filed = |doc: &Document, family| doc.layout_state().text_families.filed_under(family);
+    assert_eq!((filed(&doc, "arriving"), filed(&doc, "other")), (3, 2));
+
+    doc.set_inline_style(leaves, "font-family: Other;");
+    doc.set_inline_style(joins, "font-family: Arriving;");
+    doc.drop_element(goes);
+    doc.layout();
+    assert_eq!((filed(&doc, "arriving"), filed(&doc, "other")), (4, 3));
+
+    ems.set(2.0);
+    doc.fonts_changed(&["Arriving", "arriving"]);
+    let laid_out_again = [first, stays, leaves, joins].map(|p| doc.layout_cache_is_empty(p));
+    assert_eq!(
+      laid_out_again,
+      [Some(false), Some(true), Some(false), Some(true)]
+    );
+    assert_eq!((filed(&doc, "arriving"), filed(&doc, "other")), (2, 3));
+    doc.layout();
+    let width = |p| doc.inline_flow(p).expect("a flow").size().width;
+    assert_eq!(
+      [first, stays, leaves, joins].map(width),
+      [20.0, 40.0, 20.0, 40.0]
+    );
+
+    doc.fonts_changed(&["Third"]);
+    assert_eq!(doc.layout_cache_is_empty(stays), Some(false));
+  }
+
+  #[test]
+  fn paragraphs_that_come_and_go_leave_no_growing_list_of_families() {
+    let (mut doc, p) = flow_page(300.0, "p { font-family: Named; }");
+    text(&mut doc, p, "aa");
+    let root = doc.document_element().id();
+    for _ in 0..20 {
+      let p = element(&mut doc, root, "p");
+      text(&mut doc, p, "aa");
+      doc.layout();
+      doc.drop_element(p);
+    }
+    let filed = doc.layout_state().text_families.filed_under("named");
+    assert!(filed <= 4, "{filed} entries");
   }
 }

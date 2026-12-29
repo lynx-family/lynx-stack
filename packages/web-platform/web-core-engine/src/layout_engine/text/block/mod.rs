@@ -32,6 +32,8 @@ use std::rc::Rc;
 pub use style::{BlockStyle, TextOverflow};
 use truncate::{CutPlan, OverflowCut, Tail};
 
+use stylo::values::computed::font::FontFamily;
+
 use super::measured::{
   BaseDirection, Content, FIT_SLACK, ItemKind, LaidOut, LineRequest, MeasuredLines,
   MeasuredParagraph, Measures, NaturalLine, Root, StyledRun, names_any, small,
@@ -230,13 +232,16 @@ impl TextBlock {
       .collect()
   }
 
+  pub(crate) fn families(&self) -> impl Iterator<Item = &FontFamily> {
+    self
+      .paragraph
+      .styles()
+      .chain(self.truncation_styles())
+      .map(|style| &style.font_family)
+  }
+
   pub fn fonts_changed(&mut self, families: &[&str]) -> bool {
-    let named = families.is_empty()
-      || self
-        .paragraph
-        .styles()
-        .chain(self.truncation_styles())
-        .any(|style| names_any(&style.font_family, families));
+    let named = families.is_empty() || self.families().any(|family| names_any(family, families));
     if named {
       self.paragraph.forget_fonts();
       if let Some(part) = &mut self.truncation {

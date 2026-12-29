@@ -31,6 +31,7 @@ pub(crate) mod paragraph;
 pub(crate) mod relevance;
 mod style;
 pub(crate) mod text_block;
+pub(crate) mod text_families;
 mod text_paint;
 mod text_runs;
 
@@ -292,15 +293,20 @@ impl Document {
       return;
     };
     context.fonts_changed(families);
-    let mut changed = Vec::new();
-    for id in tree.ids() {
-      if state
+    let mut changed: Vec<NodeId> = if families.is_empty() {
+      tree.ids().collect()
+    } else {
+      state
+        .text_naming(families)
+        .into_iter()
+        .filter_map(|key| tree.id_at_arena_key(key))
+        .collect()
+    };
+    changed.retain(|&id| {
+      state
         .text_store_mut(id)
         .is_some_and(|store| store.fonts_changed(families))
-      {
-        changed.push(id);
-      }
-    }
+    });
     for id in changed {
       self.invalidate_layout(id);
     }

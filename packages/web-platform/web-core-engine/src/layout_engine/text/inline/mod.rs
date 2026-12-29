@@ -35,6 +35,7 @@ use core::fmt;
 use core::ops::Range;
 use std::rc::Rc;
 use std::sync::OnceLock;
+use stylo::values::computed::font::FontFamily;
 
 pub use boxes::InlineEdges;
 use boxes::{BoxSpec, InlineBoxes};
@@ -219,13 +220,16 @@ impl InlineFlow {
     }
   }
 
+  pub(crate) fn families(&self) -> impl Iterator<Item = &FontFamily> {
+    self
+      .paragraph
+      .styles()
+      .chain(self.boxes.specs.iter().map(|spec| &spec.style))
+      .map(|style| &style.font_family)
+  }
+
   pub fn fonts_changed(&mut self, families: &[&str]) -> bool {
-    let named = families.is_empty()
-      || self
-        .paragraph
-        .styles()
-        .chain(self.boxes.specs.iter().map(|spec| &spec.style))
-        .any(|style| names_any(&style.font_family, families));
+    let named = families.is_empty() || self.families().any(|family| names_any(family, families));
     if named {
       self.paragraph.forget_fonts();
       self.memo.forget();

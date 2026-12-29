@@ -16,4 +16,4 @@ pub mod paragraph;
 pub use context::TextContext;
 pub(crate) use context::needs_no_glyph;
 pub use measured::TextMeasurer;
-pub(crate) use measured::{Affinity, Caret, LaidOut, names_any};
+pub(crate) use measured::{Affinity, Caret, LaidOut, family_names, names_any};

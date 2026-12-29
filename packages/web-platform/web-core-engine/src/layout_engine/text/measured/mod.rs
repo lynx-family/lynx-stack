@@ -49,8 +49,8 @@ pub(crate) use caret::{Affinity, Caret};
 pub(in crate::layout_engine::text) use content::{
   Content, Edge, EdgeSide, OBJECT_LEN, StyledRun, small,
 };
-pub(crate) use font::names_any;
 pub use font::{FontDescription, FontMetrics, FontSlant, TextMeasurer};
+pub(crate) use font::{family_names, names_any};
 pub(in crate::layout_engine::text) use line::{
   ContentWidths, ItemKind, LineRequest, MeasuredItem, MeasuredLines,
 };

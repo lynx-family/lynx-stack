@@ -23,7 +23,7 @@ use crate::layout_engine::text::inline::{InlineEdges, InlineFlow, InlineFragment
 use crate::layout_engine::text::paragraph::{
   Direction, OffsetMap, RunStyle, TextSecurity, WhiteSpaceCollapse,
 };
-use crate::layout_engine::text::{LaidOut, TextContext};
+use crate::layout_engine::text::{LaidOut, TextContext, names_any};
 use crate::layout_engine::tree::AvailableSpace;
 use stylo::properties::ComputedValues;
 use stylo::values::computed::{Content, ContentItem};
@@ -33,6 +33,7 @@ use crate::layout::style::{
   DisplayMode, StyleView, TextRunView, box_parent, display_mode, inline_style_of,
 };
 use crate::layout::text_block::{Atom, TextBlockStore, inline_scopes, out_of_flow};
+use crate::layout::text_families::TextFamilies;
 use crate::tree::document::{DocumentLayoutState, NodeId, NodeSlot, TreeArenas};
 use crate::tree::node::Node;
 
@@ -87,6 +88,30 @@ impl TextStore {
     match self {
       Self::Block(store) => store.dirty = true,
       Self::Flow(store) => store.dirty = true,
+    }
+  }
+
+  pub(crate) fn file_families(&self, paragraph: usize, families: &mut TextFamilies) {
+    let mut filed = None;
+    let mut file = |family| {
+      if filed != Some(family) {
+        families.file(paragraph, family);
+        filed = Some(family);
+      }
+    };
+    match self {
+      Self::Block(store) => store.block.families().for_each(&mut file),
+      Self::Flow(store) => store.families().for_each(&mut file),
+    }
+  }
+
+  pub(crate) fn names_family(&self, name: &str) -> bool {
+    match self {
+      Self::Block(store) => store
+        .block
+        .families()
+        .any(|family| names_any(family, &[name])),
+      Self::Flow(store) => store.families().any(|family| names_any(family, &[name])),
     }
   }
 

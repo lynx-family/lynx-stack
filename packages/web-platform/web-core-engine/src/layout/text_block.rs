@@ -310,6 +310,7 @@ pub(crate) fn refresh(
     store.atoms.clone_from(&atoms);
     store.dirty = false;
   }
+  state.file_text_families(element);
   atoms
 }
 

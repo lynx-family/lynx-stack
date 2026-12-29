@@ -39,6 +39,7 @@ use crate::layout::committed_box::{CommittedBox, CommittedBoxTable};
 use crate::layout::paragraph::TextStore;
 use crate::layout::relevance::{Freshness, Relevance, RelevanceTable};
 use crate::layout::text_block::TextBlockStore;
+use crate::layout::text_families::TextFamilies;
 use crate::observe::Observation;
 use crate::scroll::motion::ScrollMotion;
 use crate::tree::anonymous::AnonymousBoxes;
@@ -636,6 +637,7 @@ pub(crate) struct DocumentLayoutState {
   entries: Vec<NodeLayoutState>,
   vacant: NodeLayoutState,
   text_context: Option<TextContext>,
+  pub(crate) text_families: TextFamilies,
   probed_text: Vec<NodeId>,
   protected_editing_host: Option<NodeId>,
   interleaves_containers: bool,
@@ -678,6 +680,7 @@ impl DocumentLayoutState {
       entries: Vec::new(),
       vacant: NodeLayoutState::default(),
       text_context: None,
+      text_families: TextFamilies::default(),
       probed_text: Vec::new(),
       protected_editing_host: None,
       interleaves_containers: false,
@@ -873,6 +876,7 @@ impl DocumentLayoutState {
       entries,
       vacant: _,
       text_context,
+      text_families: _,
       probed_text: _,
       protected_editing_host: _,
       interleaves_containers: _,
@@ -907,6 +911,31 @@ impl DocumentLayoutState {
     self.entries[at].text.as_deref_mut()
   }
 
+  pub(crate) fn file_text_families(&mut self, slot: NodeId) {
+    let Some(at) = self.entry_of(slot) else {
+      return;
+    };
+    if let Some(store) = &self.entries[at].text {
+      store.file_families(slot.arena_key(), &mut self.text_families);
+    }
+  }
+
+  pub(crate) fn text_naming(&mut self, families: &[&str]) -> Vec<usize> {
+    let Self {
+      index,
+      entries,
+      text_families,
+      ..
+    } = self;
+    text_families.naming(families, |key, name| {
+      index
+        .get(key)
+        .and_then(|&at| entries.get(at as usize))
+        .and_then(|entry| entry.text.as_deref())
+        .is_some_and(|store| store.names_family(name))
+    })
+  }
+
   pub(crate) fn mark_text_dirty(&mut self, slot: NodeId) {
     if let Some(store) = self.text_store_mut(slot) {
       store.mark_dirty();
@@ -930,6 +959,7 @@ impl DocumentLayoutState {
       entries,
       vacant: _,
       text_context,
+      text_families: _,
       probed_text: _,
       protected_editing_host: _,
       interleaves_containers: _,
