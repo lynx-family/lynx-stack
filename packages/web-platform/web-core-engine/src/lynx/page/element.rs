@@ -22,7 +22,9 @@
 //!
 //! The bodies that change the tree in several steps (`replace_element`,
 //! `append_elements`, `replace_elements`, `drop_element`) validate every
-//! argument before the first change.
+//! argument before the first change. `replace_elements` is a removal of the
+//! old elements but the first and `ChildNode.replaceWith` on that one, so a
+//! new element may be an old one, the first included.
 //!
 //! The members a list's lazy cells are built with are here whole
 //! (`create_placeholders`, `release_placeholder`, `scroll_relevance_span`):
@@ -421,15 +423,28 @@ pub fn replace_elements(
   validate_live_element(document, function, actual_parent)?;
   for &child in new_ids {
     validate_live_element(document, function, child)?;
-    validate_insert(document, function, actual_parent, child, Some(first))?;
+    let reference = Some(first).filter(|&reference| reference != child);
+    validate_insert(document, function, actual_parent, child, reference)?;
   }
   for &old in &old_ids[1..] {
     document.remove_element(old);
   }
-  for &child in new_ids {
-    document.insert_before(actual_parent, child, Some(first));
+  let kept: FxHashSet<NodeId> = new_ids.iter().copied().collect();
+  let mut reference = Some(first);
+  while let Some(sibling) = reference
+    && kept.contains(&sibling)
+  {
+    reference = document
+      .get(sibling)
+      .and_then(Node::next_sibling)
+      .map(Node::id);
   }
-  document.remove_element(first);
+  for &child in new_ids {
+    document.insert_before(actual_parent, child, reference);
+  }
+  if !kept.contains(&first) {
+    document.remove_element(first);
+  }
   Ok(Some(actual_parent))
 }
 
@@ -607,4 +622,59 @@ fn child_position(position: f64, children: usize) -> Option<usize> {
   )]
   let index = position as usize;
   within.then_some(index)
+}
+
+#[cfg(test)]
+mod tests {
+  use crate::link::NodeId;
+  use crate::lynx::test_support::{child, document, element_under};
+
+  #[test]
+  fn a_replacement_may_keep_old_elements() {
+    let cases: [(&[usize], &[usize], &[usize]); 9] = [
+      (&[3, 2, 1], &[1, 2, 3], &[0, 3, 2, 1, 4]),
+      (&[1, 5], &[1, 2, 3], &[0, 1, 5, 4]),
+      (&[1, 2, 3], &[1, 2, 3], &[0, 1, 2, 3, 4]),
+      (&[5, 3], &[1, 2, 3], &[0, 5, 3, 4]),
+      (&[2, 1], &[1], &[0, 2, 1, 3, 4]),
+      (&[4, 1], &[1], &[0, 4, 1, 2, 3]),
+      (&[2], &[3, 1], &[0, 2, 4]),
+      (&[4], &[4], &[0, 1, 2, 3, 4]),
+      (&[], &[1, 2], &[0, 3, 4]),
+    ];
+    for (new, old, expected) in cases {
+      let mut document = document();
+      let parent = child(&mut document, "view", "");
+      let mut nodes: Vec<NodeId> = (0..5)
+        .map(|_| element_under(&mut document, parent, "view", ""))
+        .collect();
+      nodes.push(document.create_element("view"));
+      let ids = |numbers: &[usize]| -> Vec<NodeId> {
+        numbers.iter().map(|&number| nodes[number]).collect()
+      };
+      assert_eq!(
+        super::replace_elements(&mut document, "f", &ids(new), &ids(old)),
+        Ok(Some(parent)),
+        "{new:?} for {old:?}"
+      );
+      assert_eq!(
+        document.get(parent).unwrap().child_ids(),
+        ids(expected),
+        "{new:?} for {old:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_refused_replacement_changes_nothing() {
+    let mut document = document();
+    let parent = child(&mut document, "view", "");
+    let nodes = [(); 2].map(|()| element_under(&mut document, parent, "view", ""));
+    let refused = super::replace_elements(&mut document, "f", &[nodes[0], parent], &nodes);
+    assert_eq!(
+      refused,
+      Err("f cannot create an element-tree cycle".to_owned())
+    );
+    assert_eq!(document.get(parent).unwrap().child_ids(), nodes);
+  }
 }
