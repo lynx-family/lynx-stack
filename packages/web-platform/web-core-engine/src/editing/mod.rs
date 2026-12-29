@@ -41,7 +41,7 @@
 //! one task per set flag.
 //!
 //! A new value cannot be addressed in the old layout, so its selection stays
-//! offsets into the value until the next layout pass places it. The
+//! offsets into the value until a layout that shows the value places it. The
 //! paragraph's bytes are not the value's, so every conversion goes through the
 //! paragraph's source map, and a command that must measure where the layout
 //! does not show the value (past a truncation cut) is refused. An empty host
@@ -641,10 +641,15 @@ impl Document {
     let value = self.session_text(session);
     let (selection, pending) = match self.session_paragraph(session) {
       Some(paragraph) => match session.pending {
-        Some(bytes) => match paragraph.place(&value, bytes) {
-          Some(placed) => (placed, None),
-          None => (session.selection, Some(bytes)),
-        },
+        Some(bytes) => {
+          let placed = paragraph
+            .shows_value
+            .then(|| paragraph.place(&value, bytes));
+          match placed.flatten() {
+            Some(placed) => (placed, None),
+            None => (session.selection, Some(bytes)),
+          }
+        }
         None => (session.selection.refresh(paragraph.layout), None),
       },
       None => (

@@ -720,6 +720,32 @@ fn a_collapsed_run_keeps_the_value_and_maps_the_selection_onto_its_emitted_byte(
 }
 
 #[test]
+fn a_selection_stays_while_an_element_child_s_text_is_in_the_paragraph() {
+  let (mut doc, host) = host_in(Kind::Text, &["ab"], 200.0);
+  crate::test_common::define_lynx_text(&mut doc, "inline-text");
+  let nested = doc.create_element("inline-text");
+  let text = doc.create_text_node("cd");
+  doc.append_child(nested, text);
+  doc.append_child(host, nested);
+  doc.layout();
+  assert!(!doc.editable_paragraph(host).unwrap().shows_value);
+  assert!(doc.apply_editing(&Command::SetSelection { range: 0..1 }));
+  doc.layout();
+  assert_eq!(selection(&doc), 0..1);
+  let point = Command::SelectFromPoint {
+    point: Point2D::new(36.0, 5.0),
+    extend: false,
+  };
+  assert!(!doc.apply_editing(&point), "refused");
+  assert_eq!(selection(&doc), 0..1);
+
+  doc.remove_element(nested);
+  doc.layout();
+  assert_eq!(selection(&doc), 0..1);
+  assert!(doc.apply_editing(&point));
+}
+
+#[test]
 fn a_host_with_no_paragraph_is_selected_on_value_offsets() {
   let (mut doc, host) = host_in(Kind::View, &["  "], 200.0);
   assert_eq!(doc.paragraph_node_of(host), None, "white space only");
