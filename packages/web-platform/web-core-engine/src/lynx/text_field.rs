@@ -576,24 +576,33 @@ impl TextField {
         .paragraph_line_count(editor)
         .is_some_and(|count| count <= limit)
     };
-    let prefixes: Vec<usize> = inserted
-      .chars()
-      .scan(0, |length, character| {
-        let before = *length;
-        *length += character.len_utf16();
-        Some(before)
-      })
+    let mut kept = 0;
+    let prefixes: Vec<(usize, bool)> = std::iter::once((0, false))
+      .chain(inserted.chars().map(|character| {
+        kept += character.len_utf16();
+        (kept, character.is_whitespace())
+      }))
       .collect();
-    let (mut low, mut high) = (0, prefixes.len() - 1);
-    while low < high {
-      let middle = (low + high).div_ceil(2);
-      if fits(document, prefixes[middle]) {
-        low = middle;
-      } else {
-        high = middle - 1;
+    let last = prefixes.len() - 2;
+    let search = |document: &mut LynxDocument, mut low: usize| {
+      let mut high = last;
+      while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(document, prefixes[middle].0) {
+          low = middle;
+        } else {
+          high = middle - 1;
+        }
       }
+      low
+    };
+    let mut best = search(document, 0);
+    while let Some(next) = (best + 1..=last).find(|&at| prefixes[at].1)
+      && fits(document, prefixes[next].0)
+    {
+      best = search(document, next);
     }
-    let (value, caret) = fix.keeping(prefixes[low]);
+    let (value, caret) = fix.keeping(prefixes[best].0);
     document.set_host_value(editor, &value, caret..caret);
   }
 
@@ -1685,6 +1694,31 @@ mod tests {
     document.remove_attribute(field, "maxlines");
     edit(&mut document, Edit::Insert("d\ne".to_owned()));
     assert_eq!(value(&document, field), "a\nb\nd\ne");
+  }
+
+  #[test]
+  fn maxlines_keeps_a_longer_prefix_that_takes_fewer_lines() {
+    let narrow = || {
+      let (mut document, _, field) = make("x-textarea", &[("maxlines", "2")]);
+      document.write_style(
+        field,
+        "width: 70px; height: 40px; padding: 5px; font-family: Ahem; font-size: 10px; \
+             line-height: 10px",
+      );
+      (document, field)
+    };
+    let (mut document, field) = narrow();
+    document.set_attribute(field, "value", "aa yyyyyy");
+    focus(&mut document, field);
+    edit(&mut document, Edit::Select(3..3));
+    edit(&mut document, Edit::Insert("x z".to_owned()));
+    assert_eq!(value(&document, field), "aa x yyyyyy");
+    assert_eq!(document.text_input_state().selection, 5..5);
+
+    let (mut document, field) = narrow();
+    focus(&mut document, field);
+    edit(&mut document, Edit::Insert("x".repeat(400)));
+    assert_eq!(value(&document, field), "x".repeat(12));
   }
 
   #[test]
