@@ -1,0 +1,204 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+
+//! The widths and metrics the host has answered.
+//!
+//! Widths are kept per font and string, metrics per font. Every paragraph of a
+//! document shares them, and breaking a paragraph at another width asks the
+//! host only for the strings that width is the first to need.
+//!
+//! [`Measures::prime`] takes every string a caller is about to read and asks
+//! the host for the missing ones, in one call per font; [`Measures::advance`]
+//! then reads them one at a time. A string that was not primed is measured by
+//! itself, so priming decides only the number of calls.
+//!
+//! The strings of whole lines are seldom read again after the text changes, so
+//! a font keeps two generations: when the recent one is full it becomes the
+//! older one, and what is not read from there meanwhile is dropped at the next
+//! turn. A font no paragraph refers to is dropped when their number has
+//! doubled. Both bound the cache for a page whose text or font size changes
+//! without end.
+//!
+//! The maps are behind a `RefCell` because positions inside a run are measured
+//! when a query asks for them, and a query reads the document.
+
+use core::cell::RefCell;
+use std::rc::Rc;
+
+use rustc_hash::FxHashMap;
+use slab::Slab;
+
+use super::font::{FontDescription, FontMetrics, TextMeasurer, names_any};
+
+const GENERATION: usize = 4096;
+
+const FEWEST_FONTS: usize = 64;
+
+#[derive(Debug, Clone)]
+pub struct FontRef {
+  index: usize,
+  description: Rc<FontDescription>,
+}
+
+impl FontRef {
+  #[must_use]
+  pub fn description(&self) -> &FontDescription {
+    &self.description
+  }
+}
+
+#[derive(Debug)]
+pub struct Measures {
+  host: Box<dyn TextMeasurer>,
+  fonts: RefCell<Fonts>,
+}
+
+#[derive(Debug)]
+struct Fonts {
+  by_description: FxHashMap<Rc<FontDescription>, usize>,
+  entries: Slab<FontEntry>,
+  sweep_at: usize,
+}
+
+type Widths = FxHashMap<Box<str>, f32>;
+
+#[derive(Debug)]
+struct FontEntry {
+  description: Rc<FontDescription>,
+  metrics: Option<FontMetrics>,
+  recent: Widths,
+  older: Widths,
+}
+
+impl FontEntry {
+  fn known(&mut self, string: &str) -> Option<f32> {
+    if let Some(&advance) = self.recent.get(string) {
+      return Some(advance);
+    }
+    let (string, advance) = self.older.remove_entry(string)?;
+    self.recent.insert(string, advance);
+    Some(advance)
+  }
+
+  fn make_room(&mut self) {
+    if self.recent.len() >= GENERATION {
+      self.older = core::mem::take(&mut self.recent);
+    }
+  }
+}
+
+impl Fonts {
+  fn sweep(&mut self) {
+    let by_description = &mut self.by_description;
+    self.entries.retain(|_, entry| {
+      let held = Rc::strong_count(&entry.description) > 2;
+      if !held {
+        by_description.remove(&entry.description);
+      }
+      held
+    });
+    self.sweep_at = (self.entries.len() * 2).max(FEWEST_FONTS);
+  }
+}
+
+impl Measures {
+  #[must_use]
+  pub fn new(host: Box<dyn TextMeasurer>) -> Self {
+    Self {
+      host,
+      fonts: RefCell::new(Fonts {
+        by_description: FxHashMap::default(),
+        entries: Slab::new(),
+        sweep_at: FEWEST_FONTS,
+      }),
+    }
+  }
+
+  #[must_use]
+  pub fn font(&self, description: FontDescription) -> FontRef {
+    let mut fonts = self.fonts.borrow_mut();
+    if let Some((description, &index)) = fonts.by_description.get_key_value(&description) {
+      return FontRef {
+        index,
+        description: Rc::clone(description),
+      };
+    }
+    if fonts.entries.len() >= fonts.sweep_at {
+      fonts.sweep();
+    }
+    let description = Rc::new(description);
+    let index = fonts.entries.insert(FontEntry {
+      description: Rc::clone(&description),
+      metrics: None,
+      recent: Widths::default(),
+      older: Widths::default(),
+    });
+    fonts.by_description.insert(Rc::clone(&description), index);
+    FontRef { index, description }
+  }
+
+  #[must_use]
+  pub fn metrics(&self, font: &FontRef) -> FontMetrics {
+    let entry = &mut self.fonts.borrow_mut().entries[font.index];
+    *entry
+      .metrics
+      .get_or_insert_with(|| self.host.metrics(&entry.description))
+  }
+
+  pub fn prime(&self, wanted: &mut Vec<(&FontRef, &str)>) {
+    wanted.sort_by_key(|(font, _)| font.index);
+    let mut fonts = self.fonts.borrow_mut();
+    let mut missing: Vec<&str> = Vec::new();
+    for group in wanted.chunk_by(|a, b| a.0.index == b.0.index) {
+      let entry = &mut fonts.entries[group[0].0.index];
+      entry.make_room();
+      missing.clear();
+      for &(_, string) in group {
+        if !string.is_empty() && entry.known(string).is_none() {
+          entry.recent.insert(string.into(), 0.0);
+          missing.push(string);
+        }
+      }
+      if missing.is_empty() {
+        continue;
+      }
+      let mut advances = vec![0.0; missing.len()];
+      self
+        .host
+        .advances(&entry.description, &missing, &mut advances);
+      for (&string, advance) in missing.iter().zip(advances) {
+        entry.recent.insert(string.into(), advance);
+      }
+    }
+    wanted.clear();
+  }
+
+  #[must_use]
+  pub fn advance(&self, font: &FontRef, string: &str) -> f32 {
+    if string.is_empty() {
+      return 0.0;
+    }
+    let entry = &mut self.fonts.borrow_mut().entries[font.index];
+    if let Some(advance) = entry.known(string) {
+      return advance;
+    }
+    let mut advance = [0.0];
+    self
+      .host
+      .advances(&entry.description, &[string], &mut advance);
+    entry.make_room();
+    entry.recent.insert(string.into(), advance[0]);
+    advance[0]
+  }
+
+  pub fn forget_families(&self, families: &[&str]) {
+    for (_, entry) in &mut self.fonts.borrow_mut().entries {
+      if names_any(&entry.description.family, families) {
+        entry.metrics = None;
+        entry.recent.clear();
+        entry.older.clear();
+      }
+    }
+  }
+}

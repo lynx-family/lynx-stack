@@ -12,6 +12,8 @@ mod covered;
 mod faces;
 mod font;
 pub mod inline;
+#[allow(dead_code, reason = "the paragraph kinds are not built on this module")]
+pub mod measured;
 pub mod paragraph;
 
 pub use context::TextContext;
