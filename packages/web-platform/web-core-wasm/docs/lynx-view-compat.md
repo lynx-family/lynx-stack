@@ -268,21 +268,15 @@ mouse and emulated touch input of the DevTools protocol, the differences are:
 The engine states what an element looks like ("Forwarded values" in
 `docs/ui-ops.md`), so nothing is inherited from the page around the view.
 
-- **A page's `color`, `font` and other text properties** (`letter-spacing`,
+- **A page's `color`, `font-size` and other text properties** (`letter-spacing`,
   `text-transform`, `text-shadow`, `direction`, ...) end at the page root and
   at the layer above it, which have the initial values
   (`ts/engine-layout.ts`). In web-core they reach the card by the DOM's
   inheritance, except that `x-text` has `color: initial`
-  (`XText/x-text.css:12`): a card that names no font takes the page's
-  (`in_shadow.css:15-18`, or `--lynx-host-font-family`), and a page's
-  `letter-spacing` or `direction` applies. Here such a card has the font the page
-  registered first ("Fonts" below) or `sans-serif`, and the engine has measured
-  the text without the rest. A host page that wants them in a card puts them in the
-  card.
-- **A `font-family` on a view, without `enableCSSInheritance`**, is inherited by
-  the texts in it, as every other text property is. In web-core such a text has the
-  page's font instead (`in_shadow.css:15-18`); the other properties are inherited
-  there too.
+  (`XText/x-text.css:12`): a page's `letter-spacing` or `direction` applies.
+  Here the engine has measured the text without them. A host page that wants
+  them in a card puts them in the card. The page's `font-family` alone is the
+  card's too ("Fonts" below).
 - **A page's `visibility`, `cursor`, `pointer-events`, `user-select`,
   `image-rendering` and `paint-order`** do not reach an element either: each
   has the engine's value. On `<lynx-view-exp>` itself `visibility: hidden` therefore
@@ -640,8 +634,18 @@ edits of the call, is of one moment. The answers are the card's:
 
     Text in a page font that is not registered is measured in the next family of
     its list, and drawn in the page's.
-  - A card that names no font has the first font registered, where web-core's
-    card takes the page's `font-family`. It has `sans-serif` when there is none.
+  - A card that names no font has the computed `font-family` of its
+    `<lynx-view-exp>` element, read when the card starts, as in web-core. A later
+    change of it does not reach the card. Without `enableCSSInheritance` a `text`
+    has this font whatever the `font-family` of the view that holds it, as in
+    web-core (`in_shadow.css:15-18`); one of the text's own wins.
+  - A text nested in a text has the `font-family` of its parent text, as in native
+    Lynx. In web-core, without `enableCSSInheritance`, it has the element's too.
+  - A font of the page's own CSS that is the element's `font-family` has to be
+    registered with `addEngineFont` like any other. If it is not, the text of
+    the card is measured in the next family of the list and drawn in the page's font.
+  - The card of a `<frame>` has the font of the outer card's element. In web-core
+    the outer card's `font-family` at the `<frame>` reaches it.
   - A card's `@font-face` rule has the descriptors `font-weight`, `font-style`,
     `font-stretch` and `unicode-range`; `font-display` and the others have no effect.
     The rule holds for every card of the page, as in web-core, and its text is

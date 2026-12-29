@@ -25,10 +25,11 @@
 // `LynxViewElement`, whose own sheet it wins over. The page root and the layer of
 // the overlays are the containing blocks of fixed boxes and end the inheritance
 // of text properties from the page around the view, which would change the
-// glyphs of the runs. `[l-contained]` makes a box with children a boundary of
-// the browser's layout and a stacking context, where the engine allows it
-// (`LAYOUT_CONTAINED`). It is no inline declaration: a card's own `contain` is
-// forwarded as one and must win. A control inherits nothing for its text: the
+// glyphs of the runs. `font-family` passes, for the view of a `<frame>`.
+// `[l-contained]` makes a box with children a boundary of the browser's layout
+// and a stacking context, where the engine allows it (`LAYOUT_CONTAINED`). It is
+// no inline declaration: a card's own `contain` is forwarded as one and must
+// win. A control inherits nothing for its text: the
 // engine states every text property on it, and the rest is reset here. It lies
 // over the whole field, and what the engine says of the editing host that would
 // stop typing or scrolling loses to this sheet. Text: the layer covers the
@@ -97,6 +98,7 @@ export const engineLayoutCss: string = `
 [l-top] {
   color: initial;
   font: initial;
+  font-family: inherit;
   font-synthesis: initial;
   letter-spacing: initial;
   word-spacing: initial;

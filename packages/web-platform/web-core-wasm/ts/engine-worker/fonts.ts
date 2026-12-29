@@ -63,7 +63,6 @@ const WORD_JOINER = '\u2060';
 const open = new Set<CardFonts>();
 const cardFaces = new Map<string, CardFace>();
 const pageFaces: FontFace[] = [];
-let firstFamily: string | undefined;
 let faceNumber = 0;
 let generation = 0;
 
@@ -96,13 +95,7 @@ function add(
 export function addPageFont(font: FontFaceData): void {
   const face = add(font);
   pageFaces.push(face);
-  firstFamily ??= font.family;
   void face.load().catch(() => undefined);
-}
-
-/** The family of the page's first font, for text that names none. */
-export function defaultFontFamily(): string | undefined {
-  return firstFamily;
 }
 
 /** Settles once each font the page has registered has loaded or failed. */

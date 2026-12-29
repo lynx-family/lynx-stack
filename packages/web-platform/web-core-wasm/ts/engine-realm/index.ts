@@ -239,8 +239,7 @@ async function start(message: StartMessage): Promise<void> {
   const created = await create(message.viewport);
   await cardHost.pageFontsSettled();
   if (ended) return;
-  const family = cardHost.defaultFontFamily();
-  if (family !== undefined) created.setDefaultFontFamily(family);
+  created.setHostFontFamily(message.hostFontFamily);
   created.setProgressTimelines(
     message.timelines.scroll,
     message.timelines.view,

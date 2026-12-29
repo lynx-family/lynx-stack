@@ -168,7 +168,7 @@ fn new_document(
   document.set_text_measurer(fonts.host.measurer());
   document.add_user_agent_stylesheet(&BUILT_CELL_SHEET);
   document.add_user_agent_stylesheet(&player::SHEET);
-  fonts.add_default(&mut document);
+  fonts.add_host_family(&mut document);
   document.observe(attributes::UNREAD);
   document.start_layout_box_reporting();
   document.start_style_change_reporting();
@@ -440,8 +440,8 @@ impl Engine {
     self.fields.fonts_changed();
   }
 
-  pub(crate) fn set_default_font_family(&mut self, family: &str) {
-    self.fonts.set_default(&mut self.document, family);
+  pub(crate) fn set_host_font_family(&mut self, css: &str) {
+    self.fonts.set_host_family(&mut self.document, css);
   }
 
   pub(crate) fn adopt_selection(&mut self, selected: Option<(u32, [RunOffset; 2])>) {

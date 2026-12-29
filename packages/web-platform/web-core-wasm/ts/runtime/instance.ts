@@ -388,6 +388,7 @@ export class EngineLynxViewInstance implements LynxViewInstance {
           manifest,
           mainThreadModules: this.#moduleUrls(),
           viewport: this.#viewport,
+          hostFontFamily: getComputedStyle(this.#host).fontFamily,
         }, buffersOf(sections));
         for (const waiting of this.#beforeStart.splice(0)) this.#post(waiting);
       })

@@ -805,7 +805,7 @@ window.ready = true
 
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } ${lynxViewTag} { position: absolute; left: 0; top: 0; width: 400px; height: 400px }</style>
+<style>body { margin: 0; font-family: 'Noto Sans SC' } ${lynxViewTag} { position: absolute; left: 0; top: 0; width: 400px; height: 400px }</style>
 </head>
 <body>
 <script type="module">${pageScript}</script>
@@ -820,7 +820,7 @@ const page = `<!doctype html>
  */
 const warmUpPage = `<!doctype html>
 <html><head><meta charset="utf-8">
-<style>body { margin: 0 } ${lynxViewTag} { position: absolute; width: 400px; height: 400px }</style>
+<style>body { margin: 0; font-family: 'Noto Sans SC' } ${lynxViewTag} { position: absolute; width: 400px; height: 400px }</style>
 <script>
   const mode = new URLSearchParams(location.search).get('mode')
   window.errors = []

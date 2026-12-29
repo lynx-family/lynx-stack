@@ -94,9 +94,9 @@ impl Engine {
   #[wasm_bindgen(js_name = checkIntact)]
   pub fn check_intact(&mut self) {}
 
-  #[wasm_bindgen(js_name = setDefaultFontFamily)]
-  pub fn set_default_font_family(&mut self, family: &str) {
-    self.inner.set_default_font_family(family);
+  #[wasm_bindgen(js_name = setHostFontFamily)]
+  pub fn set_host_font_family(&mut self, css: &str) {
+    self.inner.set_host_font_family(css);
   }
 
   #[wasm_bindgen(js_name = fontsChanged)]

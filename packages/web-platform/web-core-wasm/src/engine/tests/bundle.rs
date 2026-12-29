@@ -60,10 +60,10 @@ fn a_bundle_mounts_its_sheet_and_hands_back_its_scripts() {
 }
 
 #[test]
-fn a_document_a_bundle_replaces_leaves_its_measurer_and_its_default_family() {
+fn a_document_a_bundle_replaces_leaves_its_measurer_and_its_host_font() {
   let mut page = Page::clipping("");
   let started = page.engine.page_config();
-  page.engine.set_default_font_family("Page \"One\"");
+  page.engine.set_host_font_family(r#""Page \"One\"", serif"#);
   page
     .engine
     .load_bundle(&fixtures::sections("basic-class-selector"))
@@ -79,7 +79,7 @@ fn a_document_a_bundle_replaces_leaves_its_measurer_and_its_default_family() {
   assert!(dump.contains("w=20 h=10"), "{dump}");
   assert!(dump.contains("set-loose-text 1 \"ab\""), "{dump}");
   let family = &page.model.nodes[&1].styles["font-family"];
-  assert_eq!(family, r#""Page \"One\"", sans-serif"#);
+  assert_eq!(family, r#""Page \"One\"", serif"#);
 }
 
 #[test]

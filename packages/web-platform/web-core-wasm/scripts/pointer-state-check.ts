@@ -352,7 +352,7 @@ await runCheckPage({
     'engine/web_core_wasm_bg.wasm',
   ],
   html:
-    `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin: 0"><script type="module">${pageScript}</script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin: 0; font-family: 'Noto Sans SC'"><script type="module">${pageScript}</script></body></html>`,
   serve: (url) => {
     const font = webFont(url);
     if (font !== undefined) return font;

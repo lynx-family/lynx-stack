@@ -395,7 +395,7 @@ window.ready = true
 const page = `<!doctype html>
 <html><head><meta charset="utf-8">
 <style>
-body { margin: 0; height: 3000px }
+body { margin: 0; height: 3000px; font-family: 'Noto Sans SC' }
 #a { position: absolute; left: 10px; top: 20px; width: 400px; height: 300px }
 #b { position: absolute; left: 10px; top: 400px; width: 300px; height: 280px }
 #c { position: absolute; left: 450px; top: 20px; width: 300px }
@@ -414,6 +414,7 @@ const FAILS = 'module-fails';
  */
 const failurePage = `<!doctype html>
 <html><head><meta charset="utf-8">
+<style>body { font-family: 'Noto Sans SC' }</style>
 <script>
   window.seen = []
   window.Worker = class extends Worker {

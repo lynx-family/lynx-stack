@@ -185,8 +185,9 @@ System fonts and generic families are the same in both. A face of an
   descriptors)` (`ts/runtime/fonts.ts`). The page adds it to `document.fonts` and
   sends the Worker its family, source and descriptors (`FontMessage` in
   `ts/runtime/protocol.ts`). Both load it at once, and a card starts when every
-  font registered so far has loaded or failed. The family of the first one goes
-  before `sans-serif` in the style of a page that names no family.
+  font registered so far has loaded or failed. Registering a font does not
+  choose it: `start` carries the computed `font-family` of the view's element
+  (`hostFontFamily`), which is the font of text that names none.
 - The faces of a card's `@font-face` rules are read from its style sheets before
   each layout (`Document::take_font_face_changes`). The Worker adds each to its
   font set and tells the page (`fontFace`), ahead of the flush that names it. It

@@ -8,9 +8,9 @@
 // cannot see is a font of the page's CSS, since an `@font-face` rule belongs to
 // a document. So a page registers such a font here, by its URL and its
 // descriptors, and both the document and the Worker get a `FontFace` of it
-// (`ts/engine-worker/fonts.ts`). The first one registered is also the font of
-// card text that names no family, as web-core's cards inherit the page's
-// `font-family`.
+// (`ts/engine-worker/fonts.ts`). Card text that names no family has the
+// `font-family` of the view's element, as in web-core, so a font of the page's
+// CSS that is named there has to be registered as well.
 //
 // The faces of a card's own `@font-face` rules come from the engine, by a
 // message ahead of the first flush that names one (`addCardFace`). The document
@@ -42,10 +42,9 @@ export function onPageFont(take: (font: FontFaceData) => void): void {
  * registration, nor does one of a card's `@font-face` rule.
  *
  * `source` is the URL of the file, in any format the browser reads, relative to
- * the document's base URL. The font of the first call is also the one of text
- * that names no family, in the views that start after it. The same font given
- * twice is registered once. Rejects when the file cannot be used; the text is
- * then drawn in the next family of its list.
+ * the document's base URL. The same font given twice is registered once.
+ * Rejects when the file cannot be used; the text is then drawn in the next
+ * family of its list.
  *
  * @example
  * ```ts

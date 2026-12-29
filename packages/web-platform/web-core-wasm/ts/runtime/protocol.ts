@@ -144,6 +144,8 @@ export interface StartMessage {
   /** The element's `initI18nResources`, which the main-thread script reads in a synchronous call. */
   i18nResources: I18nResource[];
   viewport: Viewport;
+  /** The computed `font-family` of the element: the font of card text that names none, as in web-core. */
+  hostFontFamily: string;
   /** The progress timelines the browser has, whose animations the engine leaves to it (`exported-animations.ts`). */
   timelines: { scroll: boolean; view: boolean };
   transformVW: boolean;

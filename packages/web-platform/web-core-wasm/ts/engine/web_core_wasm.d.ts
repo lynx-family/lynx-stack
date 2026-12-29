@@ -113,8 +113,8 @@ export class Engine {
     setAttribute(node_id: number, name: string, value: string): void;
     setBaseUrl(url: string): void;
     setCssIds(ids: Uint8Array, css_id: number): void;
-    setDefaultFontFamily(family: string): void;
     setFrameHeight(frame: number, height: number): Uint8Array | undefined;
+    setHostFontFamily(css: string): void;
     setInlineStyleProperty(node_id: number, name: string, value: string): void;
     setInlineStyles(node_id: number, declarations: string[]): void;
     setProgressTimelines(scroll: boolean, view: boolean): void;
@@ -214,8 +214,8 @@ export interface InitOutput {
     readonly engine_setAttribute: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly engine_setBaseUrl: (a: number, b: number, c: number) => [number, number];
     readonly engine_setCssIds: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly engine_setDefaultFontFamily: (a: number, b: number, c: number) => void;
     readonly engine_setFrameHeight: (a: number, b: number, c: number) => [number, number];
+    readonly engine_setHostFontFamily: (a: number, b: number, c: number) => void;
     readonly engine_setInlineStyleProperty: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly engine_setInlineStyles: (a: number, b: number, c: number, d: number) => [number, number];
     readonly engine_setProgressTimelines: (a: number, b: number, c: number) => void;

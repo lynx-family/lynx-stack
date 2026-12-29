@@ -90,8 +90,6 @@ export interface CardHost {
   ): Promise<Engine>;
   /** Settles once each font the page has registered has loaded or failed. */
   pageFontsSettled(): Promise<void>;
-  /** The family of text that names none, when the page has registered a font. */
-  defaultFontFamily(): string | undefined;
   /** The card's background thread, from `start` on. */
   background(): BackgroundThreadCalls;
   /** Has the container a script names by `url` in both threads; rejects with the failure. */

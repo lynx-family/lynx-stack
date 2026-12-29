@@ -23,10 +23,11 @@
 //! keyword for a canvas, so the engine names the nearest one: a percentage
 //! between two keywords is measured at a keyword and drawn at the percentage.
 //!
-//! Text that names no family is in `sans-serif`, by the UA sheet. A page that
-//! registers a font of its own means its cards to have it, as web-core's
-//! cards inherit the page's `font-family`, so the family it registered
-//! first goes before `sans-serif` there (`default_family_sheet`).
+//! Text that names no family has the computed `font-family` of the element the
+//! card is in, as in web-core. The page sends it as CSS text when the card
+//! starts, and the engine crate makes a sheet of it that its UA rules read
+//! (`host_font_family_sheet`). A text that is no `font-family` value sets nothing,
+//! and the card's font is then the `sans-serif` of those rules.
 
 use std::fmt::{Debug, Write};
 use std::rc::Rc;
@@ -37,6 +38,7 @@ use web_core_engine::link::{
   DeclaredFontFace, Document, FontDescription, FontFaceChanges, FontFaceId, FontFaceSource,
   FontSlant, TextMeasurer, ToCss, UserAgentStylesheet,
 };
+use web_core_engine::lynx::host_font_family_sheet;
 
 pub(crate) trait FontHost: Debug {
   fn measurer(&self) -> Box<dyn TextMeasurer>;
@@ -62,7 +64,7 @@ const STRETCHES: [(f32, &str); 9] = [
 pub(super) struct Fonts {
   pub(super) host: Rc<dyn FontHost>,
   families: FxHashMap<FontFaceId, String>,
-  default: Option<UserAgentStylesheet>,
+  host_family: Option<UserAgentStylesheet>,
 }
 
 fn css_string(value: &str) -> String {
@@ -115,31 +117,24 @@ pub(crate) fn source_text(sources: &[FontFaceSource]) -> String {
   sources.join(", ")
 }
 
-fn default_family_sheet(family: &str) -> UserAgentStylesheet {
-  UserAgentStylesheet::parse(&format!(
-    "page {{ font-family: {}, sans-serif; }}",
-    css_string(family)
-  ))
-}
-
 impl Fonts {
   pub(super) fn new(host: Rc<dyn FontHost>) -> Self {
     Self {
       host,
       families: FxHashMap::default(),
-      default: None,
+      host_family: None,
     }
   }
 
-  pub(super) fn set_default(&mut self, document: &mut Document, family: &str) {
-    if self.default.is_none() {
-      self.default = Some(default_family_sheet(family));
-      self.add_default(document);
+  pub(super) fn set_host_family(&mut self, document: &mut Document, css: &str) {
+    if self.host_family.is_none() {
+      self.host_family = host_font_family_sheet(css);
+      self.add_host_family(document);
     }
   }
 
-  pub(super) fn add_default(&self, document: &mut Document) {
-    if let Some(sheet) = &self.default {
+  pub(super) fn add_host_family(&self, document: &mut Document) {
+    if let Some(sheet) = &self.host_family {
       document.add_user_agent_stylesheet(sheet);
     }
   }

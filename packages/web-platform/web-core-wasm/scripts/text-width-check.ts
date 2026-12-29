@@ -17,6 +17,10 @@
 // `words` may be measured wider: an element kerns a letter with the space beside
 // it in every font, and a canvas in some (`ts/engine-worker/fonts.ts`).
 //
+// The first view is in "Noto Sans SC" and the second in Georgia, by the `font-family`
+// of its element. The text that names no family has that font, in a view of the
+// card that is in monospace.
+//
 // Three families are not there at first, and their texts are compared before and
 // after: `Late` is the card's own `@font-face`, whose file the server holds back;
 // `Added` is registered by the page after the first screen; `Ranged` is a face of
@@ -86,7 +90,7 @@ function card(): Uint8Array {
   const encoded = encodeLynxXML(`<lynx engine-version="4.2"><style>
 @font-face { font-family: Late; src: url('/late.ttf') format('truetype'); }
 @font-face { font-family: Ranged; src: url('/ranged.ttf'); unicode-range: U+41-5A; }
-.row { display: flex; flex-direction: column; align-items: flex-start; width: 3000px; }
+.row { font-family: monospace; display: flex; flex-direction: column; align-items: flex-start; width: 3000px; }
 .mark { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 </style><script thread="main">
 globalThis.processData = (data) => data
@@ -124,10 +128,11 @@ window.errors = []
 document.addEventListener('error', (event) => { if (event.detail) errors.push(String(event.detail.error)) }, true)
 await Promise.all([addEngineFont('Noto Sans SC', '/fonts/NotoSansSC-Regular.woff2', { weight: '100 900' }), addEngineFont('Press Start 2P', '/fonts/PressStart2P-Regular.ttf')])
 await import('/dist/client/index.js')
-window.openCard = (id) => {
+window.openCard = (id, family) => {
   const view = document.createElement('${lynxViewTag}')
   view.id = id
   view.style.cssText = 'position: absolute; left: 0; top: 0; width: 3000px; height: 6000px'
+  view.style.fontFamily = family
   view.url = '/card.web.bundle'
   document.body.append(view)
 }
@@ -148,6 +153,7 @@ window.widthsOf = (id) => ${
     runs: runs.map((run) => [parseFloat(run.style.width), inkOf(run)]),
   }
 })
+window.familiesOf = (id, at) => [...document.getElementById(id).shadowRoot.querySelectorAll('#loose-' + at + ', #strict-' + at + ' [l-run]')].map((run) => getComputedStyle(run).fontFamily)
 window.ready = true
 `;
 
@@ -210,6 +216,18 @@ function compare(when: string, widths: Widths[]): void {
   );
 }
 
+const NO_FAMILY = 'no family of its own: latin';
+
+/** The text that names no family is drawn in the font of the view's element. */
+async function checkHostFont(id: string, family: string): Promise<void> {
+  const at = cases.findIndex(({ name }) => name === NO_FAMILY);
+  same(
+    await evaluate(`familiesOf('${id}', ${String(at)})`),
+    [family, family],
+    `${id}: the text that names no family is drawn in ${family}`,
+  );
+}
+
 const widthOf = (widths: Widths[], name: string): number =>
   widths.find((width) => width.name === name)?.loose[0]?.[0] ?? 0;
 
@@ -232,7 +250,7 @@ await runCheckPage({
     return webFont(url);
   },
   async run() {
-    await evaluate(`openCard('one')`);
+    await evaluate(`openCard('one', '"Noto Sans SC"')`);
     if (
       !(await waitFor(
         `document.getElementById('one').shadowRoot?.getElementById('strict-0') != null`,
@@ -242,6 +260,12 @@ await runCheckPage({
     await evaluate(`new Promise((resolve) => setTimeout(resolve, 500))`);
     const before = await evaluate<Widths[]>(`widthsOf('one')`);
     compare('before the late fonts', before);
+    await checkHostFont('one', '"Noto Sans SC"');
+    same(
+      widthOf(before, NO_FAMILY),
+      widthOf(before, 'web font: latin'),
+      'the text that names no family is measured in the font of the element',
+    );
     release();
     await evaluate(
       `addEngineFont('Added', '/fonts/PressStart2P-Regular.ttf?added')`,
@@ -280,12 +304,18 @@ await runCheckPage({
       ['Added', 'Late', 'Noto Sans SC', 'Press Start 2P', 'Ranged'],
       'the document has the fonts of the page and of the card',
     );
-    await evaluate(`openCard('two')`);
+    await evaluate(`openCard('two', 'Georgia')`);
     await waitFor(
       `document.getElementById('two').shadowRoot?.getElementById('strict-0') != null`,
       'the second view',
     );
-    compare('a second view', await evaluate<Widths[]>(`widthsOf('two')`));
+    const second = await evaluate<Widths[]>(`widthsOf('two')`);
+    compare('a second view', second);
+    await checkHostFont('two', 'Georgia');
+    check(
+      widthOf(second, NO_FAMILY) !== widthOf(before, NO_FAMILY),
+      'the text that names no family has another width in the second view',
+    );
     same(
       await evaluate(`[...document.fonts].length`),
       faces.length,

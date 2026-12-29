@@ -362,7 +362,7 @@ const WORKER_POLICIES: Record<string, string> = {
 };
 
 const page = (before: string, attributes = ''): string =>
-  `<!doctype html><html><head><meta charset="utf-8"><style>body { margin: 0; height: 3000px }</style></head><body><script type="module" ${attributes}>${before}
+  `<!doctype html><html><head><meta charset="utf-8"><style>body { margin: 0; height: 3000px; font-family: 'Noto Sans SC' }</style></head><body><script type="module" ${attributes}>${before}
 ${ENGINE_TAP}
 window.errors = []
 window.loads = []
@@ -1405,6 +1405,13 @@ async function checkFrame(): Promise<void> {
     })()`),
     [2, 'outer', true, [40, 50], [30, 20, 50], [50]],
     'a card and the card of its frame are drawn, and the first is told the height of the second',
+  );
+  same(
+    await evaluate(
+      `engines.map(({ sent }) => sent.find(({ type }) => type === 'start').hostFontFamily)`,
+    ),
+    ['"Noto Sans SC"', '"Noto Sans SC"'],
+    'both start with the font of the page around the outer view',
   );
   same(
     [await enginesOf('[engine.instance, engine.freed]'), engineWorkers.length],

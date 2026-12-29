@@ -740,19 +740,21 @@ fn a_run_has_the_card_s_own_font() {
 }
 
 #[test]
-fn the_default_family_is_that_of_text_that_names_none() {
+fn the_host_font_is_that_of_text_that_names_none() {
   let mut page = Page::new("");
-  page.engine.set_default_font_family("Page Font");
-  page.engine.set_default_font_family("Later");
+  page.engine.set_host_font_family("");
+  page.engine.set_host_font_family("Page Font, serif");
+  page.engine.set_host_font_family("Later");
+  let view = page.el(ROOT, "view", "font-family: monospace");
   let texts = ["", "font-family: sans-serif", "font-family: Own"].map(|style| {
-    let text = page.el(ROOT, "text", style);
+    let text = page.el(view, "text", style);
     page.text(text, "ab");
     text
   });
   page.flush().expect("the first screen");
   assert_eq!(
     texts.map(|text| text_style(&page, text, "font-family")),
-    ["Page Font, sans-serif", "sans-serif", "Own"]
+    ["Page Font, serif", "sans-serif", "Own"]
   );
 }
 

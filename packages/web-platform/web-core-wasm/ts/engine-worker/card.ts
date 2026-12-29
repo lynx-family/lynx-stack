@@ -27,7 +27,7 @@ import type {
 import { describedError } from '../shared/describe.ts';
 import { Containers } from './containers.ts';
 import { EntryStyle } from './entry-style.ts';
-import { CardFonts, defaultFontFamily, pageFontsSettled } from './fonts.ts';
+import { CardFonts, pageFontsSettled } from './fonts.ts';
 import type { FrameClock } from './frame-clock.ts';
 import type { Inspector } from './inspector.ts';
 import { type EngineInstance, engineInstance } from './instance.ts';
@@ -121,7 +121,6 @@ export class Card {
         return this.#engine;
       },
       pageFontsSettled,
-      defaultFontFamily,
       pressScrolled: (press) => {
         scrolledPress = Math.max(scrolledPress, press);
       },

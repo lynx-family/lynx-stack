@@ -166,7 +166,6 @@ it('warns of a face that cannot be loaded and tells no card', async () => {
   await settled();
   expect(warn).toHaveBeenCalledTimes(1);
   expect(card.told).toEqual([]);
-  expect(fonts.defaultFontFamily()).toBe('Page');
   warn.mockRestore();
 });
 
