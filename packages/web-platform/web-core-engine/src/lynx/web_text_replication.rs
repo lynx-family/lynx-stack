@@ -1612,9 +1612,8 @@ fn inheritance_card(switch: Option<bool>) -> InheritanceCard {
 
 #[test]
 fn css_inheritance_gives_the_text_inside_a_view_the_view_s_typography() {
-  const INHERITED_EITHER_WAY: [(&str, &str); 9] = [
+  const INHERITED_EITHER_WAY: [(&str, &str); 8] = [
     ("direction", "rtl"),
-    ("font-family", "monospace"),
     ("font-size", "24px"),
     ("font-style", "italic"),
     ("font-weight", "700"),
@@ -1640,6 +1639,11 @@ fn css_inheritance_gives_the_text_inside_a_view_the_view_s_typography() {
     assert_eq!(
       read("text-decoration-line"),
       if enabled { "underline" } else { "none" },
+      "{setting}"
+    );
+    assert_eq!(
+      read("font-family"),
+      if enabled { "monospace" } else { "sans-serif" },
       "{setting}"
     );
     for (property, value) in INHERITED_EITHER_WAY {

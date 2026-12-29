@@ -106,7 +106,7 @@ pub use self::text_field::control::{
   FieldControl, FieldFilter, FieldSwitch, control_of_field, field_control, field_filter,
   field_max_length, field_of_control, field_placeholder, field_switch,
 };
-pub use self::ua_sheet::SheetConfig;
+pub use self::ua_sheet::{SheetConfig, host_font_family_sheet};
 pub use self::video::VIDEO_TAG;
 
 pub(crate) fn layout_change_target(document: &LynxDocument, element: NodeId) -> NodeId {

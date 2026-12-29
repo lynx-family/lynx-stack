@@ -39,6 +39,7 @@ use stylo::stylesheets::{
 };
 use stylo::stylist::Stylist;
 use stylo::substitution::AttrTaint;
+use stylo::values::specified::FontFamily;
 use stylo::values::specified::easing::TimingFunction;
 use stylo::values::{KeyframesName, SourceLocation};
 use stylo_atoms::Atom;
@@ -107,6 +108,14 @@ pub(crate) fn author_parser_context(
     None,
     AttrTaint::default(),
   )
+}
+
+pub(crate) fn parse_font_family(css: &str) -> Option<FontFamily> {
+  let url_data = crate::tree::document::about_blank_url_data();
+  let context = author_parser_context(&url_data, CssRuleType::Style);
+  Parser::new(css)
+    .parse_entirely(|input| FontFamily::parse(&context, input))
+    .ok()
 }
 
 #[derive(Clone, Debug)]

@@ -31,6 +31,13 @@
 //! Stylo's rule tree, whose root node carries an unlayered UA rule's
 //! priority, so the first layered rule under it fails its ordering assertion.
 //!
+//! The font of a card is the host's: `--lynx-host-font-family`, web-core's name
+//! for the `font-family` around the view, which `host_font_family_sheet` sets on
+//! `page` and which is `sans-serif` when no host names one. Without
+//! `enableCSSInheritance` every `text` starts from that font again, whatever the
+//! boxes above it have, as in web-core. A text nested in a text has its parent
+//! text's font, as in native Lynx; in web-core it has the host's.
+//!
 //! A `dialog` whose `open` is `"false"` is closed, because this engine's
 //! `__SetAttribute` stringifies `false` and web-core removes an attribute
 //! whose value is `"false"` before its CSS sees it.
@@ -46,6 +53,7 @@ use std::fmt::Write;
 
 use crate::link::html::dialog::DIALOG_TAG;
 use crate::link::html::{dialog, popover};
+use crate::link::{ToCss, UserAgentStylesheet, parse_font_family};
 use crate::lynx::page::config::STANDARD_PAGE_CONFIG;
 use crate::lynx::page::tag::{INPUT_TAGS, SVG_TAG, TEXTAREA_TAGS};
 
@@ -60,6 +68,11 @@ use super::{
 
 const CSS_INHERITANCE_RULES: &str = "\
 view > text, view > wrapper, view > wrapper > text { color: inherit; text-decoration: inherit; }
+";
+
+const HOST_FONT_RULES: &str = "\
+text { font-family: var(--lynx-host-font-family, sans-serif); }
+text > text, text > wrapper > text { font-family: inherit; }
 ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +120,7 @@ impl SheetConfig {
     if self.enable_css_inheritance {
       CSS_INHERITANCE_RULES
     } else {
-      ""
+      HOST_FONT_RULES
     }
   }
 }
@@ -144,7 +157,8 @@ fn write_common_rules(config: SheetConfig, out: &mut String) {
     );
   }
   out.push_str(
-    "page { width: 100%; height: 100%; flex-direction: column; font-family: sans-serif; }\n\
+    "page { width: 100%; height: 100%; flex-direction: column; \
+         font-family: var(--lynx-host-font-family, sans-serif); }\n\
          wrapper { display: contents; }\n",
   );
 }
@@ -219,13 +233,21 @@ pub(super) fn ua_stylesheet(config: SheetConfig) -> String {
   sheet
 }
 
+#[must_use]
+pub fn host_font_family_sheet(css: &str) -> Option<UserAgentStylesheet> {
+  let families = parse_font_family(css)?.to_css_string();
+  Some(UserAgentStylesheet::parse(&format!(
+    "page {{ --lynx-host-font-family: {families}; }}"
+  )))
+}
+
 pub(super) const EDITING_HOST_RULE: &str =
   "[contenteditable]:not([contenteditable=\"false\" i]) { white-space: pre-wrap; }";
 
 #[cfg(test)]
 mod tests {
+  use crate::link::ToCss as _;
   use crate::link::stylo::computed_values::{box_sizing, flex_direction, position};
-  use crate::link::stylo::values::computed::font::{FontFamily, GenericFontFamily};
   use crate::link::stylo::values::computed::{
     BorderStyle, CSSPixelLength, Display, Overflow, Size,
   };
@@ -236,9 +258,10 @@ mod tests {
   };
   use super::super::{LynxDocument, PageConfig};
   use super::{
-    BLUR_VIEW_TAG, DIALOG_TAG, REFRESH_FOOTER_TAG, REFRESH_HEADER_TAG, SVG_TAG, SWIPER_ITEM_TAG,
-    SWIPER_TAG, SheetConfig, VIEWPAGER_ITEM_TAG, VIEWPAGER_TAG, X_BLUR_VIEW_TAG,
-    X_VIEWPAGER_ITEM_TAG, X_VIEWPAGER_TAG, ua_stylesheet, write_common_rules,
+    BLUR_VIEW_TAG, DIALOG_TAG, HOST_FONT_RULES, REFRESH_FOOTER_TAG, REFRESH_HEADER_TAG, SVG_TAG,
+    SWIPER_ITEM_TAG, SWIPER_TAG, SheetConfig, VIEWPAGER_ITEM_TAG, VIEWPAGER_TAG, X_BLUR_VIEW_TAG,
+    X_VIEWPAGER_ITEM_TAG, X_VIEWPAGER_TAG, host_font_family_sheet, ua_stylesheet,
+    write_common_rules,
   };
   use crate::lynx::scroll_coordinator::{
     SCROLL_COORDINATOR_HEADER_TAG, SCROLL_COORDINATOR_SLOT_DRAG_TAG, SCROLL_COORDINATOR_SLOT_TAG,
@@ -379,28 +402,116 @@ mod tests {
     );
   }
 
+  fn font_of(document: &LynxDocument, node: crate::link::NodeId) -> String {
+    style_of(document, node)
+      .get_font()
+      .get_font_family()
+      .to_css_string()
+  }
+
+  fn hosted(enable_css_inheritance: bool, host: Option<&str>) -> LynxDocument {
+    let mut document = with_config(PageConfig {
+      enable_css_inheritance,
+      ..PageConfig::default()
+    });
+    if let Some(host) = host {
+      let sheet = host_font_family_sheet(host).expect("a font-family value");
+      document.add_user_agent_stylesheet(&sheet);
+    }
+    document
+  }
+
   #[test]
   fn the_default_font_family_is_inherited_and_author_overridable() {
-    let mut document = document();
-    let page = document.document_element().id();
-    let view = child(&mut document, "view", "");
-    let text = super::super::test_support::element_under(&mut document, view, "text", "");
+    for (host, default) in [(None, "sans-serif"), (Some("Host, serif"), "Host, serif")] {
+      for inheritance in [false, true] {
+        let mut document = hosted(inheritance, host);
+        let page = document.document_element().id();
+        let view = child(&mut document, "view", "");
+        let text = element_under(&mut document, view, "text", "");
+        document.layout();
+        for node in [page, view, text] {
+          assert_eq!(font_of(&document, node), default);
+        }
 
-    for (css, family) in [
-      ("", GenericFontFamily::SansSerif),
-      (
-        "page { font-family: system-ui; }",
-        GenericFontFamily::SystemUi,
-      ),
-    ] {
-      document.add_adopted_stylesheet(css);
-      document.layout();
-      for node in [page, view, text] {
-        assert_eq!(
-          style_of(&document, node).get_font().get_font_family(),
-          FontFamily::generic(family),
-        );
+        document.add_adopted_stylesheet("page { font-family: system-ui; }");
+        document.layout();
+        for node in [page, view] {
+          assert_eq!(font_of(&document, node), "system-ui");
+        }
+        let of_text = if inheritance { "system-ui" } else { default };
+        assert_eq!(font_of(&document, text), of_text);
       }
+    }
+  }
+
+  #[test]
+  fn a_text_has_the_font_of_its_view_under_css_inheritance_alone() {
+    for (inheritance, expected) in [(false, "Host, serif"), (true, "monospace")] {
+      let mut document = hosted(inheritance, Some("Host, serif"));
+      let view = child(&mut document, "view", "font-family: monospace");
+      let plain = element_under(&mut document, view, "text", "");
+      let wrapper = element_under(&mut document, view, "wrapper", "");
+      let in_wrapper = element_under(&mut document, wrapper, "text", "");
+      document.layout();
+      assert_eq!(font_of(&document, view), "monospace");
+      for text in [plain, in_wrapper] {
+        assert_eq!(font_of(&document, text), expected);
+      }
+    }
+  }
+
+  #[test]
+  fn an_authored_font_family_of_a_text_wins_over_the_host_font() {
+    let mut document = hosted(false, Some("Host"));
+    document.add_adopted_stylesheet("text { font-family: cursive; }");
+    let ruled = child(&mut document, "text", "");
+    let inline = child(&mut document, "text", "font-family: fantasy");
+    document.layout();
+    assert_eq!(font_of(&document, ruled), "cursive");
+    assert_eq!(font_of(&document, inline), "fantasy");
+  }
+
+  #[test]
+  fn what_is_nested_in_a_text_has_the_font_of_that_text() {
+    for inheritance in [false, true] {
+      let mut document = hosted(inheritance, Some("Host"));
+      let view = child(&mut document, "view", "font-family: monospace");
+      let text = element_under(&mut document, view, "text", "font-family: fantasy");
+      let wrapper = element_under(&mut document, text, "wrapper", "");
+      let nested = [
+        element_under(&mut document, text, "text", ""),
+        element_under(&mut document, wrapper, "text", ""),
+        element_under(&mut document, text, "inline-text", ""),
+        element_under(&mut document, text, "inline-truncation", ""),
+      ];
+      let own = element_under(&mut document, text, "text", "font-family: cursive");
+      document.layout();
+      for node in nested {
+        assert_eq!(font_of(&document, node), "fantasy");
+      }
+      assert_eq!(font_of(&document, own), "cursive");
+    }
+  }
+
+  #[test]
+  fn a_host_font_is_a_font_family_value_and_nothing_else() {
+    for text in [
+      "",
+      "inherit",
+      "12px",
+      "Host,",
+      "Host; color: red",
+      "Host } text { color: red",
+      "var(--font)",
+    ] {
+      assert!(host_font_family_sheet(text).is_none(), "{text}");
+    }
+    for text in ["Noto Sans SC", r#""a } \"b\"; c", system-ui"#] {
+      let mut document = hosted(false, Some(text));
+      let node = child(&mut document, "text", "");
+      document.layout();
+      assert_eq!(font_of(&document, node), text);
     }
   }
 
@@ -740,7 +851,7 @@ mod tests {
   }
 
   #[test]
-  fn the_css_inheritance_switch_adds_one_rule_and_nothing_else() {
+  fn the_css_inheritance_switch_exchanges_two_sets_of_rules_and_nothing_else() {
     let off = ua_stylesheet_for(PageConfig::default());
     let on = ua_stylesheet_for(PageConfig {
       enable_css_inheritance: true,
@@ -751,7 +862,11 @@ mod tests {
       on.lines().filter(|line| *line == INHERITANCE_RULE).count(),
       1
     );
-    assert_eq!(on.replacen(&format!("{INHERITANCE_RULE}\n"), "", 1), off);
+    assert_eq!(off.matches(HOST_FONT_RULES).count(), 1);
+    assert_eq!(
+      on.replacen(&format!("{INHERITANCE_RULE}\n"), HOST_FONT_RULES, 1),
+      off
+    );
   }
 
   #[test]
@@ -838,6 +953,9 @@ mod tests {
     assert!(!bare.contains("display: linear"));
     assert!(!bare.contains("overflow: visible"));
     assert_eq!(SheetConfig::STANDARD.block_display(), "linear");
-    assert_eq!(SheetConfig::OVERFLOW_CLIPPED.inheritance_rules(), "");
+    assert_eq!(
+      SheetConfig::OVERFLOW_CLIPPED.inheritance_rules(),
+      HOST_FONT_RULES
+    );
   }
 }
