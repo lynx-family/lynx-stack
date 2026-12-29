@@ -52,12 +52,21 @@ test.describe('Lynx XML <page> tags in browser', () => {
       'data-kind',
       'static',
     );
-    await expect(page.locator('#linear-box')).toHaveCSS('display', 'flex');
-    await expect(page.locator('#scroller')).toHaveAttribute('scroll-y', 'true');
-    const scrollerTag = await page.locator('#scroller').evaluate((el) =>
-      el.tagName.toLowerCase()
+    await expect(page.locator('#linear-box')).toHaveText('Inside');
+    const boxes = await Promise.all(
+      ['#linear-box', '#scroller'].map((id) =>
+        page.locator(id).evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return { x, y, width, height };
+        })
+      ),
     );
-    expect(scrollerTag).toBe('scroll-view');
+    // The scroll-view is empty, right below the linear view and as wide.
+    const [box, scroller] = boxes as [typeof boxes[0], typeof boxes[0]];
+    expect(box.height).toBeGreaterThan(0);
+    expect(Math.abs(scroller.y - box.y - box.height)).toBeLessThanOrEqual(1);
+    expect(scroller).toMatchObject({ x: box.x, width: box.width, height: 0 });
+    await expect(page.locator('#scroller')).toHaveCSS('overflow-y', 'scroll');
   });
 
   test('renders and runs interactive tagged-counter <page> + <script thread="main">', async ({ page }) => {
