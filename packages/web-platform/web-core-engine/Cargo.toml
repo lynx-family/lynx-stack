@@ -20,8 +20,6 @@ euclid = { workspace = true }
 icu_properties = { workspace = true, features = ["unicode_bidi"] }
 icu_segmenter = { workspace = true }
 kurbo = { workspace = true }
-parley = { workspace = true }
-parley_emoji = { workspace = true }
 regex-lite = { workspace = true }
 rustc-hash = { workspace = true }
 selectors = { workspace = true }
