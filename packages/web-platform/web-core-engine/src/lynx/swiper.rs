@@ -243,6 +243,10 @@ struct Autoplay {
 }
 
 impl Autoplays {
+  pub(crate) fn clear(&self) {
+    self.0.borrow_mut().clear();
+  }
+
   fn start(&self, swiper: NodeId, period: Duration, now: ClockInstant) {
     let mut timers = self.0.borrow_mut();
     let timer = Autoplay {

@@ -4,7 +4,8 @@
 
 //! What a runtime keeps beside its document to drive the components: the
 //! queue their events wait in, the pictures they asked for, the autoplay
-//! deadlines and the reported text selections.
+//! deadlines and the reported text selections. A new document starts with
+//! none of it, because its nodes take the ids of the one before.
 //!
 //! Every method works on the document it is given and queues; none enters
 //! JavaScript. A runtime calls them where its own turn of work has the
@@ -21,6 +22,8 @@
 //!
 //! Which event names a page listens to is the runtime's to know, because a
 //! listener can live outside the document's own registrations.
+
+use std::cell::RefCell;
 
 use crate::link::clock::ClockInstant;
 use crate::link::layout::Layout;
@@ -40,7 +43,7 @@ pub struct Components {
   images: ImageSources,
   autoplays: Autoplays,
   list_targets: ListTargets,
-  selections: SelectionReports,
+  selections: RefCell<SelectionReports>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +55,10 @@ pub struct HeardScrolls {
 impl Components {
   #[must_use]
   pub fn new_document(&self, viewport: Viewport, config: PageConfig) -> LynxDocument {
+    self.images.clear();
+    self.autoplays.clear();
     self.list_targets.clear();
+    self.selections.take();
     build_document(
       viewport,
       config,
@@ -89,7 +95,7 @@ impl Components {
   }
 
   pub fn report_selection_changes(&mut self, document: &LynxDocument) {
-    report_selection_changes(document, &mut self.selections, &self.events);
+    report_selection_changes(document, self.selections.get_mut(), &self.events);
   }
 
   pub fn queue_text_layout(&self, document: &LynxDocument, node: NodeId) {
@@ -135,5 +141,71 @@ impl Components {
 
   pub fn follow_list_targets(&self, document: &mut LynxDocument) -> bool {
     self.list_targets.follow(document)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::Components;
+  use crate::link::NodeId;
+  use crate::link::event::ListenerKinds;
+  use crate::lynx::test_support::{child, element_under};
+  use crate::lynx::{LynxDocument, PageConfig, Viewport};
+
+  fn new_document(components: &Components) -> LynxDocument {
+    components.new_document(Viewport::new(393.0, 727.0), PageConfig::default())
+  }
+
+  #[test]
+  fn an_image_of_the_next_document_asks_for_its_picture_again() {
+    const SOURCE: &str = "app:///a.png";
+    let components = Components::default();
+    let images = [(); 2].map(|()| {
+      let mut document = new_document(&components);
+      assert!(components.image_holders(SOURCE).is_empty());
+      let image = child(&mut document, "image", "width: 10px; height: 10px");
+      document.set_attribute(image, "src", SOURCE);
+      document.layout();
+      assert_eq!(document.take_wanted_images().len(), 1);
+      assert!(document.picture(image).is_some());
+      image
+    });
+    assert_eq!(images[0], images[1], "the case is one id in both");
+  }
+
+  #[test]
+  fn the_same_selection_in_the_next_document_is_reported() {
+    let mut components = Components::default();
+    let texts: [NodeId; 2] = [(); 2].map(|()| {
+      let mut document = new_document(&components);
+      let text = child(&mut document, "text", "");
+      document.set_attribute(text, "contenteditable", "");
+      let run = document.create_text_node("abc");
+      document.append_child(text, run);
+      document.add_listener(text, "selectionchange", ListenerKinds::from_bits(1));
+      document.layout();
+      assert!(document.focus(text));
+      document.apply_editing(&crate::link::editing::Command::SetSelection { range: 0..2 });
+      components.report_selection_changes(&document);
+      assert_eq!(components.events.take().len(), 1);
+      text
+    });
+    assert_eq!(texts[0], texts[1], "the case is one id in both");
+  }
+
+  #[test]
+  fn an_autoplay_ends_with_its_document() {
+    let components = Components::default();
+    let mut document = new_document(&components);
+    let swiper = child(&mut document, "x-swiper", "width: 200px; height: 100px");
+    for _ in 0..3 {
+      element_under(&mut document, swiper, "x-swiper-item", "");
+    }
+    document.set_attribute(swiper, "autoplay", "");
+    document.layout_with_relevance();
+    assert!(components.next_deadline().is_some());
+    drop(document);
+    let _next = new_document(&components);
+    assert_eq!(components.next_deadline(), None);
   }
 }

@@ -117,6 +117,10 @@ impl State {
 pub(crate) struct ImageSources(Rc<RefCell<State>>);
 
 impl ImageSources {
+  pub(crate) fn clear(&self) {
+    self.0.take();
+  }
+
   pub(crate) fn set(
     &self,
     document: &mut LynxDocument,
