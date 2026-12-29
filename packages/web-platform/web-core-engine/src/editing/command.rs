@@ -12,7 +12,8 @@
 //! None of them owes an event but `selectionchange`.
 //!
 //! A command that measures the paragraph lays the document out first, and is
-//! refused where the layout does not show the value.
+//! refused where the layout does not show the value. Its caller hears whether
+//! a command was carried out.
 
 use core::ops::Range;
 
@@ -56,9 +57,9 @@ struct Context<'a> {
 }
 
 impl Document {
-  pub fn apply_editing(&mut self, command: &Command) {
+  pub fn apply_editing(&mut self, command: &Command) -> bool {
     if self.editing.session.is_none() {
-      return;
+      return false;
     }
     if matches!(
       command,
@@ -67,7 +68,7 @@ impl Document {
       self.layout();
     }
     let Some((selection, composition, moved)) = self.resolve_command(command) else {
-      return;
+      return false;
     };
     self.editing.selectionchange_pending |= moved;
     let session = self
@@ -83,6 +84,7 @@ impl Document {
       }
     }
     session.composition = composition;
+    true
   }
 
   fn resolve_command(

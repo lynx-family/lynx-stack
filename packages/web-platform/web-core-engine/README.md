@@ -9,6 +9,10 @@ order that `content-visibility: auto` reads.
 The crate draws nothing. A host creates and places its own elements from what
 the document answers. It names the engine through the public module `link`.
 
+`lynx` is the Lynx layer over this generic document engine: the built-in
+elements with their UA style sheet, and in `lynx::page` the page configuration
+and the contract with the runtime's script. It uses the engine through `link`.
+
 ## Style sheets
 
 `Document::append_rules` mounts rules as an author sheet of the document and
@@ -16,7 +20,8 @@ returns its `MountedSheet`. `Document::replace_rules` takes that handle by value
 mounts new rules at the sheet's place in the cascade order and returns the new
 handle; `Document::remove_rules` takes it and removes the sheet. A dropped handle
 leaves its sheet mounted. `Document::append_stylesheet` and
-`Document::replace_stylesheet` do the same with CSS text.
+`Document::replace_stylesheet` do the same with CSS text. `lynx::page::style` has the same for the pre-parsed
+sheets of a bundle.
 
 A running animation takes the keyframes of a changed `@keyframes` rule in the next
 flush and keeps its start time, its iteration and its play state

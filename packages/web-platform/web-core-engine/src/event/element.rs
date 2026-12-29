@@ -136,6 +136,18 @@ impl Document {
     self.dispatch_element_event_over(&steps, type_name, detail);
   }
 
+  pub fn dispatch_focus_events(&mut self) {
+    while self.has_focus_events() {
+      for event in self.take_focus_events() {
+        let detail = EventDetail::Focus {
+          related_target: event.related_target,
+        };
+        let bubbles = event.kind.bubbles();
+        self.dispatch_element_event(event.target, event.kind.name(), &detail, bubbles, false);
+      }
+    }
+  }
+
   fn dispatch_element_event_over(
     &mut self,
     steps: &EventSteps,
