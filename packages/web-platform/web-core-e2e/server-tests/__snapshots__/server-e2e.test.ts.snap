@@ -1343,7 +1343,17 @@ exports[`executeTemplate should run lepusCode.root from config-css-remove-scope-
     </style>
     <div part="page" lynx-default-overflow-visible="true">
       <x-view class="basic" id="index" l-css-id="1853379"
-        ><x-view class="basic linear" id="sub" l-css-id="1865610"></x-view
+        ><x-view class="basic linear" id="sub" l-css-id="1865610"
+          ><x-view
+            id="first"
+            l-css-id="1865610"
+            style="width: 20px; height: 20px"
+          ></x-view
+          ><x-view
+            id="second"
+            l-css-id="1865610"
+            style="width: 20px; height: 20px"
+          ></x-view></x-view
       ></x-view></div></template
 ></lynx-view>
 "

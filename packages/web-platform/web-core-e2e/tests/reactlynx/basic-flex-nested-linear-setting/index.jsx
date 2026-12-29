@@ -14,6 +14,7 @@ class Page extends Component {
           justifyContent: 'space-between',
           flexDirection: 'column',
           flexWrap: 'wrap',
+          height: '200px',
         }}
       >
         <view
@@ -25,7 +26,11 @@ class Page extends Component {
             width: '100px',
           }}
         >
+          <view id='first' style={{ width: '20px', height: '20px' }} />
+          <view id='second' style={{ width: '20px', height: '20px' }} />
         </view>
+        <view id='sibling' style={{ width: '100px', height: '50px' }} />
+        <view id='wrapped' style={{ width: '100px', height: '100px' }} />
       </view>
     );
   }
