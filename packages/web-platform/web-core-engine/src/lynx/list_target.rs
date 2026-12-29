@@ -30,10 +30,12 @@
 //! animation ends, on a drag and on another call.
 //!
 //! A placeholder is replaced by the cell built for it, which is a new node.
-//! The target is then the cell at the same place, or the one with the same
-//! `item-key`. That is the one time the list's cells are walked: a layout
-//! reads one rectangle. A target that was moved out of the list, into another
-//! list or not, is searched for in the same way.
+//! A target with an `item-key` is then the cell with the same key, or, where
+//! none has it, the cell at the same place if that has no key; a target
+//! without a key is the cell at the same place. That is the one time the
+//! list's cells are walked: a layout reads one rectangle. A target that was
+//! moved out of the list, into another list or not, is searched for in the
+//! same way.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -156,14 +158,14 @@ impl ListTarget {
     if is_cell_of(document, self.list, self.aim.cell) {
       return true;
     }
-    let same_key = |cell: &NodeId| item_key(document, *cell) == self.key;
-    let found = cells(document, self.list)
-      .nth(self.index)
-      .filter(|cell| item_key(document, *cell).is_none() || same_key(cell))
-      .or_else(|| {
-        self.key.as_ref()?;
-        cells(document, self.list).find(same_key)
-      });
+    let at_place = || cells(document, self.list).nth(self.index);
+    let found = if self.key.is_none() {
+      at_place()
+    } else {
+      cells(document, self.list)
+        .find(|cell| item_key(document, *cell) == self.key)
+        .or_else(|| at_place().filter(|cell| item_key(document, *cell).is_none()))
+    };
     if let Some(cell) = found {
       self.aim.cell = cell;
     }
@@ -418,6 +420,7 @@ mod tests {
   fn a_cell_built_for_the_target_takes_its_place() {
     for (old, new, followed) in [
       (None, None, true),
+      (None, Some("a"), true),
       (Some("a"), None, true),
       (Some("a"), Some("a"), true),
       (Some("a"), Some("b"), false),
@@ -521,6 +524,30 @@ mod tests {
       page.size(0..5, 20);
       assert!(page.settle(), "the cell now at the place is followed");
       assert_eq!(page.target(), 350.0, "{wrapped}");
+    }
+  }
+
+  #[test]
+  #[expect(clippy::float_cmp, reason = "the expected values are exact")]
+  fn a_keyed_target_is_found_by_its_key_before_its_place() {
+    for inserted in [None, Some("b")] {
+      let mut page = page().without_anchoring();
+      let placeholder = page.cells[10];
+      page.document.set_attribute(placeholder, "item-key", "a");
+      page.invoke("scrollToPosition", SMOOTH);
+      for key in [inserted, Some("a")] {
+        let cell = page.document.create_element("list-item");
+        page.document.write_style(cell, "height: 50px");
+        if let Some(key) = key {
+          page.document.set_attribute(cell, "item-key", key);
+        }
+        page
+          .document
+          .insert_before(page.list, cell, Some(placeholder));
+      }
+      page.document.remove_element(placeholder);
+      assert!(page.settle(), "{inserted:?}");
+      assert_eq!(page.target(), 550.0, "{inserted:?}");
     }
   }
 }
