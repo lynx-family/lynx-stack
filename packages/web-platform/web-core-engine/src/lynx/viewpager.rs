@@ -198,7 +198,7 @@ fn shown_page(document: &LynxDocument, pager: NodeId) -> Option<usize> {
   let positions = document.snap_positions(pager)?;
   let axis = positions.x()?;
   let nearest = nearest_snap_position(&axis, scroll_box.offset.x)?;
-  element_child_index(document, pager, axis.points[nearest].area)
+  element_child_index(document, pager, axis.area(nearest))
 }
 
 impl CustomElement for Viewpager {

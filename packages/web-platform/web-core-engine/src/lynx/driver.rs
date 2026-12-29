@@ -12,10 +12,8 @@
 //! dispatches the queue when it may enter JavaScript, through
 //! [`Components::dispatch_of`](crate::lynx::Components::dispatch_of).
 //!
-//! [`Components::report_scrolls`] queues the events of the scrollers after
-//! input, a frame or a layout moved something, and [`Components::adopt_scroll`]
-//! takes a move the browser made. An offset the document already has is no
-//! move, so an echo of a written one does nothing.
+//! [`Components::report_scrolls`] queues the events of the scrollers after a
+//! report of the page, a request or a layout moved something.
 //!
 //! A list's `scrollToPosition` keeps its target cell until the list stands on
 //! it: a runtime calls [`Components::follow_list_targets`] after a layout and
@@ -49,12 +47,6 @@ pub struct Components {
 pub struct HeardScrolls {
   pub scroll: bool,
   pub scroll_end: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct AdoptedScroll {
-  pub offset: Vector2D<f32>,
-  pub at_rest: bool,
 }
 
 impl Components {
@@ -143,9 +135,5 @@ impl Components {
 
   pub fn follow_list_targets(&self, document: &mut LynxDocument) -> bool {
     self.list_targets.follow(document)
-  }
-
-  pub fn adopt_scroll(&self, document: &mut LynxDocument, node: NodeId, scroll: AdoptedScroll) {
-    document.place_adopted_scroll(node, scroll.offset, scroll.at_rest);
   }
 }

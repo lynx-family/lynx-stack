@@ -89,7 +89,7 @@ use crate::lynx::page::element::element_children;
 use smallvec::SmallVec;
 
 pub use self::base_methods::{invoke_ui_method, method_answer};
-pub use self::driver::{AdoptedScroll, Components, HeardScrolls};
+pub use self::driver::{Components, HeardScrolls};
 pub use self::frame::{FRAME_TAG, set_hosted_frame_height};
 pub use self::image::IMAGE_TAG;
 pub use self::image_sources::ImageOutcome;

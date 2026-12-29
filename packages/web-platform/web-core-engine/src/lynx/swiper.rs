@@ -441,7 +441,7 @@ fn shown_item(
     (positions.x()?, offset.x)
   };
   let nearest = nearest_snap_position(&axis, at)?;
-  element_child_index(document, swiper, axis.points[nearest].area)
+  element_child_index(document, swiper, axis.area(nearest))
 }
 
 impl CustomElement for Swiper {
@@ -2034,8 +2034,8 @@ mod tests {
   }
 
   #[test]
-  fn a_turn_wraps_from_the_last_item_only_when_circular() {
-    for (circular, expected) in [("", Some(600.0)), ("true", Some(600.0)), ("false", None)] {
+  fn a_turn_from_the_last_item_asks_for_the_first_only_when_circular() {
+    for (circular, expected) in [("", Some(0.0)), ("true", Some(0.0)), ("false", None)] {
       let mut document = document();
       let (swiper, _) = build(
         &mut document,

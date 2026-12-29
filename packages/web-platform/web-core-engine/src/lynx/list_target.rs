@@ -186,23 +186,25 @@ fn anchored_target(document: &LynxDocument, list: NodeId, to: &Aim) -> Option<f3
 
 #[cfg(test)]
 mod tests {
+  use crate::link::scroll::{ScrollBehavior, ScrollState};
   use crate::link::{MethodCall, MethodOutcome, NodeId, Vector2D, Viewport};
 
   use super::MOST_REAIMS;
   use crate::lynx::test_support::{TestDocument as _, child, element_under};
-  use crate::lynx::{AdoptedScroll, Components, LynxDocument, PageConfig};
+  use crate::lynx::{Components, PageConfig};
+  use crate::scroll::played_page::PlayedPage;
 
   struct Page {
     components: Components,
-    document: LynxDocument,
+    document: PlayedPage,
     list: NodeId,
     cells: Vec<NodeId>,
-    now: f64,
   }
 
   fn page() -> Page {
     let components = Components::default();
-    let mut document = components.new_document(Viewport::new(393.0, 727.0), PageConfig::default());
+    let document = components.new_document(Viewport::new(393.0, 727.0), PageConfig::default());
+    let mut document = PlayedPage::new(document);
     let list = child(&mut document, "list", "width: 100px; height: 200px");
     let cells = (0..40)
       .map(|_| element_under(&mut document, list, "list-item", "height: 50px"))
@@ -213,7 +215,6 @@ mod tests {
       document,
       list,
       cells,
-      now: 0.0,
     }
   }
 
@@ -254,9 +255,13 @@ mod tests {
     }
 
     fn arrive(&mut self) {
-      self.document.advance_scrolls(self.now);
-      self.now += 60.0;
-      assert!(!self.document.advance_scrolls(self.now));
+      let requested = self.document.requested_scroll(self.list);
+      self.document.take_commands();
+      self.document.confirm();
+      if let Some((target, ScrollBehavior::Smooth)) = requested {
+        self.document.comes_to_rest(self.list, target);
+      }
+      assert!(!self.document.is_scroll_moving(self.list));
     }
 
     fn assert_ended(&mut self) {
@@ -367,13 +372,9 @@ mod tests {
   fn the_user_moving_the_list_ends_it() {
     let mut page = page();
     page.invoke("scrollToPosition", SMOOTH);
-    let adopted = AdoptedScroll {
-      offset: Vector2D::new(0.0, 130.0),
-      at_rest: true,
-    };
-    page
-      .components
-      .adopt_scroll(&mut page.document, page.list, adopted);
+    page.document.take_commands();
+    let (list, at) = (page.list, Vector2D::new(0.0, 130.0));
+    page.document.user_moves(list, at, ScrollState::default());
     page.assert_ended();
     page.invoke("scrollToPosition", SMOOTH);
     page.size(0..5, 20);
