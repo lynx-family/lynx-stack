@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from '@rstest/core';
 
@@ -270,12 +270,23 @@ describe('lynxml build', () => {
 
       const unmappedSecret = run(
         ['--target', 'lynx', '--merge-resources', '-'],
-        '<lynx engine-version="4.2"><page/><script thread="main" src="https://user:secret@example.org/mts.js?token=abc123"/></lynx>',
+        '<lynx engine-version="4.2"><page/><script thread="main" src="https://user:secret@example.org/mts.js?token=abc123#frag-token"/></lynx>',
       );
       expect(unmappedSecret.status).toBe(1);
-      expect(unmappedSecret.stderr).toContain('https://example.org/mts.js?...');
+      expect(unmappedSecret.stderr).toContain(
+        'https://example.org/mts.js?...#...',
+      );
       expect(unmappedSecret.stderr).not.toContain('secret');
       expect(unmappedSecret.stderr).not.toContain('abc123');
+      expect(unmappedSecret.stderr).not.toContain('frag-token');
+
+      const opaqueData = run(
+        ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+        '<lynx engine-version="4.2"><page/><script thread="main" src="data:text/javascript,secretPayload()"/></lynx>',
+      );
+      expect(opaqueData.status).toBe(1);
+      expect(opaqueData.stderr).toContain('data:...');
+      expect(opaqueData.stderr).not.toContain('secretPayload');
 
       // --map and --allow-remote require --merge-resources and fail on check.
       expect(
@@ -366,6 +377,45 @@ describe('lynxml build', () => {
           'content-encoding': 'gzip',
         });
         res.end(gzipSync('var Gzipped = 1;'));
+        return;
+      }
+      if (req.url === '/deflate.js') {
+        res.writeHead(200, {
+          'content-type': 'text/javascript',
+          'content-encoding': 'deflate',
+        });
+        res.end(deflateSync('var Deflated = 1;'));
+        return;
+      }
+      if (req.url === '/br.js') {
+        res.writeHead(200, {
+          'content-type': 'text/javascript',
+          'content-encoding': 'br',
+        });
+        res.end(brotliCompressSync('var Brotlied = 1;'));
+        return;
+      }
+      if (req.url === '/gzip-bomb.js') {
+        res.writeHead(200, {
+          'content-type': 'text/javascript',
+          'content-encoding': 'gzip',
+        });
+        res.end(gzipSync(Buffer.alloc(6 * 1024 * 1024, 'a')));
+        return;
+      }
+      if (req.url === '/deflate-stalled.js') {
+        const compressed = deflateSync('var Stalled = 1;');
+        res.writeHead(200, {
+          'content-type': 'text/javascript',
+          'content-encoding': 'deflate',
+          'content-length': String(compressed.byteLength + 100),
+        });
+        res.write(compressed);
+        return;
+      }
+      if (req.url === '/status-304') {
+        res.writeHead(304, { location: '/mts.js' });
+        res.end();
         return;
       }
       if (req.url === '/redirect-relative') {
@@ -490,13 +540,21 @@ describe('lynxml build', () => {
         'var LynxRuntime = { fromRemote: true };\n;\nvar localOverride = 1;\n;\nvar LynxRuntime = { fromRemote: true };\n;\nboot()',
       );
 
-      // Decompresses gzip responses cleanly.
-      const gzipped = await runAsync(
-        ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
-        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/gzip.js"></script></lynx>`,
-      );
-      expect(gzipped.status, gzipped.stderr).toBe(0);
-      expect(gzipped.stdout).toContain('var Gzipped = 1;');
+      // Decompresses gzip, deflate, and brotli responses cleanly.
+      for (
+        const [path, expectedSnippet] of [
+          ['/gzip.js', 'var Gzipped = 1;'],
+          ['/deflate.js', 'var Deflated = 1;'],
+          ['/br.js', 'var Brotlied = 1;'],
+        ] as const
+      ) {
+        const decoded = await runAsync(
+          ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+          `<lynx engine-version="4.2"><page/><script thread="main" src="${base}${path}"></script></lynx>`,
+        );
+        expect(decoded.status, decoded.stderr).toBe(0);
+        expect(decoded.stdout).toContain(expectedSnippet);
+      }
 
       // Follows relative redirects (closing discarded redirect stream) and honors --map on redirect targets.
       hits.length = 0;
@@ -531,12 +589,14 @@ describe('lynxml build', () => {
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain('HTTP 404');
 
-      // Rejects partial 206 responses, invalid UTF-8, oversized streams, redirect loops, and non-http(s) redirects.
+      // Rejects partial 206, 304 with Location, invalid UTF-8, oversized uncompressed & gzip streams, redirect loops, and non-http(s) redirects.
       for (
         const [path, expectedError] of [
           ['/partial.js', 'HTTP 206'],
+          ['/status-304', 'HTTP 304'],
           ['/bad-utf8.js', 'Invalid UTF-8'],
           ['/oversized.js', 'byte limit'],
+          ['/gzip-bomb.js', 'byte limit'],
           ['/redirect-loop', 'Too many redirects'],
           ['/redirect-file', 'Blocked redirect to non-http(s)'],
         ] as const
@@ -549,35 +609,37 @@ describe('lynxml build', () => {
         expect(failed.stderr, path).toContain(expectedError);
       }
 
-      // Enforces total elapsed deadline on continuously trickling responses.
-      const dripTimeout = await new Promise<{
-        status: number | null;
-        stderr: string;
-      }>((resolve, reject) => {
-        const child = spawn(
-          process.execPath,
-          [
-            '--input-type=module',
-            '-e',
-            `import { fetchRemoteResource } from ${
-              JSON.stringify(resolveResourcesModuleUrl)
-            };
+      // Enforces total elapsed deadline on continuously trickling responses and stalled compressed responses.
+      for (const path of ['/drip.js', '/deflate-stalled.js'] as const) {
+        const timedOut = await new Promise<{
+          status: number | null;
+          stderr: string;
+        }>((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            [
+              '--input-type=module',
+              '-e',
+              `import { fetchRemoteResource } from ${
+                JSON.stringify(resolveResourcesModuleUrl)
+              };
 await fetchRemoteResource(${
-              JSON.stringify(`${base}/drip.js`)
-            }, { timeoutMs: 150 });`,
-          ],
-          { stdio: ['ignore', 'pipe', 'pipe'] },
-        );
-        let stderr = '';
-        child.stderr.setEncoding('utf8');
-        child.stderr.on('data', (chunk: string) => {
-          stderr += chunk;
+                JSON.stringify(`${base}${path}`)
+              }, { timeoutMs: 150 });`,
+            ],
+            { stdio: ['ignore', 'pipe', 'pipe'] },
+          );
+          let stderr = '';
+          child.stderr.setEncoding('utf8');
+          child.stderr.on('data', (chunk: string) => {
+            stderr += chunk;
+          });
+          child.on('error', reject);
+          child.on('close', status => resolve({ status, stderr }));
         });
-        child.on('error', reject);
-        child.on('close', status => resolve({ status, stderr }));
-      });
-      expect(dripTimeout.status).toBe(1);
-      expect(dripTimeout.stderr).toContain('Timed out fetching');
+        expect(timedOut.status, path).toBe(1);
+        expect(timedOut.stderr, path).toContain('Timed out fetching');
+      }
 
       // Async external script fails before fetching.
       hits.length = 0;

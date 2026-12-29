@@ -14,16 +14,29 @@ export const REMOTE_TIMEOUT_MS = 15_000;
 export const MAX_REMOTE_BYTES = 5 * 1024 * 1024;
 export const MAX_REDIRECTS = 5;
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const HIERARCHICAL_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'ws:',
+  'wss:',
+  'ftp:',
+  'file:',
+]);
+
 export function formatDiagnosticUrl(raw) {
   try {
     const parsed = new URL(raw);
+    if (!HIERARCHICAL_SCHEMES.has(parsed.protocol)) {
+      return `${parsed.protocol}...`;
+    }
     parsed.username = '';
     parsed.password = '';
     const hasSearch = parsed.search.length > 0;
-    const hash = parsed.hash;
+    const hasHash = parsed.hash.length > 0;
     parsed.search = '';
     parsed.hash = '';
-    return `${parsed.href}${hasSearch ? '?...' : ''}${hash}`;
+    return `${parsed.href}${hasSearch ? '?...' : ''}${hasHash ? '#...' : ''}`;
   } catch {
     return raw;
   }
@@ -129,7 +142,7 @@ function fetchSingleHop(parsedUrl, signal, maxBytes) {
         activeRes = res;
         const status = res.statusCode ?? 0;
         const location = res.headers.location;
-        if (status >= 300 && status < 400 && location) {
+        if (REDIRECT_STATUSES.has(status) && location) {
           res.destroy();
           succeed({ kind: 'redirect', location });
           return;
@@ -169,11 +182,34 @@ function fetchSingleHop(parsedUrl, signal, maxBytes) {
         const decoder = new TextDecoder('utf-8', { fatal: true });
         let total = 0;
         let text = '';
-        let ended = false;
+        let streamEnded = false;
+        let resEnded = false;
+
+        const maybeFinish = () => {
+          if (settled || !streamEnded || !resEnded) return;
+          if (!res.complete) {
+            fail(new Error(`Incomplete response while fetching ${displayUrl}`));
+            return;
+          }
+          succeed({ kind: 'body', text });
+        };
 
         res.on('error', fail);
         if (stream !== res) {
           stream.on('error', fail);
+          res.on('data', () => {
+            if (streamEnded && !settled) {
+              fail(
+                new Error(
+                  `Incomplete or malformed compressed response while fetching ${displayUrl}`,
+                ),
+              );
+            }
+          });
+          res.on('end', () => {
+            resEnded = true;
+            maybeFinish();
+          });
         }
         stream.on('data', (chunk) => {
           if (settled) return;
@@ -194,17 +230,20 @@ function fetchSingleHop(parsedUrl, signal, maxBytes) {
         });
         stream.on('end', () => {
           if (settled) return;
-          ended = true;
           try {
             text += decoder.decode();
           } catch {
             fail(new Error(`Invalid UTF-8 in remote resource: ${displayUrl}`));
             return;
           }
-          succeed({ kind: 'body', text });
+          streamEnded = true;
+          if (stream === res) {
+            resEnded = true;
+          }
+          maybeFinish();
         });
         res.on('close', () => {
-          if (!settled && !ended && !res.complete) {
+          if (!settled && !res.complete) {
             fail(new Error(`Incomplete response while fetching ${displayUrl}`));
           }
         });

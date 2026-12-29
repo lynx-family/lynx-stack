@@ -36,7 +36,7 @@ Options for build:
   --target lynx       Required target for standalone Lynx XML output.
   --preserve-page     Keep <page> when the host supports it.
   --merge-resources   Merge inline scripts per thread and styles in declaration order.
-  --map <url>=<file>  Map an external src URL to a local file when using --merge-resources (repeatable).
+  --map <url>=<file>  Map an external src URL to a local file (split on last '=', path relative to cwd; repeatable).
   --allow-remote      Allow fetching unmapped http(s) src URLs when using --merge-resources.
   -o, --output <path> Output path or - for stdout. Omit the input when the current directory contains one .page.lynxml file.`;
 
