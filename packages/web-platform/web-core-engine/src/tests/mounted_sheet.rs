@@ -356,3 +356,17 @@ fn a_face_inside_an_at_rule_of_a_removed_sheet_is_no_longer_declared() {
   doc.dom.remove_rules(mounted);
   assert_eq!(changes(&mut doc), (vec![], vec![declared[1].0]));
 }
+
+#[test]
+fn a_face_of_a_media_query_is_reported_once_the_query_matches() {
+  let mut doc = Doc::new();
+  doc.dom.add_adopted_stylesheet(
+    "@media (min-width: 5000px) {
+       @font-face { font-family: Wide; src: url(https://example.com/wide) }
+     }",
+  );
+  assert_eq!(changes(&mut doc), (vec![], vec![]));
+  doc.dom.set_viewport(6000.0, 100.0);
+  let (declared, removed) = changes(&mut doc);
+  assert_eq!((files(&declared), removed), (vec!["wide"], vec![]));
+}

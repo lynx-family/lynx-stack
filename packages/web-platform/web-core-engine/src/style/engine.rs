@@ -793,6 +793,7 @@ impl StyleEngine {
     let invalidations = self.stylist.flush(&guards.guards());
     drop(guards);
     Self::note_flush(&mut self.changed_position_try_names, &invalidations);
+    self.font_faces.dirty = true;
     self.rules_changed = true;
     StyleInvalidation::Rematch
   }
