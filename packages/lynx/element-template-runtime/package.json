@@ -1,12 +1,12 @@
 {
-  "name": "@lynx-js/element-template-polyfill",
+  "name": "@lynx-js/element-template-runtime",
   "version": "0.0.0",
   "private": true,
   "description": "ReactLynx Element Template support on top of Element PAPI.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lynx-family/lynx-stack.git",
-    "directory": "packages/lynx/element-template-polyfill"
+    "directory": "packages/lynx/element-template-runtime"
   },
   "license": "Apache-2.0",
   "sideEffects": false,

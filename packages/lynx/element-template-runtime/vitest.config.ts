@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    name: 'lynx/element-template-polyfill',
+    name: 'lynx/element-template-runtime',
     environment: 'jsdom',
     include: ['test/**/*.test.ts'],
     coverage: {

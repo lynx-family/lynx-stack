@@ -2022,7 +2022,7 @@ importers:
         specifier: workspace:^
         version: link:../../rspeedy/core
 
-  packages/lynx/element-template-polyfill:
+  packages/lynx/element-template-runtime:
     devDependencies:
       '@lynx-js/testing-environment':
         specifier: workspace:*
@@ -2167,9 +2167,9 @@ importers:
 
   packages/react/runtime:
     devDependencies:
-      '@lynx-js/element-template-polyfill':
+      '@lynx-js/element-template-runtime':
         specifier: workspace:*
-        version: link:../../lynx/element-template-polyfill
+        version: link:../../lynx/element-template-runtime
       '@lynx-js/lynx-runtime':
         specifier: workspace:*
         version: link:../../lynx/lynx-runtime

@@ -1,4 +1,4 @@
-# @lynx-js/element-template-polyfill
+# @lynx-js/element-template-runtime
 
 Use ReactLynx Element Templates on a main-thread host that provides Element PAPI.
 Call `installElementTemplatePolyfill` once before the first render. It accepts a
@@ -6,7 +6,7 @@ JSON object keyed by template ID or a JSON string containing that object.
 The target defaults to `globalThis`.
 
 ```ts
-import { installElementTemplatePolyfill } from '@lynx-js/element-template-polyfill';
+import { installElementTemplatePolyfill } from '@lynx-js/element-template-runtime';
 
 installElementTemplatePolyfill({
   _et_card: {

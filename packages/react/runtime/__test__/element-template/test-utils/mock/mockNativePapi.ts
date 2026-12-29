@@ -4,7 +4,7 @@
 
 import { afterEach, vi, type MockedFunction } from 'vitest';
 
-import { installElementTemplatePolyfill } from '@lynx-js/element-template-polyfill';
+import { installElementTemplatePolyfill } from '@lynx-js/element-template-runtime';
 import { initElementTree } from '@lynx-js/testing-environment';
 import type { LynxElement } from '@lynx-js/testing-environment';
 
