@@ -293,7 +293,7 @@ mod tests {
   use super::*;
   use crate::layout_engine::text::inline::InlineEdges;
   use crate::layout_engine::text::paragraph::{
-    BreakStyle, Direction, RunStyle, TextSecurity, VerticalAlign, WhiteSpaceCollapse,
+    BreakStyle, Direction, RunStyle, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
   };
 
   fn run<'src>(style: &'src RunStyle, text: &'src str) -> InlineFlowItem<'src> {
@@ -329,6 +329,7 @@ mod tests {
   const fn atom() -> InlineFlowItem<'static> {
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Baseline,
+      text_wrap: TextWrap::Wrap,
     })
   }
 

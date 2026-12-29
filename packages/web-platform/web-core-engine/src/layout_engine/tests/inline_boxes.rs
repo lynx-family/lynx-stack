@@ -627,7 +627,10 @@ fn with_atom(vertical_align: VerticalAlign) -> InlineFlow {
   let style = ahem();
   let items = [
     run(&style, "a"),
-    InlineFlowItem::Atom(InlineAtom { vertical_align }),
+    InlineFlowItem::Atom(InlineAtom {
+      vertical_align,
+      text_wrap: TextWrap::Wrap,
+    }),
     run(&style, "b"),
   ];
   let mut context = text_context();
@@ -681,6 +684,7 @@ fn an_edge_beside_an_atom_is_part_of_its_advance() {
     open(&style, 5.0, 7.0),
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Baseline,
+      text_wrap: TextWrap::Wrap,
     }),
     CLOSE,
     run(&style, "b"),
@@ -749,6 +753,7 @@ fn awkward_boxes_lay_out_and_answer_every_query() {
   let atom = || {
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Middle,
+      text_wrap: TextWrap::Wrap,
     })
   };
   let pre = |text| styled(&style, text, WhiteSpaceCollapse::Preserve);
@@ -871,6 +876,7 @@ fn restoring_the_committed_layout_restores_the_committed_atom_sizes() {
     run(&style, "a"),
     InlineFlowItem::Atom(InlineAtom {
       vertical_align: VerticalAlign::Baseline,
+      text_wrap: TextWrap::Wrap,
     }),
     run(&style, "b"),
   ];
@@ -915,6 +921,7 @@ fn intrinsic_widths(
 
 const ATOM: InlineFlowItem<'static> = InlineFlowItem::Atom(InlineAtom {
   vertical_align: VerticalAlign::Baseline,
+  text_wrap: TextWrap::Wrap,
 });
 
 #[test]

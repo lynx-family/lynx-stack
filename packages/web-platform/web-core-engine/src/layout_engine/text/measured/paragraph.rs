@@ -36,7 +36,9 @@ use super::font::{FontDescription, FontMetrics};
 use super::vertical::{Extent, RootFont, used_line_height};
 use crate::layout_engine::geometry::Size;
 use crate::layout_engine::text::paragraph::tab::{TAB_SIZE, TabStops};
-use crate::layout_engine::text::paragraph::{Direction, RunStyle, TextWrap, WhiteSpaceCollapse};
+use crate::layout_engine::text::paragraph::{
+  BreakStyle, Direction, RunStyle, TextWrap, WhiteSpaceCollapse,
+};
 
 #[derive(Debug, Clone)]
 pub(in crate::layout_engine::text) struct Root {
@@ -155,7 +157,7 @@ impl MeasuredParagraph {
     });
     let text = with_objects.as_deref().unwrap_or(&content.text);
     let runs = runs_between_objects(&content, &objects);
-    let break_runs: Vec<BreakRun> = runs
+    let mut break_runs: Vec<BreakRun> = runs
       .iter()
       .map(|(bytes, style)| {
         let run = &content.styles[*style as usize];
@@ -165,7 +167,22 @@ impl MeasuredParagraph {
           white_space: run.hanging,
         }
       })
+      .chain(
+        objects
+          .at
+          .iter()
+          .zip(&content.atoms)
+          .map(|(&at, atom)| BreakRun {
+            bytes: at..at + OBJECT_LEN,
+            breaking: BreakStyle {
+              text_wrap: atom.text_wrap,
+              ..BreakStyle::default()
+            },
+            white_space: WhiteSpaceCollapse::Collapse,
+          }),
+      )
       .collect();
+    break_runs.sort_by_key(|run| run.bytes.start);
     let analysis = Analysis::of(text, &break_runs, root.direction);
     let segments = segments(text, &content, &objects, &runs, &analysis);
     let chunks = chunks(text, &content, &segments, &analysis);

@@ -54,7 +54,7 @@ use crate::layout_engine::text::paragraph::memo::{BreakMemo, Retained};
 use crate::layout_engine::text::paragraph::tab::TabStops;
 use crate::layout_engine::text::paragraph::{
   BlockConstraint, BlockMetrics, BreakStyle, Direction, IndentKeywords, InlineBoxSpec, InlineItem,
-  OffsetMap, ParagraphLines, RunBreaking, RunStyle, TextAlign, TextRunItem, TextSecurity,
+  OffsetMap, ParagraphLines, RunBreaking, RunStyle, TextAlign, TextRunItem, TextSecurity, TextWrap,
   VerticalAlign, WhiteSpaceCollapse,
 };
 
@@ -113,6 +113,7 @@ impl<'src> From<InlineRun<'src>> for InlineFlowItem<'src> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InlineAtom {
   pub vertical_align: VerticalAlign,
+  pub text_wrap: TextWrap,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -270,9 +271,9 @@ impl InlineFlow {
         (InlineFlowItem::Run(run), Built::Run) => runs
           .next()
           .is_some_and(|built| built.breaking == run.breaking && built.style == *run.style),
-        (InlineFlowItem::Atom(atom), Built::Atom) => atoms
-          .next()
-          .is_some_and(|built| built.spec.vertical_align == atom.vertical_align),
+        (InlineFlowItem::Atom(atom), Built::Atom) => atoms.next().is_some_and(|built| {
+          built.text_wrap == atom.text_wrap && built.spec.vertical_align == atom.vertical_align
+        }),
         (InlineFlowItem::Open(open), Built::Open) => specs.next().is_some_and(|spec| {
           spec.style == *open.style && spec.direction == open.direction && spec.edges == open.edges
         }),
@@ -524,12 +525,15 @@ fn lay_in(items: &[InlineFlowItem<'_>]) -> (NormalizedBlock, Content, InlineBoxe
           text_security: run.text_security,
         })
       }
-      InlineFlowItem::Atom(atom) => InlineItem::Box(InlineBoxSpec {
-        id: index as u64,
-        size: Size::ZERO,
-        baseline: None,
-        vertical_align: atom.vertical_align,
-      }),
+      InlineFlowItem::Atom(atom) => {
+        breaking[index].text_wrap = atom.text_wrap;
+        InlineItem::Box(InlineBoxSpec {
+          id: index as u64,
+          size: Size::ZERO,
+          baseline: None,
+          vertical_align: atom.vertical_align,
+        })
+      }
       InlineFlowItem::Open(spec) => {
         specs.push(BoxSpec::new(spec.style, spec.direction, spec.edges));
         open += 1;

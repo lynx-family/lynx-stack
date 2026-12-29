@@ -33,7 +33,7 @@ use crate::layout_engine::text::paragraph::content::{
   InlineBoxSpec, InlineItem, NormalizedBlock, WhiteSpaceProcessing,
 };
 use crate::layout_engine::text::paragraph::{
-  BreakStyle, Direction, RunBreaking, RunStyle, WhiteSpaceCollapse,
+  BreakStyle, Direction, RunBreaking, RunStyle, TextWrap, WhiteSpaceCollapse,
 };
 
 pub(in crate::layout_engine::text) const OBJECT: char = '\u{FFFC}';
@@ -82,6 +82,7 @@ pub(in crate::layout_engine::text) struct RunAt {
 #[derive(Debug, Clone, Copy)]
 pub(in crate::layout_engine::text) struct AtomAt {
   pub(in crate::layout_engine::text) byte: u32,
+  pub(in crate::layout_engine::text) text_wrap: TextWrap,
   pub(in crate::layout_engine::text) spec: InlineBoxSpec,
 }
 
@@ -149,6 +150,7 @@ impl Content {
         .iter()
         .map(|entry| AtomAt {
           byte: entry.byte,
+          text_wrap: breaking.of(entry.item).text_wrap,
           spec: match items[entry.item as usize] {
             InlineItem::Box(spec) => spec,
             _ => unreachable!("box slots only reference box items"),

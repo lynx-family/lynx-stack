@@ -21,10 +21,13 @@
 //! `word-break: break-all` anywhere, because they would take back the
 //! opportunities it adds.
 //!
-//! An opportunity exists only where the character before it wraps, and only at
-//! a grapheme boundary. Where `overflow-wrap` allows a break between any two
-//! graphemes the boundary is an emergency one, which the breaker takes only
-//! when nothing else fits.
+//! An opportunity after a space or a tab exists where that character wraps,
+//! and any other where the character on either side of it wraps: a box that
+//! does not wrap keeps together what is inside it, not what it stands between.
+//! An atomic box wraps as the box that holds it does. An opportunity is only
+//! at a grapheme boundary. Where `overflow-wrap` allows a break between any
+//! two graphemes and the first of them wraps, the boundary is an emergency
+//! one, which the breaker takes only when nothing else fits.
 //!
 //! A line separator ends a bidi paragraph (UAX #9 P1), and all of them have
 //! the base level the consumer names, or the one the first strong character
@@ -193,8 +196,7 @@ fn levels(text: &str, direction: BaseDirection) -> (Vec<u8>, u8) {
 fn mark_breaks(text: &str, runs: &[BreakRun], marks: &mut [u8]) {
   let wraps = runs
     .iter()
-    .any(|run| run.breaking.text_wrap == TextWrap::Wrap)
-    || text.contains(OBJECT);
+    .any(|run| run.breaking.text_wrap == TextWrap::Wrap);
   if !wraps {
     return;
   }
@@ -217,7 +219,6 @@ fn mark_breaks(text: &str, runs: &[BreakRun], marks: &mut [u8]) {
       breaking = run.breaking;
     }
     if let Some(last) = before[1]
-      && wrapped == TextWrap::Wrap
       && marks[byte] & GRAPHEME != 0
       && !is_mandatory_break(last)
       && !is_mandatory_break(character)
@@ -225,10 +226,12 @@ fn mark_breaks(text: &str, runs: &[BreakRun], marks: &mut [u8]) {
       let pair = chromium
         .then(|| chromium_pair(before[0], last, character))
         .flatten();
+      let wraps_here = wrapped == TextWrap::Wrap
+        || (breaking.text_wrap == TextWrap::Wrap && !matches!(last, ' ' | '\t'));
       let beside_atom = last == OBJECT || character == OBJECT;
-      if pair.unwrap_or(beside_atom || after_break_space || segmented[byte]) {
+      if wraps_here && pair.unwrap_or(beside_atom || after_break_space || segmented[byte]) {
         marks[byte] |= OPPORTUNITY;
-      } else {
+      } else if wrapped == TextWrap::Wrap {
         marks[byte] |= match breaking.overflow_wrap {
           OverflowWrap::Normal => 0,
           OverflowWrap::BreakWord => EMERGENCY,

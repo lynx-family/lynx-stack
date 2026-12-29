@@ -42,7 +42,7 @@ use crate::layout_engine::text::paragraph::content::{
 use crate::layout_engine::text::paragraph::tab::TabStops;
 use crate::layout_engine::text::paragraph::{
   BlockConstraint, BreakStyle, Direction, IndentKeywords, LineHeight, RunBreaking, RunStyle,
-  TextAlign, TextSecurity, VerticalAlign, WhiteSpaceCollapse,
+  TextAlign, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
 };
 
 fn family(name: &str) -> FontFamily {
@@ -110,7 +110,10 @@ fn open(style: &RunStyle, start: f32, end: f32) -> InlineFlowItem<'_> {
 const CLOSE: InlineFlowItem<'static> = InlineFlowItem::Close;
 
 const fn atom(vertical_align: VerticalAlign) -> InlineFlowItem<'static> {
-  InlineFlowItem::Atom(InlineAtom { vertical_align })
+  InlineFlowItem::Atom(InlineAtom {
+    vertical_align,
+    text_wrap: TextWrap::Wrap,
+  })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -182,7 +185,10 @@ impl Laid {
         InlineFlowItem::Atom(atom) => {
           let &(size, baseline) = sizes.next().unwrap_or(&(Size::ZERO, None));
           (
-            BreakStyle::default(),
+            BreakStyle {
+              text_wrap: atom.text_wrap,
+              ..BreakStyle::default()
+            },
             InlineItem::Box(InlineBoxSpec {
               id,
               size,

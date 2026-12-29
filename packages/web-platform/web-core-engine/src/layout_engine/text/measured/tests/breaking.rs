@@ -242,3 +242,77 @@ fn arabic_breaks_only_at_spaces_and_a_line_of_it_is_one_run() {
     .collect::<Vec<Vec<_>>>();
   assert_eq!(lines, [[first], [second]]);
 }
+
+fn boxed<'src>(
+  style: &'src RunStyle,
+  content: &[InlineFlowItem<'src>],
+) -> Vec<InlineFlowItem<'src>> {
+  let mut items = vec![open(style, 0.0, 0.0)];
+  items.extend_from_slice(content);
+  items.push(CLOSE);
+  items
+}
+
+#[test]
+fn a_box_that_does_not_wrap_keeps_together_what_is_inside_it() {
+  const KEPT: BreakStyle = BreakStyle {
+    word_break: WordBreak::Normal,
+    text_wrap: TextWrap::NoWrap,
+    overflow_wrap: OverflowWrap::Normal,
+  };
+  const ANYWHERE: BreakStyle = BreakStyle {
+    overflow_wrap: OverflowWrap::Anywhere,
+    ..KEPT
+  };
+  let style = em();
+  let text_in = |text, breaking| run_with(&style, text, WhiteSpaceCollapse::Collapse, breaking);
+  let kept = |text| boxed(&style, &[text_in(text, KEPT)]);
+  let plain = |text| vec![run(&style, text)];
+  let object = || vec![atom(VerticalAlign::Baseline)];
+  let kept_atom = InlineFlowItem::Atom(InlineAtom {
+    vertical_align: VerticalAlign::Baseline,
+    text_wrap: TextWrap::NoWrap,
+  });
+  let rows = [
+    ("A", vec![kept("bbb "), object()], 1, 45.0),
+    (
+      "A2",
+      vec![boxed(&style, &[text_in("bbb ", ANYWHERE)]), object()],
+      1,
+      45.0,
+    ),
+    ("A3", vec![kept("bbb"), object()], 2, 30.0),
+    ("A4", vec![kept("bbb"), plain(" "), object()], 2, 30.0),
+    ("B", vec![object(), kept(" ccc")], 2, 40.0),
+    ("B2", vec![object(), kept("ccc")], 2, 30.0),
+    ("B3", vec![object(), plain(" "), kept("ccc")], 2, 30.0),
+    (
+      "C",
+      vec![boxed(&style, &[text_in("bbb ", KEPT), kept_atom])],
+      1,
+      45.0,
+    ),
+    (
+      "C2",
+      vec![boxed(
+        &style,
+        &[text_in("bbb", KEPT), kept_atom, text_in("ccc", KEPT)],
+      )],
+      1,
+      65.0,
+    ),
+    ("D", vec![plain("bbb "), object()], 2, 30.0),
+    ("E", vec![kept("bbb "), plain("ccc")], 1, 70.0),
+    ("F", vec![plain("bbb"), kept(" ccc")], 1, 70.0),
+  ];
+  for (name, items, lines, narrowest) in rows {
+    let laid = Laid::with(
+      Box::new(EmSquares),
+      &items.concat(),
+      &[(Size::new(5.0, 5.0), None)],
+      at(0.0),
+    );
+    let found = (laid.lines.lines.len(), laid.widths().min);
+    assert_eq!(found, (lines, narrowest), "row {name}");
+  }
+}

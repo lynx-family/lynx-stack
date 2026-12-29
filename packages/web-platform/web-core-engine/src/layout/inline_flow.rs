@@ -544,6 +544,10 @@ fn items_of<'a>(tree: &TreeArenas, collected: &'a [Collected<'_>]) -> Vec<Inline
       }),
       OwnedItem::Atom { vertical_align } => InlineFlowItem::Atom(InlineAtom {
         vertical_align: *vertical_align,
+        text_wrap: box_parent(tree.at(entry.source))
+          .and_then(Node::layout_computed_style)
+          .map_or_else(BreakStyle::default, breaking_of)
+          .text_wrap,
       }),
       OwnedItem::Open {
         style,
@@ -1415,6 +1419,22 @@ mod tests {
     assert_eq!(size(&doc, p), Size::new(40.0, 20.0));
     let placed = doc.rounded_layout(view).expect("placed");
     assert_eq!((placed.location.x, placed.location.y), (20.0, 0.0));
+  }
+
+  #[test]
+  fn an_atom_wraps_as_the_box_that_holds_it() {
+    let atoms = |css: &str| {
+      let (mut doc, p) = flow_page(300.0, css);
+      let span = element(&mut doc, p, "span");
+      text(&mut doc, span, "aaa");
+      element(&mut doc, span, "view");
+      element(&mut doc, p, "view");
+      doc.layout();
+      doc.inline_flow(p).expect("a flow").line_count()
+    };
+    assert_eq!(atoms("p { width: 0; }"), 3);
+    assert_eq!(atoms("p { width: 0; } span { white-space: nowrap; }"), 2);
+    assert_eq!(atoms("p { width: 0; white-space: nowrap; }"), 1);
   }
 
   #[test]
