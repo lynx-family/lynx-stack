@@ -191,9 +191,24 @@ function getLepusChunkPrefix(
       ? 'module.exports='
       : 'var exports=(module.exports={}); ';
   }
-  // A lazy component loaded with `__QueryComponent` is an expression. A card's
-  // own chunk is run for its side effects.
-  return config['isLazy'] === 'true' ? 'module.exports=' : '';
+  return getComponentChunkPrefix(code, config);
+}
+
+/**
+ * A lazy component loaded with `__QueryComponent` is an expression. A card's
+ * own chunk is run for its side effects.
+ *
+ * The chunk of a lazy bundle without main thread code is empty, for example
+ * when it holds only data. There is nothing to assign then, and
+ * `module.exports=` alone is a syntax error.
+ */
+function getComponentChunkPrefix(
+  code: string | Uint8Array,
+  config: Partial<PageConfig>,
+): string {
+  return config['isLazy'] === 'true' && code.length > 0
+    ? 'module.exports='
+    : '';
 }
 
 /**
@@ -736,12 +751,11 @@ async function handleJSON(
   // LepusCode
   if (json.lepusCode) {
     // Flattened structure in json: { root: "...", chunk1: "..." }
-    const isLazy = config['isLazy'] === 'true';
     const blobMap: Record<string, string> = {};
     for (const [key, code] of Object.entries(json.lepusCode)) {
       if (typeof code !== 'string') continue;
       const prefix = `${MTS_CODE_WRAPPER_PREFIX}${
-        isLazy ? 'module.exports=' : ''
+        getComponentChunkPrefix(code, config)
       } `;
       const suffix = ` \n })()\n//# sourceURL=${url}/${key}\n`;
       const blob = new Blob([prefix, code, suffix], {
