@@ -9,9 +9,13 @@
 // The view is listened on for `pointerdown` and `wheel` while the engine asks
 // for them (`SCROLL_INPUT`). A press the machine follows can go on anywhere, so
 // it is heard on `document` until it ends. Only the primary pointer presses, and
-// a mouse only with its primary button. The listeners are the host's and not the
-// shadow root's: Chrome makes a `wheel` cancelable only over the box of a node
-// with a listener that is not passive, and a shadow root has no box.
+// a mouse only with its primary button. A page that is held up gets the moves of
+// a flick as one `pointermove`, and the release needs the time of each for its
+// velocity, so the machine is given every move the event stands for.
+//
+// The listeners are the host's and not the shadow root's: Chrome makes a `wheel`
+// cancelable only over the box of a node with a listener that is not passive,
+// and a shadow root has no box.
 //
 // The browser's own are, with no call into the machine: a press on a
 // `<textarea>`, a `<video>` or an `<iframe>`, which scroll or are operated by it,
@@ -87,6 +91,14 @@ function scrollingPress(): number {
 /** The number of the last press. Only a press the machine follows surely has one of its own; the others may share theirs. */
 export function lastPress(): number {
   return press;
+}
+
+/** The moves `event` stands for, the oldest first; not every browser and context tells them. */
+function movesOf(event: PointerEvent): PointerEvent[] {
+  const moves = typeof event.getCoalescedEvents === 'function'
+    ? event.getCoalescedEvents()
+    : [];
+  return moves.length === 0 ? [event] : moves;
 }
 
 /** Whether the press `event` begins is the browser's own. */
@@ -237,24 +249,25 @@ export class ScrollInput {
   };
 
   readonly #during = (event: PointerEvent): void => {
-    const { pointerId: pointer, clientX, clientY, defaultPrevented } = event;
+    const { pointerId: pointer, defaultPrevented } = event;
     if (pointer !== this.#press?.pointer) return;
-    const seconds = event.timeStamp / 1000;
     // A mouse whose button came up where no event told of it, under a menu for one.
     const lost = event.type === 'pointermove' && event.pointerType === 'mouse'
       && (event.buttons & 1) === 0;
     if (event.type !== 'pointermove' || lost) {
-      this.#end(pointer, seconds, event.type !== 'pointerup');
+      this.#end(pointer, event.timeStamp / 1000, event.type !== 'pointerup');
       return;
     }
     this.#answered(
       this.#scroll.drive((machine) =>
-        machine.pointerMove(
-          pointer,
-          { x: clientX, y: clientY },
-          seconds,
-          defaultPrevented,
-        )
+        movesOf(event).map(({ clientX, clientY, timeStamp }) =>
+          machine.pointerMove(
+            pointer,
+            { x: clientX, y: clientY },
+            timeStamp / 1000,
+            defaultPrevented,
+          )
+        ).at(-1)!
       ),
     );
   };

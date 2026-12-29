@@ -41,8 +41,9 @@
 // with both its components, whether or not it moves something; else it is the
 // page's around the view, and nothing moves.
 //
-// The release velocity is read from the last samples within a short window, and
-// is zero when the pointer rested before the release.
+// The release velocity is read from every sample of the last 100 ms, and is zero
+// when the pointer rested before the release. A number of samples would not do:
+// moves closer together than a frame would leave a span too short to measure.
 
 import {
   BOTH,
@@ -67,8 +68,6 @@ const VELOCITY_WINDOW_SECONDS = 0.1;
 
 const VELOCITY_MIN_SPAN_SECONDS = 0.005;
 
-const VELOCITY_SAMPLES = 8;
-
 const NOTHING: PointerAnswer = {
   tracked: false,
   consumed: false,
@@ -77,22 +76,22 @@ const NOTHING: PointerAnswer = {
 
 class DragTrack {
   #travelled = ZERO;
+  /** Those within the window before the newest one, the oldest first. */
   readonly #samples: { at: number; travelled: Vector }[] = [];
 
   step(at: number, delta: Vector): void {
     this.#travelled = plus(this.#travelled, delta);
-    if (this.#samples.length === VELOCITY_SAMPLES) this.#samples.shift();
+    while (at - (this.#samples[0]?.at ?? at) > VELOCITY_WINDOW_SECONDS) {
+      this.#samples.shift();
+    }
     this.#samples.push({ at, travelled: this.#travelled });
   }
 
   /** In CSS px per millisecond. */
   releaseVelocity(at: number): Vector {
+    const oldest = this.#samples.at(0);
     const newest = this.#samples.at(-1);
-    if (newest === undefined) return ZERO;
-    const oldest = this.#samples.find((sample) =>
-      newest.at - sample.at <= VELOCITY_WINDOW_SECONDS
-    );
-    if (oldest === undefined) return ZERO;
+    if (oldest === undefined || newest === undefined) return ZERO;
     const span = newest.at - oldest.at;
     if (
       at - newest.at > VELOCITY_WINDOW_SECONDS

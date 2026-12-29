@@ -15,6 +15,7 @@ import {
   box,
   type BoxNumbers,
   expectClose,
+  FRAME,
   glide,
   mandatory,
   place,
@@ -133,6 +134,62 @@ test('a mouse press that may not drag stops a fling too', () => {
   const stoppedAt = page.y;
   expect(page.dragTo(200)).toStrictEqual(STOPPED);
   expectClose(page.y, stoppedAt);
+});
+
+/** Gives a move every `every` seconds for `seconds`, further up by `speed` in CSS px per second. */
+function moveSteadily(
+  page: Played,
+  from: number,
+  speed: number,
+  seconds: number,
+  every: number,
+): number {
+  const began = page.now;
+  const count = Math.round(seconds / every);
+  for (let step = 1; step <= count; step += 1) {
+    page.now = began + step * every;
+    page.machine.pointerMove(
+      1,
+      at(50, from - speed * step * every),
+      page.now,
+      false,
+    );
+  }
+  return from - speed * seconds;
+}
+
+test('a flick whose moves are closer together than a frame flings as far', () => {
+  const speed = 20 / FRAME;
+  const flicked = new Played(LONG);
+  flicked.flick(20);
+  const flickedFrom = flicked.y;
+  const flung = flicked.run() - flickedFrom;
+  expect(flung).toBeGreaterThan(100);
+
+  const page = new Played(LONG);
+  page.press(500);
+  moveSteadily(page, 500, speed, 0.04, 0.00025);
+  page.release();
+  const from = page.y;
+  expectClose(from, speed * 0.04 - 8);
+  expectClose(page.run() - from, flung);
+});
+
+test('a release has the velocity of its last 100 ms', () => {
+  const speed = 1200;
+  const alone = new Played(LONG);
+  alone.press(500);
+  moveSteadily(alone, 500, speed, 0.1, 0.004);
+  alone.release();
+
+  const crawled = 15;
+  const page = new Played(LONG);
+  page.press(500);
+  const slowed = moveSteadily(page, 500, crawled / 0.3, 0.3, 0.004);
+  moveSteadily(page, slowed, speed, 0.1, 0.004);
+  page.release();
+  expectClose(page.y, alone.y + crawled);
+  expectClose(page.run(), alone.run() + crawled);
 });
 
 test('a press that stops a settling glide gives no tap and settles again on release', () => {
