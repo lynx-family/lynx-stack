@@ -1416,10 +1416,11 @@ export function __ReplaceElements(
     disown(olds[index]);
   }
   if (actualParent !== null) {
+    // Before the adoptions: a new child may be the first old one.
+    disown(olds[0]);
     for (const child of news) {
       adoptUnder(actualParent, child);
     }
-    disown(olds[0]);
   }
   return undefined;
 }

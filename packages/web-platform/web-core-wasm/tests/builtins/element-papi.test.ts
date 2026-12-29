@@ -628,11 +628,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       const actualParent = parents.get(first) ?? null;
       if (actualParent !== null) {
         for (const childId of newIds) {
-          if (childId === first) {
-            throw new Error(
-              'replaceElements requires the reference and child to differ',
-            );
-          }
           if (isAncestor(childId, actualParent)) {
             throw new Error(
               'replaceElements cannot create an element-tree cycle',
@@ -650,14 +645,19 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         return null;
       }
       const list = siblingsOf(actualParent);
+      const reference = list
+        .slice(list.indexOf(first))
+        .find((id) => !newIds.includes(id));
       for (const childId of newIds) {
         unlink(childId);
         parents.set(childId, actualParent);
-        const at = list.indexOf(first);
+        const at = reference === undefined ? -1 : list.indexOf(reference);
         list.splice(at === -1 ? list.length : at, 0, childId);
       }
-      unlink(first);
-      parents.delete(first);
+      if (!newIds.includes(first)) {
+        unlink(first);
+        parents.delete(first);
+      }
       return actualParent;
     },
     swapElement: (childA: unknown, childB: unknown) => {
@@ -1190,6 +1190,31 @@ describe('__ReplaceElements', () => {
       ['replaceElements', 0, [5, 6], [3, 4]],
     ]);
     expect(__GetChildren(page)).toEqual([newA, newB]);
+  });
+
+  it('keeps an old child that is among the new ones, the first included', () => {
+    const page = __CreatePage('card', 0);
+    const [a, b, c, next, added] = Array.from(
+      { length: 5 },
+      () => __CreateView(0),
+    );
+    for (const child of [a, b, c, next]) {
+      __AppendElement(page, child);
+    }
+    const owner = (element: object | undefined) => {
+      const symbol = Object.getOwnPropertySymbols(element!)
+        .find((candidate) => candidate.description === 'owner');
+      return (element as Record<symbol, unknown>)[symbol!];
+    };
+    expect(owner(a)).toBe(2);
+
+    __ReplaceElements(page, [c, b, a], [a, b, c]);
+    expect(__GetChildren(page)).toEqual([c, b, a, next]);
+    expect([a, b, c].map(owner)).toEqual([2, 2, 2]);
+
+    __ReplaceElements(page, [c, added], [c, b, a]);
+    expect(__GetChildren(page)).toEqual([c, added, next]);
+    expect([c, added, b, a].map(owner)).toEqual([2, 2, undefined, undefined]);
   });
 
   it('does nothing when the first old child is detached, like replaceWith', () => {
