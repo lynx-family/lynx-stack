@@ -1,0 +1,11 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The Rstest program of the engine Worker's modules. It runs on Node, where a
+  // test stands in for the little of the Worker it needs.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2025", "webworker"],
+    "types": ["node"],
+  },
+  "include": ["*.ts"],
+}
