@@ -7,7 +7,7 @@ import { afterEach, describe, expect, rstest, test } from '@rstest/core';
 import { JSDOM } from 'jsdom';
 import { createIFrameRealm } from '../ts/client/mainthread/createIFrameRealm.js';
 import type { LynxViewInstance } from '../ts/client/mainthread/LynxViewInstance.js';
-import { encode } from '../ts/encode/index.js';
+import { encode, type TasmJSONInfo } from '../ts/encode/index.js';
 
 // Importing the worker script registers its message handler.
 await import('../ts/client/decodeWorker/decode.worker.js');
@@ -120,49 +120,106 @@ describe('iframe script exports', () => {
   });
 });
 
+/** Loads a bundle in the worker and returns the main thread scripts it wrote. */
+async function loadChunks(
+  url: string,
+  bundle: string | Uint8Array,
+  overrideConfig: Record<string, string>,
+): Promise<Record<string, string>> {
+  rstest.stubGlobal(
+    'fetch',
+    async () => new Response(bundle as unknown as BodyInit),
+  );
+  await templateManager.fetchBundle(
+    url,
+    Promise.resolve({
+      onPageConfigReady() {},
+      onStyleInfoReady() {},
+      onMTSScriptsLoaded() {},
+      onBTSScriptsLoaded() {},
+      backgroundThread: { markTiming() {} },
+    } as unknown as LynxViewInstance),
+    document.createElement('div'),
+    false,
+    false,
+    false,
+    false,
+    overrideConfig,
+  );
+  const scripts: Record<string, string> = {};
+  const chunkUrls = templateManager.getBundle(url)!.lepusCode!;
+  for (const [name, chunkUrl] of Object.entries(chunkUrls)) {
+    scripts[name] = await resolveObjectURL(chunkUrl)!.text();
+  }
+  return scripts;
+}
+
+function createLazyBundle(lepusCode: Record<string, string>): TasmJSONInfo {
+  return {
+    styleInfo: {},
+    manifest: {},
+    cardType: 'react',
+    appType: 'DynamicComponent',
+    pageConfig: {},
+    lepusCode,
+    customSections: {},
+    elementTemplates: {},
+  };
+}
+
+describe('main thread chunk of a lazy bundle loaded with __QueryComponent', () => {
+  const formats = [
+    ['binary', encode],
+    ['JSON', (tasm: TasmJSONInfo) => JSON.stringify(tasm)],
+  ] as const;
+
+  async function run(format: string, bundle: string | Uint8Array) {
+    const url = `http://example.com/query-${format}-${bundle.length}.bundle`;
+    // The override of `LynxViewInstance.queryComponent`.
+    const realm = await createRealm(
+      await loadChunks(url, bundle, {
+        enableCSSSelector: 'true',
+        isLazy: 'true',
+      }),
+    );
+    const errors: string[] = [];
+    realm.globalWindow.addEventListener('error', event => {
+      errors.push(event.message);
+      event.preventDefault();
+    });
+    return { result: realm.loadScriptSync('root'), errors };
+  }
+
+  test.each(formats)(
+    'an empty chunk of a %s bundle runs without an error',
+    async (format, toBundle) => {
+      expect(await run(format, toBundle(createLazyBundle({ root: '' }))))
+        .toEqual({ result: undefined, errors: [] });
+    },
+  );
+
+  test.each(formats)(
+    'a chunk of a %s bundle gives its value',
+    async (format, toBundle) => {
+      const bundle = createLazyBundle({ root: '({ value: 42 })' });
+      expect(await run(format, toBundle(bundle)))
+        .toEqual({ result: { value: 42 }, errors: [] });
+    },
+  );
+});
+
 describe('main thread chunks of a bundle loaded with lynx.fetchBundle', () => {
   /** Decodes the chunks in the worker and returns the scripts it wrote. */
-  async function decodeChunks(
+  function decodeChunks(
     url: string,
     lepusCode: Record<string, string>,
   ): Promise<Record<string, string>> {
-    const bundle = encode({
-      styleInfo: {},
-      manifest: {},
-      cardType: 'react',
-      appType: 'DynamicComponent',
-      pageConfig: {},
-      lepusCode,
-      customSections: {},
-      elementTemplates: {},
+    // The override of `LynxViewInstance.loadExternalBundle`.
+    return loadChunks(url, encode(createLazyBundle(lepusCode)), {
+      enableCSSSelector: 'true',
+      isLazy: 'false',
+      isExternalBundle: 'true',
     });
-    rstest.stubGlobal(
-      'fetch',
-      async () => new Response(bundle as unknown as BodyInit),
-    );
-    await templateManager.fetchBundle(
-      url,
-      Promise.resolve({
-        onPageConfigReady() {},
-        onStyleInfoReady() {},
-        onMTSScriptsLoaded() {},
-        onBTSScriptsLoaded() {},
-        backgroundThread: { markTiming() {} },
-      } as unknown as LynxViewInstance),
-      document.createElement('div'),
-      false,
-      false,
-      false,
-      false,
-      // The override of `LynxViewInstance.loadExternalBundle`.
-      { enableCSSSelector: 'true', isLazy: 'false', isExternalBundle: 'true' },
-    );
-    const scripts: Record<string, string> = {};
-    const chunkUrls = templateManager.getBundle(url)!.lepusCode!;
-    for (const [name, chunkUrl] of Object.entries(chunkUrls)) {
-      scripts[name] = await resolveObjectURL(chunkUrl)!.text();
-    }
-    return scripts;
   }
 
   test('a lazy bundle gives the factory its consumer calls', async () => {
