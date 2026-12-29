@@ -11,6 +11,7 @@ export function compileLynxXMLPage(source: string, options?: CompileLynxXMLPageO
 export interface CompileLynxXMLPageOptions {
     mergeResources?: boolean;
     preservePage?: boolean;
+    resolvedResources?: ReadonlyMap<string, string>;
 }
 
 // @public

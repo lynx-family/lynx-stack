@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { findUnresolvedExternalCSSReference } from './cssReferences.js';
 import { lowerLynxXMLPage } from './lowerLynxXMLPage.js';
 import { groupLynxXMLResources, mergeLynxXMLScripts } from './resources.js';
 import {
@@ -9,6 +10,57 @@ import {
   parseLynxXMLResources,
   validateLynxXMLPage,
 } from '../parser/index.js';
+import type { LynxXMLResource } from '../parser/index.js';
+
+const CLOSING_SCRIPT_PATTERN = /<\/script[\t\n\f\r ]*>/iu;
+const CLOSING_STYLE_PATTERN = /<\/style[\t\n\f\r ]*>/iu;
+
+const HIERARCHICAL_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'ws:',
+  'wss:',
+  'ftp:',
+  'file:',
+]);
+
+function formatDiagnosticUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    if (!HIERARCHICAL_SCHEMES.has(parsed.protocol)) {
+      return `${parsed.protocol}...`;
+    }
+    parsed.username = '';
+    parsed.password = '';
+    const hasSearch = parsed.search.length > 0;
+    const hasHash = parsed.hash.length > 0;
+    parsed.search = '';
+    parsed.hash = '';
+    return `${parsed.href}${hasSearch ? '?...' : ''}${hasHash ? '#...' : ''}`;
+  } catch {
+    return raw;
+  }
+}
+
+function validateInlineBlockContent(
+  kind: LynxXMLResource['kind'],
+  content: string,
+  label: string,
+): string | undefined {
+  if (kind === 'style') {
+    if (CLOSING_STYLE_PATTERN.test(content)) {
+      return `Cannot merge style resource containing '</style>' closing sequence: ${label}`;
+    }
+    return undefined;
+  }
+  if (content.startsWith('#!')) {
+    return `Cannot merge ${kind} script resource starting with '#!': ${label}`;
+  }
+  if (CLOSING_SCRIPT_PATTERN.test(content)) {
+    return `Cannot merge ${kind} script resource containing '</script>' closing sequence: ${label}`;
+  }
+  return undefined;
+}
 
 /**
  * A standalone Lynx XML document or a conversion error.
@@ -33,11 +85,18 @@ export interface CompileLynxXMLPageOptions {
   preservePage?: boolean;
   /**
    * Combine inline scripts per thread and styles in declaration order for hosts
-   * that accept only one block of each kind. Resolve external resources first.
+   * that accept only one block of each kind. External resources require
+   * `resolvedResources`.
    *
    * @defaultValue `false`
    */
   mergeResources?: boolean;
+  /**
+   * Pre-resolved text contents for external `src` resources, keyed by the
+   * canonical URL returned by `parseLynxXMLResources`. Used only when
+   * `mergeResources` is `true`.
+   */
+  resolvedResources?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -66,7 +125,11 @@ export function compileLynxXMLPage(
   source: string,
   options: CompileLynxXMLPageOptions = {},
 ): CompileLynxXMLPageResult {
-  const { preservePage = false, mergeResources = false } = options;
+  const {
+    preservePage = false,
+    mergeResources = false,
+    resolvedResources,
+  } = options;
   const doc = parseLynxXMLResources(source);
   if (!doc.success) {
     return { success: false, message: doc.error.formattedMessage };
@@ -85,35 +148,91 @@ export function compileLynxXMLPage(
   } else if (doc.page) {
     const lowered = lowerLynxXMLPage(doc.page);
     if (!lowered.success) return lowered;
-    // A decoded text node or attribute can contain a literal closing script tag.
-    createPage = lowered.script
-      .replaceAll('</script>', '<\\/script>')
-      .replaceAll('\n', '\n    ');
+    createPage = lowered.script.replaceAll('\n', '\n    ');
   }
 
-  const groups = groupLynxXMLResources(
-    doc.resources.filter(resource => resource.src === undefined),
-  );
-  const external = doc.resources.find(resource => resource.src !== undefined);
-  if (mergeResources && external) {
-    return {
-      success: false,
-      message: `Resolve src before merging LynXML resources: ${external.src}`,
-    };
+  if (!mergeResources) {
+    const inlineGroups = groupLynxXMLResources(
+      doc.resources.filter(resource => resource.src === undefined),
+    );
+    const external = doc.resources.find(resource => resource.src !== undefined);
+    if (
+      doc.page
+      && (external
+        || Object.values(inlineGroups).some(group => group.length > 1))
+    ) {
+      // Preserve base URLs and script boundaries. Register the page before
+      // the original scripts even when they precede the page.
+      const start = doc.rootOpenTagEndOffset;
+      const xml = source.slice(0, start)
+        + `\n  <script thread="main">\n    ${createPage}\n  </script>`
+        + source.slice(start, doc.page.offset)
+        + source.slice(doc.page.endOffset);
+      return { success: true, xml };
+    }
   }
-  if (
-    !mergeResources && doc.page
-    && (external || Object.values(groups).some(group => group.length > 1))
-  ) {
-    // Preserve base URLs and script boundaries. Register the page before
-    // the original scripts even when they precede the page.
-    const start = doc.rootOpenTagEndOffset;
-    const xml = source.slice(0, start)
-      + `\n  <script thread="main">\n    ${createPage}\n  </script>`
-      + source.slice(start, doc.page.offset)
-      + source.slice(doc.page.endOffset);
-    return { success: true, xml };
+
+  const resolvedInline: Array<{
+    kind: LynxXMLResource['kind'];
+    content: string;
+    src?: undefined;
+  }> = [];
+  for (const resource of doc.resources) {
+    if (resource.src === undefined) {
+      if (mergeResources) {
+        const closingError = validateInlineBlockContent(
+          resource.kind,
+          resource.content,
+          'inline block',
+        );
+        if (closingError !== undefined) {
+          return { success: false, message: closingError };
+        }
+      }
+      resolvedInline.push(resource);
+      continue;
+    }
+    const displaySrc = formatDiagnosticUrl(resource.src);
+    if (resource.async) {
+      return {
+        success: false,
+        message: `Cannot merge async ${resource.kind} resource: ${displaySrc}`,
+      };
+    }
+    const rawContent = resolvedResources?.get(resource.src);
+    if (rawContent === undefined) {
+      return {
+        success: false,
+        message: `Resolve src before merging LynXML resources: ${displaySrc}`,
+      };
+    }
+    // Strip a single leading UTF-8 BOM so hashbangs and merged CSS selectors
+    // behave identically across file and network loaders.
+    const content = rawContent.startsWith('\uFEFF')
+      ? rawContent.slice(1)
+      : rawContent;
+    if (resource.kind === 'style') {
+      const unresolved = findUnresolvedExternalCSSReference(content);
+      if (unresolved !== undefined) {
+        return {
+          success: false,
+          message: unresolved.kind === 'import'
+            ? `Cannot merge external stylesheet containing @import: ${displaySrc}`
+            : `Cannot merge external stylesheet containing relative ${unresolved.ref}: ${displaySrc}`,
+        };
+      }
+    }
+    const closingError = validateInlineBlockContent(
+      resource.kind,
+      content,
+      displaySrc,
+    );
+    if (closingError !== undefined) {
+      return { success: false, message: closingError };
+    }
+    resolvedInline.push({ kind: resource.kind, content });
   }
+  const groups = groupLynxXMLResources(resolvedInline);
 
   // All remaining resources are inline. Keep empty sections distinct from absent ones.
   const scripts = (thread: 'main' | 'background') =>
@@ -124,16 +243,39 @@ export function compileLynxXMLPage(
   }
   if (groups.style.length > 0) {
     const css = groups.style.map(block => block.content).join('\n');
+    if (mergeResources && CLOSING_STYLE_PATTERN.test(css)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge style resources: merged output contains \'</style>\' closing sequence',
+      };
+    }
     sections.push(`  <style>${css}</style>`);
   }
   if (createPage !== undefined || groups.main.length > 0) {
     const prefix = createPage === undefined ? '' : `\n    ${createPage}\n`;
     const main = groups.main.length > 0 ? scripts('main') : '  ';
-    sections.push(`  <script thread="main">${prefix}${main}</script>`);
+    const mainContent = `${prefix}${main}`;
+    if (mergeResources && CLOSING_SCRIPT_PATTERN.test(mainContent)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge main script resources: merged output contains \'</script>\' closing sequence',
+      };
+    }
+    sections.push(`  <script thread="main">${mainContent}</script>`);
   }
   if (groups.background.length > 0) {
+    const backgroundContent = scripts('background');
+    if (mergeResources && CLOSING_SCRIPT_PATTERN.test(backgroundContent)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge background script resources: merged output contains \'</script>\' closing sequence',
+      };
+    }
     sections.push(
-      `  <script thread="background">${scripts('background')}</script>`,
+      `  <script thread="background">${backgroundContent}</script>`,
     );
   }
   const config = doc.config
