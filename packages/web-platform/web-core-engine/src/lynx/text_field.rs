@@ -38,16 +38,19 @@
 //! filters, `maxlength` and `maxlines` correct the value afterwards, as
 //! web-core corrects its `<input>`'s in its `input` listener. Only what the
 //! edit inserted is taken back, so a value already over a limit is not cut by
-//! a deletion, and a script's write is never cut. `maxlines` keeps the value
-//! visible and editable: it is not `text-maxline` truncation.
+//! a deletion, and a method's write is not cut either; the `value` attribute
+//! is cut at a `maxlength` attribute, as in web-core. `maxlines` keeps the
+//! value visible and editable: it is not `text-maxline` truncation.
+//!
+//! An `x-input`'s value holds no line break, as a browser's `<input>`'s.
 //!
 //! The editor's events are dispatched non-composed, so only this component
 //! hears them, and it re-fires them at the host in web-core's shape under
 //! the Lynx names. The last reported value and selection are kept for the
 //! focused editor alone: one field is edited at a time.
 //!
-//! A field keeps its selection while it is not focused, as a browser's
-//! `<input>` keeps `selectionStart`/`selectionEnd` across a blur.
+//! A field that is not focused keeps its selection, as a browser's `<input>`
+//! keeps `selectionStart`/`selectionEnd`, and the selection methods change it.
 
 pub(super) mod control;
 
@@ -484,6 +487,13 @@ impl TextField {
     }
   }
 
+  fn without_line_breaks(&self, value: String) -> String {
+    match self.kind {
+      Kind::Input => remove_ranges(&value, &line_breaks(&value), 0).0,
+      Kind::Textarea => value,
+    }
+  }
+
   fn apply_value_attribute(&self, document: &mut LynxDocument, element: NodeId) {
     let Some(editor) = editor(document, element) else {
       return;
@@ -501,6 +511,7 @@ impl TextField {
       let limit = limit.max(0.0) as usize;
       value.truncate(byte_of_unit(&value, limit));
     }
+    let value = self.without_line_breaks(value);
     if Self::value(document, editor) != value {
       let end = units(&value);
       self.write_value(document, editor, &value, end);
@@ -694,7 +705,7 @@ impl TextField {
     }
   }
 
-  fn focus(&self, document: &mut LynxDocument, field: NodeId, editor: NodeId) -> MethodOutcome {
+  fn focus(document: &mut LynxDocument, editor: NodeId) -> MethodOutcome {
     if document.focused() == Some(editor) {
       return MethodOutcome::Done;
     }
@@ -706,17 +717,13 @@ impl TextField {
       let end = units(&Self::value(document, editor));
       document.apply_editing(&Command::SetSelection { range: end..end });
     }
-    self.on_focus(document, field, editor);
+    document.dispatch_focus_events();
     MethodOutcome::Done
   }
 
   fn on_focus(&self, document: &LynxDocument, field: NodeId, editor: NodeId) {
     let (value, selection, _) = Self::snapshot(document, editor);
-    let mut reported = self.shared.reported.borrow_mut();
-    if reported.as_ref().is_some_and(|last| last.editor == editor) {
-      return;
-    }
-    *reported = Some(Reported {
+    *self.shared.reported.borrow_mut() = Some(Reported {
       editor,
       value: value.clone(),
       selection,
@@ -735,6 +742,8 @@ impl TextField {
     range: Range<usize>,
   ) {
     if document.focused() != Some(editor) {
+      let value = Self::value(document, editor);
+      document.set_host_value(editor, &value, range);
       return;
     }
     document.apply_editing(&Command::SetSelection { range });
@@ -894,7 +903,7 @@ impl CustomElement for TextField {
     };
     let params = || params_object(call.params);
     let answer: Result<Option<String>, InvalidParams> = match call.name {
-      "focus" => return self.focus(document, element, editor),
+      "focus" => return Self::focus(document, editor),
       "blur" => {
         if document.focused() == Some(editor) {
           document.blur();
@@ -904,7 +913,7 @@ impl CustomElement for TextField {
       "controlKeyBoard" => {
         match params().map(|params| params.get("action").and_then(Value::as_u64)) {
           Ok(Some(0 | 1)) => {
-            return self.focus(document, element, editor);
+            return Self::focus(document, editor);
           }
           Ok(Some(2 | 3)) => {
             if document.focused() == Some(editor) {
@@ -917,9 +926,8 @@ impl CustomElement for TextField {
         }
       }
       "setValue" => params().and_then(|params| {
-        let value = string_param(&params, VALUE)
-          .ok_or(InvalidParams)?
-          .to_owned();
+        let value = string_param(&params, VALUE).ok_or(InvalidParams)?;
+        let value = self.without_line_breaks(value.to_owned());
         let caret = index_param(&params, "index")
           .filter(|&index| index > 0)
           .unwrap_or(usize::MAX)
@@ -944,7 +952,7 @@ impl CustomElement for TextField {
         let end = index_param(&params, "selectionEnd")
           .unwrap_or(start)
           .min(length);
-        self.select_range(document, element, editor, start..end.max(start));
+        self.select_range(document, element, editor, start.min(end)..end);
         None
       }),
       "select" => {
@@ -957,6 +965,7 @@ impl CustomElement for TextField {
         let (value, selection, _) = Self::snapshot(document, editor);
         let at = byte_of_unit(&value, selection.start as usize);
         let next = format!("{}{text}{}", &value[..at], &value[at..]);
+        let next = self.without_line_breaks(next);
         let end = units(&next);
         self.write_value(document, editor, &next, end);
         Ok(None)
@@ -1150,24 +1159,10 @@ mod tests {
     document.dispatch_element_event(editor, name, &detail, true, false);
   }
 
-  fn deliver_focus_events(document: &mut LynxDocument) {
-    for event in document.take_focus_events() {
-      document.dispatch_element_event(
-        event.target,
-        event.kind.name(),
-        &EventDetail::Focus {
-          related_target: event.related_target,
-        },
-        event.kind.bubbles(),
-        false,
-      );
-    }
-  }
-
   fn focus(document: &mut LynxDocument, field: NodeId) {
     let editor = editor_of(document, field);
     assert!(document.focus(editor));
-    deliver_focus_events(document);
+    document.dispatch_focus_events();
   }
 
   fn invoke(document: &mut LynxDocument, field: NodeId, name: &str, params: &str) -> MethodOutcome {
@@ -1481,8 +1476,114 @@ mod tests {
     edit(&mut document, Edit::Insert("c".to_owned()));
     assert_eq!(queued(&events), [("input", input("abc", 3..3, false))]);
     document.blur();
-    deliver_focus_events(&mut document);
+    document.dispatch_focus_events();
     assert_eq!(queued(&events), [("blur", text_value("abc"))]);
+  }
+
+  #[test]
+  fn an_inputs_value_holds_no_line_break_a_script_wrote() {
+    let written = |tag, name: &str, params: &str| {
+      let (mut document, _, field) = make(tag, &[("value", "a\r\nb")]);
+      if !name.is_empty() {
+        assert_eq!(
+          invoke(&mut document, field, name, params),
+          MethodOutcome::Done
+        );
+      }
+      value(&document, field)
+    };
+    let writes = [
+      ("", "", "ab", "a\r\nb"),
+      ("setValue", r#"{"value":"c\nd"}"#, "cd", "c\nd"),
+      ("addText", r#"{"text":"\nc"}"#, "abc", "a\r\nb\nc"),
+    ];
+    for (name, params, input, textarea) in writes {
+      assert_eq!(written("x-input", name, params), input, "{name}");
+      assert_eq!(written("x-textarea", name, params), textarea, "{name}");
+    }
+
+    let (mut document, events, field) = make("x-input", &[("value", "a\nb")]);
+    focus(&mut document, field);
+    queued(&events);
+    edit(&mut document, Edit::Insert("c".to_owned()));
+    assert_eq!(value(&document, field), "abc");
+    assert_eq!(queued(&events), [("input", input("abc", 3..3, false))]);
+    invoke(
+      &mut document,
+      field,
+      "setValue",
+      r#"{"value":"x\nyz","index":2}"#,
+    );
+    assert_eq!(document.text_input_state().selection, 2..2);
+  }
+
+  #[test]
+  fn the_focus_method_reports_the_other_fields_blur_first() {
+    let (mut document, events, first) = make("x-input", &[]);
+    let second = document.create_element("x-input");
+    document.set_attribute(second, "value", "hello");
+    let page = document.document_element().id();
+    document.append_child(page, second);
+    document.layout();
+    let named = |events: &ComponentEvents| -> Vec<(NodeId, &'static str)> {
+      let events = events.take().into_iter();
+      events
+        .map(|event| match event {
+          ComponentEvent::Detailed { node, name, .. } => (node, name),
+          other => panic!("no such event here: {other:?}"),
+        })
+        .collect()
+    };
+    invoke(&mut document, first, "focus", "{}");
+    document.dispatch_focus_events();
+    assert_eq!(named(&events), [(first, "focus")]);
+    invoke(&mut document, second, "focus", "{}");
+    invoke(&mut document, second, "select", "{}");
+    document.dispatch_focus_events();
+    assert_eq!(
+      named(&events),
+      [(first, "blur"), (second, "focus"), (second, "selection")]
+    );
+    assert_eq!(document.text_input_state().selection, 0..5);
+  }
+
+  #[test]
+  fn an_unfocused_field_keeps_the_range_a_method_selects() {
+    for (name, params, range) in [
+      (
+        "setSelectionRange",
+        r#"{"selectionStart":1,"selectionEnd":3}"#,
+        1..3,
+      ),
+      ("select", "{}", 0..5),
+    ] {
+      let (mut document, events, field) = make("x-input", &[("value", "hello")]);
+      assert_eq!(
+        invoke(&mut document, field, name, params),
+        MethodOutcome::Done
+      );
+      assert_eq!(document.focused(), None);
+      assert_eq!(
+        invoke(&mut document, field, "getValue", "{}"),
+        MethodOutcome::Data(format!("5:hello1:{}1:{}1:0", range.start, range.end))
+      );
+      invoke(&mut document, field, "focus", "{}");
+      assert_eq!(document.text_input_state().selection, range, "{name}");
+      assert_eq!(queued(&events), [("focus", text_value("hello"))]);
+    }
+  }
+
+  #[test]
+  fn a_reversed_range_collapses_at_its_end() {
+    let (mut document, _, field) = make("x-input", &[("value", "hello")]);
+    focus(&mut document, field);
+    invoke(
+      &mut document,
+      field,
+      "setSelectionRange",
+      r#"{"selectionStart":4,"selectionEnd":2}"#,
+    );
+    assert_eq!(document.text_input_state().selection, 2..2);
   }
 
   #[test]
@@ -1766,7 +1867,7 @@ mod tests {
     );
     assert_eq!(document.focused(), None);
     assert!(document.has_focus_events());
-    deliver_focus_events(&mut document);
+    document.dispatch_focus_events();
     let names: Vec<_> = queued(&events).into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["focus", "selection", "blur"]);
     assert_eq!(
@@ -1793,7 +1894,7 @@ mod tests {
       invoke(&mut document, field, "blur", "{}"),
       MethodOutcome::Done
     );
-    deliver_focus_events(&mut document);
+    document.dispatch_focus_events();
     queued(&events);
     assert_eq!(document.focused(), None);
     assert_eq!(
@@ -1806,7 +1907,7 @@ mod tests {
       MethodOutcome::Done
     );
     assert_eq!(document.text_input_state().selection, 1..3);
-    deliver_focus_events(&mut document);
+    document.dispatch_focus_events();
     assert_eq!(
       queued(&events),
       [("focus", text_value("hello"))],
