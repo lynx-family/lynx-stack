@@ -2098,8 +2098,8 @@ importers:
   packages/react-signals:
     dependencies:
       '@preact/signals':
-        specifier: ^2.11.2
-        version: 2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)
+        specifier: ^2.12.0
+        version: 2.12.0(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)
       '@preact/signals-core':
         specifier: ^1.14.4
         version: 1.14.4
@@ -5869,8 +5869,11 @@ packages:
   '@preact/signals-core@1.14.4':
     resolution: {integrity: sha512-HNB6HYeYKhQbJ1aKl+YRjrS4+QWHLKX6qKoUsfS/m0vqzsVaEBiZiaKbG/e+NKk2ch5ALQr/ihWaMHxiCuuWHA==}
 
-  '@preact/signals@2.11.2':
-    resolution: {integrity: sha512-rVTRTt/T0HIRgbugwS5FigbfF/kfdEFYFtiqxa+lbpqTajepqnR0firuAS2iNdHyejWB7Yc9p9QePkVNBtTAwg==}
+  '@preact/signals-core@1.15.0':
+    resolution: {integrity: sha512-iYhZ8rLdxFjzrBhQol4fKeSgYUJzjVEqeYeIJdT6EbcFSOpbMtA6org/SdJ2mBxVqvRJVdRD67SH+kKGpNTlMg==}
+
+  '@preact/signals@2.12.0':
+    resolution: {integrity: sha512-7WhK67IFwHdzpKZftNpzRZWMXq27+sJoP7MtlepdZAMB6UW2U2hQc7mJ5RbtbJem5zzd5EM4+MA/S7Nmu8iQig==}
     peerDependencies:
       preact: '>= 10.25.0 || >=11.0.0-0'
 
@@ -13601,7 +13604,7 @@ snapshots:
   '@a2ui/web_core@0.15.0':
     dependencies:
       '@lit/context': 1.1.6
-      '@preact/signals-core': 1.14.4
+      '@preact/signals-core': 1.15.0
       lit: 3.3.3
       redos-detector: 6.1.4
       validate-color: 2.2.4
@@ -16168,9 +16171,11 @@ snapshots:
 
   '@preact/signals-core@1.14.4': {}
 
-  '@preact/signals@2.11.2(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)':
+  '@preact/signals-core@1.15.0': {}
+
+  '@preact/signals@2.12.0(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)':
     dependencies:
-      '@preact/signals-core': 1.14.4
+      '@preact/signals-core': 1.15.0
       preact: '@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3'
 
   '@prefresh/core@1.5.11(@lynx-js/internal-preact@11.0.0-rc.1-20261204064228-0223bd3)':
