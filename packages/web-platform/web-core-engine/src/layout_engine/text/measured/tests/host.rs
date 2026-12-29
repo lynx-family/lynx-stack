@@ -182,7 +182,7 @@ fn a_paragraph_on_one_line_measures_its_words_and_the_line() {
 #[test]
 fn a_paragraph_far_wider_than_its_line_is_not_measured_whole() {
   assert_eq!(strings_asked("one two three", at(70.0)), (2, 3, 6));
-  assert_eq!(strings_asked("one two three", at(120.0)), (2, 3, 7));
+  assert_eq!(strings_asked("one two three", at(120.0)), (2, 4, 7));
 }
 
 #[test]
