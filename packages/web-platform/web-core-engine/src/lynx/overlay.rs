@@ -130,12 +130,12 @@ impl Overlay {
 }
 
 fn show_dialog(document: &mut LynxDocument, overlay: NodeId, dialog: NodeId) {
+  close(document, dialog);
   if attribute_is_set(attribute(document, overlay, EVENTS_PASS_THROUGH_ATTRIBUTE).as_deref()) {
     document
       .show_popover(dialog)
       .expect("a hidden manual popover in a connected host shows");
   } else {
-    close(document, dialog);
     show_modal(document, dialog).expect("a closed dialog in a connected host shows");
   }
 }
@@ -823,6 +823,35 @@ mod tests {
         "{tag}"
       );
       assert_eq!(queued(&events), vec![], "{tag}");
+    }
+  }
+
+  #[test]
+  fn a_shown_overlay_made_pass_through_while_detached_still_hides() {
+    for tag in TAGS {
+      let (mut document, events) = with_component_events(PageConfig::default());
+      let page = document.document_element().id();
+      let (overlay, content) = overlay(&mut document, tag);
+      let dialog = shadow_dialog(&document, overlay);
+      document.set_attribute(overlay, "visible", "");
+      document.remove_element(overlay);
+      document.set_attribute(overlay, "events-pass-through", "");
+      queued(&events);
+      document.append_child(page, overlay);
+      assert!(document.popover_showing(dialog), "{tag}");
+      assert!(!matches(&document, dialog, ":open"), "{tag}");
+      assert_eq!(
+        queued(&events),
+        vec![(dialog, "close"), (overlay, "showoverlay")],
+        "{tag}"
+      );
+
+      document.remove_attribute(overlay, "visible");
+      document.layout();
+      assert!(!document.in_top_layer(dialog), "{tag}");
+      assert_eq!(display(&document, dialog), Display::None, "{tag}");
+      assert!(document.bounding_client_rect(content).is_none(), "{tag}");
+      assert_eq!(queued(&events), vec![(overlay, "dismissoverlay")], "{tag}");
     }
   }
 
