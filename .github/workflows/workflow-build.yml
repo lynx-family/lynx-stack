@@ -133,6 +133,13 @@ jobs:
         with:
           node-version: "22"
           save-if: ${{ github.ref_name == 'main' }}
+      # The build script of the CSS engine (stylo) runs the Python `PYTHON3` names.
+      - name: Install Python
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          uv python install 3.13
+          echo "PYTHON3=$(uv python find 3.13)" >> "$GITHUB_ENV"
       - name: Build
         id: build
         run: |

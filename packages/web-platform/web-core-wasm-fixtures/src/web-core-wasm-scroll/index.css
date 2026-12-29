@@ -1,0 +1,29 @@
+.scroller {
+  width: 200px;
+  height: 150px;
+}
+
+.item {
+  width: 200px;
+  height: 100px;
+}
+
+.snapping {
+  scroll-snap-type: y mandatory;
+  scroll-padding-top: 10px;
+  overscroll-behavior: contain none;
+}
+
+.snapping > .item {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.shifted {
+  scroll-margin-top: 5px;
+}
+
+.free {
+  scroll-snap-type: none;
+  overscroll-behavior: contain-bounce;
+}

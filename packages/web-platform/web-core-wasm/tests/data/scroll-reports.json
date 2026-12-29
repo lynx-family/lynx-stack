@@ -1,0 +1,186 @@
+[
+  {
+    "reports": {
+      "applied": 0,
+      "reports": []
+    },
+    "fields": [
+      0
+    ]
+  },
+  {
+    "reports": {
+      "applied": 4294967295,
+      "reports": [
+        {
+          "id": 1,
+          "offset": {
+            "x": 0,
+            "y": 12.5
+          },
+          "delta": {
+            "x": 0,
+            "y": 12.5
+          },
+          "ended": false,
+          "userMoved": true,
+          "state": {
+            "pressed": true,
+            "flung": false,
+            "run": "none",
+            "autoScroll": "off",
+            "reach": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        }
+      ]
+    },
+    "fields": [
+      4294967295,
+      1,
+      0,
+      12.5,
+      0,
+      12.5,
+      6,
+      0,
+      0
+    ]
+  },
+  {
+    "reports": {
+      "applied": 7,
+      "reports": [
+        {
+          "id": 2,
+          "offset": {
+            "x": 0.1,
+            "y": 1234.567
+          },
+          "delta": {
+            "x": -0.25,
+            "y": 40
+          },
+          "ended": false,
+          "userMoved": false,
+          "state": {
+            "pressed": false,
+            "flung": true,
+            "run": "none",
+            "autoScroll": "off",
+            "reach": {
+              "x": 0,
+              "y": 310.5
+            }
+          }
+        },
+        {
+          "id": 3,
+          "offset": {
+            "x": 0,
+            "y": 300
+          },
+          "delta": {
+            "x": 0,
+            "y": 0
+          },
+          "ended": true,
+          "userMoved": false,
+          "state": {
+            "pressed": false,
+            "flung": false,
+            "run": "none",
+            "autoScroll": "off",
+            "reach": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        {
+          "id": 4294967295,
+          "offset": {
+            "x": 560,
+            "y": 0
+          },
+          "delta": {
+            "x": 60,
+            "y": 0
+          },
+          "ended": false,
+          "userMoved": false,
+          "state": {
+            "pressed": false,
+            "flung": false,
+            "run": "settles",
+            "autoScroll": "waits",
+            "reach": {
+              "x": 40,
+              "y": 0
+            }
+          }
+        },
+        {
+          "id": 5,
+          "offset": {
+            "x": 0,
+            "y": 20.5
+          },
+          "delta": {
+            "x": 0,
+            "y": -1.5
+          },
+          "ended": false,
+          "userMoved": true,
+          "state": {
+            "pressed": false,
+            "flung": false,
+            "run": "requested",
+            "autoScroll": "runs",
+            "reach": {
+              "x": 0,
+              "y": -20.5
+            }
+          }
+        }
+      ]
+    },
+    "fields": [
+      7,
+      2,
+      0.1,
+      1234.567,
+      -0.25,
+      40,
+      8,
+      0,
+      310.5,
+      3,
+      0,
+      300,
+      0,
+      0,
+      1,
+      0,
+      0,
+      4294967295,
+      560,
+      0,
+      60,
+      0,
+      80,
+      40,
+      0,
+      5,
+      0,
+      20.5,
+      0,
+      -1.5,
+      162,
+      0,
+      -20.5
+    ]
+  }
+]

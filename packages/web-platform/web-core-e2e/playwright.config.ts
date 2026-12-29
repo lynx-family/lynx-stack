@@ -4,6 +4,7 @@
 
 import { defineConfig } from '@playwright/test';
 import { playwrightConfigCommon } from '@lynx-js/playwright-fixtures';
+import type { RuntimeOptions } from './fixtures.js';
 
 /**
  * Read environment variables from file.
@@ -11,9 +12,57 @@ import { playwrightConfigCommon } from '@lynx-js/playwright-fixtures';
  */
 // require('dotenv').config();
 
+// For a machine without Playwright's browsers: the Chromium projects run in the
+// Chrome at `$CHROME`.
+const chrome = process.env['CHROME'];
+const browser = chrome === undefined ? {} : { executablePath: chrome };
+
+const commonProjects = playwrightConfigCommon!.projects!;
+const chromium = commonProjects.find(({ name }) => name === 'chromium')!.use!;
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
-export default defineConfig({
+export default defineConfig<RuntimeOptions>({
   ...playwrightConfigCommon,
+  projects: [
+    ...commonProjects.map((project) => ({
+      ...project,
+      testIgnore: '**/cdp-web-core-wasm.spec.ts',
+      ...(project.name === 'chromium' && {
+        use: {
+          ...chromium,
+          launchOptions: { ...chromium.launchOptions, ...browser },
+        },
+      }),
+    })),
+    {
+      // `@lynx-js/web-core-wasm`, compared with the images web-core draws in the
+      // project `chromium`, or with one of its own where
+      // `accepted-differences.ts` says so.
+      name: 'web-core-wasm',
+      testIgnore: [
+        // It has no server-side rendering.
+        '**/ssr-no-js.spec.ts',
+        '**/ssr-visibility.spec.ts',
+        // Routes of the dev server, with no runtime of its own.
+        '**/middleware.spec.ts',
+        // The cards are JSON artifacts, which it refuses.
+        '**/web-core.test.ts',
+        // `cdp-web-core-wasm.spec.ts` is the test of its entry.
+        '**/cdp.spec.ts',
+      ],
+      snapshotPathTemplate:
+        '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-chromium-{platform}{ext}',
+      use: {
+        ...chromium,
+        launchOptions: {
+          ...chromium.launchOptions,
+          ...browser,
+          args: [...chromium.launchOptions!.args!, '--mute-audio'],
+        },
+        runtime: 'web-core-wasm',
+      },
+    },
+  ],
 });

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The `./cdp` entry, a program of the page beside the client's, whose
+  // modules it only names the types of. `scripts/build-programs.ts` bundles it
+  // with esbuild; this project type-checks it and emits the declarations the
+  // package exports.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "composite": true,
+    "declaration": true,
+    "isolatedDeclarations": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../../dist/types",
+  },
+  "files": [
+    "index.ts",
+    "session.ts",
+    "types.ts",
+    "view.ts",
+    "ask.ts",
+    "node-ids.ts",
+    "box-model.ts",
+    "dom.ts",
+    "css.ts",
+    "overlay.ts",
+    "page.ts",
+    "../shared/cdp-params.ts",
+    "../shared/inspected-card.ts",
+    "../shared/inspector-calls.ts",
+    "../shared/matched-styles.ts",
+    "../builtins/record.ts",
+  ],
+}
