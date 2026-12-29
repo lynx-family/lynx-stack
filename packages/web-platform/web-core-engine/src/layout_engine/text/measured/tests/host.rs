@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::super::cache::Measures;
 use super::super::font::{FontDescription, FontSlant, names_any};
-use super::super::samples::{Asked, Counted, Kerned};
+use super::super::samples::{Arriving, Asked, Counted, Kerned};
 use super::*;
 
 fn counted() -> (Box<dyn TextMeasurer>, Rc<Cell<Asked>>) {
@@ -175,19 +175,57 @@ fn strings_asked(text: &str, setting: Setting) -> (usize, usize, usize) {
 }
 
 #[test]
-fn a_paragraph_on_one_line_measures_its_words_and_the_line() {
+fn a_paragraph_on_one_line_takes_one_call_and_one_string() {
   assert_eq!(
     strings_asked("one two three", Setting::default()),
     (1, 1, 1)
   );
   assert_eq!(strings_asked("one", at(200.0)), (1, 1, 1));
-  assert_eq!(strings_asked("one two three", at(200.0)), (1, 2, 5));
+  assert_eq!(strings_asked("one two three", at(200.0)), (1, 1, 1));
 }
 
 #[test]
-fn a_paragraph_far_wider_than_its_line_is_not_measured_whole() {
-  assert_eq!(strings_asked("one two three", at(70.0)), (2, 3, 6));
+fn a_paragraph_is_measured_whole_only_when_it_may_be_one_line() {
+  assert_eq!(strings_asked("one two three", at(30.0)), (3, 2, 6));
+  assert_eq!(strings_asked("one two three", at(70.0)), (2, 4, 7));
   assert_eq!(strings_asked("one two three", at(120.0)), (2, 4, 7));
+}
+
+#[test]
+fn a_long_paragraph_is_never_asked_for_as_one_string() {
+  let (host, asked) = counted();
+  let style = em();
+  let laid = Laid::with(host, &[run(&style, PROSE)], &[], at(320.0));
+  assert!(laid.lines.lines.len() > 1);
+  assert!(asked.get().longest <= 33, "{:?}", asked.get());
+}
+
+#[test]
+fn whether_the_whole_is_tried_first_changes_only_the_calls() {
+  let laid_in_ems = |text: &str, ems: f32, width: f32| {
+    let (host, set) = Arriving::new("Arriving");
+    set.set(ems);
+    let (host, asked) = Counted::new(host);
+    let style = RunStyle {
+      font_family: family("Arriving"),
+      ..em()
+    };
+    let items = [run(&style, text)];
+    let laid = Laid::with(Box::new(host), &items, &[], at(width * ems));
+    let lines: Vec<String> = laid.texts().into_iter().map(str::to_owned).collect();
+    (lines, asked.get().calls)
+  };
+  for text in ["one two three", &PROSE[..80], "aaaaaaaaaaaaaaaaaaaa b"] {
+    let mut fewer = 0;
+    for characters in 0_u8..100 {
+      let width = f32::from(characters) * 10.0 + 5.0;
+      let (tried, calls) = laid_in_ems(text, 1.0, width);
+      let (not_tried, others) = laid_in_ems(text, 0.125, width);
+      assert_eq!(tried, not_tried, "{text:?} at {characters} characters");
+      fewer += usize::from(calls < others);
+    }
+    assert!(fewer > 0, "{text:?}");
+  }
 }
 
 #[test]

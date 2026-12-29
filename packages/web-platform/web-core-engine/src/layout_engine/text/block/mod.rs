@@ -986,10 +986,7 @@ mod tests {
     let broken_lines = block.lines().len();
     block.commit(&mut context, BlockConstraint::new(None, 0.0));
     let both = asked.get();
-    assert!(
-      both.strings > narrow.strings,
-      "the whole line is one string"
-    );
+    assert_eq!(both, narrow, "the whole text was tried as one line");
     assert_eq!(block.lines().len(), 1);
     assert_ne!(block.lines().len(), broken_lines);
 

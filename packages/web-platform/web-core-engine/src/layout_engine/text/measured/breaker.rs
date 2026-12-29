@@ -11,14 +11,22 @@
 //! What decides is the width of the line as it is shown: one string per
 //! [stretch](super::stretch) of one style and one direction. A browser gives
 //! such a string a width that differs from the sum of its words, by kerning
-//! across a space for example. The words are measured too, once per paragraph,
-//! but only their sum is used, and only to choose where to start:
+//! across a space for example. So the content up to the next forced break is
+//! tried as one line first, and a paragraph that is one line costs one string.
 //!
-//! - The content up to the next forced break is tried as one line first, unless the sum of its words
-//!   is too wide by more than half an em for each place where two of them join.
-//! - Otherwise the sum of the words proposes a break. The line up to there is measured; when it
-//!   does not fit, it gives its last piece back and is measured again, so there is at most one
-//!   measurement per piece given back.
+//! It is not tried when it is too wide even at a quarter of an em
+//! ([`NARROW`]) for each grapheme, which needs no measurement to tell. Text is
+//! about half an em per character in Latin letters and an em in ideographs, so
+//! what is tried in vain is about two lines long, or four. A text narrower
+//! than a quarter of an em per grapheme, a row of "i" for example, is laid
+//! out in the same lines the other way, for a few strings more.
+//!
+//! When the content is not one line, the words are measured, once per
+//! paragraph. Only their sum is used, and only to choose where to start:
+//!
+//! - The sum of the words proposes a break. The line up to there is measured; when it does not fit,
+//!   it gives its last piece back and is measured again, so there is at most one measurement per
+//!   piece given back.
 //! - When it does fit at once, the sum may have been too wide instead. The next piece is tried when
 //!   it is out by less than half an em. Only the characters where it joins the line are not
 //!   measured together yet, and no pair of them is kerned that far.
@@ -39,7 +47,7 @@
 //! step short of it, so everything within [`FIT_SLACK`] fits. Alignment and
 //! hanging use the exact width.
 
-use super::analysis::{ANYWHERE, EMERGENCY, OPPORTUNITY};
+use super::analysis::{ANYWHERE, EMERGENCY, GRAPHEME, OPPORTUNITY};
 use super::cache::Measures;
 use super::content::small;
 use super::paragraph::{MeasuredParagraph, SegmentKind};
@@ -47,6 +55,8 @@ use super::stretch;
 use crate::layout_engine::text::paragraph::{BlockConstraint, IndentKeywords};
 
 pub(in crate::layout_engine::text) const FIT_SLACK: f32 = 1.0 / 64.0;
+
+const NARROW: f32 = 0.25;
 
 const AHEAD: usize = 8;
 
@@ -202,18 +212,32 @@ impl Breaker<'_> {
   }
 
   fn may_fit(&self, start: Place, end: u32, room: Room) -> bool {
+    let paragraph = self.paragraph;
     let origin = self.tab_origin(room.indent);
     let mut advance = 0.0;
-    let mut shown = 0.0;
-    let mut pieces = 0.0;
-    for chunk in start.chunk..end {
-      advance += self.chunk_advance(chunk, start, origin + advance);
-      if !self.paragraph.chunks[chunk as usize].hangs {
-        shown = advance;
-        pieces += 1.0;
+    for index in start.chunk..end {
+      let chunk = paragraph.chunks[index as usize];
+      let kind = paragraph.segments[chunk.segment as usize].kind;
+      advance += if let SegmentKind::Text { style } = kind {
+        let style = &paragraph.content.styles[style as usize].style;
+        let grapheme = NARROW * style.font_size + style.letter_spacing;
+        (chunk.start..paragraph.chunk_end(index))
+          .filter(|&byte| paragraph.analysis.has(byte, GRAPHEME))
+          .map(|_| grapheme)
+          .sum()
+      } else {
+        self.advance_without_text(kind, origin + advance)
+      };
+      if !chunk.hangs && advance > room.available {
+        return false;
       }
     }
-    shown - room.available <= self.junction() * (pieces - 1.0_f32).max(0.0)
+    true
+  }
+
+  fn advance_without_text(&self, kind: SegmentKind, x: f32) -> f32 {
+    stretch::fixed_advance(self.paragraph, kind)
+      .unwrap_or_else(|tab| stretch::tab_advance(self.paragraph, self.measures, tab, x))
   }
 
   fn shown_advance(&self, start: Place, end: Place, indent: f32) -> f32 {
@@ -236,8 +260,7 @@ impl Breaker<'_> {
       }
       return paragraph.chunk_advances(self.measures)[chunk as usize];
     }
-    stretch::fixed_advance(paragraph, segment.kind)
-      .unwrap_or_else(|tab| stretch::tab_advance(paragraph, self.measures, tab, x))
+    self.advance_without_text(segment.kind, x)
   }
 
   fn tab_origin(&self, indent: f32) -> f32 {

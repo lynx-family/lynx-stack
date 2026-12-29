@@ -176,6 +176,7 @@ pub struct Asked {
   pub calls: usize,
   pub strings: usize,
   pub bytes: usize,
+  pub longest: usize,
   pub metrics: usize,
 }
 
@@ -202,6 +203,10 @@ impl<M: TextMeasurer> TextMeasurer for Counted<M> {
     asked.calls += 1;
     asked.strings += strings.len();
     asked.bytes += strings.iter().map(|string| string.len()).sum::<usize>();
+    asked.longest = strings
+      .iter()
+      .map(|string| string.len())
+      .fold(asked.longest, usize::max);
     self.asked.set(asked);
     self.measurer.advances(font, strings, advances);
   }
