@@ -165,16 +165,17 @@ interface WebCoreWasmNative {
    * "top", smooth = false})`, `scrollBy({offset})`,
    * `getScrollContainerInfo()` and `getVisibleCells()` exist on `list`
    * only, on the axis its `scroll-orientation` attribute scrolls.
-   * `scrollToPosition` scrolls to the list's element child named by a
-   * string `itemKey` that equals a child's `item-key`, else by `index`, else
+   * `scrollToPosition` scrolls to the list's cell named by a
+   * string `itemKey` that equals a cell's `item-key`, else by `index`, else
    * by `position` (truncated), aligned by `alignTo` (`"middle"`,
    * `"bottom"`, anything else `"top"`), plus `offset` (read as
    * `scroll-view`'s `scrollTo` reads it), clamped to the range, smoothly
    * when `smooth` is truthy; a missing, non-numeric, negative or
-   * out-of-range number is code 4. `scrollBy` is `scroll-view`'s.
-   * `getVisibleCells` reports the `list-item` children whose border box
-   * overlaps the scrollport, `index` counting `list-item` children, the
-   * rect relative to the scrollport. `autoScroll` is `scroll-view`'s and
+   * out-of-range number is code 4. The cells are the list's element
+   * children, a `wrapper` standing for its own. `scrollBy` is
+   * `scroll-view`'s. `getVisibleCells` reports the `list-item` cells whose
+   * border box overlaps the scrollport, `index` counting `list-item` cells,
+   * the rect relative to the scrollport. `autoScroll` is `scroll-view`'s and
    * `getScrollInfo` is code 3. A `list` has no `scrollTo` of its own: the
    * base set's answers.
    *
@@ -373,9 +374,10 @@ interface WebCoreWasmNative {
    * all `newIds`, appends all `newIds` under `parent`, and returns `parent`;
    * with `oldIds`, ignores `parent`, validates all `oldIds` (unique,
    * removable) and `newIds` before mutating, detaches `oldIds[1..]`, inserts
-   * `newIds` before `oldIds[0]` under its actual parent, detaches `oldIds[0]`,
-   * and returns that parent (or `null` if `oldIds[0]` was detached). Both id
-   * lists are packed native-endian `f64`s.
+   * `newIds` where `oldIds[0]` stands under its actual parent, detaches
+   * `oldIds[0]`, and returns that parent (or `null` if `oldIds[0]` was
+   * detached). A new id may be an old one, which then stays. Both id lists are
+   * packed native-endian `f64`s.
    */
   replaceElements(
     parent: number,
