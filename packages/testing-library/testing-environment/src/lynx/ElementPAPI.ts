@@ -282,12 +282,15 @@ export const initElementTree = () => {
 
     __SetInlineStyles(
       e: LynxElement,
-      styles: string | Record<string, string>,
+      styles: string | Record<string, string> | null | undefined,
     ) {
+      // Native Lynx clears the previous inline styles before it applies the new
+      // ones, so an object replaces them, and `null` or `undefined` leaves none.
       if (typeof styles === 'string') {
         // Same as from https://github.com/jsdom/jsdom/blob/6197af431c46b95622eb4ce9d3e4df3010c66984/lib/jsdom/living/nodes/ElementCSSInlineStyle-impl.js#L8
         e.setAttributeNS(null, 'style', styles);
       } else {
+        e.removeAttribute('style');
         Object.assign(e.style, styles);
       }
     }
