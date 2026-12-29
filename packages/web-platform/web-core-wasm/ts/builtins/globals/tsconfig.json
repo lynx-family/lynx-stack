@@ -1,0 +1,7 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The sources once more, with `bare-names.ts` beside them: the program in
+  // which a bare reference to a realm's own global must not type-check.
+  "extends": "../tsconfig.json",
+  "include": ["*.ts", "../*.ts"],
+}
