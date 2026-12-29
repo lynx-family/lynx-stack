@@ -5,7 +5,7 @@
 import { applyAttributes, resolveAttributes } from './attributes.js';
 import type { Descriptor } from './attributes.js';
 import { List } from './list.js';
-import type { Attributes, Element, ElementPAPI } from './papi.js';
+import type { Attributes, Element, ElementPAPI } from './types.js';
 
 interface Definition {
   kind: 'element';

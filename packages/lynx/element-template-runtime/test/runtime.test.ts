@@ -8,8 +8,8 @@ import { initElementTree } from '@lynx-js/testing-environment';
 import type { LynxElement } from '@lynx-js/testing-environment';
 
 import { installElementTemplatePolyfill } from '../src/index.js';
-import type { Element, ElementPAPI } from '../src/papi.js';
-import type { TemplateAPI } from '../src/runtime.js';
+import type { TemplateAPI } from '../src/papi/runtime.js';
+import type { Element, ElementPAPI } from '../src/papi/types.js';
 
 const templates = {
   card: {
