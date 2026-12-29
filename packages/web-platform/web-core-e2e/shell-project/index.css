@@ -10,7 +10,7 @@ body {
   font-family: "Noto Sans SC";
 }
 
-lynx-view {
+lynx-view, lynx-view-exp {
   width: 100vw;
   max-width: 500px;
 }

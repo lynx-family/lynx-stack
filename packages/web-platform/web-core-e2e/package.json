@@ -13,11 +13,12 @@
     "coverage:ci": "nyc report --cwd=$(realpath ../) --reporter=lcov",
     "lh": "pnpm dlx @lhci/cli autorun",
     "serve": "rsbuild dev",
-    "test": "playwright test",
+    "test": "playwright test --project=webkit --project=chromium --project=firefox",
     "test:debug": "playwright test --ui",
     "test:install": "playwright install --with-deps chromium firefox webkit",
     "test:server": "rstest",
-    "test:update": "playwright test --ui --update-snapshots"
+    "test:update": "playwright test --ui --update-snapshots --project=webkit --project=chromium --project=firefox",
+    "test:web-core-wasm": "playwright test --project=web-core-wasm"
   },
   "devDependencies": {
     "@lynx-js/external-bundle-rsbuild-plugin": "workspace:*",
@@ -32,6 +33,7 @@
     "@rsbuild/core": "catalog:rsbuild",
     "@rslib/core": "catalog:rslib",
     "@rstest/core": "catalog:rstest",
+    "esbuild": "^0.28.1",
     "nyc": "^18.0.0",
     "prettier": "^3.9.6",
     "vitest": "^3.2.7"
