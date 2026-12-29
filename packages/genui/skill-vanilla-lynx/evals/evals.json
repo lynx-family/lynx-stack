@@ -1,23 +1,9 @@
 {
   "skill_name": "vanilla-lynx",
-  "description": "Outcome-based evals for Vanilla Lynx `.lynxml` and Rspeedy pages using declarative `<page>`, `LynxRuntime`, Element PAPI, Lynx styling, and background external bundles. Equivalent correct implementations and explanations should pass.",
+  "description": "Outcome-based evals for Vanilla Lynx `.lynxml` pages using declarative `<page>`, `LynxRuntime`, Element PAPI, Lynx styling, and background external bundles. Equivalent correct implementations and explanations should pass.",
   "evals": [
     {
       "id": 1,
-      "name": "scaffold-rspeedy-vanilla-lynx-project",
-      "prompt": "我要做一个不用 ReactLynx/JSX 的 Lynx 卡片，直接用 Element PAPI 和 LynxRuntime 构造 Vanilla Lynx 页面。请按当前 skill 给出可被 Rspeedy 构建成原生 .bundle 的最小项目结构，并说明关键配置和各部分职责。",
-      "expected_output": "A viable minimal Vanilla Lynx scaffold using Rspeedy, `@lynx-js/lynx-runtime`, and a direct Element PAPI entry, with enough information to understand the build setup, source roles, and plugin wiring.",
-      "expectations": [
-        "The project uses direct Element PAPI and `@lynx-js/lynx-runtime` rather than ReactLynx, JSX, a virtual DOM, or browser DOM APIs.",
-        "The answer configures a page through `source.entry` using the default Rspeedy `pluginLynx()` integration or an explicit equivalent.",
-        "The page entry guards main-thread initialization with `__MAIN_THREAD__` and any background initialization with `__BACKGROUND__`. The scaffold accounts for the macro and runtime types.",
-        "The scaffold explicitly imports page styles from main-thread code and wires any background module without relying on sibling file discovery.",
-        "Thread responsibilities are correct: the main thread owns Element PAPI UI work, while optional background work returns serializable data via `LynxRuntime` rather than mutating UI directly."
-      ],
-      "files": []
-    },
-    {
-      "id": 2,
       "name": "author-lynxml-counter",
       "prompt": "请从零写一个完整的交互式 .lynxml 计数器页面：包含样式、初始 UI、点击计数更新和清理逻辑，不要 React 或 Rspeedy，并说明什么时候才需要 background script。",
       "expected_output": "A complete `.lynxml` counter document using `<style>`, `<page>`, version-pinned `LynxRuntime` `<script src>`, `__GetPageElement()`, `__QuerySelector()`, 4-argument `__AddEventListener`, `LynxRuntime.flushElementTree()`, and `LynxRuntime.onDestroy()`.",
@@ -32,7 +18,7 @@
       "files": []
     },
     {
-      "id": 3,
+      "id": 2,
       "name": "lynxml-dual-thread-handshake",
       "prompt": "请写一个完整双线程 .lynxml 页面：点击按钮把重计算任务发给后台线程，后台异步计算后把结果发回主线程更新文本并 flush。注意处理启动顺序、reload 防陈旧结果和销毁清理，不要 React 或 Rspeedy。",
       "expected_output": "A complete dual-thread `.lynxml` using `<page>`, MTS and BTS `LynxRuntime` `<script src>`, `LynxRuntime.bindPage()`, a `probe`/`ready` handshake with a monotonic `revision` guard, and `onDestroy` cleanup on both threads.",
@@ -45,7 +31,7 @@
       "files": []
     },
     {
-      "id": 4,
+      "id": 3,
       "name": "style-vanilla-lynx",
       "prompt": "我要给 Vanilla Lynx 页面写样式。请说明 Lynx 在布局、盒模型、文本换行、响应式、选择器和定位方面需要遵守的规则，并说明主线程怎样在运行时把 class 应用到节点上。",
       "expected_output": "Accurate Vanilla Lynx styling guidance covering runtime class application and the requested layout, box-model, text, responsive, selector, and positioning differences. Equivalent explanations and valid responsive techniques are acceptable.",
@@ -59,7 +45,7 @@
       "files": []
     },
     {
-      "id": 5,
+      "id": 4,
       "name": "background-external-bundle-build-and-load",
       "prompt": "我想在 Vanilla Lynx 页面中把纯 TypeScript 工具库用 rslib 打成独立的 background-thread 外部包，再用 lynx.fetchBundle 和 lynx.loadScript 加载。如果调用结果会影响 UI，完整流程应该怎么写？",
       "expected_output": "A background-only external-bundle build and loading flow for plain TS/JS using `defineExternalBundleRslibConfig`, `pluginLynx()`, `LAYERS.BACKGROUND`, `lynx.fetchBundle`, `lynx.loadScript`, and `LynxRuntime.bindPage()`.",
@@ -73,7 +59,7 @@
       "files": []
     },
     {
-      "id": 6,
+      "id": 5,
       "name": "interactive-image-card",
       "prompt": "请写一个完整 .lynxml 图片选项卡：点击按钮切换现有 Image 的 src，用 dataset 标识当前选项，Image 上方有不应拦截点击的装饰层。不要 ReactLynx、JSX 或构建配置。",
       "expected_output": "A complete `.lynxml` using `<page>`, `LynxRuntime`, runtime `tap` listener, valid dataset calls, a passive overlay, `defer-src-invalidation`, `LynxRuntime.flushElementTree()`, and `onDestroy` cleanup.",
@@ -87,7 +73,7 @@
       "files": []
     },
     {
-      "id": 7,
+      "id": 6,
       "name": "global-props-and-host-updates",
       "prompt": "在 Vanilla Lynx 页面里怎么读取初始 GlobalProps 并响应宿主更新切换深浅色主题？请给出基于 LynxRuntime 的主线程关键代码和清理逻辑。",
       "expected_output": "Main-thread code reading initial GlobalProps via `LynxRuntime.getGlobalProps()`, subscribing via `LynxRuntime.onGlobalPropsChanged((props, options) => ...)`, updating classes with Element PAPI, and calling `LynxRuntime.flushElementTree(options)`.",
@@ -99,7 +85,7 @@
       "files": []
     },
     {
-      "id": 8,
+      "id": 7,
       "name": "scroll-and-animation-callback-reentrancy",
       "prompt": "请给出 Vanilla Lynx 主线程关键代码：1）在 scroll-view 的 scroll 回调里按滚动位置控制顶部渐变遮罩显隐；2）在旧卡片离场动画的 animationend 回调里替换子节点并触发新卡片入场动画。请说明为什么不能在回调里同步增删节点或 flush，并给出 reload 与 teardown 清理逻辑。",
       "expected_output": "Main-thread code keeping the scroll-edge mask mounted and coalescing class/opacity updates with `LynxRuntime.requestNextFlush()`, deferring `animationend` subtree replacement + `LynxRuntime.flushElementTree()` into `requestAnimationFrame` with a generation guard and `0`-based rAF ID check, and cancelling pending frames in `onReload` and `onDestroy`.",
@@ -112,18 +98,7 @@
       "files": []
     },
     {
-      "id": 9,
-      "name": "choose-vanilla-lynx-output-format",
-      "prompt": "请用 Vanilla Lynx 写一个完整可运行的待办页面，直接给我成品，不要 ReactLynx 或 JSX。",
-      "expected_output": "A concise clarification asking whether the user wants a single-file `.lynxml` page or an Rspeedy project scaffold before generating the full deliverable.",
-      "expectations": [
-        "The response does not silently choose `.lynxml` or Rspeedy from generic words such as page, app, card, or project.",
-        "The response asks one concise clarification between `.lynxml` and an Rspeedy project without generating both deliverables upfront."
-      ],
-      "files": []
-    },
-    {
-      "id": 10,
+      "id": 8,
       "name": "synthetic-element-events",
       "prompt": "请给 Vanilla Lynx 主线程关键代码：在已有父子节点上注册 capture 和普通监听，创建并派发一个会捕获和冒泡的自定义事件；在子节点回调里阻止向父节点继续传播，同时允许子节点其余监听执行，并在页面销毁时清理。",
       "expected_output": "Main-thread synthetic Event PAPI code using `__AddEventListener`, `__CreateEvent(8, name, { capture: true, bubbles: true }, detail)`, `__DispatchEvent`, `__StopPropagation(event.ref)`, and `LynxRuntime.onDestroy` cleanup.",
