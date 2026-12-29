@@ -82,12 +82,8 @@ export const makeSyncThen = function<T>(result: T): Promise<T>['then'] {
 
 export type LazyBundleMode = 'sync' | 'async';
 
-function getBackgroundSection(bundleName: string): string | undefined {
-  const sectionMap = lynx.getCustomSectionSync(
-    SECTION_MAP_KEY,
-    bundleName,
-  ) as Record<string, string> | undefined;
-  return sectionMap?.[SECTION_BACKGROUND];
+function getSectionMap(bundleName: string) {
+  return lynx.getCustomSectionSync(SECTION_MAP_KEY, bundleName) as { [SECTION_BACKGROUND]: string } | null;
 }
 
 // loadScript a background section with `globalThis.globDynamicComponentEntry`
@@ -97,14 +93,13 @@ function getBackgroundSection(bundleName: string): string | undefined {
 function loadBackgroundBundle<T>(
   bundleName: string,
   entry: string,
-  section = getBackgroundSection(bundleName),
+  sectionMap = getSectionMap(bundleName),
 ): T {
-  if (!section) throw new TypeError('Missing background section for ' + bundleName);
   const g = globalThis as { globDynamicComponentEntry?: string | undefined };
   const previous = g.globDynamicComponentEntry;
   g.globDynamicComponentEntry = entry;
   try {
-    return lynx.loadScript<T>(section, { bundleName });
+    return lynx.loadScript<T>(sectionMap![SECTION_BACKGROUND], { bundleName });
   } finally {
     g.globDynamicComponentEntry = previous;
   }
@@ -256,55 +251,41 @@ export const loadLazyBundle: <
         r.then = makeSyncThen(cached as T);
         return r;
       }
-      let bundleName = source;
-      let section: string | undefined;
-      if (mode === 'sync') {
-        let response;
-        try {
-          response = lynx.fetchBundle(source, {}).wait(
+      try {
+        let bundleName = source;
+        let sectionMap;
+        if (mode === 'sync') {
+          const response = lynx.fetchBundle(source, {}).wait(
             LYNX_LAZY_SYNC_TIMEOUT_SECONDS,
           );
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+          if (!response || response.code !== 0) {
+            console.error('Lazy bundle load failed', response);
+            const e = new Error('Lazy bundle load failed, schema: ' + source);
+            e.cause = JSON.stringify(response);
+            return Promise.reject(e);
+          }
+          bundleName = response.url;
+        } else if (mode === 'async') {
+          // A second fetch can resolve after hydration. Only a bundle that
+          // isn't available yet needs the asynchronous fetch below.
+          sectionMap = getSectionMap(source);
         }
-        if (!response || response.code !== 0) {
-          console.error('Lazy bundle load failed', response);
-          const e = new Error('Lazy bundle load failed, schema: ' + source);
-          e.cause = JSON.stringify(response);
-          return Promise.reject(e);
-        }
-        bundleName = response.url;
-      } else if (mode === 'async') {
-        // A second fetch can complete after hydration even when the main
-        // thread already loaded the bundle. Reuse its section if available.
-        try {
-          section = getBackgroundSection(source);
-        } catch {
-          // Some hosts throw when queried before the bundle is loaded.
-        }
-      }
-      if (mode === 'sync' || section) {
-        let result: T;
-        try {
-          result = loadBackgroundBundle<T>(bundleName, source, section);
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
-        }
-        // Native availability does not guarantee that the main-thread
-        // snapshots were registered. Queue preparation before any patches.
-        try {
+        if (mode === 'sync' || sectionMap) {
+          const result = loadBackgroundBundle<T>(bundleName, source, sectionMap);
+          // Native availability does not guarantee that the main-thread
+          // snapshots were registered. Queue preparation before any patches.
           lynx.getNativeApp().callLepusMethod(
             PREPARE_LAZY_BUNDLE_MTS,
             { url: source, host },
             () => {},
           );
-        } catch (e) {
-          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+          fetchBundleBgCache.set(source, result);
+          const r: Promise<T> = Promise.resolve(result);
+          r.then = makeSyncThen(result);
+          return r;
         }
-        fetchBundleBgCache.set(source, result);
-        const r: Promise<T> = Promise.resolve(result);
-        r.then = makeSyncThen(result);
-        return r;
+      } catch (e) {
+        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       }
 
       // async (default)

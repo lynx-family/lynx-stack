@@ -558,13 +558,37 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
     expect(callLepusMethod).not.toHaveBeenCalled();
   });
 
-  test.each(['missing', 'empty', 'throws'])(
+  test('a section map read error rejects without fetching', async () => {
+    const error = new Error('failed to read section map');
+    getCustomSectionSync.mockImplementationOnce(() => {
+      throw error;
+    });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+
+    const promise = loadLazyBundle('foo', 'async');
+    expect(fetchBundle).not.toHaveBeenCalled();
+    await expect(promise).rejects.toBe(error);
+    expect(loadScript).not.toHaveBeenCalled();
+  });
+
+  test('a malformed section map does not trigger a second fetch', async () => {
+    getCustomSectionSync.mockReturnValueOnce({});
+    const error = new TypeError('invalid script key');
+    loadScript.mockImplementationOnce(() => {
+      throw error;
+    });
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+
+    const promise = loadLazyBundle('foo', 'async');
+    expect(fetchBundle).not.toHaveBeenCalled();
+    await expect(promise).rejects.toBe(error);
+    expect(callLepusMethod).not.toHaveBeenCalled();
+  });
+
+  test.each([null, undefined])(
     'explicit async waits for prepare on a section map miss (%s)',
-    async (state) => {
-      getCustomSectionSync.mockImplementationOnce(() => {
-        if (state === 'throws') throw new Error('bundle not loaded');
-        return state === 'empty' ? {} : undefined;
-      });
+    async (sectionMap) => {
+      getCustomSectionSync.mockReturnValueOnce(sectionMap);
       loadScript.mockReturnValueOnce({ default: 'BG' });
       const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
       const render = vi.fn();
