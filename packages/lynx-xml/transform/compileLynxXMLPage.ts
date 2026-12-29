@@ -2,6 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+import { findUnresolvedExternalCSSReference } from './cssReferences.js';
 import { lowerLynxXMLPage } from './lowerLynxXMLPage.js';
 import { groupLynxXMLResources, mergeLynxXMLScripts } from './resources.js';
 import {
@@ -13,90 +14,20 @@ import type { LynxXMLResource } from '../parser/index.js';
 
 const CLOSING_SCRIPT_PATTERN = /<\/script[\t\n\f\r ]*>/iu;
 const CLOSING_STYLE_PATTERN = /<\/style[\t\n\f\r ]*>/iu;
-const ABSOLUTE_CSS_URL_PATTERN = /^(?:[a-zA-Z][a-zA-Z\d+.-]*:|#)/u;
 
-/**
- * Checks whether external stylesheet text contains `@import` or a relative
- * `url(...)` whose base URL would be lost when inlined into a `.lynxml` file.
- */
-function findUnresolvedExternalCSSReference(css: string): string | undefined {
-  let i = 0;
-  const len = css.length;
-  while (i < len) {
-    const ch = css[i]!;
-    // Skip CSS comments.
-    if (ch === '/' && css[i + 1] === '*') {
-      const end = css.indexOf('*/', i + 2);
-      i = end === -1 ? len : end + 2;
-      continue;
-    }
-    // Skip quoted strings.
-    if (ch === '"' || ch === '\'') {
-      i++;
-      while (i < len) {
-        if (css[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (css[i] === ch) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    // Detect @import rules outside comments and strings.
-    if (
-      ch === '@'
-      && css.slice(i, i + 7).toLowerCase() === '@import'
-      && (i + 7 === len || /[\s"'(/]/u.test(css[i + 7]!))
-    ) {
-      return '@import';
-    }
-    // Detect url(...) functions outside comments and strings.
-    if (
-      (ch === 'u' || ch === 'U')
-      && css.slice(i, i + 4).toLowerCase() === 'url('
-      && (i === 0 || !/[\w-]/u.test(css[i - 1]!))
-    ) {
-      let j = i + 4;
-      while (j < len && /\s/u.test(css[j]!)) j++;
-      let value = '';
-      if (j < len && (css[j] === '"' || css[j] === '\'')) {
-        const quote = css[j++]!;
-        const start = j;
-        while (j < len) {
-          if (css[j] === '\\') {
-            j += 2;
-            continue;
-          }
-          if (css[j] === quote) break;
-          j++;
-        }
-        value = css.slice(start, j).trim();
-        if (j < len && css[j] === quote) j++;
-        while (j < len && css[j] !== ')') j++;
-      } else {
-        const start = j;
-        while (j < len && css[j] !== ')') {
-          if (css[j] === '\\') {
-            j += 2;
-            continue;
-          }
-          j++;
-        }
-        value = css.slice(start, j).trim();
-      }
-      if (value.length > 0 && !ABSOLUTE_CSS_URL_PATTERN.test(value)) {
-        return `url(${value})`;
-      }
-      i = j < len ? j + 1 : len;
-      continue;
-    }
-    i++;
+function formatDiagnosticUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    parsed.username = '';
+    parsed.password = '';
+    const hasSearch = parsed.search.length > 0;
+    const hash = parsed.hash;
+    parsed.search = '';
+    parsed.hash = '';
+    return `${parsed.href}${hasSearch ? '?...' : ''}${hash}`;
+  } catch {
+    return raw;
   }
-  return undefined;
 }
 
 function validateInlineBlockContent(
@@ -108,7 +39,12 @@ function validateInlineBlockContent(
     if (CLOSING_STYLE_PATTERN.test(content)) {
       return `Cannot merge style resource containing '</style>' closing sequence: ${label}`;
     }
-  } else if (CLOSING_SCRIPT_PATTERN.test(content)) {
+    return undefined;
+  }
+  if (content.startsWith('#!')) {
+    return `Cannot merge ${kind} script resource starting with '#!': ${label}`;
+  }
+  if (CLOSING_SCRIPT_PATTERN.test(content)) {
     return `Cannot merge ${kind} script resource containing '</script>' closing sequence: ${label}`;
   }
   return undefined;
@@ -244,18 +180,18 @@ export function compileLynxXMLPage(
       resolvedInline.push(resource);
       continue;
     }
+    const displaySrc = formatDiagnosticUrl(resource.src);
     if (resource.async) {
       return {
         success: false,
-        message:
-          `Cannot merge async ${resource.kind} resource: ${resource.src}`,
+        message: `Cannot merge async ${resource.kind} resource: ${displaySrc}`,
       };
     }
     const content = resolvedResources?.get(resource.src);
     if (content === undefined) {
       return {
         success: false,
-        message: `Resolve src before merging LynXML resources: ${resource.src}`,
+        message: `Resolve src before merging LynXML resources: ${displaySrc}`,
       };
     }
     if (resource.kind === 'style') {
@@ -263,15 +199,16 @@ export function compileLynxXMLPage(
       if (unresolved !== undefined) {
         return {
           success: false,
-          message:
-            `Cannot merge external stylesheet containing relative ${unresolved}: ${resource.src}`,
+          message: unresolved.kind === 'import'
+            ? `Cannot merge external stylesheet containing @import: ${displaySrc}`
+            : `Cannot merge external stylesheet containing relative ${unresolved.ref}: ${displaySrc}`,
         };
       }
     }
     const closingError = validateInlineBlockContent(
       resource.kind,
       content,
-      resource.src,
+      displaySrc,
     );
     if (closingError !== undefined) {
       return { success: false, message: closingError };
@@ -289,16 +226,39 @@ export function compileLynxXMLPage(
   }
   if (groups.style.length > 0) {
     const css = groups.style.map(block => block.content).join('\n');
+    if (mergeResources && CLOSING_STYLE_PATTERN.test(css)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge style resources: merged output contains \'</style>\' closing sequence',
+      };
+    }
     sections.push(`  <style>${css}</style>`);
   }
   if (createPage !== undefined || groups.main.length > 0) {
     const prefix = createPage === undefined ? '' : `\n    ${createPage}\n`;
     const main = groups.main.length > 0 ? scripts('main') : '  ';
-    sections.push(`  <script thread="main">${prefix}${main}</script>`);
+    const mainContent = `${prefix}${main}`;
+    if (mergeResources && CLOSING_SCRIPT_PATTERN.test(mainContent)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge main script resources: merged output contains \'</script>\' closing sequence',
+      };
+    }
+    sections.push(`  <script thread="main">${mainContent}</script>`);
   }
   if (groups.background.length > 0) {
+    const backgroundContent = scripts('background');
+    if (mergeResources && CLOSING_SCRIPT_PATTERN.test(backgroundContent)) {
+      return {
+        success: false,
+        message:
+          'Cannot merge background script resources: merged output contains \'</script>\' closing sequence',
+      };
+    }
     sections.push(
-      `  <script thread="background">${scripts('background')}</script>`,
+      `  <script thread="background">${backgroundContent}</script>`,
     );
   }
   const config = doc.config

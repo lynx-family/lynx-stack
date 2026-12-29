@@ -265,7 +265,7 @@ describe('compileLynxXMLPage', () => {
     const resolvedResources = new Map<string, string>([
       [
         'https://example.org/app/base.css',
-        '/* url(./ignored-in-comment.png) @import "ignored.css" */\n.base { background-image: url("https://cdn.example.org/bg.png"); mask: url(#shape); content: "@import"; }',
+        '/* url(./ignored-in-comment.png) @import "ignored.css" */\n.base { background-image: url("https://cdn.example.org/bg.png"); background: url("\\68ttps://cdn.example.org/escaped.png"); list-style-image: image-set("https://cdn.example.org/a.avif" type("image/avif"), "https://cdn.example.org/a.png" 1x); mask: url(#shape); content: "@import"; }',
       ],
       ['https://example.org/app/runtime.js', 'var R = 1'],
       ['https://example.org/app/empty.js', ''],
@@ -294,19 +294,48 @@ describe('compileLynxXMLPage', () => {
     const unmerged = compileLynxXMLPage(source, { resolvedResources });
     if (!unmerged.success) throw new Error(unmerged.message);
     expect(unmerged.xml).toContain('src="runtime.js"');
+
+    // preservePage + mergeResources keeps <page> while merging resolved resources.
+    const preserved = compileLynxXMLPage(source, {
+      preservePage: true,
+      mergeResources: true,
+      resolvedResources,
+    });
+    if (!preserved.success) throw new Error(preserved.message);
+    const preservedDoc = parseLynxXML(preserved.xml);
+    if (!preservedDoc.success) {
+      throw new Error(preservedDoc.error.formattedMessage);
+    }
+    expect(preservedDoc.page?.tag).toBe('page');
+    expect(preservedDoc.mainThreadScript).toBe(
+      'var R = 1\n;\ninit()\n;\nvar R = 1',
+    );
+
+    // Script-only document with external src merges cleanly when resolvedResources is provided.
+    const scriptOnly = compileLynxXMLPage(
+      '<lynx engine-version="4.2"><script thread="main" src="https://example.org/app/runtime.js"/></lynx>',
+      { mergeResources: true, resolvedResources },
+    );
+    if (!scriptOnly.success) throw new Error(scriptOnly.message);
+    const scriptOnlyDoc = parseLynxXML(scriptOnly.xml);
+    if (!scriptOnlyDoc.success) {
+      throw new Error(scriptOnlyDoc.error.formattedMessage);
+    }
+    expect(scriptOnlyDoc.mainThreadScript).toBe('var R = 1');
   });
 
-  it('rejects async scripts, unsafe closing sequences, and relative external CSS references when merging', () => {
+  it('rejects async scripts, hashbangs, unsafe closing sequences, and external CSS @import or relative references when merging', () => {
     const asyncSource =
-      '<lynx engine-version="4.2"><page/><script thread="main" async src="https://example.org/a.js"/></lynx>';
-    expect(
-      compileLynxXMLPage(asyncSource, {
-        mergeResources: true,
-        resolvedResources: new Map([['https://example.org/a.js', 'run()']]),
-      }),
-    ).toEqual({
+      '<lynx engine-version="4.2"><page/><script thread="main" async src="https://user:pass@example.org/a.js?token=secret"/></lynx>';
+    const asyncResult = compileLynxXMLPage(asyncSource, {
+      mergeResources: true,
+      resolvedResources: new Map([
+        ['https://user:pass@example.org/a.js?token=secret', 'run()'],
+      ]),
+    });
+    expect(asyncResult).toEqual({
       success: false,
-      message: 'Cannot merge async main resource: https://example.org/a.js',
+      message: 'Cannot merge async main resource: https://example.org/a.js?...',
     });
 
     const scriptClosing =
@@ -324,6 +353,19 @@ describe('compileLynxXMLPage', () => {
         'Cannot merge main script resource containing \'</script>\' closing sequence: https://example.org/a.js',
     });
 
+    expect(
+      compileLynxXMLPage(scriptClosing, {
+        mergeResources: true,
+        resolvedResources: new Map([
+          ['https://example.org/a.js', '#!/usr/bin/env node\nrun();'],
+        ]),
+      }),
+    ).toEqual({
+      success: false,
+      message:
+        'Cannot merge main script resource starting with \'#!\': https://example.org/a.js',
+    });
+
     const inlineClosing =
       '<lynx engine-version="4.2"><page/><script thread="main">const s = "</SCRIPT\t>";</script></lynx>';
     expect(
@@ -334,13 +376,51 @@ describe('compileLynxXMLPage', () => {
         'Cannot merge main script resource containing \'</script>\' closing sequence: inline block',
     });
 
+    // Reject cross-block closing </style\n> created by joining two style blocks.
+    const crossBlockStyle = compileLynxXMLPage(
+      '<lynx engine-version="4.2"><style src="https://example.org/a.css"/><style src="https://example.org/b.css"/><page/></lynx>',
+      {
+        mergeResources: true,
+        resolvedResources: new Map([
+          ['https://example.org/a.css', '/* </style'],
+          ['https://example.org/b.css', '> */ .a { color: red; }'],
+        ]),
+      },
+    );
+    expect(crossBlockStyle).toEqual({
+      success: false,
+      message:
+        'Cannot merge style resources: merged output contains \'</style>\' closing sequence',
+    });
+
     const styleSource =
       '<lynx engine-version="4.2"><style src="https://example.org/theme.css"/><page/></lynx>';
     for (
       const [css, expected] of [
         ['.a { background: url(../img.png); }', 'relative url(../img.png)'],
         ['.a { background: url("/abs.png"); }', 'relative url(/abs.png)'],
-        ['@import "./base.css";', 'relative @import'],
+        [
+          '.a { background: u\\72l(../img.png); }',
+          'relative url(../img.png)',
+        ],
+        [
+          '.card { --marker: \\\'; background-image: url(./icon.png); }',
+          'relative url(./icon.png)',
+        ],
+        [
+          '.a { background-image: image-set("a.png" 1x, "b.png" 2x); }',
+          'relative image-set(a.png)',
+        ],
+        [
+          '.a { background-image: -webkit-image-set(url("./a.png") 1x); }',
+          'relative url(./a.png)',
+        ],
+        ['@import "./base.css";', 'containing @import:'],
+        [
+          '@import "https://example.org/base.css";',
+          'containing @import:',
+        ],
+        ['@\\69mport "./base.css";', 'containing @import:'],
         [
           '.a { content: "</style >"; }',
           'containing \'</style>\' closing sequence',
