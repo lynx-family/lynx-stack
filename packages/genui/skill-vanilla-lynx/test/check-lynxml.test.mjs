@@ -834,10 +834,16 @@ test('enforces thread boundaries, forbidden compiler PAPIs, and Fiber PAPI calib
       },
     ],
   );
-  assert.match(result.issues[5]?.hint ?? '', /lynx\.__globalProps/);
-  assert.match(result.issues[5]?.hint ?? '', /__UpdateGlobalProps/);
-  assert.match(result.issues[6]?.hint ?? '', /lynx\.__globalProps/);
-  assert.match(result.issues[6]?.hint ?? '', /__UpdateGlobalProps/);
+  assert.match(result.issues[5]?.hint ?? '', /LynxRuntime\.getGlobalProps\(\)/);
+  assert.match(
+    result.issues[5]?.hint ?? '',
+    /LynxRuntime\.onGlobalPropsChanged\(\)/,
+  );
+  assert.match(result.issues[6]?.hint ?? '', /LynxRuntime\.getGlobalProps\(\)/);
+  assert.match(
+    result.issues[6]?.hint ?? '',
+    /LynxRuntime\.onGlobalPropsChanged\(\)/,
+  );
   assert.doesNotMatch(result.issues[6]?.hint ?? '', /globalThis/);
   assert.match(result.issues[8]?.hint ?? '', /bare identifier/);
   assert.doesNotMatch(result.issues[12]?.hint ?? '', /TextCodecHelper/);
@@ -1033,4 +1039,264 @@ test('rejects ESM import/export, dynamic import(...), with, and supports CLI JSO
       return true;
     },
   );
+});
+
+test('validates multi-script .lynxml with external LynxRuntime scripts', () => {
+  const validWithRuntimeSrc = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<style>.title { color: #111; }</style>',
+    '<page><text id="title" class="title">Hello</text></page>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"></script>',
+    '<script thread="main">',
+    'const helper = 1;',
+    '</script>',
+    '<script thread="main">',
+    'LynxRuntime.onRenderPage(() => {',
+    '  const page = __GetPageElement();',
+    '  void page;',
+    '  void helper;',
+    '});',
+    '</script>',
+    '<script thread="background" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"></script>',
+    '<script thread="background">',
+    'const page = LynxRuntime.bindPage();',
+    'page.sendMessage("ready", {});',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(validWithRuntimeSrc), {
+    ok: true,
+    issues: [],
+  });
+
+  const missingRuntimeSrc = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page><text>Hello</text></page>',
+    '<script thread="main">',
+    'LynxRuntime.onRenderPage(() => {});',
+    '</script>',
+    '</lynx>',
+  ].join('\n');
+  const missingResult = checkLynxmlSource(missingRuntimeSrc);
+  assert.equal(missingResult.ok, false);
+  assert.deepEqual(
+    missingResult.issues.map(({ line, code, symbol }) => ({
+      line,
+      code,
+      symbol,
+    })),
+    [{ line: 5, code: 'undeclared-global', symbol: 'LynxRuntime' }],
+  );
+
+  // Runtime <script src> appearing after the consumer script must not satisfy earlier usage.
+  const lateRuntimeSrc = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page><text>Hello</text></page>',
+    '<script thread="main">LynxRuntime.onRenderPage(() => {});</script>',
+    '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"></script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(
+    checkLynxmlSource(lateRuntimeSrc).issues.map(({ line, code, symbol }) => ({
+      line,
+      code,
+      symbol,
+    })),
+    [{ line: 4, code: 'undeclared-global', symbol: 'LynxRuntime' }],
+  );
+
+  // Async runtime <script src>, wrong-thread runtime, and query-string spoofing must not declare LynxRuntime.
+  for (
+    const badSrcTag of [
+      '<script thread="main" async src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+      '<script thread="main" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/bts.js"/>',
+      '<script thread="main" src="https://example.com/other.js?next=https://cdn.example/@lynx-js/lynx-runtime@0.0.5/dist/iife/mts.js"/>',
+    ]
+  ) {
+    const doc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page><text>Hello</text></page>',
+      badSrcTag,
+      '<script thread="main">LynxRuntime.onRenderPage(() => {});</script>',
+      '</lynx>',
+    ].join('\n');
+    assert.deepEqual(
+      checkLynxmlSource(doc).issues.map(({ code, symbol }) => ({
+        code,
+        symbol,
+      })),
+      [{ code: 'undeclared-global', symbol: 'LynxRuntime' }],
+    );
+  }
+
+  // Quoted pseudo-attributes must not break offset locating.
+  const quotedPseudoAttr = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script async="src=" thread="main">unknownFn();</script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(
+    checkLynxmlSource(quotedPseudoAttr).issues.map((
+      { line, code, symbol },
+    ) => ({
+      line,
+      code,
+      symbol,
+    })),
+    [{ line: 4, code: 'undeclared-global', symbol: 'unknownFn' }],
+  );
+
+  // Shared lexical scope across inline scripts on the same thread:
+  // duplicate lexical declarations fail with exact line mapping, while
+  // cross-block globalThis/var/function references succeed.
+  const duplicateLexical = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script thread="main">let x = 0;</script>',
+    '<script thread="main">const x = 2; void x;</script>',
+    '</lynx>',
+  ].join('\n');
+  const dupResult = checkLynxmlSource(duplicateLexical);
+  assert.equal(dupResult.ok, false);
+  assert.equal(dupResult.issues[0]?.code, 'syntax-error');
+  assert.equal(dupResult.issues[0]?.line, 5);
+
+  const sharedCrossBlock = [
+    '<!doctype lynx>',
+    '<lynx engine-version="4.2">',
+    '<page/>',
+    '<script thread="main">globalThis.foo = 1; var bar = 2; function readLate() { return lateVal; }</script>',
+    '<script thread="main">const lateVal = 3; void globalThis.foo; void globalThis.bar; void readLate();</script>',
+    '</lynx>',
+  ].join('\n');
+  assert.deepEqual(checkLynxmlSource(sharedCrossBlock), {
+    ok: true,
+    issues: [],
+  });
+
+  // Top-level lexical redeclaration of LynxRuntime conflicts with the loaded IIFE on MTS and BTS,
+  // while function-local shadowing remains allowed.
+  for (
+    const [thread, entry] of [
+      ['main', 'mts'],
+      ['background', 'bts'],
+    ]
+  ) {
+    for (
+      const decl of [
+        'const LynxRuntime = {}; void LynxRuntime;',
+        'let LynxRuntime = 1; void LynxRuntime;',
+        'class LynxRuntime {} void LynxRuntime;',
+      ]
+    ) {
+      const conflictDoc = [
+        '<!doctype lynx>',
+        '<lynx engine-version="4.2">',
+        '<page/>',
+        `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+        `<script thread="${thread}">${decl}</script>`,
+        '</lynx>',
+      ].join('\n');
+      const res = checkLynxmlSource(conflictDoc);
+      assert.equal(res.ok, false, `${thread} ${decl} must fail`);
+      assert.equal(res.issues[0]?.code, 'syntax-error');
+      assert.equal(res.issues[0]?.line, 5);
+    }
+
+    const localShadowDoc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      `<script thread="${thread}">function f() { const LynxRuntime = {}; return LynxRuntime; } void f();</script>`,
+      '</lynx>',
+    ].join('\n');
+    assert.deepEqual(checkLynxmlSource(localShadowDoc), {
+      ok: true,
+      issues: [],
+    });
+
+    const duplicateRuntimeDoc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      '</lynx>',
+    ].join('\n');
+    const dupRuntime = checkLynxmlSource(duplicateRuntimeDoc);
+    assert.equal(dupRuntime.ok, false);
+    assert.equal(dupRuntime.issues[0]?.code, 'envelope-error');
+    assert.equal(dupRuntime.issues[0]?.line, 5);
+
+    const asyncThenSyncDuplicateDoc = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      `<script thread="${thread}" async src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      `<script thread="${thread}">void LynxRuntime;</script>`,
+      '</lynx>',
+    ].join('\n');
+    const asyncDupRuntime = checkLynxmlSource(asyncThenSyncDuplicateDoc);
+    assert.equal(asyncDupRuntime.ok, false);
+    assert.equal(asyncDupRuntime.issues[0]?.code, 'envelope-error');
+    assert.equal(asyncDupRuntime.issues[0]?.line, 5);
+
+    const globalThisRuntimeValid = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      `<script thread="${thread}">void globalThis.LynxRuntime; const { LynxRuntime: rt } = globalThis; void rt;</script>`,
+      '</lynx>',
+    ].join('\n');
+    assert.deepEqual(checkLynxmlSource(globalThisRuntimeValid), {
+      ok: true,
+      issues: [],
+    });
+
+    const globalThisRuntimeBeforeLoad = [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      `<script thread="${thread}">void globalThis.LynxRuntime;</script>`,
+      `<script thread="${thread}" src="https://unpkg.com/@lynx-js/lynx-runtime@0.0.5/dist/iife/${entry}.js"/>`,
+      '</lynx>',
+    ].join('\n');
+    assert.deepEqual(
+      checkLynxmlSource(globalThisRuntimeBeforeLoad).issues.map(
+        ({ line, code, symbol }) => ({ line, code, symbol }),
+      ),
+      [{ line: 4, code: 'undeclared-global', symbol: 'LynxRuntime' }],
+    );
+  }
+
+  // BTS GlobalProps hints recommend page.getGlobalProps() / page.onGlobalPropsChanged() via bindPage().
+  const btsGlobalProps = checkLynxmlSource(
+    [
+      '<!doctype lynx>',
+      '<lynx engine-version="4.2">',
+      '<page/>',
+      '<script thread="background">',
+      'void __globalProps;',
+      'updateGlobalProps();',
+      '</script>',
+      '</lynx>',
+    ].join('\n'),
+  );
+  assert.equal(btsGlobalProps.ok, false);
+  for (const issue of btsGlobalProps.issues) {
+    assert.match(issue.hint ?? '', /LynxRuntime\.bindPage\(\)/);
+    assert.match(issue.hint ?? '', /page\.getGlobalProps\(\)/);
+    assert.match(issue.hint ?? '', /page\.onGlobalPropsChanged\(\)/);
+    assert.doesNotMatch(issue.hint ?? '', /LynxRuntime\.getGlobalProps\(\)/);
+  }
 });
