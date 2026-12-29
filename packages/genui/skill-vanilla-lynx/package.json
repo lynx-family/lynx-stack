@@ -1,7 +1,7 @@
 {
   "name": "@lynx-js/skill-vanilla-lynx",
   "version": "0.2.10",
-  "description": "Author Vanilla Lynx as build-free XML or Rspeedy projects with Element PAPI.",
+  "description": "Author interactive Vanilla Lynx .lynxml pages with declarative <page>, LynxRuntime, and Element PAPI.",
   "repository": {
     "type": "git",
     "url": "https://github.com/lynx-family/lynx-stack.git",

@@ -13,7 +13,7 @@
   },
   {
     "query": "请搭一个能由 Rspeedy 生成原生的 Vanilla Lynx 项目，包含 main-thread.ts、可选 background.ts 和 style.css。",
-    "should_trigger": true
+    "should_trigger": false
   },
   {
     "query": "Vanilla Lynx 双线程数据同步里，后台线程怎么通过 LynxRuntime.bindPage() 处理异步任务并把 patch 发回主线程更新 UI？",

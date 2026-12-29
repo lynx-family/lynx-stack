@@ -1,48 +1,32 @@
 ---
 name: vanilla-lynx
 description: |
-  Primary skill for authoring, modifying, reviewing, or optimizing interactive `.lynxml` pages (buttons, events, state, dynamic DOM updates, animations, or background logic) and Vanilla Lynx Rspeedy projects using declarative `<page>`, LynxRuntime, Element PAPI, and Lynx CSS — without ReactLynx or JSX.
+  Primary skill for authoring, modifying, reviewing, or optimizing interactive `.lynxml` pages (buttons, events, state, dynamic DOM updates, animations, or background logic) using declarative `<page>`, LynxRuntime, Element PAPI, and Lynx CSS — without ReactLynx or JSX.
 ---
 
 # Author Vanilla Lynx Pages
 
-Use this skill to author interactive Lynx pages directly with declarative
+Use this skill to author interactive `.lynxml` pages directly with declarative
 `<page>`, `LynxRuntime`, Element PAPI, and Lynx CSS — without ReactLynx or JSX.
-
-## Choose the Output Format
-
-- Choose `.lynxml` when the user asks for a single file, a `.lynxml` page, or
-  build-free delivery.
-- Choose Rspeedy when the user asks for Rspeedy, a TypeScript project scaffold,
-  or a bundled app build.
-- Generic words such as app, page, card, or project do not select a format by
-  themselves. If a complete authoring request lacks a delivery or build signal,
-  ask one concise clarification before generating the deliverable.
-- For a focused snippet or source-level question, answer directly without
-  forcing a format choice.
 
 ## Core Rules
 
-- In `.lynxml`, declare the initial UI tree in `<page>` (with `<style>` first
-  for parallel CSS parsing). Inside `LynxRuntime.onRenderPage`, read the page
-  root with `const page = __GetPageElement()`, query dynamic nodes once with
+- Declare the initial UI tree in `<page>` (with `<style>` first for parallel CSS
+  parsing). Inside `LynxRuntime.onRenderPage`, read the page root with
+  `const page = __GetPageElement()`, query dynamic nodes once with
   `__QuerySelector(page, "#id", {})` and cache those `ElementRef` / `RawText`
   handles for later updates (avoid repeating `__QuerySelector` inside event or
   timer callbacks), and obtain `pageId` from `__GetElementUniqueID(page)` when
-  creating additional nodes dynamically. In TypeScript-only Rspeedy projects
-  (no declarative `<page>`), create the page root explicitly with
-  `__CreatePage('0', 0)` and build the initial tree with Element PAPI (see
-  `references/rspeedy-project.md`).
+  creating additional nodes dynamically.
 - Use `LynxRuntime` (`@lynx-js/lynx-runtime`) for all page lifecycle hooks
   (`onRenderPage`, `onUpdateData`, `onReload`, `onGlobalPropsChanged`,
   `onDestroy`), cross-thread messaging (`sendMessage`, `onMessage`), and tree
   flushing (`flushElementTree`, `requestNextFlush`).
 - Keep Element PAPI tree creation, mutation, event binding, and flushing on the
-  main thread (`<script thread="main">` or `main-thread.ts`). Add a background
-  thread (`<script thread="background">` or `background.ts`) only for heavier
-  business logic, async requests, timers, native calls, or external bundles, and
-  send JSON-serializable patches back to the main thread via
-  `LynxRuntime.bindPage()`.
+  main thread (`<script thread="main">`). Add a background thread
+  (`<script thread="background">`) only for heavier business logic, async
+  requests, timers, native calls, or external bundles, and send
+  JSON-serializable patches back to the main thread via `LynxRuntime.bindPage()`.
 - Retain existing nodes on incremental updates and mutate changed text, classes,
   styles, or attributes in place instead of clearing and rebuilding containers.
   Keep `.lynxml` lean (no large inline Base64 assets) and create modals or
@@ -134,7 +118,6 @@ Read only the reference files needed for the current task:
 | Element event listeners and host callback reentrancy                                | `references/element-events.md`   |
 | Synthetic Element Event PAPI (`__CreateEvent`, `__DispatchEvent`, propagation)      | `references/synthetic-events.md` |
 | Lynx layout, styling differences, responsive sizing, and images                     | `references/style.md`            |
-| Author or review an Rspeedy Vanilla Lynx TypeScript project                         | `references/rspeedy-project.md`  |
 | Build and load a plain JS/TS background-thread external bundle                      | `references/external-bundles.md` |
 
 Pair with `lynx-xml` (`@lynx-js/lynx-xml/skill`) for container format and
