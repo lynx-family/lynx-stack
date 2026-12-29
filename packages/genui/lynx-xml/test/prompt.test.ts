@@ -127,9 +127,11 @@ describe('buildLynxXmlSystemPrompt', () => {
       expect(prompt).not.toMatch(
         /getEngine|getNative|__FlushElementTree|__RenderPage|__DestroyLifetime/u,
       );
+      expect(prompt).toContain('## GenUI Source Block Policy');
       expect(prompt).toContain(
-        '### @lynx-js/lynx-xml/skill/references/source-blocks.md',
+        'Do not emit `<script src>`, `<style src>`, or `<base>`.',
       );
+      expect(prompt).not.toContain('source-blocks.md');
       expect(prompt).toContain(
         '### @lynx-js/lynx-xml/skill/references/page.md',
       );

@@ -48,6 +48,25 @@ const PAGE_INSTRUCTIONS = `Declarative page requirements:
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).`;
 
+const GENUI_SOURCE_BLOCK_POLICY = `## GenUI Source Block Policy
+
+- Start standalone documents with lowercase \`<!doctype lynx>\` followed by one
+  lowercase \`<lynx engine-version="...">\` root and close with \`</lynx>\`.
+- Do not add an XML declaration (\`<?xml ...?>\`), CDATA sections (\`<![CDATA[\`),
+  or a \`<config>\` block.
+- Include at most one inline \`<style>\` block (with no attributes) and at most
+  one inline \`<script thread="main">\` block (with only its quoted \`thread\`
+  attribute). Do not emit \`<script src>\`, \`<style src>\`, or \`<base>\`.
+- Keep CSS and JavaScript source text raw inside \`<style>\` and \`<script>\`; do
+  not XML-escape script operators or wrap blocks in CDATA.
+- Write closing tags without internal whitespace (\`</style>\`, \`</script>\`,
+  \`</lynx>\`).
+- Never place a literal \`</script>\` or \`</style>\` closing sequence (including
+  optional whitespace before \`>\`, such as \`</script >\`) inside the matching
+  source block, even inside a string literal or comment.
+- Keep \`.lynxml\` source lean because the engine parses it at load time: do not
+  inline large Base64 fonts or images into \`<style>\` or \`<script>\`.`;
+
 const RUNTIME_INSTRUCTIONS = `Main-thread LynxRuntime:
 - GenUI inlines @lynx-js/lynx-runtime/iife/mts. Use the supplied LynxRuntime directly. Do not import, define, or copy the library. Use Element PAPI for UI operations and LynxRuntime for all host lifecycle and flush operations.
 - In a main script register LynxRuntime.onRenderPage(data => { ... }) synchronously at startup. Host data is passed directly. Bind once and rely on the SDK initial flush. Avoid top-level declarations named renderPage, updatePage, updateGlobalProps, processData, getPageData, or removeComponents.
@@ -134,6 +153,8 @@ conflict.
 ${outputRequirements}
 
 ${PAGE_INSTRUCTIONS}
+
+${GENUI_SOURCE_BLOCK_POLICY}
 
 ${VANILLA_LYNX_SKILL_GUIDANCE}
 
