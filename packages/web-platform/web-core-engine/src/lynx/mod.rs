@@ -182,7 +182,7 @@ pub(crate) fn is_truthy(value: &serde_json::Value) -> bool {
   }
 }
 
-pub(crate) fn element_child(document: &LynxDocument, parent: NodeId, index: f64) -> Option<NodeId> {
+pub(crate) fn child_index(index: f64) -> Option<usize> {
   if index < 0.0 {
     return None;
   }
@@ -192,7 +192,11 @@ pub(crate) fn element_child(document: &LynxDocument, parent: NodeId, index: f64)
     reason = "a non-negative integer; one past any child count saturates and names none"
   )]
   let index = index as usize;
-  element_children(document, parent).nth(index)
+  Some(index)
+}
+
+pub(crate) fn element_child(document: &LynxDocument, parent: NodeId, index: f64) -> Option<NodeId> {
+  element_children(document, parent).nth(child_index(index)?)
 }
 
 pub(crate) fn element_child_index(

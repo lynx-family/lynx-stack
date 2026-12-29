@@ -30,8 +30,8 @@
 //! animation ends, on a drag and on another call.
 //!
 //! A placeholder is replaced by the cell built for it, which is a new node.
-//! The target is then the child at the same place, or the one with the same
-//! `item-key`. That is the one time the list's children are walked: a layout
+//! The target is then the cell at the same place, or the one with the same
+//! `item-key`. That is the one time the list's cells are walked: a layout
 //! reads one rectangle.
 
 use std::cell::RefCell;
@@ -42,9 +42,9 @@ use crate::link::{NodeId, Vector2D};
 use crate::lynx::page::element::ITEM_KEY;
 use smallvec::SmallVec;
 
-use super::list::{Aim, aim};
+use super::LynxDocument;
+use super::list::{Aim, aim, cells};
 use super::scroll_container::along;
-use super::{LynxDocument, element_child_index, element_children};
 
 pub(crate) const MOST_REAIMS: u32 = 256;
 
@@ -87,7 +87,7 @@ impl ListTargets {
     targets.retain(|target| target.list != list);
     document.aim_scroll(list);
     let (Some(index), Some(aimed_at)) = (
-      element_child_index(document, list, aim.cell),
+      cells(document, list).position(|cell| cell == aim.cell),
       anchored_target(document, list, &aim),
     ) else {
       return;
@@ -159,12 +159,12 @@ impl ListTarget {
       return true;
     }
     let same_key = |cell: &NodeId| item_key(document, *cell) == self.key;
-    let found = element_children(document, self.list)
+    let found = cells(document, self.list)
       .nth(self.index)
       .filter(|cell| item_key(document, *cell).is_none() || same_key(cell))
       .or_else(|| {
         self.key.as_ref()?;
-        element_children(document, self.list).find(same_key)
+        cells(document, self.list).find(same_key)
       });
     if let Some(cell) = found {
       self.aim.cell = cell;
@@ -470,5 +470,35 @@ mod tests {
     }
     assert_eq!(reaims, MOST_REAIMS);
     page.assert_ended();
+  }
+
+  #[test]
+  #[expect(clippy::float_cmp, reason = "the expected values are exact")]
+  fn a_target_under_a_wrapper_is_followed_and_found_again_at_its_place() {
+    for built_in_place in [false, true] {
+      let mut page = page();
+      let wrapper = page.document.create_element("wrapper");
+      page
+        .document
+        .insert_before(page.list, wrapper, Some(page.cells[2]));
+      for cell in page.cells[2..].iter().copied() {
+        page.document.append_child(wrapper, cell);
+      }
+      page.settle();
+      page.invoke("scrollToPosition", SMOOTH);
+      assert_eq!(page.target(), 500.0);
+      if built_in_place {
+        let placeholder = page.cells[10];
+        let built = page.document.create_element("list-item");
+        page.document.write_style(built, "height: 50px");
+        page
+          .document
+          .insert_before(wrapper, built, Some(placeholder));
+        page.document.remove_element(placeholder);
+      }
+      page.size(0..5, 20);
+      assert!(page.settle(), "built_in_place={built_in_place}");
+      assert_eq!(page.target(), 350.0, "built_in_place={built_in_place}");
+    }
   }
 }

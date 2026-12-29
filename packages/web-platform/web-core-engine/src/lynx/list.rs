@@ -29,6 +29,11 @@
 //! of `--list-initial-index`, whose UA default of `-1` stops a list without
 //! the hint from inheriting an outer list's.
 //!
+//! A list's cells are its element children, a `wrapper` child standing for its
+//! own (`cells`); `getVisibleCells` and `snap` count the `list-item`s among
+//! them, as web-elements does. CSS cannot add up the children of siblings, so
+//! the initial index alone counts a `wrapper` before a cell as one cell.
+//!
 //! The sheet deliberately leaves web-core in the span-count default, the
 //! horizontal grid reset, `waterfall` on `grid-lanes`, a cell outside a list
 //! and the `wrapper` exemption.
@@ -53,7 +58,7 @@ use crate::link::event::ElementEvent;
 use crate::link::scroll::{ScrollBehavior, ScrollBox};
 use crate::link::stylo::values::computed::Display;
 use crate::link::{
-  CustomElement, MethodCall, MethodError, MethodOutcome, NodeId, Rect, Size2D, UsedDisplay,
+  CustomElement, MethodCall, MethodError, MethodOutcome, Node, NodeId, Rect, Size2D, UsedDisplay,
   Vector2D,
 };
 use crate::lynx::page::element::ITEM_KEY;
@@ -70,7 +75,7 @@ use super::scroll_container::{
   rendered_scroll_box, scroll_by, threshold_px, with_axis,
 };
 use super::{
-  ComponentDetail, ComponentEvents, Field, InvalidParams, LynxDocument, element_child,
+  ComponentDetail, ComponentEvents, Field, InvalidParams, LynxDocument, child_index,
   element_children, is_truthy,
 };
 
@@ -177,6 +182,12 @@ list[initial-scroll-index] > * {
   scroll-initial-target:
     if(style(--list-initial-index: calc(sibling-index() - 1)): nearest; else: none);
 }
+@property --list-wrapper-index { syntax: "<integer>"; inherits: true; initial-value: 0; }
+list[initial-scroll-index] > wrapper { --list-wrapper-index: calc(sibling-index() - 1); }
+list[initial-scroll-index] > wrapper > * {
+  scroll-initial-target:
+    if(style(--list-initial-index: calc(var(--list-wrapper-index) + sibling-index() - 1)): nearest; else: none);
+}
 "#;
 
 pub(super) const SNAP_UA_RULES: &str = r#"list[item-snap], list[paging-enabled]:not([paging-enabled="false"]) {
@@ -188,6 +199,8 @@ list[paging-enabled]:not([paging-enabled="false"])[scroll-orientation="horizonta
 }
 list[item-snap] > list-item, list[item-snap] > wrapper > list-item { scroll-snap-align: start; }
 "#;
+
+const WRAPPER_TAG: &str = "wrapper";
 
 const UPPER_THRESHOLD_ITEM_COUNT: &str = "upper-threshold-item-count";
 
@@ -337,7 +350,7 @@ impl List {
 fn snapped_cell(document: &LynxDocument, list: NodeId, scroll_box: &ScrollBox) -> Option<usize> {
   let horizontal = is_horizontal(document, list);
   let offset = along(scroll_box.offset, horizontal);
-  cells(document, list).position(|cell| {
+  item_cells(document, list).position(|cell| {
     generates_box(document, cell.id())
       && rect_in_scroller(document, list, cell.id()).is_some_and(|rect| {
         let start = along(rect.origin.to_vector(), horizontal);
@@ -346,9 +359,27 @@ fn snapped_cell(document: &LynxDocument, list: NodeId, scroll_box: &ScrollBox) -
   })
 }
 
-fn cells(document: &LynxDocument, list: NodeId) -> impl Iterator<Item = &crate::link::Node> + '_ {
-  element_children(document, list)
-    .filter_map(|child| document.get(child))
+fn is_wrapper(document: &LynxDocument, node: NodeId) -> bool {
+  document
+    .get(node)
+    .is_some_and(|node| node.tag_name() == Some(WRAPPER_TAG))
+}
+
+pub(super) fn cells(
+  document: &LynxDocument,
+  list: NodeId,
+) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
+  element_children(document, list).flat_map(move |child| {
+    let wraps = is_wrapper(document, child);
+    let wrapped = wraps.then(|| element_children(document, child));
+    let itself = (!wraps).then_some(child);
+    itself.into_iter().chain(wrapped.into_iter().flatten())
+  })
+}
+
+fn item_cells(document: &LynxDocument, list: NodeId) -> impl Iterator<Item = &Node> + '_ {
+  cells(document, list)
+    .filter_map(|cell| document.get(cell))
     .filter(|node| node.tag_name() == Some(CELL_TAG))
 }
 
@@ -363,7 +394,7 @@ fn zones(document: &LynxDocument, list: NodeId, scroll_box: &ScrollBox) -> Zones
   let offset = along(scroll_box.offset, horizontal);
   let upper = match item_count(document, list, UPPER_THRESHOLD_ITEM_COUNT) {
     0 => offset <= threshold_px(document, list, UPPER_THRESHOLD),
-    count => element_children(document, list)
+    count => cells(document, list)
       .nth(count - 1)
       .is_some_and(|child| overlaps_scrollport(document, list, child, scroll_box, horizontal)),
   };
@@ -372,7 +403,7 @@ fn zones(document: &LynxDocument, list: NodeId, scroll_box: &ScrollBox) -> Zones
       let max = along(scroll_box.max_offset(), horizontal);
       offset >= max - threshold_px(document, list, LOWER_THRESHOLD)
     }
-    count => element_children(document, list)
+    count => cells(document, list)
       .nth_back(count - 1)
       .is_some_and(|child| overlaps_scrollport(document, list, child, scroll_box, horizontal)),
   };
@@ -422,7 +453,7 @@ fn overlaps_scrollport(
 pub(super) fn generates_box(document: &LynxDocument, cell: NodeId) -> bool {
   document
     .get(cell)
-    .and_then(crate::link::Node::computed_style)
+    .and_then(Node::computed_style)
     .is_some_and(|style| {
       let display = *style.get_display();
       display != Display::None && display != Display::Contents
@@ -505,9 +536,9 @@ fn target_cell(
   params: &Map<String, Value>,
 ) -> Result<NodeId, InvalidParams> {
   if let Some(key) = params.get("itemKey").and_then(Value::as_str) {
-    let keyed = element_children(document, list).find(|child| {
+    let keyed = cells(document, list).find(|cell| {
       document
-        .get(*child)
+        .get(*cell)
         .and_then(|node| node.attribute(ITEM_KEY))
         .as_deref()
         == Some(key)
@@ -521,7 +552,9 @@ fn target_cell(
     .or_else(|| params.get("position"))
     .and_then(Value::as_f64)
     .ok_or(InvalidParams)?;
-  element_child(document, list, number.trunc()).ok_or(InvalidParams)
+  child_index(number.trunc())
+    .and_then(|index| cells(document, list).nth(index))
+    .ok_or(InvalidParams)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -571,7 +604,7 @@ pub(super) fn visible_cells(document: &LynxDocument, list: NodeId) -> Vec<Visibl
     return Vec::new();
   };
   let scrollport = Rect::from_size(scroll_box.scrollport);
-  cells(document, list)
+  item_cells(document, list)
     .enumerate()
     .filter_map(|(index, node)| {
       if !generates_box(document, node.id()) {
@@ -2740,5 +2773,165 @@ mod tests {
     ] {
       assert_eq!(initial_index(value), expected, "{value:?}");
     }
+  }
+
+  const KEYS: [&str; 5] = ["k0", "k1", "k2", "k3", "k4"];
+
+  fn wrapped_list(
+    attributes: &[(&str, &str)],
+    direct: usize,
+    wrapped: &[usize],
+  ) -> (LynxDocument, ComponentEvents, NodeId, Vec<NodeId>) {
+    let (mut document, events) = with_component_events(PageConfig::default());
+    let page = document.document_element().id();
+    let list = document.create_element(LIST_TAG);
+    document.write_style(list, "width: 200px; height: 200px");
+    for (name, value) in attributes {
+      document.set_attribute(list, name, value);
+    }
+    document.append_child(page, list);
+    let mut cells = Vec::new();
+    let groups = std::iter::once((false, direct)).chain(wrapped.iter().map(|count| (true, *count)));
+    for (wraps, count) in groups {
+      let parent = if wraps {
+        element_under(&mut document, list, "wrapper", "")
+      } else {
+        list
+      };
+      for _ in 0..count {
+        let cell = cell(&mut document, parent, "width: 100px; height: 100px");
+        document.set_attribute(cell, "item-key", KEYS[cells.len()]);
+        cells.push(cell);
+      }
+    }
+    document.layout_with_relevance();
+    (document, events, list, cells)
+  }
+
+  const WRAPPED: [(usize, &[usize]); 5] = [
+    (5, &[]),
+    (0, &[5]),
+    (0, &[1, 1, 1, 1, 1]),
+    (2, &[3]),
+    (1, &[2, 0, 2]),
+  ];
+
+  #[test]
+  fn the_methods_count_a_wrappers_cells_in_its_place() {
+    for (direct, wrapped) in WRAPPED {
+      for params in [
+        r#"{"position":2}"#,
+        r#"{"index":2}"#,
+        r#"{"position":0,"itemKey":"k2"}"#,
+      ] {
+        let (mut document, _, list, _) = wrapped_list(&[], direct, wrapped);
+        assert_eq!(
+          invoke(&mut document, list, "scrollToPosition", params),
+          MethodOutcome::Done
+        );
+        assert_eq!(
+          document.scroll_offset(list),
+          y(200.0),
+          "{direct} {wrapped:?} {params}"
+        );
+        let visible: Vec<_> = visible_cells(&document, list)
+          .into_iter()
+          .map(|cell| (cell.item_key, cell.index, cell.rect.min_y()))
+          .collect();
+        assert_eq!(
+          visible,
+          [("k2".to_owned(), 2, 0.0), ("k3".to_owned(), 3, 100.0)],
+          "{direct} {wrapped:?}"
+        );
+      }
+      let (mut document, _, list, _) = wrapped_list(&[], direct, wrapped);
+      assert_eq!(
+        invoke(&mut document, list, "scrollToPosition", r#"{"position":5}"#),
+        MethodOutcome::Failed(MethodError::InvalidParams)
+      );
+    }
+  }
+
+  #[test]
+  fn the_events_count_a_wrappers_cells_in_its_place() {
+    for (direct, wrapped) in WRAPPED {
+      let (mut document, events, list, _) = wrapped_list(
+        &[
+          ("upper-threshold-item-count", "2"),
+          ("lower-threshold-item-count", "2"),
+          ("item-snap", ""),
+        ],
+        direct,
+        wrapped,
+      );
+      for name in [SCROLL_TO_UPPER_EVENT, SCROLL_TO_LOWER_EVENT] {
+        listen(&mut document, list, name);
+      }
+      scrolled(&mut document, list, y(100.0));
+      assert_eq!(heard(&events, list), [(SCROLL_TO_UPPER_EVENT, y(100.0))]);
+      scrolled(&mut document, list, y(101.0));
+      assert_eq!(heard(&events, list), [(SCROLL_TO_LOWER_EVENT, y(1.0))]);
+      scrolled(&mut document, list, y(200.0));
+      scrolled(&mut document, list, y(199.0));
+      assert_eq!(
+        heard(&events, list),
+        [(SCROLL_TO_UPPER_EVENT, y(-1.0))],
+        "{direct} {wrapped:?}"
+      );
+      listen(&mut document, list, SNAP_EVENT);
+      rested(&mut document, list, y(200.0));
+      assert_eq!(
+        fields_heard(&events, list).last(),
+        Some(&snap(Some(2.0), 200.0, 0.0)),
+        "{direct} {wrapped:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn the_initial_scroll_index_counts_a_wrappers_cells_from_its_place() {
+    for (direct, wrapped) in &WRAPPED[..4] {
+      for (index, name, offset) in [
+        (0, "0", 0.0),
+        (1, "1", 100.0),
+        (2, "2", 200.0),
+        (3, "3", 300.0),
+      ] {
+        for orientation in ["vertical", "horizontal"] {
+          let attributes = [
+            ("initial-scroll-index", name),
+            ("scroll-orientation", orientation),
+          ];
+          let (document, _, list, cells) = wrapped_list(&attributes, *direct, wrapped);
+          let mut expected = ["none"; 5];
+          expected[index] = "nearest";
+          let context = format!("{direct} {wrapped:?} {attributes:?}");
+          assert_eq!(targets(&document, &cells), expected, "{context}");
+          if orientation == "vertical" {
+            assert_eq!(document.scroll_offset(list), y(offset), "{context}");
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn a_list_in_a_wrapped_cell_counts_its_own_wrappers() {
+    let (mut document, _, outer, cells) = wrapped_list(&[("initial-scroll-index", "1")], 1, &[4]);
+    let inner = document.create_element(LIST_TAG);
+    document.write_style(inner, "width: 100px; height: 100px");
+    document.set_attribute(inner, "initial-scroll-index", "2");
+    document.append_child(cells[1], inner);
+    let wrapper = element_under(&mut document, inner, "wrapper", "");
+    let nested: Vec<_> = (0..4)
+      .map(|_| cell(&mut document, wrapper, "height: 100px"))
+      .collect();
+    document.layout_with_relevance();
+    assert_eq!(
+      targets(&document, &nested),
+      ["none", "none", "nearest", "none"]
+    );
+    assert_eq!(document.scroll_offset(inner), y(200.0));
+    assert_eq!(document.scroll_offset(outer), y(100.0));
   }
 }
