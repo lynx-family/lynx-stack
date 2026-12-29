@@ -1,0 +1,92 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// The state the engine realm's host modules read: the card's `Engine`, the
+// card's URL and the page's base URL, the URLs of the containers installed
+// so far, the startup values the realm reads once, and the realm's own entry
+// points the host calls (a timer's callback, a frame, a dispatch segment).
+//
+// The program (`../index.ts`) fills it before it imports the realm
+// (`../realm.ts`), because the built-ins read the startup values while
+// they are evaluated; the realm module hands over its entry points as it
+// evaluates. Nothing here runs JavaScript of a card.
+//
+// The engine's clock is the base of the times in messages
+// (`ts/shared/message-time.ts`): the events the page reports then need no
+// conversion, and the start times the engine writes in a flush are on it.
+
+import type { Engine } from '../../engine/web_core_wasm.js';
+import { toMessageTime } from '../../shared/message-time.ts';
+
+/** The realm's exports the host calls into, by name. */
+export interface RealmEntries {
+  runTimer(id: number): void;
+  settleFuture(id: number, rejected: boolean, value: unknown): void;
+  beginFrame(milliseconds: number): void;
+  dispatchEvent(...args: unknown[]): unknown;
+}
+
+export interface Startup {
+  initData: unknown;
+  globalProps: unknown;
+  initialProcessor: string | undefined;
+}
+
+export interface EngineContext {
+  engine: Engine | undefined;
+  cardUrl: string;
+  baseUrl: string;
+  fetched: Set<string>;
+  startup: Startup;
+  entries: RealmEntries | undefined;
+  timeOrigin: number;
+  commitScheduled: boolean;
+  engineEventsScheduled: boolean;
+  postFlush(bytes: Uint8Array | undefined): void;
+  /** The engine or the program failed: nothing more is run of the card. */
+  failed: boolean;
+  /** The card is closed, and its engine is freed. */
+  ended: boolean;
+}
+
+export const context: EngineContext = {
+  engine: undefined,
+  cardUrl: '',
+  baseUrl: '',
+  fetched: new Set(),
+  startup: {
+    initData: undefined,
+    globalProps: undefined,
+    initialProcessor: undefined,
+  },
+  entries: undefined,
+  timeOrigin: performance.now(),
+  commitScheduled: false,
+  engineEventsScheduled: false,
+  postFlush: () => {},
+  failed: false,
+  ended: false,
+};
+
+/** The engine's clock, in milliseconds. */
+export function engineTime(): number {
+  return toMessageTime(performance.now());
+}
+
+export function engine(): Engine {
+  if (context.ended) throw cardHost.closed;
+  if (context.engine === undefined) {
+    throw new Error('the realm called the host before the engine exists');
+  }
+  return context.engine;
+}
+
+export function entries(): RealmEntries {
+  if (context.entries === undefined) {
+    throw new Error(
+      'the host called the realm before its built-ins were evaluated',
+    );
+  }
+  return context.entries;
+}
