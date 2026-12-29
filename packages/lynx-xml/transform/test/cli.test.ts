@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   linkSync,
   mkdtempSync,
@@ -11,12 +11,15 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from '@rstest/core';
 
+import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 const cli = fileURLToPath(new URL('../../bin/lynxml.mjs', import.meta.url));
@@ -41,6 +44,34 @@ function runCommand(
 
 function run(args: string[], input = '', cwd = process.cwd()) {
   return runCommand('build', args, input, cwd);
+}
+
+function runAsync(
+  args: string[],
+  input = '',
+  cwd = process.cwd(),
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, 'build', ...args], {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolve({ status, stdout, stderr });
+    });
+    child.stdin.end(input);
+  });
 }
 
 describe('lynxml check', () => {
@@ -197,6 +228,155 @@ describe('lynxml build', () => {
       expect(invalid.stdout).toBe('');
       expect(readFileSync(output, 'utf8')).toBe(xml);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves external resources via --map offline and rejects unmapped URLs without --allow-remote', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lynxml-map-'));
+    try {
+      const runtimeFile = join(dir, 'mts.js');
+      const styleFile = join(dir, 'theme.css');
+      writeFileSync(runtimeFile, 'var LynxRuntime = { ok: true };');
+      writeFileSync(styleFile, '.card { color: green; }');
+
+      const xml = `<!doctype lynx>
+<lynx engine-version="4.2">
+  <style src="https://example.org/theme.css"/>
+  <page class="card"><text>Hello</text></page>
+  <script thread="main" src="https://example.org/mts.js"></script>
+  <script thread="main">use(LynxRuntime)</script>
+</lynx>`;
+
+      // Unmapped URL fails cleanly with actionable guidance.
+      const unmapped = run(['--target', 'lynx', '--merge-resources', '-'], xml);
+      expect(unmapped.status).toBe(1);
+      expect(unmapped.stderr).toContain('Unresolved external resource:');
+      expect(unmapped.stderr).toContain('--map');
+      expect(unmapped.stderr).toContain('--allow-remote');
+
+      // --map and --allow-remote require --merge-resources and fail on check.
+      expect(
+        run(
+          ['--target', 'lynx', '--allow-remote', '-'],
+          xml,
+        ).status,
+      ).toBe(1);
+      expect(
+        runCommand('check', ['--allow-remote', '-'], xml).status,
+      ).toBe(1);
+      expect(
+        run(
+          ['--target', 'lynx', '--merge-resources', '--map', 'bad-value', '-'],
+          xml,
+        ).status,
+      ).toBe(1);
+
+      // Offline build with --map succeeds deterministically.
+      const mapped = run(
+        [
+          '--target',
+          'lynx',
+          '--merge-resources',
+          '--map',
+          `https://example.org/theme.css=${styleFile}`,
+          '--map',
+          `https://example.org/mts.js=${runtimeFile}`,
+          '-',
+        ],
+        xml,
+      );
+      expect(mapped.status, mapped.stderr).toBe(0);
+      const doc = parseLynxXML(mapped.stdout);
+      if (!doc.success) throw new Error(doc.error.formattedMessage);
+      expect(doc.style).toBe('.card { color: green; }');
+      expect(doc.mainThreadScript).toContain('__CreatePage("0", 0)');
+      expect(doc.mainThreadScript).toContain(
+        'var LynxRuntime = { ok: true };\n;\nuse(LynxRuntime)',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fetches unmapped http(s) resources when --allow-remote is passed and prefers --map', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lynxml-remote-'));
+    const hits: string[] = [];
+    const server = createServer((req, res) => {
+      hits.push(req.url ?? '');
+      if (req.url === '/mts.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.end('var LynxRuntime = { fromRemote: true };');
+        return;
+      }
+      if (req.url === '/override.js') {
+        res.writeHead(500);
+        res.end('should not be fetched');
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = server.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const localOverride = join(dir, 'override.js');
+      writeFileSync(localOverride, 'var localOverride = 1;');
+
+      const xml = `<!doctype lynx>
+<lynx engine-version="4.2">
+  <page><text>Hi</text></page>
+  <script thread="main" src="${base}/mts.js"></script>
+  <script thread="main" src="${base}/override.js"></script>
+  <script thread="main" src="${base}/mts.js"></script>
+  <script thread="main">boot()</script>
+</lynx>`;
+
+      const built = await runAsync(
+        [
+          '--target',
+          'lynx',
+          '--merge-resources',
+          '--allow-remote',
+          '--map',
+          `${base}/override.js=${localOverride}`,
+          '-',
+        ],
+        xml,
+      );
+      expect(built.status, built.stderr).toBe(0);
+      // Repeated URL is fetched once, and mapped URL is never fetched.
+      expect(hits).toEqual(['/mts.js']);
+      const doc = parseLynxXML(built.stdout);
+      if (!doc.success) throw new Error(doc.error.formattedMessage);
+      expect(doc.mainThreadScript).toContain(
+        'var LynxRuntime = { fromRemote: true };\n;\nvar localOverride = 1;\n;\nvar LynxRuntime = { fromRemote: true };\n;\nboot()',
+      );
+
+      // Missing remote resource fails with HTTP status.
+      const missing = await runAsync(
+        ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/missing.js"></script></lynx>`,
+      );
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain('HTTP 404');
+
+      // Async external script fails before fetching.
+      hits.length = 0;
+      const asyncErr = await runAsync(
+        ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+        `<lynx engine-version="4.2"><page/><script thread="main" async src="${base}/mts.js"></script></lynx>`,
+      );
+      expect(asyncErr.status).toBe(1);
+      expect(asyncErr.stderr).toContain('Cannot merge async main resource');
+      expect(hits).toEqual([]);
+    } finally {
+      server.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
