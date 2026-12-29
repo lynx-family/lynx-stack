@@ -3,7 +3,6 @@
 // LICENSE file in the root directory of this source tree.
 
 import pageReference from '@lynx-js/lynx-xml/skill/references/page.md?raw';
-import sourceBlocksReference from '@lynx-js/lynx-xml/skill/references/source-blocks.md?raw';
 import elementEventsReference from '@lynx-js/skill-vanilla-lynx/references/element-events.md?raw';
 import elementPapiReference from '@lynx-js/skill-vanilla-lynx/references/element-papi.md?raw';
 import styleReference from '@lynx-js/skill-vanilla-lynx/references/style.md?raw';
@@ -14,10 +13,6 @@ interface SharedReference {
 }
 
 const SHARED_REFERENCES: SharedReference[] = [
-  {
-    label: '@lynx-js/lynx-xml/skill/references/source-blocks.md',
-    markdown: sourceBlocksReference,
-  },
   {
     label: '@lynx-js/lynx-xml/skill/references/page.md',
     markdown: pageReference,
@@ -36,7 +31,7 @@ const SHARED_REFERENCES: SharedReference[] = [
   },
 ];
 
-/** Shared format, Element PAPI, event, and style facts bundled without semantic rewriting. */
+/** Shared `<page>`, Element PAPI, event, and style facts bundled without semantic rewriting. */
 export const VANILLA_LYNX_SKILL_GUIDANCE: string = buildSharedGuidance();
 
 function buildSharedGuidance(): string {
@@ -52,10 +47,10 @@ function buildSharedGuidance(): string {
 
 The following standalone reference documents are bundled directly from
 \`@lynx-js/lynx-xml\` and \`@lynx-js/skill-vanilla-lynx\`. They are the source
-of truth for Lynx XML source blocks, declarative \`<page>\` rules, Element PAPI,
-element events, and Lynx styling behavior unless the GenUI adaptation contract
-overrides them. Code examples are omitted to keep the generation prompt focused;
-normative plain-text property lists and surrounding rules are preserved.
+of truth for declarative \`<page>\` rules, Element PAPI, element events, and
+Lynx styling behavior unless the GenUI adaptation contract overrides them.
+Code examples are omitted to keep the generation prompt focused; normative
+plain-text property lists and surrounding rules are preserved.
 
 ${sections.join('\n\n')}
 `.trim();

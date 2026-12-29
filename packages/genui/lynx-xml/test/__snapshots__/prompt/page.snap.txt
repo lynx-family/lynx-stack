@@ -21,23 +21,15 @@ Declarative page requirements:
 - Use well-formed XML with literal attributes and escaped entities. Wrap visible text in <text>. Avoid list, x-list, interpolation, directives and inline event attributes. Give unique ids only to elements referenced by scripts.
 - The runtime creates the tree before your render callback. Inside that callback read const page = __GetPageElement() and query nodes with __QuerySelector(page, "#count", {}). Keep references for later updates. Never recreate the page or its initial children. For new nodes use const pageId = __GetElementUniqueID(page).
 
-## Imported Lynx XML and Vanilla Lynx guidance
-
-The following standalone reference documents are bundled directly from
-`@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx`. They are the source
-of truth for Lynx XML source blocks, declarative `<page>` rules, Element PAPI,
-element events, and Lynx styling behavior unless the GenUI adaptation contract
-overrides them. Code examples are omitted to keep the generation prompt focused;
-normative plain-text property lists and surrounding rules are preserved.
-
-### @lynx-js/lynx-xml/skill/references/source-blocks.md
+## GenUI Source Block Policy
 
 - Start standalone documents with lowercase `<!doctype lynx>` followed by one
   lowercase `<lynx engine-version="...">` root and close with `</lynx>`.
 - Do not add an XML declaration (`<?xml ...?>`), CDATA sections (`<![CDATA[`),
   or a `<config>` block.
-- Include at most one `<style>` block (with no attributes). Each `<script>`
-  block accepts only its quoted `thread` attribute.
+- Include at most one inline `<style>` block (with no attributes) and at most
+  one inline `<script thread="main">` block (with only its quoted `thread`
+  attribute). Do not emit `<script src>`, `<style src>`, or `<base>`.
 - Keep CSS and JavaScript source text raw inside `<style>` and `<script>`; do
   not XML-escape script operators or wrap blocks in CDATA.
 - Write closing tags without internal whitespace (`</style>`, `</script>`,
@@ -47,6 +39,15 @@ normative plain-text property lists and surrounding rules are preserved.
   source block, even inside a string literal or comment.
 - Keep `.lynxml` source lean because the engine parses it at load time: do not
   inline large Base64 fonts or images into `<style>` or `<script>`.
+
+## Imported Lynx XML and Vanilla Lynx guidance
+
+The following standalone reference documents are bundled directly from
+`@lynx-js/lynx-xml` and `@lynx-js/skill-vanilla-lynx`. They are the source
+of truth for declarative `<page>` rules, Element PAPI, element events, and
+Lynx styling behavior unless the GenUI adaptation contract overrides them.
+Code examples are omitted to keep the generation prompt focused; normative
+plain-text property lists and surrounding rules are preserved.
 
 ### @lynx-js/lynx-xml/skill/references/page.md
 
