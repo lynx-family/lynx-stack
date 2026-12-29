@@ -113,7 +113,7 @@ pub(crate) use self::text::{FontError, FontLoad, RunOffset};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::text::{MISSING_ALIAS, MISSING_FONT};
 pub(crate) use self::text_field::FieldEdit;
-use self::text_field::{TextFields, dispatch_focus_events, is_control};
+use self::text_field::{TextFields, is_control};
 use crate::bundle::web::{self, BundleSections};
 use crate::ops::{FINISH_FIRST_SCREEN, FieldBasis, Kind, NONE, OpWriter};
 
@@ -400,7 +400,7 @@ impl Engine {
   }
 
   pub(crate) fn flush(&mut self) -> Option<Vec<u8>> {
-    dispatch_focus_events(&mut self.document);
+    self.document.dispatch_focus_events();
     self.report_scrolls();
     self.lay_out();
     for _ in 0..LIST_TARGET_PASSES {

@@ -194,6 +194,11 @@ impl TextFields {
     if self.fields.is_empty() {
       return touched;
     }
+    touched.extend(
+      document
+        .focused()
+        .filter(|control| self.fields.contains_key(control)),
+    );
     let answered = self.fields.iter().filter(|(_, field)| field.answers);
     touched.extend(answered.map(|(control, _)| *control));
     for operation in operations.into_iter().flat_map(Operations::iter) {
@@ -392,18 +397,6 @@ impl TextFields {
       document.apply_editing(&Command::SetSelection {
         range: units(&field.selection),
       });
-    }
-  }
-}
-
-pub(super) fn dispatch_focus_events(document: &mut LynxDocument) {
-  while document.has_focus_events() {
-    for event in document.take_focus_events() {
-      let detail = EventDetail::Focus {
-        related_target: event.related_target,
-      };
-      let bubbles = event.kind.bubbles();
-      dispatch(document, event.target, event.kind.name(), &detail, bubbles);
     }
   }
 }

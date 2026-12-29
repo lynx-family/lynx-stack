@@ -482,6 +482,23 @@ fn the_engine_focuses_selects_and_blurs_the_control() {
 }
 
 #[test]
+fn a_focus_shows_the_range_selected_without_it() {
+  let mut page = page("");
+  let (field, control, wire) = field_of(&mut page, "x-input", &[("value", "hello")]);
+  invoke(
+    &mut page,
+    field,
+    "setSelectionRange",
+    r#"{"selectionStart":1,"selectionEnd":3}"#,
+  );
+  invoke(&mut page, field, "focus", "{}");
+  page.flush().expect("a focus");
+  assert_eq!(page.model.focused, Some(wire));
+  let shown = drawn(&page, control).field.clone().expect("a value");
+  assert_eq!(shown, ("hello".to_owned(), 1..3, basis(1, 0)));
+}
+
+#[test]
 fn the_filters_of_a_field_are_parameters_of_its_control() {
   let mut page = page("");
   let (field, control, _) = field_of(
