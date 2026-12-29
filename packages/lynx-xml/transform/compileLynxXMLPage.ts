@@ -15,16 +15,28 @@ import type { LynxXMLResource } from '../parser/index.js';
 const CLOSING_SCRIPT_PATTERN = /<\/script[\t\n\f\r ]*>/iu;
 const CLOSING_STYLE_PATTERN = /<\/style[\t\n\f\r ]*>/iu;
 
+const HIERARCHICAL_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'ws:',
+  'wss:',
+  'ftp:',
+  'file:',
+]);
+
 function formatDiagnosticUrl(raw: string): string {
   try {
     const parsed = new URL(raw);
+    if (!HIERARCHICAL_SCHEMES.has(parsed.protocol)) {
+      return `${parsed.protocol}...`;
+    }
     parsed.username = '';
     parsed.password = '';
     const hasSearch = parsed.search.length > 0;
-    const hash = parsed.hash;
+    const hasHash = parsed.hash.length > 0;
     parsed.search = '';
     parsed.hash = '';
-    return `${parsed.href}${hasSearch ? '?...' : ''}${hash}`;
+    return `${parsed.href}${hasSearch ? '?...' : ''}${hasHash ? '#...' : ''}`;
   } catch {
     return raw;
   }
@@ -187,13 +199,18 @@ export function compileLynxXMLPage(
         message: `Cannot merge async ${resource.kind} resource: ${displaySrc}`,
       };
     }
-    const content = resolvedResources?.get(resource.src);
-    if (content === undefined) {
+    const rawContent = resolvedResources?.get(resource.src);
+    if (rawContent === undefined) {
       return {
         success: false,
         message: `Resolve src before merging LynXML resources: ${displaySrc}`,
       };
     }
+    // Strip a single leading UTF-8 BOM so hashbangs and merged CSS selectors
+    // behave identically across file and network loaders.
+    const content = rawContent.startsWith('\uFEFF')
+      ? rawContent.slice(1)
+      : rawContent;
     if (resource.kind === 'style') {
       const unresolved = findUnresolvedExternalCSSReference(content);
       if (unresolved !== undefined) {

@@ -2,7 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-const ABSOLUTE_CSS_URL_PATTERN = /^(?:[a-zA-Z][a-zA-Z\d+.-]*:|#)/u;
+const SCHEME_PATTERN = /^([a-zA-Z][a-zA-Z\d+.-]*):/u;
+const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file']);
 
 export type UnresolvedExternalCSSReference =
   | { kind: 'import' }
@@ -22,6 +23,62 @@ function isNewline(code: number): boolean {
 
 function isWhitespace(code: number): boolean {
   return code === 0x20 || code === 0x09 || isNewline(code);
+}
+
+function trimCssWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isWhitespace(value.charCodeAt(start))) start++;
+  while (end > start && isWhitespace(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
+}
+
+function isAbsoluteCssUrl(rawValue: string): boolean {
+  const value = trimCssWhitespace(rawValue);
+  if (value.length === 0) return true;
+  if (value.startsWith('#')) return true;
+  const match = SCHEME_PATTERN.exec(value);
+  if (!match) return false;
+  const scheme = match[1]!.toLowerCase();
+  if (SPECIAL_SCHEMES.has(scheme)) {
+    return value.slice(match[0].length).startsWith('//');
+  }
+  return true;
+}
+
+function sanitizeDiagnosticCssRef(rawValue: string): string {
+  const value = trimCssWhitespace(rawValue);
+  if (value.startsWith('//')) {
+    try {
+      const parsed = new URL(`https:${value}`);
+      parsed.username = '';
+      parsed.password = '';
+      const hasSearch = parsed.search.length > 0;
+      const hasHash = parsed.hash.length > 0;
+      parsed.search = '';
+      parsed.hash = '';
+      return `${parsed.href.slice('https:'.length)}${hasSearch ? '?...' : ''}${
+        hasHash ? '#...' : ''
+      }`;
+    } catch {
+      return '//...';
+    }
+  }
+  const queryIdx = value.indexOf('?');
+  const hashIdx = value.indexOf('#');
+  let cut = -1;
+  if (queryIdx !== -1 && hashIdx !== -1) {
+    cut = Math.min(queryIdx, hashIdx);
+  } else if (queryIdx !== -1) {
+    cut = queryIdx;
+  } else if (hashIdx !== -1) {
+    cut = hashIdx;
+  }
+  if (cut === -1) return value;
+  const base = value.slice(0, cut);
+  const hasQuery = queryIdx !== -1 && (hashIdx === -1 || queryIdx < hashIdx);
+  const hasHash = hashIdx !== -1;
+  return `${base}${hasQuery ? '?...' : ''}${hasHash ? '#...' : ''}`;
 }
 
 function isIdentStart(code: number): boolean {
@@ -65,7 +122,6 @@ function consumeEscape(
   i: number,
   end: number,
 ): { value: string; next: number } {
-  // Caller guarantees css[i] === '\\' and i + 1 < end and css[i + 1] is not a newline.
   let j = i + 1;
   if (isHexDigit(css.charCodeAt(j))) {
     const hexStart = j;
@@ -166,31 +222,13 @@ function consumeString(
   return { value, next: end };
 }
 
-function skipWhitespaceAndComments(
-  css: string,
-  i: number,
-  end: number,
-): number {
+function skipAsciiWhitespace(css: string, i: number, end: number): number {
   let j = i;
-  while (j < end) {
-    if (isWhitespace(css.charCodeAt(j))) {
-      j++;
-      continue;
-    }
-    if (
-      css.charCodeAt(j) === 0x2f && j + 1 < end
-      && css.charCodeAt(j + 1) === 0x2a
-    ) {
-      const close = css.indexOf('*/', j + 2);
-      j = close === -1 || close + 2 > end ? end : close + 2;
-      continue;
-    }
-    break;
-  }
+  while (j < end && isWhitespace(css.charCodeAt(j))) j++;
   return j;
 }
 
-function findMatchingParen(css: string, i: number, end: number): number {
+function skipBalancedParens(css: string, i: number, end: number): number {
   let j = i;
   let depth = 1;
   while (j < end) {
@@ -212,7 +250,7 @@ function findMatchingParen(css: string, i: number, end: number): number {
       depth++;
     } else if (code === 0x29) {
       depth--;
-      if (depth === 0) return j;
+      if (depth === 0) return j + 1;
     }
     j++;
   }
@@ -224,20 +262,22 @@ function parseUrlValue(
   i: number,
   end: number,
 ): { value: string; next: number } {
-  let j = skipWhitespaceAndComments(css, i, end);
+  // Per CSS Syntax Level 3 §4.3.6, only ASCII whitespace precedes a quoted
+  // string inside url(...); unquoted /* is part of the URL token, not a comment.
+  let j = skipAsciiWhitespace(css, i, end);
   if (j < end && (css.charCodeAt(j) === 0x22 || css.charCodeAt(j) === 0x27)) {
     const str = consumeString(css, j, end);
-    const close = findMatchingParen(css, str.next, end);
+    const next = skipBalancedParens(css, str.next, end);
     return {
-      value: str.value.trim(),
-      next: close < end ? close + 1 : end,
+      value: trimCssWhitespace(str.value),
+      next,
     };
   }
   let value = '';
   while (j < end) {
     const code = css.charCodeAt(j);
     if (code === 0x29) {
-      return { value: value.trim(), next: j + 1 };
+      return { value: trimCssWhitespace(value), next: j + 1 };
     }
     if (startsValidEscape(css, j, end)) {
       const escaped = consumeEscape(css, j, end);
@@ -249,17 +289,21 @@ function parseUrlValue(
     value += String.fromCodePoint(cp);
     j += cp > 0xffff ? 2 : 1;
   }
-  return { value: value.trim(), next: end };
+  return { value: trimCssWhitespace(value), next: end };
 }
 
-function scanCssRange(
+/**
+ * Checks whether external stylesheet text contains `@import` or a relative
+ * `url(...)` / `image-set(...)` whose base URL would be lost when inlined.
+ */
+export function findUnresolvedExternalCSSReference(
   css: string,
-  start: number,
-  end: number,
-  checkTopLevelStringsAsImageSet: boolean,
 ): UnresolvedExternalCSSReference | undefined {
-  let i = start;
-  let parenDepth = 0;
+  const end = css.length;
+  // Single-pass explicit context stack avoids recursion and quadratic rescans.
+  const parenContext: Array<'image-set' | 'other'> = [];
+  let i = 0;
+
   while (i < end) {
     const code = css.charCodeAt(i);
     // Skip CSS comments.
@@ -271,10 +315,13 @@ function scanCssRange(
     // Consume quoted strings (and inspect top-level strings inside image-set()).
     if (code === 0x22 || code === 0x27) {
       const str = consumeString(css, i, end);
-      if (checkTopLevelStringsAsImageSet && parenDepth === 0) {
-        const value = str.value.trim();
-        if (value.length > 0 && !ABSOLUTE_CSS_URL_PATTERN.test(value)) {
-          return { kind: 'relative-url', ref: `image-set(${value})` };
+      if (parenContext.at(-1) === 'image-set') {
+        const value = trimCssWhitespace(str.value);
+        if (!isAbsoluteCssUrl(value)) {
+          return {
+            kind: 'relative-url',
+            ref: `image-set(${sanitizeDiagnosticCssRef(value)})`,
+          };
         }
       }
       i = str.next;
@@ -293,30 +340,31 @@ function scanCssRange(
       i++;
       continue;
     }
-    // Detect url(...) and image-set(...) functions (including escaped spellings).
+    // Detect url(...), image-set(...), and dynamic var(...) inside image-set(...).
     if (startsIdentSequence(css, i, end)) {
       const ident = consumeIdent(css, i, end);
       if (ident.next < end && css.charCodeAt(ident.next) === 0x28) {
         const name = ident.value.toLowerCase();
         if (name === 'url') {
           const parsed = parseUrlValue(css, ident.next + 1, end);
-          if (
-            parsed.value.length > 0
-            && !ABSOLUTE_CSS_URL_PATTERN.test(parsed.value)
-          ) {
-            return { kind: 'relative-url', ref: `url(${parsed.value})` };
+          if (!isAbsoluteCssUrl(parsed.value)) {
+            return {
+              kind: 'relative-url',
+              ref: `url(${sanitizeDiagnosticCssRef(parsed.value)})`,
+            };
           }
           i = parsed.next;
           continue;
         }
         if (name === 'image-set' || name === '-webkit-image-set') {
-          const close = findMatchingParen(css, ident.next + 1, end);
-          const nested = scanCssRange(css, ident.next + 1, close, true);
-          if (nested !== undefined) return nested;
-          i = close < end ? close + 1 : end;
+          parenContext.push('image-set');
+          i = ident.next + 1;
           continue;
         }
-        parenDepth++;
+        if (name === 'var' && parenContext.at(-1) === 'image-set') {
+          return { kind: 'relative-url', ref: 'image-set(var(...))' };
+        }
+        parenContext.push('other');
         i = ident.next + 1;
         continue;
       }
@@ -329,21 +377,11 @@ function scanCssRange(
       continue;
     }
     if (code === 0x28) {
-      parenDepth++;
-    } else if (code === 0x29 && parenDepth > 0) {
-      parenDepth--;
+      parenContext.push('other');
+    } else if (code === 0x29 && parenContext.length > 0) {
+      parenContext.pop();
     }
     i++;
   }
   return undefined;
-}
-
-/**
- * Checks whether external stylesheet text contains `@import` or a relative
- * `url(...)` / `image-set(...)` whose base URL would be lost when inlined.
- */
-export function findUnresolvedExternalCSSReference(
-  css: string,
-): UnresolvedExternalCSSReference | undefined {
-  return scanCssRange(css, 0, css.length, false);
 }

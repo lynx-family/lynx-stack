@@ -265,9 +265,9 @@ describe('compileLynxXMLPage', () => {
     const resolvedResources = new Map<string, string>([
       [
         'https://example.org/app/base.css',
-        '/* url(./ignored-in-comment.png) @import "ignored.css" */\n.base { background-image: url("https://cdn.example.org/bg.png"); background: url("\\68ttps://cdn.example.org/escaped.png"); list-style-image: image-set("https://cdn.example.org/a.avif" type("image/avif"), "https://cdn.example.org/a.png" 1x); mask: url(#shape); content: "@import"; }',
+        '\uFEFF/* url(./ignored-in-comment.png) @import "ignored.css" */\n.base { background-image: url("https://cdn.example.org/bg.png"); background: url("\\68ttps://cdn.example.org/escaped.png"); list-style-image: image-set("https://cdn.example.org/a.avif" type("image/avif"), "https://cdn.example.org/a.png" 1x); mask: url(#shape); content: "@import"; }',
       ],
-      ['https://example.org/app/runtime.js', 'var R = 1'],
+      ['https://example.org/app/runtime.js', '\uFEFFvar R = 1'],
       ['https://example.org/app/empty.js', ''],
     ]);
 
@@ -280,6 +280,7 @@ describe('compileLynxXMLPage', () => {
     if (!doc.success) throw new Error(doc.error.formattedMessage);
     expect(doc.page).toBeUndefined();
     expect(doc.style).toContain('.base {');
+    expect(doc.style).not.toContain('\uFEFF');
     expect(doc.style).toContain('.local { color: blue; }');
     expect(doc.style!.indexOf('.base')).toBeLessThan(
       doc.style!.indexOf('.local'),
@@ -326,16 +327,20 @@ describe('compileLynxXMLPage', () => {
 
   it('rejects async scripts, hashbangs, unsafe closing sequences, and external CSS @import or relative references when merging', () => {
     const asyncSource =
-      '<lynx engine-version="4.2"><page/><script thread="main" async src="https://user:pass@example.org/a.js?token=secret"/></lynx>';
+      '<lynx engine-version="4.2"><page/><script thread="main" async src="https://user:pass@example.org/a.js?token=secret#frag-secret"/></lynx>';
     const asyncResult = compileLynxXMLPage(asyncSource, {
       mergeResources: true,
       resolvedResources: new Map([
-        ['https://user:pass@example.org/a.js?token=secret', 'run()'],
+        [
+          'https://user:pass@example.org/a.js?token=secret#frag-secret',
+          'run()',
+        ],
       ]),
     });
     expect(asyncResult).toEqual({
       success: false,
-      message: 'Cannot merge async main resource: https://example.org/a.js?...',
+      message:
+        'Cannot merge async main resource: https://example.org/a.js?...#...',
     });
 
     const scriptClosing =
@@ -353,18 +358,23 @@ describe('compileLynxXMLPage', () => {
         'Cannot merge main script resource containing \'</script>\' closing sequence: https://example.org/a.js',
     });
 
-    expect(
-      compileLynxXMLPage(scriptClosing, {
-        mergeResources: true,
-        resolvedResources: new Map([
-          ['https://example.org/a.js', '#!/usr/bin/env node\nrun();'],
-        ]),
-      }),
-    ).toEqual({
-      success: false,
-      message:
-        'Cannot merge main script resource starting with \'#!\': https://example.org/a.js',
-    });
+    for (
+      const hashbang of [
+        '#!/usr/bin/env node\nrun();',
+        '\uFEFF#!/usr/bin/env node\nrun();',
+      ]
+    ) {
+      expect(
+        compileLynxXMLPage(scriptClosing, {
+          mergeResources: true,
+          resolvedResources: new Map([['https://example.org/a.js', hashbang]]),
+        }),
+      ).toEqual({
+        success: false,
+        message:
+          'Cannot merge main script resource starting with \'#!\': https://example.org/a.js',
+      });
+    }
 
     const inlineClosing =
       '<lynx engine-version="4.2"><page/><script thread="main">const s = "</SCRIPT\t>";</script></lynx>';
@@ -400,6 +410,22 @@ describe('compileLynxXMLPage', () => {
         ['.a { background: url(../img.png); }', 'relative url(../img.png)'],
         ['.a { background: url("/abs.png"); }', 'relative url(/abs.png)'],
         [
+          '.a { background: url(https:icon.png); }',
+          'relative url(https:icon.png)',
+        ],
+        [
+          '.a { background: url(/*icon.png); }',
+          'relative url(/*icon.png)',
+        ],
+        [
+          '.a { background: url("\u00A0https://example.org/icon.png"); }',
+          'relative url(\u00A0https://example.org/icon.png)',
+        ],
+        [
+          '.a { background: url(//user:pw@example.org/x?token=abc#frag); }',
+          'relative url(//example.org/x?...#...)',
+        ],
+        [
           '.a { background: u\\72l(../img.png); }',
           'relative url(../img.png)',
         ],
@@ -410,6 +436,10 @@ describe('compileLynxXMLPage', () => {
         [
           '.a { background-image: image-set("a.png" 1x, "b.png" 2x); }',
           'relative image-set(a.png)',
+        ],
+        [
+          '.a { background-image: image-set(var(--unset, "./fallback.png") 1x); }',
+          'relative image-set(var(...))',
         ],
         [
           '.a { background-image: -webkit-image-set(url("./a.png") 1x); }',
@@ -434,7 +464,21 @@ describe('compileLynxXMLPage', () => {
       expect(result.success).toBe(false);
       if (result.success) throw new Error('Expected merge failure');
       expect(result.message).toContain(expected);
+      expect(result.message).not.toContain('pw');
+      expect(result.message).not.toContain('token=abc');
     }
+
+    // Deeply nested image-set() functions do not overflow the call stack.
+    const deepNested = `.a { --x: ${'image-set('.repeat(6000)}${
+      ')'.repeat(6000)
+    }; }`;
+    const deepResult = compileLynxXMLPage(styleSource, {
+      mergeResources: true,
+      resolvedResources: new Map([
+        ['https://example.org/theme.css', deepNested],
+      ]),
+    });
+    expect(deepResult.success).toBe(true);
   });
 
   it('preserves metadata and raw sections, places style first, and registers page creation first', () => {
