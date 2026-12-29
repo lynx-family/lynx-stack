@@ -68,6 +68,37 @@ The `check:*` scripts open the built package in an installed Google Chrome
 all of them. The Rust tests and the checks read the cards of
 `@lynx-js/web-core-wasm-fixtures`, which the build compiles.
 
-`@lynx-js/web-core-wasm-e2e` (`packages/web-platform/web-core-wasm-e2e`) runs
-`web-core-e2e`'s Playwright suite against the built package, and against web-core for the
-expected images. Its README says how.
+### The Playwright suite
+
+`packages/web-platform/web-core-e2e` runs its suite against the built package
+in the Playwright project `web-core-wasm`, beside the projects `webkit`,
+`chromium` and `firefox`, which run it against web-core:
+
+```sh
+pnpm turbo build
+pnpm --filter @lynx-js/web-core-e2e test:web-core-wasm --ignore-snapshots
+```
+
+An argument after the script's name goes to Playwright, as in
+`-g 'api-SelectorQuery$'`. The variable `CHROME` names an installed Chrome to use
+where Playwright's own browsers are not installed.
+
+- **Two runtimes.** A test takes the tag of the element from `viewTag()` of
+  `fixtures.ts`, or from `lynxViewTag` in code that runs in the page. A test
+  asserts what a card shows and does (a computed style, a box, a text, an event),
+  not how a runtime builds it, so the assertion is the same for all projects.
+  Where this runtime behaves in a way of its own, the steps or expectations are
+  under `isWebCoreWasm(test.info())`, with the reason. The dev server's part is
+  `shell-project/webCoreWasmMiddleware.ts`.
+- **Expected images.** They are Linux's, and CI compares them; on another system
+  there are none, so a local run uses `--ignore-snapshots`. The project is
+  compared with the images web-core draws in the project `chromium`. The images on
+  which it is allowed to differ are listed in `accepted-differences.ts`, each with
+  the ruling it follows and what was compared; the project then has an image of its
+  own under `web-core-wasm/` in the snapshot directory. A difference of this
+  runtime alone is not a reason to rewrite an image of web-core.
+- **Not run.** `ssr-no-js.spec.ts` and `ssr-visibility.spec.ts`: there is no
+  server-side rendering. `middleware.spec.ts`: a route of the dev server.
+  `web-core.test.ts`: its cards are JSON artifacts, which this runtime refuses.
+  `cdp.spec.ts` has `cdp-web-core-wasm.spec.ts` in its place. A test that calls
+  `test.skip` names its reason there.
