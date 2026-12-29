@@ -43,8 +43,6 @@ const SLIDE: &str = "
 
 #[test]
 fn an_animated_font_size_remeasures_the_text_it_scales() {
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
   let mut doc = Doc::with_css(
     "@keyframes grow { from { font-size: 16px; } to { font-size: 32px; } }
          page { display: flex; width: 400px; height: 100px; align-items: flex-start;
@@ -52,13 +50,6 @@ fn an_animated_font_size_remeasures_the_text_it_scales() {
          .label { animation: grow 10s linear; }",
   );
   doc.define_lynx_text("text");
-  assert_eq!(
-    doc
-      .dom
-      .register_fonts(crate::layout_engine::text::FontBlob::from_static(AHEM)),
-    1,
-    "Ahem gives every glyph an exact one-em advance"
-  );
   let root = doc.root;
   let label = doc.el(root, "text.label");
   let run = doc.dom.create_text_node("hello");

@@ -57,12 +57,12 @@ mod tests;
 
 use core::ops::Range;
 
-use parley::{Affinity, Selection};
 use rustc_hash::{FxHashMap, FxHashSet};
 use stylo::values::computed::UserSelect;
 
 pub use self::command::{Command, Direction};
 pub(crate) use self::paragraph::EditableParagraph;
+use crate::layout_engine::text::{Affinity, Caret, LaidOut};
 use crate::tree::document::{Document, NodeId};
 
 const CONTENTEDITABLE: &str = "contenteditable";
@@ -132,11 +132,26 @@ impl ByteSelection {
   }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CaretRange {
+  pub(crate) anchor: Caret,
+  pub(crate) focus: Caret,
+}
+
+impl CaretRange {
+  fn refreshed(self, laid_out: &LaidOut<'_>) -> Self {
+    Self {
+      anchor: laid_out.caret(self.anchor.byte, self.anchor.affinity),
+      focus: laid_out.caret(self.focus.byte, self.focus.affinity),
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Session {
   pub(crate) host: NodeId,
   pub(crate) focused: bool,
-  pub(crate) selection: Selection,
+  pub(crate) selection: CaretRange,
   pub(crate) pending: Option<ByteSelection>,
   pub(crate) composition: Option<Range<usize>>,
 }
@@ -146,7 +161,7 @@ impl Session {
     Self {
       host,
       focused: true,
-      selection: Selection::default(),
+      selection: CaretRange::default(),
       pending: Some(selection),
       composition: None,
     }
@@ -156,7 +171,7 @@ impl Session {
     Self {
       host: root,
       focused: false,
-      selection: Selection::default(),
+      selection: CaretRange::default(),
       pending: Some(ByteSelection::collapsed(0)),
       composition: None,
     }
@@ -174,7 +189,7 @@ impl Session {
     paragraph.read(value, &self.selection)
   }
 
-  pub(crate) fn selection_in(&self, paragraph: &EditableParagraph<'_>, value: &str) -> Selection {
+  pub(crate) fn selection_in(&self, paragraph: &EditableParagraph<'_>, value: &str) -> CaretRange {
     match self.pending {
       None => self.selection,
       Some(bytes) => paragraph.place_clamped(value, bytes),
@@ -650,10 +665,10 @@ impl Document {
             None => (session.selection, Some(bytes)),
           }
         }
-        None => (session.selection.refresh(paragraph.layout), None),
+        None => (session.selection.refreshed(&paragraph.laid_out), None),
       },
       None => (
-        Selection::default(),
+        CaretRange::default(),
         Some(
           session
             .pending

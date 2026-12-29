@@ -14,6 +14,10 @@
 //! atomic box. The queries in source units take the
 //! [`NormalizedBlock`] the content was built from, which has the map.
 //!
+//! The lines a consumer reports can be more than the ones here, when a
+//! truncated paragraph shows nothing on one of them, so a range query takes
+//! each reported line with its place.
+//!
 //! The truncation searches count the characters a cut can fall before: the
 //! graphemes and atomic boxes of a line in logical order, up to the end of what
 //! the line shows. They give the unit to cut at and decide nothing about the
@@ -28,11 +32,11 @@ use super::font::FontMetrics;
 use super::line::{ItemKind, MeasuredItem, MeasuredLines};
 use super::paragraph::{MeasuredParagraph, SegmentKind, layout_byte};
 use crate::layout_engine::geometry::{Point, Rect, Size};
+use crate::layout_engine::text::paragraph::LineGeometry;
 use crate::layout_engine::text::paragraph::content::NormalizedBlock;
-use crate::layout_engine::text::paragraph::shape::NaturalLine;
 
 #[derive(Debug, Clone, Copy)]
-pub(in crate::layout_engine::text) struct LaidOut<'a> {
+pub(crate) struct LaidOut<'a> {
   pub(in crate::layout_engine::text) paragraph: &'a MeasuredParagraph,
   pub(in crate::layout_engine::text) lines: &'a MeasuredLines,
   pub(in crate::layout_engine::text) measures: &'a Measures,
@@ -42,6 +46,25 @@ pub(in crate::layout_engine::text) struct LaidOut<'a> {
 pub(in crate::layout_engine::text) struct ContentEnd {
   pub(in crate::layout_engine::text) byte: u32,
   pub(in crate::layout_engine::text) atoms: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::layout_engine::text) struct NaturalLine {
+  pub(in crate::layout_engine::text) start_unit: u32,
+  pub(in crate::layout_engine::text) end_unit: u32,
+  pub(in crate::layout_engine::text) consumed_end: u32,
+  pub(in crate::layout_engine::text) start_byte: u32,
+  pub(in crate::layout_engine::text) end_byte: u32,
+}
+
+impl NaturalLine {
+  pub(in crate::layout_engine::text) const fn is_empty(&self) -> bool {
+    self.start_unit == self.consumed_end
+  }
+
+  pub(in crate::layout_engine::text) const fn units(&self) -> Range<u32> {
+    self.start_unit..self.end_unit
+  }
 }
 
 type Order = (u32, u32);
@@ -55,6 +78,12 @@ struct Piece<'a> {
 impl<'a> LaidOut<'a> {
   pub(in crate::layout_engine::text) fn font_metrics(&self, style: u32) -> FontMetrics {
     self.paragraph.fonts(self.measures).runs[style as usize].metrics
+  }
+
+  pub(in crate::layout_engine::text) fn font_size(&self, style: u32) -> f32 {
+    self.paragraph.content.styles[style as usize]
+      .style
+      .font_size
   }
 
   pub(in crate::layout_engine::text) fn text_of(&self, item: &MeasuredItem) -> &'a str {
@@ -207,8 +236,8 @@ impl<'a> LaidOut<'a> {
     (0..self.lines.lines.len())
       .map(|index| {
         let bytes = self.lines.lines[index].bytes();
-        let start_byte = objects.text_byte(bytes.start as usize);
-        let end_byte = objects.text_byte(bytes.end as usize);
+        let start_byte = objects.text_byte(bytes.start);
+        let end_byte = objects.text_byte(bytes.end);
         let first = objects.at.partition_point(|&at| at < bytes.start);
         let last = objects.at.partition_point(|&at| at < bytes.end);
         let boxes = block.boxes[first..last]
@@ -251,7 +280,7 @@ impl<'a> LaidOut<'a> {
   pub(in crate::layout_engine::text) fn range_boxes(
     &self,
     block: &NormalizedBlock,
-    reported: &[Range<u32>],
+    reported: impl Iterator<Item = (Range<u32>, LineGeometry)> + Clone,
     content: ContentEnd,
     start: u32,
     end: u32,
@@ -260,17 +289,18 @@ impl<'a> LaidOut<'a> {
       return None;
     }
     if start == end {
-      let line = reported
-        .iter()
-        .rposition(|line| line.start <= start)
-        .or_else(|| (!reported.is_empty()).then_some(0))?;
+      let (_, place) = reported
+        .clone()
+        .take_while(|(units, _)| units.start <= start)
+        .last()
+        .or_else(|| reported.clone().next())?;
       return Some(vec![Rect::new(
         Point::new(0.0, 0.0),
-        Size::new(0.0, self.lines.lines[line].geometry.height),
+        Size::new(0.0, place.height),
       )]);
     }
     let mut boxes = Vec::new();
-    for (index, span) in reported.iter().enumerate().take(self.lines.lines.len()) {
+    for (index, (span, place)) in reported.enumerate().take(self.lines.lines.len()) {
       let units = start.max(span.start)..end.min(span.end);
       if units.is_empty() {
         continue;
@@ -282,7 +312,6 @@ impl<'a> LaidOut<'a> {
         .filter_map(|item| self.extent_of(block, index, item, content, &units))
         .reduce(|all, extent| (all.0.min(extent.0), all.1.max(extent.1)));
       if let Some((left, right)) = extent {
-        let place = self.lines.lines[index].geometry;
         boxes.push(Rect::new(
           Point::new(left, place.top),
           Size::new(right - left, place.height),
@@ -309,7 +338,7 @@ impl<'a> LaidOut<'a> {
       }
       ItemKind::Text { .. } | ItemKind::Tab { .. } | ItemKind::LineEnd { .. } => {
         let objects = &self.paragraph.objects;
-        let base = item.bytes.start - objects.text_byte(item.bytes.start as usize);
+        let base = item.bytes.start - objects.text_byte(item.bytes.start);
         let end = item.bytes.end.min(content.byte + base);
         if end <= item.bytes.start {
           return None;
@@ -344,7 +373,7 @@ impl<'a> LaidOut<'a> {
     if let ItemKind::Atom { slot, .. } = item.kind {
       return block.boxes[slot as usize].unit;
     }
-    let byte = self.paragraph.objects.text_byte(byte as usize);
+    let byte = self.paragraph.objects.text_byte(byte);
     block.map.byte_to_unit(&block.text, byte)
   }
 

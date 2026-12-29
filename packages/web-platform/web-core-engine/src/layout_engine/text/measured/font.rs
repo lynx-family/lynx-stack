@@ -113,7 +113,7 @@ impl Hash for FontDescription {
   }
 }
 
-pub(super) fn names_any(family: &FontFamily, families: &[&str]) -> bool {
+pub(crate) fn names_any(family: &FontFamily, families: &[&str]) -> bool {
   family.families.iter().any(|single| match single {
     SingleFontFamily::FamilyName(named) => {
       let named: &str = &named.name;

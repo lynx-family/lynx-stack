@@ -3,16 +3,15 @@
 // LICENSE file in the root directory of this source tree.
 
 //! Editing hosts, focus, commands, `TextInputState` and the selection's life
-//! across layouts, on Ahem (one em square per glyph) at 10px so a point names
-//! an exact offset wherever the text is ASCII. Emoji and CJK fall back to
-//! whatever face the machine has, so for them only offsets are asserted.
+//! across layouts, with characters one em wide (`EmSquares`) at 10px, so a
+//! point names an exact offset.
 //!
 //! Editing is decoupled from the text container, so the command and state
 //! tests run over every kind of host ([`Kind`]).
 
-#![allow(clippy::float_cmp)] // Ahem's em squares have exact metrics.
+#![allow(clippy::float_cmp)] // Em squares have exact metrics.
 
-use crate::layout_engine::text::FontBlob;
+use crate::layout_engine::text::measured::EmSquares;
 use euclid::default::Point2D;
 
 use super::input_state::TextInputState;
@@ -53,9 +52,7 @@ impl Kind {
 fn document() -> Document {
   let mut doc = Document::new(crate::tree::document::tests::device(), "page");
   crate::test_common::define_lynx_text(&mut doc, "text");
-  doc.register_fonts(FontBlob::from_static(include_bytes!(
-    "../../tests/fixtures/Ahem.ttf"
-  )));
+  doc.set_text_measurer(Box::new(EmSquares));
   doc.add_stylesheet(HOST_RULE, StylesheetOrigin::UserAgent);
   doc.add_stylesheet(FLOW_RULE, StylesheetOrigin::UserAgent);
   doc.add_stylesheet(
@@ -848,10 +845,9 @@ fn each_host_s_paragraph_reports_its_lines() {
     doc.set_host_value(host, "aa aa\nb\n", 8..8);
     doc.layout();
     let paragraph = doc.paragraph_node_of(host).unwrap();
-    let trailing = usize::from(kind == Kind::Text);
     assert_eq!(
       doc.paragraph_line_count(paragraph),
-      Some(3 + trailing),
+      Some(3 + usize::from(kind != Kind::View)),
       "{kind:?}: a trailing break"
     );
   }

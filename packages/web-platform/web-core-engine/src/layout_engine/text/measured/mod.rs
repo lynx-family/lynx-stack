@@ -13,7 +13,7 @@
 //!
 //! The stages, each a module, and what each may depend on:
 //!
-//! - `content`, `edge`: normalized text, styles, boxes, tabs and edges.
+//! - `content`: normalized text, styles, boxes, tabs and edges.
 //! - `analysis`, `paragraph`: levels, opportunities, segments and chunks. No font and no width, so
 //!   they last as long as the content.
 //! - `font`, `cache`: the host's interface and what it answered, shared by a document's paragraphs.
@@ -30,7 +30,6 @@ mod breaker;
 mod cache;
 mod caret;
 mod content;
-mod edge;
 mod font;
 mod line;
 mod paragraph;
@@ -42,7 +41,24 @@ mod stretch;
 mod tests;
 mod vertical;
 
-pub use cache::{FontRef, Measures};
+pub(in crate::layout_engine::text) use analysis::BaseDirection;
+pub(in crate::layout_engine::text) use analysis::is_mandatory_break;
+pub(in crate::layout_engine::text) use breaker::FIT_SLACK;
+pub(in crate::layout_engine::text) use cache::Measures;
+pub(crate) use caret::{Affinity, Caret};
+pub(in crate::layout_engine::text) use content::{
+  Content, Edge, EdgeSide, OBJECT_LEN, StyledRun, small,
+};
+pub(crate) use font::names_any;
 pub use font::{FontDescription, FontMetrics, FontSlant, TextMeasurer};
+pub(in crate::layout_engine::text) use line::{
+  ContentWidths, ItemKind, LineRequest, MeasuredItem, MeasuredLines,
+};
+pub(in crate::layout_engine::text) use paragraph::{MeasuredParagraph, Root};
+pub(crate) use query::LaidOut;
+pub(in crate::layout_engine::text) use query::{ContentEnd, NaturalLine};
+#[cfg(test)]
+pub(crate) use samples::Arriving;
 #[cfg(any(test, feature = "layout-test-utils"))]
 pub use samples::{Asked, Counted, EmSquares, Kerned};
+pub(in crate::layout_engine::text) use vertical::used_line_height;

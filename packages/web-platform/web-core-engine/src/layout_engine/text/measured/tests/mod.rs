@@ -16,7 +16,6 @@
 mod breaking;
 mod host;
 mod lines;
-mod parity;
 mod queries;
 
 use stylo::Atom;
@@ -33,6 +32,7 @@ use super::paragraph::{MeasuredParagraph, Root};
 use super::query::{ContentEnd, LaidOut};
 use super::samples::EmSquares;
 use crate::layout_engine::geometry::Size;
+use crate::layout_engine::text::inline::edge::place_edges;
 use crate::layout_engine::text::inline::{
   InlineAtom, InlineBoxOpen, InlineEdges, InlineFlowItem, InlineRun,
 };
@@ -94,7 +94,6 @@ fn run_with<'src>(
 fn open_in(style: &RunStyle, direction: Direction, start: f32, end: f32) -> InlineFlowItem<'_> {
   InlineFlowItem::Open(InlineBoxOpen {
     style,
-    breaking: BreakStyle::default(),
     direction,
     edges: InlineEdges {
       start_inset: start,
@@ -192,9 +191,9 @@ impl Laid {
             }),
           )
         }
-        InlineFlowItem::Open(open) => {
+        InlineFlowItem::Open(_) => {
           unclosed += 1;
-          (open.breaking, InlineItem::Marker)
+          (BreakStyle::default(), InlineItem::Marker)
         }
         InlineFlowItem::Close => {
           unclosed -= 1;
@@ -212,7 +211,7 @@ impl Laid {
       WhiteSpaceProcessing::Css,
       RunBreaking::PerItem(&breaking),
     );
-    content.place_edges(&block, places, items);
+    place_edges(&mut content, &block, places, items);
     let root = Root {
       strut: Some(em()),
       direction: match setting.direction {

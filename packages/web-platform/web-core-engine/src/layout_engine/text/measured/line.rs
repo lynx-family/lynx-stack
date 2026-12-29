@@ -12,6 +12,9 @@
 //! justification adds [`word_gap`](MeasuredLine::word_gap) after each of its
 //! separators, except one that is the last thing the line shows.
 //!
+//! The level of an edge beside an atomic box is the one of the edge's own
+//! inline box, so what is on its left is known from the item.
+//!
 //! White space at a line's end hangs: it has a place, but the line's box does
 //! not grow for it and alignment leaves it out. At a soft wrap all of it
 //! hangs. Before a forced break and at the end of the text, preserved white
@@ -64,15 +67,6 @@ impl MeasuredItem {
   pub(in crate::layout_engine::text) const fn is_rtl(&self) -> bool {
     is_rtl(self.level)
   }
-
-  pub(in crate::layout_engine::text) const fn style(&self) -> Option<u32> {
-    match self.kind {
-      ItemKind::Text { style } | ItemKind::Tab { style } | ItemKind::LineEnd { style } => {
-        Some(style)
-      }
-      ItemKind::Atom { .. } | ItemKind::Edge { .. } => None,
-    }
-  }
 }
 
 #[derive(Debug, Clone)]
@@ -117,9 +111,9 @@ pub(in crate::layout_engine::text) struct LineRequest {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(in crate::layout_engine::text) struct ContentWidths {
-  pub(in crate::layout_engine::text) min: f32,
-  pub(in crate::layout_engine::text) max: f32,
+pub(in crate::layout_engine) struct ContentWidths {
+  pub(in crate::layout_engine) min: f32,
+  pub(in crate::layout_engine) max: f32,
 }
 
 impl MeasuredLines {
@@ -152,12 +146,10 @@ impl MeasuredLines {
       let separators: u32 = items.iter().map(|item| item.separators).sum();
       let justified =
         align == TextAlign::Justify && !ends_paragraph && separators > 0 && free > 0.0;
-      let left = match (align, direction) {
-        (TextAlign::Justify, _) => !base_rtl,
-        (TextAlign::Left, _)
-        | (TextAlign::Start, Direction::Ltr)
-        | (TextAlign::End, Direction::Rtl) => true,
-        _ => false,
+      let left = if align == TextAlign::Justify {
+        !base_rtl
+      } else {
+        align.is_left(direction)
       };
       let shift = if justified {
         0.0
@@ -272,12 +264,11 @@ impl MeasuredParagraph {
     indent: f32,
     keywords: IndentKeywords,
   ) -> ContentWidths {
-    let constraint = BlockConstraint::new(None, indent);
     let widest = self
       .lay_out(
         measures,
         &LineRequest {
-          constraint,
+          constraint: BlockConstraint::new(None, indent),
           indent: keywords,
           max_lines: None,
           align: TextAlign::Start,
@@ -286,11 +277,24 @@ impl MeasuredParagraph {
       )
       .size
       .width;
+    let min = self.min_content_width(measures, indent, keywords);
+    ContentWidths {
+      min,
+      max: widest.max(min),
+    }
+  }
+
+  pub(in crate::layout_engine::text) fn min_content_width(
+    &self,
+    measures: &Measures,
+    indent: f32,
+    keywords: IndentKeywords,
+  ) -> f32 {
     let narrow = break_lines(
       self,
       measures,
       &Request {
-        constraint,
+        constraint: BlockConstraint::new(None, indent),
         indent: keywords,
         max_lines: None,
         fill: Fill::Narrowest,
@@ -301,17 +305,13 @@ impl MeasuredParagraph {
       .map(|line| (line.start, line.content_end(self)))
       .collect();
     stretch::prime_shown(self, measures, &bounds);
-    let min = narrow
+    narrow
       .iter()
       .zip(bounds)
       .map(|(line, (start, end))| {
         line.indent.max(0.0) + stretch::shown_advance(self, measures, start, end, line.indent)
       })
-      .fold(0.0, f32::max);
-    ContentWidths {
-      min,
-      max: widest.max(min),
-    }
+      .fold(0.0, f32::max)
   }
 
   fn place_line(
@@ -373,7 +373,7 @@ impl MeasuredParagraph {
         kind,
         separators: self.separators(kind, &stretch.bytes, stretched_end),
         bytes: stretch.bytes.clone(),
-        level: stretch.level,
+        level: stretch::drawn_level(self, stretches, index),
         x: 0.0,
         advance: stretch.advance,
         natural: stretch.advance,

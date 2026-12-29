@@ -3,7 +3,7 @@
 // LICENSE file in the root directory of this source tree.
 
 //! What a host that draws a paragraph's text itself has to ask of the
-//! computed styles and the lines, apart from the glyphs (`text_runs`).
+//! computed styles and the lines, apart from the runs (`text_runs`).
 //!
 //! A gradient `color` of an inline element paints one gradient over the union
 //! of that element's runs, each one line box tall; `gradient_tiles` is that
@@ -14,7 +14,6 @@
 //! positioned element. `decorating_elements` is that walk.
 
 use euclid::default::{Box2D, Point2D};
-use parley::PositionedLayoutItem;
 use smallvec::SmallVec;
 use stylo::computed_values::position::T as Position;
 use stylo::computed_values::text_decoration_style::T as TextDecorationStyle;
@@ -22,6 +21,8 @@ use stylo::properties::ComputedValues;
 use stylo::values::computed::{ColorPropertyValue, TextDecorationLine};
 
 use crate::layout::paragraph::PaintedParagraph;
+use crate::layout::text_runs::shows_nothing;
+use crate::layout_engine::text::paragraph::LineItem;
 use crate::tree::document::{Document, NodeId};
 
 pub(crate) type GradientTiles = SmallVec<[(NodeId, Box2D<f64>); 2]>;
@@ -49,24 +50,24 @@ pub(crate) fn gradient_tiles(
   if nested.is_empty() {
     return tiles;
   }
-  for line in paragraph.layout.lines() {
-    let metrics = line.metrics();
-    let top = f64::from(metrics.block_min_coord);
-    let bottom = f64::from(metrics.block_max_coord);
+  for line in paragraph.lines().lines() {
+    let geometry = line.geometry();
+    let top = f64::from(geometry.top);
+    let bottom = f64::from(geometry.top + geometry.height);
     for item in line.items() {
-      let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+      let LineItem::Run(run) = item else {
         continue;
       };
-      if glyph_run.glyphs().next().is_none() {
+      if shows_nothing(&run) {
         continue;
       }
-      let index = usize::from(glyph_run.style_index());
+      let index = run.style_index() as usize;
       let Some(&(_, node)) = nested.iter().find(|(wanted, _)| *wanted == index) else {
         continue;
       };
-      let x = f64::from(glyph_run.offset());
+      let x = f64::from(run.x());
       let min = Point2D::new(x, top);
-      let max = Point2D::new(x + f64::from(glyph_run.advance()), bottom);
+      let max = Point2D::new(x + f64::from(run.advance()), bottom);
       match tiles.iter_mut().find(|(seen, _)| *seen == node) {
         Some((_, tile)) => {
           *tile = Box2D::new(tile.min.min(min), tile.max.max(max));
@@ -99,6 +100,3 @@ impl Document {
     .map(|(id, _)| id)
   }
 }
-
-#[cfg(test)]
-mod tests {}

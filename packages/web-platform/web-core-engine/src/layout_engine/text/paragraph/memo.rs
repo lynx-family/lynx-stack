@@ -7,7 +7,7 @@
 //!
 //! A container asks one paragraph several constraints per pass, and only the
 //! committed one is what the host reads. The memo answers a repeated question
-//! without re-entering parley and records the committed constraint so a probe
+//! without breaking lines again and records the committed constraint so a probe
 //! that moved the retained layout can be undone. The consumer owns the layout
 //! and the result; this owns only the bookkeeping, so every paragraph consumer
 //! runs the same probe/commit protocol over it.
@@ -139,10 +139,6 @@ impl BreakMemo {
 
   pub(in crate::layout_engine::text) const fn mark_boxes_dirty(&mut self) {
     self.boxes_dirty = true;
-  }
-
-  pub(in crate::layout_engine::text) const fn boxes_dirty(&self) -> bool {
-    self.boxes_dirty
   }
 
   pub(in crate::layout_engine::text) fn holds(

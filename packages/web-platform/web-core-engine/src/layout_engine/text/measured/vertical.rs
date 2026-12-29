@@ -22,6 +22,17 @@ use super::font::FontMetrics;
 use crate::layout_engine::text::paragraph::content::InlineBoxSpec;
 use crate::layout_engine::text::paragraph::{LineHeight, RunStyle, VerticalAlign};
 
+pub(in crate::layout_engine::text) fn used_line_height(
+  style: &RunStyle,
+  metrics: FontMetrics,
+) -> f32 {
+  match style.line_height {
+    LineHeight::Px(px) => px,
+    LineHeight::Number(factor) => factor * style.font_size,
+    LineHeight::Normal => metrics.ascent + metrics.descent,
+  }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Extent {
   pub(super) above: f32,
@@ -38,16 +49,13 @@ impl Extent {
     let FontMetrics {
       ascent, descent, ..
     } = metrics;
-    let height = match style.line_height {
-      LineHeight::Normal => {
-        return Self {
-          above: ascent,
-          below: descent,
-        };
-      }
-      LineHeight::Number(factor) => factor * style.font_size,
-      LineHeight::Px(px) => px,
-    };
+    if style.line_height == LineHeight::Normal {
+      return Self {
+        above: ascent,
+        below: descent,
+      };
+    }
+    let height = used_line_height(style, metrics);
     let above = ascent + ((height - (ascent + descent)) / 2.0).floor();
     Self {
       above,

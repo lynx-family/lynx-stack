@@ -28,9 +28,8 @@ use icu_properties::props::BidiClass;
 
 use super::breaker::Place;
 use super::cache::{FontRef, Measures};
-use super::content::small;
+use super::content::{Edge, EdgeSide, small};
 use super::paragraph::{MeasuredParagraph, SegmentKind};
-use crate::layout_engine::text::inline::edge::EdgeSide;
 use crate::layout_engine::text::paragraph::Direction;
 use crate::layout_engine::text::paragraph::tab::{TabStops, advance_to_stop, native_tab_shift};
 
@@ -299,6 +298,33 @@ fn face_edges(
   left.push(atom);
   left.append(&mut right);
   order[first..first + members].copy_from_slice(&left);
+}
+
+pub(super) fn drawn_level(
+  paragraph: &MeasuredParagraph,
+  stretches: &[Stretch],
+  index: usize,
+) -> u8 {
+  let edge_of = |stretch: &Stretch| -> Option<Edge> {
+    match stretch.kind {
+      SegmentKind::Edge { edge } => Some(paragraph.content.edges[edge as usize]),
+      _ => None,
+    }
+  };
+  let level = stretches[index].level;
+  let Some(edge) = edge_of(&stretches[index]) else {
+    return level;
+  };
+  let is_other = |stretch: &&Stretch| edge_of(stretch).is_none_or(|other| other.side != edge.side);
+  let content = match edge.side {
+    EdgeSide::Start => stretches[index..].iter().find(is_other),
+    EdgeSide::End => stretches[..index].iter().rev().find(is_other),
+  };
+  if content.is_some_and(|content| matches!(content.kind, SegmentKind::Atom { .. })) {
+    u8::from(edge.direction == Direction::Rtl)
+  } else {
+    level
+  }
 }
 
 const fn is_reset_at_line_end(class: BidiClass) -> bool {

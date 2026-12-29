@@ -124,19 +124,10 @@ fn wrap_mode(
 mod tests {
   #![allow(clippy::float_cmp)]
 
-  use parley::{
-    FontStyle as ParleyFontStyle, LineHeight as ParleyLineHeight,
-    OverflowWrap as ParleyOverflowWrap, TextWrapMode as ParleyTextWrapMode,
-    WordBreak as ParleyWordBreak,
-  };
-  use stylo::Atom;
-  use stylo::values::computed::font::{
-    FamilyName, FontFamilyList, FontFamilyNameSyntax, GenericFontFamily, SingleFontFamily,
-  };
-  use stylo::values::computed::{FontFamily, FontStyle, FontWeight};
+  use stylo::values::computed::font::{GenericFontFamily, SingleFontFamily};
+  use stylo::values::computed::{FontStyle, FontWeight};
 
   use super::*;
-  use crate::layout_engine::text::paragraph::style::parley_style;
   use crate::layout_engine::text::paragraph::{LineHeight, RunStyle, VerticalAlign};
 
   #[test]
@@ -197,70 +188,5 @@ mod tests {
       Some(SingleFontFamily::Generic(GenericFontFamily::SansSerif))
     ));
     assert_eq!(VerticalAlign::default(), VerticalAlign::Baseline);
-  }
-
-  fn named_family(name: &str) -> FontFamily {
-    FontFamily {
-      families: FontFamilyList {
-        list: stylo::ArcSlice::from_iter(std::iter::once(SingleFontFamily::FamilyName(
-          FamilyName {
-            name: Atom::from(name),
-            syntax: FontFamilyNameSyntax::Identifiers,
-          },
-        ))),
-      },
-      is_system_font: false,
-      is_initial: false,
-    }
-  }
-
-  #[test]
-  fn run_translation_covers_every_line_height_and_wrap_arm() {
-    let block = BlockStyle {
-      word_break: WordBreak::KeepAll,
-      text_wrap: TextWrap::NoWrap,
-      ..BlockStyle::default()
-    };
-    let run = RunStyle {
-      font_family: named_family("Ahem"),
-      font_size: 10.0,
-      letter_spacing: 2.0,
-      line_height: LineHeight::Px(14.0),
-      ..RunStyle::default()
-    };
-
-    let style = parley_style(&run, block.breaking());
-    assert_eq!(style.font_size, 10.0);
-    assert_eq!(style.letter_spacing, 2.0);
-    assert_eq!(style.line_height, ParleyLineHeight::Absolute(14.0));
-    assert_eq!(style.word_break, ParleyWordBreak::KeepAll);
-    assert_eq!(style.text_wrap_mode, ParleyTextWrapMode::NoWrap);
-    assert_eq!(style.overflow_wrap, ParleyOverflowWrap::BreakWord);
-    assert!(matches!(style.font_style, ParleyFontStyle::Normal));
-
-    let number = RunStyle {
-      line_height: LineHeight::Number(1.5),
-      ..RunStyle::default()
-    };
-    assert_eq!(
-      parley_style(&number, BlockStyle::default().breaking()).line_height,
-      ParleyLineHeight::FontSizeRelative(1.5),
-    );
-    assert_eq!(
-      parley_style(&RunStyle::default(), BlockStyle::default().breaking()).line_height,
-      ParleyLineHeight::MetricsRelative(1.0),
-    );
-    assert_eq!(
-      parley_style(
-        &RunStyle::default(),
-        BlockStyle {
-          word_break: WordBreak::BreakAll,
-          ..BlockStyle::default()
-        }
-        .breaking()
-      )
-      .word_break,
-      ParleyWordBreak::BreakAll,
-    );
   }
 }

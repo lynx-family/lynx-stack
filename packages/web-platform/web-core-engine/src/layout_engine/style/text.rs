@@ -114,8 +114,6 @@ style_protocol! {
     }
 }
 
-pub type TextBrush = ();
-
 #[cfg(test)]
 mod tests {
   #![allow(clippy::float_cmp)]

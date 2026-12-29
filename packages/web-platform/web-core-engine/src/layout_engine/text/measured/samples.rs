@@ -6,8 +6,9 @@
 //!
 //! [`EmSquares`] has the metrics of the Ahem test font: every character that
 //! has an advance is one em wide, 0.8 em is above the baseline and 0.2 em
-//! below, and an "x" is 0.8 em high. A character has none when it needs no glyph and is not white space,
-//! which is where a font that has the character draws nothing.
+//! below, and an "x" is 0.8 em high. A character has none when it needs no
+//! glyph and is not white space, which is where a font that has the character
+//! draws nothing.
 //!
 //! [`Kerned`] has characters of different widths and moves one pair of them,
 //! next to each other or on two sides of a space, so that a string is not as
@@ -15,12 +16,17 @@
 //! places a character after the sum of those before it, gives other numbers
 //! than one that measures.
 //!
+//! [`Arriving`] is a host whose font arrives: a test sets the width of the
+//! characters of one family, which are em squares until then.
+//!
 //! [`Counted`] counts what a measurer is asked, for the tests of how often
 //! that is.
 
 use core::cell::Cell;
 use std::rc::Rc;
 
+#[cfg(test)]
+use super::font::names_any;
 use super::font::{FontDescription, FontMetrics, TextMeasurer};
 use crate::layout_engine::text::context::needs_no_glyph;
 
@@ -111,6 +117,57 @@ impl TextMeasurer for Kerned {
 
   fn metrics(&self, font: &FontDescription) -> FontMetrics {
     em_metrics(font)
+  }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct Arriving {
+  family: &'static str,
+  ems: Rc<Cell<f32>>,
+}
+
+#[cfg(test)]
+impl Arriving {
+  pub(crate) fn new(family: &'static str) -> (Self, Rc<Cell<f32>>) {
+    let ems = Rc::new(Cell::new(1.0));
+    let arriving = Self {
+      family,
+      ems: Rc::clone(&ems),
+    };
+    (arriving, ems)
+  }
+
+  fn ems(&self, font: &FontDescription) -> f32 {
+    if names_any(&font.family, &[self.family]) {
+      self.ems.get()
+    } else {
+      1.0
+    }
+  }
+}
+
+#[cfg(test)]
+impl TextMeasurer for Arriving {
+  fn advances(&self, font: &FontDescription, strings: &[&str], advances: &mut [f32]) {
+    EmSquares.advances(font, strings, advances);
+    for advance in advances {
+      *advance *= self.ems(font);
+    }
+  }
+
+  fn metrics(&self, font: &FontDescription) -> FontMetrics {
+    let ems = self.ems(font);
+    let FontMetrics {
+      ascent,
+      descent,
+      x_height,
+    } = em_metrics(font);
+    FontMetrics {
+      ascent: ascent * ems,
+      descent: descent * ems,
+      x_height: x_height * ems,
+    }
   }
 }
 

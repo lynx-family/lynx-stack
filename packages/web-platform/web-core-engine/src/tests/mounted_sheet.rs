@@ -5,20 +5,17 @@
 //! A document author sheet that is replaced or removed through its
 //! `MountedSheet`.
 //!
-//! Two results are not what CSS says, and each is asserted as it is.
-//! CSS Animations 2 §2 has a running animation end with the last `@keyframes`
-//! rule of its name; here it goes on, because stylo does not cancel an
-//! animation whose rule is gone. A loaded face whose `@font-face` rule is gone
-//! goes on being used, because the text context gives no font back.
-//! What a changed `@keyframes` rule does is in `keyframes_change`.
+//! One result is not what CSS says, and is asserted as it is. CSS Animations 2
+//! §2 has a running animation end with the last `@keyframes` rule of its name;
+//! here it goes on, because stylo does not cancel an animation whose rule is
+//! gone. What a changed `@keyframes` rule does is in `keyframes_change`.
 
 #![allow(clippy::float_cmp, reason = "Ahem gives exact integral layout numbers")]
 
 use std::borrow::Cow;
 
-use crate::layout_engine::text::{FontBlob, FontFaceId};
 use crate::style::engine::{CssDeclaration, CssKeyframe, CssRule, MountedSheet};
-use crate::style::font_face::FontFaceSource;
+use crate::style::font_face::{FontFaceChanges, FontFaceId, FontFaceSource};
 use crate::test_common::{Doc, rgb};
 use crate::tree::document::NodeId;
 
@@ -248,133 +245,114 @@ fn a_running_animation_goes_on_when_its_keyframes_rule_is_gone() {
   );
 }
 
-const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-const ROBOTO: &[u8] = include_bytes!("../../tests/fixtures/Roboto-Regular.ttf");
-
 fn face(doc: &Doc, family: &str, file: &str) -> CssRule {
   doc.dom.build_font_face_rule(&format!(
     "font-family: {family}; src: url(https://example.com/{file})"
   ))
 }
 
-fn lettered(rules: impl FnOnce(&Doc) -> Vec<CssRule>) -> (Doc, NodeId, MountedSheet) {
-  let mut doc = Doc::with_css(
-    "page { display: flex; align-items: flex-start; width: 800px; height: 100px;
-            font-family: First, Second; font-size: 10px }",
-  );
-  doc.define_lynx_text("text");
-  let rules = rules(&doc);
-  let mounted = doc.dom.append_rules(rules);
-  let root = doc.root;
-  let label = doc.el(root, "text");
-  let run = doc.dom.create_text_node("iiii");
-  doc.dom.append_child(label, run);
-  (doc, label, mounted)
-}
-
-fn requested(doc: &mut Doc) -> Vec<(FontFaceId, String)> {
-  doc.dom.layout();
-  let requests = doc.dom.take_font_face_requests();
-  requests
+fn changes(doc: &mut Doc) -> (Vec<(FontFaceId, String)>, Vec<FontFaceId>) {
+  let FontFaceChanges { declared, removed } = doc.dom.take_font_face_changes();
+  let declared = declared
     .into_iter()
-    .map(|request| match &request.sources[..] {
-      [FontFaceSource::Url(url)] => (request.id, url.rsplit('/').next().unwrap().to_owned()),
+    .map(|face| match &face.sources[..] {
+      [FontFaceSource::Url { url, .. }] => (face.id, url.rsplit('/').next().unwrap().to_owned()),
       sources => panic!("one URL: {sources:?}"),
     })
-    .collect()
+    .collect();
+  (declared, removed)
 }
 
-fn files(requests: &[(FontFaceId, String)]) -> Vec<&str> {
-  requests.iter().map(|(_, file)| file.as_str()).collect()
+fn files(declared: &[(FontFaceId, String)]) -> Vec<&str> {
+  declared.iter().map(|(_, file)| file.as_str()).collect()
 }
 
-fn width(doc: &Doc, label: NodeId) -> f32 {
-  doc.dom.rounded_layout(label).expect("laid out").size.width
+#[test]
+fn a_declared_face_is_data_a_font_face_constructor_takes() {
+  let mut doc = Doc::new();
+  let rules = vec![
+    doc.dom.build_font_face_rule(
+      "font-family: \"My Font\"; font-weight: 100 900; font-style: oblique 10deg;
+       font-stretch: 75%; unicode-range: U+0-7F, U+4??;
+       src: local(\"My Font Regular\"), url(https://example.com/a) format(\"woff2\"),
+            url(https://example.com/b)",
+    ),
+    face(&doc, "Bare", "c"),
+    doc.dom.build_font_face_rule("font-family: Sourceless"),
+  ];
+  let _mounted = doc.dom.append_rules(rules);
+  let FontFaceChanges { declared, removed } = doc.dom.take_font_face_changes();
+  assert_eq!(removed, []);
+  let [full, bare] = &declared[..] else {
+    panic!("a face without a source is none: {declared:?}");
+  };
+  let url = |url: &str, format: Option<&str>| FontFaceSource::Url {
+    url: url.to_owned(),
+    format: format.map(str::to_owned),
+    tech: None,
+  };
+  assert_eq!(full.family, "My Font");
+  assert_eq!(
+    full.sources,
+    [
+      FontFaceSource::Local("My Font Regular".to_owned()),
+      url("https://example.com/a", Some("\"woff2\"")),
+      url("https://example.com/b", None),
+    ]
+  );
+  assert_eq!(full.weight.as_deref(), Some("100 900"));
+  assert_eq!(full.style.as_deref(), Some("oblique 10deg"));
+  assert_eq!(full.stretch.as_deref(), Some("75%"));
+  assert_eq!(full.unicode_range.as_deref(), Some("U+0-7F, U+400-4FF"));
+  assert_eq!(bare.family, "Bare");
+  assert_eq!(
+    (
+      &bare.weight,
+      &bare.style,
+      &bare.stretch,
+      &bare.unicode_range
+    ),
+    (&None, &None, &None, &None)
+  );
 }
 
 #[test]
 fn the_declared_faces_follow_the_sheet() {
-  let (mut doc, label, mounted) =
-    lettered(|doc| vec![face(doc, "First", "old"), face(doc, "Second", "second")]);
-  let old = requested(&mut doc);
-  assert_eq!(files(&old), ["old"]);
+  let mut doc = Doc::new();
+  let rules = vec![face(&doc, "First", "old"), face(&doc, "Second", "second")];
+  let mounted = doc.dom.append_rules(rules);
+  let (first, removed) = changes(&mut doc);
+  assert_eq!((files(&first), removed), (vec!["old", "second"], vec![]));
+  assert_eq!(changes(&mut doc), (vec![], vec![]), "each is reported once");
 
-  let rules = vec![face(&doc, "Second", "second")];
+  let rules = vec![face(&doc, "First", "new")];
   let mounted = doc.dom.replace_rules(mounted, rules);
-  let second = requested(&mut doc);
-  assert_eq!(
-    files(&second),
-    ["second"],
-    "the face that is gone hides no other"
-  );
-  assert_eq!(
-    doc
-      .dom
-      .register_font_face(old[0].0, FontBlob::from_static(ROBOTO)),
-    0,
-    "the file of a face that is gone comes too late"
-  );
+  let (second, mut removed) = changes(&mut doc);
+  assert_eq!(files(&second), ["new"]);
+  removed.sort_by_key(|id| id.number());
+  assert_eq!(removed, [first[0].0, first[1].0]);
 
-  let rules = vec![face(&doc, "First", "new"), face(&doc, "Second", "second")];
+  let rules = vec![face(&doc, "Third", "unseen")];
   let mounted = doc.dom.replace_rules(mounted, rules);
-  let new = requested(&mut doc);
-  assert_eq!(files(&new), ["new"]);
+  doc.dom.remove_rules(mounted);
   assert_eq!(
-    doc
-      .dom
-      .register_font_face(new[0].0, FontBlob::from_static(AHEM)),
-    1
+    changes(&mut doc),
+    (vec![], vec![second[0].0]),
+    "a face that came and went between two calls is in neither list"
   );
-  doc.dom.layout();
-  assert_eq!(width(&doc, label), 40.0);
-
-  let _mounted = doc.dom.replace_rules(mounted, Vec::new());
-  assert_eq!(files(&requested(&mut doc)), [""; 0]);
 }
 
 #[test]
 fn a_face_inside_an_at_rule_of_a_removed_sheet_is_no_longer_declared() {
-  let (mut doc, _, _card) = lettered(|doc| vec![face(doc, "Second", "second")]);
+  let mut doc = Doc::new();
+  let rules = vec![face(&doc, "Second", "second")];
+  let _card = doc.dom.append_rules(rules);
   let mounted = doc.dom.append_stylesheet(
     "@media all { @supports (color: red) {
        @font-face { font-family: First; src: url(https://example.com/first) } } }",
   );
-  assert_eq!(files(&requested(&mut doc)), ["first"]);
+  let (declared, _) = changes(&mut doc);
+  assert_eq!(files(&declared), ["second", "first"]);
   doc.dom.remove_rules(mounted);
-  assert_eq!(files(&requested(&mut doc)), ["second"]);
-}
-
-#[test]
-fn a_face_with_another_file_takes_the_place_of_the_loaded_one() {
-  let (mut doc, label, mounted) = lettered(|doc| vec![face(doc, "First", "old")]);
-  let old = requested(&mut doc);
-  doc
-    .dom
-    .register_font_face(old[0].0, FontBlob::from_static(AHEM));
-  doc.dom.layout();
-  assert_eq!(width(&doc, label), 40.0);
-
-  let rules = vec![face(&doc, "First", "new")];
-  let mounted = doc.dom.replace_rules(mounted, rules);
-  let new = requested(&mut doc);
-  assert_eq!(files(&new), ["new"]);
-  assert_eq!(
-    width(&doc, label),
-    40.0,
-    "the loaded face until the file comes"
-  );
-  doc
-    .dom
-    .register_font_face(new[0].0, FontBlob::from_static(ROBOTO));
-  doc.dom.layout();
-  let narrow = width(&doc, label);
-  assert!(narrow < 40.0, "{narrow}");
-
-  doc.dom.remove_rules(mounted);
-  doc.dom.layout();
-  assert_eq!(
-    width(&doc, label),
-    narrow,
-    "a loaded face is not given back"
-  );
+  assert_eq!(changes(&mut doc), (vec![], vec![declared[1].0]));
 }

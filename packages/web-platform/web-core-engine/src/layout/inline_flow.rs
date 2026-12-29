@@ -36,11 +36,13 @@ use crate::layout_engine::text::block::PlacedBox;
 use crate::layout_engine::text::inline::{
   InlineAtom, InlineBoxOpen, InlineEdges, InlineFlow, InlineFlowItem, InlineFlowStyle, InlineRun,
 };
+use crate::layout_engine::text::names_any;
 use crate::layout_engine::text::paragraph::{
   BreakStyle, Direction, OverflowWrap, RunStyle, VerticalAlign,
 };
 use crate::layout_engine::tree::{AvailableSpace, LayoutTree};
 use stylo::properties::ComputedValues;
+use stylo::values::computed::font::FontFamily;
 
 use crate::layout::paragraph::{
   AtomOffset, BlockBox, Collected, OutOfFlowBox, OwnedItem, Placement, TextStore,
@@ -66,9 +68,9 @@ pub(crate) struct InlineFlowStore {
   pub(crate) atoms: Vec<(NodeSlot, u32)>,
   pub(crate) out_of_flow: Vec<(NodeSlot, u32)>,
   fingerprint: u64,
-  font_generation: u64,
   verified_basis: Option<u32>,
   basis_sensitive_insets: bool,
+  aligned_by: Vec<FontFamily>,
   pub(crate) dirty: bool,
   pub(crate) rebuilds: u32,
 }
@@ -76,6 +78,14 @@ pub(crate) struct InlineFlowStore {
 impl InlineFlowStore {
   pub(crate) fn committed(&self) -> Option<&InlineFlow> {
     self.flow.has_committed().then_some(&self.flow)
+  }
+
+  pub(crate) fn fonts_changed(&mut self, families: &[&str]) -> bool {
+    self.flow.fonts_changed(families)
+      || self
+        .aligned_by
+        .iter()
+        .any(|family| names_any(family, families))
   }
 }
 
@@ -255,7 +265,6 @@ fn open_of(view: &StyleView<'_>, basis: Option<f32>) -> OwnedItem<'static> {
   };
   OwnedItem::Open {
     style: RunStyle::from_run_style(&TextRunView::from_values(view.values())),
-    breaking: breaking_of(view.values()),
     direction,
     edges: InlineEdges {
       start_margin: start.0,
@@ -348,6 +357,7 @@ struct FlowSnapshot<'tree> {
   atoms: Vec<(NodeSlot, u32)>,
   out_of_flow: Vec<(NodeSlot, u32)>,
   stamp: u64,
+  aligned_by: Vec<FontFamily>,
 }
 
 fn collect_snapshot<'tree>(
@@ -357,7 +367,7 @@ fn collect_snapshot<'tree>(
   basis: Option<f32>,
 ) -> FlowSnapshot<'tree> {
   let (mut collected, out_of_flow) = collect_flow(tree, element, basis);
-  resolve_percent_alignments(tree, state, element, &mut collected);
+  let aligned_by = resolve_percent_alignments(tree, state, element, &mut collected);
   let stamp = {
     let mut hasher = rustc_hash::FxHasher::default();
     hash_flow(&collected, &mut hasher);
@@ -379,6 +389,7 @@ fn collect_snapshot<'tree>(
     atoms,
     out_of_flow,
     stamp,
+    aligned_by,
   }
 }
 
@@ -389,11 +400,9 @@ fn refresh(
   element: NodeSlot,
   basis: Option<f32>,
 ) -> Refreshed {
-  let font_generation = state.text_context_generation();
   let basis_bits = basis.map(f32::to_bits);
   if let Some(store) = state.text_store(element).and_then(TextStore::as_flow)
     && !store.dirty
-    && store.font_generation == font_generation
     && (!store.basis_sensitive_insets || store.verified_basis == basis_bits)
   {
     #[cfg(debug_assertions)]
@@ -422,6 +431,7 @@ fn refresh(
     atoms,
     out_of_flow,
     stamp,
+    aligned_by,
   } = collect_snapshot(tree, state, element, basis);
   let style = flow_style(tree, element);
   let items = items_of(tree, &collected);
@@ -457,7 +467,6 @@ fn refresh(
       })
       .collect();
     let (context, slot) = state.text_store_parts(element);
-    let font_generation = context.generation();
     let rebuilds = slot.as_deref().map_or(0, |store| store.rebuilds() + 1);
     let flow = InlineFlow::new(context, style, &items);
     *slot = Some(Box::new(TextStore::Flow(InlineFlowStore {
@@ -467,23 +476,23 @@ fn refresh(
       atoms: atoms.clone(),
       out_of_flow: out_of_flow.clone(),
       fingerprint: stamp,
-      font_generation,
       verified_basis: basis_bits,
       basis_sensitive_insets,
+      aligned_by,
       dirty: false,
       rebuilds,
     })));
-  } else if let Some((context, store)) = context_and_store(state, element) {
-    let font_generation = context.generation();
-    if let Some(store) = store.as_flow_mut() {
-      store.flow.set_style(style);
-      store.atoms.clone_from(&atoms);
-      store.out_of_flow.clone_from(&out_of_flow);
-      store.font_generation = font_generation;
-      store.verified_basis = basis_bits;
-      store.basis_sensitive_insets = basis_sensitive_insets;
-      store.dirty = false;
-    }
+  } else if let Some(store) = state
+    .text_store_mut(element)
+    .and_then(TextStore::as_flow_mut)
+  {
+    store.flow.set_style(style);
+    store.atoms.clone_from(&atoms);
+    store.out_of_flow.clone_from(&out_of_flow);
+    store.verified_basis = basis_bits;
+    store.basis_sensitive_insets = basis_sensitive_insets;
+    store.aligned_by = aligned_by;
+    store.dirty = false;
   }
   Refreshed { atoms, out_of_flow }
 }
@@ -493,7 +502,8 @@ fn resolve_percent_alignments(
   state: &mut DocumentLayoutState,
   element: NodeSlot,
   collected: &mut [Collected<'_>],
-) {
+) -> Vec<FontFamily> {
+  let mut aligned_by = Vec::new();
   for entry in collected {
     if let OwnedItem::Atom {
       vertical_align: VerticalAlign::Percent(fraction),
@@ -507,8 +517,10 @@ fn resolve_percent_alignments(
       entry.item = OwnedItem::Atom {
         vertical_align: VerticalAlign::Length(fraction * line_height),
       };
+      aligned_by.push(style.font_family);
     }
   }
+  aligned_by
 }
 
 fn items_of<'a>(tree: &TreeArenas, collected: &'a [Collected<'_>]) -> Vec<InlineFlowItem<'a>> {
@@ -535,12 +547,10 @@ fn items_of<'a>(tree: &TreeArenas, collected: &'a [Collected<'_>]) -> Vec<Inline
       }),
       OwnedItem::Open {
         style,
-        breaking,
         direction,
         edges,
       } => InlineFlowItem::Open(InlineBoxOpen {
         style,
-        breaking: *breaking,
         direction: *direction,
         edges: *edges,
       }),
@@ -828,15 +838,13 @@ mod tests {
   #![allow(clippy::float_cmp)]
 
   use crate::layout_engine::geometry::Size;
-  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::measured::{Arriving, EmSquares, TextMeasurer};
   use crate::layout_engine::text::paragraph::LineGeometry;
   use euclid::default::Point2D;
 
   use crate::style::engine::StylesheetOrigin;
   use crate::test_common::shown_text;
   use crate::tree::document::{Document, NodeId};
-
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   impl Document {
     pub(crate) fn make_anonymous_block(&mut self, id: NodeId) {
@@ -868,7 +876,7 @@ mod tests {
 
   fn page(css: &str, text: &str) -> (Document, NodeId, NodeId) {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
-    doc.register_fonts(FontBlob::from_static(AHEM));
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(css, StylesheetOrigin::Author);
     let block = doc.create_element("anonymous");
     doc.append_child(doc.document_element().id(), block);
@@ -965,8 +973,16 @@ mod tests {
   }
 
   fn flow_page(width: f32, css: &str) -> (Document, NodeId) {
+    flow_page_measured_by(Box::new(EmSquares), width, css)
+  }
+
+  fn flow_page_measured_by(
+    measurer: Box<dyn TextMeasurer>,
+    width: f32,
+    css: &str,
+  ) -> (Document, NodeId) {
     let mut doc = Document::new(crate::tree::document::tests::device(), "page");
-    doc.register_fonts(FontBlob::from_static(AHEM));
+    doc.set_text_measurer(measurer);
     doc.add_stylesheet(
       &format!(
         "page {{ display: flex; flex-direction: column; align-items: flex-start;
@@ -1430,6 +1446,25 @@ mod tests {
   }
 
   #[test]
+  fn a_font_only_an_atom_s_percentage_alignment_reads_moves_the_atom() {
+    let (measurer, ems) = Arriving::new("Arriving");
+    let (mut doc, p) = flow_page_measured_by(
+      Box::new(measurer),
+      300.0,
+      "view { vertical-align: 50%; line-height: normal; font-family: Arriving; }",
+    );
+    text(&mut doc, p, "aa");
+    element(&mut doc, p, "view");
+    doc.layout();
+    let height = |doc: &Document| doc.inline_flow(p).expect("a flow").size().height;
+    assert_eq!(height(&doc), 27.0);
+    ems.set(2.0);
+    doc.fonts_changed(&["Arriving"]);
+    doc.layout();
+    assert_eq!(height(&doc), 32.0);
+  }
+
+  #[test]
   fn an_atom_inside_an_inline_box_is_placed() {
     let (mut doc, p) = flow_page(300.0, "span { overflow: clip; padding: 0 5px; }");
     text(&mut doc, p, "aa");
@@ -1596,7 +1631,7 @@ mod tests {
     let flow = doc.inline_flow(p).expect("a flow");
     let atoms = flow.atoms().to_vec();
     let lines = line_geometry(flow);
-    let shaped_lines = flow.display().lines().count();
+    let shaped_lines = flow.line_count();
     assert_eq!(size(&doc, wide), Size::new(100.0, 20.0));
 
     let slot = doc.live_slot(p);
@@ -1618,7 +1653,7 @@ mod tests {
     let flow = doc.inline_flow(p).expect("a flow");
     assert_eq!(flow.atoms(), atoms.as_slice());
     assert_eq!(line_geometry(flow), lines);
-    assert_eq!(flow.display().lines().count(), shaped_lines);
+    assert_eq!(flow.line_count(), shaped_lines);
     doc.layout();
     let rect = doc.bounding_client_rect(wide).expect("a rect");
     assert_eq!(
@@ -1798,7 +1833,12 @@ mod tests {
 
   #[test]
   fn inline_flow_refresh_detects_text_style_dom_and_font_mutations() {
-    let (mut doc, p) = flow_page(400.0, "p { width: 80px; } span { display: inline; }");
+    let (measurer, ems) = Arriving::new("Arriving");
+    let (mut doc, p) = flow_page_measured_by(
+      Box::new(measurer),
+      400.0,
+      "p { width: 80px; } span { display: inline; }",
+    );
     let span = element(&mut doc, p, "span");
     let run = text(&mut doc, span, "aaaa bbbb");
 
@@ -1859,252 +1899,30 @@ mod tests {
     doc.layout();
     assert_eq!(doc.text_block_rebuilds(p), Some(5));
 
-    doc.add_stylesheet(
-      "@font-face { font-family: CustomFlowAhem; src: url(\"app:///ahem.ttf\"); }
-             .custom { font-family: CustomFlowAhem; }",
-      StylesheetOrigin::Author,
-    );
     let custom = doc.create_element("p");
-    doc.set_classes(custom, "custom");
+    doc.set_inline_style(custom, "font-family: Arriving;");
     doc.append_child(doc.document_element().id(), custom);
     text(&mut doc, custom, "cccc");
     doc.layout();
-    assert_eq!(
-      doc.text_block_rebuilds(p),
-      Some(0),
-      "a sheet declaring a face relayouts all text once"
-    );
-    let requests = doc.take_font_face_requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].family, "CustomFlowAhem");
-    doc.set_text_node_data(run, "aaaa cccc");
-    doc.layout();
-    assert_eq!(doc.text_block_rebuilds(p), Some(1));
-    let generation = doc.layout_state().text_context_generation();
+    assert_eq!(doc.text_block_rebuilds(p), Some(5));
 
-    assert_eq!(
-      doc.register_font_face(requests[0].id, FontBlob::from_static(AHEM)),
-      1
-    );
-    assert_ne!(doc.layout_state().text_context_generation(), generation);
+    ems.set(2.0);
+    doc.fonts_changed(&["arriving"]);
     assert_eq!(doc.layout_cache_is_empty(p), Some(false));
     assert_eq!(doc.layout_cache_is_empty(custom), Some(true));
     doc.layout();
     assert_eq!(
       doc.text_block_rebuilds(p),
-      Some(1),
-      "a paragraph that never waited for the face keeps its shaping"
+      Some(5),
+      "a paragraph that does not name the font keeps its lines"
     );
     assert_eq!(doc.text_block_rebuilds(custom), Some(0));
-    assert_eq!(doc.take_font_face_requests(), []);
-  }
+    assert_eq!(doc.inline_flow(custom).unwrap().size().width, 80.0);
 
-  fn requesting_page(locale: &str) -> (Document, NodeId) {
-    let (mut doc, p) = flow_page(400.0, "");
-    let mut context = crate::layout_engine::text::TextContext::new();
-    assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-    assert!(context.set_locale(locale));
-    context.request_fallbacks();
-    doc.layout_state_mut().text_context = Some(Box::new(context));
-    doc.invalidate_layout_all();
-    (doc, p)
-  }
-
-  fn fallback_requests(doc: &mut Document) -> Vec<(Vec<String>, bool, Option<String>)> {
-    doc
-      .take_fallback_font_requests()
-      .iter()
-      .map(|request| {
-        (
-          request.scripts().map(str::to_owned).collect(),
-          request.bold(),
-          request.locale().map(str::to_owned),
-        )
-      })
-      .collect()
-  }
-
-  #[test]
-  fn a_fallback_answer_relayouts_only_the_paragraphs_that_missed_its_scripts() {
-    const ROBOTO: &[u8] = include_bytes!("../../tests/fixtures/Roboto-Regular.ttf");
-    let (mut doc, latin) = requesting_page("uk");
-    text(&mut doc, latin, "aaaa");
-    let page = doc.document_element().id();
-    let cyrillic = element(&mut doc, page, "p");
-    text(&mut doc, cyrillic, "бв");
-    let thai = element(&mut doc, page, "p");
-    text(&mut doc, thai, "กข");
+    ems.set(1.0);
+    doc.fonts_changed(&[]);
+    assert_eq!(doc.layout_cache_is_empty(p), Some(true));
     doc.layout();
-    let width = |doc: &Document, p| doc.inline_flow(p).expect("a flow").size().width;
-    let missing = width(&doc, cyrillic);
-    let thai_width = width(&doc, thai);
-
-    assert_eq!(doc.take_font_face_requests(), []);
-    let requests = doc.take_fallback_font_requests();
-    assert_eq!(requests.len(), 1, "one request per weight class");
-    assert_eq!(requests[0].scripts().collect::<Vec<_>>(), ["Cyrl", "Thai"]);
-    assert!(!requests[0].bold());
-    assert_eq!(requests[0].locale(), Some("uk"));
-    let generation = doc.layout_state().text_context_generation();
-
-    assert_eq!(
-      doc.answer_fallback_fonts(&requests[0], vec![FontBlob::from_static(ROBOTO)]),
-      1
-    );
-    assert_ne!(doc.layout_state().text_context_generation(), generation);
-    assert_eq!(doc.layout_cache_is_empty(latin), Some(false));
-    assert_eq!(doc.layout_cache_is_empty(cyrillic), Some(true));
-    assert_eq!(
-      doc.layout_cache_is_empty(thai),
-      Some(true),
-      "one answer wakes the waiters of every script it closes"
-    );
-    doc.layout();
-    assert_eq!(
-      doc.text_block_rebuilds(latin),
-      Some(0),
-      "a paragraph that missed nothing keeps its shaping"
-    );
-    assert!(
-      (width(&doc, cyrillic) - missing).abs() > 1.0,
-      "the answered font sets the Cyrillic text"
-    );
-    assert_eq!(width(&doc, thai), thai_width);
-    assert_eq!(fallback_requests(&mut doc), []);
-  }
-
-  #[test]
-  fn han_and_kana_in_one_paragraph_ask_once_per_weight() {
-    let (mut doc, p) = requesting_page("ja");
-    text(&mut doc, p, "今日はひらがな");
-    let bold = element(&mut doc, p, "span");
-    doc.set_inline_style(bold, "font-weight: 700;");
-    text(&mut doc, bold, "明日");
-    doc.layout();
-
-    let requests = doc.take_fallback_font_requests();
-    let ja = Some("ja".to_owned());
-    assert_eq!(
-      requests
-        .iter()
-        .map(|request| (
-          request.scripts().map(str::to_owned).collect::<Vec<_>>(),
-          request.bold(),
-          request.locale().map(str::to_owned)
-        ))
-        .collect::<Vec<_>>(),
-      [
-        (
-          vec!["Hani".to_owned(), "Hira".to_owned()],
-          false,
-          ja.clone()
-        ),
-        (vec!["Hani".to_owned()], true, ja),
-      ]
-    );
-
-    for request in &requests {
-      assert_eq!(doc.answer_fallback_fonts(request, Vec::new()), 0);
-    }
-    assert_eq!(
-      doc.layout_cache_is_empty(p),
-      Some(false),
-      "an empty answer relayouts nothing"
-    );
-    doc.set_text_node_data(
-      doc
-        .get(p)
-        .expect("the paragraph")
-        .first_child()
-        .expect("its text")
-        .id(),
-      "明日はかたかな",
-    );
-    doc.layout();
-    assert_eq!(
-      fallback_requests(&mut doc),
-      [],
-      "answered scripts are not asked again"
-    );
-  }
-
-  const EMOJI: &[u8] = include_bytes!("../../tests/fixtures/NotoColorEmoji-Subset.ttf");
-
-  #[test]
-  fn an_emoji_request_names_its_characters_and_its_answer_relayouts_the_waiters() {
-    let (mut doc, latin) = requesting_page("en");
-    text(&mut doc, latin, "aaaa");
-    let page = doc.document_element().id();
-    let emoji = element(&mut doc, page, "p");
-    text(&mut doc, emoji, "a\u{2705}");
-    let bold = element(&mut doc, page, "p");
-    doc.set_inline_style(bold, "font-weight: 700;");
-    text(&mut doc, bold, "\u{1F440}");
-    doc.layout();
-    let width = |doc: &Document, p| doc.inline_flow(p).expect("a flow").size().width;
-    let missing = width(&doc, emoji);
-
-    let requests = doc.take_fallback_font_requests();
-    assert_eq!(requests.len(), 1, "one emoji request whatever the weight");
-    assert!(requests[0].is_emoji());
-    assert_eq!(requests[0].scripts().collect::<Vec<_>>(), ["Zsye"]);
-    assert!(!requests[0].bold());
-    assert_eq!(requests[0].characters(), "\u{2705}\u{1F440}");
-    assert_eq!(requests[0].locale(), Some("en"));
-
-    assert_eq!(
-      doc.answer_fallback_fonts(&requests[0], vec![FontBlob::from_static(EMOJI)]),
-      1
-    );
-    assert_eq!(doc.layout_cache_is_empty(latin), Some(false));
-    assert_eq!(doc.layout_cache_is_empty(emoji), Some(true));
-    assert_eq!(doc.layout_cache_is_empty(bold), Some(true));
-    doc.layout();
-    assert_eq!(
-      doc.text_block_rebuilds(latin),
-      Some(0),
-      "a paragraph that missed no emoji keeps its shaping"
-    );
-    assert!(
-      (width(&doc, emoji) - missing).abs() > 1.0,
-      "the answered font sets the emoji"
-    );
-    assert_eq!(fallback_requests(&mut doc), []);
-  }
-
-  #[test]
-  fn an_empty_emoji_answer_relayouts_the_waiters_and_asks_again_for_the_rest() {
-    let (mut doc, first) = requesting_page("en");
-    text(&mut doc, first, "\u{2705}");
-    doc.layout();
-    let asked = doc.take_fallback_font_requests();
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0].characters(), "\u{2705}");
-
-    let page = doc.document_element().id();
-    let second = element(&mut doc, page, "p");
-    text(&mut doc, second, "\u{1F440}");
-    doc.layout();
-    let held = doc.take_fallback_font_requests();
-    assert_eq!(held.len(), 1);
-    assert_eq!(held[0].characters(), "\u{1F440}");
-
-    assert_eq!(doc.answer_fallback_fonts(&asked[0], Vec::new()), 0);
-    assert_eq!(
-      doc.layout_cache_is_empty(first),
-      Some(true),
-      "an empty emoji answer still wakes its waiters"
-    );
-    assert_eq!(doc.layout_cache_is_empty(second), Some(true));
-    doc.layout();
-    let again = doc.take_fallback_font_requests();
-    assert_eq!(
-      again
-        .iter()
-        .map(crate::style::font_face::FallbackFontRequest::characters)
-        .collect::<Vec<_>>(),
-      ["\u{1F440}"],
-      "the answered character is final and the other pending one is asked again"
-    );
+    assert_eq!(doc.inline_flow(custom).unwrap().size().width, 40.0);
   }
 }

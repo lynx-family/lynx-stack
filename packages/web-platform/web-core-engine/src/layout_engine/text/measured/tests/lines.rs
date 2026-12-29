@@ -306,7 +306,10 @@ fn a_run_ends_where_the_style_changes() {
     .lines
     .items(0)
     .iter()
-    .map(|item| laid.paragraph.content().styles[item.style().unwrap() as usize].source)
+    .map(|item| match item.kind {
+      ItemKind::Text { style } => laid.paragraph.content().styles[style as usize].source,
+      _ => panic!("a run: {item:?}"),
+    })
     .collect();
   assert_eq!(styles, [0, 1]);
 }

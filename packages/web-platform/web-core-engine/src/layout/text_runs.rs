@@ -4,13 +4,15 @@
 
 //! A committed paragraph read as lines of positioned runs, for an owner that
 //! draws text itself from what layout decided: which characters each line
-//! sets, where, in which face, and which element's computed style colours
+//! sets, where, at which font size, and which element's computed style colours
 //! them.
 //!
 //! The lines and items are read from the committed paragraph
-//! (`PaintedParagraph`) and its parley items. Coordinates are moved from the
-//! paragraph's own origin, the content box, to the element's border box by
-//! the rounded border and padding.
+//! (`PaintedParagraph`). Coordinates are moved from the paragraph's own
+//! origin, the content box, to the element's border box by the rounded border
+//! and padding. A run whose characters show nothing (white space, controls,
+//! default ignorable characters) is not an item: it moves what follows it and
+//! draws nothing.
 //!
 //! A run's element is the one around the run's text; for the
 //! inline-truncation content it is that content's own element, and for an
@@ -37,8 +39,9 @@
 //! a run's text whose width only its advance has.
 
 use crate::layout_engine::text::block::{PlacedBox, SourceItem};
+use crate::layout_engine::text::needs_no_glyph;
 use crate::layout_engine::text::paragraph::{
-  Direction, LineItem, ParagraphLines, RunFont, TextLine,
+  Direction, LineItem, LineRun, ParagraphLines, TextLine,
 };
 use euclid::default::{Point2D, Rect, Size2D};
 use smallvec::SmallVec;
@@ -85,7 +88,9 @@ pub struct LaidOutRun<'t> {
   pub baseline: f32,
   pub text: &'t str,
   pub direction: Direction,
-  pub font: RunFont<'t>,
+  pub font_size: f32,
+  pub ascent: f32,
+  pub descent: f32,
   pub node: NodeId,
   pub color_node: NodeId,
   pub role: RunRole,
@@ -112,7 +117,7 @@ impl Document {
     }
     let mut nested: SmallVec<[(usize, NodeId); 2]> = SmallVec::new();
     for index in 0..paragraph.style_count() {
-      let source = paragraph.source_of(u16::try_from(index).unwrap_or(u16::MAX));
+      let source = paragraph.source_of(u32::try_from(index).expect("a style index fits u32"));
       if converts_tail && matches!(source, SourceItem::Ellipsis { .. }) {
         continue;
       }
@@ -163,6 +168,10 @@ impl Document {
   }
 }
 
+pub(super) fn shows_nothing(run: &LineRun<'_>) -> bool {
+  run.text().chars().all(needs_no_glyph)
+}
+
 impl LaidOutText<'_> {
   #[must_use]
   pub const fn content_origin(&self) -> Point2D<f32> {
@@ -196,20 +205,16 @@ impl LaidOutText<'_> {
     }))
   }
 
-  fn run<'t>(
-    &'t self,
-    run: &crate::layout_engine::text::paragraph::LineRun<'t>,
-  ) -> Option<LaidOutRun<'t>> {
-    let style_index = run.style_index();
-    if !self.paragraph.draws(style_index) || run.glyph_run().glyphs().next().is_none() {
+  fn run<'t>(&'t self, run: &LineRun<'t>) -> Option<LaidOutRun<'t>> {
+    if shows_nothing(run) {
       return None;
     }
-    let source = self.paragraph.source_of(style_index);
+    let source = self.paragraph.source_of(run.style_index());
     let node = self.paragraph.source_node(source).unwrap_or(self.element);
     let role = match source {
       SourceItem::Ellipsis { .. } => RunRole::Ellipsis,
       SourceItem::Truncation(_) => RunRole::Truncation,
-      SourceItem::Content(_) | SourceItem::Strut => RunRole::Content,
+      SourceItem::Content(_) => RunRole::Content,
     };
     Some(LaidOutRun {
       x: self.origin.x + run.x(),
@@ -221,7 +226,9 @@ impl LaidOutText<'_> {
       } else {
         Direction::Ltr
       },
-      font: run.font(),
+      font_size: run.font_size(),
+      ascent: run.ascent(),
+      descent: run.descent(),
       node,
       color_node: if role == RunRole::Ellipsis && self.converts_tail {
         self.element
@@ -317,14 +324,9 @@ impl core::fmt::Debug for LaidOutLine<'_> {
 
 #[cfg(test)]
 mod tests {
-  use crate::layout_engine::text::FontBlob;
-
   use super::*;
+  use crate::layout_engine::text::measured::EmSquares;
   use crate::style::engine::StylesheetOrigin;
-
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-  const ROBOTO: &[u8] = include_bytes!("../../tests/fixtures/Roboto-Regular.ttf");
-  const EMOJI: &[u8] = include_bytes!("../../tests/fixtures/NotoColorEmoji-Subset.ttf");
 
   #[derive(Debug, PartialEq)]
   enum Seen {
@@ -358,7 +360,7 @@ mod tests {
     crate::test_common::define_lynx_text(&mut doc, "text");
     crate::test_common::define_lynx_text(&mut doc, "inline-text");
     crate::test_common::define_lynx_text(&mut doc, "inline-truncation");
-    doc.register_fonts(FontBlob::from_static(AHEM));
+    doc.set_text_measurer(Box::new(EmSquares));
     doc.add_stylesheet(
             r#"@property --lynx-text-maxline { syntax: "<integer>"; inherits: false; initial-value: 0; }
                @property --lynx-text-maxlength { syntax: "<integer>"; inherits: false; initial-value: -1; }
@@ -429,7 +431,7 @@ mod tests {
               node: run.node,
               color_node: run.color_node,
               role: run.role,
-              size: run.font.size(),
+              size: run.font_size,
             },
             LaidOutItem::Box(placed) => Seen::Box {
               node: placed.node,
@@ -491,8 +493,7 @@ mod tests {
 
   #[test]
   fn an_offset_in_a_run_is_a_unit_of_the_source() {
-    let mut doc = document("text { font-family: Ahem, \"Noto Color Emoji\"; }");
-    assert_eq!(doc.register_fonts(FontBlob::from_static(EMOJI)), 1);
+    let mut doc = document("");
     let wrapped = root_text(&mut doc, "width: 30px", "ab   c\u{1F440}e");
     let cut = root_text(
       &mut doc,
@@ -529,36 +530,13 @@ mod tests {
       units(wrapped),
       expected(&[
         ("ab   ", &[0, 1, 2, 3, 4, 5]),
-        ("c", &[5, 6]),
-        ("\u{1F440}", &[6, 6, 8]),
-        ("e", &[8, 9]),
+        ("c\u{1F440}e", &[5, 6, 6, 8, 9]),
       ])
     );
     assert_eq!(
       units(cut),
       expected(&[("abc", &[0, 1, 2, 3]), ("...", &[3, 3, 3, 3])])
     );
-  }
-
-  #[test]
-  fn a_face_registered_under_a_chosen_family_sets_that_family() {
-    let mut doc = Document::new(crate::tree::document::tests::device(), "page");
-    crate::test_common::define_lynx_text(&mut doc, "text");
-    let blob = FontBlob::from_static(AHEM);
-    let id = blob.id();
-    assert_eq!(doc.register_fonts_as(blob, "Chosen Name"), 1);
-    doc.add_stylesheet(
-      "text { font-family: \"Chosen Name\"; font-size: 10px; }",
-      StylesheetOrigin::Author,
-    );
-    let text = root_text(&mut doc, "", "abc");
-    doc.layout();
-    let laid_out = doc.laid_out_text(text).expect("a committed paragraph");
-    let line = laid_out.lines().next().expect("one line");
-    let Some(LaidOutItem::Run(run)) = line.items().next() else {
-      panic!("a run");
-    };
-    assert_eq!((run.advance, run.font.blob_id()), (30.0, id));
   }
 
   #[test]
@@ -792,29 +770,6 @@ mod tests {
   }
 
   #[test]
-  fn a_fallback_glyph_names_the_face_that_supplied_it() {
-    let mut doc = document("text { font-family: Ahem, Roboto; }");
-    let roboto = FontBlob::from_static(ROBOTO);
-    doc.register_fonts(roboto.clone());
-    let text = root_text(&mut doc, "", "a\u{416}");
-    doc.layout();
-    let laid_out = doc.laid_out_text(text).expect("committed");
-    let line = laid_out.lines().next().expect("one line");
-    let faces: Vec<(String, u64)> = line
-      .items()
-      .filter_map(|item| match item {
-        LaidOutItem::Run(run) => Some((run.text.to_owned(), run.font.blob_id())),
-        LaidOutItem::Box(_) => None,
-      })
-      .collect();
-    let ahem = FontBlob::from_static(AHEM).id();
-    assert_eq!(
-      faces,
-      [("a".to_owned(), ahem), ("\u{416}".to_owned(), roboto.id())]
-    );
-  }
-
-  #[test]
   fn the_reader_needs_layout_only() {
     let mut doc = document("");
     let text = root_text(&mut doc, "", "abc");
@@ -878,25 +833,6 @@ mod tests {
     let lines = read(&doc, block);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].items, [run(0.0, 20.0, 16.0, "aa", small)]);
-  }
-
-  #[test]
-  fn a_ligature_splits_no_run_and_loses_no_character() {
-    let mut doc = document("text { font-family: Roboto; } inline-text { font-size: 20px; }");
-    doc.register_fonts(FontBlob::from_static(ROBOTO));
-    let text = root_text(&mut doc, "", "fi fl");
-    let inner = text_with(&mut doc, text, "inline-text", "ffi");
-    doc.layout();
-    let lines = read(&doc, text);
-    let shown: Vec<(&str, NodeId)> = lines[0]
-      .items
-      .iter()
-      .filter_map(|item| match item {
-        Seen::Run { text, node, .. } => Some((text.as_str(), *node)),
-        Seen::Box { .. } => None,
-      })
-      .collect();
-    assert_eq!(shown, [("fi fl", text), ("ffi", inner)]);
   }
   #[test]
   fn a_gradient_color_names_the_box_it_is_painted_over() {

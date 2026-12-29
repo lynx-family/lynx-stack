@@ -2,10 +2,10 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Lynx text-block layout conformance tests, on Ahem geometry.
+//! Lynx text-block layout conformance tests, on em squares.
 //!
-//! Ahem at `font_size` 10: every glyph (periods and spaces included) advances
-//! 10px, ascent 8, descent 2, so a text-only line is 10 tall with its
+//! `EmSquares` at `font_size` 10: every character (periods and spaces included)
+//! is 10px wide, ascent 8, descent 2, so a text-only line is 10 tall with its
 //! baseline at 8.
 
 use stylo::Atom;
@@ -14,15 +14,15 @@ use stylo::values::computed::font::{
 };
 
 use crate::layout_engine::geometry::{Point, Rect, Size};
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::block::{
   BlockConstraint, BlockStyle, InlineBoxSpec, InlineItem, PlacedBox, RunStyle, SourceItem,
   TextAlign, TextBlock, TextOverflow, TextRunItem, TextSecurity, TextWrap, VerticalAlign,
   WhiteSpaceCollapse,
 };
-use crate::layout_engine::text::paragraph::Direction;
-use crate::layout_engine::text::{FontBlob, TextContext};
+use crate::layout_engine::text::measured::EmSquares;
+use crate::layout_engine::text::paragraph::{Direction, LineItem};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 const EPSILON: f32 = 0.01;
 
 fn assert_close(actual: f32, expected: f32) {
@@ -33,9 +33,7 @@ fn assert_close(actual: f32, expected: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::new();
-  assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-  context
+  TextContext::new(Box::new(EmSquares))
 }
 
 fn ahem_family() -> FontFamily {
@@ -271,8 +269,7 @@ fn maxline_ellipsis_backs_off_three_units_and_appends_dots() {
   assert_eq!(lines[1].ellipsis_count, 3);
   assert_close(block.size().height, 20.0);
   assert_close(block.line_advance(1), 40.0);
-  let display = block.display();
-  let styles = 0..u16::try_from(display.styles().len()).expect("fits");
+  let styles = 0..u32::try_from(block.style_count()).expect("fits");
   assert!(
     styles
       .clone()
@@ -715,8 +712,7 @@ fn truncation_content_reserves_its_width_on_the_cut_line() {
   assert!(block.truncation_visible());
   assert_eq!(block.lines()[1].ellipsis_count, 2);
   assert_close(block.line_advance(1), 40.0);
-  let display = block.display();
-  let styles = 0..u16::try_from(display.styles().len()).expect("fits");
+  let styles = 0..u32::try_from(block.style_count()).expect("fits");
   assert!(
     styles
       .clone()
@@ -752,8 +748,7 @@ fn truncation_content_wider_than_the_container_is_hidden() {
   let lines = block.lines();
   assert_eq!(lines.len(), 2);
   assert_eq!(lines[1].ellipsis_count, 4);
-  let display = block.display();
-  let styles = 0..u16::try_from(display.styles().len()).expect("fits");
+  let styles = 0..u32::try_from(block.style_count()).expect("fits");
   assert!(
     styles
       .clone()
@@ -829,8 +824,7 @@ fn clip_cuts_at_the_line_end_without_dots() {
   assert_eq!(lines.len(), 2);
   assert_eq!(lines[1].ellipsis_count, 0);
   assert_eq!((lines[1].source_start, lines[1].source_end), (5, 9));
-  let display = block.display();
-  let styles = 0..u16::try_from(display.styles().len()).expect("fits");
+  let styles = 0..u32::try_from(block.style_count()).expect("fits");
   assert!(
     styles
       .clone()
@@ -851,20 +845,23 @@ fn justify_stretches_every_line_but_the_last() {
 
   let lines = block.lines();
   assert_eq!(lines.len(), 2);
-  assert_close(right_edge(block.display(), 0), 60.0);
-  assert_close(right_edge(block.display(), 1), 30.0);
+  assert_close(run_edges(&block, 0).1, 60.0);
+  assert_close(run_edges(&block, 1).1, 30.0);
 }
 
-fn right_edge(layout: &parley::Layout<()>, line: usize) -> f32 {
-  layout
-    .get(line)
+fn run_edges(block: &TextBlock, line: usize) -> (f32, f32) {
+  block
+    .laid_out()
+    .lines()
+    .nth(line)
     .expect("line exists")
     .items()
     .filter_map(|item| match item {
-      parley::PositionedLayoutItem::GlyphRun(run) => Some(run.offset() + run.advance()),
-      parley::PositionedLayoutItem::InlineBox(_) => None,
+      LineItem::Run(run) => Some((run.x(), run.x() + run.advance())),
+      LineItem::Box(_) => None,
     })
-    .fold(0.0f32, f32::max)
+    .reduce(|(left, right), (start, end)| (left.min(start), right.max(end)))
+    .expect("a run")
 }
 
 #[test]
@@ -891,8 +888,7 @@ fn start_and_end_resolve_against_the_declared_direction_on_ascii_text() {
       None,
       Some(100.0),
     );
-    let metrics = *block.display().get(0).expect("one line").metrics();
-    assert_close(metrics.offset, expected_offset);
+    assert_close(run_edges(&block, 0).0, expected_offset);
   }
 }
 
@@ -973,9 +969,8 @@ fn text_indent_shifts_and_shortens_the_first_line_only() {
     BlockConstraint::new(Some(50.0), 10.0),
   );
 
-  let display = block.display();
-  assert_close(display.get(0).expect("first").metrics().offset, 10.0);
-  assert_close(display.get(1).expect("second").metrics().offset, 0.0);
+  assert_close(run_edges(&block, 0).0, 10.0);
+  assert_close(run_edges(&block, 1).0, 0.0);
 }
 
 #[test]
@@ -1457,12 +1452,6 @@ fn an_empty_block_that_keeps_a_strut_line_lays_out_one_empty_line() {
           assert_eq!(block.last_baseline(), Some(15.0));
           assert!(!block.truncated());
           assert_eq!(block.boxes(), []);
-          for index in 0..block.style_count() {
-            assert_eq!(
-              block.source_of(u16::try_from(index).unwrap()),
-              SourceItem::Strut
-            );
-          }
           assert_eq!(
             block.range_boxes(0, 0),
             Some(vec![Rect::new(Point::new(0.0, 0.0), Size::new(0.0, 24.0))])
@@ -1510,12 +1499,8 @@ fn the_empty_strut_line_aligns_as_a_zero_wide_line() {
       ..BlockStyle::default()
     };
     let block = laid_out(&mut context, style, &[], None, Some(190.0));
-    let layout = block.display();
-    let line = layout.get(0).expect("the one line");
-    assert_close(line.metrics().offset, expected);
-    let caret = parley::Cursor::from_byte_index(layout, 0, parley::Affinity::Downstream)
-      .geometry(layout, 1.0);
-    assert!((caret.x0 - f64::from(expected)).abs() <= f64::from(EPSILON));
+    let lines: Vec<f32> = block.laid_out().lines().map(|line| line.offset()).collect();
+    assert_eq!(lines, [expected]);
     assert_close(block.size().width, 0.0);
   }
 }
@@ -1589,7 +1574,7 @@ fn the_paragraph_direction_is_detected_from_the_content() {
     None,
     Some(100.0),
   );
-  assert!(hebrew.display().is_rtl());
+  assert!(hebrew.is_rtl());
 
   let ascii = laid_out(
     &mut context,
@@ -1598,7 +1583,7 @@ fn the_paragraph_direction_is_detected_from_the_content() {
     None,
     Some(100.0),
   );
-  assert!(!ascii.display().is_rtl());
+  assert!(!ascii.is_rtl());
 
   let left = laid_out(
     &mut context,
@@ -1622,8 +1607,8 @@ fn the_paragraph_direction_is_detected_from_the_content() {
     None,
     Some(100.0),
   );
-  let left_offset = left.display().get(0).expect("one line").metrics().offset;
-  let right_offset = right.display().get(0).expect("one line").metrics().offset;
+  let left_offset = run_edges(&left, 0).0;
+  let right_offset = run_edges(&right, 0).0;
   assert_close(left_offset, 0.0);
   assert!(
     right_offset > left_offset + 20.0,
@@ -1687,8 +1672,7 @@ fn a_maxlength_cut_on_a_wrapped_box_keeps_the_dots() {
   assert_hidden(&block, 5);
   assert_eq!(shown_lines(&block), ["aa", "..", "."]);
   assert_eq!(reported_lines(&block), [(0, 2, 0), (2, 2, 0), (2, 2, 0)]);
-  let display = block.display();
-  let styles = 0..u16::try_from(display.styles().len()).expect("fits");
+  let styles = 0..u32::try_from(block.style_count()).expect("fits");
   assert!(
     styles
       .clone()
@@ -1765,7 +1749,7 @@ fn a_remembered_constraint_costs_no_break() {
   assert_eq!(
     block.break_count(),
     after_first,
-    "a repeat of a remembered constraint must not re-enter parley"
+    "a repeat of a remembered constraint breaks nothing again"
   );
 }
 
@@ -2185,12 +2169,9 @@ fn an_atomic_box_is_its_object_in_the_offset_map() {
   assert_eq!(map.source_len(), 5);
   assert!(!map.truncated());
   assert_eq!(map.cut_byte(), 7, "the text and the box's object");
-  let layout = block.display();
   for (unit, byte) in [(0, 0), (1, 1), (2, 2), (3, 5), (4, 6)] {
     assert_eq!(map.unit_to_byte(unit), Some(byte), "unit {unit}");
     assert_eq!(map.byte_to_unit(byte), unit, "byte {byte}");
-    let cluster = parley::Cluster::from_byte_index(layout, byte).expect("a cluster");
-    assert_eq!(cluster.text_range().start, byte, "unit {unit}");
   }
   assert_eq!(map.unit_to_byte_or_end(5), Some(7));
   assert_eq!(map.byte_to_unit(3), 2);
@@ -2344,218 +2325,10 @@ fn a_wrapped_line_whose_space_hangs_aligns_at_the_exact_width() {
     None,
     Some(50.0),
   );
-  let line = block.display().get(0).expect("a line");
-  assert_eq!(line.metrics().hanging_advance.to_bits(), 10.0_f32.to_bits());
-  assert_eq!(line.metrics().offset.to_bits(), 0.0_f32.to_bits());
-}
-
-mod host_fonts {
-  use parley::fontique::Script;
-  use stylo::values::computed::FontWeight;
-
-  use super::*;
-  use crate::layout_engine::text::FontRequest;
-  use crate::layout_engine::text::paragraph::LineItem;
-
-  #[test]
-  fn a_covering_fallback_font_sets_the_emoji_it_has() {
-    let mut context = text_context();
-    let roboto =
-      FontBlob::from_static(include_bytes!("../../../tests/fixtures/Roboto-Regular.ttf"));
-    let emoji = FontBlob::from_static(include_bytes!(
-      "../../../tests/fixtures/NotoColorEmoji-Subset.ttf"
-    ));
-    context.register_fonts(roboto);
-    context.request_fallbacks();
-    context.register_covering_fallback_fonts(emoji);
-    let style = RunStyle {
-      font_family: named_family("Roboto"),
-      font_size: 20.0,
-      ..RunStyle::default()
-    };
-    let items = [run(&style, "✅")];
-    let block = laid_out(&mut context, BlockStyle::default(), &items, None, None);
-    assert!(block.size().width > 24.0, "{}", block.size().width);
-    assert_eq!(context.take_emoji_requests(), "");
-  }
-
-  fn a_box_for_every_character() -> FontBlob {
-    const BOX: u32 = 58;
-    let long = |values: &[u32]| -> Vec<u8> {
-      values
-        .iter()
-        .flat_map(|value| value.to_be_bytes())
-        .collect()
-    };
-    let ranges = [
-      [0x21, 0x1FFF, BOX],
-      [0x2100, 0x2FFF, BOX],
-      [0x3001, 0xD7FF, BOX],
-      [0x1_0000, 0x10_FFFF, BOX],
-    ]
-    .concat();
-    let cmap = long(&[1, 0x0003_000A, 12, 0x000D_0000, 16 + 48, 0, 4])
-      .into_iter()
-      .chain(long(&ranges))
-      .collect::<Vec<_>>();
-    let mut font = AHEM.to_vec();
-    let record = font
-      .windows(4)
-      .position(|tag| tag == b"cmap")
-      .expect("Ahem has a cmap");
-    font.resize(font.len().next_multiple_of(4), 0);
-    let place = long(&[
-      u32::try_from(font.len()).expect("a small font"),
-      u32::try_from(cmap.len()).expect("a small font"),
-    ]);
-    font[record + 8..record + 16].copy_from_slice(&place);
-    font.extend(cmap);
-    FontBlob::new(font)
-  }
-
-  fn runs_of(block: &TextBlock) -> Vec<(String, f32, u64)> {
-    let lines = block.laid_out();
-    lines
-      .lines()
-      .flat_map(|line| {
-        line
-          .items()
-          .filter_map(|item| match item {
-            LineItem::Run(run) => {
-              Some((run.text().to_owned(), run.advance(), run.font().blob_id()))
-            }
-            LineItem::Box(_) => None,
-          })
-          .collect::<Vec<_>>()
-      })
-      .collect()
-  }
-
-  fn roboto_style(font_weight: f32) -> RunStyle {
-    RunStyle {
-      font_family: named_family("Roboto"),
-      font_size: 20.0,
-      font_weight: FontWeight::from_float(font_weight),
-      ..RunStyle::default()
-    }
-  }
-
-  fn roboto_with_a_last_resort() -> (TextContext, u64, u64) {
-    let mut context = TextContext::new();
-    let roboto =
-      FontBlob::from_static(include_bytes!("../../../tests/fixtures/Roboto-Regular.ttf"));
-    let boxes = a_box_for_every_character();
-    let ids = (roboto.id(), boxes.id());
-    assert_ne!(context.register_fonts(roboto), 0);
-    context.request_fallbacks();
-    assert_eq!(context.register_last_resort_font(boxes), 1);
-    (context, ids.0, ids.1)
-  }
-
-  fn set(context: &mut TextContext, text: &str, font_weight: f32) -> Vec<(String, f32, u64)> {
-    let style = roboto_style(font_weight);
-    let items = [run(&style, text)];
-    runs_of(&laid_out(
-      context,
-      BlockStyle::default(),
-      &items,
-      None,
-      None,
-    ))
-  }
-
-  #[test]
-  fn a_character_no_font_covers_is_set_in_the_last_resort() {
-    let (mut context, roboto, boxes) = roboto_with_a_last_resort();
-    for (text, advance) in [
-      ("渲染引擎", 80.0),
-      ("한국어", 60.0),
-      ("مرحبا", 100.0),
-      ("สวย", 60.0),
-      ("★", 20.0),
-      ("\u{1F600}", 20.0),
-      ("\u{10330}", 20.0),
-    ] {
-      for weight in [400.0, 700.0] {
-        let runs = set(&mut context, text, weight);
-        let [(set, width, font)] = &runs[..] else {
-          panic!("{text}: {runs:?}");
-        };
-        assert_eq!((set.as_str(), *font), (text, boxes));
-        assert_close(*width, advance);
-      }
-    }
-
-    let runs = set(&mut context, "ab渲c", 400.0);
-    let fonts: Vec<_> = runs
-      .iter()
-      .map(|(text, _, font)| (text.as_str(), *font))
-      .collect();
-    assert_eq!(fonts, [("ab", roboto), ("渲", boxes), ("c", roboto)]);
-    let alone = set(&mut context, "ab", 400.0);
-    assert_close(runs[0].1, alone[0].1);
-  }
-
-  #[test]
-  fn a_mark_without_a_font_leaves_its_letter_in_the_font_that_has_it() {
-    let (mut context, roboto, _) = roboto_with_a_last_resort();
-    let runs = set(&mut context, "e\u{0E34}", 400.0);
-    assert!(runs.iter().all(|(_, _, font)| *font == roboto), "{runs:?}");
-  }
-
-  #[test]
-  fn the_last_resort_is_no_answer_and_ends_when_one_comes() {
-    let (mut context, _, boxes) = roboto_with_a_last_resort();
-    let han = Script::from_bytes(*b"Hani");
-    let request = FontRequest::Fallback {
-      script: han,
-      bold: false,
-    };
-    assert_eq!(set(&mut context, "水火", 400.0)[0].2, boxes);
-    assert_eq!(context.take_fallback_requests(), [(han, false)]);
-    assert_eq!(context.take_font_waits(), [request]);
-    assert_eq!(set(&mut context, "\u{2705}", 400.0)[0].2, boxes);
-    assert_eq!(context.take_emoji_requests(), "\u{2705}");
-    assert_eq!(context.take_font_waits(), [FontRequest::Emoji]);
-
-    let ahem = FontBlob::from_static(AHEM);
-    let answer = ahem.id();
-    assert_eq!(context.answer_fallback(&[han], false, [ahem]), 1);
-    assert_eq!(set(&mut context, "水火", 400.0)[0].2, answer);
-    let emoji = FontBlob::from_static(include_bytes!(
-      "../../../tests/fixtures/NotoColorEmoji-Subset.ttf"
-    ));
-    let answer = emoji.id();
-    assert_eq!(context.answer_emoji("\u{2705}", [emoji]), 1);
-    assert_eq!(set(&mut context, "\u{2705}", 400.0)[0].2, answer);
-    assert_eq!(set(&mut context, "渲", 400.0)[0].2, boxes);
-  }
-
-  #[test]
-  fn a_font_registered_after_the_last_resort_precedes_it() {
-    for locale in [None, Some("zh-Hant")] {
-      for text in ["水", "É"] {
-        let mut context = TextContext::new();
-        let boxes = a_box_for_every_character();
-        let last = boxes.id();
-        assert_eq!(context.register_last_resort_font(boxes), 1);
-        assert_eq!(set(&mut context, text, 400.0)[0].2, last);
-        let ahem = FontBlob::from_static(AHEM);
-        let id = ahem.id();
-        assert_eq!(context.register_covering_fallback_fonts(ahem), 1);
-        if let Some(locale) = locale {
-          assert!(context.set_locale(locale));
-        }
-        context.request_fallbacks();
-        assert_eq!(set(&mut context, text, 400.0)[0].2, id, "{text} {locale:?}");
-      }
-    }
-  }
-
-  #[test]
-  fn a_file_that_is_no_font_is_no_last_resort() {
-    let mut context = text_context();
-    let file = FontBlob::from_static(b"not a font");
-    assert_eq!(context.register_last_resort_font(file), 0);
-  }
+  let line = block.laid_out().lines().next().expect("a line");
+  assert_eq!(line.hanging_advance().to_bits(), 10.0_f32.to_bits());
+  let Some(LineItem::Run(first)) = line.items().next() else {
+    panic!("a run");
+  };
+  assert_eq!(first.x().to_bits(), 0.0_f32.to_bits());
 }

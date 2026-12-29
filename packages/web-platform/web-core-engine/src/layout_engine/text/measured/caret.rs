@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Caret positions in a laid-out paragraph: which one a point means, where one
-//! is drawn, and the one to its left or right.
+//! Caret positions in a laid-out paragraph: which one a point means and
+//! the one to its left or right.
 //!
 //! A caret is a byte offset at a grapheme boundary and the side it is attached
 //! to. One offset has two places where the direction changes and where a line
@@ -29,22 +29,16 @@ use super::line::{ItemKind, MeasuredItem};
 use super::query::LaidOut;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::layout_engine::text) enum Affinity {
+pub(crate) enum Affinity {
   #[default]
   Downstream,
   Upstream,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::layout_engine::text) struct Caret {
-  pub(in crate::layout_engine::text) byte: u32,
-  pub(in crate::layout_engine::text) affinity: Affinity,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(in crate::layout_engine::text) struct CaretPlace {
-  pub(in crate::layout_engine::text) line: usize,
-  pub(in crate::layout_engine::text) x: f32,
+pub(crate) struct Caret {
+  pub(crate) byte: u32,
+  pub(crate) affinity: Affinity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +76,7 @@ fn attached_after_moving(rtl: bool, right: bool) -> Affinity {
 }
 
 impl LaidOut<'_> {
-  pub(in crate::layout_engine::text) fn caret(&self, byte: u32, affinity: Affinity) -> Caret {
+  pub(crate) fn caret(&self, byte: u32, affinity: Affinity) -> Caret {
     match self.cluster_at(byte) {
       Some(cluster) => Caret {
         byte: cluster.bytes.start,
@@ -99,7 +93,7 @@ impl LaidOut<'_> {
     }
   }
 
-  pub(in crate::layout_engine::text) fn caret_from_point(&self, x: f32, y: f32) -> Caret {
+  pub(crate) fn caret_from_point(&self, x: f32, y: f32) -> Caret {
     let end = Caret {
       byte: small(self.paragraph.text().len()),
       affinity: Affinity::Downstream,
@@ -142,40 +136,7 @@ impl LaidOut<'_> {
     }
   }
 
-  pub(in crate::layout_engine::text) fn caret_place(&self, caret: Caret) -> Option<CaretPlace> {
-    let last = self.lines.lines.len().checked_sub(1)?;
-    let place = |cluster: &Cluster, byte: u32| {
-      let item = &self.lines.items(cluster.line)[cluster.item];
-      CaretPlace {
-        line: cluster.line,
-        x: self.x_at(cluster.line, item, byte),
-      }
-    };
-    let last_line = CaretPlace {
-      line: last,
-      x: self.lines.lines[last].offset,
-    };
-    Some(match self.around(caret) {
-      (Some(left), Some(right)) => {
-        let stays_left = if self.is_last_on_line(&left) {
-          self.wraps_after(&left) && left.rtl == (caret.affinity == Affinity::Downstream)
-        } else {
-          true
-        };
-        if stays_left {
-          place(&left, left.right())
-        } else {
-          place(&right, right.left())
-        }
-      }
-      (Some(left), None) if self.is_line_end(&left) => last_line,
-      (Some(left), None) => place(&left, left.right()),
-      (None, Some(right)) => place(&right, right.left()),
-      (None, None) => last_line,
-    })
-  }
-
-  pub(in crate::layout_engine::text) fn caret_to_the_right(&self, caret: Caret) -> Caret {
+  pub(crate) fn caret_to_the_right(&self, caret: Caret) -> Caret {
     let (left, right) = self.around(caret);
     let Some(right) = right else {
       return caret;
@@ -194,7 +155,7 @@ impl LaidOut<'_> {
     self.caret(right.right(), attached_after_moving(right.rtl, true))
   }
 
-  pub(in crate::layout_engine::text) fn caret_to_the_left(&self, caret: Caret) -> Caret {
+  pub(crate) fn caret_to_the_left(&self, caret: Caret) -> Caret {
     let (left, right) = self.around(caret);
     let Some(left) = left else {
       return caret;
@@ -321,12 +282,5 @@ impl LaidOut<'_> {
 
   fn wraps_after(&self, cluster: &Cluster) -> bool {
     self.lines.lines[cluster.line].reason == BreakReason::Soft && self.is_last_on_line(cluster)
-  }
-
-  fn is_line_end(&self, cluster: &Cluster) -> bool {
-    matches!(
-      self.lines.items(cluster.line)[cluster.item].kind,
-      ItemKind::LineEnd { .. }
-    )
   }
 }

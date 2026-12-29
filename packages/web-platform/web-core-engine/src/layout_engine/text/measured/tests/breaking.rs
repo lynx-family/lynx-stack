@@ -230,3 +230,15 @@ fn han_and_kana_break_between_characters_and_the_strict_rules_hold() {
     ]
   );
 }
+
+#[test]
+fn arabic_breaks_only_at_spaces_and_a_line_of_it_is_one_run() {
+  let (first, second) = ("مرحبا", "بالعالم");
+  let text = format!("{first} {second}");
+  let laid = Laid::verbatim(&text, BreakStyle::default(), at(70.0));
+  assert_eq!(laid.widths().min, 70.0);
+  let lines: Vec<_> = (0..laid.lines.lines.len())
+    .map(|line| laid.runs(line).iter().map(|run| run.0.trim_end()).collect())
+    .collect::<Vec<Vec<_>>>();
+  assert_eq!(lines, [[first], [second]]);
+}

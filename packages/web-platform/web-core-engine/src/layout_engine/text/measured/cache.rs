@@ -35,6 +35,7 @@ use rustc_hash::FxHashMap;
 use slab::Slab;
 
 use super::font::{FontDescription, FontMetrics, TextMeasurer, names_any};
+use crate::layout_engine::text::paragraph::{Direction, RunStyle};
 
 const GENERATION: usize = 4096;
 
@@ -43,20 +44,13 @@ const GENERATION_BYTES: usize = 128 << 10;
 const FEWEST_FONTS: usize = 64;
 
 #[derive(Debug, Clone)]
-pub struct FontRef {
+pub(in crate::layout_engine::text) struct FontRef {
   index: usize,
-  description: Rc<FontDescription>,
-}
-
-impl FontRef {
-  #[must_use]
-  pub fn description(&self) -> &FontDescription {
-    &self.description
-  }
+  _held: Rc<FontDescription>,
 }
 
 #[derive(Debug)]
-pub struct Measures {
+pub(in crate::layout_engine::text) struct Measures {
   host: Box<dyn TextMeasurer>,
   fonts: RefCell<Fonts>,
 }
@@ -128,8 +122,7 @@ impl Fonts {
 }
 
 impl Measures {
-  #[must_use]
-  pub fn new(host: Box<dyn TextMeasurer>) -> Self {
+  pub(in crate::layout_engine::text) fn new(host: Box<dyn TextMeasurer>) -> Self {
     Self {
       host,
       fonts: RefCell::new(Fonts {
@@ -140,13 +133,12 @@ impl Measures {
     }
   }
 
-  #[must_use]
-  pub fn font(&self, description: FontDescription) -> FontRef {
+  pub(in crate::layout_engine::text) fn font(&self, description: FontDescription) -> FontRef {
     let mut fonts = self.fonts.borrow_mut();
     if let Some((description, &index)) = fonts.by_description.get_key_value(&description) {
       return FontRef {
         index,
-        description: Rc::clone(description),
+        _held: Rc::clone(description),
       };
     }
     if fonts.entries.len() >= fonts.sweep_at {
@@ -160,18 +152,31 @@ impl Measures {
       older: Widths::default(),
     });
     fonts.by_description.insert(Rc::clone(&description), index);
-    FontRef { index, description }
+    FontRef {
+      index,
+      _held: description,
+    }
   }
 
-  #[must_use]
-  pub fn metrics(&self, font: &FontRef) -> FontMetrics {
+  pub(in crate::layout_engine::text) fn metrics(&self, font: &FontRef) -> FontMetrics {
     let entry = &mut self.fonts.borrow_mut().entries[font.index];
     *entry
       .metrics
       .get_or_insert_with(|| self.host.metrics(&entry.description))
   }
 
-  pub fn prime(&self, wanted: &mut Vec<(&FontRef, &str)>) {
+  pub(in crate::layout_engine::text) fn metrics_of(&self, style: &RunStyle) -> FontMetrics {
+    self.metrics(&self.font(FontDescription::of(style, Direction::Ltr)))
+  }
+
+  pub(in crate::layout_engine::text) fn advance_of(&self, style: &RunStyle, string: &str) -> f32 {
+    self.advance(
+      &self.font(FontDescription::of(style, Direction::Ltr)),
+      string,
+    )
+  }
+
+  pub(in crate::layout_engine::text) fn prime(&self, wanted: &mut Vec<(&FontRef, &str)>) {
     wanted.sort_by_key(|(font, _)| font.index);
     let mut fonts = self.fonts.borrow_mut();
     let mut missing: Vec<&str> = Vec::new();
@@ -199,8 +204,7 @@ impl Measures {
     wanted.clear();
   }
 
-  #[must_use]
-  pub fn advance(&self, font: &FontRef, string: &str) -> f32 {
+  pub(in crate::layout_engine::text) fn advance(&self, font: &FontRef, string: &str) -> f32 {
     if string.is_empty() {
       return 0.0;
     }
@@ -217,9 +221,9 @@ impl Measures {
     advance[0]
   }
 
-  pub fn forget_families(&self, families: &[&str]) {
+  pub(in crate::layout_engine::text) fn forget_fonts(&self, families: &[&str]) {
     for (_, entry) in &mut self.fonts.borrow_mut().entries {
-      if names_any(&entry.description.family, families) {
+      if families.is_empty() || names_any(&entry.description.family, families) {
         entry.metrics = None;
         entry.recent = Widths::default();
         entry.older = Widths::default();

@@ -7,14 +7,12 @@
 
 #![allow(clippy::float_cmp)]
 
-use crate::layout_engine::text::FontBlob;
+use crate::layout_engine::text::measured::EmSquares;
 use stylo::queries::values::PrefersColorScheme;
 
 use crate::layout::Layout;
 use crate::test_common::{Doc, device_with};
 use crate::tree::document::NodeId;
-
-const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 struct Harness {
   doc: Doc,
@@ -440,7 +438,7 @@ fn display_contents_inherits_to_its_children_without_boxing_them() {
          .wrapper { display: contents; font-size: 8px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let wrapper = dom.create_element("view");
   dom.add_class(wrapper, "wrapper");
@@ -976,7 +974,7 @@ fn reassigning_a_slot_inside_a_shadow_paragraph_relays_its_text() {
                     font-family: Ahem; font-size: 10px; }",
       crate::style::engine::StylesheetOrigin::Author,
     );
-    assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+    dom.set_text_measurer(Box::new(EmSquares));
     let root = dom.document_element().id();
     let host = dom.create_element("host");
     dom.append_child(root, host);
@@ -1038,7 +1036,7 @@ fn text_nested_in_an_anonymous_block_box_relays_after_each_change() {
          span { display: inline; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let wrap = dom.create_element("section");
   dom.append_child(root, wrap);
@@ -1207,7 +1205,7 @@ fn omitted_display_uses_flex_and_lays_out_children() {
 }
 
 #[test]
-fn text_nodes_use_parley_with_their_parents_inherited_style() {
+fn text_nodes_are_measured_in_their_parent_s_inherited_style() {
   let mut dom =
     crate::tree::document::Document::new(crate::test_common::device(800.0, 600.0), "page");
   crate::test_common::define_lynx_text(&mut dom, "text");
@@ -1217,7 +1215,7 @@ fn text_nodes_use_parley_with_their_parents_inherited_style() {
          .sibling { width: 50px; height: 10px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let sibling = dom.create_element("view");
   dom.add_class(sibling, "sibling");
@@ -1239,28 +1237,6 @@ fn text_nodes_use_parley_with_their_parents_inherited_style() {
 }
 
 #[test]
-fn embedder_default_family_shapes_text_without_an_authored_font_family() {
-  let mut dom =
-    crate::tree::document::Document::new(crate::test_common::device(800.0, 600.0), "page");
-  crate::test_common::define_lynx_text(&mut dom, "page");
-  dom.add_stylesheet(
-    "page { width: 200px; height: 100px; font-size: 16px; }",
-    crate::style::engine::StylesheetOrigin::Author,
-  );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
-  let root = dom.document_element().id();
-  let text = dom.create_text_node("hello");
-  dom.append_child(root, text);
-
-  dom.layout();
-  assert!(dom.set_default_font_family("Ahem"));
-  dom.layout();
-
-  let _ = text;
-  assert_eq!(text_ink(&dom, root), (80.0, 16.0));
-}
-
-#[test]
 fn inherited_text_style_change_remeasures_text_child() {
   let mut dom =
     crate::tree::document::Document::new(crate::test_common::device(800.0, 600.0), "page");
@@ -1269,7 +1245,7 @@ fn inherited_text_style_change_remeasures_text_child() {
     "page { width: 200px; height: 100px; font-family: Ahem; font-size: 16px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let text = dom.create_text_node("hello");
   dom.append_child(root, text);
@@ -1295,7 +1271,7 @@ fn inherited_text_style_change_remeasures_nested_text_child() {
          text { width: 200px; height: 100px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let parent = dom.create_element("text");
   dom.append_child(root, parent);
@@ -1658,7 +1634,7 @@ fn color_only_change_preserves_text_geometry() {
     "page { width: 200px; height: 100px; font-family: Ahem; font-size: 16px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let text = dom.create_text_node("hello");
   dom.append_child(root, text);
@@ -1824,7 +1800,6 @@ fn a_text_font_size_changed_while_detached_reaches_layout_at_the_insertion() {
              text { font-size: 16px; line-height: 1; }",
     );
     h.doc.define_lynx_text("text");
-    assert_eq!(h.doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
     let root = h.doc.root;
     let moved = h.doc.el(root, "view");
     let wrap = h.doc.el(moved, "view");
@@ -1860,7 +1835,6 @@ fn a_text_moved_under_another_font_size_is_shaped_at_that_size() {
              .large { font-size: 40px; }",
     );
     h.doc.define_lynx_text("text");
-    assert_eq!(h.doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
     let root = h.doc.root;
     let large = h.doc.el(root, "view.large");
     let moved = h.doc.el(root, "view");
@@ -1895,7 +1869,6 @@ fn a_subtree_changed_under_a_hidden_parent_is_laid_out_when_the_parent_is_shown(
              .hidden { display: none; }",
     );
     h.doc.define_lynx_text("text");
-    assert_eq!(h.doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
     let root = h.doc.root;
     let parent = h.doc.el(root, "view.hidden");
     let moved = h.doc.el(root, "view");
@@ -2160,7 +2133,7 @@ fn content_visibility_hidden_skips_descendant_layout_and_measurement() {
          .fixed { position: fixed; left: 10px; top: 20px; width: 30px; height: 40px; }",
     crate::style::engine::StylesheetOrigin::Author,
   );
-  assert_eq!(dom.register_fonts(FontBlob::from_static(AHEM)), 1);
+  dom.set_text_measurer(Box::new(EmSquares));
   let root = dom.document_element().id();
   let container = dom.create_element("text");
   dom.add_class(container, "container");
@@ -2649,7 +2622,6 @@ fn text_children_of_contents_measure_as_container_items() {
          .cell { display: flex; width: 100px; height: 100px; }",
   );
   h.doc.define_lynx_text("text");
-  h.doc.dom.register_fonts(FontBlob::from_static(AHEM));
   let root = h.doc.root;
   let wrap = h.doc.el(root, "view.wrap");
   let label = h.doc.el(wrap, "text.label");
@@ -3013,7 +2985,6 @@ fn bounding_client_rect_is_the_border_box_of_a_padded_text_element() {
          .label { padding: 10px; margin-left: 30px; }",
   );
   h.doc.define_lynx_text("text");
-  assert_eq!(h.doc.dom.register_fonts(FontBlob::from_static(AHEM)), 1);
   let root = h.doc.root;
   let label = h.doc.el(root, "text.label");
   let run = h.doc.dom.create_text_node("hi");

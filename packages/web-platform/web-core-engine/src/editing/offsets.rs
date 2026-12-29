@@ -8,7 +8,7 @@
 //! range, [`super::TextInputState`]'s selection and composition — is a count
 //! of UTF-16 code units into the host's value, the unit the DOM, the Input
 //! Events specification and every platform input method use. Everything
-//! inside — the value's `String`, parley's cursors — is a UTF-8 byte offset.
+//! inside — the value's `String`, the paragraph's carets — is a UTF-8 byte offset.
 //! These functions are the only place one becomes the other, so a surrogate
 //! pair is decided once.
 

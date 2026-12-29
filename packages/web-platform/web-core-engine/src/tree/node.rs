@@ -1257,7 +1257,7 @@ impl ExactSizeIterator for ChildrenIter<'_> {}
 mod tests {
   use std::sync::atomic::AtomicIsize;
 
-  use crate::layout_engine::text::FontBlob;
+  use crate::layout_engine::text::measured::EmSquares;
   use stylo::dom::TElement;
 
   use super::*;
@@ -1373,34 +1373,27 @@ mod tests {
     );
   }
 
-  #[test]
-  fn document_text_context_is_lazy_and_reused() {
+  fn document_with_text() -> Document {
     let mut document = Document::new(crate::tree::document::tests::device(), "page");
-    assert!(document.layout_state().text_context.is_none());
+    let root = document.document_element().id();
+    document.set_inline_style(root, "display: block");
+    let text = document.create_text_node("a");
+    document.append_child(root, text);
+    document
+  }
 
-    assert_eq!(
-      document.register_fonts(FontBlob::from_static(b"not a font")),
-      0
-    );
-    let first = std::ptr::from_ref(
-      document
-        .layout_state()
-        .text_context
-        .as_deref()
-        .expect("font registration lazily creates the text context"),
-    );
-    assert_eq!(
-      document.register_fonts(FontBlob::from_static(b"still not a font")),
-      0
-    );
-    let second = std::ptr::from_ref(
-      document
-        .layout_state()
-        .text_context
-        .as_deref()
-        .expect("the text context remains installed"),
-    );
-    assert_eq!(first, second);
+  #[test]
+  #[should_panic(expected = "Document::set_text_measurer")]
+  fn text_is_not_laid_out_without_a_measurer() {
+    document_with_text().layout();
+  }
+
+  #[test]
+  #[should_panic(expected = "Document::set_text_measurer was called twice")]
+  fn a_document_keeps_its_first_measurer() {
+    let mut document = document_with_text();
+    document.set_text_measurer(Box::new(EmSquares));
+    document.set_text_measurer(Box::new(EmSquares));
   }
 
   #[test]
@@ -1482,6 +1475,7 @@ mod tests {
   #[test]
   fn node_content_and_text_artifacts_are_lazy() {
     let mut document = Document::new(crate::tree::document::tests::device(), "page");
+    document.set_text_measurer(Box::new(EmSquares));
     let element = document.create_element("view");
     assert!(document.get(element).unwrap().content.is_none());
 
@@ -1505,6 +1499,7 @@ mod tests {
   #[test]
   fn the_harvest_reevaluates_whether_layout_reads_the_basis() {
     let mut document = Document::new(crate::tree::document::tests::device(), "page");
+    document.set_text_measurer(Box::new(EmSquares));
     let root = document.document_element().id();
     let element = document.create_element("view");
     document.append_child(root, element);

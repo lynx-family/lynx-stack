@@ -44,8 +44,9 @@ use super::cache::Measures;
 use super::content::small;
 use super::paragraph::{MeasuredParagraph, SegmentKind};
 use super::stretch;
-use crate::layout_engine::text::paragraph::shape::FIT_SLACK;
 use crate::layout_engine::text::paragraph::{BlockConstraint, IndentKeywords};
+
+pub(in crate::layout_engine::text) const FIT_SLACK: f32 = 1.0 / 64.0;
 
 const AHEAD: usize = 8;
 

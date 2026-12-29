@@ -38,9 +38,7 @@ use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness, LineBreakWor
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
 use unicode_bidi::{BidiInfo, Level};
 
-use super::content::small;
-use crate::layout_engine::text::inline::edge::is_mandatory_break;
-use crate::layout_engine::text::paragraph::shape::OBJECT;
+use super::content::{OBJECT, small};
 use crate::layout_engine::text::paragraph::{
   BreakStyle, OverflowWrap, TextWrap, WhiteSpaceCollapse, WordBreak,
 };
@@ -148,6 +146,13 @@ impl Analysis {
     }
     Some(held)
   }
+}
+
+pub(in crate::layout_engine::text) const fn is_mandatory_break(character: char) -> bool {
+  matches!(
+    character,
+    '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+  )
 }
 
 pub(super) const fn is_line_end(character: char) -> bool {

@@ -99,7 +99,6 @@ mod tests {
 
   const RAW_TEXT_TAG: &str = "raw-text";
   const TEXT_ATTRIBUTE: &str = "text";
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
   fn text_element(document: &mut LynxDocument) -> NodeId {
     child(document, "text", "font-family: Ahem; font-size: 20px")
@@ -115,7 +114,6 @@ mod tests {
   #[test]
   fn generated_text_updates_without_mutating_the_carrier_children() {
     let mut document = document();
-    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
     let text = text_element(&mut document);
     let wrapper = document.create_element("wrapper");
     document.append_child(text, wrapper);
@@ -150,7 +148,6 @@ mod tests {
   #[test]
   fn text_attribute_replaces_children_and_removal_restores_them() {
     let mut document = document();
-    document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem");
     let text = text_element(&mut document);
     let raw = raw_text(&mut document, text, "child");
     for (value, width) in [
@@ -264,10 +261,6 @@ mod tests {
   #[test]
   fn carriers_in_a_div_are_one_item_across_a_wrapper() {
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let div = child(
       &mut document,
       "div",
@@ -301,10 +294,6 @@ mod tests {
   #[test]
   fn a_text_element_is_sized_by_the_run_its_raw_text_carries() {
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = text_element(&mut document);
     let _raw = raw_text(&mut document, text, "hello");
     document.layout();
@@ -328,10 +317,6 @@ mod tests {
   #[test]
   fn a_literal_newline_in_the_attribute_breaks_the_line() {
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let text = text_element(&mut document);
     let raw = raw_text(&mut document, text, "ab\ncd");
     document.layout();

@@ -8,7 +8,7 @@ use core::cell::Cell;
 use std::rc::Rc;
 
 use super::super::cache::Measures;
-use super::super::font::{FontDescription, FontSlant};
+use super::super::font::{FontDescription, FontSlant, names_any};
 use super::super::samples::{Asked, Counted, Kerned};
 use super::*;
 
@@ -136,7 +136,7 @@ fn a_changed_family_is_asked_about_again_and_only_it() {
     let _ = (measures.advance(font, "a"), measures.metrics(font));
   }
   let before = asked.get();
-  measures.forget_families(&["AHEM"]);
+  measures.forget_fonts(&["AHEM"]);
   for font in [&ahem, &kept] {
     let _ = (measures.advance(font, "a"), measures.metrics(font));
   }
@@ -146,16 +146,21 @@ fn a_changed_family_is_asked_about_again_and_only_it() {
 }
 
 #[test]
-fn a_paragraph_knows_the_families_it_names() {
+fn a_changed_font_moves_only_the_paragraph_that_names_it() {
   let other = RunStyle {
     font_family: family("Other"),
     ..em()
   };
-  let mut laid = Laid::new(&[run(&other, "a")], Setting::default());
-  let names: Vec<String> = laid.paragraph.families().map(ToString::to_string).collect();
-  assert_eq!(names, ["Ahem", "Other"]);
-  assert!(!laid.paragraph.forget_families(&["Third"]));
-  assert!(laid.paragraph.forget_families(&["other"]));
+  let laid = Laid::new(&[run(&other, "a")], Setting::default());
+  let named = |families: &[&str]| {
+    laid
+      .paragraph
+      .styles()
+      .any(|style| names_any(&style.font_family, families))
+  };
+  assert!(named(&["ahem"]), "the strut is part of the paragraph");
+  assert!(named(&["Third", "other"]));
+  assert!(!named(&["Third"]));
 }
 
 fn strings_asked(text: &str, setting: Setting) -> (usize, usize, usize) {

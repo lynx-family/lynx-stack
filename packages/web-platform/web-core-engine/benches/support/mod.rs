@@ -2,7 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Shared document fixture for the box-layout benchmarks.
+//! Shared document fixture for the box-layout benchmarks. Its text is measured
+//! by `EmSquares`, which answers from arithmetic: a character is one em wide.
 
 #![allow(
   dead_code,
@@ -22,6 +23,7 @@ use stylo::values::computed::{CSSPixelLength, Display, Length};
 use stylo::values::specified::font::{FONT_MEDIUM_PX, QueryFontMetricsFlags};
 use stylo_traits::{CSSPixel, DevicePixel};
 use web_core_engine::layout_engine::geometry::Size;
+use web_core_engine::layout_engine::text::measured::EmSquares;
 use web_core_engine::link::layout::{Layout, NaturalSize};
 use web_core_engine::link::{Document, Node, NodeId};
 
@@ -31,8 +33,6 @@ const TEXT_SAMPLES: &[&str] = &[
   "Text layout shapes once and reflows under the inline constraint.",
   "Responsive interfaces mix short labels with longer paragraphs.",
 ];
-
-pub(super) const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LeafContent {
@@ -89,7 +89,6 @@ pub(super) struct LayoutFixture {
   root: NodeId,
   node_count: usize,
   expected_display: Display,
-  text_fonts_registered: bool,
   paragraphs: Vec<NodeId>,
   loose_text_holders: Vec<NodeId>,
 }
@@ -118,6 +117,7 @@ impl LayoutFixture {
       })
       .expect("every box benchmark root declares its production display mode");
     let mut document = Document::new(device(viewport), "page");
+    document.set_text_measurer(Box::new(EmSquares));
     document.define(TEXT_TAG, Box::new(TextKind));
     let root = document.document_element().id();
     document.set_inline_style(root, root_style);
@@ -126,7 +126,6 @@ impl LayoutFixture {
       root,
       node_count: 1,
       expected_display,
-      text_fonts_registered: false,
       paragraphs: Vec::new(),
       loose_text_holders: Vec::new(),
     }
@@ -203,15 +202,6 @@ impl LayoutFixture {
   }
 
   pub(super) fn text(&mut self, parent: NodeId, text: &str) -> NodeId {
-    if !self.text_fonts_registered {
-      assert_eq!(
-        self
-          .document
-          .register_fonts(web_core_engine::link::FontBlob::from_static(AHEM)),
-        1
-      );
-      self.text_fonts_registered = true;
-    }
     let node = self.document.create_text_node(text);
     self.document.append_child(parent, node);
     self.node_count += 1;

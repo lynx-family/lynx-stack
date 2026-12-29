@@ -6,7 +6,7 @@
 //!
 //! A Lynx text element lays its flattened subtree out as one Lynx paragraph
 //! (`text_block`); a block container lays its inline content out as a CSS
-//! inline formatting context (`inline_flow`). Both keep one retained parley
+//! inline formatting context (`inline_flow`). Both keep one retained
 //! paragraph, collect runs, measure and place atoms, and are read by the host the
 //! same way, so those parts live here once rather than in each.
 
@@ -16,19 +16,18 @@ use std::hash::{Hash, Hasher};
 use crate::layout_engine::compute::{LeafMeasureInput, LeafMetrics};
 use crate::layout_engine::geometry::{Edges, Point, Rect, Size};
 use crate::layout_engine::style::{CoreStyle, PositionProperty};
-use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::block::{
   BlockConstraint, BlockMetrics, PlacedBox, SourceItem, TextBlock,
 };
-use crate::layout_engine::text::inline::{FlowSource, InlineEdges, InlineFlow, InlineFragment};
+use crate::layout_engine::text::inline::{InlineEdges, InlineFlow, InlineFragment};
 use crate::layout_engine::text::paragraph::{
-  BreakStyle, Direction, OffsetMap, RunStyle, TextSecurity, WhiteSpaceCollapse,
+  Direction, OffsetMap, RunStyle, TextSecurity, WhiteSpaceCollapse,
 };
+use crate::layout_engine::text::{LaidOut, TextContext};
 use crate::layout_engine::tree::AvailableSpace;
 use stylo::properties::ComputedValues;
 use stylo::values::computed::{Content, ContentItem};
 
-use crate::layout::TextBrush;
 use crate::layout::inline_flow::{InlineFlowStore, is_inline_box};
 use crate::layout::style::{
   DisplayMode, StyleView, TextRunView, box_parent, display_mode, inline_style_of,
@@ -91,6 +90,13 @@ impl TextStore {
     }
   }
 
+  pub(crate) fn fonts_changed(&mut self, families: &[&str]) -> bool {
+    match self {
+      Self::Block(store) => store.block.fonts_changed(families),
+      Self::Flow(store) => store.fonts_changed(families),
+    }
+  }
+
   pub(crate) fn is_probe_dirty(&self) -> bool {
     match self {
       Self::Block(store) => store.block.is_probe_dirty(),
@@ -131,8 +137,6 @@ impl TextStore {
       Self::Block(store) => {
         let block = store.committed()?;
         Some(PaintedParagraph {
-          layout: block.display(),
-          line_count: block.lines().len(),
           sources: &store.source_ids,
           truncation_sources: &store.truncation_source_ids,
           kind: PaintedKind::Block(block),
@@ -141,8 +145,6 @@ impl TextStore {
       Self::Flow(store) => {
         let flow = store.committed()?;
         Some(PaintedParagraph {
-          layout: flow.display(),
-          line_count: flow.line_count(),
           sources: &store.source_ids,
           truncation_sources: &[],
           kind: PaintedKind::Flow(flow),
@@ -156,7 +158,7 @@ impl TextStore {
       Self::Block(store) => {
         let block = store.committed()?;
         Some(EditableView {
-          layout: block.display(),
+          view: block.view(),
           map: block.offset_map(),
           sources: &store.source_ids,
         })
@@ -164,7 +166,7 @@ impl TextStore {
       Self::Flow(store) => {
         let flow = store.committed()?;
         Some(EditableView {
-          layout: flow.display(),
+          view: flow.view(),
           map: flow.offset_map(),
           sources: &store.source_ids,
         })
@@ -206,14 +208,12 @@ impl TextStore {
 }
 
 pub(crate) struct EditableView<'a> {
-  pub(crate) layout: &'a parley::Layout<TextBrush>,
+  pub(crate) view: LaidOut<'a>,
   pub(crate) map: OffsetMap<'a>,
   pub(crate) sources: &'a [NodeId],
 }
 
 pub(crate) struct PaintedParagraph<'a> {
-  pub(crate) layout: &'a parley::Layout<TextBrush>,
-  pub(crate) line_count: usize,
   pub(crate) sources: &'a [NodeId],
   pub(crate) truncation_sources: &'a [NodeId],
   kind: PaintedKind<'a>,
@@ -248,6 +248,13 @@ impl<'a> PaintedParagraph<'a> {
 }
 
 impl PaintedParagraph<'_> {
+  pub(crate) fn line_count(&self) -> usize {
+    match self.kind {
+      PaintedKind::Block(block) => block.lines().len(),
+      PaintedKind::Flow(flow) => flow.line_count(),
+    }
+  }
+
   pub(crate) fn style_count(&self) -> usize {
     match self.kind {
       PaintedKind::Block(block) => block.style_count(),
@@ -255,29 +262,15 @@ impl PaintedParagraph<'_> {
     }
   }
 
-  pub(crate) fn source_of(&self, style_index: u16) -> SourceItem {
+  pub(crate) fn source_of(&self, style_index: u32) -> SourceItem {
     match self.kind {
       PaintedKind::Block(block) => block.source_of(style_index),
-      PaintedKind::Flow(flow) => match flow.source_of(style_index) {
-        FlowSource::Run(item) => SourceItem::Content(item),
-        FlowSource::Strut | FlowSource::Edge(_) => SourceItem::Strut,
-      },
-    }
-  }
-
-  pub(crate) fn draws(&self, style_index: u16) -> bool {
-    match self.kind {
-      PaintedKind::Block(block) => !matches!(block.source_of(style_index), SourceItem::Strut),
-      PaintedKind::Flow(flow) => !matches!(
-        flow.source_of(style_index),
-        FlowSource::Edge(_) | FlowSource::Strut
-      ),
+      PaintedKind::Flow(flow) => SourceItem::Content(flow.source_of(style_index)),
     }
   }
 
   pub(crate) fn source_node(&self, source: SourceItem) -> Option<NodeId> {
     match source {
-      SourceItem::Strut => None,
       SourceItem::Content(item) | SourceItem::Ellipsis { item } => {
         self.sources.get(item as usize).copied()
       }
@@ -329,7 +322,6 @@ pub(crate) enum OwnedItem<'tree> {
   },
   Open {
     style: RunStyle,
-    breaking: BreakStyle,
     direction: Direction,
     edges: InlineEdges,
   },
@@ -859,11 +851,6 @@ mod tests {
              text[text] { content: attr(text); }",
     );
     doc.define_lynx_text("text");
-    doc
-      .dom
-      .register_fonts(crate::layout_engine::text::FontBlob::from_static(
-        include_bytes!("../../tests/fixtures/Ahem.ttf"),
-      ));
     let host = doc.el(doc.root, host);
     let run = doc.dom.create_text_node("aa");
     doc.dom.append_child(host, run);

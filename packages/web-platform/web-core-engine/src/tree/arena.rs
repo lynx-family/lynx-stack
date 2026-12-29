@@ -28,7 +28,7 @@ use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 
 use crate::layout_engine::geometry::Edges;
-use crate::layout_engine::text::{FontRequest, TextContext};
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::tree::{LayoutInput, LayoutSlot};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slab::Slab;
@@ -628,11 +628,14 @@ pub(crate) struct NodeLayoutState {
 
 const NO_ENTRY: u32 = u32::MAX;
 
+const NO_MEASURER: &str =
+  "text is laid out only after Document::set_text_measurer has given the document a text measurer";
+
 pub(crate) struct DocumentLayoutState {
   index: Vec<u32>,
   entries: Vec<NodeLayoutState>,
   vacant: NodeLayoutState,
-  pub(crate) text_context: Option<Box<TextContext>>,
+  text_context: Option<TextContext>,
   probed_text: Vec<NodeId>,
   protected_editing_host: Option<NodeId>,
   interleaves_containers: bool,
@@ -653,25 +656,6 @@ pub(crate) struct DocumentLayoutState {
   pub(crate) text_layout_reporters: FxHashSet<NodeId>,
   pub(crate) text_layout_reports: Vec<NodeId>,
   pub(crate) output: crate::layout_output::LayoutOutput,
-  pub(crate) font_waiters: FxHashMap<FontRequest, FxHashSet<NodeId>>,
-  font_wait_owner: Option<NodeId>,
-}
-
-fn file_font_waits(
-  context: Option<&mut TextContext>,
-  waiters: &mut FxHashMap<FontRequest, FxHashSet<NodeId>>,
-  owner: Option<NodeId>,
-) {
-  let Some(context) = context else {
-    return;
-  };
-  let waits = context.take_font_waits();
-  let Some(owner) = owner else {
-    return;
-  };
-  for wait in waits {
-    waiters.entry(wait).or_default().insert(owner);
-  }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -714,26 +698,19 @@ impl DocumentLayoutState {
       text_layout_reporters: FxHashSet::default(),
       text_layout_reports: Vec::new(),
       output: crate::layout_output::LayoutOutput::default(),
-      font_waiters: FxHashMap::default(),
-      font_wait_owner: None,
     }
   }
 
-  pub(crate) fn own_font_waits(&mut self, owner: Option<NodeId>) {
-    file_font_waits(
-      self.text_context.as_deref_mut(),
-      &mut self.font_waiters,
-      self.font_wait_owner,
+  pub(crate) fn set_text_context(&mut self, context: TextContext) {
+    assert!(
+      self.text_context.is_none(),
+      "Document::set_text_measurer was called twice: a document keeps one text measurer"
     );
-    self.font_wait_owner = owner;
+    self.text_context = Some(context);
   }
 
-  pub(crate) fn forget_font_waits(&mut self) {
-    if let Some(context) = self.text_context.as_deref_mut() {
-      let _ = context.take_font_waits();
-    }
-    self.font_waiters.clear();
-    self.font_wait_owner = None;
+  pub(crate) const fn text_context(&self) -> Option<&TextContext> {
+    self.text_context.as_ref()
   }
 
   pub(crate) fn begin_container_interleave(&mut self, enabled: bool) {
@@ -826,11 +803,6 @@ impl DocumentLayoutState {
       self.text_layout_reporters.remove(&slot);
       self.text_layout_reports.retain(|node| *node != slot);
     }
-    if !self.font_waiters.is_empty() {
-      for waiting in self.font_waiters.values_mut() {
-        waiting.remove(&slot);
-      }
-    }
     self.output.forget(slot);
   }
 
@@ -895,7 +867,6 @@ impl DocumentLayoutState {
     &mut self,
     slot: NodeId,
   ) -> (&mut TextContext, &mut Option<Box<TextStore>>) {
-    self.own_font_waits(Some(slot));
     let at = self.file_entry(slot);
     let Self {
       index: _,
@@ -922,12 +893,8 @@ impl DocumentLayoutState {
       text_layout_reporters: _,
       text_layout_reports: _,
       output: _,
-      font_waiters: _,
-      font_wait_owner: _,
     } = self;
-    let context = text_context
-      .get_or_insert_with(|| Box::new(TextContext::new()))
-      .as_mut();
+    let context = text_context.as_mut().expect(NO_MEASURER);
     (context, &mut entries[at].text)
   }
 
@@ -946,13 +913,6 @@ impl DocumentLayoutState {
     }
   }
 
-  pub(crate) fn text_context_generation(&self) -> u64 {
-    self
-      .text_context
-      .as_deref()
-      .map_or(0, TextContext::generation)
-  }
-
   pub(crate) fn text_block(&self, slot: NodeId) -> Option<&TextBlockStore> {
     self.text_store(slot).and_then(TextStore::as_block)
   }
@@ -964,7 +924,6 @@ impl DocumentLayoutState {
   }
 
   pub(crate) fn restore_probed_text(&mut self) {
-    self.own_font_waits(None);
     let mut probed = std::mem::take(&mut self.probed_text);
     let Self {
       index,
@@ -991,20 +950,14 @@ impl DocumentLayoutState {
       text_layout_reporters: _,
       text_layout_reports: _,
       output: _,
-      font_waiters,
-      font_wait_owner: _,
     } = self;
-    let context = text_context
-      .get_or_insert_with(|| Box::new(TextContext::new()))
-      .as_mut();
     for slot in probed.drain(..) {
       if let Some(store) = index
         .get(slot.arena_key())
         .filter(|&&at| at != NO_ENTRY)
         .and_then(|&at| entries[at as usize].text.as_deref_mut())
       {
-        store.restore_committed(context);
-        file_font_waits(Some(context), font_waiters, Some(slot));
+        store.restore_committed(text_context.as_mut().expect(NO_MEASURER));
       }
     }
     self.probed_text = probed;
@@ -1028,14 +981,6 @@ impl DocumentLayoutState {
     if let Some(at) = self.entry_of(slot) {
       self.entries[at].text = None;
     }
-  }
-
-  pub(crate) fn clear_all_layout_caches(&mut self) {
-    for entry in &mut self.entries {
-      entry.slot.clear_layout_cache();
-      entry.text = None;
-    }
-    self.forget_font_waits();
   }
 
   #[inline]
@@ -1180,6 +1125,7 @@ mod tests {
   fn a_first_layout_reserves_its_elements_exactly_and_a_growth_adds_a_quarter() {
     let mut document =
       crate::tree::document::Document::new(crate::tree::document::tests::device(), "page");
+    document.set_text_measurer(Box::new(crate::layout_engine::text::measured::EmSquares));
     let root = document.document_element().id();
     let add_views = |document: &mut crate::tree::document::Document, count: usize| {
       for _ in 0..count {

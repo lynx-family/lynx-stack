@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-//! Replications of the web platform's text fixtures, on Ahem geometry.
+//! Replications of the web platform's text fixtures, on em squares.
 //!
 //! Each test names the case it replicates and asserts what `web-core` renders
 //! for it, not what this engine does today. A replica whose reference behavior does not
@@ -23,8 +23,8 @@
 //! replica whose claim is the browser's collapsing is ignored as a DEVIATION
 //! with a native companion beside it.
 //!
-//! The fixtures are re-authored against the vendored Ahem face, where every
-//! glyph advances one em, so every break point is exact.
+//! The fixtures are re-authored for characters one em wide (`EmSquares`), so
+//! every break point is exact.
 
 use stylo::Atom;
 use stylo::values::computed::font::{
@@ -32,15 +32,15 @@ use stylo::values::computed::font::{
 };
 
 use crate::layout_engine::geometry::{Point, Size};
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::block::{
   BlockConstraint, BlockStyle, InlineBoxSpec, InlineItem, PlacedBox, RunStyle, SourceItem,
   TextBlock, TextOverflow, TextRunItem, TextSecurity, TextWrap, VerticalAlign, WhiteSpaceCollapse,
   WordBreak,
 };
+use crate::layout_engine::text::measured::EmSquares;
 use crate::layout_engine::text::paragraph::LineHeight;
-use crate::layout_engine::text::{FontBlob, TextContext};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 const EPSILON: f32 = 0.01;
 
 fn assert_close(actual: f32, expected: f32) {
@@ -51,9 +51,7 @@ fn assert_close(actual: f32, expected: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::new();
-  assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-  context
+  TextContext::new(Box::new(EmSquares))
 }
 
 fn ahem_family() -> FontFamily {
@@ -145,7 +143,7 @@ fn assert_hidden(block: &TextBlock, id: u64) {
 }
 
 fn sources(block: &TextBlock) -> Vec<SourceItem> {
-  (0..u16::try_from(block.display().styles().len()).expect("fits"))
+  (0..u32::try_from(block.style_count()).expect("fits"))
     .map(|index| block.source_of(index))
     .collect()
 }

@@ -3,26 +3,25 @@
 // LICENSE file in the root directory of this source tree.
 
 //! The CSS inline formatting context of a block container holding text runs
-//! only (`crate::layout_engine::text::inline`), on Ahem geometry.
+//! only (`crate::layout_engine::text::inline`), on em squares.
 //!
-//! Ahem's em square is exact: every glyph advances one font size, the ascent
-//! is 0.8em, the descent 0.2em and the line gap zero, so `line-height:
+//! `EmSquares` is exact: every character is one font size wide, the ascent is
+//! 0.8em and the descent 0.2em, so `line-height:
 //! normal` is 1em with the baseline 0.8em down.
 
-use parley::PositionedLayoutItem;
 use stylo::Atom;
 use stylo::values::computed::font::{
   FamilyName, FontFamily, FontFamilyList, FontFamilyNameSyntax, SingleFontFamily,
 };
 
+use crate::layout_engine::text::TextContext;
 use crate::layout_engine::text::inline::{InlineFlow, InlineFlowItem, InlineFlowStyle, InlineRun};
+use crate::layout_engine::text::measured::EmSquares;
 use crate::layout_engine::text::paragraph::{
-  BlockConstraint, BreakStyle, Direction, IndentKeywords, LineGeometry, LineHeight, OverflowWrap,
-  RunStyle, TextAlign, TextSecurity, TextWrap, WhiteSpaceCollapse, WordBreak,
+  BlockConstraint, BreakStyle, Direction, IndentKeywords, LineGeometry, LineHeight, LineItem,
+  OverflowWrap, RunStyle, TextAlign, TextSecurity, TextWrap, WhiteSpaceCollapse, WordBreak,
 };
-use crate::layout_engine::text::{FontBlob, TextContext};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/Ahem.ttf");
 const EPSILON: f32 = 0.01;
 
 fn assert_close(actual: f32, expected: f32) {
@@ -39,9 +38,7 @@ fn assert_line(line: LineGeometry, top: f32, height: f32, baseline: f32) {
 }
 
 fn text_context() -> TextContext {
-  let mut context = TextContext::new();
-  assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-  context
+  TextContext::new(Box::new(EmSquares))
 }
 
 fn ahem(font_size: f32, line_height: LineHeight) -> RunStyle {
@@ -108,14 +105,14 @@ fn committed(
 
 fn line_starts(flow: &InlineFlow) -> Vec<f32> {
   flow
-    .display()
+    .laid_out()
     .lines()
     .map(|line| {
       line
         .items()
         .find_map(|item| match item {
-          PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run.offset()),
-          PositionedLayoutItem::InlineBox(_) => None,
+          LineItem::Run(run) => Some(run.x()),
+          LineItem::Box(_) => None,
         })
         .unwrap_or(f32::NAN)
     })
@@ -135,16 +132,16 @@ fn the_strut_holds_a_line_of_smaller_text_at_the_containers_line_height() {
   };
   assert_line(line, 0.0, 20.0, 16.0);
   let glyph_baseline = flow
-    .display()
+    .laid_out()
     .lines()
     .next()
     .and_then(|line| {
       line.items().find_map(|item| match item {
-        PositionedLayoutItem::GlyphRun(glyph_run) => Some(glyph_run.baseline()),
-        PositionedLayoutItem::InlineBox(_) => None,
+        LineItem::Run(run) => Some(run.baseline()),
+        LineItem::Box(_) => None,
       })
     })
-    .expect("a glyph run");
+    .expect("a run");
   assert_close(glyph_baseline, 16.0);
   assert_close(flow.size().height, 20.0);
   assert_close(flow.size().width, 20.0);
@@ -433,8 +430,7 @@ fn a_tab_stop_counts_the_indent_of_the_line_the_tab_is_on() {
     )],
   );
   flow.commit(&mut context, BlockConstraint::new(None, 30.0));
-  let second = flow.display().get(1).expect("two lines");
-  assert_close(second.metrics().advance, 60.0);
+  assert_advances(&flow, &[10.0, 60.0]);
 }
 
 #[test]
@@ -627,26 +623,28 @@ fn a_new_alignment_applies_to_the_same_flow() {
   assert_eq!(line_starts(&flow), [10.0, 10.0]);
 }
 
-fn line_ranges(flow: &InlineFlow) -> Vec<core::ops::Range<usize>> {
+fn line_ranges(flow: &InlineFlow) -> Vec<core::ops::Range<u32>> {
   flow
-    .display()
+    .laid_out()
     .lines()
-    .map(|line| line.text_range())
+    .map(|line| line.byte_range())
     .collect()
 }
 
 fn run_at(flow: &InlineFlow, byte: usize) -> (f32, f32) {
   flow
-    .display()
+    .laid_out()
     .lines()
     .flat_map(|line| line.items().collect::<Vec<_>>())
     .find_map(|item| match item {
-      PositionedLayoutItem::GlyphRun(glyph_run) if glyph_run.run().text_range().contains(&byte) => {
-        Some((glyph_run.offset(), glyph_run.advance()))
+      LineItem::Run(run)
+        if (run.text_start()..run.text_start() + run.text().len()).contains(&byte) =>
+      {
+        Some((run.x(), run.advance()))
       }
       _ => None,
     })
-    .unwrap_or_else(|| panic!("no glyph run holds byte {byte}"))
+    .unwrap_or_else(|| panic!("no run holds byte {byte}"))
 }
 
 #[test]
@@ -721,12 +719,12 @@ fn an_rtl_container_sets_the_paragraph_level() {
 
   let hebrew = "\u{5d0}\u{5d0} \u{5d1}\u{5d1}";
   let flow = committed(rtl(TextAlign::Start), &[run(&style, hebrew)], Some(30.0));
-  let first = flow.display().get(0).expect("a first line");
-  assert_close(first.metrics().hanging_advance, 10.0);
+  let first = flow.laid_out().lines().next().expect("a first line");
+  assert_close(first.hanging_advance(), 10.0);
   assert_eq!(run_at(&flow, 0), (0.0, 30.0));
   let flow = committed(rtl(TextAlign::Start), &[run(&style, "aa bb")], Some(30.0));
-  let first = flow.display().get(0).expect("a first line");
-  assert_close(first.metrics().hanging_advance, 10.0);
+  let first = flow.laid_out().lines().next().expect("a first line");
+  assert_close(first.hanging_advance(), 10.0);
   assert_eq!(run_at(&flow, 0), (10.0, 20.0));
   assert_eq!(run_at(&flow, 2), (0.0, 10.0));
   let flow = committed(
@@ -773,11 +771,7 @@ fn pre<'src>(style: &'src RunStyle, text: &'src str) -> InlineFlowItem<'src> {
 }
 
 fn advances(flow: &InlineFlow) -> Vec<f32> {
-  flow
-    .display()
-    .lines()
-    .map(|line| line.metrics().advance)
-    .collect()
+  flow.laid_out().lines().map(|line| line.advance()).collect()
 }
 
 fn assert_advances(flow: &InlineFlow, expected: &[f32]) {
@@ -934,21 +928,17 @@ fn intrinsic_widths(
   style: InlineFlowStyle,
   items: &[InlineFlowItem<'_>],
   indent: f32,
-) -> ((f32, f32), u32, (f32, f32)) {
+) -> (f32, f32) {
   let mut context = text_context();
   let mut flow = InlineFlow::new(&mut context, style, items);
-  let intrinsic = (
+  (
     flow.min_content_width(&mut context, indent),
     flow.max_content_width(&mut context, indent),
-  );
-  let breaks = flow.break_count();
-  flow.commit(&mut context, BlockConstraint::new(None, indent));
-  let one_pass = flow.display().calculate_content_widths();
-  (intrinsic, breaks, (one_pass.min, one_pass.max))
+  )
 }
 
 #[test]
-fn intrinsic_widths_take_no_break_where_parley_measures_them_in_one_pass() {
+fn intrinsic_widths_are_the_widest_word_and_the_whole_line() {
   let style = ahem(10.0, LineHeight::Normal);
   for breaking in [
     BreakStyle::default(),
@@ -963,43 +953,33 @@ fn intrinsic_widths_take_no_break_where_parley_measures_them_in_one_pass() {
       WhiteSpaceCollapse::Collapse,
       breaking,
     )];
-    let (intrinsic, breaks, one_pass) = intrinsic_widths(container(style.clone()), &items, 0.0);
+    let intrinsic = intrinsic_widths(container(style.clone()), &items, 0.0);
     assert_eq!(intrinsic, (40.0, 70.0), "{breaking:?}");
-    assert_eq!(one_pass, intrinsic, "{breaking:?}");
-    assert_eq!(breaks, 0, "{breaking:?}");
   }
 }
 
 #[test]
-fn a_negative_indent_keeps_the_intrinsic_widths_of_two_breaks() {
+fn a_negative_indent_leaves_the_word_its_width() {
   let style = ahem(10.0, LineHeight::Normal);
-  let (intrinsic, breaks, one_pass) =
-    intrinsic_widths(container(style.clone()), &[run(&style, "aaaa")], -10.0);
+  let intrinsic = intrinsic_widths(container(style.clone()), &[run(&style, "aaaa")], -10.0);
   assert_eq!(intrinsic, (40.0, 40.0));
-  assert_eq!(one_pass, (30.0, 30.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn a_positive_indent_keeps_the_intrinsic_widths_of_two_breaks() {
+fn a_positive_indent_counts_beside_the_first_line_s_text() {
   let style = ahem(10.0, LineHeight::Normal);
-  let (intrinsic, breaks, one_pass) =
-    intrinsic_widths(container(style.clone()), &[run(&style, " ")], 10.0);
-  assert_eq!(intrinsic, (10.0, 10.0));
-  assert_eq!(one_pass, (10.0, 10.0), "parley's one pass");
-  assert_eq!(breaks, 2);
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(
+  let intrinsic = intrinsic_widths(container(style.clone()), &[run(&style, " ")], 10.0);
+  assert_eq!(intrinsic, (0.0, 0.0));
+  let intrinsic = intrinsic_widths(
     container(style.clone()),
     &[run(&style, "\u{200B}aa bb")],
     10.0,
   );
   assert_eq!(intrinsic, (30.0, 60.0));
-  assert_eq!(one_pass, (20.0, 60.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn a_preserved_tab_keeps_the_intrinsic_widths_of_two_breaks() {
+fn a_preserved_tab_counts_from_the_line_it_is_on() {
   let style = ahem(10.0, LineHeight::Normal);
   let items = [styled(
     &style,
@@ -1007,30 +987,26 @@ fn a_preserved_tab_keeps_the_intrinsic_widths_of_two_breaks() {
     WhiteSpaceCollapse::BreakSpaces,
     BreakStyle::default(),
   )];
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(container(style.clone()), &items, 0.0);
+  let intrinsic = intrinsic_widths(container(style.clone()), &items, 0.0);
   assert_eq!(intrinsic, (80.0, 110.0));
-  assert_eq!(one_pass, (60.0, 110.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn a_negative_letter_spacing_keeps_the_intrinsic_widths_of_two_breaks() {
+fn a_negative_letter_spacing_narrows_the_intrinsic_widths() {
   let style = RunStyle {
     letter_spacing: -3.0,
     ..ahem(10.0, LineHeight::Normal)
   };
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(
+  let intrinsic = intrinsic_widths(
     container(ahem(10.0, LineHeight::Normal)),
     &[run(&style, "\u{200B}x-y")],
     0.0,
   );
   assert_eq!(intrinsic, (14.0, 21.0));
-  assert_eq!(one_pass, (14.0, 21.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]
-fn right_to_left_content_keeps_the_intrinsic_widths_of_two_breaks() {
+fn right_to_left_content_has_the_intrinsic_widths_of_its_words() {
   let spaced = RunStyle {
     letter_spacing: 0.5,
     ..ahem(13.0, LineHeight::Normal)
@@ -1053,7 +1029,7 @@ fn right_to_left_content_keeps_the_intrinsic_widths_of_two_breaks() {
       BreakStyle::default(),
     ),
   ];
-  let (intrinsic, breaks, one_pass) = intrinsic_widths(
+  let intrinsic = intrinsic_widths(
     InlineFlowStyle {
       direction: Direction::Rtl,
       ..container(ahem(10.0, LineHeight::Normal))
@@ -1062,8 +1038,6 @@ fn right_to_left_content_keeps_the_intrinsic_widths_of_two_breaks() {
     0.0,
   );
   assert_eq!(intrinsic, (27.0, 75.0));
-  assert_eq!(one_pass, (27.0, 75.0), "parley's one pass");
-  assert_eq!(breaks, 2);
 }
 
 #[test]

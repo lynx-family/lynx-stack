@@ -701,14 +701,8 @@ mod tests {
     super::scroll_to_position(document, list, params, &ListTargets::default())
   }
 
-  const AHEM: &[u8] = include_bytes!("../../tests/fixtures/Ahem.ttf");
-
   fn list_page(style: &str) -> (LynxDocument, NodeId) {
     let mut document = document();
-    assert_eq!(
-      document.register_fonts_as(crate::link::FontBlob::from_static(AHEM), "Ahem"),
-      1
-    );
     let list = child(&mut document, "list", style);
     (document, list)
   }

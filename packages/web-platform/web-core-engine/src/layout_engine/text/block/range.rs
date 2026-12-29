@@ -11,29 +11,30 @@
 
 use core::ops::Range;
 
-use super::{LineInfo, TextBlock};
+use super::TextBlock;
 use crate::layout_engine::geometry::Rect;
-use crate::layout_engine::text::paragraph::query::Displayed;
+use crate::layout_engine::text::measured::{ContentEnd, small};
 
 impl TextBlock {
   #[must_use]
   pub fn range_boxes(&self, start: u32, end: u32) -> Option<Vec<Rect<f32>>> {
-    self.paragraph.range_boxes_in(&self.displayed(), start, end)
+    let (cut_byte, atoms) = self.shown_content();
+    let content = ContentEnd {
+      byte: small(cut_byte),
+      atoms,
+    };
+    let reported = self
+      .lines()
+      .iter()
+      .map(|line| (line.source_start..line.source_end, line.geometry()));
+    self
+      .view()
+      .range_boxes(&self.block, reported, content, start, end)
   }
 
   #[must_use]
   pub fn item_source_range(&self, item: u32) -> Option<Range<u32>> {
-    self.paragraph.item_source_range(item)
-  }
-
-  fn displayed(&self) -> Displayed<'_, LineInfo> {
-    let (cut_byte, content_slots) = self.shown_content();
-    Displayed {
-      layout: self.display(),
-      lines: self.lines(),
-      cut_byte,
-      content_slots,
-    }
+    self.block.item_units.get(item as usize).cloned()
   }
 }
 

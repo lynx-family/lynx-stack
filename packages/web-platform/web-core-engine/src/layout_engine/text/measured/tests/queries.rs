@@ -5,10 +5,10 @@
 //! Positions, ranges and truncation points in laid-out lines.
 
 use super::super::caret::{Affinity, Caret};
+use super::super::query::NaturalLine;
 use super::super::samples::Kerned;
 use super::*;
 use crate::layout_engine::geometry::{Point, Rect};
-use crate::layout_engine::text::paragraph::shape::NaturalLine;
 
 const NARROWER: Kerned = Kerned {
   before: 'A',
@@ -23,12 +23,19 @@ fn ranges(lines: &[NaturalLine]) -> Vec<core::ops::Range<u32>> {
     .collect()
 }
 
-fn boxes(laid: &Laid, start: u32, end: u32) -> Vec<Rect<f32>> {
+fn try_boxes(laid: &Laid, start: u32, end: u32) -> Option<Vec<Rect<f32>>> {
   let lines = laid.view().source_lines(&laid.block);
+  let reported = lines
+    .iter()
+    .zip(&laid.lines.lines)
+    .map(|(line, laid_out)| (line.units(), laid_out.geometry));
   laid
     .view()
-    .range_boxes(&laid.block, &ranges(&lines), laid.content_end(), start, end)
-    .unwrap()
+    .range_boxes(&laid.block, reported, laid.content_end(), start, end)
+}
+
+fn boxes(laid: &Laid, start: u32, end: u32) -> Vec<Rect<f32>> {
+  try_boxes(laid, start, end).unwrap()
 }
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect<f32> {
@@ -86,12 +93,7 @@ fn a_range_has_a_box_on_each_of_its_lines() {
     ]
   );
   assert_eq!(boxes(&laid, 5, 5), [rect(0.0, 0.0, 0.0, 10.0)]);
-  assert!(
-    laid
-      .view()
-      .range_boxes(&laid.block, &ranges(&lines), laid.content_end(), 2, 10)
-      .is_none()
-  );
+  assert!(try_boxes(&laid, 2, 10).is_none());
 }
 
 #[test]
@@ -186,8 +188,7 @@ fn a_cut_paragraph_keeps_its_styles_and_takes_a_marker() {
   ];
   let sizes = [(Size::new(5.0, 5.0), None)];
   let laid = Laid::with(Box::new(EmSquares), &items, &sizes, Setting::default());
-  let mut content = laid.paragraph.content().clone();
-  content.cut(3, 1);
+  let mut content = laid.paragraph.content().head(3, 1);
   let marker = content.styles[1].clone();
   content.push("...", marker);
   let paragraph = MeasuredParagraph::new(
@@ -213,13 +214,17 @@ fn a_caret_moves_in_visual_order_and_stops_twice_at_a_soft_wrap() {
   let mut caret = view.caret(2, Affinity::Downstream);
   let mut path = Vec::new();
   for _ in 0..4 {
-    let place = view.caret_place(caret).unwrap();
-    path.push((caret.byte, place.line, place.x));
+    path.push((caret.byte, caret.affinity));
     caret = view.caret_to_the_right(caret);
   }
   assert_eq!(
     path,
-    [(2, 0, 20.0), (3, 0, 30.0), (3, 1, 0.0), (4, 1, 10.0)]
+    [
+      (2, Affinity::Downstream),
+      (3, Affinity::Upstream),
+      (3, Affinity::Downstream),
+      (4, Affinity::Upstream)
+    ]
   );
   assert_eq!(
     view.caret_to_the_left(Caret {
@@ -257,4 +262,61 @@ fn a_point_beside_a_forced_break_is_the_place_before_it() {
     };
     assert_eq!(laid.view().caret_from_point(x, 5.0).byte, 1);
   }
+}
+
+fn steps(laid: &Laid, from: Caret, rightwards: bool) -> Vec<u32> {
+  let view = laid.view();
+  let mut path = vec![from.byte];
+  let mut caret = from;
+  loop {
+    let next = if rightwards {
+      view.caret_to_the_right(caret)
+    } else {
+      view.caret_to_the_left(caret)
+    };
+    if next == caret {
+      return path;
+    }
+    path.push(next.byte);
+    caret = next;
+  }
+}
+
+#[test]
+fn a_caret_crosses_right_to_left_text_from_side_to_side() {
+  let style = em();
+  let laid = Laid::new(
+    &[run(&style, "a\u{5d0}\u{5d1}\u{5d2}b")],
+    Setting::default(),
+  );
+  let view = laid.view();
+  let first = view.caret_from_point(0.0, 5.0);
+  assert_eq!(first.byte, 0);
+  assert_eq!(steps(&laid, first, true), [0, 1, 5, 3, 1, 8]);
+  let last = view.caret_from_point(50.0, 5.0);
+  assert_eq!(last.byte, 8);
+  assert_eq!(steps(&laid, last, false), [8, 7, 3, 5, 7, 0]);
+  assert_eq!(view.caret_from_point(12.0, 5.0).byte, 7);
+  assert_eq!(view.caret_from_point(38.0, 5.0).byte, 1);
+}
+
+#[test]
+fn a_caret_passes_an_atomic_box_and_a_forced_break_in_one_step_each() {
+  let style = em();
+  let items = [
+    run(&style, "a"),
+    atom(VerticalAlign::Baseline),
+    run_with(
+      &style,
+      "\nb",
+      WhiteSpaceCollapse::Preserve,
+      BreakStyle::default(),
+    ),
+  ];
+  let sizes = [(Size::new(30.0, 10.0), None)];
+  let laid = Laid::with(Box::new(EmSquares), &items, &sizes, at(100.0));
+  assert_eq!(steps(&laid, Caret::default(), true), [0, 1, 4, 5, 6]);
+  assert_eq!(boxes(&laid, 1, 2), [rect(10.0, 0.0, 30.0, 12.0)]);
+  assert_eq!(laid.view().caret_from_point(20.0, 5.0).byte, 1);
+  assert_eq!(laid.view().caret_from_point(30.0, 5.0).byte, 4);
 }

@@ -5,22 +5,21 @@
 //! Lynx text-block layout: one flattened paragraph with inline atomic boxes.
 //!
 //! This is the standalone home of Lynx `<text>` layout semantics, on the
-//! shared parley paragraph core ([`crate::layout_engine::text::paragraph`]), which owns
-//! shaping and breaking; this module adds only what a Lynx `<text>` has:
-//! `text-maxline` / `text-maxlength` truncation, the `layout` event's per-line
-//! reports and the Lynx answers of source-range queries. It takes its own
-//! parameter structs instead of [`LayoutInput`](crate::layout_engine::tree::LayoutInput):
-//! the capabilities that define it are element attributes and Lynx-specific
-//! grammar with no home in the box wire format. The web reference
-//! implementation's truncation algorithm is the only inspectable one, and
-//! this module follows it.
+//! shared paragraph core ([`crate::layout_engine::text::measured`]), which owns
+//! analysis, breaking and positions; this module adds only what a Lynx
+//! `<text>` has: `text-maxline` / `text-maxlength` truncation, the `layout`
+//! event's per-line reports and the Lynx answers of source-range queries. It
+//! takes its own parameter structs instead of
+//! [`LayoutInput`](crate::layout_engine::tree::LayoutInput): the capabilities
+//! that define it are element attributes and Lynx-specific grammar with no home
+//! in the box wire format. The web reference implementation's truncation
+//! algorithm is the only inspectable one, and this module follows it.
 //!
-//! A new width re-breaks the retained shaped layout in place rather than
-//! re-shaping, except where a preserved tab moves to a different stop. A
-//! truncating layout shapes one extra display layout. Changed text or styles
-//! mean a new [`TextBlock`]; there is no in-place path, matching parley's own
-//! mutability contract. A changed `text-maxlength` changes the text: the
-//! content is cut to it, with its dots appended, before it is shaped.
+//! A new width breaks the same paragraph again. A truncating layout makes one
+//! more paragraph, the content up to the cut and the marker, and that is what
+//! is shown. Changed text or styles mean a new [`TextBlock`]; there is no
+//! in-place path. A changed `text-maxlength` changes the text: the content is
+//! cut to it, with its dots appended, before it is analysed.
 
 mod range;
 mod style;
@@ -28,30 +27,29 @@ mod truncate;
 
 use core::fmt;
 use core::num::NonZeroU32;
+use std::rc::Rc;
 
-use parley::{Alignment, AlignmentOptions, Layout, PositionedLayoutItem};
 pub use style::{BlockStyle, TextOverflow};
 use truncate::{CutPlan, OverflowCut, Tail};
 
+use super::measured::{
+  BaseDirection, Content, FIT_SLACK, ItemKind, LaidOut, LineRequest, MeasuredLines,
+  MeasuredParagraph, Measures, NaturalLine, Root, StyledRun, names_any, small,
+};
+use super::paragraph::content::{NormalizedBlock, normalize};
 use super::paragraph::memo::{BreakMemo, Retained};
-use super::paragraph::query::ReportedLine;
-use super::paragraph::shape::{self, NaturalLine, ShapeSpan};
-use super::paragraph::style::resolve_alignment;
+use super::paragraph::tab::TabStops;
 pub use super::paragraph::{
   BlockConstraint, BlockMetrics, InlineBoxSpec, InlineItem, RunStyle, TextAlign, TextRunItem,
   TextSecurity, VerticalAlign, WhiteSpaceCollapse, WordBreak,
 };
-use super::paragraph::{
-  Flow, LineGeometry, OwnedItem, Paragraph, ParagraphRoot, RunBreaking, parley_boxes, sized_box,
-};
+use super::paragraph::{IndentKeywords, LineGeometry, ParagraphLines, RunBreaking};
 pub(crate) use super::paragraph::{OffsetMap, TextWrap};
 use crate::layout_engine::geometry::{Point, Size};
-use crate::layout_engine::style::TextBrush;
 use crate::layout_engine::text::TextContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceItem {
-  Strut,
   Content(u32),
   Truncation(u32),
   Ellipsis { item: u32 },
@@ -67,12 +65,8 @@ pub struct LineInfo {
   pub(crate) height: f32,
 }
 
-impl ReportedLine for LineInfo {
-  fn source_range(&self) -> core::ops::Range<u32> {
-    self.source_start..self.source_end
-  }
-
-  fn line_box(&self, _layout: &Layout<TextBrush>, _index: usize) -> LineGeometry {
+impl LineInfo {
+  const fn geometry(&self) -> LineGeometry {
     LineGeometry {
       top: self.top,
       height: self.height,
@@ -94,39 +88,34 @@ pub enum PlacedBox {
   },
 }
 
-#[derive(Debug, Clone, Copy)]
-enum SlotSource {
-  Content(u32),
-  Truncation(u32),
-}
-
 const DOTS: &str = "...";
 
 struct LayoutResult {
   constraint: BlockConstraint,
+  shown: MeasuredLines,
   display: Option<Box<DisplayPart>>,
   lines: Vec<LineInfo>,
   boxes: Vec<PlacedBox>,
   size: Size<f32>,
-  first_baseline: Option<f32>,
 }
 
 struct DisplayPart {
-  layout: Layout<TextBrush>,
+  paragraph: MeasuredParagraph,
   tail: Tail,
-  sources: Vec<SourceItem>,
   cut_byte: u32,
   content_slots: usize,
 }
 
 pub struct TextBlock {
   style: BlockStyle,
-  paragraph: Paragraph<SourceItem>,
-  truncation: Option<Box<TruncationFlow>>,
+  measures: Rc<Measures>,
+  block: NormalizedBlock,
+  paragraph: MeasuredParagraph,
+  dropped: Vec<u64>,
+  truncation: Option<Box<TruncationContent>>,
   length_cut: Option<LengthCut>,
   result: Option<LayoutResult>,
   memo: BreakMemo,
-  dots_width: Option<(u32, f32)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -136,8 +125,8 @@ struct LengthCut {
 }
 
 #[derive(Debug)]
-struct TruncationFlow {
-  flow: Flow,
+struct TruncationContent {
+  content: Content,
   natural_width: Option<f32>,
 }
 
@@ -160,58 +149,111 @@ impl TextBlock {
       .strut
       .take()
       .or_else(|| block_style.strut_line_when_empty.then(RunStyle::default));
-    let root = ParagraphRoot {
-      strut: strut.map(|strut| (strut, SourceItem::Strut)),
-      direction: parley::BaseDirection::Auto,
-      strut_line_when_empty: block_style.strut_line_when_empty,
-    };
-    let (mut flow, _) = Flow::build(items, block_style.processing(true));
-    let length_cut = cut_for_length(&mut flow, &block_style, truncation.is_some());
-    let paragraph = Paragraph::from_flow(
-      context,
+    let processing = block_style.processing(true);
+    let (mut block, _) = normalize(items, processing);
+    let length_cut = cut_for_length(&mut block, &block_style, truncation.is_some());
+    let mut natural = Content::of(
+      &block,
+      items,
+      processing,
       RunBreaking::Uniform(block_style.breaking()),
-      block_style.processing(true),
-      flow,
-      SourceItem::Content,
-      root,
     );
-    let flow = &paragraph.content;
+    if let Some(item) = length_cut.and_then(|cut| cut.dots_of) {
+      let dots = small(items.len());
+      natural.push(DOTS, dots_style(&natural, item, dots));
+      block.append_inserted(DOTS, dots);
+    }
+    let dropped = block
+      .dropped_boxes
+      .iter()
+      .filter_map(|&item| match items[item as usize] {
+        InlineItem::Box(spec) => Some(spec.id),
+        _ => None,
+      })
+      .collect();
+    let paragraph = MeasuredParagraph::new(
+      natural,
+      Root {
+        strut,
+        direction: BaseDirection::FromText,
+        tab_stops: TabStops::Native,
+        strut_line_when_empty: block_style.strut_line_when_empty,
+        final_empty_line: block.map.final_empty_line(),
+      },
+    );
     let truncation = truncation.map(|items| {
-      Box::new(TruncationFlow {
-        flow: Flow::build(items, block_style.processing(false)).0,
+      let processing = block_style.processing(false);
+      let (block, _) = normalize(items, processing);
+      Box::new(TruncationContent {
+        content: Content::of(
+          &block,
+          items,
+          processing,
+          RunBreaking::Uniform(block_style.breaking()),
+        ),
         natural_width: None,
       })
     });
+    let built = Self {
+      style: block_style,
+      measures: Rc::clone(context.measures()),
+      block,
+      paragraph,
+      dropped,
+      truncation,
+      length_cut,
+      result: None,
+      memo: BreakMemo::new(),
+    };
     debug_assert!(
       {
-        let mut ids: Vec<u64> = flow
-          .block
-          .boxes
-          .iter()
-          .map(|entry| flow.box_spec(entry.item).id)
-          .chain(truncation.iter().flat_map(|part| {
-            part
-              .flow
-              .block
-              .boxes
-              .iter()
-              .map(|entry| part.flow.box_spec(entry.item).id)
-          }))
-          .collect();
+        let mut ids = built.box_ids();
         ids.sort_unstable();
         ids.windows(2).all(|pair| pair[0] != pair[1])
       },
       "box ids are unique within one block",
     );
-    Self {
-      style: block_style,
-      paragraph,
-      truncation,
-      length_cut,
-      result: None,
-      memo: BreakMemo::new(),
-      dots_width: None,
+    built
+  }
+
+  fn box_ids(&self) -> Vec<u64> {
+    let shown = &self.paragraph.content().atoms;
+    let truncation = self
+      .truncation
+      .iter()
+      .flat_map(|part| part.content.atoms.iter());
+    shown
+      .iter()
+      .chain(truncation)
+      .map(|atom| atom.spec.id)
+      .chain(self.dropped.iter().copied())
+      .collect()
+  }
+
+  pub fn fonts_changed(&mut self, families: &[&str]) -> bool {
+    let named = families.is_empty()
+      || self
+        .paragraph
+        .styles()
+        .chain(self.truncation_styles())
+        .any(|style| names_any(&style.font_family, families));
+    if named {
+      self.paragraph.forget_fonts();
+      if let Some(part) = &mut self.truncation {
+        part.natural_width = None;
+      }
+      self.memo.forget();
+      self.result = None;
     }
+    named
+  }
+
+  fn truncation_styles(&self) -> impl Iterator<Item = &RunStyle> {
+    self
+      .truncation
+      .iter()
+      .flat_map(|part| part.content.styles.iter())
+      .map(|run| &run.style)
   }
 
   pub fn set_style(&mut self, mut style: BlockStyle) {
@@ -234,25 +276,17 @@ impl TextBlock {
     style: &BlockStyle,
     runs: impl IntoIterator<Item = &'a RunStyle>,
   ) -> bool {
-    let content = &self.paragraph.content;
-    let built = content.items[..content.block.item_units.len()]
+    let styles = &self.paragraph.content().styles;
+    let length_dots = usize::from(self.length_cut.is_some_and(|cut| cut.dots_of.is_some()));
+    let built = styles[..styles.len() - length_dots]
       .iter()
-      .chain(
-        self
-          .truncation
-          .iter()
-          .flat_map(|part| part.flow.items.iter()),
-      )
-      .filter_map(|item| match item {
-        OwnedItem::Run { style, .. } => Some(style),
-        OwnedItem::Box(_) | OwnedItem::Marker => None,
-      });
+      .map(|run| &run.style)
+      .chain(self.truncation_styles());
     self.shaped_as(style) && built.eq(runs)
   }
 
   fn shaped_as(&self, style: &BlockStyle) -> bool {
-    let strut = self.paragraph.root.strut.as_ref().map(|(strut, _)| strut);
-    style.shapes_as(&self.style, strut)
+    style.shapes_as(&self.style, self.paragraph.strut())
   }
 
   pub fn probe(&mut self, context: &mut TextContext, constraint: BlockConstraint) -> BlockMetrics {
@@ -281,187 +315,206 @@ impl TextBlock {
     if let Some(width) = self.memo.min_content(indent) {
       return width;
     }
-    let laid_out_at_indent = self
-      .result
-      .as_ref()
-      .is_some_and(|result| result.constraint.indent.to_bits() == indent.to_bits());
-    if !laid_out_at_indent || self.memo.boxes_dirty() {
-      let constraint = BlockConstraint::new(None, indent);
-      self.layout_at(context, constraint);
-      self.remember(constraint);
-    }
-    let width = self.paragraph.content_widths().min;
+    let width =
+      self
+        .paragraph
+        .min_content_width(context.measures(), indent, BlockStyle::INDENT_KEYWORDS);
     self.memo.set_min_content(indent, width);
     width
   }
 
   pub fn set_box_size(&mut self, id: u64, size: Size<f32>, baseline: Option<f32>) {
-    let spec = self
-      .paragraph
-      .content
-      .items
-      .iter_mut()
-      .chain(
-        self
-          .truncation
-          .iter_mut()
-          .flat_map(|part| part.flow.items.iter_mut()),
-      )
-      .find_map(|item| match item {
-        OwnedItem::Box(spec) if spec.id == id => Some(spec),
-        _ => None,
-      })
-      .expect("set_box_size addresses a box this block was built with");
-    if spec.size == size && spec.baseline == baseline {
+    let shown = self.paragraph.content().atoms.iter();
+    let slot = shown.clone().position(|atom| atom.spec.id == id);
+    let (current, truncation_slot) = if let Some(slot) = slot {
+      (self.paragraph.content().atoms[slot].spec, None)
+    } else if let Some(found) = self.truncation.as_ref().and_then(|part| {
+      let slot = part
+        .content
+        .atoms
+        .iter()
+        .position(|atom| atom.spec.id == id)?;
+      Some((part.content.atoms[slot].spec, Some(slot)))
+    }) {
+      found
+    } else {
+      assert!(
+        self.dropped.contains(&id),
+        "set_box_size addresses a box this block was built with"
+      );
+      return;
+    };
+    if current.size == size && current.baseline == baseline {
       return;
     }
-    spec.size = size;
-    spec.baseline = baseline;
-    self.memo.mark_boxes_dirty();
-    self.memo.forget();
-    if let Some(part) = &mut self.truncation
-      && part
-        .flow
-        .items
-        .iter()
-        .any(|item| matches!(item, OwnedItem::Box(spec) if spec.id == id))
-    {
+    if let Some(slot) = slot {
+      self.paragraph.set_atom_size(slot, size, baseline);
+    }
+    if let (Some(slot), Some(part)) = (truncation_slot, &mut self.truncation) {
+      let spec = &mut part.content.atoms[slot].spec;
+      spec.size = size;
+      spec.baseline = baseline;
       part.natural_width = None;
     }
+    self.memo.mark_boxes_dirty();
+    self.memo.forget();
   }
 
-  fn natural_alignment(&self) -> Alignment {
-    let alignment = resolve_alignment(self.style.text_align, self.style.direction);
-    if alignment == Alignment::Justify
-      && self.truncation.is_some()
-      && self.style.max_lines.is_some()
-    {
-      Alignment::Start
-    } else {
-      alignment
+  const fn request(&self, constraint: BlockConstraint, max_lines: Option<u32>) -> LineRequest {
+    LineRequest {
+      constraint,
+      indent: BlockStyle::INDENT_KEYWORDS,
+      max_lines,
+      align: self.style.text_align,
+      direction: self.style.direction,
     }
   }
 
-  fn finish_untruncated(
-    &mut self,
+  fn finish(
+    &self,
+    measures: &Measures,
+    natural: MeasuredLines,
     natural_lines: &[NaturalLine],
+    plan: Option<&CutPlan>,
     constraint: BlockConstraint,
   ) -> LayoutResult {
-    let alignment = resolve_alignment(self.style.text_align, self.style.direction);
-    self.paragraph.realign(
-      alignment,
-      constraint.max_advance(),
-      self.style.max_lines.map(NonZeroU32::get),
-    );
-    let slot_specs: Vec<InlineBoxSpec> = self
-      .paragraph
-      .content
+    let visible = plan.map_or(natural_lines.len(), |plan| plan.cut_line as usize + 1);
+    let display = plan.map(|plan| {
+      let part = Box::new(self.display_part(plan));
+      let request = self.request(constraint, Some(small(visible)));
+      (part.paragraph.lay_out(measures, &request), part)
+    });
+    let (shown, shown_paragraph) = display
+      .as_ref()
+      .map_or((&natural, &self.paragraph), |(lines, part)| {
+        (lines, &part.paragraph)
+      });
+
+    let mut lines = Vec::with_capacity(visible);
+    let mut bottom = 0.0_f32;
+    for (index, source) in natural_lines.iter().enumerate().take(visible) {
+      let line = shown
+        .lines
+        .get(index)
+        .filter(|line| source.is_empty() || !line.bytes().is_empty())
+        .unwrap_or(&natural.lines[index]);
+      let LineGeometry {
+        top,
+        height,
+        baseline,
+      } = line.geometry;
+      bottom = bottom.max(top + height);
+      lines.push(LineInfo {
+        source_start: source.start_unit,
+        source_end: source.end_unit,
+        ellipsis_count: plan
+          .filter(|plan| plan.cut_line as usize == index)
+          .map_or(0, |plan| source.end_unit.saturating_sub(plan.cut_unit)),
+        top,
+        baseline,
+        height,
+      });
+    }
+    let boxes = self.place_boxes(shown_paragraph, shown, plan);
+    let size = Size::new(shown.size.width, bottom);
+    let (shown, display) = match display {
+      Some((lines, part)) => (lines, Some(part)),
+      None => (natural, None),
+    };
+    LayoutResult {
+      constraint,
+      shown,
+      display,
+      lines,
+      boxes,
+      size,
+    }
+  }
+
+  fn display_part(&self, plan: &CutPlan) -> DisplayPart {
+    let content_slots = self
       .block
       .boxes
-      .iter()
-      .map(|entry| *self.paragraph.content.box_spec(entry.item))
-      .collect();
-    let hidden = self
-      .dropped_boxes()
-      .chain(
-        self
+      .partition_point(|entry| entry.unit < plan.cut_unit);
+    let mut content = self.paragraph.content().head(plan.cut_byte, content_slots);
+    match plan.tail {
+      Tail::None => {}
+      Tail::Dots { count, item } => {
+        content.push(&DOTS[..count as usize], dots_style(&content, item, item));
+      }
+      Tail::Truncation => content.append(
+        &self
           .truncation
-          .iter()
-          .flat_map(|part| part.flow.block.boxes.iter())
-          .map(|entry| PlacedBox::Hidden {
-            id: self
-              .truncation
-              .as_ref()
-              .expect("iterating this part")
-              .flow
-              .box_spec(entry.item)
-              .id,
-          }),
-      )
-      .collect();
-    let (lines, boxes, size, first_baseline) = assemble(
-      &self.paragraph.natural,
-      None,
-      natural_lines,
-      natural_lines.len(),
-      None,
-      &slot_specs,
-      hidden,
+          .as_ref()
+          .expect("a truncation tail needs truncation content")
+          .content,
+      ),
+    }
+    let paragraph = MeasuredParagraph::new(
+      content,
+      Root {
+        strut: self.paragraph.strut().cloned(),
+        direction: BaseDirection::FromText,
+        tab_stops: TabStops::Native,
+        strut_line_when_empty: false,
+        final_empty_line: false,
+      },
     );
-    LayoutResult {
-      constraint,
-      display: None,
-      lines,
-      boxes,
-      size,
-      first_baseline,
+    DisplayPart {
+      paragraph,
+      tail: plan.tail,
+      cut_byte: plan.cut_byte,
+      content_slots,
     }
   }
 
-  fn finish_truncated(
+  fn place_boxes(
     &self,
-    context: &mut TextContext,
-    plan: &CutPlan,
-    natural_lines: &[NaturalLine],
-    constraint: BlockConstraint,
-    recycled: Option<Box<DisplayPart>>,
-  ) -> LayoutResult {
-    let alignment = resolve_alignment(self.style.text_align, self.style.direction);
-    let visible = plan.cut_line as usize + 1;
-    let (display, sources, slots) = self.rebuild(context, plan, constraint, visible, alignment);
-    let slot_specs: Vec<InlineBoxSpec> = slots
-      .iter()
-      .map(|slot| match *slot {
-        SlotSource::Content(item) => *self.paragraph.content.box_spec(item),
-        SlotSource::Truncation(item) => *self
-          .truncation
-          .as_ref()
-          .expect("truncation slots come from truncation content")
-          .flow
-          .box_spec(item),
-      })
-      .collect();
-    let hidden = self.hidden_boxes(plan);
-    let content_slots = slots
-      .iter()
-      .filter(|slot| matches!(slot, SlotSource::Content(_)))
-      .count();
-    let (lines, boxes, size, first_baseline) = assemble(
-      &display,
-      Some(&self.paragraph.natural),
-      natural_lines,
-      visible,
-      Some(plan),
-      &slot_specs,
-      hidden,
-    );
-    let part = DisplayPart {
-      layout: display,
-      tail: plan.tail,
-      sources,
-      cut_byte: plan.cut_byte,
-      content_slots,
-    };
-    let display = match recycled {
-      Some(mut held) => {
-        *held = part;
-        held
+    paragraph: &MeasuredParagraph,
+    lines: &MeasuredLines,
+    plan: Option<&CutPlan>,
+  ) -> Vec<PlacedBox> {
+    let atoms = &paragraph.content().atoms;
+    let mut boxes = Vec::new();
+    if !atoms.is_empty() {
+      for index in 0..lines.lines.len() {
+        for item in lines.items(index) {
+          if let ItemKind::Atom { slot, top } = item.kind {
+            let spec = &atoms[slot as usize].spec;
+            boxes.push(PlacedBox::Visible {
+              id: spec.id,
+              line: small(index),
+              origin: Point::new(item.x, top),
+              size: spec.size,
+            });
+          }
+        }
       }
-      None => Box::new(part),
-    };
-    LayoutResult {
-      constraint,
-      display: Some(display),
-      lines,
-      boxes,
-      size,
-      first_baseline,
     }
+    let on_lines = boxes.len();
+    let hidden = |id: u64| PlacedBox::Hidden { id };
+    boxes.extend(atoms[on_lines..].iter().map(|atom| hidden(atom.spec.id)));
+    let content = &self.paragraph.content().atoms;
+    let cut = plan.map_or(content.len(), |plan| {
+      self
+        .block
+        .boxes
+        .partition_point(|entry| entry.unit < plan.cut_unit)
+    });
+    boxes.extend(content[cut..].iter().map(|atom| hidden(atom.spec.id)));
+    boxes.extend(self.dropped.iter().copied().map(hidden));
+    if plan.is_none_or(|plan| !plan.truncation_visible)
+      && let Some(part) = &self.truncation
+    {
+      boxes.extend(part.content.atoms.iter().map(|atom| hidden(atom.spec.id)));
+    }
+    boxes
   }
 
   fn overflow_cut(
     &mut self,
-    context: &mut TextContext,
+    measures: &Measures,
+    natural: &MeasuredLines,
     natural_lines: &[NaturalLine],
     width: Option<f32>,
   ) -> Option<OverflowCut> {
@@ -469,54 +522,36 @@ impl TextBlock {
       return None;
     }
     let width = width?;
-    let [line] = natural_lines else { return None };
-    let line = *line;
-    let (visible_advance, width) = {
-      let rendered = self.paragraph.natural.get(0)?;
-      let metrics = rendered.metrics();
-      (
-        metrics.advance - metrics.hanging_advance,
-        width - metrics.indent,
-      )
-    };
-    if visible_advance <= width + shape::FIT_SLACK {
+    let [source] = natural_lines else { return None };
+    let line = natural.lines.first()?;
+    let width = width - line.indent;
+    if line.advance - line.hanging <= width + FIT_SLACK {
       return None;
     }
+    let marker = self
+      .truncation
+      .is_some()
+      .then(|| self.measure_truncation(measures));
+    let view = LaidOut {
+      paragraph: &self.paragraph,
+      lines: natural,
+      measures,
+    };
+    let fit = view.clip_boundary(&self.block, 0, source, width);
 
-    let text = &self.paragraph.content.block.text;
-    let map = &self.paragraph.content.block.map;
-    let fit = truncate::clip_boundary(
-      &self.paragraph.natural,
-      0,
-      line,
-      text,
-      map,
-      &self.paragraph.content.block.boxes,
-      width,
-    );
-
-    if self.truncation.is_some() {
-      let marker = self.measure_truncation(context);
+    if let Some(marker) = marker {
       if marker >= width {
         return Some(OverflowCut {
-          unit: line.start_unit,
+          unit: source.start_unit,
           truncation_visible: false,
         });
       }
-      let unit = truncate::retreat_for_width(
-        &self.paragraph.natural,
-        0,
-        NaturalLine {
-          end_unit: fit,
-          ..line
-        },
-        &self.paragraph.content.block.text,
-        &self.paragraph.content.block.map,
-        &self.paragraph.content.block.boxes,
-        marker,
-      );
+      let shown = NaturalLine {
+        end_unit: fit,
+        ..*source
+      };
       return Some(OverflowCut {
-        unit,
+        unit: view.retreat_for_width(&self.block, 0, &shown, marker),
         truncation_visible: true,
       });
     }
@@ -527,16 +562,9 @@ impl TextBlock {
     let mut unit = fit;
     let mut item = self.dots_item_at(unit)?;
     loop {
-      let dots = self.measure_dots(context, item);
-      unit = unit.min(truncate::clip_boundary(
-        &self.paragraph.natural,
-        0,
-        line,
-        &self.paragraph.content.block.text,
-        &self.paragraph.content.block.map,
-        &self.paragraph.content.block.boxes,
-        (width - dots).max(0.0),
-      ));
+      let style = self.paragraph.content().run_of(item);
+      let dots = measures.advance_of(&style.style, DOTS);
+      unit = unit.min(view.clip_boundary(&self.block, 0, source, (width - dots).max(0.0)));
       let at_cut = self.dots_item_at(unit)?;
       if at_cut == item {
         break;
@@ -550,7 +578,7 @@ impl TextBlock {
   }
 
   fn dots_item_at(&self, unit: u32) -> Option<u32> {
-    let block = &self.paragraph.content.block;
+    let block = &self.block;
     let cut_byte = block
       .map
       .unit_to_byte(&block.text, unit)
@@ -558,217 +586,57 @@ impl TextBlock {
     truncate::dots_item(&block.ranges, cut_byte)
   }
 
-  fn measure_dots(&mut self, context: &mut TextContext, item: u32) -> f32 {
-    if let Some((cached, width)) = self.dots_width
-      && cached == item
-    {
-      return width;
-    }
-    let width = {
-      let spans = [ShapeSpan {
-        bytes: 0..DOTS.len(),
-        style: self.paragraph.content.run_style(item),
-        breaking: self.style.breaking(),
-        hanging: parley::WhiteSpaceCollapse::Collapse,
-        source: SourceItem::Ellipsis { item },
-        extra_spacing: 0.0,
-      }];
-      shape::probe_width(context, DOTS, &spans, Vec::new())
-    };
-    self.dots_width = Some((item, width));
-    width
-  }
-
-  fn measure_truncation(&mut self, context: &mut TextContext) -> f32 {
-    let breaking = self.style.breaking();
+  fn measure_truncation(&mut self, measures: &Measures) -> f32 {
     let part = self
       .truncation
       .as_mut()
       .expect("caller checked for truncation content");
-    if let Some(width) = part.natural_width {
-      return width;
-    }
-    let spans = part
-      .flow
-      .spans(0, SourceItem::Truncation, RunBreaking::Uniform(breaking));
-    let boxes = parley_boxes(&part.flow, 0, 0, self.paragraph.percent_basis);
-    let width = shape::probe_width(context, &part.flow.block.text, &spans, boxes);
-    drop(spans);
-    part.natural_width = Some(width);
-    width
+    *part.natural_width.get_or_insert_with(|| {
+      let paragraph = MeasuredParagraph::new(
+        part.content.clone(),
+        Root {
+          strut: None,
+          direction: BaseDirection::FromText,
+          tab_stops: TabStops::Native,
+          strut_line_when_empty: false,
+          final_empty_line: false,
+        },
+      );
+      paragraph
+        .content_widths(measures, 0.0, IndentKeywords::default())
+        .max
+    })
   }
 
-  fn truncation_tail(&self) -> &Flow {
-    &self
-      .truncation
-      .as_ref()
-      .expect("a truncation tail needs truncation content")
-      .flow
-  }
-
-  fn display_text(&self, cut_byte: u32, tail: Tail) -> String {
-    let cut = cut_byte as usize;
-    let mut text = String::with_capacity(cut + 16);
-    text.push_str(&self.paragraph.content.block.text[..cut]);
-    match tail {
-      Tail::None => {}
-      Tail::Dots { count, .. } => text.push_str(&DOTS[..count as usize]),
-      Tail::Truncation => text.push_str(&self.truncation_tail().block.text),
-    }
-    text
-  }
-
-  fn rebuild(
-    &self,
-    context: &mut TextContext,
-    plan: &CutPlan,
-    constraint: BlockConstraint,
-    visible: usize,
-    alignment: Alignment,
-  ) -> (Layout<TextBrush>, Vec<SourceItem>, Vec<SlotSource>) {
-    let cut = plan.cut_byte as usize;
-    let text = self.display_text(plan.cut_byte, plan.tail);
-
-    let breaking = self.style.breaking();
-    let mut spans: Vec<ShapeSpan<'_, SourceItem>> =
-      self
-        .paragraph
-        .content
-        .spans(0, SourceItem::Content, RunBreaking::Uniform(breaking));
-    spans.retain_mut(|span| {
-      span.bytes.end = span.bytes.end.min(cut);
-      span.bytes.start < cut
-    });
-    let mut slots = Vec::new();
-    let mut boxes = Vec::new();
-    for entry in &self.paragraph.content.block.boxes {
-      if entry.unit >= plan.cut_unit {
-        break;
-      }
-      let spec = self.paragraph.content.box_spec(entry.item);
-      boxes.push(sized_box(
-        spec,
-        slots.len(),
-        entry.byte as usize,
-        self.paragraph.percent_basis,
-      ));
-      slots.push(SlotSource::Content(entry.item));
-    }
-
-    match plan.tail {
-      Tail::None => {}
-      Tail::Dots { count, item } => {
-        spans.push(ShapeSpan {
-          bytes: cut..cut + count as usize,
-          style: self.paragraph.content.run_style(item),
-          breaking,
-          hanging: parley::WhiteSpaceCollapse::Collapse,
-          source: SourceItem::Ellipsis { item },
-          extra_spacing: 0.0,
-        });
-      }
-      Tail::Truncation => {
-        let part = self.truncation_tail();
-        let offset = plan.cut_byte;
-        spans.extend(part.spans(
-          offset,
-          SourceItem::Truncation,
-          RunBreaking::Uniform(breaking),
-        ));
-        for entry in &part.block.boxes {
-          let spec = part.box_spec(entry.item);
-          boxes.push(sized_box(
-            spec,
-            slots.len(),
-            (entry.byte + offset) as usize,
-            self.paragraph.percent_basis,
-          ));
-          slots.push(SlotSource::Truncation(entry.item));
-        }
-      }
-    }
-
-    let mut sources = Vec::new();
-    let mut display = shape::shape(
-      context,
-      &text,
-      &spans,
-      boxes,
-      &mut sources,
-      shape::LineRoot {
-        strut_line_when_empty: false,
-        ..self.paragraph.root.line_root()
-      },
-    );
-    drop(spans);
-    display.set_text_indent(constraint.indent, BlockStyle::INDENT_KEYWORDS.options());
-    display.set_alignment(alignment, AlignmentOptions::default());
-    let limit = u32::try_from(visible).expect("line count fits u32");
-    shape::break_clamped(&mut display, constraint.max_advance(), Some(limit));
-    (display, sources, slots)
-  }
-
-  fn dropped_boxes(&self) -> impl Iterator<Item = PlacedBox> + '_ {
-    let content = &self.paragraph.content;
-    content
-      .block
-      .dropped_boxes
-      .iter()
-      .map(|&item| PlacedBox::Hidden {
-        id: content.box_spec(item).id,
-      })
-  }
-
-  fn hidden_boxes(&self, plan: &CutPlan) -> Vec<PlacedBox> {
-    let mut hidden = Vec::new();
-    for entry in &self.paragraph.content.block.boxes {
-      if entry.unit >= plan.cut_unit {
-        hidden.push(PlacedBox::Hidden {
-          id: self.paragraph.content.box_spec(entry.item).id,
-        });
-      }
-    }
-    hidden.extend(self.dropped_boxes());
-    if !plan.truncation_visible
-      && let Some(part) = &self.truncation
-    {
-      for entry in &part.flow.block.boxes {
-        hidden.push(PlacedBox::Hidden {
-          id: part.flow.box_spec(entry.item).id,
-        });
-      }
-    }
-    hidden
-  }
-
-  #[must_use]
-  pub fn display(&self) -> &Layout<TextBrush> {
+  pub(crate) fn view(&self) -> LaidOut<'_> {
     let result = self.expect_result();
-    result
-      .display
-      .as_ref()
-      .map_or(&self.paragraph.natural, |part| &part.layout)
+    LaidOut {
+      paragraph: result
+        .display
+        .as_ref()
+        .map_or(&self.paragraph, |part| &part.paragraph),
+      lines: &result.shown,
+      measures: &self.measures,
+    }
   }
 
   fn content_end(&self) -> u32 {
-    self.length_cut.map_or_else(
-      || u32::try_from(self.paragraph.content.block.text.len()).expect("text fits u32"),
-      |cut| cut.content_end,
-    )
+    self
+      .length_cut
+      .map_or_else(|| small(self.block.text.len()), |cut| cut.content_end)
   }
 
   fn shown_content(&self) -> (usize, usize) {
     let display = self.expect_result().display.as_ref();
     let end = self.content_end();
-    display.map_or(
-      (end as usize, self.paragraph.content.block.boxes.len()),
-      |part| (part.cut_byte.min(end) as usize, part.content_slots),
-    )
+    display.map_or((end as usize, self.block.boxes.len()), |part| {
+      (part.cut_byte.min(end) as usize, part.content_slots)
+    })
   }
 
   #[must_use]
   pub fn offset_map(&self) -> OffsetMap<'_> {
-    let block = &self.paragraph.content.block;
+    let block = &self.block;
     let (cut_byte, shown_boxes) = self.shown_content();
     let text = &block.text[..self.content_end() as usize];
     OffsetMap::new(text, &block.map, cut_byte, &block.boxes, shown_boxes)
@@ -777,30 +645,26 @@ impl TextBlock {
 
   #[must_use]
   pub fn style_count(&self) -> usize {
-    let result = self.expect_result();
-    result
-      .display
-      .as_ref()
-      .map_or(&self.paragraph.natural_sources, |part| &part.sources)
-      .len()
+    self.view().paragraph.content().styles.len()
   }
 
   #[must_use]
-  pub fn source_of(&self, style_index: u16) -> SourceItem {
+  pub fn source_of(&self, style_index: u32) -> SourceItem {
     let result = self.expect_result();
-    let sources = result
+    let source = self.view().paragraph.content().styles[style_index as usize].source;
+    let natural = &self.paragraph.content().styles;
+    let length_dots = self.length_cut.and_then(|cut| cut.dots_of);
+    let is_length_dots = natural.last().is_some_and(|last| last.source == source);
+    let tail = result
       .display
       .as_ref()
-      .map_or(&self.paragraph.natural_sources, |part| &part.sources);
-    let dots = u32::try_from(self.paragraph.content.block.item_units.len());
-    match (sources[usize::from(style_index)], self.length_cut) {
-      (
-        SourceItem::Content(item) | SourceItem::Ellipsis { item },
-        Some(LengthCut {
-          dots_of: Some(of), ..
-        }),
-      ) if dots == Ok(item) => SourceItem::Ellipsis { item: of },
-      (source, _) => source,
+      .filter(|_| style_index as usize >= natural.len())
+      .map(|part| part.tail);
+    match (tail, length_dots) {
+      (Some(Tail::Truncation), _) => SourceItem::Truncation(source),
+      (_, Some(item)) if is_length_dots => SourceItem::Ellipsis { item },
+      (Some(_), _) => SourceItem::Ellipsis { item: source },
+      (None, _) => SourceItem::Content(source),
     }
   }
 
@@ -841,7 +705,7 @@ impl Retained for TextBlock {
   }
 
   fn layout_at(&mut self, context: &mut TextContext, constraint: BlockConstraint) {
-    let left = resolve_alignment(self.style.text_align, self.style.direction) == Alignment::Left;
+    let left = self.style.text_align.is_left(self.style.direction);
     if self.memo.holds(
       self.retained(),
       self.fits_from().filter(|_| left),
@@ -853,76 +717,61 @@ impl Retained for TextBlock {
       return;
     }
     self.memo.begin_break();
-    let recycled = self
-      .result
-      .take()
-      .and_then(|result| result.display)
-      .map(|mut part| {
-        part.layout = Layout::default();
-        part.sources = Vec::new();
-        part
-      });
-    let width = constraint.max_advance();
+    let measures = context.measures();
+    let max_lines = self.style.max_lines.map(NonZeroU32::get);
+    let natural = self
+      .paragraph
+      .lay_out(measures, &self.request(constraint, max_lines));
+    let natural_lines = LaidOut {
+      paragraph: &self.paragraph,
+      lines: &natural,
+      measures,
+    }
+    .source_lines(&self.block);
 
-    let natural_lines = self.paragraph.break_lines(
-      context,
-      RunBreaking::Uniform(self.style.breaking()),
-      constraint,
-      self.style.max_lines.map(NonZeroU32::get),
-      BlockStyle::INDENT_KEYWORDS,
-      self.natural_alignment(),
-    );
-
-    if self.paragraph.is_empty_strut_line() {
-      let mut result = self.finish_untruncated(&natural_lines, constraint);
+    if self.paragraph.is_empty() {
+      let mut result = self.finish(measures, natural, &natural_lines, None, constraint);
       result.size.width = 0.0;
       self.result = Some(result);
       return;
     }
 
-    let block = &self.paragraph.content.block;
-    let content_end = self.content_end();
     let more_content = natural_lines.last().is_some_and(|line| {
-      line.consumed_end < block.map.shown_len()
-        || (self.length_cut.is_some() && (line.end_byte as usize) < block.text.len())
+      line.consumed_end < self.block.map.shown_len()
+        || (self.length_cut.is_some() && (line.end_byte as usize) < self.block.text.len())
     });
-
-    let truncation_width = if more_content && self.truncation.is_some() {
-      Some(self.measure_truncation(context))
-    } else {
-      None
-    };
-
-    let overflow_cut = self.overflow_cut(context, &natural_lines, width);
-
+    let truncation_width =
+      (more_content && self.truncation.is_some()).then(|| self.measure_truncation(measures));
+    let width = constraint.max_advance();
+    let overflow_cut = self.overflow_cut(measures, &natural, &natural_lines, width);
     let plan = truncate::plan(
-      &self.paragraph.natural,
-      &natural_lines,
-      &self.paragraph.content.block.text,
-      &self.paragraph.content.block.map,
-      &self.paragraph.content.block.ranges,
-      &self.paragraph.content.block.boxes,
-      &self.style,
-      content_end,
-      more_content,
-      self.truncation.is_some(),
-      truncation_width,
+      &truncate::Broken {
+        view: LaidOut {
+          paragraph: &self.paragraph,
+          lines: &natural,
+          measures,
+        },
+        block: &self.block,
+        lines: &natural_lines,
+        content_end: self.content_end(),
+        more_content,
+      },
+      self.style.overflow,
+      truncate::Marker {
+        present: self.truncation.is_some(),
+        width: truncation_width,
+      },
       overflow_cut,
       width,
     );
-
-    let result = match plan {
-      None => self.finish_untruncated(&natural_lines, constraint),
-      Some(plan) => self.finish_truncated(context, &plan, &natural_lines, constraint, recycled),
-    };
-    self.result = Some(result);
+    self.result = Some(self.finish(measures, natural, &natural_lines, plan.as_ref(), constraint));
   }
 
   fn reported(&self) -> BlockMetrics {
     let result = self.expect_result();
     BlockMetrics {
       size: result.size,
-      first_baseline: result.first_baseline,
+      first_baseline: result.lines.first().map(|line| line.baseline),
       last_baseline: result.lines.last().map(|line| line.baseline),
     }
   }
@@ -930,149 +779,44 @@ impl Retained for TextBlock {
   fn fits_from(&self) -> Option<f32> {
     let result = self.result.as_ref()?;
     (result.constraint.max_advance().is_none() && result.display.is_none())
-      .then(|| self.paragraph.natural.width())
+      .then_some(result.shown.size.width)
   }
 }
 
 fn cut_for_length(
-  content: &mut Flow,
+  block: &mut NormalizedBlock,
   style: &BlockStyle,
   has_truncation: bool,
 ) -> Option<LengthCut> {
   let max_chars = style.max_chars?;
-  let content_end = content
-    .block
-    .map
-    .unit_to_byte(&content.block.text, max_chars)?;
+  let content_end = block.map.unit_to_byte(&block.text, max_chars)?;
   let dots_of = (!has_truncation && style.overflow == TextOverflow::Ellipsis)
-    .then(|| truncate::dots_item(&content.block.ranges, content_end))
+    .then(|| truncate::dots_item(&block.ranges, content_end))
     .flatten();
-  content.block.cut_at(max_chars);
-  if let Some(item) = dots_of {
-    let dots = u32::try_from(content.items.len()).expect("item count fits u32");
-    content.items.push(OwnedItem::Run {
-      style: content.run_style(item).clone(),
-      hanging: parley::WhiteSpaceCollapse::Collapse,
-    });
-    content.block.append_inserted(DOTS, dots);
-  }
+  block.cut_at(max_chars);
   Some(LengthCut {
     content_end,
     dots_of,
   })
 }
 
-fn reported_line<'a>(
-  final_layout: &'a Layout<TextBrush>,
-  natural_fallback: Option<&'a Layout<TextBrush>>,
-  natural_line: NaturalLine,
-  index: usize,
-) -> (parley::Line<'a, TextBrush>, bool) {
-  let rendered = final_layout
-    .get(index)
-    .filter(|line| natural_line.is_empty() || !shape::is_blank_line(line));
-  let fallback = rendered.is_none();
-  let line = rendered
-    .or_else(|| natural_fallback.and_then(|layout| layout.get(index)))
-    .expect("every visible line exists in one of the layouts");
-  (line, fallback)
-}
-
-fn assemble(
-  final_layout: &Layout<TextBrush>,
-  natural_fallback: Option<&Layout<TextBrush>>,
-  natural_lines: &[NaturalLine],
-  visible: usize,
-  plan: Option<&CutPlan>,
-  slot_specs: &[InlineBoxSpec],
-  hidden: Vec<PlacedBox>,
-) -> (Vec<LineInfo>, Vec<PlacedBox>, Size<f32>, Option<f32>) {
-  let mut lines = Vec::with_capacity(visible);
-  let mut boxes = Vec::new();
-  let mut bottom = 0.0f32;
-  let mut used_fallback = false;
-
-  for (index, &natural_line) in natural_lines.iter().enumerate().take(visible) {
-    let (line, fallback) = reported_line(final_layout, natural_fallback, natural_line, index);
-    used_fallback |= fallback;
-    let geometry = LineGeometry::of(&line);
-    bottom = bottom.max(geometry.top + geometry.height);
-    let ellipsis_count = plan
-      .filter(|plan| plan.cut_line as usize == index)
-      .map_or(0, |plan| {
-        natural_line.end_unit.saturating_sub(plan.cut_unit)
-      });
-    lines.push(LineInfo {
-      source_start: natural_line.start_unit,
-      source_end: natural_line.end_unit,
-      ellipsis_count,
-      top: geometry.top,
-      baseline: geometry.baseline,
-      height: geometry.height,
-    });
+fn dots_style(content: &Content, item: u32, source: u32) -> StyledRun {
+  StyledRun {
+    hanging: WhiteSpaceCollapse::Collapse,
+    source,
+    ..content.run_of(item).clone()
   }
-
-  let mut line_boxes = shape::line_boxes(final_layout);
-  let mut on_lines = 0;
-  for (index, line) in final_layout.lines().enumerate() {
-    let count = line_boxes.on(&line).len();
-    if count == 0 {
-      continue;
-    }
-    on_lines += count;
-    let placed = line.items().filter_map(|item| match item {
-      PositionedLayoutItem::InlineBox(inline_box) => Some(inline_box),
-      PositionedLayoutItem::GlyphRun(_) => None,
-    });
-    for inline_box in placed.take(count) {
-      let slot = usize::try_from(inline_box.id).expect("slot ids are table indexes");
-      let spec = &slot_specs[slot];
-      boxes.push(PlacedBox::Visible {
-        id: spec.id,
-        line: u32::try_from(index).expect("line count fits u32"),
-        origin: Point::new(inline_box.x, inline_box.y),
-        size: spec.size,
-      });
-    }
-  }
-  boxes.extend(
-    slot_specs[on_lines..]
-      .iter()
-      .map(|spec| PlacedBox::Hidden { id: spec.id }),
-  );
-  boxes.extend(hidden);
-
-  let height = if used_fallback || lines.len() < final_layout.len() {
-    bottom.max(0.0)
-  } else {
-    final_layout.height()
-  };
-  let size = Size::new(final_layout.width(), height);
-  let first_baseline = lines.first().map(|line| line.baseline);
-  (lines, boxes, size, first_baseline)
 }
 
 impl TextBlock {
   #[must_use]
-  pub fn laid_out(&self) -> super::paragraph::ParagraphLines<'_> {
-    use std::borrow::Cow;
-    let result = self.expect_result();
-    let (layout, text) = match &result.display {
-      Some(part) => (
-        &part.layout,
-        Cow::Owned(self.display_text(part.cut_byte, part.tail)),
-      ),
-      None => (
-        &self.paragraph.natural,
-        Cow::Borrowed(self.paragraph.content.block.text.as_str()),
-      ),
-    };
-    super::paragraph::ParagraphLines::new(layout, text, result.lines.len(), &result.boxes)
+  pub fn laid_out(&self) -> ParagraphLines<'_> {
+    ParagraphLines::new(self.view(), &self.expect_result().boxes)
   }
 
   #[must_use]
   pub fn has_tabs(&self) -> bool {
-    !self.paragraph.content.block.tabs.is_empty()
+    !self.block.tabs.is_empty()
   }
 }
 
@@ -1087,6 +831,10 @@ impl TextBlock {
 
 #[cfg(test)]
 impl TextBlock {
+  pub(crate) fn is_rtl(&self) -> bool {
+    self.view().paragraph.is_rtl()
+  }
+
   pub(crate) fn truncated(&self) -> bool {
     self.length_cut.is_some() || self.expect_result().display.is_some()
   }
@@ -1105,16 +853,15 @@ impl TextBlock {
   }
 
   pub(crate) fn line_advance(&self, index: usize) -> f32 {
-    let shown = self.display().get(index);
-    let line = shown
-      .filter(|line| !shape::is_blank_line(line))
-      .or_else(|| self.paragraph.natural.get(index))
-      .expect("a laid-out line");
-    line.metrics().advance
+    self.expect_result().shown.lines[index].advance
   }
 
-  pub(crate) fn content_widths(&self) -> parley::ContentWidths {
-    self.paragraph.content_widths()
+  pub(in crate::layout_engine) fn content_widths(&self) -> super::measured::ContentWidths {
+    let lines = &self.view().lines.lines;
+    let indent = lines.first().map_or(0.0, |line| line.indent);
+    self
+      .paragraph
+      .content_widths(&self.measures, indent, BlockStyle::INDENT_KEYWORDS)
   }
 }
 
@@ -1125,15 +872,15 @@ mod tests {
     FamilyName, FontFamily, FontFamilyList, FontFamilyNameSyntax, SingleFontFamily,
   };
 
-  use super::*;
-  use crate::layout_engine::text::{FontBlob, TextContext};
+  use core::cell::Cell;
+  use std::rc::Rc;
 
-  const AHEM: &[u8] = include_bytes!("../../../../tests/fixtures/Ahem.ttf");
+  use super::*;
+  use crate::layout_engine::text::TextContext;
+  use crate::layout_engine::text::measured::{Asked, Counted, EmSquares};
 
   pub(super) fn text_context() -> TextContext {
-    let mut context = TextContext::new();
-    assert_eq!(context.register_fonts(FontBlob::from_static(AHEM)), 1);
-    context
+    TextContext::new(Box::new(EmSquares))
   }
 
   pub(super) fn ahem_style() -> RunStyle {
@@ -1187,9 +934,8 @@ mod tests {
       block.commit(&mut context, BlockConstraint::new(Some(width), 0.0));
       let kept = block.expect_result().display.as_deref().map(|part| {
         let &DisplayPart {
-          layout: _,
+          paragraph: _,
           tail,
-          sources: _,
           cut_byte,
           content_slots: _,
         } = part;
@@ -1210,17 +956,17 @@ mod tests {
     }
   }
 
+  fn counted_context() -> (TextContext, Rc<Cell<Asked>>) {
+    let (host, asked) = Counted::new(EmSquares);
+    (TextContext::new(Box::new(host)), asked)
+  }
+
   #[test]
-  fn one_shaping_serves_every_break_and_box_resize() {
-    let mut context = text_context();
+  fn a_box_resize_and_a_width_already_used_ask_the_host_nothing() {
+    let (mut context, asked) = counted_context();
     let style = ahem_style();
     let items = [
-      InlineItem::Run(TextRunItem {
-        text: "aaaa aaaa",
-        style: &style,
-        white_space: WhiteSpaceCollapse::Collapse,
-        text_security: TextSecurity::None,
-      }),
+      ahem_run("aaaa aaaa", &style),
       InlineItem::Box(InlineBoxSpec {
         id: 1,
         size: Size::new(10.0, 10.0),
@@ -1229,70 +975,59 @@ mod tests {
       }),
     ];
     let mut block = TextBlock::new(&mut context, BlockStyle::default(), &items, None);
-    assert_eq!(context.shape_count(), 1);
+    assert_eq!(
+      asked.get(),
+      Asked::default(),
+      "a new block measures nothing"
+    );
 
     block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
-    assert_eq!(context.shape_count(), 1, "breaking never re-shapes");
+    let narrow = asked.get();
     let broken_lines = block.lines().len();
-
-    block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
-    assert_eq!(context.shape_count(), 1, "a repeated layout is a no-op");
-
     block.commit(&mut context, BlockConstraint::new(None, 0.0));
-    assert_eq!(context.shape_count(), 1);
+    let both = asked.get();
+    assert!(
+      both.strings > narrow.strings,
+      "the whole line is one string"
+    );
     assert_eq!(block.lines().len(), 1);
     assert_ne!(block.lines().len(), broken_lines);
 
     block.set_box_size(1, Size::new(40.0, 40.0), None);
     block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
-    assert_eq!(context.shape_count(), 1, "a box resize re-breaks in place");
     assert_eq!(block.lines().len(), 3);
+    assert_eq!(asked.get(), both);
   }
 
   #[test]
-  fn truncation_measures_its_content_once_and_reshapes_only_the_display() {
-    let mut context = text_context();
+  fn a_repeated_truncation_asks_the_host_nothing() {
+    let (mut context, asked) = counted_context();
     let style = ahem_style();
-    let items = [InlineItem::Run(TextRunItem {
-      text: "aaaa aaaa aaaa",
-      style: &style,
-      white_space: WhiteSpaceCollapse::Collapse,
-      text_security: TextSecurity::None,
-    })];
-    let tail_style = ahem_style();
-    let tail = [InlineItem::Run(TextRunItem {
-      text: "XX",
-      style: &tail_style,
-      white_space: WhiteSpaceCollapse::Collapse,
-      text_security: TextSecurity::None,
-    })];
+    let items = [ahem_run("aaaa aaaa aaaa", &style)];
+    let tail_style = RunStyle {
+      font_size: 5.0,
+      ..ahem_style()
+    };
+    let tail = [ahem_run("XX", &tail_style)];
     let block_style = BlockStyle {
       max_lines: core::num::NonZeroU32::new(2),
       ..BlockStyle::default()
     };
     let mut block = TextBlock::new(&mut context, block_style, &items, Some(&tail));
-    assert_eq!(
-      context.shape_count(),
-      1,
-      "truncation content is not shaped up front"
-    );
-
     block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
-    assert_eq!(
-      context.shape_count(),
-      3,
-      "one truncation-content measurement plus one display rebuild",
-    );
     assert!(block.truncation_visible());
-
+    let first = asked.get();
     block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
-    assert_eq!(context.shape_count(), 3, "a repeated layout is a no-op");
+    assert_eq!(asked.get(), first);
 
     block.commit(&mut context, BlockConstraint::new(Some(60.0), 0.0));
+    let second = asked.get();
+    block.commit(&mut context, BlockConstraint::new(Some(50.0), 0.0));
+    block.commit(&mut context, BlockConstraint::new(Some(60.0), 0.0));
+    assert_eq!(asked.get(), second);
     assert_eq!(
-      context.shape_count(),
-      4,
-      "a new width rebuilds the display; the content width stays cached",
+      second.metrics, first.metrics,
+      "the fonts of the text and of the truncation content are asked about once"
     );
   }
 
@@ -1381,7 +1116,7 @@ mod tests {
   }
 
   #[test]
-  fn a_text_cut_for_length_is_shaped_once() {
+  fn a_text_cut_for_length_is_broken_once_at_the_width_it_fits() {
     let mut context = text_context();
     let style = ahem_style();
     let block = |context: &mut TextContext, max_chars| {
@@ -1401,21 +1136,17 @@ mod tests {
       (Some(9), false, 90.0),
       (None, false, 90.0),
     ] {
-      let shapes = context.shape_count();
       let mut block = block(&mut context, max_chars);
       let max_content = block.probe(&mut context, BlockConstraint::new(None, 0.0));
       assert!((max_content.size.width - width).abs() < f32::EPSILON);
       assert_eq!(block.truncated(), cut);
       block.commit(&mut context, BlockConstraint::new(Some(width), 0.0));
       assert_eq!(block.break_count(), 1, "{max_chars:?}");
-      block.commit(&mut context, BlockConstraint::new(Some(40.0), 0.0));
-      block.min_content_width(&mut context, 0.0);
-      assert_eq!(context.shape_count() - shapes, 1, "{max_chars:?}");
     }
   }
 
   #[test]
-  fn tabs_reshape_only_when_a_break_moves_their_stop() {
+  fn a_tab_counts_from_the_line_it_is_on_at_every_width() {
     let mut context = text_context();
     let style = ahem_style();
     let items = [InlineItem::Run(TextRunItem {
@@ -1425,32 +1156,28 @@ mod tests {
       text_security: TextSecurity::None,
     })];
     let mut block = TextBlock::new(&mut context, BlockStyle::default(), &items, None);
+    let mut last_run = |constraint| {
+      block.commit(&mut context, constraint);
+      let lines = block.laid_out();
+      let line = lines.lines().last().expect("a line");
+      let run = line.items().last();
+      let Some(crate::layout_engine::text::paragraph::LineItem::Run(run)) = run else {
+        panic!("a run")
+      };
+      (lines.lines().count(), run.text().to_owned(), run.x())
+    };
+    let whole = last_run(BlockConstraint::new(Some(500.0), 0.0));
+    assert_eq!(whole, (1, "d".to_owned(), 60.0));
+    assert_eq!(last_run(BlockConstraint::new(None, 0.0)), whole);
     assert_eq!(
-      context.shape_count(),
-      1,
-      "the paragraph alone: a native stop measures no `0`",
+      last_run(BlockConstraint::new(Some(25.0), 0.0)),
+      (3, "d".to_owned(), 0.0)
     );
-
-    block.commit(&mut context, BlockConstraint::new(Some(500.0), 0.0));
+    assert_eq!(last_run(BlockConstraint::new(Some(500.0), 0.0)), whole);
     assert_eq!(
-      context.shape_count(),
-      2,
-      "one re-shape settles every tab of an unbroken paragraph",
-    );
-    block.commit(&mut context, BlockConstraint::new(None, 0.0));
-    assert_eq!(context.shape_count(), 2, "no break, no tab moves");
-
-    block.commit(&mut context, BlockConstraint::new(Some(25.0), 0.0));
-    assert_eq!(context.shape_count(), 3, "the wrap moves the tab's stop");
-    block.commit(&mut context, BlockConstraint::new(Some(500.0), 0.0));
-    assert_eq!(context.shape_count(), 4, "and unwrapping moves it back");
-
-    block.commit(&mut context, BlockConstraint::new(Some(500.0), 10.0));
-    assert_eq!(
-      context.shape_count(),
-      4,
+      last_run(BlockConstraint::new(Some(500.0), 10.0)),
+      (1, "d".to_owned(), 70.0),
       "a native stop counts from the text start after the indent",
     );
-    assert_eq!(block.break_count(), 5);
   }
 }

@@ -28,21 +28,15 @@
 use core::cell::OnceCell;
 use core::ops::Range;
 
-use stylo::Atom;
-
 use super::analysis::{Analysis, BaseDirection, BreakRun, OPPORTUNITY, is_line_end, is_space};
 use super::breaker::Place;
 use super::cache::{FontRef, Measures};
-use super::content::{Content, Edge, small};
-use super::edge::belongs_after;
-use super::font::{FontDescription, FontMetrics, names_any};
-use super::vertical::{Extent, RootFont};
+use super::content::{Content, Edge, OBJECT, OBJECT_LEN, Objects, belongs_after, small};
+use super::font::{FontDescription, FontMetrics};
+use super::vertical::{Extent, RootFont, used_line_height};
 use crate::layout_engine::geometry::Size;
-use crate::layout_engine::text::paragraph::shape::{OBJECT, OBJECT_LEN, Objects};
 use crate::layout_engine::text::paragraph::tab::{TAB_SIZE, TabStops};
-use crate::layout_engine::text::paragraph::{
-  Direction, LineHeight, RunStyle, TextWrap, WhiteSpaceCollapse,
-};
+use crate::layout_engine::text::paragraph::{Direction, RunStyle, TextWrap, WhiteSpaceCollapse};
 
 #[derive(Debug, Clone)]
 pub(in crate::layout_engine::text) struct Root {
@@ -229,32 +223,20 @@ impl MeasuredParagraph {
     spec.baseline = baseline;
   }
 
-  pub(in crate::layout_engine::text) fn families(&self) -> impl Iterator<Item = &Atom> {
-    use stylo::values::computed::font::SingleFontFamily;
+  pub(in crate::layout_engine::text) const fn strut(&self) -> Option<&RunStyle> {
+    self.root.strut.as_ref()
+  }
 
+  pub(in crate::layout_engine::text) fn styles(&self) -> impl Iterator<Item = &RunStyle> {
     self
       .root
       .strut
       .iter()
       .chain(self.content.styles.iter().map(|run| &run.style))
-      .flat_map(|style| style.font_family.families.iter())
-      .filter_map(|single| match single {
-        SingleFontFamily::FamilyName(named) => Some(&named.name),
-        SingleFontFamily::Generic(_) => None,
-      })
   }
 
-  pub(in crate::layout_engine::text) fn forget_families(&mut self, families: &[&str]) -> bool {
-    let named = self
-      .root
-      .strut
-      .iter()
-      .chain(self.content.styles.iter().map(|run| &run.style))
-      .any(|style| names_any(&style.font_family, families));
-    if named {
-      self.fonts.take();
-    }
-    named
+  pub(in crate::layout_engine::text) fn forget_fonts(&mut self) {
+    self.fonts.take();
   }
 
   pub(super) fn fonts(&self, measures: &Measures) -> &Fonts {
@@ -365,11 +347,7 @@ impl MeasuredParagraph {
     RootFont {
       size: style.font_size,
       metrics: font.metrics,
-      percent_basis: match style.line_height {
-        LineHeight::Px(px) => px,
-        LineHeight::Number(factor) => factor * style.font_size,
-        LineHeight::Normal => font.metrics.ascent + font.metrics.descent,
-      },
+      percent_basis: used_line_height(style, font.metrics),
     }
   }
 }
