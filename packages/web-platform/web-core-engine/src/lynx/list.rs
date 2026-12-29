@@ -381,6 +381,17 @@ pub(super) fn cells(
   })
 }
 
+pub(super) fn is_cell_of(document: &LynxDocument, list: NodeId, node: NodeId) -> bool {
+  let parent_of = |node| document.get(node)?.parent_id();
+  let Some(parent) = parent_of(node) else {
+    return false;
+  };
+  if parent == list {
+    return !is_wrapper(document, node);
+  }
+  is_wrapper(document, parent) && parent_of(parent) == Some(list)
+}
+
 fn item_cells(document: &LynxDocument, list: NodeId) -> impl Iterator<Item = &Node> + '_ {
   cells(document, list)
     .filter_map(|cell| document.get(cell))

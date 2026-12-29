@@ -32,7 +32,8 @@
 //! A placeholder is replaced by the cell built for it, which is a new node.
 //! The target is then the cell at the same place, or the one with the same
 //! `item-key`. That is the one time the list's cells are walked: a layout
-//! reads one rectangle.
+//! reads one rectangle. A target that was moved out of the list, into another
+//! list or not, is searched for in the same way.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -43,7 +44,7 @@ use crate::lynx::page::element::ITEM_KEY;
 use smallvec::SmallVec;
 
 use super::LynxDocument;
-use super::list::{Aim, aim, cells};
+use super::list::{Aim, aim, cells, is_cell_of};
 use super::scroll_container::along;
 
 pub(crate) const MOST_REAIMS: u32 = 256;
@@ -152,10 +153,7 @@ impl ListTarget {
     if document.get(self.list).is_none() {
       return false;
     }
-    if document
-      .get(self.aim.cell)
-      .is_some_and(|cell| cell.parent_id().is_some())
-    {
+    if is_cell_of(document, self.list, self.aim.cell) {
       return true;
     }
     let same_key = |cell: &NodeId| item_key(document, *cell) == self.key;
@@ -499,6 +497,30 @@ mod tests {
       page.size(0..5, 20);
       assert!(page.settle(), "built_in_place={built_in_place}");
       assert_eq!(page.target(), 350.0, "built_in_place={built_in_place}");
+    }
+  }
+
+  #[test]
+  #[expect(clippy::float_cmp, reason = "the expected values are exact")]
+  fn a_target_moved_to_another_list_is_no_longer_followed_there() {
+    for wrapped in [false, true] {
+      let mut page = page().without_anchoring();
+      page.invoke("scrollToPosition", SMOOTH);
+      let other = child(&mut page.document, "list", "width: 100px; height: 200px");
+      for _ in 0..5 {
+        element_under(&mut page.document, other, "list-item", "height: 50px");
+      }
+      let parent = if wrapped {
+        element_under(&mut page.document, other, "wrapper", "")
+      } else {
+        other
+      };
+      page.document.append_child(parent, page.cells[10]);
+      assert!(!page.settle(), "{wrapped}");
+      assert_eq!(page.target(), 500.0, "{wrapped}");
+      page.size(0..5, 20);
+      assert!(page.settle(), "the cell now at the place is followed");
+      assert_eq!(page.target(), 350.0, "{wrapped}");
     }
   }
 }
