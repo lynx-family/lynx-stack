@@ -109,7 +109,8 @@ list-item {
   contain-intrinsic-size: none auto attr(estimated-main-axis-size-px px, 100cqh);
   flex: 0 0 auto;
 }
-list[scroll-orientation="horizontal"] list-item {
+list[scroll-orientation="horizontal"] > list-item,
+list[scroll-orientation="horizontal"] > wrapper > list-item {
   contain-intrinsic-size: auto attr(estimated-main-axis-size-px px, 100cqw) none;
 }
 list-item[recyclable="false"] { content-visibility: visible; contain: none; }
@@ -162,7 +163,10 @@ list[list-type="flow"][scroll-orientation="horizontal"] {
   justify-items: start; align-items: stretch;
 }
 list[list-type="flow"] list-item[full-span]:not([full-span="false"]) { grid-column: 1 / -1; }
-list[list-type="flow"][scroll-orientation="horizontal"] list-item[full-span]:not([full-span="false"]) { grid-row: 1 / -1; }
+list[list-type="flow"][scroll-orientation="horizontal"] > list-item[full-span]:not([full-span="false"]),
+list[list-type="flow"][scroll-orientation="horizontal"] > wrapper > list-item[full-span]:not([full-span="false"]) {
+  grid-column: auto; grid-row: 1 / -1;
+}
 list[list-type="waterfall"] {
   display: grid-lanes;
   grid-template-columns: repeat(max(1, var(--list-item-span-count)), minmax(0, 1fr));
@@ -2933,5 +2937,113 @@ mod tests {
     );
     assert_eq!(document.scroll_offset(inner), y(200.0));
     assert_eq!(document.scroll_offset(outer), y(100.0));
+  }
+
+  #[test]
+  fn a_nested_lists_cells_take_their_estimate_on_their_own_lists_axis() {
+    for (outer_axis, inner_axis) in [
+      ("horizontal", "vertical"),
+      ("vertical", "horizontal"),
+      ("horizontal", "horizontal"),
+      ("vertical", "vertical"),
+    ] {
+      for wrapped in [false, true] {
+        let mut document = document();
+        let size = "width: 200px; height: 200px";
+        let outer = child(&mut document, "list", size);
+        document.set_attribute(outer, "scroll-orientation", outer_axis);
+        let holder = cell(&mut document, outer, size);
+        let inner = element_under(&mut document, holder, "list", size);
+        document.set_attribute(inner, "scroll-orientation", inner_axis);
+        let parent = if wrapped {
+          element_under(&mut document, inner, "wrapper", "")
+        } else {
+          inner
+        };
+        let cells: Vec<_> = (0..40)
+          .map(|_| {
+            let cell = cell(&mut document, parent, "");
+            document.set_attribute(cell, "estimated-main-axis-size-px", "50");
+            element_under(&mut document, cell, "view", "width: 30px; height: 30px");
+            cell
+          })
+          .collect();
+        document.layout_with_relevance();
+        let estimates = ["contain-intrinsic-width", "contain-intrinsic-height"]
+          .map(|property| value(&document, cells[39], property));
+        let (_, _, width, height) = rect(&document, cells[39]);
+        let context = format!("{outer_axis} {inner_axis} {wrapped}");
+        if inner_axis == "horizontal" {
+          assert_eq!(estimates, ["auto 50px", "none"], "{context}");
+          assert_eq!(width, 50.0, "{context}");
+        } else {
+          assert_eq!(estimates, ["none", "auto 50px"], "{context}");
+          assert_eq!(height, 50.0, "{context}");
+        }
+      }
+    }
+  }
+
+  fn full_span_third(list_type: &str, wrapped: bool) -> Vec<(f32, f32, f32, f32)> {
+    let (mut document, list) = list_page("width: 400px; height: 200px");
+    document.set_attribute(list, "list-type", list_type);
+    document.set_attribute(list, "scroll-orientation", "horizontal");
+    document.set_attribute(list, "span-count", "2");
+    let parent = if wrapped {
+      element_under(&mut document, list, "wrapper", "")
+    } else {
+      list
+    };
+    let cells: Vec<_> = (0..4)
+      .map(|_| cell(&mut document, parent, "width: 40px"))
+      .collect();
+    document.set_attribute(cells[2], "full-span", "true");
+    document.layout_with_relevance();
+    cells.iter().map(|cell| rect(&document, *cell)).collect()
+  }
+
+  #[test]
+  fn a_full_span_cell_of_a_horizontal_list_keeps_its_place() {
+    for list_type in ["flow", "waterfall"] {
+      for wrapped in [false, true] {
+        assert_eq!(
+          full_span_third(list_type, wrapped),
+          [
+            (0.0, 0.0, 40.0, 100.0),
+            (0.0, 100.0, 40.0, 100.0),
+            (40.0, 0.0, 40.0, 200.0),
+            (80.0, 0.0, 40.0, 100.0),
+          ],
+          "{list_type} {wrapped}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_full_span_cell_of_a_vertical_flow_list_in_a_horizontal_one_spans_its_columns() {
+    let mut document = document();
+    let size = "width: 200px; height: 200px";
+    let outer = child(&mut document, "list", size);
+    document.set_attribute(outer, "scroll-orientation", "horizontal");
+    document.set_attribute(outer, "list-type", "flow");
+    let holder = cell(&mut document, outer, size);
+    let inner = element_under(&mut document, holder, "list", size);
+    document.set_attribute(inner, "list-type", "flow");
+    document.set_attribute(inner, "span-count", "2");
+    let cells: Vec<_> = (0..3)
+      .map(|_| cell(&mut document, inner, "height: 40px"))
+      .collect();
+    document.set_attribute(cells[2], "full-span", "true");
+    document.layout_with_relevance();
+    let placed: Vec<_> = cells.iter().map(|cell| rect(&document, *cell)).collect();
+    assert_eq!(
+      placed,
+      [
+        (0.0, 0.0, 100.0, 40.0),
+        (100.0, 0.0, 100.0, 40.0),
+        (0.0, 40.0, 200.0, 40.0),
+      ]
+    );
   }
 }
