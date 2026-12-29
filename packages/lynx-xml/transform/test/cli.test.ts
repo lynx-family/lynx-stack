@@ -15,7 +15,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from '@rstest/core';
 
@@ -23,6 +24,9 @@ import { parseLynxXML } from '@lynx-js/lynx-xml/parser';
 import { compileLynxXMLPage } from '@lynx-js/lynx-xml/transform';
 
 const cli = fileURLToPath(new URL('../../bin/lynxml.mjs', import.meta.url));
+const resolveResourcesModuleUrl = pathToFileURL(
+  fileURLToPath(new URL('../../bin/resolveResources.mjs', import.meta.url)),
+).href;
 const examplesDir = fileURLToPath(
   new URL('../../skills/lynx-xml/assets/examples', import.meta.url),
 );
@@ -50,6 +54,7 @@ function runAsync(
   args: string[],
   input = '',
   cwd = process.cwd(),
+  timeoutMs = 10_000,
 ): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, 'build', ...args], {
@@ -58,6 +63,10 @@ function runAsync(
     });
     let stdout = '';
     let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`CLI timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -66,8 +75,12 @@ function runAsync(
     child.stderr.on('data', (chunk: string) => {
       stderr += chunk;
     });
-    child.on('error', reject);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.on('close', (status) => {
+      clearTimeout(timer);
       resolve({ status, stdout, stderr });
     });
     child.stdin.end(input);
@@ -244,16 +257,25 @@ describe('lynxml build', () => {
 <lynx engine-version="4.2">
   <style src="https://example.org/theme.css"/>
   <page class="card"><text>Hello</text></page>
-  <script thread="main" src="https://example.org/mts.js"></script>
+  <script thread="main" src="https://example.org/mts.js?v=1&amp;mode=prod"></script>
   <script thread="main">use(LynxRuntime)</script>
 </lynx>`;
 
-      // Unmapped URL fails cleanly with actionable guidance.
+      // Unmapped URL fails cleanly with actionable guidance and redacts query values.
       const unmapped = run(['--target', 'lynx', '--merge-resources', '-'], xml);
       expect(unmapped.status).toBe(1);
       expect(unmapped.stderr).toContain('Unresolved external resource:');
       expect(unmapped.stderr).toContain('--map');
       expect(unmapped.stderr).toContain('--allow-remote');
+
+      const unmappedSecret = run(
+        ['--target', 'lynx', '--merge-resources', '-'],
+        '<lynx engine-version="4.2"><page/><script thread="main" src="https://user:secret@example.org/mts.js?token=abc123"/></lynx>',
+      );
+      expect(unmappedSecret.status).toBe(1);
+      expect(unmappedSecret.stderr).toContain('https://example.org/mts.js?...');
+      expect(unmappedSecret.stderr).not.toContain('secret');
+      expect(unmappedSecret.stderr).not.toContain('abc123');
 
       // --map and --allow-remote require --merge-resources and fail on check.
       expect(
@@ -272,7 +294,7 @@ describe('lynxml build', () => {
         ).status,
       ).toBe(1);
 
-      // Offline build with --map succeeds deterministically.
+      // Offline build with --map preserves query-string `=` in mapped URLs.
       const mapped = run(
         [
           '--target',
@@ -281,7 +303,7 @@ describe('lynxml build', () => {
           '--map',
           `https://example.org/theme.css=${styleFile}`,
           '--map',
-          `https://example.org/mts.js=${runtimeFile}`,
+          `https://example.org/mts.js?v=1&mode=prod=${runtimeFile}`,
           '-',
         ],
         xml,
@@ -294,6 +316,34 @@ describe('lynxml build', () => {
       expect(doc.mainThreadScript).toContain(
         'var LynxRuntime = { ok: true };\n;\nuse(LynxRuntime)',
       );
+
+      // Refuses to overwrite a mapped input file (direct path or hard link).
+      const runtimeLink = join(dir, 'mts-link.js');
+      linkSync(runtimeFile, runtimeLink);
+      for (const outTarget of [runtimeFile, runtimeLink]) {
+        const overwrite = run(
+          [
+            '--target',
+            'lynx',
+            '--merge-resources',
+            '--map',
+            `https://example.org/theme.css=${styleFile}`,
+            '--map',
+            `https://example.org/mts.js?v=1&mode=prod=${runtimeFile}`,
+            '-',
+            '-o',
+            outTarget,
+          ],
+          xml,
+        );
+        expect(overwrite.status).toBe(1);
+        expect(overwrite.stderr).toContain(
+          'Input and output must be different files.',
+        );
+      }
+      expect(readFileSync(runtimeFile, 'utf8')).toBe(
+        'var LynxRuntime = { ok: true };',
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -302,11 +352,93 @@ describe('lynxml build', () => {
   it('fetches unmapped http(s) resources when --allow-remote is passed and prefers --map', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'lynxml-remote-'));
     const hits: string[] = [];
+    const activeTimers = new Set<ReturnType<typeof setInterval>>();
     const server = createServer((req, res) => {
       hits.push(req.url ?? '');
       if (req.url === '/mts.js') {
         res.writeHead(200, { 'content-type': 'text/javascript' });
         res.end('var LynxRuntime = { fromRemote: true };');
+        return;
+      }
+      if (req.url === '/gzip.js') {
+        res.writeHead(200, {
+          'content-type': 'text/javascript',
+          'content-encoding': 'gzip',
+        });
+        res.end(gzipSync('var Gzipped = 1;'));
+        return;
+      }
+      if (req.url === '/redirect-relative') {
+        res.writeHead(302, { location: './mts.js' });
+        res.write('redirecting...');
+        const timer = setInterval(() => {
+          if (!res.destroyed) res.write('.');
+        }, 25);
+        activeTimers.add(timer);
+        res.on('close', () => {
+          clearInterval(timer);
+          activeTimers.delete(timer);
+        });
+        return;
+      }
+      if (req.url === '/redirect-mapped') {
+        res.writeHead(302, { location: '/override.js' });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-loop') {
+        res.writeHead(302, { location: '/redirect-loop' });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-file') {
+        res.writeHead(302, { location: 'file:///etc/passwd' });
+        res.end();
+        return;
+      }
+      if (req.url === '/partial.js') {
+        res.writeHead(206, { 'content-type': 'text/javascript' });
+        res.end('var partial =');
+        return;
+      }
+      if (req.url === '/bad-utf8.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.end(Buffer.from([0xff, 0xfe, 0x80]));
+        return;
+      }
+      if (req.url === '/oversized.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        const chunk = Buffer.alloc(1024 * 1024, 'a');
+        for (let i = 0; i < 6; i++) {
+          res.write(chunk);
+        }
+        res.end();
+        return;
+      }
+      if (req.url === '/drip.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.write('a');
+        const timer = setInterval(() => {
+          if (!res.destroyed) res.write('a');
+        }, 40);
+        activeTimers.add(timer);
+        res.on('close', () => {
+          clearInterval(timer);
+          activeTimers.delete(timer);
+        });
+        return;
+      }
+      if (req.url === '/streaming-404') {
+        res.writeHead(404);
+        res.write('not found');
+        const timer = setInterval(() => {
+          if (!res.destroyed) res.write('.');
+        }, 25);
+        activeTimers.add(timer);
+        res.on('close', () => {
+          clearInterval(timer);
+          activeTimers.delete(timer);
+        });
         return;
       }
       if (req.url === '/override.js') {
@@ -358,13 +490,94 @@ describe('lynxml build', () => {
         'var LynxRuntime = { fromRemote: true };\n;\nvar localOverride = 1;\n;\nvar LynxRuntime = { fromRemote: true };\n;\nboot()',
       );
 
-      // Missing remote resource fails with HTTP status.
+      // Decompresses gzip responses cleanly.
+      const gzipped = await runAsync(
+        ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/gzip.js"></script></lynx>`,
+      );
+      expect(gzipped.status, gzipped.stderr).toBe(0);
+      expect(gzipped.stdout).toContain('var Gzipped = 1;');
+
+      // Follows relative redirects (closing discarded redirect stream) and honors --map on redirect targets.
+      hits.length = 0;
+      const redirected = await runAsync(
+        [
+          '--target',
+          'lynx',
+          '--merge-resources',
+          '--allow-remote',
+          '--map',
+          `${base}/override.js=${localOverride}`,
+          '-',
+        ],
+        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/redirect-relative"></script><script thread="main" src="${base}/redirect-mapped"></script></lynx>`,
+      );
+      expect(redirected.status, redirected.stderr).toBe(0);
+      expect(hits).toEqual([
+        '/redirect-relative',
+        '/mts.js',
+        '/redirect-mapped',
+      ]);
+      expect(redirected.stdout).toContain(
+        'var LynxRuntime = { fromRemote: true };',
+      );
+      expect(redirected.stdout).toContain('var localOverride = 1;');
+
+      // Streaming HTTP 404 rejects promptly without hanging on discarded body.
       const missing = await runAsync(
         ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
-        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/missing.js"></script></lynx>`,
+        `<lynx engine-version="4.2"><page/><script thread="main" src="${base}/streaming-404"></script></lynx>`,
       );
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain('HTTP 404');
+
+      // Rejects partial 206 responses, invalid UTF-8, oversized streams, redirect loops, and non-http(s) redirects.
+      for (
+        const [path, expectedError] of [
+          ['/partial.js', 'HTTP 206'],
+          ['/bad-utf8.js', 'Invalid UTF-8'],
+          ['/oversized.js', 'byte limit'],
+          ['/redirect-loop', 'Too many redirects'],
+          ['/redirect-file', 'Blocked redirect to non-http(s)'],
+        ] as const
+      ) {
+        const failed = await runAsync(
+          ['--target', 'lynx', '--merge-resources', '--allow-remote', '-'],
+          `<lynx engine-version="4.2"><page/><script thread="main" src="${base}${path}"></script></lynx>`,
+        );
+        expect(failed.status, path).toBe(1);
+        expect(failed.stderr, path).toContain(expectedError);
+      }
+
+      // Enforces total elapsed deadline on continuously trickling responses.
+      const dripTimeout = await new Promise<{
+        status: number | null;
+        stderr: string;
+      }>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            `import { fetchRemoteResource } from ${
+              JSON.stringify(resolveResourcesModuleUrl)
+            };
+await fetchRemoteResource(${
+              JSON.stringify(`${base}/drip.js`)
+            }, { timeoutMs: 150 });`,
+          ],
+          { stdio: ['ignore', 'pipe', 'pipe'] },
+        );
+        let stderr = '';
+        child.stderr.setEncoding('utf8');
+        child.stderr.on('data', (chunk: string) => {
+          stderr += chunk;
+        });
+        child.on('error', reject);
+        child.on('close', status => resolve({ status, stderr }));
+      });
+      expect(dripTimeout.status).toBe(1);
+      expect(dripTimeout.stderr).toContain('Timed out fetching');
 
       // Async external script fails before fetching.
       hits.length = 0;
@@ -376,6 +589,8 @@ describe('lynxml build', () => {
       expect(asyncErr.stderr).toContain('Cannot merge async main resource');
       expect(hits).toEqual([]);
     } finally {
+      for (const timer of activeTimers) clearInterval(timer);
+      server.closeAllConnections();
       server.close();
       rmSync(dir, { recursive: true, force: true });
     }
