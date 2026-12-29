@@ -46,3 +46,9 @@ pub(crate) fn needs_no_glyph(ch: char) -> bool {
     || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(ch)
     || CodePointMapData::<GeneralCategory>::new().get(ch) == GeneralCategory::Control
 }
+
+pub(crate) fn has_no_place(ch: char) -> bool {
+  needs_no_glyph(ch)
+    && ch != '\t'
+    && CodePointMapData::<GeneralCategory>::new().get(ch) != GeneralCategory::SpaceSeparator
+}

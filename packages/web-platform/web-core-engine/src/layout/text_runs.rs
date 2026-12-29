@@ -39,7 +39,7 @@
 //! a run's text whose width only its advance has.
 
 use crate::layout_engine::text::block::{PlacedBox, SourceItem};
-use crate::layout_engine::text::needs_no_glyph;
+use crate::layout_engine::text::has_no_place;
 use crate::layout_engine::text::paragraph::{
   Direction, LineItem, LineRun, ParagraphLines, TextLine,
 };
@@ -169,7 +169,7 @@ impl Document {
 }
 
 pub(super) fn shows_nothing(run: &LineRun<'_>) -> bool {
-  run.text().chars().all(needs_no_glyph)
+  run.text().chars().all(has_no_place)
 }
 
 impl LaidOutText<'_> {
@@ -536,6 +536,31 @@ mod tests {
     assert_eq!(
       units(cut),
       expected(&[("abc", &[0, 1, 2, 3]), ("...", &[3, 3, 3, 3])])
+    );
+  }
+
+  #[test]
+  fn white_space_alone_in_its_element_is_a_run() {
+    let mut doc = document("");
+    let text = root_text(&mut doc, "width: 50px;", "aaaa");
+    let space = text_with(&mut doc, text, "inline-text", " ");
+    text_with(&mut doc, text, "inline-text", "\u{200b}");
+    let last = text_with(&mut doc, text, "inline-text", "b");
+    doc.layout();
+    assert_eq!(
+      read(&doc, text),
+      [
+        line(
+          0.0,
+          8.0,
+          10.0,
+          vec![
+            run(0.0, 40.0, 8.0, "aaaa", text),
+            run(40.0, 10.0, 8.0, " ", space),
+          ]
+        ),
+        line(10.0, 18.0, 20.0, vec![run(0.0, 10.0, 18.0, "b", last)]),
+      ]
     );
   }
 
