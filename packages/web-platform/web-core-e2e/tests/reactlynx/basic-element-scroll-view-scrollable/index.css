@@ -21,3 +21,9 @@ scroll-view {
   border: 1px solid black;
   border-radius: 6px;
 }
+
+.item {
+  width: 20px;
+  height: 20px;
+  background-color: green;
+}

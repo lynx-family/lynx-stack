@@ -2,10 +2,9 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { expect, test } from '../playwright-fixtures.ts';
+import { expect, test } from '../fixtures.js';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
 import type {} from '@lynx-js/web-core/cdp';
-import { isWebCoreWasm } from '../accepted-differences.ts';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -14,18 +13,14 @@ declare global {
     | undefined;
 }
 
-test.describe('@lynx-js/web-core/cdp browser E2E', () => {
+// `cdp.spec.ts` over the `./cdp` entry of web-core-wasm. What it says of the
+// session's answers is what `docs/lynx-view-compat.md` of that package lists under
+// "The `./cdp` entry", where the entry differs from web-core's: the document is
+// the card's, with Lynx tags, and not the page's.
+test.describe('@lynx-js/web-core-wasm/cdp browser E2E', () => {
   test(
     'simulates DOM, CSS (with Lynx rpx/linear compilation), Overlay SVG, and DOM.documentUpdated on reload',
-    async ({ page }, testInfo) => {
-      // web-core-wasm-e2e: what this file says of the session's answers is what
-      // `docs/lynx-view-compat.md` of web-core-wasm lists under "The `./cdp`
-      // entry", where the entry differs from web-core's: the document is the
-      // card's, with Lynx tags, and not the page's.
-      test.skip(
-        !isWebCoreWasm(testInfo),
-        'the published ./cdp of web-core needs its application\'s bundler; web-core-e2e runs this test on it',
-      );
+    async ({ page }) => {
       await page.goto(
         '/?casename=basic-element-text-baseline&enableCDP=true',
         { waitUntil: 'load' },
@@ -48,8 +43,8 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
         lynxView.style.paddingTop = '8px';
         lynxView.style.width = '375px';
         lynxView.style.height = '600px';
-        // web-core-wasm-e2e: the engine has the size a ResizeObserver reports,
-        // which is after the next layout of the page.
+        // The engine has the size a ResizeObserver reports, which is after the
+        // next layout of the page.
         await new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         });
@@ -83,7 +78,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
 
         const boxNode = findNode(
           docRoot,
-          // web-core-wasm-e2e: the page has no element of the card to mark.
+          // The page has no element of the card to mark.
           (n) => n.localName === 'view',
         )!;
         const textNode = findNode(docRoot, (n) => n.localName === 'text')!;
@@ -215,7 +210,7 @@ test.describe('@lynx-js/web-core/cdp browser E2E', () => {
       expect(result.boxRelativeTop).toBe(0);
       expect(Number.parseFloat(result.overlayLeft)).toBeGreaterThanOrEqual(50);
       expect(Number.parseFloat(result.overlayTop)).toBeGreaterThanOrEqual(38);
-      // web-core-wasm-e2e: a text of the card has no shadow tree.
+      // A text of the card has no shadow tree.
       expect(result.hasPiercedTextShadow).toBe(false);
       expect(result.hasSlotDistributedNodes).toBe(false);
       expect(result.locHitIsPositive).toBe(true);

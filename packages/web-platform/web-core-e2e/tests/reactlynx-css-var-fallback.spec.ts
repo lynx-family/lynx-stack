@@ -1,7 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { test, expect } from '@lynx-js/playwright-fixtures';
+import { test, expect, waitForFirstContent } from '../fixtures.js';
 import type { Page } from '@playwright/test';
 
 const isSSR = !!process.env['ENABLE_SSR'];
@@ -17,6 +17,7 @@ const goto = async (page: Page, testname: string) => {
   await page.goto(url, {
     waitUntil: 'load',
   });
+  await waitForFirstContent(page);
   await page.evaluate(() => document.fonts.ready);
   if (isSSR) await wait(300);
 };

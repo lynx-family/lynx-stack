@@ -1,7 +1,7 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { expect, test } from '@lynx-js/playwright-fixtures';
+import { expect, isWebCoreWasm, test } from '../fixtures.js';
 import type { Page } from '@playwright/test';
 
 const port = process.env['PORT'] ?? 3080;
@@ -148,6 +148,10 @@ test.describe('lynx-group-scope', () => {
 
     test('shares a worker between frames embedded by another site', async ({ page, browserName }) => {
       test.skip(
+        isWebCoreWasm(test.info()),
+        'runs on a desktop page, below',
+      );
+      test.skip(
         browserName !== 'chromium',
         'Only Chromium always resolves subdomains of localhost',
       );
@@ -157,6 +161,30 @@ test.describe('lynx-group-scope', () => {
       await expectSetterStarted(page, 'setter');
       await expectSharedColor(page, green, 'getter');
       expect(await countCards(page)).toStrictEqual([]);
+    });
+
+    // With the `Pixel 5` emulation Playwright's click in a frame of another site
+    // is refused: it finds the page's own `<html>` at the point.
+    test.describe('on a desktop page', () => {
+      test.use({
+        viewport: { width: 1280, height: 720 },
+        userAgent: undefined,
+        deviceScaleFactor: 1,
+        isMobile: false,
+        hasTouch: false,
+      });
+      test.skip(
+        ({ runtime }) => runtime !== 'web-core-wasm',
+        'the other projects run the test above',
+      );
+      test('shares a worker between frames embedded by another site', async ({ page }) => {
+        await page.goto(
+          embed(iframes({ setter, getter }), `http://other.localhost:${port}`),
+        );
+        await expectSetterStarted(page, 'setter');
+        await expectSharedColor(page, green, 'getter');
+        expect(await countCards(page)).toStrictEqual([]);
+      });
     });
 
     test('shares a worker below a frame of another site', async ({ page }) => {
