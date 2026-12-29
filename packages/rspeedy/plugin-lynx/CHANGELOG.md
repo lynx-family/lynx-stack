@@ -1,5 +1,22 @@
 # @lynx-js/rsbuild-plugin
 
+## 0.4.0
+
+### Minor Changes
+
+- Enable `pluginIslands()` to build inline and external LynXML Islands with a declarative `<page>`. A static page needs no script. Main scripts must assign `module.exports.create` or call `registerIsland(factory)`. The generic LynXML loader reports an error for pages without a configured transform. The generated renderer passes the instance's view as `context.root` to the LynXML render method and removes it on disposal, including after a failed mount. Existing hosts can load rebuilt bundles without a runtime upgrade. ([#4637](https://github.com/lynx-family/lynx-stack/pull/4637))
+
+### Patch Changes
+
+- Allow LynXML page transforms to select resources before loading and independently transform the merged script for each thread. ([#4653](https://github.com/lynx-family/lynx-stack/pull/4653))
+
+- Support multiple scripts per thread and multiple styles in LynXML bundles. Inline and external scripts share declarations in thread order, including repeated `src` tags. Styles preserve cascade order. ([#4649](https://github.com/lynx-family/lynx-stack/pull/4649))
+- Updated dependencies [[`497b1fa`](https://github.com/lynx-family/lynx-stack/commit/497b1fada3ad64d53b9a18a2c09d066cb218ef7e), [`b77bf08`](https://github.com/lynx-family/lynx-stack/commit/b77bf087a4a9385d9c1823ea867a3183b954e366), [`0600351`](https://github.com/lynx-family/lynx-stack/commit/0600351107bf9b5e38eb0191e46327d941b2b215), [`c4627e2`](https://github.com/lynx-family/lynx-stack/commit/c4627e202fe00f2f81b79aadd30ca8112c2b338c), [`4235a73`](https://github.com/lynx-family/lynx-stack/commit/4235a733f740adf923271702e8e6b30295d4983d), [`4c74064`](https://github.com/lynx-family/lynx-stack/commit/4c74064dff0578d52a926c949ab75d943a17fe44), [`c3a9e97`](https://github.com/lynx-family/lynx-stack/commit/c3a9e97cbf74737b448025e2cb947beb9a243aea)]:
+  - @lynx-js/debug-metadata-rsbuild-plugin@0.2.6
+  - @lynx-js/template-webpack-plugin@0.17.1
+  - @lynx-js/lynx-xml@0.5.0
+  - @lynx-js/web-rsbuild-server-middleware@0.32.0
+
 ## 0.3.3
 
 ### Patch Changes

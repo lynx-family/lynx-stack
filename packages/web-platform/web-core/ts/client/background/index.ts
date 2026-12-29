@@ -1,6 +1,14 @@
 // Copyright 2023 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
+
+/**
+ * The body of the background thread worker. It starts a card for each
+ * `WorkerStartMessage` posted to it.
+ *
+ * @packageDocumentation
+ */
+
 import { closeSharedWorkerMessage } from '../../constants.js';
 import type { WorkerStartMessage } from '../../types/index.js';
 import { startBackgroundThread } from './background-apis/startBackgroundThread.js';

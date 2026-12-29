@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   registerBackgroundFunctionCtx,
+  serializeWorklets,
   runOnBackground,
 } from '../../../src/core/background-function/run-on-background.js';
 import { destroyElementTemplateBackgroundRuntime } from '../../../src/element-template/background/destroy.js';
@@ -69,8 +70,9 @@ describe('ElementTemplate dual-thread communication delivery across ordinary rel
     const oldFn = vi.fn();
     let oldCtx;
     for (let i = 0; i < ctxCount; i++) {
-      oldCtx = { _wkltId: 'ctx', _c: { fn: { _jsFnId: 1, _fn: oldFn } }, _execId: 0 };
+      oldCtx = { _wkltId: 'ctx', _jsFn: { fn: { _jsFnId: 1, _fn: oldFn } }, _execId: 0 };
       registerBackgroundFunctionCtx(oldCtx);
+      serializeWorklets(oldCtx);
     }
     const oldId = oldCtx!._execId;
     env.switchToMainThread();
@@ -81,11 +83,12 @@ describe('ElementTemplate dual-thread communication delivery across ordinary rel
     resetElementTemplateMainThreadBackgroundFunctionRuntime();
 
     const freshFn = vi.fn(() => 'fresh');
-    const freshCtx = { _wkltId: 'ctx', _c: { fn: { _jsFnId: 1, _fn: freshFn } }, _execId: 0 };
+    const freshCtx = { _wkltId: 'ctx', _jsFn: { fn: { _jsFnId: 1, _fn: freshFn } }, _execId: 0 };
     expect(() =>
       env.switchToBackground(() => {
         reloadBackground({});
         registerBackgroundFunctionCtx(freshCtx);
+        serializeWorklets(freshCtx);
       })
     ).not.toThrow();
     expect(freshCtx._execId).toBeGreaterThan(oldId);

@@ -4,7 +4,6 @@
 import type { Rpc } from '@lynx-js/web-worker-rpc';
 import { triggerElementMethodEndpoint } from '../../endpoints.js';
 import type { LynxViewInstance } from '../LynxViewInstance.js';
-import type { ElementAnimationOptions } from '../../../types/index.js';
 import { AnimationOperation } from '../../../constants.js';
 import { __QuerySelector } from '../elementAPIs/pureElementPAPIs.js';
 
@@ -19,7 +18,7 @@ export function registerTriggerElementMethodEndpointHandler(
     (
       method,
       id,
-      options: ElementAnimationOptions,
+      options,
     ) => {
       if (method === 'animate') {
         switch (options.operation) {
@@ -49,6 +48,20 @@ export function registerTriggerElementMethodEndpointHandler(
             animationMap.get(options.id)?.finish();
             animationMap.delete(options.id);
             break;
+        }
+      } else if (method === 'setProperty') {
+        const element = __QuerySelector(
+          lynxViewInstance.rootDom as unknown as HTMLElement,
+          id,
+        ) as HTMLElement | null;
+        if (element && options) {
+          for (const [key, value] of Object.entries(options)) {
+            lynxViewInstance.mainThreadGlobalThis.__AddInlineStyle(
+              element,
+              key,
+              value,
+            );
+          }
         }
       }
     },

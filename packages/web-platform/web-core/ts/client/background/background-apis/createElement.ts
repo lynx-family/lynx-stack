@@ -3,7 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { AnimationOperation } from '../../../constants.js';
-import { triggerElementMethodEndpoint } from '../../endpoints.js';
+import {
+  triggerElementMethodEndpoint,
+  type ElementSetPropertyOptions,
+} from '../../endpoints.js';
 import type { Rpc } from '@lynx-js/web-worker-rpc';
 
 export const createElement = (elementId: string, uiThreadRpc: Rpc) => {
@@ -24,6 +27,9 @@ export const createElement = (elementId: string, uiThreadRpc: Rpc) => {
         keyframes,
         timingOptions,
       });
+    },
+    setProperty(properties: ElementSetPropertyOptions) {
+      triggerElementMethod('setProperty', elementId, properties);
     },
   };
 };

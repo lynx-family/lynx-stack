@@ -1,5 +1,15 @@
 # @lynx-js/web-elements
 
+## 0.12.23
+
+### Patch Changes
+
+- Forward `autocapitalize` from `<x-input>` and `<x-textarea>` to their inner field, so mobile browsers apply it to the on-screen keyboard. ([#4641](https://github.com/lynx-family/lynx-stack/pull/4641))
+
+- Updated dependency `dompurify` to `^3.5.2`. ([#4660](https://github.com/lynx-family/lynx-stack/pull/4660))
+
+- Updated dependency `markdown-it` to `^15.2.0`. ([#4629](https://github.com/lynx-family/lynx-stack/pull/4629))
+
 ## 0.12.22
 
 ### Patch Changes

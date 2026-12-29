@@ -6,6 +6,7 @@ import type { PipelineOptions } from '@lynx-js/lynx-runtime';
 
 import { ElementTemplateLifecycleConstant } from './lifecycle-constant.js';
 import type { ElementTemplateUpdateCommitContext } from './types.js';
+import { serializeWorklets } from '../../core/background-function/run-on-background.js';
 
 export interface ElementTemplateUpdatePatchOptions {
   pipelineOptions?: PipelineOptions | undefined;
@@ -31,7 +32,7 @@ export function createElementTemplateUpdateEvent(
   return {
     type: ElementTemplateLifecycleConstant.update,
     data: {
-      payload: JSON.stringify(payload),
+      payload: serializeWorklets(payload),
       patchOptions: {
         pipelineOptions: payload.flushOptions.pipelineOptions,
         reloadVersion: payload.reloadVersion,

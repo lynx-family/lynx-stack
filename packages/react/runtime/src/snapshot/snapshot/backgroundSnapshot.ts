@@ -39,7 +39,7 @@ import { profileEnd, profileStart } from '../../shared/profile.js';
 import { clearSnapshotVNodeSource, getSnapshotVNodeSource, moveSnapshotVNodeSource } from '../debug/vnodeSource.js';
 import { prepareGestureForCommit } from '../gesture/processGestureBackground.js';
 import type { GestureKind } from '../gesture/types.js';
-import type { PatchList, PatchOptions } from '../lifecycle/patch/commit.js';
+import type { PatchOptions } from '../lifecycle/patch/commit.js';
 import { SnapshotOperation } from '../lifecycle/patch/snapshotPatch.js';
 import type { SnapshotPatch } from '../lifecycle/patch/snapshotPatch.js';
 import { clearPendingPortalInsertBefore } from '../lynx/portalsPending.js';
@@ -540,7 +540,7 @@ export interface RootPatchPayload {
   readonly id: number;
   readonly snapshotPatch: SnapshotPatch;
   readonly isHydration: boolean;
-  readonly patchList: PatchList;
+  readonly data: string;
   readonly patchOptions: PatchOptions;
 }
 

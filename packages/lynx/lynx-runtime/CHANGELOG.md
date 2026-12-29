@@ -1,5 +1,20 @@
 # @lynx-js/lynx-runtime
 
+## 0.0.5
+
+### Patch Changes
+
+- Allow internal hosts to reuse main-thread operations and trigger teardown, and bind the background runtime to an explicit page scope. Existing page APIs keep their current signatures and behavior. ([#4655](https://github.com/lynx-family/lynx-stack/pull/4655))
+
+- Add `@lynx-js/lynx-runtime/scope` for host integrations that drive independent main-thread and background runtimes. Each scope isolates data, lifecycle callbacks and teardown while sharing native host services. ([#4656](https://github.com/lynx-family/lynx-stack/pull/4656))
+
+  Use `scope.runHostUpdate(draw)` to let the host submit synchronous rendering work. Native GlobalProps reach scoped renderers before the page submits its original update context.
+- Document host callback reentrancy rules and next-frame flush coalescing across Vanilla Lynx, Lynx Runtime, and GenUI Lynx XML guidance: ([#4634](https://github.com/lynx-family/lynx-stack/pull/4634))
+
+  - `@lynx-js/skill-vanilla-lynx`: Forbid synchronous tree-membership mutations and synchronous flushes inside main-thread scroll, animation, and transition callbacks across `SKILL.md` and `references/{element-events,main-thread,event,lynxml}.md`, add next-frame coalescing and `requestAnimationFrame` deferral patterns (including `0`-based rAF ID checks and teardown cancellation), and add a corresponding outcome eval.
+  - `@lynx-js/genui`: Propagate the shared `element-events.md` callback-reentrancy contract and document `LynxRuntime.requestNextFlush()` for optionless callback-driven UI flushes in the Lynx XML system prompt.
+  - `@lynx-js/lynx-runtime`: Clarify flush routing by update origin (`flushElementTree(options)` vs. `requestNextFlush()`) and synchronous scroll/animation callback non-reentrancy in `skills/lynx-runtime/SKILL.md`.
+
 ## 0.0.4
 
 ### Patch Changes

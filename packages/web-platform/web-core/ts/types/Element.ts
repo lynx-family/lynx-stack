@@ -46,3 +46,8 @@ export interface ElementAnimationOptions {
   keyframes?: any;
   timingOptions?: Record<string, any>;
 }
+
+export type ElementSetPropertyOptions = Record<
+  string,
+  string | null | undefined
+>;

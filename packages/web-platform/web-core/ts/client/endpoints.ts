@@ -2,6 +2,13 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
+/**
+ * The RPC endpoints between the background thread worker and the page that
+ * starts it, with the types of their payloads.
+ *
+ * @packageDocumentation
+ */
+
 import { createRpcEndpoint } from '@lynx-js/web-worker-rpc';
 import type {
   Cloneable,
@@ -10,6 +17,7 @@ import type {
   InvokeCallbackRes,
   FieldsCallbackRes,
   ElementAnimationOptions,
+  ElementSetPropertyOptions,
   ExternalBundleResponse,
   ContextCrossThreadEvent,
   LynxIntersectionObserverCommand,
@@ -19,6 +27,25 @@ import type {
   FetchEventResult,
 } from '../types/index.js';
 import type { IdentifierType } from '../constants.js';
+
+export type {
+  Cloneable,
+  CloneableObject,
+  LynxCrossThreadEvent,
+  InvokeCallbackRes,
+  FieldsCallbackRes,
+  ElementAnimationOptions,
+  ElementSetPropertyOptions,
+  ExternalBundleResponse,
+  ContextCrossThreadEvent,
+  LynxIntersectionObserverCommand,
+  LynxIntersectionObserverEntry,
+  UpdateDataOptions,
+  TimingEntry,
+  FetchEventResult,
+  WorkerStartMessage,
+} from '../types/index.js';
+export type { IdentifierType } from '../constants.js';
 
 export const publicComponentEventEndpoint = createRpcEndpoint<
   [componentId: string, hname: string, LynxCrossThreadEvent],
@@ -236,10 +263,15 @@ export const dispatchDevtoolEventOnMainThreadEndpoint = createRpcEndpoint<
 >('dispatchDevtoolEventOnMainThread', false, false);
 
 export const triggerElementMethodEndpoint = createRpcEndpoint<
-  [
-    method: string,
+  | [
+    method: 'animate',
     id: string,
     options: ElementAnimationOptions,
+  ]
+  | [
+    method: 'setProperty',
+    id: string,
+    options: ElementSetPropertyOptions,
   ],
   void
 >('__triggerElementMethod', false, false);

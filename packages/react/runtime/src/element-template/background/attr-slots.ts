@@ -15,7 +15,6 @@ import {
   adaptTimingFlagAttrSlot,
   adaptTypedSpreadAttrSlot,
   getEtAttrPlan,
-  getMainThreadDynamicAttrSlotKinds,
   resolveEtAttrPlan,
 } from '../runtime/template/attr-slot-plan.js';
 import type {
@@ -23,6 +22,7 @@ import type {
   EtAttrAdapter,
   EtAttrAdapterContext,
   EtAttrPlan,
+  MainThreadDynamicAttrKind,
 } from '../runtime/template/attr-slot-plan.js';
 
 export interface PrepareAttributeSlotsOptions {
@@ -131,10 +131,8 @@ export function queueRefAttributeSlotUpdates(
 }
 
 export function getAttributeSlotUpdateOp(
-  templateType: string,
-  attrSlotIndex: number,
+  kind: MainThreadDynamicAttrKind | undefined,
 ): ElementTemplateUpdateOp {
-  const kind = getMainThreadDynamicAttrSlotKinds(templateType)?.get(attrSlotIndex);
   if (kind === 'gesture') {
     return ElementTemplateUpdateOps.setGesture;
   }

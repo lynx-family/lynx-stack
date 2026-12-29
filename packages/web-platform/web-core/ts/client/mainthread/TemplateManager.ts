@@ -17,7 +17,10 @@ import type {
   InitMessage,
 } from '../decodeWorker/types.js';
 import type { PageConfig, DecodedTemplate } from '../../types/index.js';
-import type { DecodedStyleSheet } from '../../../binary/client/client.js';
+import type {
+  DecodedStyleSheet,
+  StyleSheetResource,
+} from '../../../binary/client/client.js';
 
 const wasm = import(
   /* webpackMode: "eager" */
@@ -44,6 +47,11 @@ export class TemplateManager {
   #worker: Worker | null = null;
   #workerReadyPromise: Promise<void> | null = null;
   #resolveWorkerReady: (() => void) | null = null;
+  /**
+   * Set before the worker receives the Wasm module. The worker needs that
+   * module to decode a `StyleInfo` section, so this is set whenever one arrives.
+   */
+  #StyleSheetResource: typeof StyleSheetResource | undefined;
 
   constructor() {
     this.#ensureWorker();
@@ -286,7 +294,8 @@ export class TemplateManager {
       );
       this.#worker.onmessage = this.#handleMessage.bind(this);
       this.#workerReadyPromise.then(() => {
-        wasm.then(({ wasmModule }) => {
+        wasm.then(({ wasmModule, wasmInstance }) => {
+          this.#StyleSheetResource = wasmInstance.StyleSheetResource;
           this.#worker!.postMessage({
             type: 'init',
             wasmModule,
@@ -319,9 +328,6 @@ export class TemplateManager {
 
     switch (msg.type) {
       case 'section':
-        /**
-         * The lynxViewInstance is already awaited the wasm is ready
-         */
         this.#handleSection(msg, lynxViewInstancePromise);
         break;
       case 'error':
@@ -351,55 +357,68 @@ export class TemplateManager {
     msg: SectionMessage,
     instancePromise: Promise<LynxViewInstance>,
   ) {
-    const [
-      instance,
-      StyleSheetResource,
-    ] = await Promise.all([
-      instancePromise,
-      wasm.then((wasm) => (wasm.wasmInstance.StyleSheetResource)),
-    ]);
+    // The record is shared by all views of the url, so it is filled before
+    // waiting for the view of this load: `done` or `error` may arrive first.
+    this.#storeSection(msg);
+    const instance = await instancePromise;
     const { label, data, url, config } = msg;
     switch (label) {
       case TemplateSectionLabel.Configurations: {
         instance.backgroundThread.markTiming('decode_start');
-        this.#setConfig(url, data);
         instance.onPageConfigReady(data);
         break;
       }
       case TemplateSectionLabel.StyleInfo: {
-        const styleSheet = data as DecodedStyleSheet;
-        const resource = StyleSheetResource.fromDecodedStyleSheet(
-          styleSheet.styleContent,
-          styleSheet.fontFaceContent,
-          styleSheet.cssOgMap,
-          document,
-        );
-        const bundle = this.#loadingBundles.get(url);
-        if (bundle) {
-          bundle.styleSheet = resource;
-        }
         instance.onStyleInfoReady(url);
         break;
       }
       case TemplateSectionLabel.LepusCode: {
-        const blobMap = data as Record<string, string>;
-        this.#setLepusCode(url, blobMap);
         instance.onMTSScriptsLoaded(url, config!['isLazy'] === 'true');
         break;
       }
-
       case TemplateSectionLabel.CustomSections: {
-        this.#setCustomSection(url, data);
         break;
       }
       case TemplateSectionLabel.Manifest: {
-        const blobMap = data as Record<string, string>;
-        this.#setBackgroundCode(url, blobMap);
         instance.onBTSScriptsLoaded(url);
         break;
       }
       default:
         throw new Error(`Unknown section label: ${label}`);
+    }
+  }
+
+  /**
+   * Stores a section in the record of the load that is in progress for its url.
+   * It must stay synchronous, so that the record is complete when the `done`
+   * message is handled, and holds everything `#fail` has to release.
+   */
+  #storeSection({ label, data, url }: SectionMessage) {
+    const bundle = this.#loadingBundles.get(url);
+    if (!bundle) return;
+    switch (label) {
+      case TemplateSectionLabel.Configurations:
+        bundle.config = data as PageConfig;
+        break;
+      case TemplateSectionLabel.StyleInfo: {
+        const styleSheet = data as DecodedStyleSheet;
+        bundle.styleSheet = this.#StyleSheetResource!.fromDecodedStyleSheet(
+          styleSheet.styleContent,
+          styleSheet.fontFaceContent,
+          styleSheet.cssOgMap,
+          document,
+        );
+        break;
+      }
+      case TemplateSectionLabel.LepusCode:
+        bundle.lepusCode = data as Record<string, string>;
+        break;
+      case TemplateSectionLabel.CustomSections:
+        bundle.customSections = data as Record<string, any>;
+        break;
+      case TemplateSectionLabel.Manifest:
+        bundle.backgroundCode = data as Record<string, string>;
+        break;
     }
   }
 
@@ -452,37 +471,6 @@ export class TemplateManager {
   #removeBundle(url: string) {
     this.createBundle(url); // This actually clears it in current logic
     this.#loadingBundles.delete(url);
-  }
-
-  #setConfig(url: string, config: PageConfig) {
-    const bundle = this.#loadingBundles.get(url);
-    if (bundle) {
-      bundle.config = config;
-    }
-  }
-
-  #setLepusCode(url: string, lepusCode: Record<string, string>) {
-    const bundle = this.#loadingBundles.get(url);
-    if (bundle) {
-      bundle.lepusCode = lepusCode;
-    }
-  }
-
-  #setCustomSection(url: string, customSections: Record<string, any>) {
-    const bundle = this.#loadingBundles.get(url);
-    if (bundle) {
-      bundle.customSections = customSections;
-    }
-  }
-
-  #setBackgroundCode(
-    url: string,
-    backgroundCode: Record<string, string>,
-  ) {
-    const bundle = this.#loadingBundles.get(url);
-    if (bundle) {
-      bundle.backgroundCode = backgroundCode;
-    }
   }
 
   public getBundle(url: string): DecodedTemplate | undefined {

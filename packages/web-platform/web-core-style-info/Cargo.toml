@@ -1,0 +1,22 @@
+[package]
+name = "web-core-style-info"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Wire types of the StyleInfo sections of a Lynx web bundle"
+
+[features]
+default = []
+# Derives `rkyv::Serialize` for the wire types.
+encode = []
+# Checks the bytes of a section before they are read.
+validation = ["rkyv/validation"]
+# Exports the builders of the wire types to JS.
+wasm-bindgen = ["dep:wasm-bindgen"]
+
+[dependencies]
+fnv = "1.0.7"
+lazy_static = { workspace = true }
+rkyv = { version = "0.7" }
+wasm-bindgen = { workspace = true, optional = true }

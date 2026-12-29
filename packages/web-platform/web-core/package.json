@@ -1,6 +1,6 @@
 {
   "name": "@lynx-js/web-core",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "The Web Platform of Lynx / Lynx for Web",
   "repository": {
     "type": "git",
@@ -16,10 +16,25 @@
       "import": "./dist/animax.js",
       "default": "./dist/animax.js"
     },
+    "./background": {
+      "types": "./dist/client/background/index.d.ts",
+      "import": "./dist/client/background/index.js",
+      "default": "./dist/client/background/index.js"
+    },
     "./cdp": {
       "types": "./dist/cdp/index.d.ts",
       "import": "./dist/cdp/index.js",
       "default": "./dist/cdp/index.js"
+    },
+    "./decode-worker": {
+      "types": "./dist/client/decodeWorker/decode.worker.d.ts",
+      "import": "./dist/client/decodeWorker/decode.worker.js",
+      "default": "./dist/client/decodeWorker/decode.worker.js"
+    },
+    "./decode-worker/client": {
+      "types": "./dist/client/decodeWorker/client.d.ts",
+      "import": "./dist/client/decodeWorker/client.js",
+      "default": "./dist/client/decodeWorker/client.js"
     },
     "./encode": {
       "types": "./dist/encode/index.d.ts",
@@ -31,6 +46,11 @@
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js",
       "default": "./dist/client/index.js"
+    },
+    "./endpoints": {
+      "types": "./dist/client/endpoints.d.ts",
+      "import": "./dist/client/endpoints.js",
+      "default": "./dist/client/endpoints.js"
     },
     "./plugins/scroll-view-mouse-drag": {
       "types": "./dist/client/plugins/scroll-view-mouse-drag.d.ts",

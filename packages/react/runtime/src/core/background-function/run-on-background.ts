@@ -59,8 +59,7 @@ function initBackgroundFunctionRuntime(): void {
  */
 export function runBackgroundFunction(data: RunOnBackgroundData): void {
   'background only';
-  const obj = execIdMap!.findJsFnHandle(data.obj._execId!, data.obj._jsFnId!);
-  const f = obj?._fn;
+  const f = execIdMap!.get(data.obj._execId!)?.get(data.obj._jsFnId!);
   if (!f) {
     throw new Error('runOnBackground: JS function not found: ' + JSON.stringify(data.obj));
   }
@@ -82,7 +81,7 @@ export function runBackgroundFunction(data: RunOnBackgroundData): void {
 function releaseBackgroundFunctionCtx(ids: number[]): void {
   'background only';
   for (const id of ids) {
-    execIdMap!.remove(id);
+    execIdMap!.delete(id);
   }
 }
 
@@ -94,6 +93,14 @@ export function registerBackgroundFunctionCtx(ctx: Worklet): void {
   initBackgroundFunctionRuntime();
   ensureBackgroundFunctionCleanup();
   execIdMap!.add(ctx);
+}
+
+export function hasBackgroundCallbacks(execId: number): boolean {
+  return execIdMap?.has(execId) ?? false;
+}
+
+export function serializeWorklets(payload: object): string {
+  return execIdMap ? execIdMap.serialize(payload) : JSON.stringify(payload);
 }
 
 function ensureBackgroundFunctionCleanup(): void {

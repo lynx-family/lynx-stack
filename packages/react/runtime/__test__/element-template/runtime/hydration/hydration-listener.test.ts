@@ -333,7 +333,7 @@ describe('ElementTemplate hydration listener', () => {
       void runOnMainThread(worklet as unknown as () => void)();
       expect(takeDelayedRunOnMainThreadData()).toEqual([
         {
-          worklet,
+          worklet: { ...worklet, _execId: expect.any(Number) },
           params: [],
           resolveId: 1,
         },

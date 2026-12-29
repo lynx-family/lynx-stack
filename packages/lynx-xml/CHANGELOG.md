@@ -1,5 +1,24 @@
 # @lynx-js/lynx-xml
 
+## 0.5.0
+
+### Minor Changes
+
+- Expose UTF-16 source offsets for `<page>` element spans (`openTagEndOffset`, `closeTagStartOffset`, `endOffset`) and the root `<lynx>` opening tag (`rootOpenTagOffset`, `rootOpenTagEndOffset`) from `parseLynxXML` and `parseLynxXMLResources`. ([#4635](https://github.com/lynx-family/lynx-stack/pull/4635))
+
+  - **Type change (0.x breaking for manual TypeScript constructors)**: Callers reading objects returned by `parseLynxXML` or `parseLynxXMLResources` require no changes. Callers that manually construct `LynxXMLElementNode` objects (e.g. for `validateLynxXMLPage` / `lowerLynxXMLPage`) must now include `openTagEndOffset` and `endOffset`, and manual `LynxXMLParseSuccess` / `LynxXMLResourceDocument` constructors must include `rootOpenTagOffset` and `rootOpenTagEndOffset`.
+- Add `preservePage` and `mergeResources` to `compileLynxXMLPage` and the corresponding `--preserve-page` and `--merge-resources` CLI flags. By default, compile the page and preserve multiple scripts, styles and external resources. The `lynxml check` command accepts the same resource syntax. ([#4649](https://github.com/lynx-family/lynx-stack/pull/4649))
+
+- Enable `pluginIslands()` to build inline and external LynXML Islands with a declarative `<page>`. A static page needs no script. Main scripts must assign `module.exports.create` or call `registerIsland(factory)`. The generic LynXML loader reports an error for pages without a configured transform. The generated renderer passes the instance's view as `context.root` to the LynXML render method and removes it on disposal, including after a failed mount. Existing hosts can load rebuilt bundles without a runtime upgrade. ([#4637](https://github.com/lynx-family/lynx-stack/pull/4637))
+
+### Patch Changes
+
+- Recommend and emit `<style>` before `<page>` and `<script>` sections in Lynx XML documents so engines can start parsing CSS in parallel while reading the rest of the document: ([#4633](https://github.com/lynx-family/lynx-stack/pull/4633))
+
+  - `@lynx-js/lynx-xml`: Update `skills/lynx-xml/references/format.md` and the styled/dual-thread examples to put `<style>` first, and emit `<style>` before `<script>` in `compileLynxXMLPage`.
+  - `@lynx-js/genui`: Guide models to place `<style>` before `<page>` in `buildLynxXmlSystemPrompt`, and inject generated style-preset `<style>` blocks right after `<lynx ...>` when a document has no `<style>` section.
+- Add `transformLynxXMLResources` to `@lynx-js/lynx-xml/transform` so build tools can remap script and stylesheet URLs while preserving the original parsed document. ([#4651](https://github.com/lynx-family/lynx-stack/pull/4651))
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1695,8 +1695,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       xml-formatter:
-        specifier: ^3.7.1
-        version: 3.7.1
+        specifier: ^3.8.1
+        version: 3.8.1
     devDependencies:
       '@lynx-js/config-rsbuild-plugin':
         specifier: workspace:*
@@ -1815,8 +1815,8 @@ importers:
         specifier: 3.0.6
         version: 3.0.6(zod@4.6.7)
       '@hono/node-server':
-        specifier: ^2.1.4
-        version: 2.1.4(hono@5.0.4)
+        specifier: ^2.2.0
+        version: 2.2.0(hono@5.0.5)
       '@lynx-js/genui-html':
         specifier: workspace:*
         version: link:../html
@@ -1848,8 +1848,8 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       hono:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 5.0.5
+        version: 5.0.5
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -2372,7 +2372,7 @@ importers:
         specifier: 2.0.0
         version: 2.0.0(@rspack/core@2.3.4(@swc/helpers@0.5.24))(@types/node@26.6.11)
       typescript:
-        specifier: 5.1.6 - 6.0.x
+        specifier: '>=5.1.6 <7.2.0'
         version: 6.0.3
     devDependencies:
       '@lynx-js/test-tools':
@@ -3360,11 +3360,11 @@ importers:
   packages/web-platform/web-elements:
     dependencies:
       dompurify:
-        specifier: ^3.5.1
-        version: 3.5.1
+        specifier: ^3.5.2
+        version: 3.5.2
       markdown-it:
-        specifier: ^15.2.0
-        version: 15.2.0
+        specifier: ^15.2.1
+        version: 15.2.1
     devDependencies:
       '@lynx-js/playwright-fixtures':
         specifier: workspace:*
@@ -4987,9 +4987,9 @@ packages:
     peerDependencies:
       hono: ^4
 
-  '@hono/node-server@2.1.4':
-    resolution: {integrity: sha512-2g1qeHl4BduwDn6L8nkAvDrPUWPMlkQ//a5NhP/zIyaXKMjZNRV+cG9Csu+BiJFf6+68pqzjf4Hi5sJGKHuS1g==}
-    engines: {node: '>=20'}
+  '@hono/node-server@2.2.0':
+    resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
+    engines: {node: '>=22.12.0'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
@@ -8930,8 +8930,8 @@ packages:
   dompurify@3.4.8:
     resolution: {integrity: sha512-yb1cEmaOum7wFvOCSQxyfgVlv5D47Rc30iZWoMpbDIWTnJ6grDDQyu2KFJzB2k7u0pMuJcQ1zphH//fFnw2tjQ==}
 
-  dompurify@3.5.1:
-    resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
+  dompurify@3.5.2:
+    resolution: {integrity: sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg==}
 
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
@@ -9769,8 +9769,8 @@ packages:
     resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.4:
-    resolution: {integrity: sha512-W/f29eDpgufXaNC7fciTRv5kWzK8clsJ5a6iK2qqqFA/z+t+Px7XkzV57TTwwOPLZEi2eCzYBEePyJ/vHQQ4nQ==}
+  hono@5.0.5:
+    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
     engines: {node: '>=22.12.0'}
 
   hookable@6.0.1:
@@ -10684,8 +10684,8 @@ packages:
     resolution: {integrity: sha512-RCEsPjR+sr0x+AuYp601tKTkgFG4YEPLCzHST3cQ/fhlJkqAkz1L2/Qbp1j9qw5SBwQHFBoW8+hoN5xssOF0Tw==}
     hasBin: true
 
-  markdown-it@15.2.0:
-    resolution: {integrity: sha512-VNZbudCJJe79woBxhGjMtsUuJ3tyh+G7hG0HQRv5QpXx0CgoprqUuGsgeFPF5SjDe1IREN5OchFqx9YWVLk3NQ==}
+  markdown-it@15.2.1:
+    resolution: {integrity: sha512-PCYTS+RkUhupN3irJZ6xM2abuE0cBdG+Ppyxf+UTOd6t5m4zCS+iBcy2tkOSPmSxcpYRR7VvdIKP1HIf23GbrQ==}
     hasBin: true
 
   markdown-table@3.0.4:
@@ -13507,16 +13507,16 @@ packages:
       utf-8-validate:
         optional: true
 
-  xml-formatter@3.7.1:
-    resolution: {integrity: sha512-km3zE1tfiz7NE+5+h9jK2VvYsumFa6yBlTUZwnJ62IIK/wmZv2nUgu61yFsodOrRCTpjacLb7DqEabGnWlVfng==}
+  xml-formatter@3.8.1:
+    resolution: {integrity: sha512-JK68IKST2AlvPLv5C7nI8scLnXeAtIOnCtuf3FRpIv9C4JykvDCO+oLoEioDupGeZvHAlHOt7IFpnbMjv3DGvw==}
     engines: {node: '>= 20'}
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
     engines: {node: '>=18'}
 
-  xml-parser-xo@4.1.6:
-    resolution: {integrity: sha512-mXbSNSM+rIwndoxSwmFa83bOdeP8G/cOGr7XvxA67X7ebCzoAuVez9JYDCDub3zRDNBZxIbfjuXLSsamr7NfwQ==}
+  xml-parser-xo@4.1.8:
+    resolution: {integrity: sha512-hNMTgv5LcTWg9gVhvbQbLNN2lP6wVnKreKylaSU9T9Ga23WuNuJoSUaFKqrPMgorioaVUfChNwUSxLtwUb//4w==}
     engines: {node: '>= 20'}
 
   xmlchars@2.2.0:
@@ -14763,9 +14763,9 @@ snapshots:
       hono: 4.13.13
     optional: true
 
-  '@hono/node-server@2.1.4(hono@5.0.4)':
+  '@hono/node-server@2.2.0(hono@5.0.5)':
     dependencies:
-      hono: 5.0.4
+      hono: 5.0.5
 
   '@hono/standard-validator@0.4.0(@standard-schema/spec@1.1.0)(hono@4.13.13)':
     dependencies:
@@ -19108,7 +19108,7 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  dompurify@3.5.1:
+  dompurify@3.5.2:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -20233,7 +20233,7 @@ snapshots:
 
   hono@4.13.13: {}
 
-  hono@5.0.4: {}
+  hono@5.0.5: {}
 
   hookable@6.0.1: {}
 
@@ -21156,7 +21156,7 @@ snapshots:
       punycode.js: 2.3.1
       uc.micro: 2.1.0
 
-  markdown-it@15.2.0:
+  markdown-it@15.2.1:
     dependencies:
       argparse: 3.0.4
       entities: 8.1.0
@@ -24380,13 +24380,13 @@ snapshots:
 
   ws@8.21.3: {}
 
-  xml-formatter@3.7.1:
+  xml-formatter@3.8.1:
     dependencies:
-      xml-parser-xo: 4.1.6
+      xml-parser-xo: 4.1.8
 
   xml-name-validator@5.0.0: {}
 
-  xml-parser-xo@4.1.6: {}
+  xml-parser-xo@4.1.8: {}
 
   xmlchars@2.2.0: {}
 

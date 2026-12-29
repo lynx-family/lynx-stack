@@ -1,7 +1,7 @@
 // Copyright 2024 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +14,30 @@ import type { LynxTemplatePlugin } from '@lynx-js/template-webpack-plugin'
 
 import { createStubRspeedy as createRspeedy } from './createRspeedy.js'
 import { pluginStubRspeedyAPI } from './stub-rspeedy-api.plugin.js'
+
+/** Reads the lepus code section of a web bundle. */
+function readLepusCode(bundle: Buffer): Record<string, string> {
+  const LEPUS_CODE = 3
+  // The sections follow the 8 bytes of the magic header and the version.
+  let offset = 12
+  while (bundle.readUInt32LE(offset) !== LEPUS_CODE) {
+    offset += 8 + bundle.readUInt32LE(offset + 4)
+  }
+  offset += 8
+  const readString = () => {
+    const start = offset + 4
+    offset = start + bundle.readUInt32LE(offset)
+    return bundle.toString('utf-8', start, offset)
+  }
+  const chunks: Record<string, string> = {}
+  let count = bundle.readUInt32LE(offset)
+  offset += 4
+  for (; count > 0; count--) {
+    const name = readString()
+    chunks[name] = readString()
+  }
+  return chunks
+}
 
 describe('Web', () => {
   test('should not have template plugin for web', async () => {
@@ -207,6 +231,51 @@ describe('Web', () => {
         : undefined,
     ).not.toBe('auto')
   })
+
+  test.each(['development', 'production'] as const)(
+    'lazy bundle for `lynx.fetchBundle` carries its main thread code as lepus code (%s)',
+    async (mode) => {
+      rstest.stubEnv('NODE_ENV', mode)
+      const { pluginReactLynx } = await import('@lynx-js/react-rsbuild-plugin')
+
+      const tmp = await mkdtemp(path.join(tmpdir(), 'rspeedy-react-test-web-'))
+
+      const rsbuild = await createRspeedy({
+        rspeedyConfig: {
+          mode,
+          source: {
+            entry: {
+              main: fileURLToPath(
+                new URL(
+                  './fixtures/lazy-shared-entry/index.tsx',
+                  import.meta.url,
+                ),
+              ),
+            },
+          },
+          output: { distPath: { root: tmp } },
+          environments: { web: {} },
+          plugins: [pluginReactLynx({ engineVersion: '3.9' })],
+        },
+      })
+      const result = await rsbuild.build()
+      await result.close()
+      rstest.unstubAllEnvs()
+
+      const root = path.join(tmp, 'lazy-bundle')
+      const files = await readdir(root)
+      const bundles = files.filter(file => file.endsWith('.bundle'))
+      expect(bundles.length).toBeGreaterThan(0)
+      for (const bundle of bundles) {
+        const lepusCode = readLepusCode(await readFile(path.join(root, bundle)))
+        expect(Object.keys(lepusCode)).toStrictEqual(['main-thread'])
+        // `@lynx-js/web-core` recognizes the section by this start.
+        expect(lepusCode['main-thread']).toMatch(
+          /^\(function \(globDynamicComponentEntry\) \{/,
+        )
+      }
+    },
+  )
 
   test('should have two bundle for lynx and web', async () => {
     const { pluginReactLynx } = await import('../src/pluginReactLynx.js')

@@ -6,6 +6,7 @@ import { getEventValue } from './event-value.js';
 import { isGestureSlotValue, prepareGestureForNative } from './gesture.js';
 import { prepareSpreadRefAttrValue } from './ref.js';
 import { isEventPropKey, isNamespacedEventPropKey, transformAttrName } from '../../core/attribute-name.js';
+import { hasBackgroundCallbacks } from '../../core/background-function/run-on-background.js';
 import { isMainThreadFunction } from '../../core/main-thread-function.js';
 import type { SerializableValue } from '../protocol/types.js';
 import type { EtAttrAdapterContext } from '../runtime/template/attr-slot-plan.js';
@@ -162,6 +163,23 @@ function prepareSpreadAttrSlotImpl(
   }
 
   return prepared;
+}
+
+// A sibling update must keep the attached ref. MTS compares the execution
+// ID and keeps the old context, so no captured getters need to run again.
+export function prepareSpreadUpdate(
+  value: SerializableValue,
+  previous: SerializableValue | undefined,
+): SerializableValue {
+  if (!isSpreadRecord(value)) return value;
+  const ref = value['main-thread:ref'];
+  if (!ref || ref !== (previous as Record<string, unknown> | undefined)?.['main-thread:ref']) return value;
+  const ctx = (ref as { value: unknown }).value;
+  if (!isMainThreadFunction(ctx) || ctx._execId === undefined || !hasBackgroundCallbacks(ctx._execId)) return value;
+  return {
+    ...value,
+    'main-thread:ref': { type: 'main-thread-ref', value: { _wkltId: ctx._wkltId, _execId: ctx._execId } },
+  };
 }
 
 export function prepareSpreadAttrSlot(

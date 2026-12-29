@@ -13,6 +13,7 @@ import { isDirectOrDeepEqual } from '../../core/deep-equal.js';
 import { createPageTiming } from '../../core/performance.js';
 import type { PageTiming } from '../../core/performance.js';
 import { ElementTemplateRefState, pageRefState } from '../prop-adapters/ref.js';
+import { prepareSpreadUpdate } from '../prop-adapters/spread.js';
 import { ElementTemplateUpdateOps } from '../protocol/opcodes.js';
 import { ELEMENT_TEMPLATE_PAGE_HANDLE_ID, ELEMENT_TEMPLATE_PAGE_TYPE } from '../protocol/page.js';
 import { parseElementTemplateType } from '../protocol/template-type.js';
@@ -27,7 +28,7 @@ import type {
 import type { ElementTemplateUpdateEvent } from '../protocol/update-event.js';
 import { filterListItemPlatformInfoFromSpread } from '../runtime/list/platform-info.js';
 import type { AuthoredPageAttributes } from '../runtime/page/authored-page.js';
-import { hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
+import { getMainThreadDynamicAttrSlotKinds, hasMainThreadRefAttrSlot } from '../runtime/template/attr-slot-plan.js';
 import type { EtAttrPlan } from '../runtime/template/attr-slot-plan.js';
 import {
   TYPED_ELEMENT_ATTRIBUTES_SLOT_INDEX,
@@ -138,7 +139,9 @@ export class BackgroundElementTemplateInstance {
   // Shadow State for Hydration
   public attributeSlots: SerializableValue[];
   private rawAttributeSlots: readonly unknown[] | undefined;
-  protected isMaterializedOnMainThread = false;
+  // Undefined until first creation. False marks an ended MTS lifetime,
+  // whose prepared bindings cannot be reused on reattachment.
+  protected isMaterializedOnMainThread: boolean | undefined;
   private listItemPlatformInfo: Record<string, SerializableValue> | undefined;
 
   get parentNode(): BackgroundElementTemplateInstance | null {
@@ -531,8 +534,10 @@ export class BackgroundElementTemplateInstance {
       this.instanceId,
       this.rawAttributeSlots,
       {
-        previousPreparedSlots: this.attributeSlots,
-        previousRawSlots: this.rawAttributeSlots,
+        ...(this.isMaterializedOnMainThread !== false && {
+          previousPreparedSlots: this.attributeSlots,
+          previousRawSlots: this.rawAttributeSlots,
+        }),
         attributePlan: this.getAttributeSlotPlan(),
       },
     );
@@ -614,11 +619,13 @@ export class BackgroundElementTemplateInstance {
         if (isDirectOrDeepEqual(previousValue, nextValue)) {
           continue;
         }
+        const kind = getMainThreadDynamicAttrSlotKinds(this.type)?.get(slotIndex);
+        const slotValue = nextValue ?? null;
         patch.push(
-          getAttributeSlotUpdateOp(this.type, slotIndex),
+          getAttributeSlotUpdateOp(kind),
           this.instanceId,
           slotIndex,
-          nextValue ?? null,
+          kind === 'spread' ? prepareSpreadUpdate(slotValue, previousValue) : slotValue,
         );
       }
     }

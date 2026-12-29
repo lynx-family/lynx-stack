@@ -9,6 +9,7 @@
         "scripts/**",
         "Cargo.toml",
         "package.json",
+        "$TURBO_ROOT$/packages/web-platform/web-core-style-info/**",
         "$TURBO_ROOT$/Cargo.toml",
         "$TURBO_ROOT$/Cargo.lock"
       ],

@@ -91,13 +91,17 @@ RUN corepack pnpm turbo build \
     --filter '!@lynx-js/benchmark-*' \
     --summarize
 
-# These three crates ship Wasm artifacts, not native shared libraries.
+# The excluded crates ship no native artifact: four ship Wasm artifacts, and
+# web-core-style-engine and web-core-engine are libraries that only web-core-wasm links.
 # Enable the optional HTTP binary as well as the headless runner.
 RUN cargo build --workspace --locked --release \
     --target x86_64-unknown-linux-gnu \
     --exclude swc_plugin_reactlynx \
     --exclude swc_plugin_reactlynx_compat \
     --exclude web-core \
+    --exclude web-core-wasm \
+    --exclude web-core-engine \
+    --exclude web-core-style-engine \
     --features ui_judge/server
 
 # Export only native deliverables before removing every Cargo target directory.

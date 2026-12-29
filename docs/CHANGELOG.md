@@ -1,5 +1,11 @@
 # @lynx-js/lynx-stack-docs
 
+## 0.0.13
+
+### Patch Changes
+
+- Fix links to the lazy bundle loaders and cross-thread shared modules sections in the Chinese React API reference. ([#4664](https://github.com/lynx-family/lynx-stack/pull/4664))
+
 ## 0.0.12
 
 ### Patch Changes

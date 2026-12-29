@@ -13,13 +13,6 @@ export class RawStyleInfo {
      *
      */
     append_import(css_id: number, import_css_id: number): void;
-    /**
-     *
-     *   * Encodes the RawStyleInfo into a Uint8Array using rkyv serialization.
-     *   * @returns A Uint8Array containing the serialized RawStyleInfo.
-     *
-     */
-    encode(): Uint8Array;
     constructor();
     /**
      *
@@ -41,13 +34,6 @@ export class RawStyleInfo {
 export class RawStyleInfoMap {
     free(): void;
     [Symbol.dispose](): void;
-    /**
-     *
-     *   * Encodes the RawStyleInfoMap into a Uint8Array using rkyv serialization.
-     *   * @returns A Uint8Array containing the serialized RawStyleInfoMap.
-     *
-     */
-    encode(): Uint8Array;
     /**
      *
      *   * Sets the style info of the custom section identified by `name`.
@@ -138,6 +124,17 @@ export class StyleInfoDecoder {
 }
 
 export function decode_style_info(buffer: Uint8Array, entry_name: string | null | undefined, config_enable_css_selector: boolean, transform_vw: boolean, transform_vh: boolean, transform_rem: boolean, transform_sp: boolean): Uint8Array;
+
+/**
+ * Encodes a `RawStyleInfo` into the bytes of a `StyleInfo` section.
+ */
+export function encode_style_info(style_info: RawStyleInfo): Uint8Array;
+
+/**
+ * Encodes a `RawStyleInfoMap` into the bytes of a `CustomSectionsStyleInfo`
+ * section.
+ */
+export function encode_style_info_map(style_info_map: RawStyleInfoMap): Uint8Array;
 
 export function get_font_face_content(buffer: Uint8Array): string;
 

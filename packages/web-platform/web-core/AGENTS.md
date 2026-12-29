@@ -27,10 +27,14 @@ The Rust code forms the logic backbone, compiled into WASM.
     - **`style_apis.rs`**: Provides style manipulation APIs, utilizing `CSSProperty::from_id`.
   - **`js_binding`**: Defines the `RustMainthreadContextBinding` to expose these Rust methods to JavaScript.
 
-- **`css_tokenizer`**: A CSS tokenizer ported from `css-tree`, fully compliant with CSS Syntax Level 3.
 - **`style_transformer`**: Transforms Lynx CSS into Web CSS using the strongly-typed `CSSProperty` enum for efficiency. Handles `rpx` unit resolution (via `token_transformer`) and complex property rules.
-- **`template`**: Defines the schema for binary templates (`RawStyleInfo`) and handles their `rkyv` serialization.
+- **`template`**: Encodes and decodes the style sections of binary templates. The schema (`RawStyleInfo`) is in the `web-core-style-info` crate.
+- **`../web-core-style-info`** (crate `web-core-style-info`): The wire types of the `StyleInfo` and `CustomSectionsStyleInfo` sections and their `rkyv` serialization. It has no dependency on web-core, so that other crates can read the sections too. The order and types of the fields and the enum discriminants are the wire format of published bundles: do not change them.
+  - **`raw_style_info.rs`**, **`raw_style_info_map.rs`**: `RawStyleInfo` and `RawStyleInfoMap`.
   - **`css_property.rs`**: Defines the `CSSProperty` enum (u16 IDs) and shared `ParsedDeclaration` struct. Uses `rkyv` instead of `serde`. Unknown properties are treated homogeneously.
+  - **`css_tokenizer`**: A CSS tokenizer ported from `css-tree`, fully compliant with CSS Syntax Level 3. web-core re-exports it.
+  - **`validation.rs`**: `check_style_info` and `check_style_info_map`, for sections from untrusted bytes.
+  - Features: `encode` derives `rkyv::Serialize` (enabled by web-core's `encode`), `wasm-bindgen` exports the builders to JS (always enabled by web-core), `validation` adds the checked reading (not enabled by web-core, which reads the sections unchecked). Without `wasm-bindgen` the crate must not depend on `wasm-bindgen` or `js-sys`.
 - **`leo_asm`**: Defines "Leo Assembly" opcodes (e.g., `CreateElement`, `SetAttribute`) used to efficiently reconstruct DOM trees from templates.
 - **`utils`**: General purpose utilities.
   - **`hyphenate_style_name.rs`**: Converts camelCase style names to kebab-case (e.g., `backgroundColor` -> `background-color`). **Note**: Assumes no `ms` vendor prefix.
@@ -49,10 +53,19 @@ Handles DOM rendering and user interaction.
 - **`LynxView.ts`**: The `<lynx-view>` custom element. It initializes the `LynxViewInstance` and acts as the entry point.
 - **`pageWorkerGroup.ts`**: Finds the background worker for `lynx-group-scope="page"`. A same-origin top-level page owns a dedicated worker. Otherwise, the frames use a `SharedWorker` with a random name, which they look up in each other.
 - `ts/client/mainthread/TemplateManager.ts`: Manages template loading and processing. a dedicated `decode.worker.js` to parse binary templates off-main-thread.
-- `src/template/template_sections/style_info`: Contains style information modules (`raw_style_info.rs`, `css_property.rs`, `style_info_decoder.rs`) which define the schema and decoding logic for styles.
+- `src/template/template_sections/style_info`: Contains the encoding (`style_info_encoder.rs`) and decoding (`style_info_decoder.rs`) logic for styles, whose schema is in `web-core-style-info`.
 - `src/main_thread/style_manager.rs`: Manages styles, handles CSS selector logic and CSS OG style updates.
 - **`elementAPIs/createElementAPI.ts`**: A JavaScript facade over the Wasm `MainThreadWasmContext`. It provides methods like `__CreateElement` and `__SetAttribute` that bridge JS calls to the underlying Rust logic.
 - **`elementAPIs/WASMJSBinding.ts`**: Mocks or proxies the Wasm binding for testing or non-Wasm environments.
+
+#### Decode Worker (`ts/client/decodeWorker`)
+
+Loads template bundles and posts their sections to the main thread.
+
+- **`decode.worker.ts`**: The worker. `handleStream` reads a binary bundle section by section; JSON artifacts and Lynx XML have their own functions.
+- **`types.ts`**: The messages between the page and the worker. `MainMessage<Raw>` takes the labels a load lists in `rawSections`, whose `data` is then a `Uint8Array`.
+
+The worker is also published, as an experimental API, for another package that brings its own page side. `@lynx-js/web-core/decode-worker` is the worker entry, to be imported as the body of a module `Worker`. `@lynx-js/web-core/decode-worker/client` (`decodeWorker/client.ts`) has the messages, the section labels and the dispatch of the `fetch` event (see "Fetch event" below); it does not import `TemplateManager` or the Wasm module. `LoadTemplateMessage.rawSections` lists the sections to post as their bytes with the configuration read so far. The `init` message, which gives the worker its Wasm module, is not exported, so a load from such a package must list `StyleInfo`. A JSON artifact has no section bytes and fails with `rawSections`.
 
 #### Background Thread (`ts/client/background`)
 
@@ -63,6 +76,8 @@ Runs the application logic (BTS).
 - **`crossThreadHandlers/createGetFields.ts`**: Bridges `NodesRef.fields()` to `registerGetFieldsHandler.ts` on the main thread for `id`, `dataset`, and `tag`, returning `{ data, status }` to lynx-core.
 - **`createAnimationFrame.ts`**: Implements `requestAnimationFrame`. Shared workers have no animation frames, so there it uses those of the card's page via RPC.
 - **`createBackgroundLynx.ts`**: Sets up the global `lynx` object in the worker.
+
+The worker is also published for other runtimes that bring their own main thread. `@lynx-js/web-core/background` is the worker entry (`background/index.ts`), to be imported as the body of a module `Worker`; it needs the `@lynx-js/lynx-core` peer dependency. `@lynx-js/web-core/endpoints` (`ts/client/endpoints.ts`) has the RPC endpoints and, as types only, their payloads and the `WorkerStartMessage` to post to the worker. The page talks to it with `Rpc` from `@lynx-js/web-worker-rpc`. Neither entry imports the code of `ts/client/mainthread`.
 
 ### 3. Server Runtime (`ts/server`)
 
@@ -76,7 +91,7 @@ TypeScript bindings for Server-Side Rendering (SSR).
 Build-time utilities.
 
 - **`encodeCSS.ts`**: Uses the `encode` feature of the Wasm module to serialize CSS ASTs into binary format during the build process.
-- **`webEncoder.ts`**: Assembles the sections of a web bundle. A custom section tagged `encoding: 'CSS'` is taken out of the JSON `CustomSections` section and encoded by `encodeCSSMap` into the `CustomSectionsStyleInfo` section (label `7`): an `rkyv` `RawStyleInfoMap` (`raw_style_info_map.rs`) keyed by section name, each value a `RawStyleInfo` holding the rule list under css id `0`. The section is only written when such a custom section exists. The decoders (`decode.worker.ts`, `ts/server/decode.ts`) accept the label but do not consume it yet.
+- **`webEncoder.ts`**: Assembles the sections of a web bundle. A custom section tagged `encoding: 'CSS'` is taken out of the JSON `CustomSections` section and encoded by `encodeCSSMap` into the `CustomSectionsStyleInfo` section (label `7`): an `rkyv` `RawStyleInfoMap` (`raw_style_info_map.rs`) keyed by section name, each value a `RawStyleInfo` holding the rule list under css id `0`. The section is only written when such a custom section exists. The decoders (`decode.worker.ts`, `ts/server/decode.ts`) accept the label but do not consume it yet; `decode.worker.ts` posts its bytes when the load lists it in `rawSections`.
 
 ## Data Flow
 
@@ -179,6 +194,8 @@ Built with `defineExternalBundleRslibConfig(userLibConfig, { target: 'web' })` f
 ### Decode worker chunk wrappers (mts format mismatch)
 
 The external mts chunk is a webpack/rspack **library** that writes to bare `exports`. The bts chunk wrapper (`createBundleInitReturnObj`) passes `exports` as a parameter, so the bts chunk fits `Manifest` directly. But the `LepusCode` decode wrapper is `(function(){ const navigator=…; [module.exports=]CODE })()` — it provides the iframe `module` but **not** `exports`, and its lazy variant expects CODE to be an _expression_ (the shape lazy-component roots use). So the decode worker's `LepusCode` case has an **external variant** (gated on `config.isExternalBundle`) that prepends `var exports=(module.exports={});` to give the library chunk a CommonJS env. Don't try to make one wrapper serve both shapes — the lazy _expression_ form and the library _exports_ form are incompatible.
+
+`lynx.fetchBundle` also loads the lazy bundles ReactLynx builds for `engineVersion` 3.9 and later, and their mts chunk has the _expression_ form: the section `main-thread` is an uncalled `(function (globDynamicComponentEntry) {…})`, or `(function () {})` when the bundle has no main-thread code. The runtime calls what `lynx.loadScript('main-thread', …)` returns, so within an external bundle this chunk gets the `module.exports=` prefix (`getLepusChunkPrefix`). It is recognized by the section name **and** the start of its text, because a library entry with an explicit main-thread layer may be named `main-thread` too. If `ReactWebpackPlugin` or `LynxTemplatePlugin` changes that text, change the worker with it.
 
 ### CSS hot updates
 

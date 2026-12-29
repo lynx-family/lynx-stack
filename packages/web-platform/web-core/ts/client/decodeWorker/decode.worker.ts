@@ -1,3 +1,13 @@
+/**
+ * The body of the bundle loading worker. It fetches a bundle for each
+ * `LoadTemplateMessage` posted to it and posts its sections back. The messages
+ * are in `@lynx-js/web-core/decode-worker/client`.
+ *
+ * @experimental The messages of this worker may change in a minor release.
+ *
+ * @packageDocumentation
+ */
+
 import {
   TemplateSectionLabel,
   MagicHeader0,
@@ -7,6 +17,7 @@ import {
 import { reviveResponse } from '../transferredResponse.js';
 import type {
   InitMessage,
+  LoadTemplateMessage,
   WorkerMessage,
   MarkupStylesMessage,
   MarkupSourceMessage,
@@ -142,6 +153,49 @@ function decodeJSONMap<T>(buffer: Uint8Array): Record<string, T> {
   return JSON.parse(jsonString);
 }
 
+/** The main thread section of a lazy bundle built for `lynx.fetchBundle`. */
+const LAZY_BUNDLE_MAIN_THREAD_SECTION = 'main-thread';
+
+/** What the text of that section starts with: an uncalled function. */
+const LAZY_BUNDLE_FACTORY_START = '(function (';
+
+/**
+ * Whether a chunk of a bundle loaded with `lynx.fetchBundle` is the factory of
+ * a lazy bundle, `(function (globDynamicComponentEntry) {...})`, or the empty
+ * `(function () {})` of a lazy bundle without main thread code.
+ *
+ * The name alone does not tell: an external library may name an entry
+ * `main-thread` too, and its chunk is a list of statements.
+ */
+function isLazyBundleFactory(key: string, code: Uint8Array): boolean {
+  return key === LAZY_BUNDLE_MAIN_THREAD_SECTION
+    && new TextDecoder().decode(
+        code.subarray(0, LAZY_BUNDLE_FACTORY_START.length),
+      ) === LAZY_BUNDLE_FACTORY_START;
+}
+
+/**
+ * The text put before a `LepusCode` chunk, so that evaluating the chunk leaves
+ * in `module.exports` what its consumer reads.
+ */
+function getLepusChunkPrefix(
+  key: string,
+  code: Uint8Array,
+  config: Partial<PageConfig>,
+): string {
+  if (config['isExternalBundle'] === 'true') {
+    // `lynx.loadScript` returns the factory of a lazy bundle, which its
+    // consumer calls. A library chunk is CommonJS-style: it writes to
+    // `exports` or `module.exports`.
+    return isLazyBundleFactory(key, code)
+      ? 'module.exports='
+      : 'var exports=(module.exports={}); ';
+  }
+  // A lazy component loaded with `__QueryComponent` is an expression. A card's
+  // own chunk is run for its side effects.
+  return config['isLazy'] === 'true' ? 'module.exports=' : '';
+}
+
 /**
  * Posts a decoded `StyleInfo` section. The style content goes as strings, which
  * the main thread hands to its `<style>` elements without a copy in its own
@@ -209,6 +263,7 @@ self.onmessage = async (
       transformREM,
       transformSP,
       response: respondedResponse,
+      rawSections,
     } = data;
     try {
       // A `fetch` event listener on the main thread may have answered the
@@ -232,6 +287,7 @@ self.onmessage = async (
         transformREM,
         transformSP,
         overrideConfig,
+        rawSections,
       );
       postMessage({ type: 'done', url } as MainMessage);
     } catch (error) {
@@ -249,6 +305,7 @@ async function handleStream(
   transformREM: boolean,
   transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
+  rawSections?: LoadTemplateMessage['rawSections'],
 ) {
   const streamReader = new StreamReader(reader);
   let config: Partial<PageConfig> = {};
@@ -261,6 +318,11 @@ async function handleStream(
 
   // Check if JSON (starts with {)
   if (headerBytes[0] === 123) {
+    if (rawSections?.length) {
+      throw new Error(
+        `Cannot post raw sections of ${url}: it is a JSON artifact, which has no section bytes.`,
+      );
+    }
     const rest = await streamReader.readRest();
     const decoder = new TextDecoder();
     const jsonStr = decoder.decode(headerBytes) + decoder.decode(rest);
@@ -300,6 +362,7 @@ async function handleStream(
       transformREM,
       transformSP,
       overrideConfig,
+      rawSections,
     );
     return;
   }
@@ -350,11 +413,25 @@ async function handleStream(
       );
     }
 
+    // Read even when it is posted raw, as the other sections depend on it.
+    if (label === TemplateSectionLabel.Configurations) {
+      config = overrideConfig
+        ? { ...decodeJSONMap<string>(content), ...overrideConfig }
+        : decodeJSONMap<string>(content);
+    }
+
+    if (rawSections?.includes(label as TemplateSectionLabel)) {
+      postMessage(
+        { type: 'section', label, url, data: content, config } as MainMessage<
+          TemplateSectionLabel
+        >,
+        [content.buffer],
+      );
+      continue;
+    }
+
     switch (label) {
       case TemplateSectionLabel.Configurations: {
-        config = overrideConfig
-          ? { ...decodeJSONMap<string>(content), ...overrideConfig }
-          : decodeJSONMap<string>(content);
         postMessage(
           { type: 'section', label, url, data: config } as MainMessage,
         );
@@ -379,21 +456,11 @@ async function handleStream(
       }
       case TemplateSectionLabel.LepusCode: {
         const codeMap = decodeBinaryMap(content);
-        const isLazy = config['isLazy'] === 'true';
-        // An external bundle's mts chunk is CommonJS-style (it writes to
-        // `exports`), so give it a `module.exports`/`exports` env. A card's own
-        // lepus chunk is either side-effecting (non-lazy) or an expression
-        // assigned to `module.exports` (lazy component root).
-        const prefix = config['isExternalBundle'] === 'true'
-          ? 'var exports=(module.exports={}); '
-          : isLazy
-          ? 'module.exports='
-          : '';
         const blobMap: Record<string, string> = {};
         for (const [key, code] of Object.entries(codeMap)) {
           const blob = new Blob([
             MTS_CODE_WRAPPER_PREFIX,
-            prefix,
+            getLepusChunkPrefix(key, code, config),
             code as unknown as BlobPart,
             ' \n })()\n//# sourceURL=',
             url,
@@ -525,6 +592,7 @@ async function handleMarkup(
   transformREM: boolean,
   transformSP: boolean,
   overrideConfig?: Partial<PageConfig>,
+  rawSections?: LoadTemplateMessage['rawSections'],
 ) {
   const bytes = new Uint8Array(head.length + rest.length);
   bytes.set(head);
@@ -566,6 +634,7 @@ async function handleMarkup(
     transformREM,
     transformSP,
     overrideConfig,
+    rawSections,
   );
 }
 

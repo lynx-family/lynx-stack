@@ -4,7 +4,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 use super::raw_style_info::{
-  ArchivedRawStyleInfo, ArchivedStyleSheet, RawStyleInfo, Rule, StyleSheet,
+  ArchivedRawStyleInfo, ArchivedStyleSheet, OneSimpleSelectorType, RawStyleInfo, Rule, StyleSheet,
 };
 use fnv::{FnvHashMap, FnvHashSet};
 use rkyv::de::deserializers::SharedDeserializeMap;
@@ -49,10 +49,37 @@ impl<'a> StyleSheetSource<'a> for &'a ArchivedStyleSheet {
   /// is alive in linear memory instead of the whole `RawStyleInfo`.
   fn into_rules(self) -> Rules<'a> {
     Box::new(self.rules.iter().map(|rule| {
-      rule
+      let mut rule: Rule = rule
         .deserialize(&mut SharedDeserializeMap::new())
-        .map_err(|e| wasm_bindgen::JsError::new(&format!("Failed to decode Rule: {e:?}")))
+        .map_err(|e| wasm_bindgen::JsError::new(&format!("Failed to decode Rule: {e:?}")))?;
+      strip_attribute_selector_brackets(&mut rule);
+      Ok(rule)
     }))
+  }
+}
+
+/// `encodeCSS` stores an attribute selector with its brackets (`[data-x="1"]`),
+/// while the decoder writes the brackets around the value itself.
+///
+/// This is done for the archived rules only: the encoder decodes the owned
+/// `RawStyleInfo` to compute `style_content_str_size_hint`, which is part of the
+/// encoded bytes.
+fn strip_attribute_selector_brackets(rule: &mut Rule) {
+  for simple_selector in rule
+    .prelude
+    .selector_list
+    .iter_mut()
+    .flat_map(|selector| selector.simple_selectors.iter_mut())
+  {
+    if simple_selector.selector_type == OneSimpleSelectorType::AttributeSelector {
+      if let Some(content) = simple_selector
+        .value
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+      {
+        simple_selector.value = content.to_string();
+      }
+    }
   }
 }
 
@@ -397,5 +424,93 @@ mod tests {
     // And flattened_info will be empty.
 
     assert!(flattened_info.css_id_to_style_sheet.is_empty());
+  }
+}
+
+#[cfg(all(test, feature = "encode"))]
+mod archived_tests {
+  use super::super::raw_style_info::{RawStyleInfo, Rule, RulePrelude, Selector};
+  use super::super::style_info_decoder::{DecodeOptions, StyleInfoDecoder};
+
+  /// Decodes the archived form of a style sheet with the single rule
+  /// `<sections> { width: 1px }`.
+  fn decode_archived(sections: &[(&str, &str)], entry_name: Option<&str>) -> String {
+    let mut selector = Selector::new();
+    for (selector_type, value) in sections {
+      selector
+        .push_one_selector_section(selector_type.to_string(), value.to_string())
+        .unwrap();
+    }
+    let mut prelude = RulePrelude::new();
+    prelude.push_selector(selector);
+    let mut rule = Rule::new("StyleRule".to_string()).unwrap();
+    rule.set_prelude(prelude);
+    rule.push_declaration("width".to_string(), "1px".to_string());
+    let mut raw_style_info = RawStyleInfo::new();
+    raw_style_info.push_rule(0, rule);
+
+    let bytes = rkyv::to_bytes::<_, 1024>(&raw_style_info).unwrap();
+    // SAFETY: the bytes were just written from a `RawStyleInfo`.
+    let archived = unsafe { rkyv::archived_root::<RawStyleInfo>(&bytes) };
+    StyleInfoDecoder::from_archived(
+      archived,
+      DecodeOptions {
+        entry_name: entry_name.map(str::to_string),
+        config_enable_css_selector: true,
+        transform_vw: false,
+        transform_vh: false,
+        transform_rem: false,
+        transform_sp: false,
+        chunk_style_content: false,
+      },
+    )
+    .unwrap()
+    .style_content
+  }
+
+  #[test]
+  fn attribute_selector_has_one_pair_of_brackets() {
+    for content in [
+      "data-x",
+      "data-x=a",
+      "data-x=\"1\"",
+      "data-x~=\"1\"",
+      "data-x|=\"1\"",
+      "data-x^=\"1\"",
+      "data-x$=\"1\"",
+      "data-x*=\"1\"",
+      "data-x=\"1\"i",
+      "data-x=a s",
+      "*|data-x",
+      "data-x=\"[1]\"",
+    ] {
+      let expected = format!("[{content}]:not([l-e-name]){{width:1px;}}");
+      // The value as `encodeCSS` stores it, and as the content alone.
+      for stored in [format!("[{content}]"), content.to_string()] {
+        assert_eq!(
+          decode_archived(&[("AttributeSelector", &stored)], None),
+          expected
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn attribute_selector_in_a_complex_selector() {
+    assert_eq!(
+      decode_archived(
+        &[
+          ("PseudoClassSelector", "root"),
+          ("Combinator", ">"),
+          ("ClassSelector", "a"),
+          ("AttributeSelector", "[data-x=\"1\"]"),
+          ("AttributeSelector", "[data-y]"),
+          ("PseudoClassSelector", "not([data-z])"),
+          ("PseudoElementSelector", "before"),
+        ],
+        Some("lazy")
+      ),
+      "[part=\"page\"] > .a[data-x=\"1\"][data-y]:not([data-z])[l-e-name=\"lazy\"]::before{width:1px;}"
+    );
   }
 }

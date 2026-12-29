@@ -4,6 +4,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createBackgroundFunctionHandle } from '../../../../src/core/background-function/handle.js';
+import {
+  runBackgroundFunction,
+  serializeWorklets,
+} from '../../../../src/core/background-function/run-on-background.js';
 import { prepareAttributeSlots } from '../../../../src/element-template/background/attr-slots.js';
 import type { GestureSlotValue } from '../../../../src/element-template/prop-adapters/gesture.js';
 import {
@@ -167,6 +172,45 @@ describe('ET direct Gesture preparation', () => {
       globalThis.__BACKGROUND__ = previousFlags.background;
       globalThis.__MAIN_THREAD__ = previousFlags.main;
       SystemInfo.lynxSdkVersion = previousSdk;
+    }
+  });
+
+  it('preserves saved callbacks when re-sending a gesture with a fresh method handle', () => {
+    const sdk = SystemInfo.lynxSdkVersion;
+    SystemInfo.lynxSdkVersion = '4.0';
+    globalThis.__JS__ = true;
+    globalThis.__LEPUS__ = false;
+    globalThis.__BACKGROUND__ = true;
+    globalThis.__MAIN_THREAD__ = false;
+    try {
+      const fn = vi.fn();
+      const raw = gesture(1, 0, {
+        onBegin: {
+          _wkltId: 'outer',
+          _c: {
+            get method() {
+              return { _wkltId: 'inner', _jsFn: { cb: createBackgroundFunctionHandle(fn) } };
+            },
+          },
+        },
+      });
+      const first = prepareGestureForNative(raw)!;
+      const sent = JSON.parse(serializeWorklets(first)).value[0].callbacks[0].callback;
+      raw.config.enabled = false;
+      const next = prepareGestureForNative(raw, first)!;
+      const resent = JSON.parse(serializeWorklets(next)).value[0].callbacks[0].callback;
+      expect(sent._execId).toEqual(expect.any(Number));
+      for (const ctx of [sent, resent]) {
+        runBackgroundFunction({
+          obj: { _execId: ctx._execId, _jsFnId: ctx._c.method._jsFn.cb._jsFnId },
+          params: [],
+          resolveId: 1,
+        });
+      }
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(resent._execId).not.toBe(sent._execId);
+    } finally {
+      SystemInfo.lynxSdkVersion = sdk;
     }
   });
 

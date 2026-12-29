@@ -9,7 +9,11 @@ import type {
   NativeModulesMap,
 } from './NativeModules.js';
 
+/**
+ * The message that starts a card in the background thread worker.
+ */
 export interface WorkerStartMessage {
+  /** The port for the RPC with the page. Transfer it along with the message. */
   mainThreadMessagePort: MessagePort;
   systemInfo?: Record<string, any>;
   initData: Cloneable;

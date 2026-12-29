@@ -1,5 +1,29 @@
 # @lynx-js/genui
 
+## 0.11.0
+
+### Minor Changes
+
+- Add a lightweight `@lynx-js/genui/lynx-xml/output` entry point exporting `extractLynxXmlArtifact`, `normalizeLynxXmlArtifact` (now validating declarative `<page>` semantics via `validateLynxXMLPage`), and `toNativeLynxXmlArtifact` without bundling assembly or prompt dependencies, externalize `@lynx-js/lynx-xml` as a declared dependency of `@lynx-js/genui` instead of inlining it, and add `outputInstruction` to `buildLynxXmlSystemPrompt`. ([#4636](https://github.com/lynx-family/lynx-stack/pull/4636))
+
+### Patch Changes
+
+- Recommend and emit `<style>` before `<page>` and `<script>` sections in Lynx XML documents so engines can start parsing CSS in parallel while reading the rest of the document: ([#4633](https://github.com/lynx-family/lynx-stack/pull/4633))
+
+  - `@lynx-js/lynx-xml`: Update `skills/lynx-xml/references/format.md` and the styled/dual-thread examples to put `<style>` first, and emit `<style>` before `<script>` in `compileLynxXMLPage`.
+  - `@lynx-js/genui`: Guide models to place `<style>` before `<page>` in `buildLynxXmlSystemPrompt`, and inject generated style-preset `<style>` blocks right after `<lynx ...>` when a document has no `<style>` section.
+- Document host callback reentrancy rules and next-frame flush coalescing across Vanilla Lynx, Lynx Runtime, and GenUI Lynx XML guidance: ([#4634](https://github.com/lynx-family/lynx-stack/pull/4634))
+
+  - `@lynx-js/skill-vanilla-lynx`: Forbid synchronous tree-membership mutations and synchronous flushes inside main-thread scroll, animation, and transition callbacks across `SKILL.md` and `references/{element-events,main-thread,event,lynxml}.md`, add next-frame coalescing and `requestAnimationFrame` deferral patterns (including `0`-based rAF ID checks and teardown cancellation), and add a corresponding outcome eval.
+  - `@lynx-js/genui`: Propagate the shared `element-events.md` callback-reentrancy contract and document `LynxRuntime.requestNextFlush()` for optionless callback-driven UI flushes in the Lynx XML system prompt.
+  - `@lynx-js/lynx-runtime`: Clarify flush routing by update origin (`flushElementTree(options)` vs. `requestNextFlush()`) and synchronous scroll/animation callback non-reentrancy in `skills/lynx-runtime/SKILL.md`.
+- Updated dependencies [[`0600351`](https://github.com/lynx-family/lynx-stack/commit/0600351107bf9b5e38eb0191e46327d941b2b215), [`c4627e2`](https://github.com/lynx-family/lynx-stack/commit/c4627e202fe00f2f81b79aadd30ca8112c2b338c), [`4235a73`](https://github.com/lynx-family/lynx-stack/commit/4235a733f740adf923271702e8e6b30295d4983d), [`383dd3b`](https://github.com/lynx-family/lynx-stack/commit/383dd3bf133910fe30597223c20d1aeadcaf60d8), [`4c74064`](https://github.com/lynx-family/lynx-stack/commit/4c74064dff0578d52a926c949ab75d943a17fe44), [`4235a73`](https://github.com/lynx-family/lynx-stack/commit/4235a733f740adf923271702e8e6b30295d4983d), [`c3a9e97`](https://github.com/lynx-family/lynx-stack/commit/c3a9e97cbf74737b448025e2cb947beb9a243aea)]:
+  - @lynx-js/lynx-xml@0.5.0
+  - @lynx-js/rsbuild-plugin@0.4.0
+  - @lynx-js/react-signals@0.0.8
+  - @lynx-js/react-rsbuild-plugin@0.22.10
+  - @lynx-js/config-rsbuild-plugin@0.3.1
+
 ## 0.10.0
 
 ### Minor Changes

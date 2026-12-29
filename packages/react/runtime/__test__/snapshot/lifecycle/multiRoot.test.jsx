@@ -92,8 +92,8 @@ it('updates an empty hydrated root while the other roots wait for their first sc
   const commits = [];
   function createRecordingOptions(owner) {
     return {
-      dispatchPatch({ patchList, patchOptions }, onApplied) {
-        commits.push({ owner, data: JSON.stringify(patchList), patchOptions, onApplied });
+      dispatchPatch({ data, patchOptions }, onApplied) {
+        commits.push({ owner, data, patchOptions, onApplied });
       },
     };
   }
