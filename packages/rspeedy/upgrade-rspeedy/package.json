@@ -43,6 +43,7 @@
     "@lynx-js/css-serializer": "workspace:*",
     "@lynx-js/debug-metadata": "workspace:*",
     "@lynx-js/debug-metadata-rsbuild-plugin": "workspace:*",
+    "@lynx-js/element-template-polyfill": "workspace:*",
     "@lynx-js/external-bundle-rsbuild-plugin": "workspace:*",
     "@lynx-js/externals-loading-webpack-plugin": "workspace:*",
     "@lynx-js/genui": "workspace:*",
