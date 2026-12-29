@@ -11,12 +11,12 @@ import { pageElementTemplateRoot } from './instance.js';
 import type { BackgroundElementTemplateInstance, BackgroundElementTemplateRoot } from './instance.js';
 import { clearElementTemplateRenderScope, resetElementTemplateRenderScope } from './render-scope.js';
 import { globalCommitContext, resetGlobalCommitContext } from '../../core/commit-context.js';
-import { getCommitRoot } from '../../core/commit-root.js';
 import { getReloadVersion } from '../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../core/thread-function-call/main-thread.js';
+import { getVNodeOwnerDocument } from '../../core/vnode-owner-document.js';
 import { COMMIT } from '../../shared/render-constants.js';
 import { hook, isEmptyObject } from '../../shared/utils.js';
 import { profileEnd, profileStart } from '../debug/profile.js';
@@ -165,7 +165,7 @@ export function installElementTemplateCommitHook(): void {
   hook(options, COMMIT, (originalCommit, vnode, commitQueue) => {
     if (__BACKGROUND__) {
       clearElementTemplateRenderScope();
-      flushElementTemplateRoot(getCommitRoot<BackgroundElementTemplateRoot>(vnode), false);
+      flushElementTemplateRoot(getVNodeOwnerDocument<BackgroundElementTemplateRoot>(vnode), false);
     }
     originalCommit?.(vnode, commitQueue);
   });

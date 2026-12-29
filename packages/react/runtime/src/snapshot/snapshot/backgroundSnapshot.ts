@@ -561,6 +561,7 @@ export class BackgroundSnapshotRoot {
   disposed = false;
   profiledPatchLength = 0;
   patch: SnapshotPatch | undefined;
+  flowIds: number[] | undefined;
   removals: number[] = [];
   readonly portalInserts: unknown[] = [];
   readonly commitTasks: Map<number, () => void> = new Map();
@@ -606,6 +607,7 @@ export class BackgroundSnapshotRoot {
     this.timing?.resetTimingState();
     this.hydrated = false;
     this.patch = undefined;
+    this.flowIds = undefined;
     this.removals = [];
     this.portalInserts.length = 0;
     this.commitTasks.clear();

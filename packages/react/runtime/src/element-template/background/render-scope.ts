@@ -42,9 +42,8 @@ export function installElementTemplateRenderScopeHooks(): void {
   hook(options, RENDER_COMPONENT, (old, vnode, component: Component) => {
     old?.(vnode, component);
     if (__BACKGROUND__) {
-      markPreactRenderInProgress(
-        (component?.[PARENT_DOM] as TimingContainer | null | undefined)?.ownerDocument?.timing,
-      );
+      const parent = component[PARENT_DOM]! as TimingContainer;
+      markPreactRenderInProgress(parent.ownerDocument?.timing);
     }
   });
   hook(options, ROOT, (old, vnode, parentDom: TimingContainer) => {

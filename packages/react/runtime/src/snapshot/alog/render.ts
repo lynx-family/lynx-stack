@@ -6,12 +6,12 @@ import type { ComponentClass, VNode } from 'preact';
 
 import { DIFFED, DOM } from '../../shared/render-constants.js';
 import { getDisplayName } from '../../shared/utils.js';
-import type { SnapshotInstance } from '../snapshot/snapshot.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 export function initRenderAlog(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldAfterDiff = options[DIFFED];
-  options[DIFFED] = function(vnode: VNode & { [DOM]: SnapshotInstance }) {
+  options[DIFFED] = function(vnode: VNode) {
     // Only log on component vnode
     if (typeof vnode.type === 'function') {
       const threadName = __MAIN_THREAD__ ? 'MainThread' : 'BackgroundThread';
@@ -22,7 +22,7 @@ export function initRenderAlog(): void {
           `[${threadName} Component Render] name: ${displayName}`,
         );
       } else if (typeof __BACKGROUND__ !== 'undefined' && __BACKGROUND__) {
-        const dom = vnode[DOM];
+        const dom = vnode[DOM] as BackgroundSnapshotInstance | null | undefined;
         console.alog?.(
           `[${threadName} Component Render] name: ${displayName}, uniqID: ${dom?.type}, __id: ${dom?.__id}`,
         );

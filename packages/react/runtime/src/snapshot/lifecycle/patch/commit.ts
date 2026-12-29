@@ -28,12 +28,12 @@ import type { RunWorkletCtxData } from '@lynx-js/react/worklet-runtime/bindings'
 import type { SnapshotPatch } from './snapshotPatch.js';
 import { serializeWorklets } from '../../../core/background-function/run-on-background.js';
 import { takeGlobalFlushOptions } from '../../../core/commit-context.js';
-import { getCommitRoot } from '../../../core/commit-root.js';
 import { getReloadVersion } from '../../../core/reload-version.js';
 import {
   delayedRunOnMainThreadData,
   takeDelayedRunOnMainThreadData,
 } from '../../../core/thread-function-call/main-thread.js';
+import { getVNodeOwnerDocument } from '../../../core/vnode-owner-document.js';
 import { profileEnd, profileStart } from '../../../shared/profile.js';
 import { COMMIT } from '../../../shared/render-constants.js';
 import { isEmptyObject } from '../../../shared/utils.js';
@@ -73,18 +73,6 @@ interface PatchOptions {
   isHydration?: boolean;
   partialHydration?: true;
   flowIds?: number[];
-}
-
-/**
- * Allow to pass options to the patch operation
- */
-export type GlobalPatchOptions = Omit<PatchOptions, 'reloadVersion'>;
-export let globalPatchOptions: GlobalPatchOptions = {};
-
-function takeGlobalPatchOptions(): GlobalPatchOptions {
-  const res = globalPatchOptions;
-  globalPatchOptions = {};
-  return res;
 }
 
 export function scheduleRemovalCleanup(removals: number[]): void {
@@ -141,7 +129,7 @@ function dispatchRootPatch(
   snapshotPatch: SnapshotPatch,
   isHydration: boolean,
   commitTaskId: number,
-  extraPatchOptions?: GlobalPatchOptions,
+  flowIds?: number[],
 ): void {
   let patch: Patch;
   if (isHydration) {
@@ -152,12 +140,12 @@ function dispatchRootPatch(
     patch = { id: commitTaskId };
   }
   const patchList: PatchList = { patchList: [patch] };
-  const patchOptions = (extraPatchOptions ?? {}) as PatchOptions;
+  const patchOptions: PatchOptions = { reloadVersion: getReloadVersion() };
+  if (flowIds) patchOptions.flowIds = flowIds;
   if (isHydration) {
     patchOptions.isHydration = true;
     if (root !== pageSnapshotRoot) patchOptions.partialHydration = true;
   }
-  patchOptions.reloadVersion = getReloadVersion();
 
   const onApplied = () => {
     if (isHydration) {
@@ -197,14 +185,15 @@ function flushSnapshotRoot(root: BackgroundSnapshotRoot): void {
   }
 
   const snapshotPatch = root.takePatch();
-  const patchOptions = takeGlobalPatchOptions();
+  const { flowIds } = root;
+  root.flowIds = undefined;
   if (!snapshotPatch || (root.disposed && !snapshotPatch.length)) {
     root.onPreHydrationCommit?.();
     applyQueuedRefs();
     return;
   }
 
-  dispatchRootPatch(root, snapshotPatch, false, commitTaskId, patchOptions);
+  dispatchRootPatch(root, snapshotPatch, false, commitTaskId, flowIds);
   applyQueuedRefs();
 }
 
@@ -233,7 +222,7 @@ function replaceCommitHook(): void {
 
     isRendering.value = false;
 
-    flushSnapshotRoot(getCommitRoot<BackgroundSnapshotRoot>(vnode));
+    flushSnapshotRoot(getVNodeOwnerDocument<BackgroundSnapshotRoot>(vnode));
     previousCommit?.(vnode, commitQueue);
   };
 }

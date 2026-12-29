@@ -5,6 +5,7 @@ import { options } from 'preact';
 import type { VNode } from 'preact';
 
 import { DIFFED, DOM } from '../../shared/render-constants.js';
+import type { BackgroundSnapshotInstance } from '../snapshot/backgroundSnapshot.js';
 
 interface SourceInfo {
   fileName?: string;
@@ -13,8 +14,8 @@ interface SourceInfo {
 }
 
 interface PatchedVNode extends VNode {
+  [DOM]?: BackgroundSnapshotInstance | null;
   __source?: SourceInfo;
-  [DOM]?: { __id?: number } | null;
 }
 
 const snapshotVNodeSourceMap: Map<number, string> = /*#__PURE__*/ new Map();
@@ -39,13 +40,13 @@ function captureVNodeSource(vnode: PatchedVNode): void {
     return;
   }
   const source = vnode.__source;
-  const id = vnode[DOM]?.__id;
-  if (!source || typeof id !== 'number') {
+  const dom = vnode[DOM];
+  if (!source || !dom || typeof dom.__id !== 'number') {
     return;
   }
   const formattedSource = formatSource(source);
   if (formattedSource) {
-    snapshotVNodeSourceMap.set(id, formattedSource);
+    snapshotVNodeSourceMap.set(dom.__id, formattedSource);
   }
 }
 

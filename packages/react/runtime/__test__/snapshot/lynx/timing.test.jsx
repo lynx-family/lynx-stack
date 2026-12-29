@@ -19,7 +19,7 @@ import {
 } from '../../../src/core/performance';
 import { pageSnapshotRoot } from '../../../src/snapshot/snapshot/backgroundSnapshot';
 import { __root } from '../../../src/root';
-import { setupPage } from '../../../src/snapshot';
+import { setupPage, SnapshotInstance } from '../../../src/snapshot';
 import { globalEnvManager } from '../utils/envManager';
 import { elementTree, waitSchedule } from '../utils/nativeMethod';
 
@@ -54,6 +54,16 @@ describe('setState timing api', () => {
     markMainThreadTiming(pipeline, 'mtsRenderStart');
     expect(mark).toHaveBeenCalledWith('host-pipeline', 'mtsRenderStart');
     expect(pipeline).toEqual({ pipelineID: 'host-pipeline', needTimestamps: true });
+  });
+
+  it('skips background timing for a main-thread Snapshot document', () => {
+    globalEnvManager.switchToMainThread();
+    const container = new SnapshotInstance('root');
+    const mark = vi.spyOn(lynx.performance, '_markTiming');
+    mark.mockClear();
+    options.__({}, container);
+    options.renderComponent({}, { __P: container });
+    expect(mark).not.toHaveBeenCalled();
   });
 
   it('uses the document that triggered each update even when another pipeline is open', () => {

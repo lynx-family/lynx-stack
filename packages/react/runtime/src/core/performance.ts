@@ -170,7 +170,7 @@ interface TimingContainer {
   ownerDocument: TimingDocument;
 }
 
-interface TimingDocument {
+export interface TimingDocument {
   readonly timing: PageTiming | undefined;
   shouldStartUpdatePipeline(): boolean;
 }
@@ -190,7 +190,7 @@ export function installTimingHooks(): void {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const oldRenderComponent = options[RENDER_COMPONENT];
   options[RENDER_COMPONENT] = (vnode, component: Component) => {
-    startUpdateTiming(component[PARENT_DOM]!.ownerDocument);
+    startUpdateTiming(component[PARENT_DOM]!.ownerDocument as TimingDocument);
     /* v8 ignore start */
     oldRenderComponent?.(vnode, component);
     /* v8 ignore stop */

@@ -90,12 +90,13 @@ describe('vnodeSource', () => {
     options[DIFFED]?.({
       type: 'view',
       __source: { fileName: 'no-id.tsx', lineNumber: 1, columnNumber: 1 },
-      [DOM]: {},
+      [DOM]: { instanceId: 304 },
     } as never);
 
     expect(getSnapshotVNodeSource(301)).toBeUndefined();
     expect(getSnapshotVNodeSource(302)).toBeUndefined();
     expect(getSnapshotVNodeSource(303)).toBeUndefined();
+    expect(getSnapshotVNodeSource(304)).toBeUndefined();
   });
 
   it('should move and clear source entries', () => {
