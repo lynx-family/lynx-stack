@@ -41,6 +41,7 @@ pub(crate) use crate::layout_engine::compute::NaturalSize;
 pub(crate) use crate::layout_engine::geometry::{Edges, Size};
 use crate::layout_engine::invalidate::is_relayout_boundary;
 use crate::layout_engine::style::{CoreStyle, PositionProperty};
+use crate::layout_engine::text::paragraph::{RunStyle, used_line_height};
 use crate::layout_engine::text::{TextContext, TextMeasurer};
 pub use crate::layout_engine::tree::Layout;
 use crate::layout_engine::tree::LayoutSlot;
@@ -52,7 +53,7 @@ use stylo::servo_arc::Arc;
 pub use self::boxes::FixedContainingBlock;
 pub(crate) use self::host::lays_out_as_empty_leaf;
 pub(crate) use self::style::{
-  DisplayMode, StyleView, box_parent, converts_tail_color, display_mode,
+  DisplayMode, StyleView, TextRunView, box_parent, converts_tail_color, display_mode,
   establishes_absolute_containing_block, establishes_fixed_containing_block, generates_no_box,
   inline_truncation_changed, is_auto_content_visibility, paragraph_limits_changed,
   reads_percentage_basis, skips_contents,
@@ -285,6 +286,14 @@ impl Document {
     self
       .layout_state_mut()
       .set_text_context(TextContext::new(measurer));
+  }
+
+  #[must_use]
+  pub fn used_line_height(&self, id: NodeId) -> Option<f32> {
+    let context = self.layout_state().text_context()?;
+    let style = StyleView::try_of(self.get(id)?)?;
+    let style = RunStyle::from_run_style(&TextRunView::from_values(style.values()));
+    Some(used_line_height(context, &style))
   }
 
   pub fn fonts_changed(&mut self, families: &[&str]) {

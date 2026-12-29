@@ -3720,3 +3720,20 @@ fn a_box_under_nested_wrappers_comes_back_when_the_outer_one_is_displayed_again(
     assert_eq!(h.rect(inner), shown);
   }
 }
+
+#[test]
+fn the_used_line_height_of_an_element_is_a_number_of_pixels() {
+  let mut h = Harness::new(
+    ".normal { font-size: 10px; }
+         .factor { font-size: 10px; line-height: 1.5; }
+         .length { line-height: 7px; }",
+  );
+  let root = h.doc.root;
+  let elements = ["normal", "factor", "length"].map(|name| {
+    let spec = format!("view.{name}");
+    h.doc.el(root, &spec)
+  });
+  h.layout();
+  let used = elements.map(|element| h.doc.dom.used_line_height(element));
+  assert_eq!(used, [Some(10.0), Some(15.0), Some(7.0)]);
+}
