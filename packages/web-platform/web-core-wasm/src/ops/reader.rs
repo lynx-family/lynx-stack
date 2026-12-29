@@ -556,7 +556,9 @@ impl<'r> Record<'r> {
   }
 
   fn scroll_op(&self, code: u8) -> Result<Option<Op<'r>>, DecodeError> {
-    Ok(ScrollOp::decode(code, |index| self.word(index))?.map(Op::Scroll))
+    let operands = (0..self.operands.len()).map(|at| self.word(at));
+    let operands = operands.collect::<Result<Vec<u32>, _>>()?;
+    Ok(ScrollOp::decode(code, &operands, || self.malformed())?.map(Op::Scroll))
   }
 }
 

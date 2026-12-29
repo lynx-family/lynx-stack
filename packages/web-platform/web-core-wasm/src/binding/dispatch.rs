@@ -80,7 +80,7 @@ fn value(argument: &HostArgument<'_>) -> JsValue {
   }
 }
 
-pub(super) fn pointer_kind(name: &str) -> PointerKind {
+fn pointer_kind(name: &str) -> PointerKind {
   match name {
     "touch" => PointerKind::Touch,
     "pen" => PointerKind::Pen,

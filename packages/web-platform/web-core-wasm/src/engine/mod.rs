@@ -21,10 +21,11 @@
 //! flush, or returns `None` with nothing to send. The first flush with the
 //! page root's box has the first-screen bit.
 //!
-//! The document drives every scroll (`scroll.rs`). What moved is reported to
-//! the components, which queue `scroll` and `scrollend`, before the layout and
-//! after it: a layout can move a container too, and then the document is laid
-//! out and reported once more in the same flush.
+//! The page runs every scroll (`scroll.rs`); a flush follows each report of it.
+//! What moved is reported to the components, which queue `scroll` and
+//! `scrollend`, before the layout and after it: a layout can move a container
+//! too, or leave it where it has to settle, and then the document is laid out
+//! and reported once more. A motion that goes on asks for no frame here.
 //!
 //! What the browser owns, it reports. `adopt_selection` stores what the user
 //! selected in a text, in offsets of the text's source, and queues the texts'
@@ -46,12 +47,11 @@
 //! Pictures, web views, sounds: `picture.rs`, `player.rs`; animations: `animation.rs`;
 //! what an inspector asks: `inspect.rs`.
 //!
-//! A bundle is decoded by `crate::bundle`: its configuration
-//! selects the UA sheet, its style sheet is mounted, and its scripts, custom
-//! sections and named style sheets are handed back untouched. The engine keeps the
-//! handle of the sheet, which is mounted without rules for a bundle that has
-//! none, so that `replace_entry_sheet` puts other rules at its place while the
-//! card is shown.
+//! A bundle is decoded by `crate::bundle`: its configuration selects the UA
+//! sheet, its style sheet is mounted, and its scripts, custom sections and named
+//! style sheets are handed back untouched. The sheet is mounted without rules for
+//! a bundle that has none, and its handle is kept, so that `replace_entry_sheet`
+//! puts other rules at its place while the card is shown.
 
 mod animation;
 mod attributes;
@@ -106,7 +106,6 @@ use self::picture::Pictures;
 use self::platform::{Changes, Output, PlatformTree, Reconciled, has_node, is_left_out};
 use self::player::Players;
 use self::pointer_state::PointerStates;
-pub(crate) use self::scroll::ScrollReport;
 use self::scroll::SentScrolls;
 use self::style::{SentStyles, StyleReading};
 use self::text::TextState;
@@ -184,7 +183,6 @@ pub(crate) struct Engine {
   text: TextState,
   fields: TextFields,
   scrolls: SentScrolls,
-  mouse_drag_scrolls: bool,
   animations: ExportedAnimations,
   pictures: Pictures,
   players: Players,
@@ -225,7 +223,6 @@ impl Engine {
       text: TextState::default(),
       fields: TextFields::default(),
       scrolls: SentScrolls::default(),
-      mouse_drag_scrolls: false,
       animations: ExportedAnimations::default(),
       pictures: Pictures::default(),
       players: Players::default(),
@@ -331,9 +328,6 @@ impl Engine {
       if let Some(base) = &self.base_url {
         self.document.set_base_url(base.clone());
       }
-      self
-        .document
-        .set_mouse_drag_scrolls(self.mouse_drag_scrolls);
       self.text.register_all(&mut self.document);
     }
     self.config = config;
@@ -415,7 +409,7 @@ impl Engine {
       }
       self.lay_out();
     }
-    if self.report_scrolls() || self.document.scrolls_move() {
+    if self.report_scrolls() || self.document.owes_scroll_settle() {
       self.lay_out();
       self.report_scrolls();
     }
@@ -496,9 +490,7 @@ impl Engine {
     self.text.register(&mut self.document, alias, file)
   }
 
-  pub(crate) fn tick(&mut self, now_ms: f64, input_ms: f64) -> Option<Vec<u8>> {
-    self.document.advance_scrolls(input_ms / 1000.0);
-    self.report_scrolls();
+  pub(crate) fn tick(&mut self, now_ms: f64) -> Option<Vec<u8>> {
     let _ = self.document.advance_animations(now_ms / 1000.0);
     self.flush()
   }
@@ -510,7 +502,7 @@ impl Engine {
   #[must_use]
   pub(crate) fn wants_frame(&self) -> bool {
     self.relevance_owed
-      || self.document.scrolls_move()
+      || self.document.owes_scroll_settle()
       || self.document.animation_wake().every_frame
   }
 

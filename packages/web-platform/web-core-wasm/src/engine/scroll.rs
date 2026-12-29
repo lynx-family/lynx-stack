@@ -5,26 +5,34 @@
 //! The scroll containers and the sticky boxes of the page (`docs/ui-ops.md`,
 //! "Scrolling").
 //!
-//! The document owns every offset and drives every scroll. The view hands it
-//! the pointer and the wheel events; `Engine::tick` moves what moves by itself
-//! to the time of the frame; a flush sends each offset that is not the one the
-//! page has. `SentScrolls` keeps what was sent of each container, so a flush
-//! sends a thing once.
+//! The page runs every scroll, in TypeScript (`ts/scroll/machine/`) over a
+//! table of containers. A flush sends it that
+//! table and what the document asks for: the numbers of each container that is
+//! new or differs from what was sent, and then the commands the document gave
+//! since the last flush, in their order. `SentScrolls` keeps what was sent of
+//! each container, so a flush sends a thing once.
 //!
-//! The browser can still move a container: for a key, a focused box it brings
-//! into view, an assistive tool, a script of the page. `adopt_scrolls` takes
-//! the offset over, and keeps it as the one the page has, so it is not
-//! written back.
+//! An offset that differs is no reason to send a container: the page owns the
+//! offsets, and each change the document makes itself is a command. The one
+//! that goes with the data is for a container the page does not have. It is the
+//! offset before the commands of the same flush, so the containers are read
+//! before the commands are taken.
 //!
-//! What a press or a wheel does is the document's to say. This module adds
-//! which presses are not the document's to judge: one on a control the browser
-//! runs. An `<input>` uses a mouse drag to select, and leaves a finger's to the
-//! containers around it.
+//! No op says that a container is one no longer. The page hears it by the
+//! `Destroy` of the node, or by a `SetLayout` without a scrollable extent.
+//!
+//! A command can name a node without a number, one that never had a platform
+//! node. It is sent for `NONE`: the page has no such container, but confirms
+//! the number of every command it was given.
+//!
+//! `adopt_scroll_reports` takes back what the page moved, whoever moved it
+//! there: a press, a wheel, a motion, or the browser itself for a key or a
+//! focused box.
 //!
 //! Which axes a finger scrolls here and not in the page around the view
 //! depends on the ranges of a container and of all above it, which no report
-//! names. So the claimed axes of each container are read again in every flush
-//! and compared, as its period is. While some container claims one the view
+//! names. So the claimed axes and the numbers of each container are read again
+//! in every flush and compared. While some container claims an axis the view
 //! hears presses and wheels, under a name no event has.
 //!
 //! A box that sticks no longer is released before `SetLayout` places it again.
@@ -34,32 +42,24 @@
 //! for only among the nodes the flush created, revealed or restyled.
 
 use rustc_hash::FxHashMap;
-use web_core_engine::link::input::{PointerId, PointerKind};
 use web_core_engine::link::layout::StickyBox;
-use web_core_engine::link::scroll::{PointerAnswer, ScrollAxes, WheelAnswer, WheelUnit};
-use web_core_engine::link::{NodeId, Point2D, Rect, Vector2D};
-use web_core_engine::lynx::{AdoptedScroll, HeardScrolls, SCROLL_END_EVENT, SCROLL_EVENT};
+use web_core_engine::link::scroll::{
+  ScrollAxes, ScrollCommand, ScrollContainer, ScrollData, ScrollReport, ScrollReports,
+};
+use web_core_engine::link::{NodeId, Rect};
+use web_core_engine::lynx::{HeardScrolls, SCROLL_END_EVENT, SCROLL_EVENT};
 
 use super::Engine;
 use super::platform::Reconciled;
-use crate::ops::scroll::{Frame, Point, Sticky};
-use crate::ops::{Kind, NONE, ScrollOp};
+use crate::ops::scroll::{Frame, Sticky};
+use crate::ops::{NONE, ScrollOp};
 
 const SCROLL_INPUT: &str = ":scroll";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct ScrollReport {
-  pub(crate) id: u32,
-  pub(crate) offset: Vector2D<f32>,
-  pub(crate) at_rest: bool,
-}
-
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct SentScroller {
   claimed: ScrollAxes,
-  circular: Option<(bool, f32)>,
-  offset: Vector2D<f32>,
-  moving: bool,
+  data: ScrollData,
 }
 
 #[derive(Debug, Default)]
@@ -67,13 +67,6 @@ pub(crate) struct SentScrolls {
   scrollers: FxHashMap<NodeId, SentScroller>,
   sticky: FxHashMap<NodeId, Option<Sticky>>,
   hears_input: bool,
-}
-
-fn point(vector: Vector2D<f32>) -> Point {
-  Point {
-    x: vector.x,
-    y: vector.y,
-  }
 }
 
 fn frame(rect: Rect<f32>) -> Frame {
@@ -95,100 +88,25 @@ fn sticky(sticky: &StickyBox) -> Sticky {
 }
 
 impl Engine {
-  pub(crate) fn pointer_down(
-    &mut self,
-    target: u32,
-    pointer: PointerId,
-    kind: PointerKind,
-    at: Point2D<f32>,
-    now: f64,
-    prevented: bool,
-  ) -> PointerAnswer {
-    self.pointer_states.scrolled = None;
-    let node = self.ids.node(target).filter(|node| {
-      !matches!(
-        (self.element_kind(*node), kind),
-        (Kind::AreaControl | Kind::Video | Kind::WebView, _)
-          | (Kind::LineControl, PointerKind::Mouse)
-      )
-    });
-    let answer = node.map_or_else(PointerAnswer::default, |node| {
-      self
-        .document
-        .pointer_down(node, pointer, kind, at, now, prevented)
-    });
-    self.end_scrolled_press(pointer, answer);
-    answer
-  }
-
-  pub(crate) fn pointer_move(
-    &mut self,
-    pointer: PointerId,
-    at: Point2D<f32>,
-    now: f64,
-    prevented: bool,
-  ) -> PointerAnswer {
-    let answer = self.document.pointer_move(pointer, at, now, prevented);
-    self.end_scrolled_press(pointer, answer);
-    answer
-  }
-
-  pub(crate) fn pointer_end(&mut self, pointer: PointerId, now: f64, cancelled: bool) {
-    if cancelled {
-      self.document.pointer_cancel(pointer, now);
-    } else {
-      self.document.pointer_up(pointer, now);
-    }
-    self.pointer_states.scrolled = None;
-  }
-
-  pub(crate) fn wheel(
-    &mut self,
-    target: u32,
-    delta: Vector2D<f32>,
-    unit: WheelUnit,
-    now: f64,
-    prevented: bool,
-  ) -> WheelAnswer {
-    self
-      .ids
-      .node(target)
-      .map_or(WheelAnswer::NoContainer, |node| {
-        self
-          .document
-          .scroll_wheel(node, delta, unit, now, prevented)
+  pub(crate) fn adopt_scroll_reports(&mut self, sent: &ScrollReports<u32>) -> bool {
+    let reports: Vec<ScrollReport<NodeId>> = sent
+      .reports
+      .iter()
+      .filter_map(|report| {
+        let id = self.ids.node(report.id)?;
+        self.document.is_scroll_container(id).then_some(())?;
+        Some(ScrollReport {
+          id,
+          offset: report.offset,
+          delta: report.delta,
+          ended: report.ended,
+          user_moved: report.user_moved,
+          state: report.state,
+        })
       })
-  }
-
-  pub(crate) fn set_mouse_drag_scrolls(&mut self, scrolls: bool) {
-    self.mouse_drag_scrolls = scrolls;
-    self.document.set_mouse_drag_scrolls(scrolls);
-  }
-
-  pub(crate) fn adopt_scrolls(&mut self, reports: &[ScrollReport]) -> bool {
-    let mut known = false;
-    for report in reports {
-      let Some(node) = self
-        .ids
-        .node(report.id)
-        .filter(|node| report.offset.is_finite() && self.document.is_scroll_container(*node))
-      else {
-        continue;
-      };
-      known = true;
-      if let Some(sent) = self.scrolls.scrollers.get_mut(&node) {
-        sent.offset = report.offset;
-        sent.moving = false;
-      }
-      let scroll = AdoptedScroll {
-        offset: report.offset,
-        at_rest: report.at_rest,
-      };
-      self
-        .components
-        .adopt_scroll(&mut self.document, node, scroll);
-    }
-    known
+      .collect();
+    self.document.adopt_scroll_reports(&reports, sent.applied);
+    !reports.is_empty() || self.document.owes_scroll_settle()
   }
 
   pub(super) fn report_scrolls(&mut self) -> bool {
@@ -245,7 +163,7 @@ impl Engine {
   pub(super) fn sync_scrolls(&mut self, scrollers: &[NodeId], placed: &[NodeId]) {
     self.sync_scrollers(scrollers);
     self.sync_sticky(placed);
-    self.sync_offsets();
+    self.forward_scroll_commands();
     self.forward_scroll_input();
   }
 
@@ -264,33 +182,24 @@ impl Engine {
     known.sort_unstable_by_key(|(id, _)| *id);
     known.dedup();
     for (id, node) in known {
-      let Some(scroll_box) = document.scroll_box(node) else {
+      let Some(ScrollContainer { data, offset, .. }) = document.scroll_container(node) else {
         continue;
       };
-      let writer = &mut self.writer;
       let claimed = document.claimed_scroll_axes(node);
-      let known = self.scrolls.scrollers.contains_key(&node);
-      let sent = self.scrolls.scrollers.entry(node).or_default();
-      if !known || claimed != sent.claimed {
-        sent.claimed = claimed;
-        writer.scroll(&ScrollOp::Track {
-          id,
-          x: claimed.x,
-          y: claimed.y,
-        });
+      let sent = self.scrolls.scrollers.get(&node);
+      if sent.is_some_and(|sent| sent.claimed == claimed && sent.data == data) {
+        continue;
       }
-      let (x, y) = scroll_box.wrap_period();
-      let circular = x
-        .map(|period| (true, period))
-        .or(y.map(|period| (false, period)));
-      if circular != sent.circular {
-        sent.circular = circular;
-        writer.scroll(&ScrollOp::SetCircular {
-          id,
-          horizontal: circular.is_some_and(|(horizontal, _)| horizontal),
-          period: circular.map(|(_, period)| period),
-        });
-      }
+      let container = ScrollContainer {
+        id,
+        data: data.clone(),
+        offset,
+      };
+      self
+        .writer
+        .scroll(&ScrollOp::SetContainer { claimed, container });
+      let sent = SentScroller { claimed, data };
+      self.scrolls.scrollers.insert(node, sent);
     }
   }
 
@@ -315,33 +224,12 @@ impl Engine {
     }
   }
 
-  fn sync_offsets(&mut self) {
-    let document = &self.document;
-    let mut moved: Vec<(u32, Vector2D<f32>, bool)> = Vec::new();
-    for (&node, sent) in &mut self.scrolls.scrollers {
-      if !self.tree.shows(node) {
-        continue;
-      }
-      let (offset, moving) = (
-        document.scroll_offset(node),
-        document.is_scroll_moving(node),
-      );
-      if offset != sent.offset || (sent.moving && !moving) {
-        (sent.offset, sent.moving) = (offset, moving);
-        moved.push((
-          self.ids.get(node).expect("a shown node has a number"),
-          offset,
-          moving,
-        ));
-      }
-    }
-    moved.sort_unstable_by_key(|(id, ..)| *id);
-    for (id, offset, moving) in moved {
-      self.writer.scroll(&ScrollOp::SetOffset {
-        id,
-        offset: point(offset),
-        moving,
-      });
+  fn forward_scroll_commands(&mut self) {
+    for ScrollCommand { number, id, action } in self.document.take_scroll_commands() {
+      let id = self.ids.get(id).unwrap_or(NONE);
+      self
+        .writer
+        .scroll(&ScrollOp::Command(ScrollCommand { number, id, action }));
     }
   }
 

@@ -19,8 +19,10 @@
 //! began first.
 //!
 //! A press that scrolled a container, or that stopped one, is no active press.
-//! The document says so at the event itself (`scroll.rs`), which can be before
-//! the view's report of the `pointerdown` is handled: `scrolled` keeps it.
+//! The page says so once (`press_scrolled`), as its scroll machine answers the
+//! event, which can be before the view's report of the `pointerdown` is
+//! handled: then there is no press to end yet, and `scrolled` keeps the pointer
+//! for that report or for the end of the press.
 //!
 //! The browser decides what a pointer is over: the view names the node with
 //! each `pointerover` and `pointerout`. There is one hovered node per document
@@ -28,7 +30,6 @@
 
 use web_core_engine::link::ElementState;
 use web_core_engine::link::input::{ActivePress, PointerId, PointerPhase};
-use web_core_engine::link::scroll::PointerAnswer;
 
 use super::Engine;
 use crate::ops::NONE;
@@ -42,7 +43,7 @@ const PRESS_PHASES: [PointerPhase; 3] =
 pub(super) struct PointerStates {
   press: Option<ActivePress>,
   hover: bool,
-  pub(super) scrolled: Option<PointerId>,
+  scrolled: Option<PointerId>,
 }
 
 impl Engine {
@@ -85,8 +86,12 @@ impl Engine {
     else {
       return;
     };
+    let scrolled = self
+      .pointer_states
+      .scrolled
+      .take_if(|scrolled| *scrolled == pointer);
     let hit = target
-      .filter(|_| self.pointer_states.scrolled != Some(pointer))
+      .filter(|_| scrolled.is_none())
       .and_then(|wire| self.ids.node(wire));
     let lost = (phase == PointerPhase::Down)
       .then(|| press.on_pointer(None, pointer, PointerPhase::Cancel, button))
@@ -96,14 +101,13 @@ impl Engine {
     }
   }
 
-  pub(super) fn end_scrolled_press(&mut self, pointer: PointerId, answer: PointerAnswer) {
-    if !(answer.consumed || answer.stopped) || self.pointer_states.scrolled == Some(pointer) {
+  pub(crate) fn press_scrolled(&mut self, pointer: PointerId) {
+    let Some(press) = self.pointer_states.press.as_mut() else {
       return;
-    }
-    self.pointer_states.scrolled = Some(pointer);
-    let press = self.pointer_states.press.as_mut();
-    if let Some(change) = press.and_then(|press| press.end(pointer)) {
-      self.document.set_active_target(change.target);
+    };
+    match press.end(pointer) {
+      Some(change) => self.document.set_active_target(change.target),
+      None => self.pointer_states.scrolled = Some(pointer),
     }
   }
 

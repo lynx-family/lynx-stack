@@ -43,7 +43,7 @@ pub(crate) use scroll::ScrollOp;
 pub(crate) use writer::OpWriter;
 
 pub(crate) const MAGIC: u32 = 0x504F_554C;
-pub(crate) const VERSION: u32 = 4;
+pub(crate) const VERSION: u32 = 5;
 pub(crate) const HEADER_WORDS: usize = 6;
 pub(crate) const NONE: u32 = u32::MAX;
 pub(crate) const FINISH_FIRST_SCREEN: u32 = 1;
@@ -67,9 +67,8 @@ pub(crate) mod opcode {
   pub(crate) const SET_ROOT: u8 = 13;
   pub(crate) const FINISH: u8 = 14;
   pub(crate) const SET_INLINE: u8 = 15;
-  pub(crate) const TRACK_SCROLLER: u8 = 16;
-  pub(crate) const SET_CIRCULAR: u8 = 17;
-  pub(crate) const SET_SCROLL_OFFSET: u8 = 18;
+  pub(crate) const SET_SCROLL_CONTAINER: u8 = 16;
+  pub(crate) const SCROLL_COMMAND: u8 = 17;
   pub(crate) const SET_STICKY: u8 = 19;
   pub(crate) const CLEAR_STICKY: u8 = 20;
   pub(crate) const LOAD_PICTURE: u8 = 21;

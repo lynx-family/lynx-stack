@@ -12,6 +12,9 @@
 //! and the built-in elements are `web-core-engine`'s. A flush of ops is one
 //! `ArrayBuffer`; no `SharedArrayBuffer` and no `Atomics` are needed.
 //!
+//! What moves the scroll containers is not here: it is TypeScript
+//! (`ts/scroll/machine/`), which runs on the page's thread.
+//!
 //! The wire format is defined once, in `docs/ui-ops.md`, and both the Rust
 //! writer here and the TypeScript reader in `ts/ops.ts` follow it.
 //!

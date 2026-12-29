@@ -4,8 +4,9 @@
 
 //! `:active` and `:hover` as the engine asks the main thread for them and
 //! applies what it reports: the two names a flush enables and disables, that
-//! no component's style asks for either, the values each report changes, and
-//! that a flush never states a move between two nodes as no node hovered.
+//! no component's style asks for either, the values each report changes, that a
+//! flush never states a move between two nodes as no node hovered, and that a
+//! press that scrolled is not active, in whichever order the two are heard.
 
 use web_core_engine::link::NodeId;
 
@@ -180,4 +181,38 @@ fn a_move_between_nodes_is_one_change() {
   assert_eq!(card.page.flush(), None);
   card.hover(None);
   assert_eq!(card.hovered(), [false, false]);
+}
+
+#[test]
+fn a_press_that_scrolled_is_active_no_longer() {
+  let mut card = Card::new();
+  card.press("pointerdown", 1, Some(0));
+  card.page.engine.press_scrolled(2);
+  assert_eq!(card.active(), [true, false], "another pointer's");
+  card.page.engine.press_scrolled(1);
+  assert_eq!(card.active(), [false, false]);
+  card.press("pointerdown", 1, Some(1));
+  assert_eq!(card.active(), [false, true], "the next press is its own");
+}
+
+#[test]
+fn a_press_is_not_active_when_the_page_said_first_that_it_scrolled() {
+  let mut card = Card::new();
+  card.page.engine.press_scrolled(1);
+  card.press("pointerdown", 1, Some(0));
+  assert_eq!(card.active(), [false, false]);
+  card.press("pointerup", 1, Some(0));
+  card.press("pointerdown", 1, Some(0));
+  assert_eq!(card.active(), [true, false]);
+  card.press("pointerup", 1, Some(0));
+
+  card.press("pointerdown", 3, None);
+  card.page.engine.press_scrolled(3);
+  card.press("pointerup", 3, None);
+  card.press("pointerdown", 3, Some(1));
+  assert_eq!(
+    card.active(),
+    [false, true],
+    "the end of a press forgets it"
+  );
 }

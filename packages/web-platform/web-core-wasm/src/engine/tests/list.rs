@@ -425,6 +425,7 @@ fn an_unbuilt_row_changes_only_the_extent_of_its_list() {
   let grown = format!(
     "flush 1
 set-layout {wire} x=0 y=0 w=400 h=300 padding=0,0,0,0 border=0,0,0,0 extent=400,10100
+set-scroll-container {wire} claimed=y at=0,0 port=400,300 size=400,10100 user=y chains=xy
 finish 0"
   );
   let document = list.page.engine.document_mut();
@@ -434,7 +435,7 @@ finish 0"
   document.drop_subtree(list.cells[50]);
   let dump = list.page.flush().expect("a shorter list");
   assert!(dump.contains("extent=400,10000"), "{dump}");
-  assert_eq!(dump.lines().count(), 3, "{dump}");
+  assert_eq!(dump.lines().count(), 4, "{dump}");
   let document = list.page.engine.document_mut();
   document.set_attribute(list.cells[98], "estimated-main-axis-size-px", "0");
   list.page.flush().expect("a shorter list");

@@ -162,6 +162,7 @@ impl Page {
   pub(super) fn read(&mut self, buffer: &[u8]) -> String {
     self.model.apply(buffer);
     self.model.assert_matches(&self.engine);
+    self.confirm_commands();
     dump(buffer)
   }
 

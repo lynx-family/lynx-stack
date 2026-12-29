@@ -5,15 +5,21 @@
 //! Round trips, interning, the skip rule, malformed buffers, and the fixture
 //! that pins the byte layout the TypeScript reader is tested against.
 
+use web_core_engine::link::scroll::{
+  CaptureAxes, ScrollAction, ScrollArea, ScrollAxes, ScrollCapture, ScrollCommand, ScrollContainer,
+  ScrollData, SnapPoint, SnapTable,
+};
+use web_core_engine::link::{Size2D, Vector2D};
+
 use super::{
   DecodeError, Edges, FINISH_FIRST_SCREEN, FieldBasis, HEADER_WORDS, Kind, Layout, LineEnd, NONE,
   Op, OpReader, OpWriter, PictureRequest, Placement, ScrollOp, Section, dump, opcode,
 };
 use crate::ops::animation::{Effect, Keyframe, Timeline, Timing, Track};
-use crate::ops::scroll::{Frame, Point, Sticky};
+use crate::ops::scroll::{Frame, Sticky};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v4.bin");
-const FIXTURE_DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v4.txt");
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v5.bin");
+const FIXTURE_DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-v5.txt");
 
 fn layout() -> Layout {
   Layout {
@@ -70,43 +76,74 @@ const CONTAINED: [Placement; 2] = [
 ];
 
 fn scroll_ops() -> [ScrollOp; 9] {
-  let point = |x, y| Point { x, y };
+  let to = Vector2D::new(-1.5, 100.25);
+  let area = ScrollArea {
+    scrollport: Size2D::new(100.0, 60.5),
+    scroll_size: Size2D::new(300.0, 960.5),
+    user_scrollable: ScrollAxes { x: true, y: true },
+    chains: ScrollAxes { x: false, y: true },
+    circular: ScrollAxes { x: true, y: false },
+    capture: CaptureAxes {
+      x: ScrollCapture::Auto,
+      y: ScrollCapture::NearestForward,
+    },
+  };
+  let point = |min, max, stop| SnapPoint { min, max, stop };
+  let container = |data| ScrollContainer {
+    id: 1,
+    data,
+    offset: Vector2D::new(12.0, 0.25),
+  };
+  let command = |number, action| {
+    ScrollOp::Command(ScrollCommand {
+      number,
+      id: 1,
+      action,
+    })
+  };
   [
-    ScrollOp::Track {
-      id: 1,
-      x: true,
-      y: false,
+    ScrollOp::SetContainer {
+      claimed: ScrollAxes { x: true, y: false },
+      container: container(ScrollData::default()),
     },
-    ScrollOp::Track {
-      id: 1,
-      x: true,
-      y: true,
+    ScrollOp::SetContainer {
+      claimed: ScrollAxes { x: true, y: true },
+      container: container(ScrollData {
+        area,
+        x: Some(SnapTable {
+          points: vec![point(0.0, 0.0, false), point(100.0, 150.5, true)],
+          period: Some(300.0),
+          mandatory: true,
+        }),
+        y: Some(SnapTable::default()),
+      }),
     },
-    ScrollOp::Track {
-      id: 1,
-      x: false,
-      y: false,
-    },
-    ScrollOp::SetCircular {
-      id: 1,
-      horizontal: true,
-      period: Some(320.0),
-    },
-    ScrollOp::SetCircular {
-      id: 1,
-      horizontal: false,
-      period: None,
-    },
-    ScrollOp::SetOffset {
-      id: 1,
-      offset: point(-1.5, 100.25),
-      moving: true,
-    },
-    ScrollOp::SetOffset {
-      id: 1,
-      offset: point(12.0, 0.0),
-      moving: false,
-    },
+    command(1, ScrollAction::Shift { by: to }),
+    command(2, ScrollAction::Place { to }),
+    command(
+      3,
+      ScrollAction::Glide {
+        to,
+        yields_to_pointer: true,
+        keeps_speed: false,
+      },
+    ),
+    command(
+      4,
+      ScrollAction::Glide {
+        to,
+        yields_to_pointer: false,
+        keeps_speed: true,
+      },
+    ),
+    command(
+      5,
+      ScrollAction::AutoScroll {
+        rate: -60.0,
+        horizontal: true,
+        stop_at_edge: true,
+      },
+    ),
     ScrollOp::SetSticky {
       id: 2,
       sticky: Sticky {

@@ -309,7 +309,7 @@ fn a_replaced_entry_sheet_sends_only_the_animations_whose_keyframes_changed() {
   page.engine.sync_clock(1000.0);
   page.flush().expect("the first screen");
   let tick = |page: &mut Page, now| {
-    if let Some(buffer) = page.engine.tick(now, now) {
+    if let Some(buffer) = page.engine.tick(now) {
       page.model.apply(&buffer);
     }
   };

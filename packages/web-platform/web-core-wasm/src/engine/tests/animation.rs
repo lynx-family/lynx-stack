@@ -310,7 +310,7 @@ impl Clocked {
       };
       self.now = next;
       self.ticks += 1;
-      let buffer = self.page.engine.tick(next, next);
+      let buffer = self.page.engine.tick(next);
       self.collect();
       if let Some(buffer) = buffer {
         self.page.model.apply(&buffer);
@@ -470,8 +470,8 @@ fn a_clock_effect_stays_with_one_only_the_engine_can_place() {
          animation-timeline: view(), auto; animation-range: entry 50% normal, normal",
   );
   scroller.page.flush();
-  scroller.page.engine.tick(100.0, 100.0);
-  scroller.page.engine.tick(200.0, 200.0);
+  scroller.page.engine.tick(100.0);
+  scroller.page.engine.tick(200.0);
   let document = scroller.page.engine.document();
   let set = document.composite_animations(scroller.items[1]);
   assert_eq!(set.expect("described").effects.len(), 2);
@@ -624,7 +624,7 @@ fn a_clock_effect_beside_a_scroll_driven_one() {
   scroller.page.flush();
   assert!(scroller.animations(1).is_empty(), "the fade has no start");
   let tick = |scroller: &mut Scroller, now| {
-    let buffer = scroller.page.engine.tick(now, now)?;
+    let buffer = scroller.page.engine.tick(now)?;
     scroller.page.model.apply(&buffer);
     Some(crate::ops::dump(&buffer))
   };

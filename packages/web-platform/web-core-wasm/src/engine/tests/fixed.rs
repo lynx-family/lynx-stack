@@ -68,10 +68,10 @@ fn every_cause_of_a_fixed_containing_block_reaches_the_browser_element() {
       .engine
       .document_mut()
       .set_attribute(fixed, "class", "fixed");
-    if let Some(buffer) = page.engine.tick(0.0, 0.0) {
+    if let Some(buffer) = page.engine.tick(0.0) {
       page.model.apply(&buffer);
     }
-    if let Some(buffer) = page.engine.tick(16.0, 16.0) {
+    if let Some(buffer) = page.engine.tick(16.0) {
       page.model.apply(&buffer);
     }
     assert_eq!(

@@ -115,6 +115,7 @@ impl Model {
       finished = self.apply_op(op.expect("a well-formed op"));
     }
     assert!(finished, "a flush without Finish");
+    self.scrolls.after_flush();
   }
 
   fn apply_media_op(&mut self, op: &Op<'_>) {
@@ -213,7 +214,7 @@ impl Model {
         id,
         layout,
         placement,
-      } => self.node(id).layout = Some((layout, placement)),
+      } => self.place(id, layout, placement),
       Op::SetText { .. } | Op::SetLooseText { .. } => self.apply_text_op(op),
       Op::EnableEvent { id, name } => {
         let names = self.events.entry(id).or_default();
@@ -235,7 +236,7 @@ impl Model {
         self.node(parent);
         self.node(id).inline_in = Some(parent);
       }
-      Op::Scroll(op) => self.scrolls.apply(op, self.nodes.contains_key(&op.node())),
+      Op::Scroll(op) => self.scrolls.apply(op, &self.nodes),
       Op::LoadPicture { .. }
       | Op::ForgetPicture { .. }
       | Op::SetPicture { .. }
@@ -244,6 +245,13 @@ impl Model {
       field => return self.apply_field_op(field),
     }
     false
+  }
+
+  fn place(&mut self, id: u32, layout: Layout, placement: Placement) {
+    self.node(id).layout = Some((layout, placement));
+    if placement.scroll_extent.is_none() {
+      self.scrolls.untrack(id);
+    }
   }
 
   fn apply_text_op(&mut self, op: Op<'_>) {

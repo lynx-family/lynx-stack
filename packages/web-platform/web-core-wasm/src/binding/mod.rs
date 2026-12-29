@@ -363,8 +363,8 @@ impl Engine {
   }
 
   #[must_use]
-  pub fn tick(&mut self, now: f64, input_now: f64) -> Option<Vec<u8>> {
-    self.inner.tick(now, input_now)
+  pub fn tick(&mut self, now: f64) -> Option<Vec<u8>> {
+    self.inner.tick(now)
   }
 
   #[wasm_bindgen(js_name = syncClock)]

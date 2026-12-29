@@ -104,19 +104,16 @@ fn a_transition_of_another_property_is_ticked_by_the_engine() {
   let css = CSS.to_owned() + " view { transition: z-index 100ms linear; }";
   let mut page = Page::new(&css);
   let view = page.el(ROOT, "view", "z-index: 0");
-  let first = page.engine.tick(0.0, 0.0).expect("the first screen");
+  let first = page.engine.tick(0.0).expect("the first screen");
   page.model.apply(&first);
   page.engine.document_mut().write_style(view, "z-index: 100");
   for now in [0.0, 16.0] {
-    if let Some(buffer) = page.engine.tick(now, now) {
+    if let Some(buffer) = page.engine.tick(now) {
       page.model.apply(&buffer);
     }
   }
   assert!(page.engine.wants_frame() && page.engine.next_tick().is_none());
-  let frame = page
-    .engine
-    .tick(66.0, 66.0)
-    .expect("a frame changes the value");
+  let frame = page.engine.tick(66.0).expect("a frame changes the value");
   let dump = crate::ops::dump(&frame);
   page.model.apply(&frame);
   assert_eq!(
@@ -128,7 +125,7 @@ fn a_transition_of_another_property_is_ticked_by_the_engine() {
     "{dump}"
   );
   assert_eq!(frame.len(), 76, "one animating value is one small flush");
-  let last = page.engine.tick(200.0, 200.0).expect("the transition ends");
+  let last = page.engine.tick(200.0).expect("the transition ends");
   page.model.apply(&last);
   page.model.assert_matches(&page.engine);
   assert!(!page.engine.wants_frame());
@@ -140,11 +137,11 @@ fn a_transition_the_engine_ticks_reports_its_events() {
     + " view { transition: background-color linear 100ms; } .haha { background-color: #00e; }";
   let mut page = Page::new(&css);
   let view = page.el(ROOT, "view", "");
-  page.engine.tick(0.0, 0.0);
+  page.engine.tick(0.0);
   page.engine.document_mut().set_classes(view, "haha");
   let mut events = Vec::new();
   for now in [0.0, 16.0, 66.0, 200.0] {
-    page.engine.tick(now, now);
+    page.engine.tick(now);
     for event in page.engine.document_mut().take_animation_events() {
       assert_eq!((event.node, &*event.name), (view, "background-color"));
       events.push(event.kind.event_type());
