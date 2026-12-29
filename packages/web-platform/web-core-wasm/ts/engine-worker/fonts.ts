@@ -1,0 +1,212 @@
+// Copyright 2026 The Lynx Authors. All rights reserved.
+// Licensed under the Apache License Version 2.0 that can be found in the
+// LICENSE file in the root directory of this source tree.
+//
+// The fonts of the engine's Worker: the canvas every engine measures its text
+// with, and the faces of the page and of the cards.
+//
+// The browser measures and the browser draws, so a text has the widths it was
+// laid out with as long as both know the same faces. System fonts and the
+// generic families are the same in a Worker and in a document. An `@font-face`
+// face is not: a document's CSS does not reach a Worker. So a face is a
+// `FontFace` in both font sets. One of the page comes with a message
+// (`addPageFont`), and one of a card's rules is read by its engine, which
+// declares it here (`CardFonts.declareFace`), and the document is told of it.
+//
+// A face of a rule loads as a face of a style sheet does, when a character it
+// covers is first measured. Until then a text has the widths of the next family,
+// in the canvas and on the page. When its file has come, every open card is
+// told the name of the family (`changed`), and its engine asks again for what it
+// measured in it. The answer comes in a later task: an engine is in the middle of
+// a call when it measures or declares.
+//
+// Chrome keeps the faces a font of a canvas was drawn with. After a load the
+// same description still answers the old widths, also on another canvas. So the
+// list of families that the canvas gets ends with a name that no font has, and
+// that name is a new one after each change of a face.
+//
+// A canvas shapes text word by word unless its `textRendering` asks for
+// legibility, and then a pair of a letter and a space has no kerning. An element
+// always has it. Some fonts keep such pairs in a table for which the canvas makes
+// no exception, so a text in one of those may be measured a little too wide.
+//
+// A canvas also halves the space of two full-width marks next to each other, in
+// some fonts and not in others. The text a card draws has
+// `text-spacing-trim: space-all` (`ts/engine-layout.ts`), which halves nothing,
+// so a word joiner, which has no width, keeps such marks apart in the canvas.
+//
+// A face belongs to the page. Cards that declare the same face share it, it
+// stays when they are closed, and it goes when a card takes its rule away and no
+// other open card has it. Two cards that give one family name to different files
+// get both faces, of which the browser takes the later one, as in one document.
+
+import type { FontHost } from '../engine/web_core_wasm.js';
+import type { EngineToPage, FontFaceData } from '../runtime/protocol.ts';
+
+interface CardFace {
+  number: number;
+  face: FontFace;
+  /** How many rules of open cards declare it. */
+  rules: number;
+}
+
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+
+context.textRendering = 'optimizeLegibility';
+
+/** The places between two marks a canvas would set closer. */
+const BETWEEN_MARKS =
+  /(?<=[\u2018-\u201d\u3000-\u303f\u30fb\uff00-\uffef])(?=[\u2018-\u201d\u3000-\u303f\u30fb\uff00-\uffef])/g;
+const WORD_JOINER = '\u2060';
+
+const open = new Set<CardFonts>();
+const cardFaces = new Map<string, CardFace>();
+const pageFaces: FontFace[] = [];
+let firstFamily: string | undefined;
+let faceNumber = 0;
+let generation = 0;
+
+function changed(family: string, except?: CardFonts): void {
+  generation += 1;
+  queueMicrotask(() => {
+    for (const fonts of open) if (fonts !== except) fonts.changed(family);
+  });
+}
+
+function add(
+  { family, source, descriptors }: FontFaceData,
+  declaring?: CardFonts,
+): FontFace {
+  const face = new FontFace(family, source, descriptors);
+  scope.fonts.add(face);
+  face.loaded.then(
+    () => {
+      changed(family);
+    },
+    (error: unknown) => {
+      console.warn(`a face of the font family ${family} was not used:`, error);
+    },
+  );
+  changed(family, declaring);
+  return face;
+}
+
+/** Takes a font the page registered, and loads it. */
+export function addPageFont(font: FontFaceData): void {
+  const face = add(font);
+  pageFaces.push(face);
+  firstFamily ??= font.family;
+  void face.load().catch(() => undefined);
+}
+
+/** The family of the page's first font, for text that names none. */
+export function defaultFontFamily(): string | undefined {
+  return firstFamily;
+}
+
+/** Settles once each font the page has registered has loaded or failed. */
+export async function pageFontsSettled(): Promise<void> {
+  await Promise.allSettled(pageFaces.map((face) => face.loaded));
+}
+
+function select(font: string, stretch: string): void {
+  context.font = `${font}, "lynx-fonts-${String(generation)}"`;
+  context.fontStretch = stretch as CanvasFontStretch;
+}
+
+/** What one engine measures with and declares its card's faces to. */
+export class CardFonts implements FontHost {
+  /** Tells the card that what was measured in `family` may be another width now. */
+  readonly changed: (family: string) => void;
+  /** The keys of the faces of the card's rules, by the engine's number. */
+  readonly #faces = new Map<number, string>();
+
+  constructor(changed: (family: string) => void) {
+    this.changed = changed;
+    open.add(this);
+  }
+
+  advances(
+    font: string,
+    stretch: string,
+    letterSpacing: number,
+    rtl: boolean,
+    text: string,
+    lengths: Uint32Array,
+    advances: Float32Array,
+  ): void {
+    select(font, stretch);
+    context.letterSpacing = `${String(letterSpacing)}px`;
+    context.direction = rtl ? 'rtl' : 'ltr';
+    let start = 0;
+    lengths.forEach((length, index) => {
+      const string = text.slice(start, start + length)
+        .replace(BETWEEN_MARKS, WORD_JOINER);
+      advances[index] = context.measureText(string).width;
+      start += length;
+    });
+  }
+
+  metrics(font: string, stretch: string, metrics: Float32Array): void {
+    select(font, stretch);
+    context.letterSpacing = '0px';
+    const measured = context.measureText('x');
+    metrics[0] = Math.round(measured.fontBoundingBoxAscent);
+    metrics[1] = Math.round(measured.fontBoundingBoxDescent);
+    metrics[2] = measured.actualBoundingBoxAscent;
+  }
+
+  declareFace(
+    number: number,
+    family: string,
+    source: string,
+    weight?: string,
+    style?: string,
+    stretch?: string,
+    unicodeRange?: string,
+  ): void {
+    const descriptors: FontFaceDescriptors = {
+      ...(weight !== undefined && { weight }),
+      ...(style !== undefined && { style }),
+      ...(stretch !== undefined && { stretch }),
+      ...(unicodeRange !== undefined && { unicodeRange }),
+    };
+    const data: FontFaceData = { family, source, descriptors };
+    const key = JSON.stringify(data);
+    this.#faces.set(number, key);
+    const known = cardFaces.get(key);
+    if (known !== undefined) {
+      known.rules += 1;
+      return;
+    }
+    faceNumber += 1;
+    cardFaces.set(key, {
+      number: faceNumber,
+      face: add(data, this),
+      rules: 1,
+    });
+    scope.postMessage(
+      { fontFace: { number: faceNumber, ...data } } satisfies EngineToPage,
+    );
+  }
+
+  removeFace(number: number): void {
+    const key = this.#faces.get(number)!;
+    this.#faces.delete(number);
+    const { number: ofPage, face, rules } = cardFaces.get(key)!;
+    cardFaces.get(key)!.rules = rules - 1;
+    if (rules > 1) return;
+    cardFaces.delete(key);
+    scope.fonts.delete(face);
+    scope.postMessage({ fontFaceRemoved: ofPage } satisfies EngineToPage);
+    changed((JSON.parse(key) as FontFaceData).family, this);
+  }
+
+  /** The card is closed. Its faces stay. */
+  close(): void {
+    open.delete(this);
+    for (const key of this.#faces.values()) cardFaces.get(key)!.rules -= 1;
+    this.#faces.clear();
+  }
+}

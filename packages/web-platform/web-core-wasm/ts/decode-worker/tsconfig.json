@@ -1,0 +1,17 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The Worker that loads bundles: a module Worker with no DOM.
+  // `scripts/build-programs.ts` bundles it with esbuild; this project only
+  // type-checks it.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "webworker"],
+    "composite": true,
+    "declaration": true,
+    "isolatedDeclarations": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../../dist/types",
+  },
+  "files": ["index.ts"],
+}

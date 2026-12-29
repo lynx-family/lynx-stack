@@ -1,0 +1,42 @@
+{
+  "$schema": "https://www.schemastore.org/tsconfig",
+  // The engine's Worker, a module Worker. The program of one card is its
+  // import `web-core-wasm:card`, which `scripts/build-programs.ts` makes of
+  // `ts/engine-realm/` and bundles with it; this project only type-checks.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "webworker"],
+    "composite": true,
+    "declaration": true,
+    "isolatedDeclarations": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "../../dist/types",
+  },
+  "files": [
+    "index.ts",
+    "card.ts",
+    "card.d.ts",
+    "containers.ts",
+    "entry-style.ts",
+    "files.d.ts",
+    "fonts.ts",
+    "frame-clock.ts",
+    "inspector.ts",
+    "instance.ts",
+    "main-thread-modules.ts",
+    "natives.ts",
+    "no-background-thread.ts",
+    "scope.ts",
+    "warm-up.ts",
+    "../engine-realm/card-host.ts",
+    "../runtime/protocol.ts",
+    "../builtins/record.ts",
+    "../shared/background-calls.ts",
+    "../shared/cdp-params.ts",
+    "../shared/describe.ts",
+    "../shared/inspector-calls.ts",
+    "../shared/message-time.ts",
+    "../engine/web_core_wasm.d.ts",
+  ],
+}
