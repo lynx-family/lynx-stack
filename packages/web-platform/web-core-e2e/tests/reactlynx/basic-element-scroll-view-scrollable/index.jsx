@@ -4,6 +4,10 @@
 import { root, useCallback, useState } from '@lynx-js/react';
 import { demoImg as img } from './assets';
 import './index.css';
+const items = [
+  <view class='item first'></view>,
+  <view class='item second'></view>,
+];
 function App() {
   const [enableScroll, setEnableScroll] = useState(true);
   const toggleScroll = useCallback(() => {
@@ -20,9 +24,11 @@ function App() {
       </scroll-view>
 
       <scroll-view id='scrollX' scroll-x enable-scroll={enableScroll}>
+        {items}
       </scroll-view>
 
       <scroll-view id='scrollY' scroll-y enable-scroll={enableScroll}>
+        {items}
       </scroll-view>
 
       <scroll-view
@@ -30,6 +36,7 @@ function App() {
         scroll-x={false}
         enable-scroll={enableScroll}
       >
+        {items}
       </scroll-view>
 
       <scroll-view
@@ -37,18 +44,23 @@ function App() {
         scroll-y={false}
         enable-scroll={enableScroll}
       >
+        {items}
       </scroll-view>
 
       <scroll-view id='scrollXY' scroll-x scroll-y enable-scroll={enableScroll}>
+        {items}
       </scroll-view>
 
       <scroll-view id='scrollXFalseY' scroll-x={false} scroll-y>
+        {items}
       </scroll-view>
 
       <scroll-view id='scrollXYFalse' scroll-x scroll-y={false}>
+        {items}
       </scroll-view>
 
       <scroll-view id='scrollXFalseYFalse' scroll-x={false} scroll-y={false}>
+        {items}
       </scroll-view>
     </view>
   );

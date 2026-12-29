@@ -47,6 +47,14 @@ const scrollSwiperToCurrent = async (page: Page, testId: string) => {
   });
 };
 
+const backgroundColorOf = (locator: Locator) =>
+  locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+const GREEN = 'rgb(0, 128, 0)';
+const PINK = 'rgb(255, 192, 203)';
+const ORANGE = 'rgb(255, 165, 0)';
+const WHEAT = 'rgb(245, 222, 179)';
+
 const expectHasText = async (page: Page, text: string) => {
   await expect(page.getByText(text)).toHaveCount(1);
 };
@@ -55,23 +63,47 @@ const expectNoText = async (page: Page, text: string) => {
   await expect(page.getByText(text)).toHaveCount(0);
 };
 
-const getInShadowCSS = (locator: Locator) => {
-  return locator.evaluate(async (element) => {
-    const shadowRoot = element.shadowRoot!;
-    const inlineCSS = Array.from(
-      shadowRoot.querySelectorAll('style'),
-      style => style.textContent ?? '',
-    );
-    const linkedCSS = await Promise.all(
-      Array.from(
-        shadowRoot.querySelectorAll<HTMLLinkElement>(
-          'link[rel="stylesheet"]',
-        ),
-        link => fetch(link.href).then(response => response.text()),
-      ),
-    );
-    return inlineCSS.concat(linkedCSS).join('\n');
-  });
+// What a card's layout is asserted by. Boxes are relative to the lynx-view and
+// compared within 1 CSS px, since browsers round fractional sizes differently.
+type Box = { x: number; y: number; width: number; height: number };
+
+const boxInView = (page: Page, selector: string) =>
+  page.locator(selector).evaluate(
+    (element) => {
+      const view = document.querySelector('lynx-view')!.getBoundingClientRect();
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x: x - view.x, y: y - view.y, width, height };
+    },
+    undefined,
+    { timeout: 1000 },
+  ).catch(() => null);
+
+/** The width of the page's first lynx-view, which `shell-project/index.css` sets. */
+const viewWidth = (page: Page) => Math.min(page.viewportSize()!.width, 500);
+
+const expectBoxes = async (
+  page: Page,
+  expected: Record<string, Partial<Box>>,
+) => {
+  await expect.poll(async () => {
+    const differences: string[] = [];
+    for (const [selector, box] of Object.entries(expected)) {
+      const actual = await boxInView(page, selector);
+      if (!actual) {
+        differences.push(`${selector}: no box`);
+        continue;
+      }
+      for (const key of ['x', 'y', 'width', 'height'] as const) {
+        const value = box[key];
+        if (value !== undefined && Math.abs(actual[key] - value) > 1) {
+          differences.push(
+            `${selector} ${key}: ${actual[key]}, expected ${value}`,
+          );
+        }
+      }
+    }
+    return differences;
+  }).toEqual([]);
 };
 
 const goto = async (
@@ -103,17 +135,6 @@ test.describe('reactlynx3 tests', () => {
         const hostFont = await page.locator('lynx-view').evaluate(
           host => getComputedStyle(host).fontFamily,
         );
-        const pageElement = page.locator('[part="page"]');
-        if (enabled) {
-          await expect(pageElement).toHaveAttribute(
-            'lynx-enable-css-inheritance',
-            'true',
-          );
-        } else {
-          await expect(pageElement).not.toHaveAttribute(
-            'lynx-enable-css-inheritance',
-          );
-        }
         for (const id of ['solid-text', 'wrapped-text', 'nested-text']) {
           const parentFont = id === 'nested-text' ? 'fantasy' : 'monospace';
           await expect(page.locator(`#${id}`)).toHaveCSS(
@@ -135,6 +156,10 @@ test.describe('reactlynx3 tests', () => {
           'background-image',
           enabled ? 'linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))' : 'none',
         );
+        await expect(page.locator('#wrapped-gradient')).toHaveCSS(
+          'color',
+          enabled ? 'rgba(0, 0, 0, 0)' : 'rgb(0, 0, 0)',
+        );
         if (enabled) {
           await expect(page.locator('#wrapped-gradient')).toHaveCSS(
             'background-clip',
@@ -155,10 +180,6 @@ test.describe('reactlynx3 tests', () => {
         );
         if (enabled) {
           await expect(gradient).toHaveCSS('background-clip', 'text');
-          await expect(gradient.locator('[part="inner-box"]')).toHaveCSS(
-            'background-clip',
-            'text',
-          );
           for (
             const [property, value] of Object.entries({
               direction: 'rtl',
@@ -249,12 +270,12 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await page.evaluate(() => {
         (document.querySelector('lynx-view') as LynxViewElement).reload();
       });
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
     test('basic-reload-page-only-one', async ({ page }) => {
       await goto(page, 'basic-reload');
@@ -263,14 +284,7 @@ test.describe('reactlynx3 tests', () => {
         (document.querySelector('lynx-view') as LynxViewElement).reload();
       });
       await wait(100);
-      expect(
-        await page.evaluate(() =>
-          Array.from(
-            document.querySelector('lynx-view')?.shadowRoot?.children || [],
-          )
-            .filter(i => i.getAttribute('part') === 'page').length
-        ),
-      ).toBe(1);
+      expect(await page.locator('#target').count()).toBe(1);
     });
     test('basic-bindtap', async ({ page }, { title }) => {
       await goto(page, title);
@@ -278,10 +292,10 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
     test('basic-global-bind', async ({ page }, { title }) => {
       await goto(page, title);
@@ -291,10 +305,10 @@ test.describe('reactlynx3 tests', () => {
 
       await target.click();
       await wait(100);
-      await expect(await observer.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(observer)).toBe(GREEN);
       await target.click();
       await wait(100);
-      await expect(await observer.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(observer)).toBe(PINK);
     });
     test('basic-global-bindkeydown', async ({ page }, { title }) => {
       await goto(page, title);
@@ -302,7 +316,7 @@ test.describe('reactlynx3 tests', () => {
       const observer = page.locator('#observer');
       await page.keyboard.press('a');
       await wait(100);
-      await expect(await observer.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(observer)).toBe(GREEN);
     });
     test('basic-global-bindkeyup', async ({ page }, { title }) => {
       await goto(page, title);
@@ -311,10 +325,10 @@ test.describe('reactlynx3 tests', () => {
       await page.keyboard.down('a');
       await wait(100);
       // keyup hasn't fired yet — observer should still be pink.
-      await expect(await observer.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(observer)).toBe(PINK);
       await page.keyboard.up('a');
       await wait(100);
-      await expect(await observer.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(observer)).toBe(GREEN);
     });
     test('basic-global-bindkeydown-key', async ({ page }, { title }) => {
       await goto(page, title);
@@ -338,7 +352,7 @@ test.describe('reactlynx3 tests', () => {
       const observer = page.locator('#observer');
       await page.keyboard.press('Shift+a');
       await wait(100);
-      await expect(await observer.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(observer)).toBe(GREEN);
     });
     test('basic-bindkeydown-out-of-view-noop', async ({ page }, { title }) => {
       await goto(page, title);
@@ -347,7 +361,7 @@ test.describe('reactlynx3 tests', () => {
       await page.keyboard.press('a');
       await wait(100);
       // Non-global `bindKeydown` must NOT fire for an out-of-view keypress.
-      await expect(await observer.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(observer)).toBe(PINK);
     });
     test('basic-bindtap-detail', async ({ page }, { title }) => {
       await goto(page, title);
@@ -355,10 +369,10 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
     test('basic-element-x-webview-bindmessage', async ({ page }, { title }) => {
       test.skip(isSSR, 'x-webview iframe messaging runs on the client');
@@ -373,10 +387,10 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
     test('basic-class-selector', async ({ page }, { title }) => {
       await goto(page, title);
@@ -411,23 +425,17 @@ test.describe('reactlynx3 tests', () => {
     test('basic-globalProps', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(100);
-      expect(await page.locator('#target').getAttribute('style')).toContain(
-        'pink',
-      );
+      expect(await backgroundColorOf(page.locator('#target'))).toBe(PINK);
     });
     test('basic-dataprocessor', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(100);
-      expect(await page.locator('#target').getAttribute('style')).toContain(
-        'green',
-      );
+      expect(await backgroundColorOf(page.locator('#target'))).toBe(GREEN);
     });
     test('basic-globalProps-reload', async ({ page }, {}) => {
       await goto(page, 'basic-globalProps');
       await wait(100);
-      expect(await page.locator('#target').getAttribute('style')).toContain(
-        'pink',
-      );
+      expect(await backgroundColorOf(page.locator('#target'))).toBe(PINK);
       await page.evaluate(() => {
         (document.querySelector('lynx-view') as LynxViewElement)
           ?.updateGlobalProps({
@@ -439,9 +447,7 @@ test.describe('reactlynx3 tests', () => {
         (document.querySelector('lynx-view') as LynxViewElement)?.reload();
       });
       await wait(500);
-      expect(await page.locator('#target').getAttribute('style')).toContain(
-        'green',
-      );
+      expect(await backgroundColorOf(page.locator('#target'))).toBe(GREEN);
     });
     test('basic-event-dataset', async ({ page }, { title }) => {
       await goto(page, title);
@@ -451,35 +457,35 @@ test.describe('reactlynx3 tests', () => {
         page.locator('#val-a'),
         'currentTarget.dataset.camelCase works',
       )
-        .toHaveAttribute('style', /green/g);
+        .toHaveCSS('background-color', GREEN);
       await expect(
         page.locator('#obj-a'),
         'currentTarget.dataset.object.member works',
-      ).toHaveAttribute('style', /green/g);
+      ).toHaveCSS('background-color', GREEN);
     });
     test('basic-event-bubble-dataset', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(100);
       await page.locator('#target').click();
       await expect(page.locator('#val-a'), 'target.dataset.camelCase works')
-        .toHaveAttribute('style', /green/g);
+        .toHaveCSS('background-color', GREEN);
       await expect(
         page.locator('#obj-a'),
         'target.dataset.object.member works',
-      ).toHaveAttribute('style', /green/g);
+      ).toHaveCSS('background-color', GREEN);
     });
     test('basic-list-rendering', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(100);
       await expect(
         page.locator('#pink'),
-      ).toHaveAttribute('style', /pink/g);
+      ).toHaveCSS('background-color', PINK);
       await expect(
         page.locator('#orange'),
-      ).toHaveAttribute('style', /orange/g);
+      ).toHaveCSS('background-color', ORANGE);
       await expect(
         page.locator('#wheat'),
-      ).toHaveAttribute('style', /wheat/g);
+      ).toHaveCSS('background-color', WHEAT);
     });
     test('api-createLynxView-browserConfig', async ({ page }, { title }) => {
       await goto(page, title);
@@ -507,8 +513,12 @@ test.describe('reactlynx3 tests', () => {
       test.skip(isSSR, 'Nested frame source loading runs on the client');
       await goto(page, 'api-frame-src');
       await expect(page.locator('#frame-ready')).toHaveText('frame:ready');
-      const inShadowCSS = await getInShadowCSS(page.locator('#target'));
-      expect(inShadowCSS).toMatch(/:host\s*,\s*lynx-view\s*\{/);
+      // The frame is laid out as a view is in a page: it has the card's size, and
+      // its own page starts at its corner with its width.
+      await expectBoxes(page, {
+        '#target': { x: 0, y: 0, width: 300, height: 120 },
+        '#target [part="page"] > *': { x: 0, y: 0, width: 300 },
+      });
     });
 
     test('api-frame-data', async ({ page }, { title }) => {
@@ -550,8 +560,14 @@ test.describe('reactlynx3 tests', () => {
         'height',
         'auto',
       );
-      await expect(target).toHaveCSS('contain', 'content');
-      expect((await target.boundingBox())?.height).toBeGreaterThan(0);
+      // The frame is as tall as its content. Each try reads both boxes, since a
+      // font that loads late changes the height.
+      await expect(async () => {
+        const frame = (await boxInView(page, '#target'))!;
+        const content = (await boxInView(page, '#target [part="page"] > *'))!;
+        expect(content.height).toBeGreaterThan(0);
+        expect(frame.height).toBeCloseTo(content.height, 0);
+      }).toPass({ timeout: 5000 });
     });
 
     test('api-frame-auto-width', async ({ page }, { title }) => {
@@ -572,7 +588,7 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green'); // BTS check
+      await expect(await backgroundColorOf(target)).toBe(GREEN); // BTS check
       await expect(await target.getAttribute('data-mts-clicked')).toBe('true'); // MTS check
       await expect(page.locator('#bts-status')).toHaveText('BTS Clicked');
     });
@@ -599,10 +615,10 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await page.locator('#reload').click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
 
     test(
@@ -610,15 +626,12 @@ test.describe('reactlynx3 tests', () => {
       async ({ page }, { title }) => {
         await goto(page, title);
         await wait(100);
-        await expect(
-          page.locator('#pink'),
-        ).toHaveCSS('width', '60px');
-        await expect(
-          page.locator('#parent > * > #orange'),
-        ).toHaveCSS('width', '60px');
-        await expect(
-          page.locator('#parent > * > #wheat'),
-        ).toHaveCSS('width', '60px');
+        await expectBoxes(page, {
+          '#parent': { x: 0, y: 0, width: 180, height: 100 },
+          '#pink': { x: 0, y: 0, width: 60, height: 100 },
+          '#orange': { x: 60, y: 0, width: 60, height: 100 },
+          '#wheat': { x: 120, y: 0, width: 60, height: 100 },
+        });
       },
     );
     test('basic-style-combinator', async ({ page }, { title }) => {
@@ -655,27 +668,17 @@ test.describe('reactlynx3 tests', () => {
     });
     test('basic-page-container-layout', async ({ page }, { title }) => {
       await goto(page, title);
-      const target = page.locator('[part="page"]');
-      await expect(target).toHaveCSS('display', 'flex');
-      await expect(target).toHaveCSS('flex-direction', 'column');
-      await expect(target).toHaveCSS('flex-wrap', 'wrap');
-      const first = page.locator('#first');
-      const second = page.locator('#second');
-      await expect(first).toHaveCSS('flex-shrink', '0.5');
-      await expect(second).toHaveCSS('flex-shrink', '0.5');
-      const firstBox = await first.boundingBox();
-      const secondBox = await second.boundingBox();
-      expect(secondBox!.y).toBe(firstBox!.y + firstBox!.height);
-      expect(secondBox!.x).toBe(firstBox!.x);
-      await first.click();
-      await expect(target).toHaveCSS('flex-direction', 'row-reverse');
-      await expect(target).toHaveCSS('flex-wrap', 'nowrap');
-      await expect(target).toHaveCSS('justify-content', 'center');
-      for (const item of [first, second]) {
-        await expect(item).toHaveCSS('flex-shrink', '0');
-        await expect(item).toHaveCSS('flex-grow', '2');
-        await expect(item).toHaveCSS('align-self', 'start');
-      }
+      await expectBoxes(page, {
+        '#first': { x: 0, y: 0, width: 32, height: 16 },
+        '#second': { x: 0, y: 16, width: 32, height: 16 },
+      });
+      await page.locator('#first').click();
+      // A reversed linear row, whose two items share the width by weight.
+      const half = viewWidth(page) / 2;
+      await expectBoxes(page, {
+        '#first': { x: half, y: 0, width: half, height: 16 },
+        '#second': { x: 0, y: 0, width: half, height: 16 },
+      });
     });
     test('basic-useeffect-hydrate', async ({ page }, { title }) => {
       await goto(page, title);
@@ -1525,16 +1528,12 @@ test.describe('reactlynx3 tests', () => {
     test('api-get-path-info', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(500);
-      expect(await page.locator('#result').getAttribute('style')).toContain(
-        'green',
-      );
+      expect(await backgroundColorOf(page.locator('#result'))).toBe(GREEN);
     });
     test('api-getJSModule', async ({ page }, { title }) => {
       await goto(page, title);
       await wait(1000);
-      expect(await page.locator('#target').getAttribute('style')).toContain(
-        'pink',
-      );
+      expect(await backgroundColorOf(page.locator('#target'))).toBe(PINK);
     });
     test('api-requestAnimationFrame', async ({ page }, { title }) => {
       await goto(page, title);
@@ -2544,8 +2543,12 @@ test.describe('reactlynx3 tests', () => {
       async ({ page }, { title }) => {
         await goto(page, title);
         await wait(100);
-        const target = page.locator('#sub');
-        await expect(target).toHaveCSS('--lynx-display', 'linear'); // green
+        await expectBoxes(page, {
+          '#index': { x: 0, y: 0, width: 100, height: 100 },
+          '#sub': { x: 0, y: 0, width: 100, height: 100 },
+          '#first': { x: 0, y: 0, width: 20, height: 20 },
+          '#second': { x: 0, y: 20, width: 20, height: 20 },
+        });
       },
     );
     test(
@@ -2702,10 +2705,10 @@ test.describe('reactlynx3 tests', () => {
       const target = page.locator('#target');
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('green');
+      await expect(await backgroundColorOf(target)).toBe(GREEN);
       await target.click();
       await wait(100);
-      await expect(await target.getAttribute('style')).toContain('pink');
+      await expect(await backgroundColorOf(target)).toBe(PINK);
     });
 
     test(
@@ -2737,10 +2740,20 @@ test.describe('reactlynx3 tests', () => {
       test('lynx-view styles are included in its shadow root', async ({ page }) => {
         await goto(page, 'basic-element-lynx-view-not-auto');
         await wait(100);
-        const inShadowCSS = await getInShadowCSS(
-          page.locator('lynx-view'),
-        );
-        expect(inShadowCSS).toMatch(/:host\s*,\s*lynx-view\s*\{/);
+        // The view's own box in the page and the card's 100% view inside it.
+        const box = await page.locator('lynx-view').evaluate((view) => {
+          const { x, y, width, height } = view.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        expect(box).toEqual({ x: 0, y: 0, width: viewWidth(page), height: 0 });
+        await expectBoxes(page, {
+          'lynx-view [part="page"] > *': {
+            x: 0,
+            y: 0,
+            width: viewWidth(page),
+            height: 0,
+          },
+        });
       });
       test('basic-element-lynx-view-not-auto', async ({ page }, { title }) => {
         await goto(page, title);
@@ -2918,7 +2931,10 @@ test.describe('reactlynx3 tests', () => {
             focusOffset: number,
           ) =>
             inlineText.evaluate((inlineText, { anchorOffset, focusOffset }) => {
-              const textNode = inlineText.querySelector('raw-text')?.firstChild;
+              const textNode = document.createTreeWalker(
+                inlineText,
+                NodeFilter.SHOW_TEXT,
+              ).nextNode();
               if (!textNode) throw new Error('Missing inline text node');
               document.getSelection()?.setBaseAndExtent(
                 textNode,
@@ -3318,19 +3334,28 @@ test.describe('reactlynx3 tests', () => {
             xScrollable: boolean,
             yScrollable: boolean,
           ) => {
+            // Chrome 160 computes `clip` where Playwright's own browsers compute
+            // `hidden`.
+            const notScrollable = /^(hidden|clip)$/;
             const locator = page.locator(selector);
             await expect(locator).toHaveCSS(
-              'flex-direction',
-              layoutDirection === 'x' ? 'row' : 'column',
-            );
-            await expect(locator).toHaveCSS(
               'overflow-x',
-              xScrollable ? 'scroll' : 'hidden',
+              xScrollable ? 'scroll' : notScrollable,
             );
             await expect(locator).toHaveCSS(
               'overflow-y',
-              yScrollable ? 'scroll' : 'hidden',
+              yScrollable ? 'scroll' : notScrollable,
             );
+            // The view's two items are side by side or one below the other. Each
+            // try reads both boxes, since a font that loads late moves the view.
+            await expect(async () => {
+              const first = (await boxInView(page, `${selector} .first`))!;
+              const second = (await boxInView(page, `${selector} .second`))!;
+              expect(second.x - first.x)
+                .toBeCloseTo(layoutDirection === 'x' ? 20 : 0, 0);
+              expect(second.y - first.y)
+                .toBeCloseTo(layoutDirection === 'x' ? 0 : 20, 0);
+            }).toPass({ timeout: 5000 });
           };
 
           // horizontal layout(x), only when scroll-x is explicitly set as true
@@ -3371,24 +3396,9 @@ test.describe('reactlynx3 tests', () => {
             yDistance: -100,
           });
           await wait(100);
-          const eventDetails = await page.evaluate(() => {
-            const event = JSON.parse(
-              document.querySelector('lynx-view')!.shadowRoot!.querySelector(
-                '#result>raw-text',
-              )!.innerHTML,
-            );
-            const { scrollTop, scrollLeft, scrollHeight, scrollWidth } =
-              event.detail;
-            return {
-              type: event.type,
-              detail: {
-                scrollTop,
-                scrollLeft,
-                scrollHeight,
-                scrollWidth,
-              },
-            };
-          });
+          const eventDetails = JSON.parse(
+            (await page.locator('#result').textContent())!,
+          );
           expect(eventDetails.type).toBe('scroll');
           expect(eventDetails.detail.scrollTop).not.toBe(undefined);
           expect(eventDetails.detail.scrollLeft).not.toBe(undefined);
@@ -3410,24 +3420,9 @@ test.describe('reactlynx3 tests', () => {
             )!.scrollTop = 200;
           });
           await wait(200);
-          const eventDetails = await page.evaluate(() => {
-            const event = JSON.parse(
-              document.querySelector('lynx-view')!.shadowRoot!.querySelector(
-                '#result>raw-text',
-              )!.innerHTML,
-            );
-            const { scrollTop, scrollLeft, scrollHeight, scrollWidth } =
-              event.detail;
-            return {
-              type: event.type,
-              detail: {
-                scrollTop,
-                scrollLeft,
-                scrollHeight,
-                scrollWidth,
-              },
-            };
-          });
+          const eventDetails = JSON.parse(
+            (await page.locator('#result').textContent())!,
+          );
           expect(eventDetails.type).toBe('scrollend');
           expect(eventDetails.detail.scrollTop).not.toBe(undefined);
           expect(eventDetails.detail.scrollLeft).not.toBe(undefined);
@@ -3458,24 +3453,9 @@ test.describe('reactlynx3 tests', () => {
           yDistance: 200,
         });
         await wait(600);
-        const eventDetails = await page.evaluate(() => {
-          const event = JSON.parse(
-            document.querySelector('lynx-view')!.shadowRoot!.querySelector(
-              '#result>raw-text',
-            )!.innerHTML,
-          );
-          const { scrollTop, scrollLeft, scrollHeight, scrollWidth } =
-            event.detail;
-          return {
-            type: event.type,
-            detail: {
-              scrollTop,
-              scrollLeft,
-              scrollHeight,
-              scrollWidth,
-            },
-          };
-        });
+        const eventDetails = JSON.parse(
+          (await page.locator('#result').textContent())!,
+        );
         expect(eventDetails.type).toBe('scrolltoupper');
         expect(eventDetails.detail.scrollTop).not.toBe(undefined);
         expect(eventDetails.detail.scrollLeft).not.toBe(undefined);
@@ -3505,24 +3485,9 @@ test.describe('reactlynx3 tests', () => {
           yDistance: -450,
         });
         await wait(100);
-        const eventDetails = await page.evaluate(() => {
-          const event = JSON.parse(
-            document.querySelector('lynx-view')!.shadowRoot!.querySelector(
-              '#result>raw-text',
-            )!.innerHTML,
-          );
-          const { scrollTop, scrollLeft, scrollHeight, scrollWidth } =
-            event.detail;
-          return {
-            type: event.type,
-            detail: {
-              scrollTop,
-              scrollLeft,
-              scrollHeight,
-              scrollWidth,
-            },
-          };
-        });
+        const eventDetails = JSON.parse(
+          (await page.locator('#result').textContent())!,
+        );
         expect(eventDetails.type).toBe('scrolltolower');
         expect(eventDetails.detail.scrollTop).not.toBe(undefined);
         expect(eventDetails.detail.scrollLeft).not.toBe(undefined);
@@ -5789,12 +5754,16 @@ test.describe('reactlynx3 tests', () => {
     });
     test('basic-flex-nested-linear-setting', async ({ page }, { title }) => {
       await goto(page, title);
-      const parent = page.locator('#parent');
-      const child = page.locator('#child');
-      await expect(parent).toHaveCSS('justify-content', 'space-between');
-      await expect(parent).toHaveCSS('flex-direction', 'column');
-      await expect(parent).toHaveCSS('flex-wrap', 'wrap');
-      await expect(child).toHaveCSS('justify-content', 'space-between');
+      await expectBoxes(page, {
+        '#parent': { x: 0, y: 0, width: viewWidth(page), height: 200 },
+        '#child': { x: 0, y: 0, width: 100, height: 100 },
+        // The flex column has its own space-between, and wraps.
+        '#sibling': { x: 0, y: 150, width: 100, height: 50 },
+        '#wrapped': { x: viewWidth(page) / 2, y: 0, width: 100, height: 100 },
+        // The linear column has `linear-gravity: space-between`.
+        '#first': { x: 0, y: 0, width: 20, height: 20 },
+        '#second': { x: 0, y: 80, width: 20, height: 20 },
+      });
     });
     test('basic-flex-with-overflow', async ({ page }, { title }) => {
       await goto(page, title);

@@ -3,5 +3,10 @@
 // LICENSE file in the root directory of this source tree.
 import './sub.css';
 export function Sub() {
-  return <view id='sub' class='basic linear' />;
+  return (
+    <view id='sub' class='basic linear'>
+      <view id='first' style={{ width: '20px', height: '20px' }} />
+      <view id='second' style={{ width: '20px', height: '20px' }} />
+    </view>
+  );
 }
