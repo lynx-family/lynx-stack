@@ -82,24 +82,20 @@ export const makeSyncThen = function<T>(result: T): Promise<T>['then'] {
 
 export type LazyBundleMode = 'sync' | 'async';
 
-function getSectionMap(bundleName: string) {
-  return lynx.getCustomSectionSync(SECTION_MAP_KEY, bundleName) as { [SECTION_BACKGROUND]: string } | null;
-}
-
 // loadScript a background section with `globalThis.globDynamicComponentEntry`
 // set to `entry` (restored after). The bundle's wrapper reads it once as
 // `g.globDynamicComponentEntry || '__Card__'`, so without this its modules — and
 // any nested `import()` it triggers — would resolve against the caller's host.
-function loadBackgroundBundle<T>(
-  bundleName: string,
-  entry: string,
-  sectionMap = getSectionMap(bundleName),
-): T {
+function loadBackgroundBundle<T>(bundleName: string, entry: string): T {
   const g = globalThis as { globDynamicComponentEntry?: string | undefined };
   const previous = g.globDynamicComponentEntry;
   g.globDynamicComponentEntry = entry;
   try {
-    return lynx.loadScript<T>(sectionMap![SECTION_BACKGROUND], { bundleName });
+    const sectionMap = lynx.getCustomSectionSync(
+      SECTION_MAP_KEY,
+      bundleName,
+    ) as Record<string, string>;
+    return lynx.loadScript<T>(sectionMap[SECTION_BACKGROUND]!, { bundleName });
   } finally {
     g.globDynamicComponentEntry = previous;
   }
@@ -251,10 +247,8 @@ export const loadLazyBundle: <
         r.then = makeSyncThen(cached as T);
         return r;
       }
-      try {
-        let bundleName = source;
-        let sectionMap;
-        if (mode === 'sync') {
+      if (mode === 'sync') {
+        try {
           const response = lynx.fetchBundle(source, {}).wait(
             LYNX_LAZY_SYNC_TIMEOUT_SECONDS,
           );
@@ -264,14 +258,7 @@ export const loadLazyBundle: <
             e.cause = JSON.stringify(response);
             return Promise.reject(e);
           }
-          bundleName = response.url;
-        } else if (mode === 'async') {
-          // A second fetch can resolve after hydration. Only a bundle that
-          // isn't available yet needs the asynchronous fetch below.
-          sectionMap = getSectionMap(source);
-        }
-        if (mode === 'sync' || sectionMap) {
-          const result = loadBackgroundBundle<T>(bundleName, source, sectionMap);
+          const result = loadBackgroundBundle<T>(response.url, source);
           // Native availability does not guarantee that the main-thread
           // snapshots were registered. Queue preparation before any patches.
           lynx.getNativeApp().callLepusMethod(
@@ -283,13 +270,16 @@ export const loadLazyBundle: <
           const r: Promise<T> = Promise.resolve(result);
           r.then = makeSyncThen(result);
           return r;
+        } catch (e) {
+          return Promise.reject(e instanceof Error ? e : new Error(String(e)));
         }
-      } catch (e) {
-        return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       }
 
-      // async (default)
-      return new Promise<T>((resolve, reject) => {
+      // An explicit async import can participate in hydration only when the
+      // native response arrives before handler.then returns.
+      let inline = mode === 'async';
+      let inlineResult: T | undefined;
+      const pending = new Promise<T>((resolve, reject) => {
         let handler;
         try {
           handler = lynx.fetchBundle(source, {});
@@ -312,25 +302,32 @@ export const loadLazyBundle: <
             reject(e instanceof Error ? e : new Error(String(e)));
             return;
           }
-          // Bundle is now in native cache, so MT's `.then` fires sync and
-          // the whole prepare runs synchronously inside `Call`, meaning the
-          // cb fires only after MT snapshots are registered.
+          const finish = () => {
+            fetchBundleBgCache.set(source, btsResult);
+            resolve(btsResult);
+          };
           try {
+            // As in sync mode, queue preparation before any patches on an
+            // inline hit. A late response still waits for preparation.
             lynx.getNativeApp().callLepusMethod(
               PREPARE_LAZY_BUNDLE_MTS,
               { url: source, host },
-              () => {
-                // Fully loaded and MT-prepared — cache so repeat loads skip
-                // the fetch / background eval / MT prepare above.
-                fetchBundleBgCache.set(source, btsResult);
-                resolve(btsResult);
-              },
+              inline ? () => {} : finish,
             );
+            if (inline) {
+              inlineResult = btsResult;
+              finish();
+            }
           } catch (e) {
             reject(e instanceof Error ? e : new Error(String(e)));
           }
         });
       });
+      inline = false;
+      if (inlineResult !== undefined) {
+        pending.then = makeSyncThen(inlineResult);
+      }
+      return pending;
     }
 
     throw new Error('unreachable');

@@ -522,89 +522,76 @@ describe('loadLazyBundle (FetchBundle) — background async (cb-as-readiness)', 
       });
   });
 
-  test('explicit async reuses an available background section before hydration', async () => {
+  test('explicit async renders an inline fetch response before hydration', async () => {
+    thenMock.mockImplementationOnce(cb => cb({ code: 0, url: 'resolved' }));
     getCustomSectionSync.mockReturnValueOnce({ background: 'background.cafebabe' });
     loadScript.mockReturnValueOnce({ default: 'BG' });
     const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
     const render = vi.fn();
 
-    loadLazyBundle('foo', 'async', 'host').then(render);
+    loadLazyBundle('foo', 'async', 'host').then(mod => mod).then(render);
     expect(render).toHaveBeenCalledWith({ default: 'BG' });
-    expect(getCustomSectionSync).toHaveBeenCalledWith('__sectionMap', 'foo');
+    expect(getCustomSectionSync).toHaveBeenCalledWith('__sectionMap', 'resolved');
     expect(getCustomSectionSync).toHaveBeenCalledTimes(1);
-    expect(loadScript).toHaveBeenCalledWith('background.cafebabe', { bundleName: 'foo' });
+    expect(loadScript).toHaveBeenCalledWith('background.cafebabe', { bundleName: 'resolved' });
     expect(callLepusMethod).toHaveBeenCalledWith(
       'rLynxPrepareLazyBundleMTS',
       { url: 'foo', host: 'host' },
       expect.any(Function),
     );
+    expect(callLepusMethod.mock.invocationCallOrder[0]).toBeLessThan(render.mock.invocationCallOrder[0]);
 
     loadLazyBundle('foo', 'async', 'host').then(render);
     expect(render).toHaveBeenCalledTimes(2);
     expect(loadScript).toHaveBeenCalledTimes(1);
     expect(callLepusMethod).toHaveBeenCalledTimes(1);
-    expect(fetchBundle).not.toHaveBeenCalled();
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
   });
 
-  test('a cached async script error rejects without fetching again', async () => {
-    const error = new Error('script failed');
-    loadScript.mockImplementationOnce(() => {
+  test.each(['section', 'script', 'prepare'])('an inline %s error rejects without fetching again', async stage => {
+    const error = new Error(stage + ' failed');
+    thenMock.mockImplementationOnce(cb => cb({ code: 0, url: 'resolved' }));
+    loadScript.mockReturnValue({ default: 'BG' });
+    const trigger = stage === 'section' ? getCustomSectionSync : stage === 'script' ? loadScript : callLepusMethod;
+    trigger.mockImplementationOnce(() => {
       throw error;
     });
     const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
 
     await expect(loadLazyBundle('foo', 'async')).rejects.toBe(error);
-    expect(fetchBundle).not.toHaveBeenCalled();
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    if (stage !== 'prepare') {
+      expect(callLepusMethod).not.toHaveBeenCalled();
+    }
+  });
+
+  test('an inline response error rejects without looking up a background section', async () => {
+    thenMock.mockImplementationOnce(cb => cb({ code: 1, url: 'foo' }));
+    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
+
+    await expect(loadLazyBundle('foo', 'async')).rejects.toThrow('Lazy bundle load failed');
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
+    expect(getCustomSectionSync).not.toHaveBeenCalled();
     expect(callLepusMethod).not.toHaveBeenCalled();
   });
 
-  test('a section map read error rejects without fetching', async () => {
-    const error = new Error('failed to read section map');
-    getCustomSectionSync.mockImplementationOnce(() => {
-      throw error;
-    });
+  test('explicit async waits for prepare on a late fetch response', async () => {
+    loadScript.mockReturnValueOnce({ default: 'BG' });
     const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
-
-    const promise = loadLazyBundle('foo', 'async');
-    expect(fetchBundle).not.toHaveBeenCalled();
-    await expect(promise).rejects.toBe(error);
+    const render = vi.fn();
+    const promise = loadLazyBundle('foo', 'async').then(render);
+    expect(fetchBundle).toHaveBeenCalledWith('foo', {});
+    expect(getCustomSectionSync).not.toHaveBeenCalled();
     expect(loadScript).not.toHaveBeenCalled();
+    thenMock.mock.calls[0][0]({ code: 0, url: 'resolved' });
+    expect(loadScript).toHaveBeenCalledWith('background', { bundleName: 'resolved' });
+    await Promise.resolve();
+    expect(render).not.toHaveBeenCalled();
+    callLepusMethod.mock.calls[0][2]();
+    await promise;
+    expect(render).toHaveBeenCalledWith({ default: 'BG' });
+    expect(fetchBundle).toHaveBeenCalledTimes(1);
   });
-
-  test('a malformed section map does not trigger a second fetch', async () => {
-    getCustomSectionSync.mockReturnValueOnce({});
-    const error = new TypeError('invalid script key');
-    loadScript.mockImplementationOnce(() => {
-      throw error;
-    });
-    const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
-
-    const promise = loadLazyBundle('foo', 'async');
-    expect(fetchBundle).not.toHaveBeenCalled();
-    await expect(promise).rejects.toBe(error);
-    expect(callLepusMethod).not.toHaveBeenCalled();
-  });
-
-  test.each([null, undefined])(
-    'explicit async waits for prepare on a section map miss (%s)',
-    async (sectionMap) => {
-      getCustomSectionSync.mockReturnValueOnce(sectionMap);
-      loadScript.mockReturnValueOnce({ default: 'BG' });
-      const { loadLazyBundle } = await import('../../../src/core/lynx/lazy-bundle');
-      const render = vi.fn();
-      const promise = loadLazyBundle('foo', 'async').then(render);
-
-      expect(fetchBundle).toHaveBeenCalledWith('foo', {});
-      expect(loadScript).not.toHaveBeenCalled();
-      thenMock.mock.calls[0][0]({ code: 0, url: 'resolved' });
-      expect(loadScript).toHaveBeenCalledWith('background', { bundleName: 'resolved' });
-      await Promise.resolve();
-      expect(render).not.toHaveBeenCalled();
-      callLepusMethod.mock.calls[0][2]();
-      await promise;
-      expect(render).toHaveBeenCalledWith({ default: 'BG' });
-    },
-  );
 
   test('happy path: .then → loadScript → callLepusMethod → cb resolves', async () => {
     thenMock.mockImplementationOnce((cb) => cb({ code: 0, url: 'u' }));
