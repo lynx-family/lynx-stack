@@ -42,33 +42,40 @@ describe('validateLynxXMLPage', () => {
       success: false,
       message: 'invalid TemplateBundle XML at offset '
         + source.indexOf('custom') + ': unsupported attribute',
+      offset: source.indexOf('custom'),
     });
 
     for (
-      const [invalidSource, expected] of [
+      const [invalidSource, expected, marker] of [
         [
           '<lynx engine-version="4.2"><page><view>bare</view></page></lynx>',
           'must be wrapped in \'<text>\'',
+          'bare',
         ],
         [
           '<lynx engine-version="4.2"><page><list /></page></lynx>',
           '\'<list>\' is not supported in static \'<page>\' markup',
+          '<list />',
         ],
         [
           '<lynx engine-version="4.2"><page id="a" ID="b" /></lynx>',
           'duplicate attribute \'ID\'',
+          'ID="b"',
         ],
         [
           '<lynx engine-version="4.2"><page class /></lynx>',
           'attribute \'class\' requires a value',
+          'class',
         ],
         [
           '<lynx engine-version="4.2"><page onclick="run()" /></lynx>',
           'attribute \'onclick\' is not supported',
+          'onclick',
         ],
         [
           '<lynx engine-version="4.2"><page><text><raw-text text="a">b</raw-text></text></page></lynx>',
           'cannot specify both \'text\' attribute and text content',
+          '<raw-text',
         ],
       ] as const
     ) {
@@ -80,6 +87,7 @@ describe('validateLynxXMLPage', () => {
       expect(result.success).toBe(false);
       if (result.success) throw new Error('Expected validation failure');
       expect(result.message).toContain(expected);
+      expect(result.offset).toBe(invalidSource.indexOf(marker));
     }
   });
 });

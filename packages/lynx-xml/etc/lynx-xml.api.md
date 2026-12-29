@@ -117,10 +117,19 @@ export interface LynxXMLResourceDocument {
     config?: Record<string, unknown>;
     engineVersion: string;
     page?: LynxXMLElementNode;
+    resourceLocations: LynxXMLResourceLocation[];
     resources: LynxXMLResource[];
     rootOpenTagEndOffset: number;
     rootOpenTagOffset: number;
     success: true;
+}
+
+// @public
+export interface LynxXMLResourceLocation {
+    contentEnd: number;
+    contentStart: number;
+    endOffset: number;
+    offset: number;
 }
 
 // @public
@@ -159,6 +168,7 @@ export type ValidateLynxXMLPageResult = {
 } | {
     success: false;
     message: string;
+    offset: number;
 };
 
 ```

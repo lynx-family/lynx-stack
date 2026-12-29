@@ -8,28 +8,35 @@ const asciiWhitespaceOnly = /^[ \t\n\r\f]*$/;
 const nativeEventHandlerAttribute = /^on[a-z]+$/;
 const textContainers = new Set(['text', 'inline-text']);
 
-function formatError(offset: number, message: string): string {
-  return `invalid TemplateBundle XML at offset ${offset}: ${message}`;
+function fail(
+  offset: number,
+  message: string,
+): { success: false; message: string; offset: number } {
+  return {
+    success: false,
+    message: `invalid TemplateBundle XML at offset ${offset}: ${message}`,
+    offset,
+  };
 }
 
 function validateAttributes(
   attributes: LynxXMLAttribute[],
   isPage: boolean,
   validateAttribute?: (name: string, isPage: boolean) => string | undefined,
-): string | undefined {
+): { success: false; message: string; offset: number } | undefined {
   const seenLowerNames = new Set<string>();
   for (const attr of attributes) {
     const lowerName = attr.name.toLowerCase();
     if (seenLowerNames.has(lowerName)) {
-      return formatError(attr.offset, `duplicate attribute '${attr.name}'`);
+      return fail(attr.offset, `duplicate attribute '${attr.name}'`);
     }
     seenLowerNames.add(lowerName);
 
     const error = validateAttribute?.(attr.name, isPage);
-    if (error !== undefined) return formatError(attr.offset, error);
+    if (error !== undefined) return fail(attr.offset, error);
 
     if (nativeEventHandlerAttribute.test(lowerName)) {
-      return formatError(
+      return fail(
         attr.offset,
         `attribute '${attr.name}' is not supported; attach events in '<script thread="main">'`,
       );
@@ -39,7 +46,7 @@ function validateAttributes(
       (lowerName === 'id' || lowerName === 'class' || lowerName === 'style')
       && !attr.hasValue
     ) {
-      return formatError(
+      return fail(
         attr.offset,
         `attribute '${attr.name}' requires a value`,
       );
@@ -55,7 +62,7 @@ function validateAttributes(
  */
 export type ValidateLynxXMLPageResult =
   | { success: true }
-  | { success: false; message: string };
+  | { success: false; message: string; offset: number };
 
 interface ValidateFrame {
   node: LynxXMLElementNode;
@@ -80,7 +87,7 @@ export function validateLynxXMLPage(
     validateAttribute,
   );
   if (pageAttrError !== undefined) {
-    return { success: false, message: pageAttrError };
+    return pageAttrError;
   }
 
   const stack: ValidateFrame[] = [{ node: page, childIndex: 0 }];
@@ -97,70 +104,52 @@ export function validateLynxXMLPage(
 
     if (child.type === 'text') {
       if (!allowText && !asciiWhitespaceOnly.test(child.value)) {
-        return {
-          success: false,
-          message: formatError(
-            child.offset,
-            `text content inside '<${frame.node.tag}>' must be wrapped in '<text>'`,
-          ),
-        };
+        return fail(
+          child.offset,
+          `text content inside '<${frame.node.tag}>' must be wrapped in '<text>'`,
+        );
       }
       continue;
     }
 
     if (child.tag === 'list' || child.tag === 'x-list') {
-      return {
-        success: false,
-        message: formatError(
-          child.offset,
-          `'<${child.tag}>' is not supported in static '<page>' markup`,
-        ),
-      };
+      return fail(
+        child.offset,
+        `'<${child.tag}>' is not supported in static '<page>' markup`,
+      );
     }
 
     if (child.tag === 'raw-text') {
       if (!allowText) {
-        return {
-          success: false,
-          message: formatError(
-            child.offset,
-            '\'<raw-text>\' must be placed inside \'<text>\'',
-          ),
-        };
+        return fail(
+          child.offset,
+          '\'<raw-text>\' must be placed inside \'<text>\'',
+        );
       }
       const textAttr = child.attributes.find(
         (attr) => attr.name.toLowerCase() === 'text',
       );
       if (textAttr && !textAttr.hasValue) {
-        return {
-          success: false,
-          message: formatError(
-            textAttr.offset,
-            `attribute '${textAttr.name}' requires a value`,
-          ),
-        };
+        return fail(
+          textAttr.offset,
+          `attribute '${textAttr.name}' requires a value`,
+        );
       }
       let childTextLength = 0;
       for (const grandChild of child.children) {
         if (grandChild.type === 'element') {
-          return {
-            success: false,
-            message: formatError(
-              grandChild.offset,
-              '\'<raw-text>\' cannot contain child elements',
-            ),
-          };
+          return fail(
+            grandChild.offset,
+            '\'<raw-text>\' cannot contain child elements',
+          );
         }
         childTextLength += grandChild.value.length;
       }
       if (textAttr && childTextLength > 0) {
-        return {
-          success: false,
-          message: formatError(
-            child.offset,
-            '\'<raw-text>\' cannot specify both \'text\' attribute and text content',
-          ),
-        };
+        return fail(
+          child.offset,
+          '\'<raw-text>\' cannot specify both \'text\' attribute and text content',
+        );
       }
       const rawAttrError = validateAttributes(
         child.attributes,
@@ -168,7 +157,7 @@ export function validateLynxXMLPage(
         validateAttribute,
       );
       if (rawAttrError !== undefined) {
-        return { success: false, message: rawAttrError };
+        return rawAttrError;
       }
       continue;
     }
@@ -179,7 +168,7 @@ export function validateLynxXMLPage(
       validateAttribute,
     );
     if (attrError !== undefined) {
-      return { success: false, message: attrError };
+      return attrError;
     }
     stack.push({ node: child, childIndex: 0 });
   }

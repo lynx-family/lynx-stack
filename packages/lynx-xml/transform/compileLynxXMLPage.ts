@@ -142,7 +142,9 @@ export function compileLynxXMLPage(
   if (preservePage) {
     if (doc.page) {
       const validated = validateLynxXMLPage(doc.page);
-      if (!validated.success) return validated;
+      if (!validated.success) {
+        return { success: false, message: validated.message };
+      }
     }
     if (!mergeResources) return { success: true, xml: source };
   } else if (doc.page) {

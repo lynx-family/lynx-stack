@@ -36,6 +36,7 @@ export type {
   LynxXMLParseSuccessBase,
   LynxXMLResource,
   LynxXMLResourceDocument,
+  LynxXMLResourceLocation,
   LynxXMLTextNode,
 } from './parseLynxXML.js';
 export { validateLynxXMLPage } from './validateLynxXMLPage.js';
