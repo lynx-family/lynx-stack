@@ -28,7 +28,10 @@ export default defineConfig<RuntimeOptions>({
   projects: [
     ...commonProjects.map((project) => ({
       ...project,
-      testIgnore: '**/cdp-web-core-wasm.spec.ts',
+      testIgnore: [
+        '**/cdp-web-core-wasm.spec.ts',
+        '**/web-core-wasm-pending.spec.ts',
+      ],
       ...(project.name === 'chromium' && {
         use: {
           ...chromium,
