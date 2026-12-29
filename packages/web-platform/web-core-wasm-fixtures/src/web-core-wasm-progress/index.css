@@ -1,0 +1,60 @@
+.swiper {
+  width: 300px;
+  height: 100px;
+}
+
+.list {
+  width: 300px;
+  height: 200px;
+}
+
+.row {
+  width: 300px;
+  height: 100px;
+  flex-shrink: 0;
+}
+
+.turn {
+  height: 80px;
+  scroll-snap-align: start;
+  animation: progress-turn linear both;
+  animation-timeline: view();
+}
+
+.stick {
+  height: 40px;
+  position: sticky;
+  top: 20px;
+  animation: progress-turn linear both;
+  animation-timeline: view();
+}
+
+.reveal {
+  animation: progress-reveal linear both;
+  animation-timeline: scroll();
+}
+
+.ticking {
+  animation: progress-turn linear both, progress-reveal 1s linear infinite;
+  animation-timeline:
+    view(),
+    auto;
+}
+
+@keyframes progress-turn {
+  from {
+    transform: translateX(0px) rotate(0deg);
+  }
+  to {
+    transform: translateX(100px) rotate(90deg);
+  }
+}
+
+@keyframes progress-reveal {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}

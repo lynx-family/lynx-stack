@@ -1,0 +1,97 @@
+/* The page `packages/web-platform/web-core-wasm/scripts/runtime-check.ts` compares with
+   the engine's own numbers: one card of nested boxes, a wrapping text with
+   an inline text and an inline view, a picture, a scroll-view with more
+   rows than fit, and two fixed boxes. */
+page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background-color: rgb(244, 244, 248);
+}
+view, scroll-view {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.card {
+  margin: 8px;
+  padding: 10px;
+  border: 2px solid rgb(51, 85, 170);
+  border-radius: 12px;
+  background-color: rgb(255, 255, 255);
+}
+.button {
+  width: 160px;
+  height: 40px;
+  padding: 8px;
+  border-radius: 8px;
+  background-color: rgb(51, 85, 170);
+}
+.button.active {
+  background-color: rgb(204, 51, 85);
+}
+.badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: rgb(255, 204, 0);
+}
+.body {
+  margin-top: 8px;
+  width: 220px;
+  height: 96px;
+  font-family: "Noto Sans SC";
+  font-size: 16px;
+  color: rgb(34, 34, 34);
+}
+.strong {
+  font-size: 20px;
+  color: rgb(51, 85, 170);
+}
+.dot {
+  width: 12px;
+  height: 12px;
+  background-color: rgb(0, 160, 120);
+}
+.picture {
+  margin-top: 8px;
+  width: 48px;
+  height: 32px;
+  border-radius: 4px;
+}
+.list {
+  margin-top: 8px;
+  width: 200px;
+  height: 80px;
+  border: 1px solid rgb(160, 160, 160);
+}
+.row {
+  width: 180px;
+  height: 30px;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+  background-color: rgb(220, 230, 245);
+}
+.fixed {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  width: 40px;
+  height: 24px;
+  background-color: rgb(204, 221, 238);
+}
+.contained {
+  margin-top: 8px;
+  width: 60px;
+  height: 30px;
+  contain: paint;
+  background-color: rgb(240, 240, 240);
+}
+.pinned {
+  position: fixed;
+  left: 5px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  background-color: rgb(204, 51, 85);
+}
