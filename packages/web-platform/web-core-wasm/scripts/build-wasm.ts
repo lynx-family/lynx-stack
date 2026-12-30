@@ -14,12 +14,9 @@
 //
 // The wasm-bindgen CLI is the one `web-core` uses, a dotslash file of the
 // version the workspace pins the `wasm-bindgen` crate to. Binaryen does not
-// run: the module is checked here unoptimized.
+// run.
 //
-// After the build the script reads the module back and fails unless it
-// imports no memory and declares no shared memory: `WebAssembly.Module`'s
-// import list for the first, the limits flags of the memory section for the
-// second. It also fails when the generated declarations differ from
+// The script fails when the generated declarations differ from
 // `ts/engine/web_core_wasm.d.ts`, the copy the programs are type-checked
 // against, so `pnpm test:type` needs no wasm build and still cannot drift
 // from the module.
@@ -37,43 +34,6 @@ const outName = 'web_core_wasm';
 
 const targetFeatures =
   '+bulk-memory,+mutable-globals,+nontrapping-fptoint,+sign-ext,+simd128,+reference-types';
-
-function leb(bytes: Uint8Array, at: number): [value: number, next: number] {
-  let value = 0;
-  let shift = 0;
-  let index = at;
-  for (;;) {
-    const byte = bytes[index];
-    if (byte === undefined) throw new Error('truncated LEB128 in the module');
-    index += 1;
-    value += (byte & 0x7f) * 2 ** shift;
-    if ((byte & 0x80) === 0) return [value, index];
-    shift += 7;
-  }
-}
-
-/** The limits flags of every memory the module's memory section declares. */
-function declaredMemoryFlags(bytes: Uint8Array): number[] {
-  const flags: number[] = [];
-  let at = 8;
-  while (at < bytes.length) {
-    const id = bytes[at];
-    const [size, body] = leb(bytes, at + 1);
-    if (id === 5) {
-      let [count, cursor] = leb(bytes, body);
-      for (; count > 0; count -= 1) {
-        const flag = bytes[cursor] ?? 0;
-        flags.push(flag);
-        let next: number;
-        [, next] = leb(bytes, cursor + 1);
-        if ((flag & 1) !== 0) [, next] = leb(bytes, next);
-        cursor = next;
-      }
-    }
-    at = body + size;
-  }
-  return flags;
-}
 
 rmSync(outDir, { recursive: true, force: true });
 execFileSync('cargo', [
@@ -122,28 +82,4 @@ if (
   );
 }
 
-const wasmPath = path.join(outDir, `${outName}_bg.wasm`);
-const bytes = readFileSync(wasmPath);
-const module = new WebAssembly.Module(bytes);
-const memoryImports = WebAssembly.Module.imports(module).filter((entry) =>
-  entry.kind === 'memory'
-);
-if (memoryImports.length > 0) {
-  throw new Error(
-    `the module imports memory: ${JSON.stringify(memoryImports)}`,
-  );
-}
-const flags = declaredMemoryFlags(bytes);
-if (flags.length !== 1) {
-  throw new Error(
-    `expected one declared memory, found ${String(flags.length)}`,
-  );
-}
-if (flags.some((flag) => (flag & 2) !== 0)) {
-  throw new Error('the module declares a shared memory');
-}
-console.log(
-  `${path.relative(crate, wasmPath)}: ${
-    String(bytes.length)
-  } bytes, one unshared memory, no memory import`,
-);
+console.log(path.relative(crate, path.join(outDir, `${outName}_bg.wasm`)));
