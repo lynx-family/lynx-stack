@@ -2,22 +2,23 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 
-import { beforeAll, describe, expect, it, rstest } from '@rstest/core';
-import * as eventTarget from '../../ts/builtins/event-target.ts';
-rstest.mockRequire('web-core-wasm:event-target', () => eventTarget);
-import type { ContextEvent } from '../../ts/builtins/cross-thread-context.ts';
-import type * as contextModule from '../../ts/builtins/cross-thread-context.ts';
-let createCrossThreadContext: typeof contextModule.createCrossThreadContext;
-beforeAll(async () => {
-  ({ createCrossThreadContext } = await import(
-    '../../ts/builtins/cross-thread-context.ts'
-  ));
-});
+import { describe, expect, it } from '@rstest/core';
+import {
+  type ContextEvent,
+  createCrossThreadContexts,
+} from '../../ts/builtins/cross-thread-context.ts';
+import {
+  createEventTargets,
+  type Event,
+} from '../../ts/builtins/event-target.ts';
+
+const eventTarget = createEventTargets();
+const { createCrossThreadContext } = createCrossThreadContexts(eventTarget);
 
 describe('EventTarget listener isolation', () => {
   it('defaults every event type to passive while preserving explicit opt-out and identity', () => {
     const target = new eventTarget.EventTarget();
-    const cancel = (event: eventTarget.Event) => event.preventDefault();
+    const cancel = (event: Event) => event.preventDefault();
     for (
       const options of [undefined, false, true, {}, { passive: true }, {
         passive: undefined,
@@ -55,10 +56,10 @@ describe('EventTarget listener isolation', () => {
     const seen: boolean[] = [];
     target.addEventListener(
       'inner',
-      (e: eventTarget.Event) => e.preventDefault(),
+      (e: Event) => e.preventDefault(),
       { passive: false },
     );
-    target.addEventListener('outer', (e: eventTarget.Event) => {
+    target.addEventListener('outer', (e: Event) => {
       seen.push(
         target.dispatchEvent(
           new eventTarget.Event('inner', { cancelable: true }),
@@ -70,12 +71,12 @@ describe('EventTarget listener isolation', () => {
     }, { once: true });
     target.addEventListener(
       'outer',
-      (e: eventTarget.Event) => e.preventDefault(),
+      (e: Event) => e.preventDefault(),
       { passive: false, once: true },
     );
     target.addEventListener(
       'outer',
-      (e: eventTarget.Event) => e.preventDefault(),
+      (e: Event) => e.preventDefault(),
     );
     expect(
       target.dispatchEvent(

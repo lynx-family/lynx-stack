@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:diagnostics` over a recording stand-in for the two host
+// `diagnostics.ts` over a recording stand-in for the two host
 // members every realm's host has.
 //
 // What is pinned here is what the module decides: the text a value prints
@@ -10,9 +10,11 @@
 // reports at. Which realm the host names in the event, and that no other
 // realm relays it, is the host's.
 
-import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
+import { beforeEach, describe, expect, it } from '@rstest/core';
 
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+import { createDiagnostics, printable } from '../../ts/builtins/diagnostics.ts';
+
+const { console, reportError } = createDiagnostics({
   reportScriptError: (level: string, error: unknown): undefined => {
     host.reported.push([level, error]);
     return undefined;
@@ -21,13 +23,7 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
     host.logged.push([level, message]);
     return undefined;
   },
-}));
-
-import {
-  console,
-  printable,
-  reportError,
-} from '../../ts/builtins/diagnostics.ts';
+});
 
 /** Every pair of arguments each member was handed, in order. */
 const host = {

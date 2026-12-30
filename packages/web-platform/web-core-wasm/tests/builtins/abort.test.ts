@@ -2,36 +2,32 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Behavior tests for `web-core-wasm:abort` over the real
-// `web-core-wasm:event-target` and a stand-in `web-core-wasm:timers` whose
+// Behavior tests for `abort.ts` over the real
+// `event-target.ts` and a stand-in `timers.ts` whose
 // tasks the test runs by hand.
 
+import { afterAll, afterEach, describe, expect, it } from '@rstest/core';
+import { createAbort } from '../../ts/builtins/abort.ts';
 import {
-  afterAll,
-  afterEach,
-  describe,
-  expect,
-  it,
-  rstest,
-} from '@rstest/core';
-import * as eventTarget from '../../ts/builtins/event-target.ts';
+  abortState,
+  createEventTargets,
+  type Event,
+  hasEventListener,
+} from '../../ts/builtins/event-target.ts';
 
-rstest.mockRequire('web-core-wasm:event-target', () => eventTarget);
-rstest.mockRequire('web-core-wasm:timers', () => ({
-  runAfter: (delay: number, task: () => void): undefined => {
-    timers.push({ delay, task });
-    return undefined;
-  },
-}));
+const eventTarget = createEventTargets();
 
-// Node has both globals; the module replaces them, and they are put back for
+// Node has both globals; `createAbort` replaces them, and they are put back for
 // the test runner after this file.
 const nodeGlobals = ['AbortController', 'AbortSignal'].map(
   (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
 );
-const { AbortController, AbortSignal } = await import(
-  '../../ts/builtins/abort.ts'
-);
+const { AbortController, AbortSignal } = createAbort(globalThis, eventTarget, {
+  runAfter: (delay: number, task: () => void): undefined => {
+    timers.push({ delay, task });
+    return undefined;
+  },
+});
 afterAll(() => {
   for (const [name, descriptor] of nodeGlobals) {
     if (descriptor !== undefined) {
@@ -93,7 +89,7 @@ describe('AbortController', () => {
     const controller = new AbortController();
     const { signal } = controller;
     const seen: string[] = [];
-    signal.addEventListener('abort', (event: eventTarget.Event) => {
+    signal.addEventListener('abort', (event: Event) => {
       seen.push(
         `listener ${event.type} ${signal.aborted} ${event.target === signal}`,
       );
@@ -254,7 +250,7 @@ describe('the signal listener option', () => {
     target.dispatchEvent(new eventTarget.Event('ping'));
 
     expect(runs).toBe(1);
-    expect(eventTarget.hasEventListener(target, 'ping')).toBe(false);
+    expect(hasEventListener(target, 'ping')).toBe(false);
   });
 
   it('removes only the registration it came with', () => {
@@ -276,7 +272,7 @@ describe('the signal listener option', () => {
   it('withdraws the removal from the signal when the listener goes another way', () => {
     const target = new eventTarget.EventTarget();
     const { signal } = new AbortController();
-    const state = signal[eventTarget.abortState];
+    const state = signal[abortState];
     target.addEventListener('ping', () => {}, { signal, once: true });
     const removed = () => {};
     target.addEventListener('ping', removed, { signal });

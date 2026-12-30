@@ -11,127 +11,68 @@
 // extraction does.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
-import type * as elementPapi from '../../ts/builtins/element-papi.ts';
-import * as record from '../../ts/builtins/record.ts';
-import * as eventTarget from '../../ts/builtins/event-target.ts';
+import {
+  createElementPapi,
+  CSSStyleValue,
+  type ElementFrames,
+  type ElementHost,
+  type ElementPapi,
+  type ElementRuntime,
+  type PageConfig,
+} from '../../ts/builtins/element-papi.ts';
+import { type AbortState, abortState } from '../../ts/builtins/event-target.ts';
 
-// The reader of every record the mock answers with, as the realm has it.
-rstest.mockRequire('web-core-wasm:record', () => record);
-// Pure: `domError` is what the runtime throws a `DOMException`-named error
-// with.
-rstest.mockRequire('web-core-wasm:event-target', () => eventTarget);
-
-rstest.mockRequire('web-core-wasm-internal:host', () => {
-  const native = globalThis.__webCoreWasmTestHost;
-  if (native === undefined) {
-    throw new Error('the Element PAPI test native host is not installed');
-  }
+/** What the PAPI calls of the runtime, recorded with the mock's calls. */
+function recordingRuntime(native: MockWebCoreWasm): ElementRuntime {
   return {
-    createDocument: native.createDocument,
-    createPage: native.createPage,
-    createElement: native.createElement,
-    createRawText: native.createRawText,
-    setAttribute: native.setAttribute,
-    setCssIds: native.setCssIds,
-    setInlineStyles: native.setInlineStyles,
-    setInlineStyleProperty: native.setInlineStyleProperty,
-    queryElementIds: native.queryElementIds,
-    removeAttribute: native.removeAttribute,
-    getAttribute: native.getAttribute,
-    tagName: native.tagName,
-    attributeNames: native.attributeNames,
-    callElementMethod: native.callElementMethod,
-    animateElement: native.animateElement,
-    playAnimation: native.playAnimation,
-    pauseAnimation: native.pauseAnimation,
-    cancelAnimation: native.cancelAnimation,
-    finishAnimation: native.finishAnimation,
-    releaseAnimation: native.releaseAnimation,
-    canvasTransferControl: (native as MockWebCoreWasm).canvasTransferControl,
-    canvasDetach: (native as MockWebCoreWasm).canvasDetach,
-    getComputedStyleMap: native.getComputedStyleMap,
-    childElementIds: native.childElementIds,
-    parentNode: native.parentNode,
-    childIndex: native.childIndex,
-    scrollRelevanceSpan: native.scrollRelevanceSpan,
-    insertBefore: native.insertBefore,
-    removeElement: native.removeElement,
-    replaceElement: native.replaceElement,
-    replaceElements: native.replaceElements,
-    swapElement: native.swapElement,
-    createPlaceholders: native.createPlaceholders,
-    releaseElement: native.releaseElement,
-    dropElement: native.dropElement,
-    flushElementTree: native.flushElementTree,
-    listenerOpened: native.listenerOpened,
-    listenerClosed: native.listenerClosed,
-    listenerErrorStop: native.listenerErrorStop,
-    timelineMilliseconds: native.timelineMilliseconds,
-    dispatchEvent: native.dispatchEvent,
-    switchExposure: native.switchExposure,
-    setTimer: native.setTimer,
-    clearTimer: native.clearTimer,
+    __WebCoreWasmPublishEvent(componentId, handlerName, event) {
+      // `structuredClone` stands in for the Worker transport, which is what
+      // takes the copy now that element-papi hands over the values themselves.
+      native.calls.push([
+        'publishEvent',
+        componentId,
+        handlerName,
+        structuredClone(event),
+      ]);
+    },
+    // The exposure lists `element-papi.ts` builds, as they would be sent:
+    // the transport's copy, without the timestamp the sender writes.
+    __WebCoreWasmSendExposureRecords(exposure, disexposure) {
+      native.calls.push([
+        'sendExposureRecords',
+        structuredClone(exposure),
+        structuredClone(disexposure),
+      ]);
+    },
   };
-});
-
-rstest.mockRequire('web-core-wasm:runtime', () => ({
-  __WebCoreWasmPublishEvent(
-    componentId: string | undefined,
-    handlerName: string,
-    event: Record<string, unknown>,
-  ) {
-    const native = globalThis.__webCoreWasmTestHost as ReturnType<
-      typeof createMockWebCoreWasm
-    >;
-    // `structuredClone` stands in for the Worker transport, which is what
-    // takes the copy now that element-papi hands over the values themselves.
-    native.calls.push([
-      'publishEvent',
-      componentId,
-      handlerName,
-      structuredClone(event),
-    ]);
-  },
-  // The exposure lists `web-core-wasm:element` builds, as they would be sent:
-  // the transport's copy, without the timestamp the sender writes.
-  __WebCoreWasmSendExposureRecords(
-    exposure: unknown[],
-    disexposure: unknown[],
-  ) {
-    const native = globalThis.__webCoreWasmTestHost as ReturnType<
-      typeof createMockWebCoreWasm
-    >;
-    native.calls.push([
-      'sendExposureRecords',
-      structuredClone(exposure),
-      structuredClone(disexposure),
-    ]);
-  },
-}));
+}
 
 // A frame's `src` load and its `data`/`global-props` are
-// `web-core-wasm:frame`'s, tested in frame.test.ts; here each is the one call
+// `frame.ts`'s, tested in frame.test.ts; here each is the one call
 // `__SetAttribute` makes, recorded with the mock's calls.
-rstest.mockRequire('web-core-wasm:frame', () => ({
-  frameSourceChanged(handle: object, frameId: number, src: string | null) {
-    const native = globalThis.__webCoreWasmTestHost as ReturnType<
-      typeof createMockWebCoreWasm
-    >;
-    native.calls.push(['frameSourceChanged', handle, frameId, src]);
-  },
-  frameDataChanged(handle: object, name: string, json: string | null) {
-    const native = globalThis.__webCoreWasmTestHost as ReturnType<
-      typeof createMockWebCoreWasm
-    >;
-    native.calls.push(['frameDataChanged', handle, name, json]);
-  },
-  frameConnectionChanged(handle: object, frameId: number, connected: boolean) {
-    const native = globalThis.__webCoreWasmTestHost as ReturnType<
-      typeof createMockWebCoreWasm
-    >;
-    native.calls.push(['frameConnectionChanged', handle, frameId, connected]);
-  },
-}));
+function recordingFrames(native: MockWebCoreWasm): ElementFrames {
+  return {
+    frameSourceChanged(handle, frameId, src) {
+      native.calls.push(['frameSourceChanged', handle, frameId, src]);
+    },
+    frameDataChanged(handle, name, json) {
+      native.calls.push(['frameDataChanged', handle, name, json]);
+    },
+    frameConnectionChanged(handle, frameId, connected) {
+      native.calls.push(['frameConnectionChanged', handle, frameId, connected]);
+    },
+  };
+}
+
+/** The PAPI of a fresh realm over `native`, whose global is Node's. */
+function createPapi(native: MockWebCoreWasm = mock): ElementPapi {
+  return createElementPapi(
+    globalThis,
+    native,
+    recordingRuntime(native),
+    recordingFrames(native),
+  );
+}
 
 /**
  * What the mock's second `createDocument` throws, so a test can assert that
@@ -148,7 +89,7 @@ const DOCUMENT_NODE_ID = 1;
  * constructor. Its five switches are the host's; nothing in this file reads
  * them, and the constructor's only job is to pass them on, in order.
  */
-const PAGE_CONFIG: elementPapi.PageConfig = {
+const PAGE_CONFIG: PageConfig = {
   defaultDisplayLinear: true,
   defaultOverflowVisible: false,
   enableCssSelector: false,
@@ -165,7 +106,7 @@ const PAGE_CONFIG: elementPapi.PageConfig = {
  * member delegates to, read at call time. Its default refuses, because the
  * selector engine is the real DOM's.
  */
-type MockWebCoreWasm = WebCoreWasmNative & {
+type MockWebCoreWasm = ElementHost & {
   calls: unknown[][];
   named: (name: string) => unknown[][];
   answerQuery: (
@@ -804,34 +745,20 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       calls.push(['switchExposure', on, sendEvent, ids]);
       return on === 0 && sendEvent === 1 ? ids.length : 0;
     },
-    // The Element PAPI reaches none of these; they are here because the
-    // mock stands in for the whole native module, not part of it.
-    setTimer: (delayMilliseconds: number, repeats: boolean) => {
-      calls.push(['setTimer', delayMilliseconds, repeats]);
-      return 1;
-    },
-    clearTimer: (id: number) => {
-      calls.push(['clearTimer', id]);
-    },
-    initData: () => undefined,
-    globalProps: () => undefined,
-    nativeModuleEsmsBeforeEntry: () => '',
   };
   return host;
 }
 
 let mock: ReturnType<typeof createMockWebCoreWasm>;
-let elementModule: typeof elementPapi;
+let elementModule: ElementPapi;
 
-beforeEach(async () => {
-  rstest.resetModules();
+beforeEach(() => {
   mock = createMockWebCoreWasm();
-  globalThis.__webCoreWasmTestHost = mock;
   Reflect.deleteProperty(globalThis, 'webCoreWasm');
   // Installed by a card's own worklet runtime, never by this file; a test
   // that wants one puts it here itself.
   globalThis.runWorklet = undefined;
-  elementModule = await import('../../ts/builtins/element-papi.ts');
+  elementModule = createPapi();
   // The rest of this legacy-shaped behavior suite calls PAPI names directly;
   // expose this test instance without making global installation a module
   // responsibility.
@@ -908,9 +835,9 @@ describe('installation', () => {
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
-        // Nor these four: `web-core-wasm:frame-boot` chooses a frame realm's page
+        // Nor these four: `frame-boot.ts` chooses a frame realm's page
         // root, stops its exposure and waits for its last exposure records
-        // with them, `web-core-wasm:runtime`'s `lynx` switches the realm's exposure
+        // with them, `main-thread-runtime.ts`'s `lynx` switches the realm's exposure
         // with the second, and the host's tests find a handle by its id.
         '__WebCoreWasmUsePageRoot',
         '__WebCoreWasmSwitchExposure',
@@ -1559,13 +1486,11 @@ describe('__GetElementUniqueID', () => {
     expect(mock.named('createElement')).toHaveLength(1);
   });
 
-  it('mints no id of its own: it reports back exactly what native issued', async () => {
+  it('mints no id of its own: it reports back exactly what native issued', () => {
     // Ids no counter on this side could produce: out of order, with gaps.
     // Anything the runtime derived itself would disagree with this sequence.
     const issued = [41, 7, 900];
-    rstest.resetModules();
-    globalThis.__webCoreWasmTestHost = createMockWebCoreWasm(issued);
-    const isolatedModule = await import('../../ts/builtins/element-papi.ts');
+    const isolatedModule = createPapi(createMockWebCoreWasm(issued));
 
     const created = [
       isolatedModule.__CreateView(0),
@@ -1827,7 +1752,7 @@ describe('__SetAttribute', () => {
     ]);
   });
 
-  it('hands a frame\'s src to web-core-wasm:frame after the native write', () => {
+  it('hands a frame\'s src to frame.ts after the native write', () => {
     const frame = __CreateFrame(0);
     const named = __CreateElement('frame', 0);
     const view = __CreateView(0);
@@ -1883,7 +1808,7 @@ describe('__SetAttribute', () => {
     expect(__GetEvents(frame)).toEqual([]);
   });
 
-  it('hands a frame\'s connection events to web-core-wasm:frame, a detached frame\'s included', () => {
+  it('hands a frame\'s connection events to frame.ts, a detached frame\'s included', () => {
     const page = __CreatePage('card', 0);
     const frame = __CreateFrame(0);
     __AppendElement(page, frame);
@@ -1912,7 +1837,7 @@ describe('__SetAttribute', () => {
     ]);
   });
 
-  it('writes a frame\'s data and global-props as JSON text and hands that text to web-core-wasm:frame', () => {
+  it('writes a frame\'s data and global-props as JSON text and hands that text to frame.ts', () => {
     // ReactLynx passes each as the object itself; web-core's nested
     // `lynx-view` takes the object through its `data`/`globalProps`
     // properties, and here the attribute holds its JSON text.
@@ -1926,7 +1851,7 @@ describe('__SetAttribute', () => {
       mock.calls.length = 0;
       __SetAttribute(frame, name, data);
       __SetAttribute(frame, name, '{"label":"as written"}');
-      // Anything else is handed over as its text, for `web-core-wasm:frame` to refuse.
+      // Anything else is handed over as its text, for `frame.ts` to refuse.
       __SetAttribute(frame, name, 3);
       __SetAttribute(frame, name, [1]);
       __SetAttribute(frame, name, null);
@@ -2394,11 +2319,11 @@ describe('event listeners', () => {
     const { inner } = tree();
     // The part of an `AbortSignal` the option reads; `abort.test.ts` runs
     // the real class.
-    const state: eventTarget.AbortState = {
+    const state: AbortState = {
       reason: undefined,
       algorithms: new Set(),
     };
-    const signal = { [eventTarget.abortState]: state };
+    const signal = { [abortState]: state };
     let runs = 0;
     const handler = () => {
       runs += 1;
@@ -2864,10 +2789,9 @@ describe('event listeners', () => {
   });
 
   it('closes the names a collected handle held, and prunes its global registration', async () => {
-    // The registry the module captures at import, replaced with one this test
+    // The registry the PAPI captures as it is made, replaced with one this test
     // can drive: a collection is what calls the cleanup, and no test can
     // schedule one.
-    rstest.resetModules();
     const registered: { held: unknown }[] = [];
     let cleanup!: (held: never) => void;
     const real = globalThis.FinalizationRegistry;
@@ -2880,9 +2804,9 @@ describe('event listeners', () => {
       }
       unregister() {}
     } as unknown as typeof FinalizationRegistry;
-    let papi: typeof elementPapi;
+    let papi: ElementPapi;
     try {
-      papi = await import('../../ts/builtins/element-papi.ts');
+      papi = createPapi();
     } finally {
       globalThis.FinalizationRegistry = real;
     }
@@ -3809,7 +3733,6 @@ describe('__AddEvent', () => {
   });
 
   it('keeps capture counts consistent across addListener, removeListener, once, fileEvent, __SetEvents, and finalizer cleanup without underflow', async () => {
-    rstest.resetModules();
     const registered: { held: unknown }[] = [];
     let cleanup!: (held: never) => void;
     const real = globalThis.FinalizationRegistry;
@@ -3822,9 +3745,9 @@ describe('__AddEvent', () => {
       }
       unregister() {}
     } as unknown as typeof FinalizationRegistry;
-    let papi: typeof elementPapi;
+    let papi: ElementPapi;
     try {
-      papi = await import('../../ts/builtins/element-papi.ts');
+      papi = createPapi();
     } finally {
       globalThis.FinalizationRegistry = real;
     }
@@ -4446,9 +4369,8 @@ describe('editing events', () => {
     expect('inputType' in seen[0]!).toBe(false);
   });
 
-  it('puts web-core\'s params on an animation or transition event under LAYOUT_OUTPUT alone', () => {
+  it('puts web-core\'s params on an animation or transition event', () => {
     const { outer, inner } = tree();
-    rstest.stubGlobal('LAYOUT_OUTPUT', true);
     const seen: { type: string; params: unknown; detail: unknown }[] = [];
     __AddEventListener(
       outer,
@@ -4472,12 +4394,6 @@ describe('editing events', () => {
       },
       detail: {},
     }]);
-
-    rstest.unstubAllGlobals();
-    dispatch([inner, outer], 'transitionend', {
-      animation: 'background-color',
-    });
-    expect(seen[1]!.params).toEqual({});
   });
 
   it('resolves a focus event\'s relatedTarget to its descriptor, or null', () => {
@@ -5406,7 +5322,7 @@ describe('exposure', () => {
       false,
     );
 
-  /** What `web-core-wasm:runtime`'s exposure sender received, one entry per flush. */
+  /** What `main-thread-runtime.ts`'s exposure sender received, one entry per flush. */
   const sent = () =>
     mock.named('sendExposureRecords').map(([, exposure, disexposure]) => [
       exposure,
@@ -5567,7 +5483,6 @@ describe('exposure', () => {
   });
 
   it('records an element without an exposure-id under null, and owes it no disexposure', async () => {
-    rstest.stubGlobal('LAYOUT_OUTPUT', true);
     const { inner } = tree();
     const id = __GetElementUniqueID(inner);
     __AddEvent(inner, 'bindEvent', 'uiappear', '3:0:appear');
@@ -6643,8 +6558,7 @@ describe('update-list-info fill-ahead', () => {
     reveal(list, placeholders[11]!);
     expect(builtIndices(calls)).toEqual([11]);
 
-    // Nor is one whose rectangle a host built with LAYOUT_OUTPUT promises.
-    rstest.stubGlobal('LAYOUT_OUTPUT', true);
+    // Nor is one whose rectangle the host promises.
     mock.answerElementMethod = () =>
       Promise.resolve({ code: 0, data: { width: 20, height: 20 } });
     calls.length = 0;
@@ -7145,8 +7059,7 @@ describe('update-list-info placeholders without handles', () => {
       }
       return create(...args);
     };
-    rstest.resetModules();
-    const papi = await import('../../ts/builtins/element-papi.ts');
+    const papi = createPapi();
     const list = papi.__CreateList(0, null, null);
     const listId = papi.__GetElementUniqueID(list);
 
@@ -7172,9 +7085,8 @@ describe('update-list-info placeholders without handles', () => {
   });
 
   it('hands the host the placeholders without a handle when the list\'s handle is collected', async () => {
-    // The registry is replaced before the module is evaluated, as the
+    // The registry is replaced before the PAPI is made, as the
     // collection test above does: no test can schedule a collection.
-    rstest.resetModules();
     const registered: unknown[] = [];
     let cleanup!: (held: never) => void;
     const real = globalThis.FinalizationRegistry;
@@ -7187,9 +7099,9 @@ describe('update-list-info placeholders without handles', () => {
       }
       unregister() {}
     } as unknown as typeof FinalizationRegistry;
-    let papi: typeof elementPapi;
+    let papi: ElementPapi;
     try {
-      papi = await import('../../ts/builtins/element-papi.ts');
+      papi = createPapi();
     } finally {
       globalThis.FinalizationRegistry = real;
     }
@@ -7366,8 +7278,7 @@ describe('__InvokeUIMethod', () => {
     });
   });
 
-  it('answers when the promise of a host built with LAYOUT_OUTPUT settles, with its result as it is', async () => {
-    rstest.stubGlobal('LAYOUT_OUTPUT', true);
+  it('answers when the promise of the host settles, with its result as it is', async () => {
     const view = __CreateView(0);
     __AppendElement(__CreatePage('0', 0), view);
     let settle = (_result: { code: number; data: unknown }): void => {};
@@ -7837,7 +7748,7 @@ describe('__WebCoreWasmComputedStyleMap', () => {
     mock.answerComputedStyle = style;
     const map = __WebCoreWasmComputedStyleMap(view);
 
-    expect(map.get('color')).toBeInstanceOf(elementModule.CSSStyleValue);
+    expect(map.get('color')).toBeInstanceOf(CSSStyleValue);
     expect(String(map.get('color'))).toBe('rgb(255, 0, 0)');
     expect(String(map.get('COLOR'))).toBe('rgb(255, 0, 0)');
     expect(map.getAll('margin-top').map(String)).toEqual(['0px']);
@@ -7917,12 +7828,12 @@ describe('__WebCoreWasmComputedStyleMap', () => {
 });
 
 describe('a frame\'s card', () => {
-  /** One `web-core-wasm:record` field, as the host writes it. */
+  /** One `record.ts` field, as the host writes it. */
   const field = (text: string) => `${text.length}:${text}`;
 
   /**
    * This realm as a frame's card: a frame element whose shadow root holds
-   * the nested page, made this realm's page root as `web-core-wasm:frame-boot`
+   * the nested page, made this realm's page root as `frame-boot.ts`
    * makes it, with a `view` under that page. The frame's border box starts
    * at (20, 30) in the viewport.
    */

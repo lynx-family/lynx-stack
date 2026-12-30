@@ -10,50 +10,32 @@ import {
   it,
   rstest,
 } from '@rstest/core';
-import * as eventTarget from '../../ts/builtins/event-target.ts';
-import * as crossThreadContext from '../../ts/builtins/cross-thread-context.ts';
-import type * as mtsRuntime from '../../ts/builtins/main-thread-runtime.ts';
-import type * as animationFrame from '../../ts/builtins/animation-frame.ts';
-import * as systemInfo from '../../ts/builtins/system-info.ts';
+import { createAnimationFrames } from '../../ts/builtins/animation-frame.ts';
+import { createCrossThreadContexts } from '../../ts/builtins/cross-thread-context.ts';
+import {
+  createDiagnostics,
+  type Diagnostics,
+} from '../../ts/builtins/diagnostics.ts';
+import type { ElementPapi } from '../../ts/builtins/element-papi.ts';
+import { createEventTargets } from '../../ts/builtins/event-target.ts';
+import { createRealmFutures } from '../../ts/builtins/future.ts';
+import {
+  createMainThreadRuntime,
+  type MainThreadRuntime,
+} from '../../ts/builtins/main-thread-runtime.ts';
+import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
 import type { BackgroundCalls } from '../../ts/shared/background-calls.ts';
-// Answered lazily: the animation-frame module imports
-// `web-core-wasm-internal:host`, whose replacement below is built out of this
-// file's own bindings, so it may not be required above them.
-let animationFrames: typeof animationFrame;
-rstest.mockRequire('web-core-wasm:animation-frame', () => animationFrames);
-rstest.mockRequire('web-core-wasm:system-info', () => systemInfo);
-// The realm's exposure switch, which lists the elements `web-core-wasm:element`
+
+// The realm's exposure switch, which lists the elements `element-papi.ts`
 // registered to the host; this suite pins what each thread's `lynx` hands it.
 const switchExposure = rstest.fn();
 // One PAPI member, which the main-thread runtime puts on the realm's global.
 const flushElementTree = rstest.fn();
-rstest.mockRequire('web-core-wasm:element', () => ({
+const papi = {
   __WebCoreWasmSwitchExposure: switchExposure,
   __FlushElementTree: flushElementTree,
-}));
+} as unknown as ElementPapi;
 
-rstest.mockRequire('web-core-wasm:event-target', () => eventTarget);
-rstest.mockRequire(
-  'web-core-wasm:cross-thread-context',
-  () => crossThreadContext,
-);
-import * as record from '../../ts/builtins/record.ts';
-rstest.mockRequire('web-core-wasm:record', () => record);
-rstest.mockRequire('web-core-wasm:timers', () => ({}));
-rstest.mockRequire('web-core-wasm:abort', () => ({}));
-import type * as sectionUrl from '../../ts/builtins/section-url.ts';
-import type * as bundleFetch from '../../ts/builtins/bundle-fetch.ts';
-import type * as future from '../../ts/builtins/future.ts';
-import type * as diagnosticsModule from '../../ts/builtins/diagnostics.ts';
-// Answered lazily for the reason `web-core-wasm:animation-frame` is.
-let sectionUrls: typeof sectionUrl;
-let bundleFetches: typeof bundleFetch;
-let futures: typeof future;
-let diagnostics: typeof diagnosticsModule;
-rstest.mockRequire('web-core-wasm:section-url', () => sectionUrls);
-rstest.mockRequire('web-core-wasm:bundle-fetch', () => bundleFetches);
-rstest.mockRequire('web-core-wasm:future', () => futures);
-rstest.mockRequire('web-core-wasm:diagnostics', () => diagnostics);
 const requestScriptFrame = rstest.fn();
 // Every stylesheet is held unless a test says otherwise.
 const hasStyleSheet = rstest.fn((_url: string) => true);
@@ -82,8 +64,8 @@ const backgroundCalls: BackgroundCalls = {
   updateGlobalProps: recorded('updateGlobalProps'),
   dispatchI18nResource: recorded('dispatchI18nResource'),
 };
-// The runtime reads the view's page data as it evaluates; this view has none.
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+// The runtime reads the view's page data as it is made; this view has none.
+const native = {
   requestScriptFrame,
   reportScriptError: reportedErrors,
   setSourceMapRelease,
@@ -112,17 +94,34 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
     throw new Error('no wait in this suite');
   },
   // `lynx.performance`'s members, which the runtime closes over as it
-  // evaluates; no suite here observes a pipeline.
+  // is made; no suite here observes a pipeline.
   generatePipelineId: rstest.fn(() => 1),
   onPipelineStart: rstest.fn(),
   markPipelineTiming: rstest.fn(),
   bindPipelineTimingFlag: rstest.fn(),
   markLoadTiming: rstest.fn(() => false),
   openNativePipeline: rstest.fn(),
-}));
-// Pure: it imports nothing, so the real module stands in for itself.
-import * as performance from '../../ts/builtins/performance.ts';
-rstest.mockRequire('web-core-wasm:performance', () => performance);
+} as unknown as WebCoreWasmNative;
+
+const eventTargets = createEventTargets();
+/** What each runtime of this suite is made over. */
+const parts = {
+  host: native,
+  eventTargets,
+  contexts: createCrossThreadContexts(eventTargets),
+  papi,
+  animationFrames: createAnimationFrames(native, eventTargets),
+  diagnostics: createDiagnostics(native),
+  futures: createRealmFutures(native),
+};
+
+/** A runtime whose names are on Node's `globalThis`, the realm's global. */
+function createRuntime(): MainThreadRuntime {
+  return createMainThreadRuntime(
+    globalThis as unknown as Record<string, unknown>,
+    parts,
+  );
+}
 
 /** What the mock host serves a load from, by the URL it is asked for. */
 const hostFiles = new Map<string, string>();
@@ -156,15 +155,10 @@ interface TestScope {
 }
 
 const scope = globalThis as unknown as TestScope;
-let mts: typeof mtsRuntime;
+let mts: MainThreadRuntime;
 
-beforeAll(async () => {
-  diagnostics = await import('../../ts/builtins/diagnostics.ts');
-  sectionUrls = await import('../../ts/builtins/section-url.ts');
-  futures = await import('../../ts/builtins/future.ts');
-  bundleFetches = await import('../../ts/builtins/bundle-fetch.ts');
-  animationFrames = await import('../../ts/builtins/animation-frame.ts');
-  mts = await import('../../ts/builtins/main-thread-runtime.ts');
+beforeAll(() => {
+  mts = createRuntime();
   mts.__WebCoreWasmInitEntry(
     'https://example.test/page/main.js?version=2#entry',
   );
@@ -391,7 +385,7 @@ describe('main-thread lifecycle runtime', () => {
   });
 
   it('asks the host for a frame through requestScriptFrame', () => {
-    // What each frame does is `web-core-wasm:animation-frame`'s, and
+    // What each frame does is `animation-frame.ts`'s, and
     // animation-frame.test.ts pins it.
     requestScriptFrame.mockClear();
     const id = mts.lynx.requestAnimationFrame(() => undefined);
@@ -752,14 +746,15 @@ describe('runtime events and diagnostics', () => {
     expect(reportedErrors.mock.lastCall?.[1]).toBe(error);
     mts.lynx.reportError('still running', { level: 'fatal' });
     expect(reportedErrors).toHaveBeenLastCalledWith('fatal', 'still running');
-    mts.console['log']?.('MTS', { value: 1 }, undefined);
+    const console = mts.console as Diagnostics['console'];
+    console['log']?.('MTS', { value: 1 }, undefined);
     expect(consoleMessages).toHaveBeenLastCalledWith(
       'log',
       'MTS {"value":1} undefined',
     );
     const circular: { self?: unknown } = {};
     circular.self = circular;
-    mts.console['debug']?.(circular);
+    console['debug']?.(circular);
     expect(consoleMessages).toHaveBeenLastCalledWith(
       'debug',
       '[object Object]',
@@ -777,13 +772,12 @@ it('tells the background thread nothing once the card is being disposed of', () 
   expect(sent).toEqual([]);
 });
 
-// A frame's card runs this module in a child realm, whose host answers no
-// startup member: it has what `web-core-wasm:frame-boot` hands
+// A frame's card runs this runtime in a child realm, whose host answers no
+// startup member: it has what `frame-boot.ts` hands
 // `__WebCoreWasmInitializeMTS`.
 describe('a frame\'s realm', () => {
-  it('answers the before-entry record it was handed, the host\'s until a boot hands it another', async () => {
-    rstest.resetModules();
-    const fresh = await import('../../ts/builtins/main-thread-runtime.ts');
+  it('answers the before-entry record it was handed, the host\'s until a boot hands it another', () => {
+    const fresh = createRuntime();
     expect(fresh.__WebCoreWasmNativeModuleEsmsBeforeEntry()).toBe(
       '9:lynx:Echo',
     );
@@ -804,16 +798,15 @@ describe('a frame\'s realm', () => {
 });
 
 describe('the names a card reads', () => {
-  let runtime: typeof mtsRuntime;
+  let runtime: MainThreadRuntime;
   const global = globalThis as unknown as Record<string, unknown>;
   const card = 'app:///function/card.web.bundle';
   const updateProps = (props: Record<string, unknown>) => {
     runtime.__WebCoreWasmUpdateGlobalProps(props);
   };
 
-  beforeAll(async () => {
-    rstest.resetModules();
-    runtime = await import('../../ts/builtins/main-thread-runtime.ts');
+  beforeAll(() => {
+    runtime = createRuntime();
     runtime.__WebCoreWasmInitializeMTS({
       initData: {},
       globalProps: { theme: 'light' },

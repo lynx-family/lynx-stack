@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Behavior tests for `web-core-wasm:future` over a recording host mock.
+// Behavior tests for `future.ts` over a recording host mock.
 //
 // These pin the semantics that live in future.ts: what a `wait` answers and
 // memoizes, what a timeout leaves behind, the one-way conversion to a Promise
@@ -11,20 +11,16 @@
 // — there, a wait parks the job it runs in and a settle is a task of the
 // realm's owner, neither of which a Node test can have.
 
-import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
+import { beforeEach, describe, expect, it } from '@rstest/core';
 
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+import { createRealmFutures, TimeoutError } from '../../ts/builtins/future.ts';
+
+const { Future, __WebCoreWasmSettleFuture } = createRealmFutures({
   waitFuture: (id: number, timeoutMs: number): boolean =>
     host.wait(id, timeoutMs),
   takeFuture: (id: number): unknown => host.take(id),
   settleFuture: (id: number): undefined => host.settle(id),
-}));
-
-import {
-  Future,
-  TimeoutError,
-  __WebCoreWasmSettleFuture,
-} from '../../ts/builtins/future.ts';
+});
 
 /** One registered operation, as the mock host holds it. */
 interface Entry {

@@ -8,24 +8,24 @@
 // The `Future` class itself is the real one, because the handle's `wait` and
 // `then` are its, and so is the refusal a `wait` after a `then` gets.
 
-import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
+import { beforeEach, describe, expect, it } from '@rstest/core';
 
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+import {
+  type BundleInfo,
+  createBundleFetches,
+} from '../../ts/builtins/bundle-fetch.ts';
+import { createRealmFutures } from '../../ts/builtins/future.ts';
+
+/** The host members both functions are given. */
+const native = {
   fetchResource: (url: string, lazyBundle?: boolean): number | true =>
     host.fetch(url, lazyBundle),
   waitFuture: (id: number, timeoutMs: number): boolean =>
     host.wait(id, timeoutMs),
   takeFuture: (id: number): unknown => host.take(id),
   settleFuture: (id: number): undefined => host.settle(id),
-}));
-
-import * as future from '../../ts/builtins/future.ts';
-rstest.mockRequire('web-core-wasm:future', () => future);
-
-import {
-  type BundleInfo,
-  createBundleFetches,
-} from '../../ts/builtins/bundle-fetch.ts';
+};
+const future = createRealmFutures(native);
 
 /** One fetch the host is carrying, by the future id it settles through. */
 interface Load {
@@ -126,7 +126,7 @@ const posted: (() => void)[] = [];
 
 /** MTS's realm: a callback on a settled handle runs inline. */
 function inlineRealm() {
-  return createBundleFetches({
+  return createBundleFetches(native, future, {
     report: error => {
       reported.push(error);
     },
@@ -138,7 +138,7 @@ function inlineRealm() {
 
 /** BTS's realm: the same callback is a posted task. */
 function postingRealm() {
-  return createBundleFetches({
+  return createBundleFetches(native, future, {
     report: error => {
       reported.push(error);
     },
@@ -352,7 +352,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
     const handle = fetches.fetchBundle(LAZY);
 
     handle.then(() => undefined);
-    // `web-core-wasm:future`'s structural refusal, propagated: the delivery is a
+    // `future.ts`'s structural refusal, propagated: the delivery is a
     // job, and a job cannot run inside another job's wait. Native's
     // `shared_future` allows both on one handle.
     expect(() => handle.wait(5)).toThrow(TypeError);

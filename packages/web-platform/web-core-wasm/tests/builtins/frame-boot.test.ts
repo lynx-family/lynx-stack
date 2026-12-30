@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:frame-boot`: the half of a frame's card that runs in its
-// `ShadowRealm` child, over stand-ins for every module it imports, so what
+// `frame-boot.ts`: the half of a frame's card that runs in its
+// `ShadowRealm` child, over stand-ins for everything it is given, so what
 // is pinned here is its own order: what `boot` imports before the card's
 // `root`, where it dispatches the frame's `load`, where it stops for a card
 // let go of while it boots, and when `dispose` stops the card's exposure,
@@ -13,14 +13,17 @@
 // a `data:` URL module that calls this suite back, a fresh URL per import so
 // that Node's module map evaluates each one.
 //
-// The `load` goes through the real `web-core-wasm:element`, so the event's
+// The `load` goes through the real `element-papi.ts`, so the event's
 // facts and a listener of the card's own are the runtime's.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
-import type * as elementPapiModule from '../../ts/builtins/element-papi.ts';
-import * as eventTarget from '../../ts/builtins/event-target.ts';
-import type * as frameBootModule from '../../ts/builtins/frame-boot.ts';
-import * as record from '../../ts/builtins/record.ts';
+import {
+  createElementPapi,
+  type ElementPapi,
+} from '../../ts/builtins/element-papi.ts';
+import { createFrameBoot } from '../../ts/builtins/frame-boot.ts';
+import type { MainThreadRuntime } from '../../ts/builtins/main-thread-runtime.ts';
+import type { WebCoreWasmNative } from '../../ts/builtins/native.ts';
 
 /** Everything the stand-ins were asked, in order. */
 const calls: unknown[][] = [];
@@ -104,23 +107,19 @@ hooks.__frameBootCalls = calls;
 // What a stand-in module that waits awaits.
 hooks.__frameBootWait = () => undefined;
 
-/** `web-core-wasm:element`'s detail kind for a synthetic event this realm dispatched. */
+/** `element-papi.ts`'s detail kind for a synthetic event this realm dispatched. */
 const DETAIL_DISPATCHED = 9;
 
 /** What the stand-in `timelineMilliseconds` answers. */
 const TIMELINE = 1234.5;
 
 /**
- * The real `web-core-wasm:element`, fresh for each test, to which the stand-in
+ * The real `element-papi.ts`, fresh for each test, to which the stand-in
  * delegates the members `boot`'s `load` and a card's listener use.
  */
-let papi: typeof elementPapiModule;
+let papi: ElementPapi;
 
-// The reader of every record the host answers with, as the realm has it.
-rstest.mockRequire('web-core-wasm:record', () => record);
-rstest.mockRequire('web-core-wasm:event-target', () => eventTarget);
-
-rstest.mockRequire('web-core-wasm:runtime', () => ({
+const runtime = {
   _ReportError(error: unknown) {
     calls.push([
       'reportError',
@@ -154,9 +153,9 @@ rstest.mockRequire('web-core-wasm:runtime', () => ({
   __WebCoreWasmUpdateData() {},
   __WebCoreWasmUpdateGlobalProps() {},
   lynx: { __initData: {} },
-}));
+} as unknown as MainThreadRuntime;
 
-rstest.mockRequire('web-core-wasm:element', () => ({
+const element = {
   __WebCoreWasmAfterExposureRecords(callback: () => void) {
     calls.push(['afterExposureRecords']);
     afterRecords = callback;
@@ -177,17 +176,17 @@ rstest.mockRequire('web-core-wasm:element', () => ({
     papi.__DispatchEvent(...args),
   __FlushElementTree() {},
   __GetPageElement: () => papi.__GetPageElement(),
-}));
+} as unknown as ElementPapi;
 
-rstest.mockRequire('web-core-wasm:frame', () => ({
+const frames = {
   __WebCoreWasmCloseFrames(onClosed: () => void) {
     calls.push(['closeFrames']);
     if (framesCloseAtOnce) onClosed();
     else framesClosed = onClosed;
   },
-}));
+} as unknown as Parameters<typeof createFrameBoot>[3];
 
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+const native = {
   adoptStyleSheet() {},
   closeRealm() {
     calls.push(['closeRealm']);
@@ -200,7 +199,7 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
   hasStyleSheet: () => false,
   markLoadTiming() {},
   parentNode: (node: number) => node - 1,
-  // What the real `web-core-wasm:element` asks for the `load` and a listener.
+  // What the real `element-papi.ts` asks for the `load` and a listener.
   // The host computes the path and calls every realm the listener table
   // invites, the page realm first, which frame_tests.rs runs; this runs the
   // other realms' stand-in and then calls this realm back over the nested
@@ -260,12 +259,7 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
   listenerErrorStop() {},
   listenerOpened() {},
   timelineMilliseconds: () => TIMELINE,
-}));
-
-rstest.mockRequire('web-core-wasm:section-url', () => ({
-  bundleStyleSheetURL: (url: string) => `${url}/style-info.css`,
-  sectionURL: (name: string, url: string) => `${url}/${name}.js`,
-}));
+} as unknown as WebCoreWasmNative;
 
 const CARD = 'app:///child.web.bundle';
 
@@ -281,9 +275,9 @@ const PAGE = 8;
 /** The `detail` of the frame's `load`. */
 const LOADED = { statusCode: 0, statusMessage: 'success', url: SRC };
 
-let frameBoot: typeof frameBootModule;
+let frameBoot: ReturnType<typeof createFrameBoot>;
 
-beforeEach(async () => {
+beforeEach(() => {
   calls.length = 0;
   queued = 0;
   switchFails = undefined;
@@ -297,14 +291,18 @@ beforeEach(async () => {
   root = () => undefined;
   hooks.__frameBootWait = () => undefined;
   rstest.restoreAllMocks();
-  // Each test gets fresh modules: one realm's page root is chosen once.
-  rstest.resetModules();
-  papi = await import('../../ts/builtins/element-papi.ts');
-  frameBoot = await import('../../ts/builtins/frame-boot.ts');
+  // Each test gets a fresh realm: one realm's page root is chosen once.
+  papi = createElementPapi(
+    globalThis,
+    native,
+    runtime,
+    frames as unknown as Parameters<typeof createElementPapi>[3],
+  );
+  frameBoot = createFrameBoot(native, runtime, element, frames);
 });
 
 /**
- * Boots the card in frame 7, as `web-core-wasm:frame` would, with `before` as the
+ * Boots the card in frame 7, as `frame.ts` would, with `before` as the
  * before-entry record, and answers what its `done` was told. `done` also
  * records its call, as `["booted", ok]`.
  */

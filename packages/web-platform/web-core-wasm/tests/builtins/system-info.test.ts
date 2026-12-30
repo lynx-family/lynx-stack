@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:system-info`: the runtime constants every realm's `SystemInfo`
+// `system-info.ts`: the runtime constants every realm's `SystemInfo`
 // starts from, and what a screen adds to them. Which screen a realm passes is
 // the host's.
 

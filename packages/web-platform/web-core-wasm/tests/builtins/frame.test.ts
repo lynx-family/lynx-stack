@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:frame`: what a frame's `src`, `data`, `global-props`,
+// `frame.ts`: what a frame's `src`, `data`, `global-props`,
 // connection and disconnection do in the realm that holds its handle, over
 // stand-ins for the host members it reaches, the diagnostics pair and
 // `ShadowRealm`.
@@ -10,7 +10,9 @@
 // The `Future` class is the real one. The collection path is not covered: it
 // needs a collector this suite cannot drive.
 
-import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
+import { beforeEach, describe, expect, it } from '@rstest/core';
+import { createFrames } from '../../ts/builtins/frame.ts';
+import { createRealmFutures } from '../../ts/builtins/future.ts';
 
 /** Everything the stand-ins were asked, in order. */
 const calls: unknown[][] = [];
@@ -21,7 +23,7 @@ let nextFuture = 1;
 /** The view's base URL the stand-in `resolveUrl` resolves against. */
 const BASE = 'app:///cards/';
 
-rstest.mockRequire('web-core-wasm-internal:host', () => ({
+const native = {
   // The host's: URL rules against the view's base, throwing for a URL that
   // does not resolve, as `HostOutbox::resolve` does.
   resolveUrl(url: string): string {
@@ -42,24 +44,22 @@ rstest.mockRequire('web-core-wasm-internal:host', () => ({
     return undefined;
   },
   waitFuture(): boolean {
-    throw new Error('web-core-wasm:frame never waits');
+    throw new Error('`frame.ts` never waits');
   },
   takeFuture(): unknown {
-    throw new Error('web-core-wasm:frame never waits');
+    throw new Error('`frame.ts` never waits');
   },
-}));
+};
 
-import * as future from '../../ts/builtins/future.ts';
-rstest.mockRequire('web-core-wasm:future', () => future);
-
-rstest.mockRequire('web-core-wasm:diagnostics', () => ({
-  reportError(error: unknown) {
+const diagnostics = {
+  reportError(error: unknown): undefined {
     calls.push([
       'reportError',
       error instanceof Error ? error.message : String(error),
     ]);
+    return undefined;
   },
-}));
+};
 
 /** The frame handles this realm holds, by node id. */
 const handles: Map<number, object> = new Map();
@@ -72,7 +72,7 @@ function frameHandle(frameId: number): object {
 }
 
 /**
- * The host's connection event at the frame `frameId`, as `web-core-wasm:element`'s
+ * The host's connection event at the frame `frameId`, as `element-papi.ts`'s
  * listener hands it over: with the handle this realm holds.
  */
 function connection(frameId: number, connected: boolean): void {
@@ -87,10 +87,10 @@ const BEFORE_ENTRY = '9:lynx:Echo';
  * the card is handed them as they are.
  */
 
-rstest.mockRequire('web-core-wasm:runtime', () => ({
+const runtime = {
   SystemInfo: { platform: 'web', pixelRatio: 2 },
   __WebCoreWasmNativeModuleEsmsBeforeEntry: () => BEFORE_ENTRY,
-}));
+};
 
 /**
  * A stand-in for the host's `ShadowRealm`: its child's `boot`, `dispose`,
@@ -128,7 +128,7 @@ class FakeShadowRealm {
     this.number = FakeShadowRealm.created;
   }
   evaluate(): unknown {
-    throw new Error('web-core-wasm:frame evaluates nothing');
+    throw new Error('`frame.ts` evaluates nothing');
   }
   importValue(specifier: string, name: string): Promise<unknown> {
     calls.push(['importValue', specifier, name]);
@@ -163,17 +163,24 @@ class FakeShadowRealm {
   }
 }
 
-import {
+const future = createRealmFutures(native);
+const {
   __WebCoreWasmCloseFrames,
   frameConnectionChanged,
   frameDataChanged,
   frameSourceChanged,
-} from '../../ts/builtins/frame.ts';
+} = createFrames(
+  globalThis,
+  native,
+  diagnostics,
+  future,
+  runtime,
+);
 
 /**
  * The future ids the `Future`s converted so far were settled under, in
- * order. Ids run on across tests, because the real `Future` module, and the
- * table it keeps them in, does.
+ * order. Ids run on across tests, because the real `Future`s, and the
+ * table that keeps them, do.
  */
 function futures(): number[] {
   return calls.filter(call => call[0] === 'settleFuture').map(call =>
@@ -189,8 +196,8 @@ async function drain() {
 const SYSTEM_INFO = JSON.stringify({ platform: 'web', pixelRatio: 2 });
 
 beforeEach(() => {
-  // What an earlier test left loaded or waiting is this module's, which
-  // every test shares.
+  // What an earlier test left loaded or waiting is the one `createFrames`
+  // call's, which every test shares.
   for (const done of FakeShadowRealm.dones.splice(0)) done();
   FakeShadowRealm.holdDone = false;
   FakeShadowRealm.disposeFails = undefined;
