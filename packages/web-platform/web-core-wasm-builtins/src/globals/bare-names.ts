@@ -182,6 +182,10 @@ __AddEventListener;
 // @ts-expect-error
 __RemoveEventListener;
 // @ts-expect-error
+__SetGestureDetector;
+// @ts-expect-error
+__RemoveGestureDetector;
+// @ts-expect-error
 __GetPageElement;
 // @ts-expect-error
 __QuerySelector;

@@ -4523,6 +4523,15 @@ export function createElementPapi(
     return undefined;
   }
 
+  /** Gesture recognition is not implemented; web-core's two members do nothing either. */
+  function __SetGestureDetector(): undefined {
+    return undefined;
+  }
+
+  function __RemoveGestureDetector(): undefined {
+    return undefined;
+  }
+
   return {
     Document,
     __AddDataset,
@@ -4559,6 +4568,7 @@ export function createElementPapi(
     __QuerySelectorAll,
     __RemoveElement,
     __RemoveEventListener,
+    __RemoveGestureDetector,
     __ReplaceElement,
     __ReplaceElements,
     __SwapElement,
@@ -4568,6 +4578,7 @@ export function createElementPapi(
     __SetDataset,
     __SetID,
     __GetID,
+    __SetGestureDetector,
     __SetInlineStyles,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
