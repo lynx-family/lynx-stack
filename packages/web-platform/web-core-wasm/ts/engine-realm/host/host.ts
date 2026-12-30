@@ -739,6 +739,19 @@ export function createHost(
     engine().replaceElement(newElement, oldElement);
   }
 
+  function replaceElements(
+    parent: number,
+    newIds: ArrayBuffer,
+    oldIds: ArrayBuffer,
+  ): number | null {
+    return engine().replaceElements(parent, bytes(newIds), bytes(oldIds))
+      ?? null;
+  }
+
+  function swapElement(childA: number, childB: number): void {
+    engine().swapElement(childA, childB);
+  }
+
   function createPlaceholders(
     list: number,
     positions: ArrayBuffer,
@@ -918,6 +931,7 @@ export function createHost(
     removeAttribute,
     removeElement,
     replaceElement,
+    replaceElements,
     replaceEntrySheet,
     replaceStyleSheet,
     reportScriptError,
@@ -935,6 +949,7 @@ export function createHost(
     setSourceMapRelease,
     setTimer,
     settleFuture,
+    swapElement,
     switchExposure,
     tagName,
     takeFuture,

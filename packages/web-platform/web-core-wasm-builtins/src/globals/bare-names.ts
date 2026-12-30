@@ -134,9 +134,15 @@ __RemoveElement;
 // @ts-expect-error
 __ReplaceElement;
 // @ts-expect-error
+__ReplaceElements;
+// @ts-expect-error
+__SwapElement;
+// @ts-expect-error
 __SetClasses;
 // @ts-expect-error
 __SetID;
+// @ts-expect-error
+__GetID;
 // @ts-expect-error
 __GetTag;
 // @ts-expect-error
@@ -165,6 +171,12 @@ __SetAttribute;
 __UpdateListCallbacks;
 // @ts-expect-error
 __AddEvent;
+// @ts-expect-error
+__GetEvent;
+// @ts-expect-error
+__GetEvents;
+// @ts-expect-error
+__SetEvents;
 // @ts-expect-error
 __AddEventListener;
 // @ts-expect-error
