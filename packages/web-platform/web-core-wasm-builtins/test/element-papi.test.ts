@@ -78,8 +78,7 @@ type MockWebCoreWasm = ElementHost & {
     root: number,
     selector: string,
     firstOnly: 0 | 1,
-    includeRoot: 0 | 1,
-  ) => ArrayBuffer;
+  ) => number[];
   /**
    * The UI-method and computed-style answers, scripted the same way: both
    * members read geometry and style out of a document this file does not
@@ -92,11 +91,7 @@ type MockWebCoreWasm = ElementHost & {
     method: string,
     params: string,
   ) => string | number | Promise<{ code: number; data: unknown }>;
-  answerComputedStyle: (
-    nodeId: number,
-    properties: string,
-    resolved: 0 | 1,
-  ) => string;
+  answerComputedStyle: (nodeId: number, properties: string) => string;
   /**
    * What `scrollRelevanceSpan` answers, scripted the same way: the default
    * is the empty answer of a scroller with no rendered box.
@@ -246,22 +241,13 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       element.set(name, value);
       calls.push(['setAttribute', id, name, value]);
     },
-    setCssIds: (idsBuffer: ArrayBuffer, cssId: number) => {
-      if (
-        !(idsBuffer instanceof ArrayBuffer) || idsBuffer.byteLength % 8 !== 0
-      ) {
-        throw new TypeError('setCssIds expects an 8-byte aligned ArrayBuffer');
-      }
+    setCssIds: (nodeIds: number[], cssId: number) => {
       if (
         !Number.isInteger(cssId) || cssId < -2147483648 || cssId > 2147483647
       ) {
         throw new TypeError('setCssIds expects a 32-bit integer cssId');
       }
-      const words = new Float64Array(idsBuffer);
-      const ids: number[] = [];
-      for (const word of words) {
-        ids.push(nodeId('setCssIds', word));
-      }
+      const ids = nodeIds.map((id) => nodeId('setCssIds', id));
       const value = String(cssId);
       for (const id of ids) {
         let element = attributes.get(id);
@@ -292,23 +278,20 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       root: unknown,
       selector: unknown,
       firstOnly: unknown,
-      includeRoot: unknown,
     ) => {
       calls.push([
         'queryElementIds',
         nodeId('queryElementIds', root),
         selector,
         firstOnly,
-        includeRoot,
       ]);
       return host.answerQuery(
         root as number,
         selector as string,
         firstOnly as 0 | 1,
-        includeRoot as 0 | 1,
       );
     },
-    setInlineStyles: (node: unknown, ...pairs: unknown[]) => {
+    setInlineStyles: (node: unknown, pairs: unknown[]) => {
       const id = nodeId('setInlineStyles', node);
       if (pairs.length % 2 !== 0) {
         throw new TypeError(
@@ -357,14 +340,12 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     getComputedStyleMap: (
       node: unknown,
       properties: unknown,
-      resolved: unknown,
     ) => {
       const id = nodeId('getComputedStyleMap', node);
-      calls.push(['getComputedStyleMap', id, properties, resolved]);
+      calls.push(['getComputedStyleMap', id, properties]);
       return host.answerComputedStyle(
         id,
         properties as string,
-        resolved as 0 | 1,
       );
     },
     attributeNames: (node: unknown) => {
@@ -382,7 +363,7 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       // No filtering: this mock has no node kind but the element, which is
       // exactly why the text node a `raw-text` reflects cannot be pinned
       // here.
-      return new Float64Array(childOrder.get(id) ?? []).buffer;
+      return [...childOrder.get(id) ?? []];
     },
     parentNode: (node: unknown) => {
       const id = nodeId('parentNode', node);
@@ -449,11 +430,9 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     },
     replaceElements: (
       parent: unknown,
-      newBuf: ArrayBuffer,
-      oldBuf: ArrayBuffer,
+      newIds: number[],
+      oldIds: number[],
     ) => {
-      const newIds = Array.from(new Float64Array(newBuf));
-      const oldIds = Array.from(new Float64Array(oldBuf));
       const isAncestor = (candidate: number, node: number): boolean => {
         let cursor: number | undefined = node;
         while (cursor !== undefined) {
@@ -478,7 +457,7 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
           parents.set(childId, parentId);
           list.push(childId);
         }
-        return parentId;
+        return;
       }
       if (new Set(oldIds).size !== oldIds.length) {
         throw new Error('replaceElements received duplicate old element id');
@@ -500,9 +479,7 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         unlink(oldId);
         parents.delete(oldId);
       }
-      if (actualParent === null) {
-        return null;
-      }
+      if (actualParent === null) return;
       const list = siblingsOf(actualParent);
       const reference = list
         .slice(list.indexOf(first))
@@ -517,7 +494,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         unlink(first);
         parents.delete(first);
       }
-      return actualParent;
     },
     swapElement: (childA: unknown, childB: unknown) => {
       const a = nodeId('swapElement', childA);
@@ -545,11 +521,10 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     // mock has no node kind but the element, so every child counts.
     createPlaceholders: (
       list: unknown,
-      positions: ArrayBuffer,
+      at: number[],
       itemKeys: unknown[],
     ) => {
       const listId = nodeId('createPlaceholders', list);
-      const at = Array.from(new Float64Array(positions));
       if (itemKeys.length !== at.length) {
         throw new TypeError(
           'createPlaceholders expects one item key per position',
@@ -577,7 +552,7 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         return node;
       });
       calls.push(['createPlaceholders', listId, at, itemKeys]);
-      return new Float64Array(ids).buffer;
+      return ids;
     },
     releaseElement: (node: unknown) => {
       const id = nodeId('releaseElement', node);
@@ -586,22 +561,19 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
       freed.add(id);
       calls.push(['releaseElement', id]);
     },
-    dropElement: (node: unknown, placeholders?: unknown) => {
+    dropElement: (node: unknown, placeholders?: number[]) => {
       const id = nodeId('dropElement', node);
       freed.add(id);
       if (placeholders === undefined) {
         calls.push(['dropElement', id]);
         return;
       }
-      const released = Array.from(
-        new Float64Array(placeholders as ArrayBuffer),
-      );
-      for (const child of released) {
+      for (const child of placeholders) {
         unlink(child);
         parents.delete(child);
         freed.add(child);
       }
-      calls.push(['dropElement', id, released]);
+      calls.push(['dropElement', id, placeholders]);
     },
     flushElementTree: () => {
       calls.push(['flushElementTree']);
@@ -747,7 +719,7 @@ describe('installation', () => {
       mock.calls.length = 0;
       expect(__SetCSSId([first], cleared, undefined)).toBeUndefined();
       expect(mock.calls, String(cleared)).toEqual([
-        ['removeAttribute', 3, 'l-css-id'],
+        ['setCssIds', [3], 0],
       ]);
     }
     mock.calls.length = 0;
@@ -4986,26 +4958,24 @@ describe('__QuerySelector and __QuerySelectorAll', () => {
     const { page, outer, inner } = tree();
     mock.answerQuery = (_root, _selector, firstOnly) =>
       firstOnly
-        ? new Float64Array([__GetElementUniqueID(outer)]).buffer
-        : new Float64Array([
+        ? [__GetElementUniqueID(outer)]
+        : [
           __GetElementUniqueID(outer),
           __GetElementUniqueID(inner),
-        ]).buffer;
+        ];
 
     expect(__QuerySelector(page, '.row', {})).toBe(outer);
     expect(__QuerySelectorAll(page, '.row', {})).toEqual([outer, inner]);
 
-    // `includeRoot` 0: these two are `Element.querySelector`'s scope, which
-    // never answers the element it was asked on — unlike SelectorQuery's.
     expect(mock.named('queryElementIds')).toEqual([
-      ['queryElementIds', __GetElementUniqueID(page), '.row', 1, 0],
-      ['queryElementIds', __GetElementUniqueID(page), '.row', 0, 0],
+      ['queryElementIds', __GetElementUniqueID(page), '.row', 1],
+      ['queryElementIds', __GetElementUniqueID(page), '.row', 0],
     ]);
   });
 
   it('stringifies the selector and ignores the params object', () => {
     const { page } = tree();
-    mock.answerQuery = () => new ArrayBuffer(0);
+    mock.answerQuery = () => [];
 
     expect(__QuerySelector(page, 7, { onlyCurrentComponent: true }))
       .toBeUndefined();
@@ -5032,7 +5002,7 @@ describe('__QuerySelector and __QuerySelectorAll', () => {
 
   it('refuses a match no live handle names', () => {
     const { page } = tree();
-    mock.answerQuery = () => new Float64Array([4242]).buffer;
+    mock.answerQuery = () => [4242];
 
     expect(() => __QuerySelectorAll(page, '.row', {})).toThrow(
       'a queried live node has no handle',
@@ -5809,7 +5779,7 @@ describe('update-list-info placeholders without handles', () => {
     __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
     await drain();
     const [first, second] = childIdsOf(list);
-    mock.answerQuery = () => new Float64Array([second!]).buffer;
+    mock.answerQuery = () => [second!];
 
     const queried = __QuerySelector(list, 'list-item', {});
     const children = __GetChildren(list);
@@ -5986,7 +5956,7 @@ describe('update-list-info placeholders without handles', () => {
     __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
     await drain();
     const ids = childIdsOf(list);
-    mock.answerQuery = () => new Float64Array([ids[1]!]).buffer;
+    mock.answerQuery = () => [ids[1]!];
     const handed = __QuerySelector(list, 'list-item', {});
     mock.calls.length = 0;
 
@@ -6049,7 +6019,7 @@ describe('update-list-info placeholders without handles', () => {
     const [first, second, third] = Array.from(
       new Float64Array(mock.childElementIds(listId)),
     );
-    mock.answerQuery = () => new Float64Array([second!]).buffer;
+    mock.answerQuery = () => [second!];
     papi.__QuerySelector(list, 'list-item', {});
     expect(registered).toEqual([listId, second]);
 
@@ -6563,9 +6533,8 @@ describe('__GetComputedStyleByKey', () => {
     mock.calls.length = 0;
 
     expect(__GetComputedStyleByKey(view, 'margin-top')).toBe('12.5px');
-    // Resolved values, which is what CSSOM's getComputedStyle reports.
     expect(mock.named('getComputedStyleMap')).toEqual([
-      ['getComputedStyleMap', __GetElementUniqueID(view), 'margin-top', 1],
+      ['getComputedStyleMap', __GetElementUniqueID(view), 'margin-top'],
     ]);
   });
 
@@ -6589,7 +6558,6 @@ describe('__GetComputedStyleByKey', () => {
       'getComputedStyleMap',
       __GetElementUniqueID(view),
       'marginTop',
-      1,
     ]);
   });
 });

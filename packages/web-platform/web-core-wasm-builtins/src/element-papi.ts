@@ -1468,7 +1468,7 @@ export function createElementPapi(
         dropElement(nodeId);
       } else {
         handlelessPlaceholders.delete(nodeId);
-        dropElement(nodeId, Float64Array.from(placeholders).buffer);
+        dropElement(nodeId, [...placeholders]);
       }
     },
   );
@@ -1812,8 +1812,8 @@ export function createElementPapi(
       : (olds[0] as Handle)[parentSymbol];
     replaceElements(
       olds.length === 0 ? nodeIdOf(parent) : 0,
-      Float64Array.from(news, nodeIdOf).buffer,
-      Float64Array.from(olds, nodeIdOf).buffer,
+      news.map(nodeIdOf),
+      olds.map(nodeIdOf),
     );
     olds.forEach(disown);
     if (actualParent !== undefined) {
@@ -1858,17 +1858,13 @@ export function createElementPapi(
     return undefined;
   }
 
-  const hyphenated = new Map<string, string>();
-
   /**
    * For an ordinary React-shaped property name, an uppercase letter becomes
    * `-` plus its lowercase form, so `backgroundColor` reaches CSS as
    * `background-color`. Custom-property names are case-sensitive CSS idents,
    * so an authored `--accentColor` must pass through unchanged.
-   *
-   * A page sets the same few property names on many elements, so each name's
-   * result is computed once and kept for the realm's life.
    */
+  const hyphenated = new Map<string, string>();
   function hyphenate(name: string): string {
     if (name.startsWith('--')) {
       return name;
@@ -1983,18 +1979,6 @@ export function createElementPapi(
   }
 
   /**
-   * The node ids of an element's element children, in tree order.
-   *
-   * Element children, not child nodes: a `raw-text`'s content is a DOM text
-   * node, and no handle names it, so reporting it could only ever produce a
-   * hole. Filtering to elements is therefore what keeps [`childHandle`]'s
-   * invariant true for an ordinary tree rather than a lucky one.
-   */
-  function childIds(nodeId: number): Float64Array {
-    return new Float64Array(childElementIds(nodeId));
-  }
-
-  /**
    * The handle of `nodeId`, an element child of `parent`.
    *
    * A child of a live parent has a live handle: a connected element's handle is
@@ -2017,7 +2001,7 @@ export function createElementPapi(
   /** The handle of the child at a place in `ids`, `null` past either end. */
   function childAt(
     parent: unknown,
-    ids: Float64Array,
+    ids: number[],
     index: number,
   ): object | null {
     const nodeId = ids[index];
@@ -2026,25 +2010,23 @@ export function createElementPapi(
 
   /** The element's element children, in tree order. */
   function __GetChildren(element: unknown): object[] {
-    return Array.from(
-      childIds(nodeIdOf(element)),
-      (nodeId) => childHandle(element, nodeId),
-    );
+    return childElementIds(nodeIdOf(element))
+      .map((nodeId) => childHandle(element, nodeId));
   }
 
   function __FirstElement(element: unknown): object | null {
-    return childAt(element, childIds(nodeIdOf(element)), 0);
+    return childAt(element, childElementIds(nodeIdOf(element)), 0);
   }
 
   function __LastElement(element: unknown): object | null {
-    const ids = childIds(nodeIdOf(element));
+    const ids = childElementIds(nodeIdOf(element));
     return childAt(element, ids, ids.length - 1);
   }
 
   function __NextElement(element: unknown): object | null {
     const parent = __GetParent(element);
     if (parent === null) return null;
-    const ids = childIds(nodeIdOf(parent));
+    const ids = childElementIds(nodeIdOf(parent));
     return childAt(parent, ids, ids.indexOf(nodeIdOf(element)) + 1);
   }
 
@@ -2166,15 +2148,15 @@ export function createElementPapi(
     // longhand precedence within the record is kept. An empty or all-nullish
     // record sends no pairs, which leaves an empty `style` attribute
     // — observable, and what web-core's complete-record setter does.
-    const args: unknown[] = [nodeId];
+    const declarations: string[] = [];
     const record = value as Record<string, unknown>;
     for (const [key, declaration] of Object.entries(record)) {
       if (declaration === null || declaration === undefined) {
         continue;
       }
-      args.push(hyphenate(key), String(declaration));
+      declarations.push(hyphenate(key), String(declaration));
     }
-    setInlineStyles(...(args as [number, ...string[]]));
+    setInlineStyles(nodeId, declarations);
     return undefined;
   }
 
@@ -2216,7 +2198,7 @@ export function createElementPapi(
     // Name then value, so the value is the second field; an unknown name
     // answers an empty record and falls through to the empty string.
     return splitRecord(
-      getComputedStyleMap(nodeIdOf(element), String(key), 1),
+      getComputedStyleMap(nodeIdOf(element), String(key)),
     )[1] ?? '';
   }
 
@@ -2237,21 +2219,7 @@ export function createElementPapi(
     elements: unknown,
     cssId: unknown,
   ): undefined {
-    const list = elements as unknown[];
-    if (list.length === 0) {
-      return undefined;
-    }
-    const id = cssIdOf(cssId);
-    if (list.length === 1) {
-      const nodeId = nodeIdOf(list[0]);
-      if (id !== 0) {
-        setAttribute(nodeId, 'l-css-id', String(id));
-      } else {
-        removeAttribute(nodeId, 'l-css-id');
-      }
-      return undefined;
-    }
-    setCssIds(Float64Array.from(list, nodeIdOf).buffer, id);
+    setCssIds((elements as unknown[]).map(nodeIdOf), cssIdOf(cssId));
     return undefined;
   }
 
@@ -2260,7 +2228,7 @@ export function createElementPapi(
    *
    * web-core reads `element.children`, a *live* `HTMLCollection`, at every
    * step of its two `update-list-info` loops. Here one read is a host call
-   * that returns packed `f64` ids, so it is read once rather than at every
+   * so it is read once rather than at every
    * step, which keeps a batch linear in the list's length. [`updateListInfo`]
    * reads it for its removals alone and does not keep it in step with them:
    * `removeAction`'s positions index the list as the batch found it, and the
@@ -2269,7 +2237,7 @@ export function createElementPapi(
    * it builds.
    */
   function listChildren(listNodeId: number): number[] {
-    return Array.from(childIds(listNodeId));
+    return childElementIds(listNodeId);
   }
 
   /**
@@ -2314,17 +2282,12 @@ export function createElementPapi(
     listNodeId: number,
     insertions: Record<string, unknown>[],
   ): number {
-    const positions = Float64Array.from(
-      insertions,
-      (info) => info['position'] as number,
-    );
+    const positions = insertions.map((info) => info['position'] as number);
     const keys = insertions.map((info) => {
       const key = info[ITEM_KEY_ATTRIBUTE];
       return key === undefined || key === null ? null : String(key);
     });
-    const ids = new Float64Array(
-      createPlaceholders(listNodeId, positions.buffer, keys),
-    );
+    const ids = createPlaceholders(listNodeId, positions, keys);
     let placeholders = handlelessPlaceholders.get(listNodeId);
     if (placeholders === undefined) {
       placeholders = new Set();
@@ -4202,11 +4165,6 @@ export function createElementPapi(
    * The handles of `selector`'s matches under `element`, **excluding**
    * `element` itself.
    *
-   * Root-exclusive because this is `Element.querySelector`'s scope, which is
-   * what web-core implements these two members with. The `queryElementIds`
-   * host member is also SelectorQuery's primitive, whose scope is Lynx's
-   * inclusive one, so the exclusion is asked for explicitly.
-   *
    * A selector the host refuses throws its error, as `querySelector` throws a
    * `SyntaxError` for one. A match with no live handle throws for the reason
    * [`childHandle`] does: no second handle is ever minted for a node whose
@@ -4218,13 +4176,10 @@ export function createElementPapi(
     selector: unknown,
     firstOnly: 0 | 1,
   ): Handle[] {
-    const ids = new Float64Array(
-      queryElementIds(
-        nodeIdOf(element),
-        String(selector),
-        firstOnly,
-        0,
-      ),
+    const ids = queryElementIds(
+      nodeIdOf(element),
+      String(selector),
+      firstOnly,
     );
     const handles: Handle[] = new Array(ids.length);
     for (let i = 0; i < ids.length; i += 1) {
