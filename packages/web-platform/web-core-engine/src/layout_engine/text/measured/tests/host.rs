@@ -253,6 +253,65 @@ fn what_is_asked_for_a_line_of_a_long_word_does_not_grow_with_the_word() {
 }
 
 #[test]
+fn what_is_asked_for_a_long_word_in_many_runs_is_in_proportion_to_its_length() {
+  const ON_A_LINE: usize = 70;
+  const LONGEST_TRIED: usize = ON_A_LINE + ON_A_LINE / 4;
+  const TRIED_ON_THE_FIRST_LINE: usize = [16, 20, 28, 44, 76].len();
+  const TRIED_ON_A_LATER_LINE: usize = [ON_A_LINE, LONGEST_TRIED].len();
+  const HALVINGS: usize = 5;
+
+  let style = em();
+  let anywhere = BreakStyle {
+    overflow_wrap: OverflowWrap::Anywhere,
+    ..BreakStyle::default()
+  };
+  for in_a_run in [1, 7] {
+    for length in [1000, 8000] {
+      let word = word_of("abcdefghijklmnopqrstuvwxyz", length);
+      let asked = Rc::new(RefCell::new(Vec::new()));
+      let host = Box::new(Listed(Rc::clone(&asked)));
+      let items: Vec<_> = (0..length)
+        .step_by(in_a_run)
+        .map(|start| {
+          let end = length.min(start + in_a_run);
+          run_with(
+            &style,
+            &word[start..end],
+            WhiteSpaceCollapse::Collapse,
+            anywhere,
+          )
+        })
+        .collect();
+      let laid = Laid::with(host, &items, &[], at(705.0));
+      let whole = [run_with(
+        &style,
+        &word,
+        WhiteSpaceCollapse::Collapse,
+        anywhere,
+      )];
+      assert_eq!(laid.texts(), Laid::new(&whole, at(705.0)).texts());
+
+      let (whole, parts): (Vec<usize>, Vec<usize>) =
+        asked.take().into_iter().partition(|&bytes| bytes == length);
+      assert_eq!(whole.len(), 1, "{in_a_run} in a run");
+      assert!(parts.iter().all(|&bytes| bytes <= LONGEST_TRIED));
+
+      let lines = length.div_ceil(ON_A_LINE);
+      let words_added_up = 3 * length;
+      let tried =
+        TRIED_ON_THE_FIRST_LINE + HALVINGS + (TRIED_ON_A_LATER_LINE + HALVINGS) * (lines - 1);
+      let runs_on_a_line = ON_A_LINE.div_ceil(in_a_run) + 1;
+      let rest_of_a_run = in_a_run;
+      let most = words_added_up
+        + tried * LONGEST_TRIED
+        + lines * (runs_on_a_line * ON_A_LINE + rest_of_a_run);
+      let bytes: usize = parts.iter().sum();
+      assert!(bytes <= most, "{bytes} of at most {most}");
+    }
+  }
+}
+
+#[test]
 fn whether_the_whole_is_tried_first_changes_only_the_calls() {
   let laid_in_ems = |text: &str, ems: f32, width: f32| {
     let (host, set) = Arriving::new("Arriving");

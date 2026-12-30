@@ -40,11 +40,11 @@
 //! measuring beginnings. The search starts at the length the last such line
 //! had, since neighbours in one long word are about equally long.
 //!
-//! A line that starts inside a word tries beginnings before anything else.
-//! When one does not fit, the rest of the word is not measured, so the strings
-//! are about as long as the line. Like the search, this takes it that a longer
-//! beginning is not narrower. Negative advances of boxes and edges after the
-//! word are counted.
+//! A line that starts inside a word tries beginnings before the rest of the
+//! word, which can be in many runs. When one does not fit, the rest is not
+//! measured, so the strings are about as long as the line. Like the search,
+//! this takes it that a longer beginning is not narrower. Negative advances of
+//! boxes and edges after the beginning are counted.
 //!
 //! An opportunity counts only after something that has an advance: a line
 //! holds at least one thing with a width.
@@ -56,7 +56,7 @@
 use super::analysis::{ANYWHERE, EMERGENCY, GRAPHEME, OPPORTUNITY};
 use super::cache::Measures;
 use super::content::small;
-use super::paragraph::{MeasuredParagraph, SegmentKind};
+use super::paragraph::{Chunk, MeasuredParagraph, SegmentKind};
 use super::stretch;
 use crate::layout_engine::text::paragraph::{BlockConstraint, IndentKeywords};
 
@@ -195,13 +195,14 @@ impl Breaker<'_> {
             available: width - indent,
             indent,
           };
-          let fits_whole = previous != Some(BreakReason::Soft)
+          let after_wrap = previous == Some(BreakReason::Soft);
+          let fits_whole = !after_wrap
             && self.may_fit(start, content_end, room)
             && self.shown_advance(start, paragraph.place(content_end), indent) <= room.available;
           if fits_whole {
             None
           } else {
-            self.fill(start, content_end, room)
+            self.fill(start, content_end, room, after_wrap)
           }
         })
       };
@@ -361,42 +362,69 @@ impl Breaker<'_> {
     stretch::prime_shown(self.paragraph, self.measures, &self.proposed);
   }
 
-  fn starts_too_wide(&self, start: Place, room: Room) -> Option<f32> {
-    if start.byte == self.paragraph.chunks[start.chunk as usize].start {
-      return None;
-    }
+  fn is_inside_piece(&self, start: Place) -> bool {
+    let chunk = self.paragraph.chunks[start.chunk as usize];
+    start.byte > chunk.start || chunk.boundary & OPPORTUNITY == 0
+  }
+
+  fn starts_too_wide(&self, start: Place, limit: u32, room: Room) -> Option<(Place, f32)> {
     let (mut place, mut taken) = (start, 0);
     for length in lengths_to_try(self.emergency_length) {
       while taken < length {
-        place = self.boundary_in_chunk(place, EMERGENCY)?;
+        place = self.next_emergency(place, limit)?;
         taken += 1;
       }
       let advance = self.shown_advance(start, place, room.indent);
       if advance > room.available {
-        return Some(advance);
+        return Some((place, advance));
       }
     }
     None
   }
 
   fn piece_too_wide(&self, start: Place, content_end: u32, room: Room) -> Option<u32> {
-    let beginning = self.starts_too_wide(start, room)?;
     let paragraph = self.paragraph;
-    let after = start.chunk + 1;
-    let first = (after..content_end)
+    let kind_of = |chunk: Chunk| paragraph.segments[chunk.segment as usize].kind;
+    let opportunity = (start.chunk + 1..content_end)
       .find(|&chunk| paragraph.chunks[chunk as usize].boundary & OPPORTUNITY != 0)
       .unwrap_or(content_end);
+    let limit = (start.chunk..opportunity)
+      .find(|&chunk| {
+        matches!(
+          kind_of(paragraph.chunks[chunk as usize]),
+          SegmentKind::Tab { .. }
+        )
+      })
+      .unwrap_or(opportunity);
+    let (place, beginning) = self.starts_too_wide(start, limit, room)?;
+    let in_chunk = |place: Place| place.byte > paragraph.chunks[place.chunk as usize].start;
+    let first = if place.chunk == start.chunk && in_chunk(start) {
+      opportunity
+    } else if self.propose(start, content_end, room).is_empty() {
+      self.first_piece(start, content_end, room.indent)
+    } else {
+      return None;
+    };
+    let after = place.chunk + u32::from(in_chunk(place));
     let taken_back: f32 = paragraph.chunks[after as usize..first as usize]
       .iter()
-      .map(|chunk| paragraph.segments[chunk.segment as usize].kind)
-      .filter_map(|kind| stretch::fixed_advance(paragraph, kind).ok())
+      .filter_map(|&chunk| stretch::fixed_advance(paragraph, kind_of(chunk)).ok())
       .map(|advance| advance.min(0.0))
       .sum();
     (beginning + taken_back > room.available.max(0.0)).then_some(first)
   }
 
-  fn fill(&mut self, start: Place, content_end: u32, room: Room) -> Option<Place> {
-    if let Some(first) = self.piece_too_wide(start, content_end, room) {
+  fn fill(
+    &mut self,
+    start: Place,
+    content_end: u32,
+    room: Room,
+    after_wrap: bool,
+  ) -> Option<Place> {
+    if after_wrap
+      && self.is_inside_piece(start)
+      && let Some(first) = self.piece_too_wide(start, content_end, room)
+    {
       return self.within_piece(start, first, content_end, room);
     }
     let mut candidates = self.propose(start, content_end, room);

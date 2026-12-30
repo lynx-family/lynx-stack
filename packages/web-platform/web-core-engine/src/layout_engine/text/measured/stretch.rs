@@ -19,8 +19,10 @@
 //! stretch alone is a group of one string. Where only the sum is asked for, the
 //! members are merged first and one string is measured for the group.
 //!
-//! The chunks the breaker adds up are measured by the same rule, as far as a
-//! word goes: the parts of a word that is in several runs add up to the word.
+//! The chunks the breaker adds up are measured by nearly the same rule. A part
+//! of a word that is in several runs is measured in one string with the part
+//! before it only, so the strings do not grow with the word. That holds the
+//! kerning across the boundary, and the sum only proposes a break.
 //!
 //! Every width a line reports is a sum over its stretches, and every width the
 //! breaker compares is the same sum with the hanging white space left out.
@@ -327,7 +329,7 @@ pub(super) fn measure_chunks(paragraph: &MeasuredParagraph, measures: &Measures)
       && !paragraph.analysis.has(chunk.start, OPPORTUNITY)
       && continues(paragraph, measures, before, &piece)
     {
-      piece.measured_from = before.measured_from;
+      piece.measured_from = before.bytes.start;
     }
     pieces.push(piece);
   }
