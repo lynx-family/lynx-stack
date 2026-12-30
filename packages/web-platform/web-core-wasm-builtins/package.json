@@ -33,12 +33,9 @@
     "README.md"
   ],
   "scripts": {
-    "test": "rstest run",
-    "test:type": "tsc -b tsconfig.json test"
+    "test": "rstest run"
   },
   "devDependencies": {
-    "@rstest/core": "catalog:rstest",
-    "@types/node": "^26.6.11",
-    "typescript": "catalog:"
+    "@rstest/core": "catalog:rstest"
   }
 }

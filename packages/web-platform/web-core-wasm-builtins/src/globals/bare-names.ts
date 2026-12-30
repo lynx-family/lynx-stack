@@ -11,10 +11,10 @@
 //
 // The sources are checked with `lib: es2025`, `types: []` and no ambient
 // declaration of a value, so none of these names exists for them and a bare
-// use in a source fails the type check. Each line below must therefore fail
+// use in a source fails the TypeScript build. Each line below must therefore fail
 // too: a declaration that let one through (a `declare global`, a top-level
 // `declare var`, a global `declare class`) leaves its `@ts-expect-error`
-// unused, which fails `pnpm test:type`. A new global a module installs
+// unused, which fails that build. A new global a module installs
 // belongs on this list.
 
 // @ts-expect-error

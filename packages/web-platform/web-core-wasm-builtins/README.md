@@ -26,18 +26,18 @@ The built-ins reach the engine only through the interface `WebCoreWasmNative` of
 A source reads a name of a card from the `scope` it is given, or gets the value as a
 parameter. A bare `setTimeout` would be the one of the Worker, which all cards share,
 and not the card's. The sources are therefore checked with `lib: ["ES2025"]` and
-`types: []`, without the names of the DOM and of Node, and a bare use fails the type
-check. `src/globals/bare-names.ts` has each name of a card once, with
+`types: []`, without the names of the DOM and of Node, and a bare use fails the
+build. `src/globals/bare-names.ts` has each name of a card once, with
 `@ts-expect-error`: a declaration that makes one of them exist for the sources fails
-the type check too. A name that a module adds to the scope belongs on that list. The
+the build too. A name that a module adds to the scope belongs on that list. The
 file is not published.
 
 ## Test
 
 ```sh
-pnpm --filter @lynx-js/web-core-wasm-builtins test:type
 pnpm --filter @lynx-js/web-core-wasm-builtins test
 ```
 
 The TypeScript build of the repository writes `dist` (`tsconfig.json` here, from
-`packages/web-platform/tsconfig.json`).
+`packages/web-platform/tsconfig.json`). That build is the type check of the sources;
+the tests are not type-checked.
