@@ -36,7 +36,6 @@
     "check:card": "node scripts/card-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
     "check:progress-animations": "node scripts/progress-animations-check.ts",
-    "check:web-view": "node scripts/web-view-check.ts",
     "test": "rstest run",
     "test:type": "tsc -b"
   },
