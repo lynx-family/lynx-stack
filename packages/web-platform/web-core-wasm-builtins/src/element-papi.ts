@@ -660,9 +660,6 @@ function whenSettled(callback: (result: InvokeResult) => void) {
   };
 }
 
-/** The UI method a `canvas` answers over the canvas members, not the host's method table. */
-const TRANSFER_CONTROL = 'transferControlToOffscreen';
-
 /**
  * The `{boundingRect, boxes}` of `getTextBoundingRect` and
  * `setTextSelection` from their leading fields — the box count, then
@@ -1524,8 +1521,6 @@ export type ElementHost = Pick<
   | 'attributeNames'
   | 'callElementMethod'
   | 'cancelAnimation'
-  | 'canvasDetach'
-  | 'canvasTransferControl'
   | 'childElementIds'
   | 'childIndex'
   | 'createDocument'
@@ -1574,8 +1569,6 @@ export function createElementPapi(
     attributeNames,
     callElementMethod,
     cancelAnimation,
-    canvasDetach,
-    canvasTransferControl,
     childElementIds,
     childIndex,
     createDocument,
@@ -3058,9 +3051,6 @@ export function createElementPapi(
     method: string,
     params: unknown,
   ): InvokeResult | Promise<InvokeResult> {
-    if (method === TRANSFER_CONTROL && tagName(nodeIdOf(handle)) === 'canvas') {
-      return transferControlToOffscreen(handle);
-    }
     let text = '';
     if (method !== 'boundingClientRect') {
       try {
@@ -3079,33 +3069,6 @@ export function createElementPapi(
       code: Number(fields[0]),
       data: decodeMethodData(handle, method, fields.slice(1)),
     };
-  }
-
-  /**
-   * HTML's `transferControlToOffscreen()` on a `canvas`, answered as a
-   * hand-over token rather than an object: `canvasTransferControl` makes a
-   * canvas entry bound to the element as its placeholder, `canvasDetach` takes
-   * it out of this realm's table at once, and `data` is `{token, width,
-   * height}` — the token `canvasAttach` takes in any realm of the view, and the
-   * placeholder's `width` and `height` at the transfer. The data is three
-   * numbers, so the background thread's `invoke` reply carries it as it is.
-   * A token nobody attaches stays in the view's hand-over store until the view
-   * ends.
-   *
-   * A canvas whose control was already transferred answers 7,
-   * `INVALID_STATE_ERROR`, the code the host answers a kind's method failing
-   * with `InvalidStateError` (web-core answers 4 for any method that throws).
-   * An element of another kind takes the generic path, which answers 3.
-   */
-  function transferControlToOffscreen(handle: Handle): InvokeResult {
-    const entry = canvasTransferControl(nodeIdOf(handle));
-    if (typeof entry === 'string') return { code: 7, data: undefined };
-    const [id, width, height] = new Float64Array(entry) as unknown as [
-      number,
-      number,
-      number,
-    ];
-    return { code: 0, data: { token: canvasDetach(id), width, height } };
   }
 
   /**
