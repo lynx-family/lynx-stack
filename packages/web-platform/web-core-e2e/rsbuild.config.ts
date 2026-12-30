@@ -1,6 +1,7 @@
 import { defineConfig } from '@rsbuild/core';
 import { fileURLToPath } from 'node:url';
 import { ssrMiddleware } from './shell-project/devMiddleware.js';
+import { webCoreWasmMiddleware } from './shell-project/webCoreWasmMiddleware.js';
 import { createWebVirtualFilesMiddleware } from '@lynx-js/web-rsbuild-server-middleware';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,6 +31,7 @@ export default defineConfig({
       if (action !== 'dev') {
         return;
       }
+      server.middlewares.use(webCoreWasmMiddleware);
       server.middlewares.use(ssrMiddleware);
       server.middlewares.use(main);
     },

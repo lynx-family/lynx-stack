@@ -3326,6 +3326,9 @@ importers:
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@31.0.1)
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
       nyc:
         specifier: ^18.0.0
         version: 18.0.0(supports-color@10.2.2)

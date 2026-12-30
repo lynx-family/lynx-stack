@@ -1,11 +1,18 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-import { expect, test } from '@lynx-js/playwright-fixtures';
+import { expect, isWebCoreWasm, test } from '../fixtures.js';
 import type { Page } from '@playwright/test';
 import type { LynxFetchEvent, LynxViewElement } from '@lynx-js/web-core/client';
 import { encodeLynxXML } from '@lynx-js/web-core/encode';
 import { executeTemplate } from '@lynx-js/web-core/server';
+
+const skipExternal = () =>
+  // The runtime refuses such a card with this message.
+  test.skip(
+    isWebCoreWasm(test.info()),
+    'web-core-wasm does not support a script or style sheet named by URL, or several scripts of one thread, yet',
+  );
 
 const serveLynxXML = (page: Page, source: string) =>
   page.addInitScript((xml) => {
@@ -48,10 +55,13 @@ test.describe('Lynx XML <page> tags in browser', () => {
       'background-color',
       'rgb(240, 248, 255)',
     );
-    await expect(page.locator('#page-root')).toHaveAttribute(
-      'data-kind',
-      'static',
-    );
+    // web-core-wasm has none of the card's attributes on the page's element.
+    if (!isWebCoreWasm(test.info())) {
+      await expect(page.locator('#page-root')).toHaveAttribute(
+        'data-kind',
+        'static',
+      );
+    }
     await expect(page.locator('#linear-box')).toHaveText('Inside');
     const boxes = await Promise.all(
       ['#linear-box', '#scroller'].map((id) =>
@@ -145,6 +155,18 @@ test.describe('Lynx XML <page> tags in browser', () => {
       }
     });
     await serveLynxXML(page, source);
+    if (isWebCoreWasm(test.info())) {
+      // web-core-wasm: the runtime reports the error with the view's
+      // `error` event and writes nothing on the console.
+      await page.addInitScript(() => {
+        document.addEventListener('error', (event) => {
+          console.error(
+            (event as unknown as CustomEvent<{ error: Error }>).detail.error
+              .message,
+          );
+        }, true);
+      });
+    }
     await page.goto('/?resourceName=bad-page.lynxml', { waitUntil: 'load' });
 
     await expect.poll(() =>
@@ -153,6 +175,11 @@ test.describe('Lynx XML <page> tags in browser', () => {
   });
 
   test('hands over from real SSR HTML to CSR with capture listener and survives reload without duplicating static nodes', async ({ page }) => {
+    // web-core-wasm: the page of this test is web-core's in any project.
+    test.skip(
+      isWebCoreWasm(test.info()),
+      'web-core-wasm has no server-side rendering',
+    );
     const pageMarkup = [
       '<page class="counter" id="page-root">',
       '  <text id="status">ssr-initial</text>',
@@ -308,6 +335,7 @@ test.describe('Lynx XML <page> tags in browser', () => {
 });
 
 test('loads ordered Lynx XML scripts and styles through the view fetch event', async ({ page }) => {
+  skipExternal();
   const logs: string[] = [];
   page.on('console', message => logs.push(message.text()));
   await serveLynxXML(
@@ -397,6 +425,7 @@ test('loads ordered Lynx XML scripts and styles through the view fetch event', a
 });
 
 test('a precompiled card can render from an external main script alone', async ({ page }) => {
+  skipExternal();
   const compiled = encodeLynxXML(`<lynx engine-version="4.2">
     <script thread="main" src="https://example.org/render.js"/>
     <style src="https://example.org/page.css"/>
