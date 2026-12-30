@@ -527,58 +527,14 @@ export interface WebCoreWasmNative {
    */
   fetchResource(url: string): true | Promise<void>;
   /**
-   * `url` resolved against the view's base URL by URL rules, in its WHATWG
-   * serialization: what a fetch of `url` names, since the view's fetcher
-   * resolves a URL it is handed against that same base. An absolute URL
-   * answers itself; one that does not resolve throws. Requests nothing.
-   */
-  resolveUrl(url: string): string;
-  /**
-   * Loads the source at `url` and compiles it, before returning.
-   *
-   * Caching and the `module` object are none of its business: a relative
-   * `url` is resolved by the host against the view's base URL by URL rules,
-   * an absolute one is taken as it is, and it answers the compiled source. The
-   * source text never becomes a value in this realm.
-   *
-   * `parameters` is the parameter list the wrapper of a CommonJS file is
-   * compiled with, verbatim; a JSON file is parsed instead, an ES module is
-   * linked and evaluated instead, and `parameters` is unread by both. Either
-   * way the compile or parse is named by the URL the load answered from, so a
-   * `SyntaxError` and every frame beneath it name the file, and a line in the
-   * body is the line it sits on in it.
-   *
-   * An ES module is linked inline: every `import` in it, and in what it
-   * imports, is loaded through this same member while it is being compiled,
-   * before any body runs. Its evaluation runs no promise jobs, so a graph
-   * that awaits at its top level throws, as does a module of a graph that is
-   * still evaluating. A module this realm already has — from an `import`, or
-   * from an earlier load — is answered from it and evaluated at most once.
-   *
-   * The call parks the job it runs in until the host answers: the engine
-   * thread's tasks keep running, and no other job does — not this realm's
-   * promise jobs, and not a realm sharing its thread. A load the host cannot
-   * answer throws.
+   * The function body an installed container has at `url`, compiled with the
+   * parameter list `parameters`, or `undefined` when there is none: nothing is
+   * requested. A relative `url` is resolved against the page's base URL. The
+   * body is compiled at each call and named by its URL, which a `SyntaxError`
+   * and every frame beneath it show.
    */
   loadModuleSync(
     url: string,
     parameters: string,
-  ): LoadedModuleSource;
-}
-
-/** What one synchronous load answers with. */
-export interface LoadedModuleSource {
-  /**
-   * The URL the load answered from, which a redirect makes different from the
-   * URL that was asked for. It is what the source was compiled under, the base
-   * a nested `require` resolves against, and `__filename`.
-   */
-  readonly url: string;
-  readonly kind: 'commonjs' | 'json' | 'module';
-  /**
-   * For `"commonjs"`, the wrapper function: one parameter per name in the
-   * `parameters` list, and the file's own body. For `"json"`, the parsed
-   * value. For `"module"`, the namespace object of the evaluated module.
-   */
-  readonly value: unknown;
+  ): ((...values: unknown[]) => unknown) | undefined;
 }
