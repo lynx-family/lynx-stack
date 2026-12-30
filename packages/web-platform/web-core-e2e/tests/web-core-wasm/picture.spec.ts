@@ -8,22 +8,35 @@
 // is told of each source, and where a picture is drawn. The names the view's hook
 // is asked for are tested in Node (`tests/runtime/picture-loader.test.ts` of
 // `web-core-wasm`).
+//
+// That a loaded picture is there without a second request comes from the browser's
+// own cache of images, and Playwright turns the browser's caches off in a page as
+// soon as a route is registered for it. So nothing is intercepted here: each test
+// has an HTTP server of its own for the document, the built modules and the
+// pictures, which also sees the headers as the browser sends them.
+//
+// For the same reason `test` is Playwright's own and not that of `fixtures.ts`,
+// which registers a route for the shell document. What that one adds and is absent
+// here: the tag of the runtime's element and the header that names the runtime,
+// which only a shell document uses, the skipping of the tests listed in
+// `web-core-wasm-pending.ts`, so an entry for this file has no effect, and the
+// record of JavaScript coverage, which covers `web-core` and the shell.
 
 import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
-import type { Page } from '@playwright/test';
+import { test as base, type Page } from '@playwright/test';
 
 import type * as Layout from '../../../web-core-wasm/ts/engine-layout.ts';
 import type { PictureRequest } from '../../../web-core-wasm/ts/ops.ts';
 import type * as Loader from '../../../web-core-wasm/ts/runtime/picture-loader.ts';
 import type { PictureEvent } from '../../../web-core-wasm/ts/runtime/protocol.ts';
-import { test as base } from '../../fixtures.js';
-import { DIST } from './support/applier-page.js';
 import { browserRules } from './support/browser-rules.js';
 import { expect } from './support/expect.js';
 import { desktop } from './support/input.js';
-import { openModulePage, SETTLE_MS } from './support/module-page.js';
+import { SETTLE_MS } from './support/module-page.js';
 
 declare global {
   /* eslint-disable no-var */
@@ -47,47 +60,57 @@ const PLAIN: PictureRequest = {
   referrerpolicy: null,
 };
 
+const DOCUMENT = `<!doctype html><html><head><meta charset="utf-8">
+<link rel="icon" href="data:,"><style>body { margin: 0 }</style></head><body></body></html>`;
+
+/** The built modules of `web-core-wasm`, which the server has at `/dist/`. */
+const DIST = path.join(import.meta.dirname, '../../../web-core-wasm/dist');
+const STAR = path.join(import.meta.dirname, '../../resources/star.png');
+
+/** The type and the body of what the server has at `pathname`. */
+async function content(
+  pathname: string,
+): Promise<[type: string, body: string | Uint8Array] | undefined> {
+  if (pathname === '/') return ['text/html; charset=utf-8', DOCUMENT];
+  if (pathname === '/pictures/star.png') {
+    return ['image/png', await readFile(STAR)];
+  }
+  if (/^\/pictures\/.*\.svg$/.test(pathname)) {
+    return ['image/svg+xml', svg(40, 20)];
+  }
+  if (/^\/dist\/.*\.js$/.test(pathname)) {
+    return [
+      'text/javascript; charset=utf-8',
+      await readFile(path.join(DIST, pathname.slice('/dist/'.length))),
+    ];
+  }
+  return undefined;
+}
+
+interface PictureServer {
+  port: number;
+  /** The file and the headers of each request for a picture. */
+  requests: { file: string; headers: IncomingHttpHeaders }[];
+}
+
 class Pictures {
   readonly page: Page;
-  /** The file and the headers of each request. */
-  readonly requests: { file: string; headers: Record<string, string> }[] = [];
+  readonly server: PictureServer;
 
-  constructor(page: Page) {
+  constructor(page: Page, server: PictureServer) {
     this.page = page;
+    this.server = server;
   }
 
   async open(): Promise<void> {
-    const { page } = this;
-    await page.route('**/pictures/*', async (route) => {
-      const file = path.basename(new URL(route.request().url()).pathname);
-      this.requests.push({ file, headers: route.request().headers() });
-      const headers = {
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': '*',
-      };
-      if (file === 'star.png') {
-        await route.fulfill({
-          headers,
-          contentType: 'image/png',
-          body: await readFile(
-            path.join(import.meta.dirname, '../../resources/star.png'),
-          ),
-        });
-      } else if (file.endsWith('.svg')) {
-        await route.fulfill({
-          headers,
-          contentType: 'image/svg+xml',
-          body: svg(40, 20),
-        });
-      } else await route.fulfill({ headers, status: 404 });
-    });
-    await openModulePage(page);
-    await page.evaluate(async (dist) => {
+    const { page, server } = this;
+    await page.goto(`http://127.0.0.1:${server.port}/`);
+    await page.evaluate(async () => {
       const { PictureLoader }: typeof Loader = await import(
-        `${dist}/runtime/picture-loader.js`
+        `${location.origin}/dist/runtime/picture-loader.js`
       );
       const { engineLayoutSheet }: typeof Layout = await import(
-        `${dist}/engine-layout.js`
+        `${location.origin}/dist/engine-layout.js`
       );
       globalThis.pictureRoot = document.body
         .appendChild(document.createElement('div'))
@@ -112,7 +135,7 @@ class Pictures {
             element.addEventListener('load', () => resolve(), { once: true });
           }
         });
-    }, DIST);
+    });
   }
 
   async load(source: string, markup: string | null = null): Promise<void> {
@@ -141,7 +164,7 @@ class Pictures {
   async asked(...files: string[]): Promise<number[]> {
     await this.page.waitForTimeout(SETTLE_MS);
     return files.map((name) =>
-      this.requests.filter(({ file }) => file === name).length
+      this.server.requests.filter(({ file }) => file === name).length
     );
   }
 
@@ -175,9 +198,39 @@ class Pictures {
   }
 }
 
-const test = base.extend<{ pictures: Pictures }>({
-  pictures: async ({ page }, use) => {
-    const pictures = new Pictures(page);
+const test = base.extend<{ pictureServer: PictureServer; pictures: Pictures }>({
+  // One for each test, so that no request of another test is counted.
+  // eslint-disable-next-line no-empty-pattern
+  pictureServer: async ({}, use) => {
+    const requests: PictureServer['requests'] = [];
+    const server = createServer((request, response) => {
+      const { pathname } = new URL(request.url!, 'http://localhost');
+      if (pathname.startsWith('/pictures/')) {
+        requests.push({
+          file: path.basename(pathname),
+          headers: request.headers,
+        });
+      }
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('Access-Control-Allow-Origin', '*');
+      content(pathname).catch(() => undefined).then((found) => {
+        if (found === undefined) {
+          response.writeHead(404).end();
+          return;
+        }
+        const [type, body] = found;
+        response.writeHead(200, { 'Content-Type': type }).end(body);
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    await use({ port: (server.address() as AddressInfo).port, requests });
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  },
+  pictures: async ({ page, pictureServer }, use) => {
+    const pictures = new Pictures(page, pictureServer);
     await pictures.open();
     await use(pictures);
   },
@@ -302,17 +355,17 @@ test('a forgotten source and a disposed loader tell nothing', async ({ page, pic
   await pictures.tells('app:forget.svg', 2);
 });
 
-// The pictures are another origin's, for which the browser sends the page's origin
-// in the mode `cors` alone.
+// The pictures are another origin's: the same server under its other name. For it
+// the browser sends the page's origin in the mode `cors` alone.
 test('a request has the CORS mode and the referrer policy of the element, which it serves too', async ({ page, pictures }) => {
   // The first says what the browser sends for an element without the two.
   const given: PictureRequest[] = [
     PLAIN,
     { markup: null, crossorigin: 'anonymous', referrerpolicy: 'no-referrer' },
   ];
-  await page.evaluate(async (given) => {
+  await page.evaluate(async ([given, port]) => {
     for (const [index, request] of given.entries()) {
-      const source = `http://pictures.localhost/pictures/${String(index)}.svg`;
+      const source = `http://localhost:${port}/pictures/${index}.svg`;
       pictureLoader.load(source, request);
       const element = addPicture();
       element.crossOrigin = request.crossorigin;
@@ -320,15 +373,20 @@ test('a request has the CORS mode and the referrer policy of the element, which 
       pictureLoader.show(element, source);
       await pictureLoaded(element);
     }
-  }, given);
+  }, [given, pictures.server.port] as const);
   expect(await pictures.asked('0.svg', '1.svg')).toEqual([1, 1]);
   const { origin } = new URL(page.url());
   expect(
-    pictures.requests.map(({ headers }) => [
-      headers['origin'],
-      headers['referer'],
+    pictures.server.requests.map(({ headers }) => [
+      headers['sec-fetch-mode'],
+      headers.origin,
+      headers.referer,
     ]),
-  ).toEqual([[undefined, `${origin}/`], [origin, undefined]]);
+  ).toEqual([['no-cors', undefined, `${origin}/`], [
+    'cors',
+    origin,
+    undefined,
+  ]]);
 });
 
 // The whole list, so that a rule a later browser adds fails here.
