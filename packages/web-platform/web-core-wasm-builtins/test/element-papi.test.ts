@@ -5852,13 +5852,12 @@ describe('__InvokeUIMethod', () => {
         height: 50,
       },
     });
-    // `boundingClientRect` reads no params, so none are serialized.
     expect(mock.named('callElementMethod')).toEqual([
       [
         'callElementMethod',
         __GetElementUniqueID(view),
         'boundingClientRect',
-        '',
+        '{"relativeTo":7}',
       ],
     ]);
   });
