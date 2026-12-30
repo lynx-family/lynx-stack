@@ -1584,6 +1584,10 @@ export function createElementPapi(
   }
 
   const componentRecords = new WeakMap<object, ComponentRecord>();
+  // The page's node id and its record in `componentRecords`, from the first
+  // `__CreatePage` on. No unique id equals NaN, so before it none is the page's.
+  let pageNodeId = NaN;
+  let pageRecord: ComponentRecord = {};
 
   /** The record of an element, made at the first call. */
   function componentRecordOf(element: unknown): ComponentRecord {
@@ -1618,10 +1622,12 @@ export function createElementPapi(
     if (pageHandle === undefined) {
       pageHandle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
       handlesByNodeId.set(nodeId, new WeakRef(pageHandle));
-      componentRecords.set(pageHandle, {
+      pageNodeId = nodeId;
+      pageRecord = {
         id: componentIdOf(componentID),
         cssId: cssIdOf(componentCSSID),
-      });
+      };
+      componentRecords.set(pageHandle, pageRecord);
     }
     return pageHandle;
   }
@@ -1631,20 +1637,23 @@ export function createElementPapi(
    * `parentComponentUniqueID`, as web-core's `create_element_common`: the element
    * has that component's css id, as the attribute `l-css-id` when it is not 0, and
    * its background handlers are that component's ([`parentComponentIdOf`]). An id
-   * that names no element gives neither.
+   * that names no element gives neither. The page is compared by its node id and
+   * no parent is recorded for it.
    */
   function createHandleIn(
     parentComponentUniqueID: unknown,
     nodeId: number,
   ): Handle {
     const handle = createHandle(nodeId);
-    const component = handleOf(parentComponentUniqueID as number);
-    if (component === undefined) return handle;
-    const cssId = componentRecords.get(component)?.cssId ?? 0;
-    if (cssId !== 0) setAttribute(nodeId, 'l-css-id', String(cssId));
-    if (component !== pageHandle) {
+    let record: ComponentRecord | undefined = pageRecord;
+    if (parentComponentUniqueID !== pageNodeId) {
+      const component = handleOf(parentComponentUniqueID as number);
+      if (component === undefined) return handle;
+      record = componentRecords.get(component);
       componentRecordOf(handle).parent = nodeIdOf(component);
     }
+    const cssId = record?.cssId ?? 0;
+    if (cssId !== 0) setAttribute(nodeId, 'l-css-id', String(cssId));
     return handle;
   }
 

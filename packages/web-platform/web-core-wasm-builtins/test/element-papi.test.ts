@@ -1462,6 +1462,24 @@ describe('components', () => {
       .toBe('9');
   });
 
+  it('an element of the page has the css id of the page when it is created', () => {
+    expect(__GetAttributeNames(__CreateView(undefined))).toEqual([]);
+    const page = __CreatePage('card', 3);
+    const cssIdOfNew = () =>
+      __GetAttributeByName(__CreateView(uid(page)), 'l-css-id');
+    expect(cssIdOfNew()).toBe('3');
+    // The arguments of a later call are not read.
+    __CreatePage('other', 4);
+    expect(cssIdOfNew()).toBe('3');
+    __UpdateComponentInfo(page, { componentID: 'new', cssID: 9 });
+    expect(__GetComponentID(page)).toBe('new');
+    expect(cssIdOfNew()).toBe('9');
+    __UpdateComponentInfo(page, { componentID: 'new', cssID: 0 });
+    expect(cssIdOfNew()).toBeNull();
+    __UpdateComponentID(page, 'last');
+    expect(__GetComponentID(page)).toBe('last');
+  });
+
   it('a background handler is published to the parent component of its element', () => {
     const page = __CreatePage('card', 0);
     const component = __CreateComponent(uid(page), 'c1', 0);
