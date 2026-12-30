@@ -1570,15 +1570,9 @@ export function createElementPapi(
     componentID?: unknown,
     componentCSSID?: unknown,
   ): object {
-    // The document's permanent `page`, minted on the first call; every call
-    // still marks it, as the host's `createPage` does. It is never registered
-    // for collection, and so never dropped. It is still indexed, because an
-    // event whose path reaches the page has to find it.
-    const nodeId = createPage();
     if (pageHandle === undefined) {
-      pageHandle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
-      handlesByNodeId.set(nodeId, new WeakRef(pageHandle));
-      pageNodeId = nodeId;
+      pageHandle = createHandle(createPage());
+      pageNodeId = nodeIdOf(pageHandle);
       pageRecord = {
         id: componentIdOf(componentID),
         cssId: cssIdOf(componentCSSID),
