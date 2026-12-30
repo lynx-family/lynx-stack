@@ -2,12 +2,31 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Shows a card a spec has written as Lynx XML, in a view whose place and size the
-// spec chooses. A compiled ReactLynx card is shown by the shell page itself
-// (`/?casename=…`), which gives the view its own size.
+// Shows a card: a compiled ReactLynx case in the shell page's own view, or one a
+// spec has written as Lynx XML, in a view whose place and size the spec chooses.
 
 import type { Page } from '@playwright/test';
 import type { LynxViewElement } from '@lynx-js/web-core/client';
+
+/** Where `openCase` puts the top left corner of the view, in both directions. */
+export const VIEW_AT = 50;
+
+/**
+ * Opens the case `casename` of `tests/reactlynx/` in the shell page. The page is
+ * then taller than the window and the view does not stand at its origin, so that
+ * the page around the view can be pressed and scrolled. Answers once the view has
+ * its first content.
+ */
+export async function openCase(page: Page, casename: string): Promise<void> {
+  await page.goto(`/?casename=${casename}`);
+  await page.addStyleTag({
+    content: `body { position: static; box-sizing: border-box; height: 3000px; `
+      + `padding: ${String(VIEW_AT)}px }`,
+  });
+  await page.locator('#lynxview1 [part="page"] > *').first().waitFor({
+    state: 'attached',
+  });
+}
 
 /**
  * Serves `source` and shows it in a new view, `#view`, with the inline style

@@ -1735,8 +1735,9 @@ async function run(): Promise<void> {
   encoder.destroy(40).destroy(41);
   await apply(encoder.finish());
 
-  // The scroll ops, each where it stands in the flush (`scroll-check.ts` has
-  // what `ts/scroll/` does with them): a scroller tracked at an offset, one
+  // The scroll ops, each where it stands in the flush (what `ts/scroll/`
+  // does with them is in `tests/web-core-wasm/scroll-elements.spec.ts` of
+  // `web-core-e2e`): a scroller tracked at an offset, one
   // moved in the tree, a sticky box among its siblings, a second offset.
   const frames =
     `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`;

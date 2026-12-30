@@ -12,11 +12,12 @@
 // is scrolled and the view does not stand at its origin, so a coordinate from
 // the wrong corner fails.
 
-import type { CDPSession, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { dragAndHold, expect } from '../../fixtures.js';
 import { openCard } from './support/card.js';
 import { type EngineTap, test } from './support/engine-tap.js';
+import { desktop, type Point, touch } from './support/input.js';
 
 /** Longer than the time of a long press, and shorter. */
 const LONG_MS = 600;
@@ -68,11 +69,6 @@ globalThis.renderPage = () => {
 }
 </script></lynx>`;
 
-interface Point {
-  x: number;
-  y: number;
-}
-
 interface Heard {
   type: string;
   timestamp: number;
@@ -80,9 +76,6 @@ interface Heard {
 }
 
 declare global {
-  /** The messages of the view's `error` events. */
-  // eslint-disable-next-line no-var
-  var viewErrors: string[];
   /** The types of the events the browser made of the input. */
   // eslint-disable-next-line no-var
   var browserEvents: string[];
@@ -100,14 +93,7 @@ class Gestures {
   async open(source: string): Promise<void> {
     const { page } = this;
     await page.addInitScript(() => {
-      globalThis.viewErrors = [];
       globalThis.browserEvents = [];
-      addEventListener('error', (event) => {
-        const { detail } = event as unknown as CustomEvent;
-        if (detail !== undefined) {
-          viewErrors.push(String(detail.error?.message));
-        }
-      }, true);
       for (const name of ['click', 'pointercancel']) {
         addEventListener(name, () => browserEvents.push(name), true);
       }
@@ -200,16 +186,8 @@ const gestureTest = test.extend<{ gestures: Gestures; config: string }>({
     const gestures = new Gestures(page, engine);
     await gestures.open(card(config));
     await use(gestures);
-    expect(await page.evaluate(() => viewErrors)).toEqual([]);
   },
 });
-
-const desktop = {
-  viewport: { width: 800, height: 600 },
-  userAgent: undefined,
-  deviceScaleFactor: 1,
-  isMobile: false,
-};
 
 gestureTest.describe('with the mouse', () => {
   gestureTest.use({ ...desktop, hasTouch: false });
@@ -338,17 +316,6 @@ gestureTest.describe('with the mouse', () => {
 
 gestureTest.describe('with a finger', () => {
   gestureTest.use({ ...desktop, hasTouch: true });
-
-  /** One event of the fingers, at `points` after it. */
-  const touch = (
-    session: CDPSession,
-    type: 'touchStart' | 'touchEnd',
-    points: Point[],
-  ) =>
-    session.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: points.map((point, id) => ({ ...point, id })),
-    });
 
   gestureTest(
     'a held finger makes a longpress before it lifts and no tap',

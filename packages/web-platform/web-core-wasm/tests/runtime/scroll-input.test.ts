@@ -2,11 +2,12 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The moves `ts/runtime/scroll-input.ts` gives the scroll machine for one
-// `pointermove`: each one the event stands for, or the event itself. The view
-// and the document are event targets, one element stands for the container, and
-// the machine is a real one that the test calls as `ts/scroll/driver.ts` does.
-// Real input is in `scripts/scroll-check.ts`.
+// What `ts/runtime/scroll-input.ts` gives the scroll machine: for a
+// `pointermove` each move the event stands for, or the event itself, and which
+// `pointerdown` and `wheel` it leaves to the page. The view and the document are
+// event targets, one element stands for the container, and the machine is a real
+// one that the test calls as `ts/scroll/driver.ts` does. Real input is in
+// `tests/web-core-wasm/scroll.spec.ts` of `web-core-e2e`.
 
 import { beforeEach, expect, rstest, test } from '@rstest/core';
 
@@ -139,4 +140,52 @@ test('an event with no list of its moves is the one move', () => {
     release(200, 500);
     expect(machine.moves()).toBe(false);
   }
+});
+
+test('a press whose pointerdown the page prevented drags nothing, and the next one drags', () => {
+  const down = pointer('pointerdown', 270, 0);
+  Object.defineProperty(down, 'defaultPrevented', { value: true });
+  view.dispatchEvent(down);
+  page.dispatchEvent(pointer('pointermove', 210, 10));
+  expect(offset()).toBe(0);
+  page.dispatchEvent(pointer('pointercancel', 210, 10));
+
+  press();
+  page.dispatchEvent(pointer('pointermove', 210, 10));
+  expect(offset()).toBe(60 - SLOP);
+});
+
+/** A turn of the wheel over the container, which scrolls sideways; whether it was taken from the page. */
+function wheel(members: Partial<WheelEvent>, prevented = false): boolean {
+  const event = Object.assign(new Event('wheel', { cancelable: true }), {
+    ctrlKey: false,
+    deltaX: 0,
+    deltaY: 0,
+    deltaMode: 0,
+    ...members,
+  });
+  if (prevented) event.preventDefault();
+  const before = drives;
+  view.dispatchEvent(event);
+  // One the page had prevented tells nothing by its flag.
+  return prevented ? drives > before : event.defaultPrevented;
+}
+
+test('a wheel along the container is taken and one across it is not', () => {
+  expect(wheel({ deltaX: 30 })).toBe(true);
+  expect(offset()).toBe(30);
+  expect(wheel({ deltaY: 30 })).toBe(false);
+  expect(offset()).toBe(30);
+});
+
+test('a wheel in lines counts 16 px each', () => {
+  expect(wheel({ deltaX: 2, deltaMode: 1 })).toBe(true);
+  expect(offset()).toBe(32);
+});
+
+test('a wheel of no turn, with the control key or prevented by the page is left alone', () => {
+  expect(wheel({})).toBe(false);
+  expect(wheel({ deltaX: 30, ctrlKey: true })).toBe(false);
+  expect(wheel({ deltaX: 30 }, true)).toBe(false);
+  expect(offset()).toBe(0);
 });

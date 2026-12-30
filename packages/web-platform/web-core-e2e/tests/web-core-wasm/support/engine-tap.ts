@@ -20,7 +20,8 @@
 // Each half is a function whose text is sent, so it reads nothing of this module.
 //
 // `test` has the fixture `engine`, which a spec asks for to have both halves. It
-// installs them before the page loads anything.
+// installs them before the page loads anything. Every test of it fails when a
+// view of its page reports an error.
 
 import type {
   Locator,
@@ -28,7 +29,7 @@ import type {
   Worker as PlaywrightWorker,
 } from '@playwright/test';
 
-import { test as base } from '../../../fixtures.js';
+import { expect, test as base } from '../../../fixtures.js';
 
 /** What the page knows of one card. */
 interface CardRecord {
@@ -49,6 +50,9 @@ declare global {
   /** The cards of the page, in the order they were opened. */
   // eslint-disable-next-line no-var
   var engineCards: CardRecord[];
+  /** The messages of the `error` events of the page's views. */
+  // eslint-disable-next-line no-var
+  var viewErrors: string[];
   /** Only in the engine's Worker. */
   // eslint-disable-next-line no-var
   var tap: WorkerTap;
@@ -164,7 +168,20 @@ export class EngineTap {
   }
 }
 
-export const test = base.extend<{ engine: EngineTap }>({
+export const test = base.extend<{ engine: EngineTap; noViewError: void }>({
+  noViewError: [async ({ page }, use) => {
+    await page.addInitScript(() => {
+      globalThis.viewErrors = [];
+      addEventListener('error', (event) => {
+        const { detail } = event as unknown as CustomEvent;
+        if (detail !== undefined) {
+          viewErrors.push(String(detail.error?.message));
+        }
+      }, true);
+    });
+    await use();
+    expect(await page.evaluate(() => viewErrors)).toEqual([]);
+  }, { auto: true }],
   engine: async ({ page }, use) => {
     const engine = new EngineTap(page);
     await engine.install();
