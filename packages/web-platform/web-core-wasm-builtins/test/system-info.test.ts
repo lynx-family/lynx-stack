@@ -11,16 +11,16 @@ import { createSystemInfo } from '../src/system-info.ts';
 
 describe('createSystemInfo', () => {
   it('answers the two runtime constants without a screen', () => {
-    expect(createSystemInfo()).toEqual({
+    expect(createSystemInfo({})).toEqual({
       platform: 'web',
       lynxSdkVersion: '4.1.0',
     });
   });
 
   it('answers a frozen object, a new one per call', () => {
-    const first = createSystemInfo();
+    const first = createSystemInfo({});
     expect(Object.isFrozen(first)).toBe(true);
-    expect(createSystemInfo()).not.toBe(first);
+    expect(createSystemInfo({})).not.toBe(first);
   });
 
   it('adds the screen\'s members to the constants', () => {

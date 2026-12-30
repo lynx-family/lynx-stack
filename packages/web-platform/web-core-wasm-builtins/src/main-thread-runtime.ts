@@ -42,24 +42,6 @@ import type { TimerGlobals } from './timers.js';
 type Body = (...values: unknown[]) => unknown;
 
 /**
- * Whether `lynx.stopExposure(options)` sends a `disexposure` for every exposed
- * element: web-core's `param.sendEvent ?? true`
- * (`background-apis/createNativeModules.ts:27-29`), behind lynx-core's shim,
- * which turns an omitted argument into `{sendEvent: true}`
- * (`lynx-core/src/app/app.ts:402-408`).
- *
- * Native differs for an object that names no `sendEvent`: its `stopExposure`
- * sends only for a missing argument or a true `sendEvent`
- * (`UIExposure.java:488-492`, `LynxUIExposure.m:549-553`), so `{}` sends
- * nothing there and everything here.
- */
-function sendsDisexposure(options: unknown): boolean {
-  return Boolean(
-    (options as { sendEvent?: unknown } | null | undefined)?.sendEvent ?? true,
-  );
-}
-
-/**
  * Whether a member of `element-papi.ts`'s PAPI is an Element PAPI member: every
  * `__` name except this runtime's own `__WebCoreWasm` entry points.
  */
@@ -273,23 +255,22 @@ export function createMainThreadRuntime(
 
   /** The host's init data, which boot hands to `processData`; `{}` when it was given none, as in web-core. */
   const __WebCoreWasmInitData: unknown = initData() ?? {};
-  let __globalProps = (globalProps() ?? {}) as Record<string, unknown>;
-  // Host state is separate from the copy the script may mutate.
-  let hostGlobalProps: Record<string, unknown> = {};
+  // The host's props, separate from the copy the script may mutate.
+  let hostGlobalProps = (globalProps() ?? {}) as Record<string, unknown>;
+  let __globalProps: Record<string, unknown> = {};
   const initialProcessor = getInitialProcessor() ?? '';
   let jsDataProcessor = false;
 
   function __WebCoreWasmInitializeMTS(options: {
-    systemInfo?: Record<string, unknown>;
-    enableJSDataProcessor?: boolean;
+    systemInfo: Record<string, unknown>;
+    enableJSDataProcessor: boolean;
   }) {
     lynx.__initData = __WebCoreWasmInitData;
-    hostGlobalProps = structuredClone(__globalProps);
     __globalProps = structuredClone(hostGlobalProps);
     lynx.__globalProps = __globalProps;
     SystemInfo = createSystemInfo(options.systemInfo);
     lynx.SystemInfo = SystemInfo;
-    jsDataProcessor = options.enableJSDataProcessor === true;
+    jsDataProcessor = options.enableJSDataProcessor;
     Object.assign(scope, { SystemInfo, __globalProps });
   }
 
@@ -297,69 +278,38 @@ export function createMainThreadRuntime(
     return __WebCoreWasmProcessData(data, initialProcessor);
   }
 
-  function __WebCoreWasmProcessData(data: unknown, processorName = '') {
-    if (jsDataProcessor) return data;
-    let candidate;
+  /** What the card's `processData` makes of `data`, as in web-core, or `data` itself where the page has it processed in the background or the processor throws. */
+  function __WebCoreWasmProcessData(
+    data: unknown,
+    processorName: string,
+  ): unknown {
+    const processData = scope['processData'] as Function | undefined;
+    if (jsDataProcessor || !processData) return data;
     try {
-      const processData = scope['processData'];
-      candidate = typeof processData === 'function'
-        ? Reflect.apply(processData, scope, [data, processorName])
-        : data;
+      return processData.call(scope, data, processorName);
+    } catch (error) {
+      _ReportError(error);
+      return data;
+    }
+  }
+
+  /** Gives the card one step of the page: the listener of its engine context, or else the function of its scope, as in web-core. */
+  function tellCard(type: string, hook: string, data: unknown[]): void {
+    try {
+      if (hasEventListener(engineContext, type)) {
+        engineContext.dispatchEvent({ type, data });
+      } else {
+        (scope[hook] as Function | undefined)?.call(scope, ...data);
+      }
     } catch (error) {
       _ReportError(error);
     }
-    // ProcessTemplateDataForFiber replaces data only for a table. Each native
-    // context call reports an exception and returns to the assembler.
-    return candidate !== null && typeof candidate === 'object'
-        && !Array.isArray(candidate)
-      ? candidate
-      : data;
   }
 
   function __WebCoreWasmRenderPage(data: unknown) {
     // The load's `mtsRenderStart`: the realm's next flush ends its load.
     markLoadTiming('mtsRenderStart');
-    const options = {
-      preLoadTemplate: false,
-      ...processorOptions(initialProcessor),
-    };
-    try {
-      if (hasEventListener(engineContext, '__RenderPage')) {
-        engineContext.dispatchEvent({
-          type: '__RenderPage',
-          data: [data, options],
-        });
-      } else {
-        const renderPage = scope['renderPage'];
-        if (typeof renderPage === 'function') {
-          Reflect.apply(renderPage, scope, [data, options]);
-        }
-      }
-    } catch (error) {
-      _ReportError(error);
-    }
-  }
-
-  function processorOptions(name: string) {
-    return jsDataProcessor ? { processorName: name } : {};
-  }
-
-  function updatePage(data: unknown, options: Record<string, unknown>) {
-    try {
-      if (hasEventListener(engineContext, '__UpdatePage')) {
-        engineContext.dispatchEvent({
-          type: '__UpdatePage',
-          data: [data, options],
-        });
-      } else {
-        const update = scope['updatePage'];
-        if (update != null) {
-          Reflect.apply(update as Function, scope, [data, options]);
-        }
-      }
-    } catch (error) {
-      _ReportError(error);
-    }
+    tellCard('__RenderPage', 'renderPage', [data]);
   }
 
   /**
@@ -372,13 +322,7 @@ export function createMainThreadRuntime(
   ): Promise<void> | undefined {
     // The compiled MTS entry owns processData/updatePage and its data model.
     const processed = __WebCoreWasmProcessData(data, processorName);
-    updatePage(processed, {
-      resetPageData: false,
-      reloadFromJS: false,
-      reloadTemplate: false,
-      nativeUpdateDataOrder: 0,
-      ...processorOptions(processorName),
-    });
+    tellCard('__UpdatePage', 'updatePage', [processed, { processorName }]);
     // React's BTS registerDataProcessors is a no-op: its hook must receive
     // the same processed data as MTS, even if the MTS update reported an error.
     return toBackground()?.updateData(processed, processorName);
@@ -429,21 +373,7 @@ export function createMainThreadRuntime(
     __globalProps = structuredClone(hostGlobalProps);
     lynx.__globalProps = __globalProps;
     scope['__globalProps'] = __globalProps;
-    try {
-      if (hasEventListener(engineContext, '__UpdateGlobalProps')) {
-        engineContext.dispatchEvent({
-          type: '__UpdateGlobalProps',
-          data: [__globalProps],
-        });
-      } else {
-        const update = scope['updateGlobalProps'];
-        if (typeof update === 'function') {
-          Reflect.apply(update, scope, [__globalProps]);
-        }
-      }
-    } catch (error) {
-      _ReportError(error);
-    }
+    tellCard('__UpdateGlobalProps', 'updateGlobalProps', [__globalProps]);
     toBackground()?.updateGlobalProps(hostGlobalProps);
   }
 
@@ -660,12 +590,12 @@ export function createMainThreadRuntime(
     fetchBundle: bundleFetches.fetchBundle,
     loadScript,
     /**
-     * Stops the view's exposure detection, and with `sendEvent` (the default;
-     * see [`sendsDisexposure`]) every exposed element is sent one
-     * `disexposure`.
+     * Stops the view's exposure detection, and unless `sendEvent` is false every
+     * exposed element is sent one `disexposure`: web-core's
+     * `param.sendEvent ?? true` (`background-apis/createNativeModules.ts:27-29`).
      */
-    stopExposure(options?: { sendEvent?: boolean }) {
-      switchExposure(false, sendsDisexposure(options));
+    stopExposure(options?: { sendEvent?: boolean } | null) {
+      switchExposure(false, Boolean(options?.sendEvent ?? true));
     },
     resumeExposure() {
       switchExposure(true, false);

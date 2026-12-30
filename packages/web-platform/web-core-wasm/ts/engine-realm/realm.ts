@@ -113,11 +113,7 @@ export function createRealm(
   const modules = new Map<string, Module>([
     [
       'web-core-wasm:main-thread',
-      // By descriptor, since the runtime has getters for what it assigns again.
-      Object.defineProperties({}, {
-        ...Object.getOwnPropertyDescriptors(papi),
-        ...Object.getOwnPropertyDescriptors(runtime),
-      }),
+      { ...papi, ...runtime },
     ],
     ['web-core-wasm-internal:host', host as unknown as Module],
   ]);

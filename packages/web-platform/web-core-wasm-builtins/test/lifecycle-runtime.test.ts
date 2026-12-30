@@ -474,7 +474,7 @@ describe('runtime events and diagnostics', () => {
     const mts = createRuntime({
       globalProps: { keep: 1, nested: { value: 2 } },
     });
-    mts.__WebCoreWasmInitializeMTS({});
+    mts.__WebCoreWasmInitializeMTS({ systemInfo: {} });
     const before = mts.lynx.__globalProps;
     (before['nested'] as { value: number }).value = 99;
     const apply = (data: Record<string, unknown>) =>
@@ -543,26 +543,19 @@ describe('runtime events and diagnostics', () => {
       expect(process).toHaveBeenLastCalledWith({ raw: 7 }, '');
       expect(update).toHaveBeenLastCalledWith({
         type: '__UpdatePage',
-        data: [processed, {
-          resetPageData: false,
-          reloadFromJS: false,
-          reloadTemplate: false,
-          nativeUpdateDataOrder: 0,
-        }],
+        data: [processed, { processorName: '' }],
       });
       expect(sent.splice(0)).toEqual([['updateData', processed, '']]);
       engine.removeEventListener('__UpdatePage', update);
       scope.updatePage = rstest.fn();
-      for (
-        const value of [undefined, null, [], false, 7, 'wrong', () => ({})]
-      ) {
+      // What the processor answers is the data, whatever it is.
+      for (const value of [undefined, null, [], 7]) {
         scope.processData = () => value;
         void mts.__WebCoreWasmUpdateData({ raw: 8 }, '');
-        expect(scope.updatePage).toHaveBeenLastCalledWith(
-          { raw: 8 },
-          expect.objectContaining({ resetPageData: false }),
-        );
-        expect(sent.splice(0)).toEqual([['updateData', { raw: 8 }, '']]);
+        expect(scope.updatePage).toHaveBeenLastCalledWith(value, {
+          processorName: '',
+        });
+        expect(sent.splice(0)).toEqual([['updateData', value, '']]);
       }
       scope.processData = () => {
         throw Error('update processor failed');
@@ -609,10 +602,7 @@ describe('runtime events and diagnostics', () => {
         expect(data).toEqual(onJS ? { raw: 3 } : { value: 4, name: 'initial' });
         expect(render).toHaveBeenLastCalledWith({
           type: '__RenderPage',
-          data: [data, {
-            preLoadTemplate: false,
-            ...(onJS ? { processorName: 'initial' } : {}),
-          }],
+          data: [data],
         });
         void mts.__WebCoreWasmUpdateData(
           { raw: 5 },
@@ -620,11 +610,7 @@ describe('runtime events and diagnostics', () => {
         );
         const updated = onJS ? { raw: 5 } : { value: 6, name: 'next' };
         expect(scope.updatePage).toHaveBeenLastCalledWith(updated, {
-          resetPageData: false,
-          reloadFromJS: false,
-          reloadTemplate: false,
-          nativeUpdateDataOrder: 0,
-          ...(onJS ? { processorName: 'next' } : {}),
+          processorName: 'next',
         });
         expect(sent.splice(0)).toEqual([['updateData', updated, 'next']]);
         expect(process.mock.calls.map(call => call[1])).toEqual(
