@@ -23,7 +23,6 @@
 // `lynxCoreInject` do not belong in this realm.
 
 import type { BackgroundCalls } from './background-calls.js';
-import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
 import {
   type ContextEvent,
@@ -35,7 +34,6 @@ import {
   sectionURL,
   styleSheetURL as sectionStyleSheetURL,
 } from './section-url.js';
-import { createSystemInfo } from './system-info.js';
 
 type Context = ReturnType<typeof createContext>;
 
@@ -61,7 +59,6 @@ export interface Startup {
 export interface MainThreadParts {
   host: WebCoreWasmNative;
   papi: ElementPapi;
-  diagnostics: Diagnostics;
   startup: Startup;
 }
 
@@ -75,17 +72,16 @@ export function createMainThreadRuntime(
   {
     host,
     papi,
-    diagnostics,
     startup,
   }: MainThreadParts,
 ) {
-  const { reportError: _ReportError } = diagnostics;
   const {
     customSections,
     loadModuleSync,
     hasStyleSheet,
     adoptStyleSheet,
     replaceStyleSheet,
+    reportScriptError,
     switchExposure,
     setSourceMapRelease,
     markLoadTiming,
@@ -101,6 +97,11 @@ export function createMainThreadRuntime(
 
   function noop() {
     return undefined;
+  }
+
+  /** `_ReportError` and `lynx.reportError`: reports `error`, the value itself, to the page, and at the level `'warning'` to the console. */
+  function _ReportError(error?: unknown, options?: { level?: string }): void {
+    reportScriptError(options?.level === 'warning' ? 'warn' : 'error', error);
   }
 
   const [core, js, native, engine] = Array.from(
@@ -240,7 +241,11 @@ export function createMainThreadRuntime(
     systemInfo: Record<string, unknown>;
     enableJSDataProcessor: boolean;
   }) {
-    SystemInfo = createSystemInfo(options.systemInfo);
+    SystemInfo = Object.freeze({
+      platform: 'web',
+      lynxSdkVersion: '4.1.0',
+      ...options.systemInfo,
+    });
     lynx.SystemInfo = SystemInfo;
     jsDataProcessor = options.enableJSDataProcessor;
     scope['SystemInfo'] = SystemInfo;
