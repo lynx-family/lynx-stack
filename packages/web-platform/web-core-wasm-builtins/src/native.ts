@@ -380,14 +380,14 @@ export interface WebCoreWasmNative {
    * `positions` is packed native-endian `f64`s, one per placeholder, each an
    * index into `list`'s element children as the placeholders before it have
    * left them: the placeholder goes before the child there, or last when the
-   * position is no such index. `itemKeys` holds one string, `null` or
-   * `undefined` per position. Every argument is validated before the first
+   * position is no such index. `itemKeys` holds one string or `null` per
+   * position. Every argument is validated before the first
    * placeholder is created.
    */
   createPlaceholders(
     list: number,
     positions: ArrayBuffer,
-    ...itemKeys: (string | null | undefined)[]
+    itemKeys: (string | null)[],
   ): ArrayBuffer;
   /**
    * Detaches `nodeId` when it is attached and frees it, as `dropElement`

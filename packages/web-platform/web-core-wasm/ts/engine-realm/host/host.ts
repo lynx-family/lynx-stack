@@ -444,21 +444,6 @@ export function createHost(
     enableJSDataProcessor: boolean,
     enableCssInheritance: boolean,
   ): void {
-    const switches = [
-      defaultDisplayLinear,
-      defaultOverflowVisible,
-      enableCssSelector,
-      enableJSDataProcessor,
-      enableCssInheritance,
-    ];
-    const index = switches.findIndex((value) => typeof value !== 'boolean');
-    if (index !== -1) {
-      throw new Error(
-        `web-core-wasm-internal:host.createDocument expects a boolean for argument ${
-          String(index)
-        }`,
-      );
-    }
     engine().createDocument(
       defaultDisplayLinear,
       defaultOverflowVisible,
@@ -754,13 +739,8 @@ export function createHost(
   function createPlaceholders(
     list: number,
     positions: ArrayBuffer,
-    ...itemKeys: (string | null | undefined)[]
+    itemKeys: (string | null)[],
   ): ArrayBuffer {
-    if (positions.byteLength % 8 !== 0) {
-      throw new Error(
-        'web-core-wasm-internal:host.createPlaceholders expects an ArrayBuffer of 8-byte positions',
-      );
-    }
     return buffer(
       engine().createPlaceholders(list, new Float64Array(positions), itemKeys),
     );
