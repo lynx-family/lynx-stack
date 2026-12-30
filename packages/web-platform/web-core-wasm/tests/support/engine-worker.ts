@@ -14,10 +14,9 @@
 // the `unhandledrejection` and `error` events of a Worker; what no listener
 // prevents, which a browser writes on its console, is kept in `uncaught`.
 //
-// The sources name the glue and the module by URLs beside `ts/engine/`, which
-// has their declarations alone. The files `pnpm turbo build` leaves in
-// `binary/engine/` are given for them: the module through `fetch`, and the glue
-// through a hook of Node's module loader.
+// The sources name the glue and the module by the URLs of the files `pnpm turbo
+// build` leaves in `binary/engine/`. The module is given through `fetch`. A hook of
+// Node's module loader gives each program the glue as a module of its own.
 //
 // `start` evaluates the program anew, with a WebAssembly instance of its own. One
 // runs at a time.
@@ -53,14 +52,12 @@ export type Network = (
 
 /** How many programs were started: each has the glue as modules of its own. */
 let programs = 0;
-const inSources = (url: string): boolean => url.includes('/ts/engine/');
-const built = (url: string): string =>
-  url.replace('/ts/engine/', '/binary/engine/');
+const ofEngine = (url: string): boolean => url.includes('/binary/engine/');
 registerHooks({
   resolve: (specifier, context, next) =>
     next(
-      inSources(specifier)
-        ? `${built(specifier)}&program=${String(programs)}`
+      ofEngine(specifier)
+        ? `${specifier}&program=${String(programs)}`
         : specifier,
       context,
     ),
@@ -68,7 +65,7 @@ registerHooks({
 
 /** The engine's module, as a server sends it. */
 export const engineModule = async (url: URL): Promise<Response> =>
-  new Response(await readFile(new URL(built(url.href))), {
+  new Response(await readFile(url), {
     headers: { 'Content-Type': 'application/wasm' },
   });
 
@@ -295,7 +292,10 @@ export class EngineWorkerProgram {
 
   /** The glue of an instance, to make an `Engine` over the pointer of a record. */
   async engineOf({ engine }: PageCard): Promise<Engine> {
-    const url = new URL('../../ts/engine/web_core_wasm.js', import.meta.url);
+    const url = new URL(
+      '../../binary/engine/web_core_wasm.js',
+      import.meta.url,
+    );
     url.searchParams.set('instance', String(engine.instance + 1));
     const { Engine } = await import(
       /* webpackIgnore: true */ url.href
@@ -371,7 +371,7 @@ export async function startProgram(
       await new Promise((resolve) => setImmediate(resolve));
       if (url.protocol === 'data:') return nodeFetch(url, init);
       return await network(url, init)
-        ?? (inSources(url.href)
+        ?? (ofEngine(url.href)
           ? engineModule(url)
           : new Response(null, { status: 404 }));
     },

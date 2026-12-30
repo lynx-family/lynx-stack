@@ -226,7 +226,9 @@ export function createFrameBoot(
       markLoadTiming('vmExecuteStart', url);
       try {
         for (const specifier of splitRecord(beforeEntry)) {
-          await import(specifier);
+          await import(
+            /* webpackIgnore: true */ /* @vite-ignore */ specifier
+          );
           if (disposed) break;
         }
         if (!disposed) __WebCoreWasmRunEntry(sectionURL('root', url));

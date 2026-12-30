@@ -4,7 +4,7 @@
     "composite": true,
     "lib": ["DOM", "ESNext"],
     "isolatedDeclarations": false,
-    // `web-core-wasm` names its modules by their `.ts` files.
+    // The tests of `web-core-wasm` name modules by their `.ts` files.
     "allowImportingTsExtensions": true,
     "emitDeclarationOnly": true,
   },
@@ -23,6 +23,6 @@
   ],
   "references": [
     { "path": "../web-core" },
-    { "path": "../web-core-wasm/ts" },
+    { "path": "../web-core-wasm/tsconfig.page.json" },
   ],
 }

@@ -45,7 +45,10 @@ let compiled: Promise<WebAssembly.Module> | undefined;
 /** The compiled module; the first call, or the first after a failure, starts the request and the compile. */
 export function engineModule(): Promise<WebAssembly.Module> {
   if (compiled === undefined) {
-    const url = new URL('../engine/web_core_wasm_bg.wasm', import.meta.url);
+    const url = new URL(
+      '../../binary/engine/web_core_wasm_bg.wasm',
+      import.meta.url,
+    );
     compiled = WebAssembly.compileStreaming(fetch(url));
     compiled.catch(() => {
       compiled = undefined;
@@ -61,7 +64,10 @@ let evaluated: Promise<Glue> | undefined;
 function loadGlue(): Promise<Glue> {
   if (evaluated === undefined) {
     imports += 1;
-    const url = new URL('../engine/web_core_wasm.js', import.meta.url);
+    const url = new URL(
+      '../../binary/engine/web_core_wasm.js',
+      import.meta.url,
+    );
     url.searchParams.set('instance', String(imports));
     evaluated = import(
       /* webpackIgnore: true */ /* @vite-ignore */ url.href

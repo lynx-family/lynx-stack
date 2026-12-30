@@ -1,0 +1,16 @@
+{
+  // What runs on Node: the Rstest programs, in which a test stands in for the
+  // little of a page or a Worker it needs, the configurations and the scripts.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "isolatedDeclarations": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2025", "DOM", "WebWorker"],
+    "types": ["node"],
+    "rootDir": "..",
+  },
+  "include": [".", "../*.config.ts", "../scripts"],
+}

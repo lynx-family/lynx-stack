@@ -3351,6 +3351,9 @@ importers:
       '@lynx-js/web-core-wasm-fixtures':
         specifier: workspace:*
         version: link:../web-core-wasm-fixtures
+      '@rsbuild/core':
+        specifier: catalog:rsbuild
+        version: 2.3.3(core-js@3.50.0)
       '@rstest/core':
         specifier: catalog:rstest
         version: 0.12.6(core-js@3.50.0)(happy-dom@20.14.0)(jsdom@27.4.0(supports-color@10.2.2))
@@ -3360,9 +3363,6 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      esbuild:
-        specifier: ^0.28.1
-        version: 0.28.1
       fb-dotslash:
         specifier: ^0.5.8
         version: 0.5.8

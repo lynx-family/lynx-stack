@@ -12,7 +12,7 @@
       "default": "./dist/client/index.js"
     },
     "./cdp": {
-      "types": "./dist/types/cdp/index.d.ts",
+      "types": "./dist/cdp/index.d.ts",
       "default": "./dist/cdp/index.js"
     },
     "./ui-ops": {
@@ -23,27 +23,33 @@
       "types": "./dist/applier.d.ts",
       "default": "./dist/applier.js"
     },
+    "./client.prod.js": {
+      "default": "./dist/client_prod/static/js/client.js"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/client/index.js",
   "files": [
-    "dist"
+    "dist",
+    "binary",
+    "!dist/**/*.map",
+    "!dist/builtins/globals"
   ],
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "rsbuild build",
     "build:wasm": "node scripts/build-wasm.ts",
     "test": "rstest run",
-    "test:type": "tsc -b"
+    "test:type": "tsc -b tsconfig.json tests"
   },
   "dependencies": {
     "@lynx-js/web-core": "workspace:*"
   },
   "devDependencies": {
     "@lynx-js/web-core-wasm-fixtures": "workspace:*",
+    "@rsbuild/core": "catalog:rsbuild",
     "@rstest/core": "catalog:rstest",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
-    "esbuild": "^0.28.1",
     "fb-dotslash": "^0.5.8",
     "jsdom": "^27.4.0",
     "typescript": "catalog:"

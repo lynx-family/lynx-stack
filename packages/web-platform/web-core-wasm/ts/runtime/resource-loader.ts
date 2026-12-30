@@ -25,9 +25,6 @@
 // A Lynx XML card may name scripts and style sheets by URL, or have several
 // scripts of one thread, which run in order. Neither is supported yet, and the
 // load of such a card fails with an error that says so.
-//
-// `scripts/build-programs.ts` writes this module to `dist/` with web-core's
-// part in it, so that a browser loads `dist/` as it is.
 
 import {
   dispatchFetchEvent,
@@ -112,7 +109,11 @@ function finish(load: Load): void {
 function startWorker(): Promise<Worker> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
-      new URL('../decode-worker/index.js', import.meta.url),
+      new URL(
+        /* webpackChunkName: "web-core-wasm-decode-worker" */
+        '../decode-worker/index.js',
+        import.meta.url,
+      ),
       { type: 'module', name: 'lynx-decode' },
     );
     worker.addEventListener(

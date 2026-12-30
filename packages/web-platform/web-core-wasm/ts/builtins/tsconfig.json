@@ -1,22 +1,14 @@
 {
-  "$schema": "https://www.schemastore.org/tsconfig",
   // The built-in modules of a card's program, each a function that makes the
   // state of one card or a module that keeps none (`ts/engine-realm/realm.ts`
-  // calls them). They are checked apart from the rest of the program: ES2025,
-  // with no DOM and no Node globals, so that a name of a card is read from its
-  // scope. There is no ambient `console` either: a module that logs is given
-  // the diagnostics of the card. The program of the card reads the
-  // declarations this project emits.
-  "extends": "../../tsconfig.base.json",
+  // calls them). They are checked with ES2025 alone, no DOM and no Node globals,
+  // so that a name of a card is read from its scope. There is no ambient
+  // `console` either: a module that logs is given the diagnostics of the card.
+  // `globals/bare-names.ts` holds that none of the names exists here.
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "lib": ["es2025"],
-    "types": [],
-    "composite": true,
-    "declaration": true,
-    "noEmit": false,
-    "emitDeclarationOnly": true,
-    "rootDir": "..",
-    "outDir": "../../dist/types",
+    "lib": ["ES2025"],
+    "isolatedDeclarations": false,
   },
-  "include": ["*.ts", "../shared/background-calls.ts"],
+  "include": [".", "../shared/background-calls.ts"],
 }

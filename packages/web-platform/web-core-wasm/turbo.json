@@ -26,14 +26,15 @@
       "passThroughEnv": ["PYTHON3"]
     },
     "build": {
-      "dependsOn": ["^build", "build:wasm"],
+      // The root build writes the modules of web-core that the bundle has.
+      "dependsOn": ["//#build", "^build", "build:wasm"],
       "inputs": [
         "ts/**",
-        "scripts/build*.ts",
-        "tsconfig*.json",
+        "rsbuild.config.ts",
         "package.json"
       ],
-      "outputs": ["dist/**"]
+      // The rest of `dist` is the root build's.
+      "outputs": ["dist/client_prod/**"]
     }
   }
 }

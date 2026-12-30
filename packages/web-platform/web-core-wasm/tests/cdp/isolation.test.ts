@@ -2,8 +2,8 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// Where the inspector is in the files `pnpm turbo build` leaves in `dist/`: no file
-// of the runtime names the `./cdp` entry or holds a part of it, and its half next
+// Where the inspector is in the production bundle `pnpm turbo build` leaves in
+// `dist/client_prod/`: no file holds a part of the `./cdp` entry, and the half next
 // to the engine is in a file of its own. That a view loads neither is in
 // `web-core-e2e/tests/web-core-wasm/inspector.spec.ts`.
 
@@ -12,32 +12,40 @@ import path from 'node:path';
 
 import { expect, test } from '@rstest/core';
 
-const dist = path.resolve(import.meta.dirname, '../../dist');
+const root = path.resolve(import.meta.dirname, '../..');
 
-const read = (file: string): string =>
-  readFileSync(path.join(dist, file), 'utf8');
+/** The text of each file with this extension in a directory of the package, by its name. */
+const read = (directory: string, extension: string): Map<string, string> =>
+  new Map(
+    readdirSync(path.join(root, directory), {
+      recursive: true,
+      encoding: 'utf8',
+    })
+      .filter((file) => file.endsWith(extension))
+      .map((file) => [
+        path.basename(file),
+        readFileSync(path.join(root, directory, file), 'utf8'),
+      ]),
+  );
 
-/** Whether a file imports the entry or has a text only the entry has. */
-const holdsEntry = (file: string): boolean => {
-  const text = read(file);
-  return /\b(?:from|import)\s*\(?\s*['"][^'"]*\/cdp\//.test(text)
-    || text.includes('data-lynx-cdp-overlay')
-    || text.includes('getNodeForLocation');
-};
+const built = read('dist/client_prod', '.js');
 
-/** The built files other than the entry's own. */
-const others = readdirSync(dist, { recursive: true, encoding: 'utf8' })
-  .filter((file) => file.endsWith('.js') && !file.startsWith(`cdp${path.sep}`));
+const having = (files: Map<string, string>, text: string): string[] =>
+  [...files].filter(([, content]) => content.includes(text))
+    .map(([file]) => file);
 
-test('no other built file has the entry', () => {
-  // The search finds what it looks for, and it looks at the whole runtime.
-  expect(holdsEntry('cdp/index.js')).toBe(true);
-  expect(others.length).toBeGreaterThan(20);
-  expect(others.filter(holdsEntry)).toEqual([]);
+test('no file of the bundle has the entry', () => {
+  const entry = read('ts/cdp', '.ts');
+  for (const text of ['data-lynx-cdp-overlay', 'getNodeForLocation']) {
+    // The search finds what it looks for.
+    expect(having(entry, text)).not.toEqual([]);
+    expect(having(built, text)).toEqual([]);
+  }
 });
 
 test('the half in the engine\'s Worker is one file of its own', () => {
-  expect(
-    others.filter((file) => read(file).includes('SourceRange out of bounds')),
-  ).toEqual([path.join('engine-worker', 'inspector.js')]);
+  expect(having(built, 'SourceRange out of bounds'))
+    .toEqual(['web-core-wasm-inspector.js']);
+  // The file of the Worker is among those searched.
+  expect(built.has('web-core-wasm-engine-worker.js')).toBe(true);
 });

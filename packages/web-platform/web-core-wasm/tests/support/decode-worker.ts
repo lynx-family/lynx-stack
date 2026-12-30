@@ -2,25 +2,15 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// The decode worker of the page for a test in Node, which has no `Worker`: the
-// program `pnpm turbo build` leaves in `dist/decode-worker/`, run in the test's
-// own realm. The two sides speak over a `MessageChannel`, so a message is cloned
-// and arrives a task later, as one of a Worker does.
+// The decode worker of the page for a test in Node, which has no `Worker`:
+// `ts/decode-worker/index.ts` run in the test's own realm. The two sides speak
+// over a `MessageChannel`, so a message is cloned and arrives a task later, as one
+// of a Worker does.
 //
 // The network is a function of the test, which answers a request by its path.
-// The worker's own files are read from disk.
-//
-// The program is imported by URL, so that the test's bundler leaves it and its
-// references to its other files alone. A module runs once in a realm, so a test
-// file has one worker.
-
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-const program = pathToFileURL(
-  path.resolve(import.meta.dirname, '../../dist/decode-worker/index.js'),
-).href;
+// The test's bundler builds the worker as the product's does
+// (`rstest.config.ts`). A module runs once in a realm, so a test file has one
+// worker.
 
 /** The URL of each worker that was made. */
 export const workers: string[] = [];
@@ -55,7 +45,7 @@ class DecodeWorker extends EventTarget {
         port2.onmessage = handler;
       },
     });
-    void import(/* webpackIgnore: true */ program);
+    void import('../../ts/decode-worker/index.ts');
   }
 
   postMessage(message: unknown, transfer: Transferable[]): void {
@@ -80,11 +70,6 @@ export function installDecodeWorker(
     Worker: DecodeWorker,
     fetch: async (input: string | URL, init?: RequestInit) => {
       const url = new URL(input);
-      if (url.protocol === 'file:') {
-        return new Response(await readFile(url), {
-          headers: { 'Content-Type': 'application/wasm' },
-        });
-      }
       if (url.protocol !== 'http:') return fetch(input, init);
       asked.push({
         path: url.pathname,

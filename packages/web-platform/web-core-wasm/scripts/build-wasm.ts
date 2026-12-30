@@ -3,8 +3,8 @@
 // LICENSE file in the root directory of this source tree.
 //
 // Builds the engine's WebAssembly module and its wasm-bindgen glue into
-// `binary/engine/`. The package's `build` copies them to `dist/engine/`,
-// where `build-programs.ts` reads the glue.
+// `binary/engine/`, where the engine's Worker names them
+// (`ts/engine-worker/instance.ts`).
 //
 // The product runs on pages that are not cross-origin isolated: no shared
 // memory, no wasm threads. `RUSTFLAGS` replaces every `rustflags` of a cargo

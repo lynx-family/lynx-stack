@@ -6,17 +6,17 @@
 // `css/index.css` lines 7-56.
 //
 // web-core's client entry imports `css/index.css`, and the application's
-// bundler places that sheet among the page's own. This package is emitted by
-// `tsc` with no bundler, so the same rules are a string here, and the entry
-// inserts them as one `<style>` element, the first child of `document.head`,
-// once per document: every sheet the page declares comes later in the
-// cascade, so a page rule of the same specificity wins, as it does when an
-// application imports web-core's CSS before its own. The element carries
-// `data-lynx-view-document-style`, and a second copy of this module (loaded
-// under another URL) finds it by that attribute. Each view adopts the same
-// rules in its shadow root, as web-core's `in_shadow.css` imports
-// `index.css`: a `LynxViewElement` inside another view's shadow tree gets them
-// from there.
+// bundler places that sheet among the page's own. This package has no style
+// sheet, so that one module is all a page loads: the same rules are a string
+// here, and the entry inserts them as one `<style>` element, the first child
+// of `document.head`, once per document: every sheet the page declares comes
+// later in the cascade, so a page rule of the same specificity wins, as it
+// does when an application imports web-core's CSS before its own. The element
+// carries `data-lynx-view-document-style`, and a second copy of this module
+// (loaded under another URL) finds it by that attribute. Each view adopts the
+// same rules in its shadow root, as web-core's `in_shadow.css` imports
+// `index.css`: a `LynxViewElement` inside another view's shadow tree gets
+// them from there.
 // They size the `LynxViewElement` host, keep it hidden until the runtime shows
 // it, and define the unit variables a card's styles read. The `@property`
 // registrations after line 56 of the upstream file are not copied: they

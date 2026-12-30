@@ -25,7 +25,9 @@ import { installLynxViewDocumentStyle } from './document-style.js';
 
 installLynxViewDocumentStyle();
 startEngineWorker();
-void import('../runtime/index.js');
+void import(
+  /* webpackChunkName: "web-core-wasm-runtime" */ '../runtime/index.js'
+);
 
 export { addEngineFont } from '../runtime/fonts.js';
 export type { LynxViewElement } from './lynx-view.js';

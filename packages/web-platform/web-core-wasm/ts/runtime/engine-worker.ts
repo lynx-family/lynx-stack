@@ -45,7 +45,11 @@ let opened = 0;
 
 function start(): EngineWorker {
   const worker = new Worker(
-    new URL('../engine-worker/index.js', import.meta.url),
+    new URL(
+      /* webpackChunkName: "web-core-wasm-engine-worker" */
+      '../engine-worker/index.js',
+      import.meta.url,
+    ),
     { type: 'module', name: 'lynx-engine' },
   );
   const started: EngineWorker = { worker, cards: new Map() };

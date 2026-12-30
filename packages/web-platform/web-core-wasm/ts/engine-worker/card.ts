@@ -192,7 +192,9 @@ export class Card {
 
   /** Imports the inspector, which every request of the page is for. The requests that wait for it keep their order. */
   #loadInspector(): Promise<void> {
-    this.#inspectorLoads ??= import('./inspector.js').then(
+    this.#inspectorLoads ??= import(
+      /* webpackChunkName: "web-core-wasm-inspector" */ './inspector.js'
+    ).then(
       ({ Inspector }) => {
         this.#inspector = new Inspector();
       },
