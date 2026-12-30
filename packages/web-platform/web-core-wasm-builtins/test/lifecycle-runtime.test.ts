@@ -157,9 +157,6 @@ let mts: MainThreadRuntime;
 
 beforeAll(() => {
   mts = createRuntime();
-  mts.__WebCoreWasmInitEntry(
-    'https://example.test/page/main.js?version=2#entry',
-  );
 });
 
 beforeEach(() => {
@@ -788,17 +785,14 @@ describe('the names a card reads', () => {
   };
 
   beforeAll(() => {
-    runtime = createRuntime({ globalProps: { theme: 'light' } });
+    runtime = createRuntime({ cardUrl, globalProps: { theme: 'light' } });
     runtime.__WebCoreWasmInitializeMTS({ systemInfo: { pixelRatio: 3 } });
   });
 
-  it('are there before the entry runs, and the entry\'s wait settles once the card is named', async () => {
+  it('are there before the entry runs', () => {
     expect(global['SystemInfo']).toBe(runtime.lynx.SystemInfo);
     expect(global['SystemInfo']).toMatchObject({ pixelRatio: 3 });
     expect(global['__globalProps']).toBe(runtime.lynx.__globalProps);
-    const answered = runtime.__WebCoreWasmEntryAnswered();
-    runtime.__WebCoreWasmInitEntry(cardUrl);
-    await answered;
     expect(global['__Card__']).toBe(cardUrl);
   });
 
