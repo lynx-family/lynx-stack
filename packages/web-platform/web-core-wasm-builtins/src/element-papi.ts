@@ -1596,7 +1596,6 @@ export type ElementHost = Pick<
   | 'setInlineStyleProperty'
   | 'queryElementIds'
   | 'swapElement'
-  | 'switchExposure'
   | 'tagName'
 >;
 
@@ -1649,7 +1648,6 @@ export function createElementPapi(
     setInlineStyleProperty,
     queryElementIds,
     swapElement,
-    switchExposure,
     tagName,
   } = host;
 
@@ -1720,7 +1718,6 @@ export function createElementPapi(
   const registry = new FinalizationRegistry(
     (nodeId: number) => {
       handlesByNodeId.delete(nodeId);
-      exposureRegistered.delete(nodeId);
       for (const name of globalNodes.keys()) {
         forgetGlobalNode(name, nodeId);
       }
@@ -4333,14 +4330,6 @@ export function createElementPapi(
           exposureRecordListener,
           undefined,
         );
-        const nodeId = nodeIdOf(handle);
-        exposureRegistered.add(nodeId);
-        // Registered while this realm's exposure is stopped: the host has it
-        // registered and running now, so it is stopped at once, before any
-        // update can report it, and waits for the resume.
-        if (exposureStopped) {
-          switchExposure(0, 0, new Float64Array([nodeId]).buffer);
-        }
       }
     } else if (state !== undefined && !state.exposed) {
       delete handle[exposureSymbol];
@@ -4350,60 +4339,7 @@ export function createElementPapi(
         exposureRecordListener,
         undefined,
       );
-      exposureRegistered.delete(nodeIdOf(handle));
     }
-    return undefined;
-  }
-
-  /**
-   * The elements this realm has its exposure record listener filed on, by
-   * node id, in the order it filed it: the ones the host has registered for
-   * this realm, which its exposure switch lists ([`__WebCoreWasmSwitchExposure`]).
-   * An id leaves as its listener goes and as its handle is collected.
-   */
-  const exposureRegistered: Set<number> = new Set();
-
-  /**
-   * Whether this realm's exposure is stopped: between a
-   * [`__WebCoreWasmSwitchExposure`] that stopped it and one that resumes it. An
-   * element registered meanwhile is stopped as it is registered.
-   */
-  let exposureStopped = false;
-
-  /**
-   * The live handles of [`exposureRegistered`], in its order. An id whose
-   * handle has died is dropped on the way past: its element is about to be
-   * freed, and a record dispatched at it would reach no handle here.
-   */
-  function registeredExposureHandles(): Handle[] {
-    const handles: Handle[] = [];
-    for (const nodeId of exposureRegistered) {
-      const handle = handleOf(nodeId);
-      if (handle === undefined) exposureRegistered.delete(nodeId);
-      else handles.push(handle);
-    }
-    return handles;
-  }
-
-  /**
-   * This realm's exposure switch: `lynx.stopExposure({sendEvent})` (`on`
-   * false) and `lynx.resumeExposure()` (`on` true), from either thread.
-   *
-   * It records whether the realm is stopped and hands the host
-   * `switchExposure` with the ids of every element this realm registered.
-   * `sendEvent` is read by a stop alone.
-   */
-  function __WebCoreWasmSwitchExposure(
-    on: boolean,
-    sendEvent: boolean,
-  ): undefined {
-    exposureStopped = !on;
-    const handles = registeredExposureHandles();
-    const ids = new Float64Array(handles.length);
-    for (let i = 0; i < handles.length; i += 1) {
-      ids[i] = nodeIdOf(handles[i]!);
-    }
-    switchExposure(on ? 1 : 0, !on && sendEvent ? 1 : 0, ids.buffer);
     return undefined;
   }
 
@@ -5109,6 +5045,5 @@ export function createElementPapi(
     __SwapElement,
     __UpdateListCallbacks,
     __WebCoreWasmDispatchEvent: dispatchHostEvent,
-    __WebCoreWasmSwitchExposure,
   };
 }

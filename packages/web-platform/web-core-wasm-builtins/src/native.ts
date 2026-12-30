@@ -449,27 +449,13 @@ export interface WebCoreWasmNative {
   /** Preserve a stop when a throwing listener bypasses the normal return. */
   listenerErrorStop(immediate: boolean): void;
   /**
-   * `lynx.stopExposure({sendEvent})` (`on` `0`) and `lynx.resumeExposure()`
-   * (`on` `1`), as native runs them for one card: for the elements `ids`
-   * names — packed native-endian `f64` node ids in an `ArrayBuffer`, empty
-   * buffer for none — which are the ones the calling realm registered: only it
-   * knows which elements are its own. The host keeps one stopped mark per
-   * element. Stopping marks each listed element stopped, and its detection
-   * stops; with `sendEvent` `1` each of them that is exposed is sent one
-   * `disexposure` record and forgotten as exposed, with `0` nothing is sent
-   * and the exposed record is kept. Resuming clears the mark of each listed
-   * stopped element and detects it again, and one that is visible and not
-   * recorded as exposed is exposed again; a listed element that is running
-   * is left alone. An element no switch lists is untouched. `sendEvent` is
-   * read by a stop alone.
-   *
-   * Answers how many records it queued, which the next intersection
-   * delivery entry dispatches at their elements as `web-core-wasm:exposure`
-   * events: one per listed element exposed under an `exposure-id`, for a
-   * stop with `sendEvent` `1`; `0` for anything else. A host whose exposure
-   * is observed outside it answers `0` always.
+   * `lynx.stopExposure({sendEvent})` (`on` false) and `lynx.resumeExposure()`
+   * (`on` true) for every element of the view. A stop with `sendEvent` sends
+   * each element that is exposed under an `exposure-id` one `disexposure`
+   * record, which arrives as a `web-core-wasm:exposure` event at the element.
+   * A resume exposes the visible ones again.
    */
-  switchExposure(on: 0 | 1, sendEvent: 0 | 1, ids: ArrayBuffer): number;
+  switchExposure(on: boolean, sendEvent: boolean): void;
   /**
    * Arms one timer `delayMilliseconds` from now — repeating until cleared
    * when `repeats` — and returns the id it is armed under. The delay goes

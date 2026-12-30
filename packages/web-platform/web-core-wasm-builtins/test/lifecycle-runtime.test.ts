@@ -23,13 +23,10 @@ import {
 import type { WebCoreWasmNative } from '../src/native.ts';
 import type { BackgroundCalls } from '../src/background-calls.ts';
 
-// The realm's exposure switch, which lists the elements `element-papi.ts`
-// registered to the host; this suite pins what each thread's `lynx` hands it.
 const switchExposure = rstest.fn();
 // One PAPI member, which the main-thread runtime puts on the realm's global.
 const flushElementTree = rstest.fn();
 const papi = {
-  __WebCoreWasmSwitchExposure: switchExposure,
   __FlushElementTree: flushElementTree,
 } as unknown as ElementPapi;
 
@@ -76,6 +73,7 @@ const native = {
   preloadStyleSheet,
   adoptStyleSheet,
   replaceStyleSheet,
+  switchExposure,
   initialProcessor: () => startup.initialProcessor,
   initData: () => undefined,
   globalProps: () => startup.globalProps,
@@ -197,7 +195,6 @@ describe('main-thread lifecycle runtime', () => {
     }
     // The runtime's own entry points stay bindings.
     expect('__WebCoreWasmQueryNodes' in globalThis).toBe(false);
-    expect('__WebCoreWasmSwitchExposure' in globalThis).toBe(false);
   });
 
   it('resolves the card alias to stylesheet URLs and keeps opaque handles', () => {

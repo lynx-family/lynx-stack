@@ -855,21 +855,10 @@ export function createHost(
 
   /**
    * The main thread observes exposure and keeps one switch for the view, as
-   * web-core does. This realm registered every element of the view, so `ids`
-   * adds nothing, and the stop the built-ins send for an element registered
-   * while stopped changes nothing there.
+   * web-core does.
    */
-  function switchExposure(
-    on: 0 | 1,
-    sendEvent: 0 | 1,
-    _ids: ArrayBuffer,
-  ): number {
-    cardHost.post({
-      type: 'switchExposure',
-      on: on === 1,
-      sendEvent: sendEvent === 1,
-    });
-    return 0;
+  function switchExposure(on: boolean, sendEvent: boolean): void {
+    cardHost.post({ type: 'switchExposure', on, sendEvent });
   }
 
   function setTimer(delayMilliseconds: number, repeats: boolean): number {
