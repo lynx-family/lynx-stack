@@ -23,9 +23,9 @@
 // function with `require` and `exports`: `require` answers the two modules the
 // text names, the main-thread built-ins as one object and the host. The card's
 // entry is a function body the realm loads through `loadModuleSync`
-// (`__WebCoreWasmRunEntry`); the bundle's bytes are already in the engine, so
-// the entry is answered as soon as boot asks, and `__WebCoreWasmInitEntry`
-// names the card right after boot starts.
+// (`__WebCoreWasmRunEntry`). The text waits for the entry to be answered before
+// it runs it, which has nothing to wait for here: the bundle's bytes are in the
+// engine already.
 
 import {
   createDiagnostics,
@@ -99,7 +99,7 @@ export function createRealm(
   const modules = new Map<string, Module>([
     [
       'web-core-wasm:main-thread',
-      { ...papi, ...runtime },
+      { ...papi, ...runtime, __WebCoreWasmEntryAnswered: () => undefined },
     ],
     ['web-core-wasm-internal:host', host as unknown as Module],
   ]);
@@ -120,9 +120,7 @@ export function createRealm(
         'require, exports',
         `${text}\n//# sourceURL=web-core-wasm:boot`,
       ) as AsyncBody;
-      const done = body(requireModule, {});
-      runtime.__WebCoreWasmInitEntry(startup.cardUrl);
-      await done;
+      await body(requireModule, {});
     },
     updateData: (data, processorName) =>
       host.enter(() =>

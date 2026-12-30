@@ -138,31 +138,7 @@ export function createMainThreadRuntime(
     receive: js.dispatch,
   };
 
-  /**
-   * The card URL: the view's `ViewSources::card_url` — a container page's
-   * container URL, its entry being `<container>/root.js` — or else the entry's
-   * response URL, as the view's fetcher answered it. It names this page's own
-   * container for chunks and stylesheets.
-   */
-  let __Card__: string;
-
-  /**
-   * Names the card: the host calls this with the card URL, and boot waits for it
-   * (`__WebCoreWasmEntryAnswered`) before it runs the entry, so `__Card__` is
-   * there for the first line of the card. Nothing calls it for a chunk.
-   */
-  function __WebCoreWasmInitEntry(url: string): void {
-    __Card__ = url;
-    scope['__Card__'] = url;
-    entryAnswered.resolve();
-  }
-
-  const entryAnswered = Promise.withResolvers<void>();
-
-  /** Settles once `__WebCoreWasmInitEntry` has named the card. */
-  function __WebCoreWasmEntryAnswered(): Promise<void> {
-    return entryAnswered.promise;
-  }
+  const __Card__ = startup.cardUrl;
 
   /** Runs the card's entry. It throws what the entry throws, and a `SyntaxError` for one that does not compile; boot raises either again. */
   function __WebCoreWasmRunEntry(url: string): void {
@@ -625,15 +601,15 @@ export function createMainThreadRuntime(
    * PAPI member and the Lynx names, as in web-core and on native.
    *
    * `SystemInfo` and `__globalProps` are assigned by `__WebCoreWasmInitializeMTS`
-   * and `__Card__` by `__WebCoreWasmInitEntry`, both before the entry runs, and
-   * `_I18nResourceTranslation` by the runtime that uses this package. `console`
-   * is the realm's own.
+   * before the entry runs, and `_I18nResourceTranslation` by the runtime that
+   * uses this package. `console` is the realm's own.
    */
   for (const [name, member] of Object.entries(papi)) {
     if (isElementPAPIName(name)) scope[name] = member;
   }
   Object.assign(scope, {
     lynx,
+    __Card__,
     NativeModules: undefined,
     _AddEventListener,
     _ReportError,
@@ -655,9 +631,7 @@ export function createMainThreadRuntime(
     _ReportError,
     __WebCoreWasmConnectBackground,
     __WebCoreWasmDispose,
-    __WebCoreWasmEntryAnswered,
     __WebCoreWasmEvaluateComponent,
-    __WebCoreWasmInitEntry,
     __WebCoreWasmInitializeMTS,
     __WebCoreWasmProcessInitData,
     __WebCoreWasmPublishEvent,
