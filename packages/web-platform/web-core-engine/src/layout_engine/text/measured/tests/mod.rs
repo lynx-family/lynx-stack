@@ -146,6 +146,17 @@ fn at(width: f32) -> Setting {
   }
 }
 
+fn word_of(alphabet: &str, length: usize) -> String {
+  let letters: Vec<char> = alphabet.chars().collect();
+  let mut seed = 12_345_u32;
+  (0..length)
+    .map(|_| {
+      seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+      letters[(seed >> 16) as usize % letters.len()]
+    })
+    .collect()
+}
+
 struct Laid {
   measures: Measures,
   block: NormalizedBlock,

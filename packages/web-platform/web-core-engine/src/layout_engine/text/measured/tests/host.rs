@@ -4,13 +4,14 @@
 
 //! What the host is asked, and what is kept of its answers.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::super::cache::Measures;
-use super::super::font::{FontDescription, FontSlant, names_any};
+use super::super::font::{FontDescription, FontMetrics, FontSlant, names_any};
 use super::super::samples::{Arriving, Asked, Counted, Kerned};
 use super::*;
+use crate::layout_engine::text::paragraph::OverflowWrap;
 
 fn counted() -> (Box<dyn TextMeasurer>, Rc<Cell<Asked>>) {
   let (host, asked) = Counted::new(EmSquares);
@@ -198,6 +199,57 @@ fn a_long_paragraph_is_never_asked_for_as_one_string() {
   let laid = Laid::with(host, &[run(&style, PROSE)], &[], at(320.0));
   assert!(laid.lines.lines.len() > 1);
   assert!(asked.get().longest <= 33, "{:?}", asked.get());
+}
+
+#[derive(Debug)]
+struct Listed(Rc<RefCell<Vec<usize>>>);
+
+impl TextMeasurer for Listed {
+  fn advances(&self, font: &FontDescription, strings: &[&str], advances: &mut [f32]) {
+    self
+      .0
+      .borrow_mut()
+      .extend(strings.iter().map(|string| string.len()));
+    EmSquares.advances(font, strings, advances);
+  }
+
+  fn metrics(&self, font: &FontDescription) -> FontMetrics {
+    EmSquares.metrics(font)
+  }
+}
+
+#[test]
+fn what_is_asked_for_a_line_of_a_long_word_does_not_grow_with_the_word() {
+  const ON_A_LINE: usize = 70;
+  const LONGEST_TRIED: usize = ON_A_LINE + ON_A_LINE / 4;
+  const TRIED_ON_THE_FIRST_LINE: usize = [16, 20, 28, 44, 76].len();
+  const TRIED_ON_A_LATER_LINE: usize = [ON_A_LINE, LONGEST_TRIED].len();
+  const HALVINGS: usize = 5;
+
+  let style = em();
+  let anywhere = BreakStyle {
+    overflow_wrap: OverflowWrap::Anywhere,
+    ..BreakStyle::default()
+  };
+  for length in [1000, 8000] {
+    let word = word_of("abcdefghijklmnopqrstuvwxyz", length);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let host = Box::new(Listed(Rc::clone(&asked)));
+    let item = run_with(&style, &word, WhiteSpaceCollapse::Collapse, anywhere);
+    let laid = Laid::with(host, &[item], &[], at(705.0));
+    let lines = laid.lines.lines.len();
+    assert_eq!(lines, length.div_ceil(ON_A_LINE));
+
+    let (whole, parts): (Vec<usize>, Vec<usize>) =
+      asked.take().into_iter().partition(|&bytes| bytes == length);
+    assert_eq!(whole.len(), 1);
+    assert!(parts.iter().all(|&bytes| bytes <= LONGEST_TRIED));
+    let most =
+      TRIED_ON_THE_FIRST_LINE + HALVINGS + (TRIED_ON_A_LATER_LINE + HALVINGS) * (lines - 1);
+    let most = most * LONGEST_TRIED;
+    let bytes: usize = parts.iter().sum();
+    assert!(bytes <= most, "{bytes} of at most {most}");
+  }
 }
 
 #[test]

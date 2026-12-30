@@ -40,6 +40,14 @@
 //! measuring beginnings. The search starts at the length the last such line
 //! had, since neighbours in one long word are about equally long.
 //!
+//! A line that starts inside a word is first tried in the same way: when a
+//! beginning does not fit, the rest of the word does not either and is not
+//! measured. So the text measured for each line of a long word is bounded by
+//! the length of the line and not by what is left of the word. Like the
+//! search, this takes it that a longer beginning is not narrower. Boxes and
+//! edges after the word can have negative advances, which are known and
+//! counted.
+//!
 //! An opportunity counts only after something that has an advance: a line
 //! holds at least one thing with a width.
 //!
@@ -136,6 +144,14 @@ pub(super) fn break_lines(
     emergency_length: FIRST_GUESS,
   };
   breaker.run()
+}
+
+fn lengths_to_try(first: usize) -> impl Iterator<Item = usize> {
+  let extra = (first / 4).max(1);
+  core::iter::successors(Some((first, extra)), |&(length, extra)| {
+    Some((length + extra, extra * 2))
+  })
+  .map(|(length, _)| length)
 }
 
 struct Breaker<'a> {
@@ -347,7 +363,44 @@ impl Breaker<'_> {
     stretch::prime_shown(self.paragraph, self.measures, &self.proposed);
   }
 
+  fn starts_too_wide(&self, start: Place, room: Room) -> Option<f32> {
+    if start.byte == self.paragraph.chunks[start.chunk as usize].start {
+      return None;
+    }
+    let (mut place, mut taken) = (start, 0);
+    for length in lengths_to_try(self.emergency_length) {
+      while taken < length {
+        place = self.boundary_in_chunk(place, EMERGENCY)?;
+        taken += 1;
+      }
+      let advance = self.shown_advance(start, place, room.indent);
+      if advance > room.available {
+        return Some(advance);
+      }
+    }
+    None
+  }
+
+  fn piece_too_wide(&self, start: Place, content_end: u32, room: Room) -> Option<u32> {
+    let beginning = self.starts_too_wide(start, room)?;
+    let paragraph = self.paragraph;
+    let after = start.chunk + 1;
+    let first = (after..content_end)
+      .find(|&chunk| paragraph.chunks[chunk as usize].boundary & OPPORTUNITY != 0)
+      .unwrap_or(content_end);
+    let taken_back: f32 = paragraph.chunks[after as usize..first as usize]
+      .iter()
+      .map(|chunk| paragraph.segments[chunk.segment as usize].kind)
+      .filter_map(|kind| stretch::fixed_advance(paragraph, kind).ok())
+      .map(|advance| advance.min(0.0))
+      .sum();
+    (beginning + taken_back > room.available.max(0.0)).then_some(first)
+  }
+
   fn fill(&mut self, start: Place, content_end: u32, room: Room) -> Option<Place> {
+    if let Some(first) = self.piece_too_wide(start, content_end, room) {
+      return self.within_piece(start, first, content_end, room);
+    }
     let mut candidates = self.propose(start, content_end, room);
     let first = candidates
       .first()
@@ -376,10 +429,20 @@ impl Breaker<'_> {
     }
     match end {
       Some(end) => (end < content_end).then(|| self.paragraph.place(end)),
-      None => self
-        .emergency(start, first, room)
-        .or_else(|| (first < content_end).then(|| self.paragraph.place(first))),
+      None => self.within_piece(start, first, content_end, room),
     }
+  }
+
+  fn within_piece(
+    &mut self,
+    start: Place,
+    first: u32,
+    content_end: u32,
+    room: Room,
+  ) -> Option<Place> {
+    self
+      .emergency(start, first, room)
+      .or_else(|| (first < content_end).then(|| self.paragraph.place(first)))
   }
 
   fn extend(&self, start: Place, fitting: u32, advance: f32, content_end: u32, room: Room) -> u32 {
@@ -452,11 +515,9 @@ impl Breaker<'_> {
   fn emergency(&mut self, start: Place, limit: u32, room: Room) -> Option<Place> {
     let mut found: Vec<Place> = Vec::new();
     let fits = |place: Place| self.shown_advance(start, place, room.indent) <= room.available;
-    let mut fitting = 0;
-    let mut step = self.emergency_length;
-    let mut extra = (step / 4).max(1);
-    let mut most = loop {
-      while found.len() < fitting + step {
+    let (mut fitting, mut most) = (0, 0);
+    for length in lengths_to_try(self.emergency_length) {
+      while found.len() < length {
         let Some(next) = self.next_emergency(found.last().copied().unwrap_or(start), limit) else {
           break;
         };
@@ -464,15 +525,15 @@ impl Breaker<'_> {
       }
       let tried = found.len();
       if tried == fitting {
-        break fitting;
+        most = fitting;
+        break;
       }
       if !fits(found[tried - 1]) {
-        break tried - 1;
+        most = tried - 1;
+        break;
       }
       fitting = tried;
-      step = extra;
-      extra *= 2;
-    };
+    }
     while fitting < most {
       let middle = (fitting + most).div_ceil(2);
       if fits(found[middle - 1]) {

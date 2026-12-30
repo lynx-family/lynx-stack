@@ -4,6 +4,8 @@
 
 //! Which content goes on which line.
 
+use super::super::breaker::FIT_SLACK;
+use super::super::font::FontDescription;
 use super::super::samples::Kerned;
 use super::*;
 use crate::layout_engine::text::paragraph::{OverflowWrap, TextWrap, WordBreak};
@@ -98,6 +100,84 @@ fn a_long_word_breaks_at_the_longest_beginning_that_fits() {
   let mut laid = laid;
   laid.again(5.0);
   assert_eq!(laid.lines.lines.len(), 300);
+}
+
+fn anywhere<'src>(style: &'src RunStyle, text: &'src str) -> InlineFlowItem<'src> {
+  run_with(
+    style,
+    text,
+    WhiteSpaceCollapse::Collapse,
+    breaking(WordBreak::Normal, OverflowWrap::Anywhere),
+  )
+}
+
+fn longest_beginnings(measurer: Kerned, word: &str, width: f32) -> Vec<&str> {
+  let answers = Measures::new(Box::new(measurer));
+  let font = answers.font(FontDescription::of(&em(), Direction::Ltr));
+  let mut lines = Vec::new();
+  let mut rest = word;
+  while !rest.is_empty() {
+    let fitting = (1..=rest.len())
+      .take_while(|&length| answers.advance(&font, &rest[..length]) <= width + FIT_SLACK)
+      .last()
+      .unwrap_or(1);
+    let (line, left) = rest.split_at(fitting);
+    lines.push(line);
+    rest = left;
+  }
+  lines
+}
+
+#[test]
+fn each_line_of_a_long_word_is_the_longest_beginning_of_what_is_left() {
+  let style = em();
+  for word in [
+    word_of("aAVimw", 700),
+    word_of("AV", 700),
+    "i".repeat(700),
+    format!("{}{}", "m".repeat(200), "i".repeat(500)),
+    format!("{}{}", "i".repeat(500), "m".repeat(200)),
+  ] {
+    for measurer in [WIDER, NARROWER] {
+      for width in [3.0, 21.0, 160.0, 333.0, 705.0] {
+        let laid = Laid::with(
+          Box::new(measurer),
+          &[anywhere(&style, &word)],
+          &[],
+          at(width),
+        );
+        assert_eq!(
+          laid.texts(),
+          longest_beginnings(measurer, &word, width),
+          "{measurer:?} at {width}"
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn the_rest_of_a_word_fits_when_what_follows_it_takes_its_advance_back() {
+  let style = em();
+  let text = "a".repeat(24);
+  let items = |end| {
+    [
+      open(&style, 0.0, end),
+      anywhere(&style, &text),
+      CLOSE,
+      run(&style, " bb"),
+    ]
+  };
+  let lengths = |end| {
+    let laid = Laid::new(&items(end), at(100.0));
+    laid
+      .texts()
+      .iter()
+      .map(|line| line.trim_end().len())
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(lengths(-50.0), [10, 14, 2]);
+  assert_eq!(lengths(0.0), [10, 10, 7]);
 }
 
 #[test]
