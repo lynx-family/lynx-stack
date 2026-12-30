@@ -21,7 +21,7 @@ import type { CDPSession, Page } from '@playwright/test';
 
 import { expect } from '../../fixtures.js';
 import { openCase } from './support/card.js';
-import { test as base } from './support/engine-tap.js';
+import { type EngineTap, test as base } from './support/engine-tap.js';
 import { desktop } from './support/input.js';
 
 interface Report {
@@ -683,5 +683,73 @@ test.describe('the field of a card', () => {
       view,
     );
     expect(value).toBe('5a');
+  });
+
+  /** The value of the control, and what the engine has for it. */
+  const both = async (page: Page, engine: EngineTap) => [
+    await page.locator('#lynxview1 input').inputValue(),
+    await engine.run(
+      `new Promise((resolve) => {
+        const field = __QuerySelector(__GetPageElement(), '#field', {});
+        __InvokeUIMethod(field, 'getValue', {}, ({ data }) => resolve(data.value));
+      })`,
+      page.locator('#lynxview1'),
+    ),
+  ];
+
+  test('has the value a script writes after its flush ended a composition', async ({ page, engine, session }) => {
+    await open(page);
+    await compose(session, 'に');
+    await expect.poll(() => both(page, engine)).toEqual(['に', 'に']);
+    await engine.run(
+      `void (() => {
+        const field = __QuerySelector(__GetPageElement(), '#field', {});
+        __InvokeUIMethod(field, 'blur', {}, () => {});
+        __FlushElementTree();
+        __InvokeUIMethod(field, 'setValue', { value: '7' }, () => {});
+        __FlushElementTree();
+      })()`,
+      page.locator('#lynxview1'),
+    );
+    await expect.poll(() => both(page, engine)).toEqual(['7', '7']);
+    await drawn(page);
+    expect(await both(page, engine)).toEqual(['7', '7']);
+    await engine.end();
+  });
+
+  test('has three edits of one script, the first of which it refuses', async ({ page, engine }) => {
+    await open(page);
+    await page.evaluate(() => {
+      document.execCommand('insertText', false, 'a');
+      document.execCommand('delete');
+      document.execCommand('insertText', false, '1');
+    });
+    await expect.poll(() => both(page, engine)).toEqual(['1', '1']);
+    await drawn(page);
+    expect(await both(page, engine)).toEqual(['1', '1']);
+    await engine.end();
+  });
+
+  test('reports once the blur of the flush that removes it', async ({ page, engine }) => {
+    await open(page);
+    const view = page.locator('#lynxview1');
+    const reports = async () =>
+      (await engine.sent(view, 'field')).map(({ report }) =>
+        (report as Report).type
+      );
+    await expect.poll(reports).toEqual(['focus']);
+    await engine.run(
+      `void (() => {
+        const field = __QuerySelector(__GetPageElement(), '#field', {});
+        __RemoveElement(__GetPageElement(), field);
+        __FlushElementTree();
+      })()`,
+      view,
+    );
+    await expect(page.locator('#lynxview1 input')).toHaveCount(0);
+    await expect.poll(reports).toEqual(['focus', 'blur']);
+    await drawn(page);
+    expect(await reports()).toEqual(['focus', 'blur']);
+    await engine.end();
   });
 });

@@ -11,13 +11,14 @@
 // and its view is the one whose size is observed next after its `open`, which the
 // view's instance does in the same call. It can also keep what the page posts to
 // the Worker, for a test of what the page does before the engine has answered, and
-// `cardMessages` of the page has the messages it posted.
+// `cardMessages` of the page has the messages it posted. The record of a card has
+// those of the card and what the engine sent it, each flush as a copy of its
+// buffer, taken before the page applies it (`flushes.ts` reads them).
 //
-// `workerTap` runs in the engine's Worker. The Worker's script is served with an
+// `workerTap` (`worker-tap.ts` of `web-core-wasm`, whose own tests use it too)
+// runs in the engine's Worker. The Worker's script is served with an
 // import of it in front, and a module evaluates its imports in their order, so it
-// runs before every other module of the Worker. It leaves the global `tap`. The
-// program marks the object that stands for a card's global object by defining
-// `globalThis` on it, in the call that handles `open`.
+// runs before every other module of the Worker. It leaves the global `tap`.
 //
 // Each half is a function whose text is sent, so it reads nothing of this module.
 //
@@ -31,21 +32,24 @@ import type {
   Worker as PlaywrightWorker,
 } from '@playwright/test';
 
+import { workerTap } from '../../../../web-core-wasm/tests/support/worker-tap.ts';
 import { expect, test as base } from '../../../fixtures.js';
+
+/** A message of a card, with the members the specs read. */
+export interface CardMessage {
+  type: string;
+  [member: string]: unknown;
+}
 
 /** What the page knows of one card. */
 interface CardRecord {
   /** The card's number on the Worker's channel. */
   card: number;
   view: Element | undefined;
-}
-
-/** The Worker's global `tap`. */
-interface WorkerTap {
-  /** The global object of each card, by the card's number. */
-  scopes: Map<number, object>;
-  /** The value of `expression` in the scope of a card. */
-  run: (card: number, expression: string) => unknown;
+  /** What the page has sent for the card, in order. */
+  sent: CardMessage[];
+  /** What the engine has sent to it, in order. The buffer of a flush is a copy. */
+  received: CardMessage[];
 }
 
 declare global {
@@ -61,14 +65,15 @@ declare global {
   /** The messages of the `error` events of the page's views. */
   // eslint-disable-next-line no-var
   var viewErrors: string[];
-  /** Only in the engine's Worker. */
+  /** The families of the fonts the page has sent to the engine's Worker. */
   // eslint-disable-next-line no-var
-  var tap: WorkerTap;
+  var fontsSent: string[];
 }
 
 function pageTap(): void {
   globalThis.engineCards = [];
   globalThis.cardMessages = [];
+  globalThis.fontsSent = [];
   let opened: CardRecord | undefined;
   const { observe } = ResizeObserver.prototype;
   ResizeObserver.prototype.observe = function(target, options) {
@@ -78,16 +83,33 @@ function pageTap(): void {
     }
     observe.call(this, target, options);
   };
+  const recordOf = (card: number | undefined) =>
+    engineCards.find((record) => record.card === card);
   globalThis.Worker = class extends Worker {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      this.addEventListener('message', ({ data }) => {
+        const message = data?.message as CardMessage | undefined;
+        recordOf(data?.card)?.received.push(
+          message!.type === 'flush' ? structuredClone(message!) : message!,
+        );
+      });
+    }
     override postMessage(
-      data: { card?: number; message?: { type: string } } | undefined,
+      data:
+        | { card?: number; message?: CardMessage; font?: { family: string } }
+        | undefined,
       options?: StructuredSerializeOptions | Transferable[],
     ): void {
       if (data?.card !== undefined && data.message?.type === 'open') {
-        opened = { card: data.card, view: undefined };
+        opened = { card: data.card, view: undefined, sent: [], received: [] };
         engineCards.push(opened);
       }
-      if (data?.message !== undefined) cardMessages.push(data.message);
+      if (data?.font !== undefined) fontsSent.push(data.font.family);
+      if (data?.message !== undefined) {
+        cardMessages.push(data.message);
+        recordOf(data.card)?.sent.push(data.message);
+      }
       const post = () => {
         super.postMessage(data, options as StructuredSerializeOptions);
       };
@@ -95,33 +117,6 @@ function pageTap(): void {
       if (held === undefined) post();
       else held.push(post);
     }
-  };
-}
-
-function workerTap(): void {
-  const scopes: WorkerTap['scopes'] = new Map();
-  let opened: number;
-  globalThis.tap = {
-    scopes,
-    run: (card, expression) =>
-      (new Function(
-        'scope',
-        'expression',
-        'with (scope) { return eval(expression) }',
-      ) as (scope: object, expression: string) => unknown)(
-        scopes.get(card)!,
-        expression,
-      ),
-  };
-  globalThis.addEventListener('message', ({ data }) => {
-    if (data.message?.type === 'open') opened = data.card;
-  });
-  const { defineProperty } = Object;
-  Object.defineProperty = (target, name, descriptor) => {
-    if (name === 'globalThis' && descriptor.value === target) {
-      scopes.set(opened, target as object);
-    }
-    return defineProperty(target, name, descriptor);
   };
 }
 
@@ -180,6 +175,36 @@ export class EngineTap {
   cardOf(view: Locator): Promise<number> {
     return view.evaluate((element) =>
       engineCards.findLast(({ view }) => view === element)!.card
+    );
+  }
+
+  /**
+   * Removes the views of the page. Every engine is then freed, once, and none was
+   * called after it.
+   */
+  async end(): Promise<void> {
+    await this.#page.evaluate(() => {
+      for (const view of [...document.querySelectorAll(lynxViewTag)]) {
+        view.remove();
+      }
+    });
+    await expect.poll(() =>
+      this.worker.evaluate(() => ({
+        left: tap.engines.filter(({ freed }) => freed === 0).length,
+        again: tap.engines.filter(({ freed }) => freed > 1).length,
+        late: tap.late,
+      }))
+    ).toEqual({ left: 0, again: 0, late: 0 });
+  }
+
+  /** The messages of a type the page has sent for the card of `view`, without what a start transfers. */
+  sent(view: Locator, type: string): Promise<CardMessage[]> {
+    return view.evaluate(
+      (element, type) =>
+        engineCards.findLast(({ view }) => view === element)!.sent
+          .filter((message) => message.type === type)
+          .map(({ bundle: _, ...message }) => message as CardMessage),
+      type,
     );
   }
 

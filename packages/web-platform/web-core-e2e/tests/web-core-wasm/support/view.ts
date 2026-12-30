@@ -25,3 +25,7 @@ export async function addView(
   }, { id, url, style });
   return page.locator(`#${id}`);
 }
+
+/** Waits until the view has its first content. */
+export const drawn = (view: Locator): Promise<void> =>
+  view.locator('[part="page"] > *').first().waitFor({ state: 'attached' });

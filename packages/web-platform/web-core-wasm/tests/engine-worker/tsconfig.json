@@ -4,7 +4,7 @@
   // test stands in for the little of the Worker it needs.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["es2025", "webworker"],
+    "lib": ["es2025", "dom", "dom.iterable", "webworker"],
     "types": ["node"],
   },
   "include": ["*.ts"],

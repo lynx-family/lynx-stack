@@ -64,6 +64,18 @@ test.describe('the wheel', () => {
     await scrolling.expectRest('pager', [600, 0]);
   });
 
+  test('is not a column\'s sideways, nor beside it in the view', async ({ scrolling }) => {
+    await scrolling.open('web-core-wasm-scroll', 'column');
+    expect(await scrolling.wheel(40, 0)).toBe(false);
+    // The column is 300px wide, and the view is wider.
+    const beside = { x: 360, y: 200 };
+    const { x, width } = (await scrolling.view.boundingBox())!;
+    expect(x + width).toBeGreaterThan(beside.x);
+    expect(await scrolling.wheel(0, 40, beside)).toBe(false);
+    await scrolling.expectRest('column', [0, 0]);
+    await scrolling.engine.end();
+  });
+
   test('is the column\'s downwards over a row that scrolls sideways', async ({ scrolling }) => {
     await scrolling.open('web-core-wasm-scroll-nested', 'inner');
     await scrolling.wheel(0, 100, { x: 200, y: 75 });
