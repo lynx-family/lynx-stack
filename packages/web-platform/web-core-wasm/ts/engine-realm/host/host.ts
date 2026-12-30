@@ -712,10 +712,6 @@ export function createHost(
     engine().listenerClosed(nodeId, eventName);
   }
 
-  function listenerErrorStop(immediate: boolean): void {
-    engine().listenerErrorStop(immediate);
-  }
-
   function timelineMilliseconds(): number {
     return performance.now() - context.timeOrigin;
   }
@@ -838,7 +834,6 @@ export function createHost(
     inspect,
     installContainer,
     listenerClosed,
-    listenerErrorStop,
     listenerOpened,
     loadModuleSync,
     methodAnswered,

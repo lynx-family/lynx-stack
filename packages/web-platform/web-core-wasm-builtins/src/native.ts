@@ -419,8 +419,6 @@ export interface WebCoreWasmNative {
    */
   listenerClosed(nodeId: number, eventName: string): void;
 
-  /** Preserve a stop when a throwing listener bypasses the normal return. */
-  listenerErrorStop(immediate: boolean): void;
   /**
    * `lynx.stopExposure({sendEvent})` (`on` false) and `lynx.resumeExposure()`
    * (`on` true) for every element of the view. A stop with `sendEvent` sends

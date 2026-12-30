@@ -572,8 +572,8 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
         kinds,
       ]);
     },
-    listenerErrorStop: (immediate: boolean) => {
-      calls.push(['listenerErrorStop', immediate]);
+    reportScriptError: (level: string, error: unknown) => {
+      calls.push(['reportScriptError', level, error]);
     },
     listenerClosed: (node: unknown, eventName: unknown) => {
       calls.push(['listenerClosed', nodeId('listenerClosed', node), eventName]);
@@ -2295,45 +2295,44 @@ describe('event listeners', () => {
     expect(second).not.toBe(first);
   });
 
-  it('keeps default actions passive and reports a stop only on exceptional exit', () => {
+  it('has no default action to prevent', () => {
     const { inner } = tree();
-    let fail = false;
+    const seen: ListenerEvent[] = [];
     __AddEventListener(inner, 'wheel', (event: ListenerEvent) => {
-      expect('preventDefault' in event).toBe(false);
-      expect('defaultPrevented' in event).toBe(false);
-      event.stopImmediatePropagation();
-      if (fail) throw new Error('after stop');
+      seen.push(event);
     }, {});
-    expect(dispatch([inner], 'wheel')).toBe(1);
-    expect(mock.named('listenerErrorStop')).toEqual([]);
-    fail = true;
-    expect(() => dispatch([inner], 'wheel')).toThrow('after stop');
-    expect(mock.named('listenerErrorStop')).toEqual([[
-      'listenerErrorStop',
-      true,
-    ]]);
+
+    dispatch([inner], 'wheel');
+
+    expect('preventDefault' in seen[0]!).toBe(false);
+    expect('defaultPrevented' in seen[0]!).toBe(false);
   });
 
-  it('ends the dispatch even when a listener throws its way out of it', () => {
+  it('reports what a handler throws and runs the others, as web-core does', () => {
     const { outer, inner } = tree();
-    let retained!: ListenerEvent;
-    __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
-      retained = event;
-      throw new Error('listener failed');
+    const order: string[] = [];
+    const failures = [new Error('a worklet'), new Error('a callback')];
+    __AddEvent(
+      inner,
+      'bindEvent',
+      'tap',
+      { type: 'worklet', value: {} },
+    );
+    globalThis.runWorklet = () => {
+      throw failures[0];
+    };
+    __AddEventListener(inner, 'tap', () => {
+      throw failures[1];
     }, {});
-    let ancestorRan = false;
-    __AddEventListener(outer, 'tap', () => {
-      ancestorRan = true;
-    }, {});
+    __AddEventListener(inner, 'tap', () => order.push('inner'), {});
+    __AddEventListener(outer, 'tap', () => order.push('outer'), {});
 
-    // The host reports it as a failed listener; the walk does not resume.
-    expect(() => dispatch([inner, outer], 'tap')).toThrow('listener failed');
+    expect(dispatch([inner, outer], 'tap')).toBe(0);
 
-    expect(ancestorRan).toBe(false);
-    // The standard's last dispatch step still ran, so the object the
-    // listener kept does not go on naming the node it threw at.
-    expect(retained.currentTarget).toBeNull();
-    expect(retained.eventPhase).toBe(0);
+    expect(order).toEqual(['inner', 'outer']);
+    expect(mock.named('reportScriptError')).toEqual(
+      failures.map((error) => ['reportScriptError', 'error', error]),
+    );
   });
 
   it('leaves a retained event reporting no current target once it ends', () => {
@@ -2989,7 +2988,7 @@ describe('__AddEvent', () => {
     __AddEvent(inner, 'bindEvent', 'tap', '3:0:bindtap');
     __AddEvent(inner, 'bindEvent', 'tap', { type: 'worklet', value: {} });
 
-    // Two maps, one per kind: neither filing displaced the other.
+    // One of each kind: neither filing displaced the other.
     expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe('3:0:bindtap');
     expect(__GetEvents(inner)).toEqual([
       { type: 'bindevent', name: 'tap', function: '3:0:bindtap' },
@@ -5260,7 +5259,10 @@ describe('update-list-info', () => {
     await drain();
     const [placeholder] = __GetChildren(list);
 
-    expect(() => reveal(list, placeholder!)).toThrow('no live handle names');
+    reveal(list, placeholder!);
+    expect(String(mock.named('reportScriptError')[0]![2])).toContain(
+      'no live handle names',
+    );
     expect(__GetChildren(list)).toEqual([placeholder]);
   });
 });
@@ -5705,14 +5707,11 @@ describe('update-list-info placeholders without handles', () => {
       mock.calls.length = 0;
 
       for (const id of ids.slice(0, 2)) {
-        if (what === 'a throw') {
-          expect(() => revealId(list, id), what).toThrow(
-            'pending deferred list item',
-          );
-        } else {
-          revealId(list, id);
-        }
+        revealId(list, id);
       }
+      expect(mock.named('reportScriptError'), what).toHaveLength(
+        what === 'a throw' ? 2 : 0,
+      );
 
       // Every placeholder stays in its place, unmarked and still a
       // placeholder; one write marks the list.
