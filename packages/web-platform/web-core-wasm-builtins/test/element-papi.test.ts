@@ -546,7 +546,7 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     createPlaceholders: (
       list: unknown,
       positions: ArrayBuffer,
-      ...itemKeys: unknown[]
+      itemKeys: unknown[],
     ) => {
       const listId = nodeId('createPlaceholders', list);
       const at = Array.from(new Float64Array(positions));
@@ -4865,31 +4865,6 @@ function drain(): Promise<void> {
 }
 
 /**
- * The update-list-info microtask `write` queues, handed back to be run by
- * the test rather than queued: a throw there would otherwise be an
- * unhandled rejection, which fails the run.
- */
-function serviceOf(write: () => void): () => void {
-  let job: (() => void) | undefined;
-  const resolve = rstest.spyOn(Promise, 'resolve').mockImplementationOnce(
-    (() => ({
-      then(run: () => void) {
-        job = run;
-      },
-    })) as never,
-  );
-  try {
-    write();
-  } finally {
-    resolve.mockRestore();
-  }
-  if (job === undefined) {
-    throw new Error('the write queued no update-list-info microtask');
-  }
-  return job;
-}
-
-/**
  * Delivers the host's `contentvisibilityautostatechange` at `child`, a
  * child of `list`, as the commit that changed its skipping would: bubbling,
  * with `skipped` as its one detail value.
@@ -5283,22 +5258,6 @@ describe('update-list-info', () => {
     expect(childIds(list)).toEqual([]);
   });
 
-  it('is a no-op for a payload that is not an object', async () => {
-    const { list, cells } = listFixture(1);
-    __AppendElement(list, cells[0]!);
-    mock.calls.length = 0;
-
-    // web-core destructures the value at the call and throws a TypeError
-    // naming neither the list nor the member; this is the recorded
-    // deviation.
-    expect(__SetAttribute(list, 'update-list-info', null)).toBe(undefined);
-    expect(__SetAttribute(list, 'update-list-info', 'x')).toBe(undefined);
-    await drain();
-
-    expect(mock.calls).toEqual([]);
-    expect(childIds(list)).toHaveLength(1);
-  });
-
   it('refuses a sign no live handle names, and keeps the placeholder', async () => {
     const { list, enqueueComponent } = listFixture(1);
     // 4242 is no element of this document: the ownership graph and the tree
@@ -5406,13 +5365,6 @@ describe('update-list-info fill-ahead', () => {
     calls.length = 0;
     reveal(list, placeholders[11]!);
     expect(builtIndices(calls)).toEqual([11]);
-
-    // Nor is one whose rectangle the host promises.
-    mock.answerElementMethod = () =>
-      Promise.resolve({ code: 0, data: { width: 20, height: 20 } });
-    calls.length = 0;
-    reveal(list, placeholders[12]!);
-    expect(builtIndices(calls)).toEqual([12]);
   });
 
   it('counts a built cell inside the run without rebuilding it', async () => {
@@ -5595,7 +5547,7 @@ describe('update-list-info placeholders without handles', () => {
       ]);
   });
 
-  it('splits a batch past the host call\'s argument limit', async () => {
+  it('creates a batch longer than an argument list may be in one call', async () => {
     const { list, componentAtIndex, enqueueComponent } = listFixture(0);
     __SetAttribute(list, 'update-list-info', {
       insertAction: Array.from({ length: 16385 }, (_, position) => ({
@@ -5607,12 +5559,7 @@ describe('update-list-info placeholders without handles', () => {
     __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
     await drain();
 
-    expect(
-      mock.named('createPlaceholders').map((call) =>
-        (call[2] as number[]).length
-      ),
-    )
-      .toEqual([16384, 1]);
+    expect(mock.named('createPlaceholders')).toHaveLength(1);
     const ids = childIdsOf(list);
     expect(ids).toHaveLength(16385);
     expect(mock.getAttribute(ids[16384]!, 'item-key')).toBe('k16384');
@@ -5810,125 +5757,6 @@ describe('update-list-info placeholders without handles', () => {
     expect(
       mock.named('listenerClosed').filter(
         (call) => call[2] === 'contentvisibilityautostatechange',
-      ),
-    ).toHaveLength(1);
-  });
-
-  it('reads a batch\'s entries before it creates a placeholder, so an entry\'s getter sees whole lists', async () => {
-    const { list, componentAtIndex, enqueueComponent } = listFixture(0);
-    const seen: number[] = [];
-    __SetAttribute(list, 'update-list-info', {
-      insertAction: [
-        {
-          position: 0,
-          get 'full-span'() {
-            seen.push(__GetChildren(list).length);
-            return true;
-          },
-        },
-        { position: 1 },
-      ],
-      removeAction: [],
-    });
-    __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
-    await drain();
-
-    const children = __GetChildren(list);
-    expect(children).toHaveLength(2);
-    const again = __GetChildren(list);
-    expect(again[0]).toBe(children[0]);
-    expect(again[1]).toBe(children[1]);
-    expect(seen).toEqual([0]);
-    expect(__GetAttributeByName(children[0]!, 'full-span')).toBe('true');
-    expect(__GetAttributeByName(children[1]!, 'full-span')).toBe(null);
-  });
-
-  it('changes nothing when reading a batch\'s entry throws', async () => {
-    const { list, componentAtIndex, enqueueComponent } = listFixture(0);
-    __SetAttribute(list, 'update-list-info', {
-      insertAction: [{ position: 0 }, { position: 1 }],
-      removeAction: [],
-    });
-    __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
-    await drain();
-    const ids = childIdsOf(list);
-    mock.calls.length = 0;
-
-    const refusal = new Error('the card\'s item key refused to convert');
-    const job = serviceOf(() => {
-      __SetAttribute(list, 'update-list-info', {
-        insertAction: [
-          { position: 0, 'item-key': 'a' },
-          {
-            position: 1,
-            'item-key': {
-              toString() {
-                throw refusal;
-              },
-            },
-          },
-        ],
-        removeAction: [0],
-      });
-      __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
-    });
-
-    expect(job).toThrow(refusal);
-    const changes = [
-      'createPlaceholders',
-      'setAttribute',
-      'releaseElement',
-      'removeElement',
-    ];
-    expect(mock.calls.filter(([name]) => changes.includes(name as string)))
-      .toEqual([]);
-    expect(childIdsOf(list)).toEqual(ids);
-    expect(childIds(list)).toEqual(ids);
-
-    __SetAttribute(list, 'update-list-info', {
-      insertAction: [{ position: 2 }],
-      removeAction: [0],
-    });
-    __UpdateListCallbacks(list, componentAtIndex, enqueueComponent, null);
-    await drain();
-    const after = childIdsOf(list);
-    expect(after).toHaveLength(2);
-    expect(after[0]).toBe(ids[1]);
-    expect(childIds(list)).toEqual(after);
-  });
-
-  it('keeps the placeholders of a batch\'s earlier host calls filed and counted when a later call fails', async () => {
-    const create = mock.createPlaceholders;
-    const failure = new Error('the host refused the second call');
-    let created = 0;
-    mock.createPlaceholders = (...args) => {
-      created += 1;
-      if (created === 2) {
-        throw failure;
-      }
-      return create(...args);
-    };
-    const papi = createPapi();
-    const list = papi.__CreateList(0, null, null);
-    const listId = papi.__GetElementUniqueID(list);
-
-    const job = serviceOf(() => {
-      papi.__SetAttribute(list, 'update-list-info', {
-        insertAction: Array.from(
-          { length: 16385 },
-          (_, position) => ({ position }),
-        ),
-        removeAction: [],
-      });
-      papi.__UpdateListCallbacks(list, () => undefined, () => undefined, null);
-    });
-
-    expect(job).toThrow(failure);
-    expect(papi.__GetChildren(list)).toHaveLength(16384);
-    expect(
-      mock.named('listenerOpened').filter(
-        (call) =>
-          call[1] === listId && call[2] === 'contentvisibilityautostatechange',
       ),
     ).toHaveLength(1);
   });

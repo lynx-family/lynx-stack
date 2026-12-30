@@ -438,54 +438,6 @@ const PLACEHOLDER_ATTRIBUTES = [
 ] as const;
 
 /**
- * The most placeholders one `createPlaceholders` call creates. Each crosses
- * as an argument of its own, its item key, and an engine limits how many arguments a
- * call takes.
- */
-const PLACEHOLDER_BATCH = 16384;
-
-/**
- * One `createPlaceholders` call's share of a batch's `insertAction`
- * entries, read out of them ([`readPlaceholders`]) as numbers and strings.
- * `attributes` holds the platform info besides the key as `at, name, value`
- * runs, `at` an index into `keys`.
- */
-interface PlaceholderChunk {
-  positions: Float64Array<ArrayBuffer>;
-  keys: (string | null)[];
-  attributes: (number | string)[];
-}
-
-/**
- * Reads every field of a batch's `insertAction` entries that a placeholder
- * takes, converted to what the host is handed.
- */
-function readPlaceholders(insertions: unknown[]): PlaceholderChunk[] {
-  const count = insertions.length;
-  const chunks: PlaceholderChunk[] = [];
-  for (let start = 0; start < count; start += PLACEHOLDER_BATCH) {
-    const end = Math.min(start + PLACEHOLDER_BATCH, count);
-    const positions = new Float64Array(end - start);
-    const keys: (string | null)[] = new Array(end - start);
-    const attributes: (number | string)[] = [];
-    for (let at = start; at < end; at += 1) {
-      const info = insertions[at] as Record<string, unknown>;
-      positions[at - start] = Number(info['position']);
-      const key = info[ITEM_KEY_ATTRIBUTE];
-      keys[at - start] = key === undefined || key === null ? null : String(key);
-      for (const name of PLACEHOLDER_ATTRIBUTES) {
-        const value = info[name];
-        if (value !== undefined && value !== null) {
-          attributes.push(at - start, name, String(value));
-        }
-      }
-    }
-    chunks.push({ positions, keys, attributes });
-  }
-  return chunks;
-}
-
-/**
  * How many children before or after a revealed cell [`fillAround`] looks
  * through for a built sibling to size its run by, in each direction.
  */
@@ -493,12 +445,11 @@ const FILL_REFERENCE_REACH = 64;
 
 /**
  * How many children past the revealed cell a `span` of px covers at `size`
- * px each, the revealed cell's own `size` taken off; 0 for a span the cell
- * already covers or one that is not a number.
+ * px each, the revealed cell's own `size` taken off; not above 0 for a span the
+ * cell already covers.
  */
 function runLength(span: number, size: number): number {
-  const count = Math.ceil((span - size) / size);
-  return Number.isFinite(count) && count > 0 ? count : 0;
+  return Math.ceil((span - size) / size);
 }
 
 /**
@@ -2331,10 +2282,10 @@ export function createElementPapi(
   }
 
   /**
-   * Has the host create a placeholder for each entry of `chunk`, at the
+   * Has the host create a placeholder for each entry of a batch, at the
    * entry's position, files every id it answers as the list's
    * [`handlelessPlaceholders`] (no handle is made for any of them), then
-   * writes the chunk's other platform info, and answers how many it created.
+   * writes the entries' other platform info, and answers how many it created.
    * No card code runs here, so no script sees a placeholder the list holds
    * that is not filed. The host checks every argument before it creates the
    * first placeholder, so a call that throws created none.
@@ -2346,27 +2297,33 @@ export function createElementPapi(
    */
   function insertPlaceholders(
     listNodeId: number,
-    chunk: PlaceholderChunk,
+    insertions: Record<string, unknown>[],
   ): number {
+    const positions = Float64Array.from(
+      insertions,
+      (info) => info['position'] as number,
+    );
+    const keys = insertions.map((info) => {
+      const key = info[ITEM_KEY_ATTRIBUTE];
+      return key === undefined || key === null ? null : String(key);
+    });
     const ids = new Float64Array(
-      createPlaceholders(listNodeId, chunk.positions.buffer, ...chunk.keys),
+      createPlaceholders(listNodeId, positions.buffer, keys),
     );
     let placeholders = handlelessPlaceholders.get(listNodeId);
     if (placeholders === undefined) {
       placeholders = new Set();
       handlelessPlaceholders.set(listNodeId, placeholders);
     }
-    for (let at = 0; at < ids.length; at += 1) {
-      placeholders.add(ids[at]!);
-    }
-    const { attributes } = chunk;
-    for (let at = 0; at < attributes.length; at += 3) {
-      setAttribute(
-        ids[attributes[at] as number]!,
-        attributes[at + 1] as string,
-        attributes[at + 2] as string,
-      );
-    }
+    for (const id of ids) placeholders.add(id);
+    insertions.forEach((info, at) => {
+      for (const name of PLACEHOLDER_ATTRIBUTES) {
+        const value = info[name];
+        if (value !== undefined && value !== null) {
+          setAttribute(ids[at]!, name, String(value));
+        }
+      }
+    });
     return ids.length;
   }
 
@@ -2514,26 +2471,21 @@ export function createElementPapi(
    * one already built — by an earlier event's fill in the same task, which
    * is how most of a commit's reveals end — or moved out of the list is left
    * alone before any host read beyond its parent. A list whose callbacks are
-   * cleared keeps its placeholders.
+   * cleared keeps its placeholders ([`buildCell`]).
    *
    * The revealed placeholder has a handle, minted for the dispatch that
    * targets it; the ones [`fillAround`] builds need none.
    */
   function buildRevealedCell(event: DispatchedEvent): undefined {
-    if (event.skipped !== false || event.currentTarget === null) {
-      return undefined;
-    }
-    const list = event.currentTarget.elementRefptr as Handle;
+    if (event.skipped) return undefined;
+    const { elementRefptr, uid: listNodeId } = event.currentTarget!;
+    const list = elementRefptr as Handle;
     const placeholder = event.target.elementRefptr as Handle;
     const placeholderNodeId = event.target.uid;
-    const listNodeId = event.currentTarget.uid;
     if (
       placeholder[placeholderSymbol] !== true
       || parentNode(placeholderNodeId) !== listNodeId
     ) {
-      return undefined;
-    }
-    if (typeof list[listCallbacksSymbol]?.componentAtIndex !== 'function') {
       return undefined;
     }
     const span = scrollRelevanceSpan(listNodeId, placeholderNodeId);
@@ -2744,16 +2696,11 @@ export function createElementPapi(
     nodeId: number,
     horizontal: boolean,
   ): number | undefined {
-    const answer = callElementMethod(nodeId, 'boundingClientRect', '');
-    if (typeof answer !== 'string') {
-      return undefined;
-    }
-    const fields = splitRecord(answer);
-    if (fields[0] !== '0') {
-      return undefined;
-    }
+    const fields = splitRecord(
+      callElementMethod(nodeId, 'boundingClientRect', '') as string,
+    );
     const size = Number(fields[horizontal ? 3 : 4]);
-    return Number.isFinite(size) && size > 0 ? size : undefined;
+    return size > 0 ? size : undefined;
   }
 
   /**
@@ -2832,10 +2779,6 @@ export function createElementPapi(
    *
    * Deliberate deviations from web-core besides the placeholders:
    *
-   * - A `null` or non-object payload is a no-op. web-core destructures the
-   *   value at the call and so throws a `TypeError` naming neither the list
-   *   nor the member; nothing a card does reaches that, and failing a whole
-   *   render for it buys nothing.
    * - A sign `componentAtIndex` answers that no live handle names is a throw.
    *   web-core skips it (`if (childElement)`), because its handle index is a
    *   `WeakRef` table it treats as best-effort. Here it is the ownership graph
@@ -2855,49 +2798,37 @@ export function createElementPapi(
    * insertions' positions are the host's to resolve, against the children the
    * removals left.
    *
-   * Both arrays are the card's, so reading them, or converting what they hold,
-   * can run card code. All of it is read before the batch changes the tree
-   * ([`readPlaceholders`]): a throw there changes nothing. Afterwards card code
-   * runs only in `enqueueComponent`, between two removals, and the placeholder
-   * count takes what the batch released and created before any throw.
+   * The card's code runs only in `enqueueComponent`, between two removals, and
+   * the placeholder count takes what the batch released and created before any
+   * throw.
    */
   function updateListInfo(list: unknown, operations: unknown): undefined {
     const handle = list as Handle;
     const listNodeId = nodeIdOf(handle);
-    if (typeof operations !== 'object' || operations === null) {
-      return undefined;
-    }
     const { insertAction, removeAction } = operations as {
-      insertAction?: unknown;
-      removeAction?: unknown;
+      insertAction?: Record<string, unknown>[] | null;
+      removeAction?: number[] | null;
     };
     void Promise.resolve().then(() => {
       const callbacks = handle[listCallbacksSymbol];
       const componentAtIndex = callbacks?.componentAtIndex as ListCallback;
       const enqueueComponent = callbacks?.enqueueComponent as ListCallback;
-      const removals: unknown[] = Array.isArray(removeAction)
-        ? removeAction
+      const removals = removeAction ?? [];
+      const insertions = typeof componentAtIndex === 'function'
+        ? insertAction ?? []
         : [];
-      const insertions: unknown[] =
-        Array.isArray(insertAction) && typeof componentAtIndex === 'function'
-          ? insertAction
-          : [];
       if (removals.length === 0 && insertions.length === 0) {
         return;
       }
-      const positions = Float64Array.from(removals, Number);
-      const chunks = readPlaceholders(insertions);
       let placeholders = 0;
       try {
-        if (positions.length > 0) {
+        if (removals.length > 0) {
           const children = listChildren(listNodeId);
-          const removed = new Set<number>();
-          for (let at = 0; at < positions.length; at += 1) {
-            const childNodeId = children[positions[at]!];
-            if (childNodeId === undefined || removed.has(childNodeId)) {
+          for (const position of removals) {
+            const childNodeId = children[position];
+            if (childNodeId === undefined) {
               continue;
             }
-            removed.add(childNodeId);
             // A placeholder is no cell the card built, so it has nothing to
             // enqueue; one no handle names is freed here and now.
             const handleless = handlelessPlaceholders.get(listNodeId);
@@ -2917,14 +2848,12 @@ export function createElementPapi(
             disown(child);
           }
         }
-        if (chunks.length > 0) {
+        if (insertions.length > 0) {
           if (handle[lazyCellsSymbol] !== true) {
             setAttribute(listNodeId, LAZY_CELLS_ATTRIBUTE, '');
             handle[lazyCellsSymbol] = true;
           }
-          for (const chunk of chunks) {
-            placeholders += insertPlaceholders(listNodeId, chunk);
-          }
+          placeholders += insertPlaceholders(listNodeId, insertions);
         }
       } finally {
         countPlaceholders(handle, placeholders);
