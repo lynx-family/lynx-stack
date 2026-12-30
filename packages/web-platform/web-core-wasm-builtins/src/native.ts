@@ -238,8 +238,9 @@ export interface WebCoreWasmNative {
    * The host may answer a `Promise` of the finished
    * `{code, data}` instead, whose codes and data are that host's: `data` goes
    * to the caller as it is, and the caller hears of it when the promise
-   * settles. A list sizing its next run (`element-papi.ts`) needs a rectangle in
-   * the same call and reads a promise as an element with no box.
+   * settles. Inside a listener of the document's own events the host answers
+   * `boundingClientRect` with its record at once: a list sizing its next run
+   * (`element-papi.ts`) reads the rectangle there in the same call.
    */
   callElementMethod(
     nodeId: number,
