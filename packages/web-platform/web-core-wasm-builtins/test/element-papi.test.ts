@@ -1403,11 +1403,10 @@ describe('__SetInlineStyles', () => {
 });
 
 describe('__SetAttribute', () => {
-  it('keeps native dataset values, merges keys and returns independent copies', () => {
+  it('keeps the dataset values it is given, objects themselves, and merges keys', () => {
     const view = __CreateView(0);
     const input = { count: 7, nested: { value: 1 }, nil: null };
     elementModule.__SetDataset(view, input);
-    input.nested.value = 2;
     elementModule.__SetDataset(view, { next: undefined });
     const result = elementModule.__GetDataset(view) as typeof input;
     expect(result).toEqual({
@@ -1417,9 +1416,7 @@ describe('__SetAttribute', () => {
       next: undefined,
     });
     expect(Object.hasOwn(result, 'next')).toBe(true);
-    result.nested.value = 3;
-    expect((elementModule.__GetDataset(view) as typeof input).nested.value)
-      .toBe(1);
+    expect(result.nested).toBe(input.nested);
     elementModule.__AddDataset(view, 'count', false);
     expect(elementModule.__GetDataset(view)['count']).toBe(false);
   });
@@ -2575,6 +2572,30 @@ describe('__AddEvent', () => {
     ]);
   });
 
+  it('ignores a callable outright, filing nothing and clearing nothing', () => {
+    const { inner } = tree();
+    __AddEvent(inner, 'bindEvent', 'tap', '3:0:bindtap');
+    mock.calls.length = 0;
+
+    __AddEvent(inner, 'bindEvent', 'tap', () => {});
+
+    // web-core's `__AddEvent` matches none of its branches on a callable, so
+    // the call does nothing at all — including not clearing the name.
+    expect(mock.calls).toEqual([]);
+    dispatch([inner], 'tap');
+    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
+      '3:0:bindtap',
+    ]);
+  });
+
+  it('ignores a callable on an element that filed nothing', () => {
+    const { inner } = tree();
+
+    __AddEvent(inner, 'bindEvent', 'tap', () => {});
+
+    expect(mock.named('listenerOpened')).toEqual([]);
+  });
+
   it('runs a worklet handler through the realm\'s own runWorklet', () => {
     const { inner } = tree();
     const runs: unknown[] = [];
@@ -3218,22 +3239,6 @@ describe('__AddEvent', () => {
         uid: __GetElementUniqueID(outer),
       },
     });
-
-    // Nested object values inside dataset are also isolated across steps.
-    const leaf = __CreateView(0);
-    const parent = __CreateView(0);
-    __AppendElement(page, parent);
-    __AppendElement(parent, leaf);
-    __SetDataset(leaf, { nested: { v: 1 } });
-    let seenAtParent: unknown;
-    __AddEventListener(leaf, 'tap', (event: ListenerEvent) => {
-      (event.target.dataset['nested'] as { v: number }).v = 999;
-    }, {});
-    __AddEventListener(parent, 'tap', (event: ListenerEvent) => {
-      seenAtParent = event.target.dataset['nested'];
-    }, {});
-    dispatch([leaf, parent], 'tap');
-    expect(seenAtParent).toEqual({ v: 1 });
   });
 
   it('runs capture handlers in root-down order and maintains capture counts across updates', () => {
@@ -4630,23 +4635,49 @@ describe('the dataset\'s data-* attributes', () => {
     }
   });
 
-  it('crosses to the host only when the reflected text changed', () => {
+  it('keeps a value JSON cannot carry, as an attribute with no text', () => {
     const view = __CreateView(0);
     const id = __GetElementUniqueID(view);
-    __SetDataset(view, { test: 'x', count: 1, item: { id: 3 }, off: null });
+    const cycle: Record<string, unknown> = {};
+    cycle['self'] = cycle;
+    mock.calls.length = 0;
+
+    expect(() => __AddDataset(view, 'cycle', cycle)).not.toThrow();
+
+    expect(attributeWrites()).toEqual([['setAttribute', id, 'data-cycle', '']]);
+    const stored = __GetDataset(view)['cycle'] as Record<string, unknown>;
+    expect(stored['self']).toBe(stored);
+  });
+
+  it('takes a dataset key that is no string', () => {
+    const view = __CreateView(0);
+    const id = __GetElementUniqueID(view);
+    mock.calls.length = 0;
+
+    __AddDataset(view, 3, 'x');
+
+    expect(attributeWrites()).toEqual([['setAttribute', id, 'data-3', 'x']]);
+    expect(__GetDataset(view)).toEqual({ 3: 'x' });
+  });
+
+  it('crosses to the host for an object and for a primitive whose text changed', () => {
+    const view = __CreateView(0);
+    const id = __GetElementUniqueID(view);
+    const item = { id: 3 };
+    __SetDataset(view, { test: 'x', count: 1, item, off: null });
     mock.calls.length = 0;
 
     // ReactLynx's spread update hands over the whole dataset every time.
     __SetDataset(view, {
       test: 'x',
       count: 1,
-      item: { id: 3 },
       off: undefined,
     });
     __AddDataset(view, 'test', 'x');
     expect(attributeWrites()).toEqual([]);
 
-    __SetDataset(view, { test: 'y', count: 1, item: { id: 4 }, off: null });
+    item.id = 4;
+    __SetDataset(view, { test: 'y', count: 1, item, off: null });
     expect(attributeWrites()).toEqual([
       ['setAttribute', id, 'data-test', 'y'],
       ['setAttribute', id, 'data-item', '{"id":4}'],
@@ -6388,16 +6419,22 @@ describe('__InvokeUIMethod', () => {
     expect(answers[1]).toStrictEqual({ code: 0, data: { selectedText: '' } });
   });
 
-  it('sends params as JSON text, and missing ones as an empty object', () => {
+  it('sends missing params as an empty object and uncarriable ones as null', () => {
     const view = __CreateView(0);
+    const cyclic: Record<string, unknown> = {};
+    cyclic['self'] = cyclic;
     mock.calls.length = 0;
 
     __InvokeUIMethod(view, 'selectTab', undefined, () => {});
     __InvokeUIMethod(view, 'selectTab', { index: 2, smooth: false }, () => {});
+    __InvokeUIMethod(view, 'selectTab', cyclic, () => {});
+    __InvokeUIMethod(view, 'selectTab', () => {}, () => {});
 
     expect(mock.named('callElementMethod').map((call) => call[3])).toEqual([
       '{}',
       '{"index":2,"smooth":false}',
+      'null',
+      'null',
     ]);
   });
 
@@ -6433,6 +6470,13 @@ describe('__InvokeUIMethod', () => {
 });
 
 describe('__GetComputedStyleByKey', () => {
+  it('answers the empty string for a key that is no name of a property', () => {
+    const view = __CreateView(0);
+
+    expect(__GetComputedStyleByKey(view, undefined)).toBe('');
+    expect(__GetComputedStyleByKey(view, 26)).toBe('');
+  });
+
   it('answers the value field of the record the host writes back', () => {
     const view = __CreateView(0);
     mock.answerComputedStyle = () => styleRecord('margin-top', '12.5px');
@@ -6650,6 +6694,143 @@ describe('element animations', () => {
     ).map(call =>
       call[0] === 'animateElement' ? ['animateElement', call[1]] : call
     );
+
+  it('merges a property-indexed object by position and sends null offsets', () => {
+    const view = __CreateView(0);
+    elementModule.__ElementAnimate(view, [0, 'indexed', {
+      opacity: [0, 0.5, 1],
+      transform: ['none', 'scale(2)'],
+      easing: ['ease-in', 'linear'],
+    }]);
+    expect(animateCalls()[0]!.slice(8)).toEqual([
+      null,
+      'ease-in',
+      2,
+      'opacity',
+      '0',
+      'transform',
+      'none',
+      null,
+      'linear',
+      1,
+      'opacity',
+      '0.5',
+      null,
+      'ease-in',
+      2,
+      'opacity',
+      '1',
+      'transform',
+      'scale(2)',
+    ]);
+  });
+
+  it('takes no keyframes, any iterable of them, and an empty one', () => {
+    const view = __CreateView(0);
+    const keyframes = (given: unknown) => {
+      elementModule.__ElementAnimate(view, [0, 'forms', given]);
+      return animateCalls().at(-1)!.slice(8);
+    };
+    expect(keyframes(null)).toEqual([]);
+    expect(keyframes(undefined)).toEqual([]);
+    expect(keyframes(new Set([{ opacity: 0 }, null]))).toEqual([
+      null,
+      null,
+      1,
+      'opacity',
+      '0',
+      null,
+      null,
+      0,
+    ]);
+  });
+
+  it('gives a property-indexed object\'s offset list to the keyframes position by position', () => {
+    const view = __CreateView(0);
+    const keyframes = (indexed: Record<string, unknown>) => {
+      elementModule.__ElementAnimate(view, [0, 'indexed', indexed]);
+      return animateCalls().at(-1)!.slice(8);
+    };
+    // The peak sits at 20 %, not halfway.
+    expect(keyframes({ opacity: [0, 1, 0], offset: [0, 0.2, 1] })).toEqual([
+      0,
+      null,
+      1,
+      'opacity',
+      '0',
+      0.2,
+      null,
+      1,
+      'opacity',
+      '1',
+      1,
+      null,
+      1,
+      'opacity',
+      '0',
+    ]);
+    // A null in the list leaves that keyframe's offset for the host to compute.
+    expect(keyframes({ opacity: [0, 1, 0], offset: [0, null, 1] })).toEqual([
+      0,
+      null,
+      1,
+      'opacity',
+      '0',
+      null,
+      null,
+      1,
+      'opacity',
+      '1',
+      1,
+      null,
+      1,
+      'opacity',
+      '0',
+    ]);
+    // A single value is a one-item list; the keyframes past it stay null.
+    expect(keyframes({ opacity: [0, 1, 0], offset: 0.3 })).toEqual([
+      0.3,
+      null,
+      1,
+      'opacity',
+      '0',
+      null,
+      null,
+      1,
+      'opacity',
+      '1',
+      null,
+      null,
+      1,
+      'opacity',
+      '0',
+    ]);
+  });
+
+  it('repeats a property-indexed object\'s shorter easing list in order', () => {
+    const view = __CreateView(0);
+    elementModule.__ElementAnimate(view, [0, 'eased', {
+      opacity: [0, 1, 0, 1],
+      easing: ['ease-in', 'steps(2)'],
+    }]);
+    elementModule.__ElementAnimate(view, [0, 'one', {
+      opacity: [0, 1, 0],
+      easing: 'ease-out',
+    }]);
+    const easings = (call: unknown[]) =>
+      call.slice(8).filter((_, index) => index % 5 === 1);
+    expect(easings(animateCalls()[0]!)).toEqual([
+      'ease-in',
+      'steps(2)',
+      'ease-in',
+      'steps(2)',
+    ]);
+    expect(easings(animateCalls()[1]!)).toEqual([
+      'ease-out',
+      'ease-out',
+      'ease-out',
+    ]);
+  });
 
   it('reads web-core\'s main-thread timing names and flattens the keyframes', () => {
     const view = __CreateView(0);

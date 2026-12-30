@@ -190,9 +190,15 @@ interface ListCallbacks {
   componentAtIndex: unknown;
   enqueueComponent: unknown;
 }
+/**
+ * The dataset's values as they were given, which is what `__GetDataset` and an
+ * event's `dataset` answer; the text on the node is what a selector matches. As
+ * in web-core, an object is the card's own and not a copy of it.
+ */
 const datasetSymbol = Symbol('dataset');
 const datasetVersionSymbol = Symbol('datasetVersion');
 const idSymbol = Symbol('id');
+/** The text of the attributes [`keepsAttribute`] names. */
 const attributeValuesSymbol = Symbol('attributeValues');
 
 /**
@@ -203,34 +209,6 @@ const attributeValuesSymbol = Symbol('attributeValues');
 const exposureSymbol = Symbol('exposure');
 interface ExposureState {
   exposed: boolean;
-}
-
-function valuesOf(
-  element: unknown,
-  key: typeof datasetSymbol | typeof attributeValuesSymbol,
-): Map<string, unknown> {
-  nodeIdOf(element);
-  const handle = element as Handle;
-  return handle[key] ??= new Map();
-}
-
-// Native keeps typed attribute/dataset values separately from DOM strings.
-// The typed value is what readback answers (`__GetDataset`, `fields`, an
-// event's `dataset`); the string on the node is what a selector matches.
-// A string attribute value is the node's string itself, so `__SetAttribute`
-// keeps one only where a reader takes it without asking the host
-// ([`keepsAttributeString`]).
-// Copy containers at assignment, retaining local functions as local values;
-// fields() filters function attributes and the BTS transport structure-clones
-// the remaining result. Assigning an attribute is not a cross-realm operation.
-function copyElementValue<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(copyElementValue) as T;
-  const result: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    result[key] = copyElementValue(entry);
-  }
-  return result as T;
 }
 
 /**
@@ -281,7 +259,7 @@ interface Handle {
   [datasetSymbol]?: Map<string, unknown>;
   [datasetVersionSymbol]?: number;
   [idSymbol]: string | null;
-  [attributeValuesSymbol]?: Map<string, unknown>;
+  [attributeValuesSymbol]?: Map<string, string>;
   [ownedChildrenSymbol]?: OwnedChildren;
   [ownerSymbol]?: number | undefined;
   [exposureSymbol]?: ExposureState;
@@ -350,11 +328,18 @@ function datasetAttributeName(key: string): string {
  * web-core's `__AddDataset` rule (`createElementAPI.ts:481-492`), which is
  * the member a compiled `data-*` JSX attribute reaches: a falsy value — null,
  * undefined, `false`, `0`, `NaN`, `""` — has no attribute, an object is its
- * JSON text, and anything else is its string.
+ * JSON text, and anything else is its string. An object with no JSON text (a
+ * cycle, a BigInt) is the empty string, which is what `__SetDataset` writes for
+ * one there.
  */
 function datasetAttributeText(value: unknown): string | null {
   if (!value) return null;
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  if (typeof value !== 'object') return String(value);
+  try {
+    return String(JSON.stringify(value));
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -572,14 +557,11 @@ const STRUCTURED_PROPERTY_NAMES: ReadonlySet<string> = new Set(
 );
 
 /**
- * Whether `__SetAttribute` keeps a string value under `name` as well as
- * writing it to the node: a `data-*` attribute, which an event's `dataset`
- * is built from without asking the host ([`datasetOf`]), and the
- * `exposure-id`, which [`wantsExposureRecords`] reads. Every other reader of
- * the kept values (`fields`' `name` and `attribute`) asks the host for a name
- * with none kept, and the host answers the same string.
+ * Whether `__SetAttribute` keeps the text it writes under `name`: a `data-*`
+ * attribute, which an event's `dataset` is built from without asking the host
+ * ([`datasetOf`]), and the `exposure-id`, which [`wantsExposureRecords`] reads.
  */
-function keepsAttributeString(name: string): boolean {
+function keepsAttribute(name: string): boolean {
   return name.startsWith('data-') || name === EXPOSURE_ID;
 }
 
@@ -689,17 +671,51 @@ function effectTimingArguments(
 }
 
 /**
- * The keyframes as the host takes them: per keyframe its offset (a number, or
- * `null`), its easing (a string, or `null`), the count of its property pairs
- * and the pairs, each value `String`-converted. Which property names count,
- * how `null` offsets are computed, and the `TypeError` for offsets out of
- * order or outside `[0, 1]` are the host's (`Document::check_animation`).
+ * The keyframes of a property-indexed object (`{opacity: [0, 1]}`), as
+ * web-animations-1 processes one: the values of each property are spaced evenly
+ * over `[0, 1]`, a single one at 1, and those at one position are one keyframe.
+ * The position is not the keyframe's offset; its offset and its easing come from
+ * the members of those names, and the easings repeat.
+ */
+function indexedKeyframes(
+  { offset, easing, composite: _, ...properties }: Record<string, unknown>,
+): Record<string, unknown>[] {
+  const frames = new Map<number, Record<string, unknown>>();
+  for (const [name, value] of Object.entries(properties)) {
+    const values = [value].flat();
+    values.forEach((entry, index) => {
+      const position = values.length === 1 ? 1 : index / (values.length - 1);
+      frames.set(position, { ...frames.get(position), [name]: entry });
+    });
+  }
+  const offsets = [offset].flat();
+  const easings = [easing].flat();
+  return [...frames].sort(([a], [b]) => a - b).map(([, frame], index) => ({
+    ...frame,
+    offset: offsets[index],
+    easing: easings[index % easings.length],
+  }));
+}
+
+/**
+ * The `keyframes` argument of `Element.animate()`, an iterable of keyframes, a
+ * property-indexed object or nothing, as the host takes it: per keyframe its
+ * offset (a number, or `null`), its easing (a string, or `null`), the count of
+ * its property pairs and the pairs, each value `String`-converted. Which
+ * property names count, how `null` offsets are computed, and the `TypeError` for
+ * offsets out of order or outside `[0, 1]` are the host's
+ * (`Document::check_animation`).
  */
 function keyframeArguments(
-  keyframes: Record<string, unknown>[],
+  keyframes: Iterable<Record<string, unknown>> | Record<string, unknown> = [],
 ): (number | string | null)[] {
   const flat: (number | string | null)[] = [];
-  for (const { offset, easing, composite: _, ...properties } of keyframes) {
+  for (
+    const keyframe of Symbol.iterator in keyframes
+      ? keyframes as Iterable<Record<string, unknown>>
+      : indexedKeyframes(keyframes)
+  ) {
+    const { offset, easing, composite: _, ...properties } = keyframe ?? {};
     const pairs = Object.entries(properties);
     flat.push(
       offset === undefined || offset === null ? null : Number(offset),
@@ -1267,11 +1283,9 @@ const DISAPPEAR_EVENT = 'uidisappear';
  * detect an element for exposure.
  */
 function wantsExposureRecords(handle: Handle): boolean {
-  // `__SetAttribute` is the one writer of the attribute, and the text it
-  // wrote is the value's string, so the value it kept answers without asking
-  // the host.
-  const exposureId = handle[attributeValuesSymbol]?.get(EXPOSURE_ID);
-  return (exposureId !== undefined && String(exposureId) !== '')
+  // `__SetAttribute` is the one writer of the attribute, so the text it kept
+  // answers without asking the host.
+  return Boolean(handle[attributeValuesSymbol]?.get(EXPOSURE_ID))
     || kindsOf(handle, APPEAR_EVENT) !== 0
     || kindsOf(handle, DISAPPEAR_EVENT) !== 0;
 }
@@ -2059,14 +2073,13 @@ export function createElementPapi(
    * attribute, which is what a `[data-<key>]` selector matches — in a
    * `SelectorQuery`, in `__QuerySelector` and in a stylesheet.
    *
-   * One host call per key whose reflected text changed, and none otherwise:
-   * ReactLynx's spread update hands `__SetDataset` the whole dataset on every
-   * update, and an attribute write records a style invalidation whether or not
-   * the value moved. The comparison is against the value this store held, not
-   * against the node, so a first write of a key always crosses. A `data-*`
-   * attribute `__SetAttribute` wrote under the same name in between is
-   * therefore left as it is by an equal dataset write, as web-core's
-   * `set_dataset` leaves it (`dataset_apis.rs:40-42`).
+   * No host call for a primitive with the text the store already has: ReactLynx's spread
+   * update hands `__SetDataset` the whole dataset on every update, and an
+   * attribute write records a style invalidation whether or not the value
+   * moved. An object is written again, since the card may have changed it. A
+   * `data-*` attribute `__SetAttribute` wrote under the same name in between is
+   * left as it is by an equal dataset write, as web-core's `set_dataset` leaves
+   * it (`dataset_apis.rs:40-42`).
    */
   function setDatasetValue(
     nodeId: number,
@@ -2077,16 +2090,9 @@ export function createElementPapi(
     const known = values.has(key);
     const previous = values.get(key);
     values.set(key, value);
-    if (
-      known && previous === value
-      && (value === null || typeof value !== 'object')
-    ) {
-      return;
-    }
     const text = datasetAttributeText(value);
-    if (known && text === datasetAttributeText(previous)) {
-      return;
-    }
+    const isObject = value !== null && typeof value === 'object';
+    if (known && !isObject && text === datasetAttributeText(previous)) return;
     if (text === null) {
       removeAttribute(nodeId, datasetAttributeName(key));
     } else {
@@ -2106,10 +2112,10 @@ export function createElementPapi(
    */
   function __SetDataset(element: unknown, dataset: unknown) {
     if (dataset !== null && typeof dataset === 'object') {
-      const values = valuesOf(element, datasetSymbol);
+      const values = (element as Handle)[datasetSymbol] ??= new Map();
       const nodeId = nodeIdOf(element);
       let changed = false;
-      for (const [key, value] of Object.entries(copyElementValue(dataset))) {
+      for (const [key, value] of Object.entries(dataset)) {
         setDatasetValue(nodeId, values, key, value);
         changed = true;
       }
@@ -2121,15 +2127,13 @@ export function createElementPapi(
   }
 
   function __GetDataset(element: unknown) {
-    return copyElementValue(
-      Object.fromEntries((element as Handle)[datasetSymbol] ?? []),
-    );
+    return Object.fromEntries((element as Handle)[datasetSymbol] ?? []);
   }
 
-  function __AddDataset(element: unknown, key: string, value: unknown) {
-    const values = valuesOf(element, datasetSymbol);
-    setDatasetValue(nodeIdOf(element), values, key, copyElementValue(value));
+  function __AddDataset(element: unknown, key: unknown, value: unknown) {
     const handle = element as Handle;
+    const values = handle[datasetSymbol] ??= new Map();
+    setDatasetValue(nodeIdOf(handle), values, String(key), value);
     handle[datasetVersionSymbol] = (handle[datasetVersionSymbol] ?? 0) + 1;
   }
 
@@ -2211,11 +2215,13 @@ export function createElementPapi(
    */
   function __GetComputedStyleByKey(
     element: unknown,
-    key: string,
+    key: unknown,
   ): string {
     // Name then value, so the value is the second field; an unknown name
     // answers an empty record and falls through to the empty string.
-    return splitRecord(getComputedStyleMap(nodeIdOf(element), key, 1))[1] ?? '';
+    return splitRecord(
+      getComputedStyleMap(nodeIdOf(element), String(key), 1),
+    )[1] ?? '';
   }
 
   /**
@@ -2904,8 +2910,6 @@ export function createElementPapi(
    * web-core's `setElementPropertyOrAttribute` does for every name that is not
    * a live property of its HTML stand-in element. `id`, `class`, and `style`
    * reach their specialized DOM paths inside the native `setAttribute` member.
-   * A separate typed copy serves the Lynx fields() API. Functions remain local;
-   * cross-thread readback uses the structured clone of `postMessage`.
    *
    * The exception is a value that is not a string, number or boolean under one
    * of the [`STRUCTURED_PROPERTIES`] of the element's tag —
@@ -2949,13 +2953,9 @@ export function createElementPapi(
       }
       written = text ?? String(value);
       setAttribute(nodeId, key, written);
-      if (typeof value === 'string' && !keepsAttributeString(key)) {
-        (element as Handle)[attributeValuesSymbol]?.delete(key);
-      } else {
-        valuesOf(element, attributeValuesSymbol).set(
-          key,
-          copyElementValue(value),
-        );
+      if (keepsAttribute(key)) {
+        ((element as Handle)[attributeValuesSymbol] ??= new Map())
+          .set(key, written);
       }
     }
     if (key === 'id') {
@@ -2991,7 +2991,8 @@ export function createElementPapi(
    * the code and whose remaining fields are the method's own, which
    * `decodeMethodData` turns into its `data`.
    *
-   * `params` crosses as JSON text.
+   * `params` crosses as JSON text, and params that have none (a cycle, a
+   * BigInt, a function) as `null`, which a method that needs params refuses.
    * `boundingClientRect` reads none and is the frequent call, so it sends the
    * empty string without serializing anything.
    *
@@ -3005,7 +3006,11 @@ export function createElementPapi(
   ): InvokeResult | Promise<InvokeResult> {
     let text = '';
     if (method !== 'boundingClientRect') {
-      text = JSON.stringify(params ?? {});
+      try {
+        text = JSON.stringify(params ?? {}) ?? 'null';
+      } catch {
+        text = 'null';
+      }
     }
     const answer = callElementMethod(nodeIdOf(handle), method, text);
     if (answer instanceof Promise) return answer;
@@ -3230,7 +3235,7 @@ export function createElementPapi(
     element: unknown,
     operation: unknown,
     name: unknown,
-    keyframes: Record<string, unknown>[],
+    keyframes: Parameters<typeof keyframeArguments>[0] | null,
     options: Record<string, unknown> | undefined,
   ): undefined {
     const current = animations.get(name);
@@ -3241,7 +3246,7 @@ export function createElementPapi(
         const answer = animateElement(
           nodeIdOf(element),
           ...effectTimingArguments(options),
-          ...keyframeArguments(keyframes),
+          ...keyframeArguments(keyframes ?? undefined),
         );
         if (typeof answer === 'string') throw new TypeError(answer);
         animations.set(name, answer);
@@ -3281,7 +3286,7 @@ export function createElementPapi(
       element,
       operation,
       name,
-      keyframes as Record<string, unknown>[],
+      keyframes as Record<string, unknown> | undefined,
       mapTimingOptions(options),
     );
   }
@@ -3463,7 +3468,8 @@ export function createElementPapi(
    * type included, which ReactLynx's per-slot updater relies on: it rewrites
    * the same binding on every render rather than removing and re-adding it.
    *
-   * A nullish handler clears both kinds.
+   * A nullish handler clears both kinds. A handler that is no string and no
+   * object, a function among them, is ignored, as in web-core.
    *
    * `global-bindEvent` is filed in its own slot and listed in [`globalNodes`].
    * Its pass is not over the event path: every global registration for the
@@ -3486,11 +3492,13 @@ export function createElementPapi(
         maps[slot][STRING_HANDLER].delete(name);
         maps[slot][WORKLET_HANDLER].delete(name);
       }
-    } else {
+    } else if (typeof handler === 'string' || typeof handler === 'object') {
       const kind = typeof handler === 'string'
         ? STRING_HANDLER
         : WORKLET_HANDLER;
       handlersFor(handle)[slot][kind].set(name, { type, handler });
+    } else {
+      return undefined;
     }
     reconcile(handle, name);
     return undefined;
@@ -3596,7 +3604,7 @@ export function createElementPapi(
     handle: Handle,
   ): TargetInfo {
     return {
-      dataset: datasetOf(nodeId, handle),
+      dataset: datasetOf(handle),
       id: handle[idSymbol],
       uid: nodeId,
       elementRefptr: handle,
@@ -3620,11 +3628,8 @@ export function createElementPapi(
    * Read from the handle rather than the host. `__SetAttribute` is the one
    * writer of a `data-*` attribute that is not such a reflection — no engine
    * component writes one on an element script created — and it keeps every
-   * `data-*` value it writes ([`keepsAttributeString`]) in the order the
-   * element acquired the attributes, so the kept values are the node's own:
-   * a primitive's string is the text it wrote, and only an object,
-   * whose kept copy has lost whatever `toString` it had, asks the host for that
-   * text.
+   * `data-*` value it writes ([`keepsAttribute`]) in the order the
+   * element acquired the attributes.
    *
    * Returns `{}` immediately when the handle has had no `dataset` or `data-*`
    * attribute written (`datasetVersion === 0`), and otherwise builds fresh at
@@ -3633,10 +3638,7 @@ export function createElementPapi(
    * attribute (or mutates `event.target.dataset`) must not leak into steps
    * after it.
    */
-  function datasetOf(
-    nodeId: number,
-    handle: Handle,
-  ): Record<string, unknown> {
+  function datasetOf(handle: Handle): Record<string, unknown> {
     if ((handle[datasetVersionSymbol] ?? 0) === 0) {
       return {};
     }
@@ -3659,7 +3661,7 @@ export function createElementPapi(
           /-([a-z])/g,
           (_, letter: string) => letter.toUpperCase(),
         ),
-        typeof kept === 'object' ? getAttribute(nodeId, name) : String(kept),
+        kept,
       ]);
     }
     return {
@@ -4097,10 +4099,7 @@ export function createElementPapi(
       event.currentTarget = targetInfoForHandle(node, nodeHandle);
       if (target === session.targetNodeId) {
         if (session.delivered) {
-          event.target.dataset = datasetOf(
-            session.targetNodeId,
-            session.targetHandle!,
-          );
+          event.target.dataset = datasetOf(session.targetHandle!);
         }
       } else {
         session.targetNodeId = target;
