@@ -30,9 +30,16 @@ declare global {
 }
 
 /**
- * The frames an offset has to be the same for to be at rest: longer than the end
- * of a fling takes for one pixel, and than the 100 ms after which the runtime
- * lets a turn of the wheel settle.
+ * How long an offset has to be the same to be at rest, in ms: longer than the end
+ * of a fling takes for one pixel, which is about 350 ms, and than the 100 ms after
+ * which the runtime lets a turn of the wheel settle.
+ */
+const STILL_MS = 500;
+
+/**
+ * The frames that have to show it in that time, so that a page that is held up is
+ * not taken for one at rest. They do not measure the time, because browsers differ
+ * in how many frames a second they have.
  */
 const STILL_FRAMES = 24;
 
@@ -85,20 +92,26 @@ export class Scrolling {
   /** The offset of `id` once it is at rest. */
   rest(id: string): Promise<Offset> {
     return this.scroller(id).evaluate(
-      (element, frames) =>
+      (element, [ms, frames]) =>
         new Promise<Offset>((resolve) => {
           let still = 0;
+          let since = performance.now();
           let before: Offset = [element.scrollLeft, element.scrollTop];
           const frame = () => {
             const now: Offset = [element.scrollLeft, element.scrollTop];
-            still = String(now) === String(before) ? still + 1 : 0;
+            if (String(now) === String(before)) still += 1;
+            else {
+              still = 0;
+              since = performance.now();
+            }
             before = now;
-            if (still === frames) resolve(now);
-            else requestAnimationFrame(frame);
+            if (still >= frames && performance.now() - since >= ms) {
+              resolve(now);
+            } else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
         }),
-      STILL_FRAMES,
+      [STILL_MS, STILL_FRAMES] as const,
     );
   }
 
