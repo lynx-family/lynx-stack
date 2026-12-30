@@ -102,7 +102,6 @@ export function createMainThreadRuntime(
 ) {
   const { EventTarget, installExceptionReporter } = eventTargets;
   const { createCrossThreadContext } = contexts;
-  const { __WebCoreWasmSwitchExposure } = papi;
   const { cancelAnimationFrame, clearAnimationFrames, requestAnimationFrame } =
     animationFrames;
   const { reportError: _ReportError, console } = diagnostics;
@@ -115,6 +114,7 @@ export function createMainThreadRuntime(
     preloadStyleSheet,
     adoptStyleSheet,
     replaceStyleSheet,
+    switchExposure,
     setSourceMapRelease,
     generatePipelineId,
     onPipelineStart,
@@ -740,21 +740,15 @@ export function createMainThreadRuntime(
     loadScript,
     triggerGlobalEventFromLepus: noop,
     /**
-     * Stops exposure detection for the elements this realm registered, as
-     * native does for one card: their detection stops, and with `sendEvent`
-     * (the default; see [`sendsDisexposure`]) every exposed one is sent one
-     * `disexposure`. What the stop sends is delivered by the host's next
-     * intersection delivery entry.
+     * Stops the view's exposure detection, and with `sendEvent` (the default;
+     * see [`sendsDisexposure`]) every exposed element is sent one
+     * `disexposure`.
      */
     stopExposure(options?: { sendEvent?: boolean }) {
-      __WebCoreWasmSwitchExposure(false, sendsDisexposure(options));
+      switchExposure(false, sendsDisexposure(options));
     },
-    /**
-     * Resumes exposure detection for the elements this realm registered,
-     * those it registered while stopped included.
-     */
     resumeExposure() {
-      __WebCoreWasmSwitchExposure(true, false);
+      switchExposure(true, false);
     },
     /**
      * Accepted and ignored: exposure is detected by the intersection update

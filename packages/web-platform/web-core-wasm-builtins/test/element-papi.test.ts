@@ -640,13 +640,6 @@ function createMockWebCoreWasm(issuedIds?: number[]): MockWebCoreWasm {
     listenerClosed: (node: unknown, eventName: unknown) => {
       calls.push(['listenerClosed', nodeId('listenerClosed', node), eventName]);
     },
-    // A stop with `sendEvent` answers one record per listed id, as if every
-    // listed element were exposed under an `exposure-id`.
-    switchExposure: (on: 0 | 1, sendEvent: 0 | 1, idsBuf: ArrayBuffer) => {
-      const ids = Array.from(new Float64Array(idsBuf));
-      calls.push(['switchExposure', on, sendEvent, ids]);
-      return on === 0 && sendEvent === 1 ? ids.length : 0;
-    },
   };
   return host;
 }
@@ -728,9 +721,6 @@ describe('installation', () => {
         // Not a PAPI member: the lifecycle export the boot module
         // constructs, which is no name a card has.
         'Document',
-        // Nor this: `main-thread-runtime.ts`'s `lynx` switches the realm's
-        // exposure with it.
-        '__WebCoreWasmSwitchExposure',
       ].sort(),
     );
     // The four every event carries; the path, the extras and the detail
@@ -4816,64 +4806,6 @@ describe('exposure', () => {
       target,
       currentTarget: target,
     })]]]);
-  });
-
-  it('switches the elements this realm registered, by id, in the order it registered them', () => {
-    const { page, outer, inner } = tree();
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    __AddEvent(outer, 'bindEvent', 'uiappear', '3:0:appear');
-    // Neither an element with no exposure want nor the page is registered.
-    __AddEvent(page, 'bindEvent', 'tap', '3:0:tap');
-    const ids = [__GetElementUniqueID(inner), __GetElementUniqueID(outer)];
-    mock.calls.length = 0;
-
-    // The host's answer, the records the stop queued, is the switch's.
-    elementModule.__WebCoreWasmSwitchExposure(false, true);
-    elementModule.__WebCoreWasmSwitchExposure(false, false);
-    // A resume reads no `sendEvent`.
-    elementModule.__WebCoreWasmSwitchExposure(true, true);
-    expect(mock.named('switchExposure')).toEqual([
-      ['switchExposure', 0, 1, ids],
-      ['switchExposure', 0, 0, ids],
-      ['switchExposure', 1, 0, ids],
-    ]);
-
-    // An element whose record listener went is no longer this realm's.
-    __SetAttribute(inner, 'exposure-id', null);
-    mock.calls.length = 0;
-    elementModule.__WebCoreWasmSwitchExposure(false, true);
-    expect(mock.named('switchExposure')).toEqual([
-      ['switchExposure', 0, 1, [__GetElementUniqueID(outer)]],
-    ]);
-  });
-
-  it('stops an element registered while the realm is stopped right after filing its listener', () => {
-    const { outer, inner } = tree();
-    __SetAttribute(outer, 'exposure-id', 'outer');
-    elementModule.__WebCoreWasmSwitchExposure(false, true);
-    mock.calls.length = 0;
-
-    __SetAttribute(inner, 'exposure-id', 'card-7');
-    const id = __GetElementUniqueID(inner);
-    // Registered with the host first, then stopped, before any update can
-    // report it.
-    expect(
-      mock.calls.filter(([name]) =>
-        name === 'listenerOpened' || name === 'switchExposure'
-      ),
-    ).toEqual([
-      ['listenerOpened', id, 'web-core-wasm:exposure', 1],
-      ['switchExposure', 0, 0, [id]],
-    ]);
-
-    // The resume lists it with the rest; one registered after it runs.
-    elementModule.__WebCoreWasmSwitchExposure(true, false);
-    expect(mock.named('switchExposure').at(-1)).toEqual(
-      ['switchExposure', 1, 0, [__GetElementUniqueID(outer), id]],
-    );
-    mock.calls.length = 0;
-    __AddEvent(__CreateView(0), 'bindEvent', 'uidisappear', '3:0:gone');
-    expect(mock.named('switchExposure')).toEqual([]);
   });
 });
 
