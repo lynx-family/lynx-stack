@@ -7,40 +7,33 @@ import { pluginReactLynx } from '@lynx-js/react-rsbuild-plugin';
 import { defineConfig } from '@rsbuild/core';
 
 import { pluginCssCustomSections } from './scripts/css-custom-sections.ts';
-import {
-  engineVersion,
-  webCoreE2eEntries,
-} from './scripts/web-core-e2e-cards.ts';
+
+// The cards of `web-core-e2e` that the tests read too, compiled here from their
+// sources: its own build has neither this engine version nor `DEBUG=lynx`.
+const webCoreE2eCards = path.resolve(
+  import.meta.dirname,
+  '../web-core-e2e/tests/reactlynx',
+);
 
 const entries = {
-  ...Object.fromEntries([
-    'css-custom-sections',
-    'web-core-wasm-animation',
-    'web-core-wasm-list',
-    'web-core-wasm-media',
-    'web-core-wasm-nested-text',
-    'web-core-wasm-overlay',
-    'web-core-wasm-page',
-    'web-core-wasm-paint',
-    'web-core-wasm-scroll',
-    'web-core-wasm-skipped',
-    'web-core-wasm-weight',
-  ].map((name) => [
-    name,
-    path.join(import.meta.dirname, 'src', name, 'index.jsx'),
-  ])),
-  ...webCoreE2eEntries([
-    'basic-bindtap',
-    'basic-class-selector',
-    'basic-performance-large-css',
-    'basic-mts-run-on-main-thread',
-    'basic-mts-run-on-background',
-  ]),
+  'css-custom-sections': path.join(
+    import.meta.dirname,
+    'src/css-custom-sections/index.jsx',
+  ),
+  ...Object.fromEntries(
+    [
+      'basic-bindtap',
+      'basic-class-selector',
+      'basic-performance-large-css',
+      'basic-mts-run-on-main-thread',
+      'basic-mts-run-on-background',
+    ].map((name) => [name, path.join(webCoreE2eCards, name, 'index.jsx')]),
+  ),
 };
 
 export default defineConfig({
   plugins: [
-    pluginReactLynx({ engineVersion }),
+    pluginReactLynx({ engineVersion: '4.1.0' }),
     pluginCssCustomSections('web-css-custom-sections'),
   ],
   source: { entry: {} },

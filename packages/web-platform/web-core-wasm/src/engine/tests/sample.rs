@@ -3,8 +3,9 @@
 // LICENSE file in the root directory of this source tree.
 
 //! A fixed page built through the document API, the native counterpart of
-//! the `web-core-wasm-page` card of `web-core-wasm-fixtures`,
-//! which the runtime check opens in Chrome: nested views with paddings,
+//! the case `web-core-wasm-page` of `web-core-e2e/tests/reactlynx`, whose boxes
+//! `tests/web-core-wasm/runtime.spec.ts` of that package compares with the
+//! engine's in a browser: nested views with paddings,
 //! borders and radii, a text that wraps over several lines with an
 //! `inline-text` of another colour and size and an inline view, an image
 //! sized by CSS, a scroll-view with more rows than fit, a fixed box against

@@ -9,7 +9,6 @@
         "scripts/**",
         "*.ts",
         "package.json",
-        "$TURBO_ROOT$/packages/web-platform/web-core-e2e/resources/**",
         "$TURBO_ROOT$/packages/web-platform/web-core-e2e/tests/reactlynx/**"
       ],
       "outputs": ["dist/**"]
