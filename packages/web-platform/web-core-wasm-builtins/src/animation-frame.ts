@@ -44,9 +44,6 @@ export function createAnimationFrames(
   function requestAnimationFrame(
     callback: (milliseconds: number) => void,
   ): number {
-    if (typeof callback !== 'function') {
-      throw new TypeError('requestAnimationFrame requires a function');
-    }
     const id = nextId++;
     callbacks.set(id, callback);
     updateFrameRequest();

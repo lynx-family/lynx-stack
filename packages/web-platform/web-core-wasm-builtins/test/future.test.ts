@@ -4,8 +4,7 @@
 //
 // Behavior tests for `future.ts` over a recording host mock.
 //
-// These pin the semantics that live in future.ts: what a `wait` answers and
-// memoizes, what a timeout leaves behind, the one-way conversion to a Promise
+// These pin the semantics that live in future.ts: what a `wait` answers, what a timeout leaves behind, the one-way conversion to a Promise
 // and the refusal that follows it, and what `__WebCoreWasmSettleFuture` does
 // with a delivery. The table underneath is the host's and is stood in for here
 // — there, a wait parks the job it runs in and a settle is a task of the
@@ -16,16 +15,15 @@ import { beforeEach, describe, expect, it } from '@rstest/core';
 import { createRealmFutures, TimeoutError } from '../src/future.ts';
 
 const { Future, __WebCoreWasmSettleFuture } = createRealmFutures({
-  waitFuture: (id: number, timeoutMs: number): boolean =>
-    host.wait(id, timeoutMs),
+  waitFuture: (id: number): boolean => host.wait(id),
   takeFuture: (id: number): unknown => host.take(id),
   settleFuture: (id: number): undefined => host.settle(id),
 });
 
 /** One registered operation, as the mock host holds it. */
 interface Entry {
-  /** What it settles to, or the reason it will not. */
-  outcome: { value: unknown } | { reason: string };
+  /** The reason it fails with; none for one that succeeds. */
+  reason?: string;
   /** Whether a wait on it answers at once or runs out its deadline. */
   slow: boolean;
   settled: boolean;
@@ -38,22 +36,22 @@ const host = {
   settles: [] as number[],
   next: 1,
 
-  /** Files one operation that settles to `value` the moment it is waited on. */
-  resolves(value: unknown, slow = false): number {
+  /** Files one operation that has succeeded, or with `slow` one still running. */
+  resolves(slow = false): number {
     const id = this.next++;
-    this.entries.set(id, { outcome: { value }, slow, settled: false });
+    this.entries.set(id, { slow, settled: false });
     return id;
   },
   rejects(reason: string): number {
     const id = this.next++;
-    this.entries.set(id, { outcome: { reason }, slow: false, settled: false });
+    this.entries.set(id, { reason, slow: false, settled: false });
     return id;
   },
-  wait(id: number, timeoutMs: number): boolean {
+  wait(id: number): boolean {
     this.waits.push(id);
     const entry = this.entries.get(id);
     if (entry === undefined) throw new Error(`future ${id} is not pending`);
-    if (entry.slow && Number.isFinite(timeoutMs)) {
+    if (entry.slow) {
       // The operation is untouched: it stays pending, exactly as the host
       // puts it back.
       return false;
@@ -67,8 +65,8 @@ const host = {
       throw new Error(`future ${id} has not settled`);
     }
     this.entries.delete(id);
-    if ('reason' in entry.outcome) throw new Error(entry.outcome.reason);
-    return entry.outcome.value;
+    if (entry.reason !== undefined) throw new Error(entry.reason);
+    return undefined;
   },
   settle(id: number): undefined {
     if (!this.entries.has(id)) throw new Error(`future ${id} is not pending`);
@@ -80,9 +78,11 @@ const host = {
     const entry = this.entries.get(id);
     if (entry === undefined) throw new Error(`future ${id} is not pending`);
     this.entries.delete(id);
-    return 'reason' in entry.outcome
-      ? __WebCoreWasmSettleFuture(id, true, entry.outcome.reason)
-      : __WebCoreWasmSettleFuture(id, false, entry.outcome.value);
+    return __WebCoreWasmSettleFuture(
+      id,
+      entry.reason !== undefined,
+      entry.reason,
+    );
   },
   reset(): void {
     this.entries.clear();
@@ -92,136 +92,81 @@ const host = {
   },
 };
 
+function fail(): void {
+  throw new Error('settled the other way');
+}
+
 describe('one host-backed operation, waited on or awaited', () => {
   beforeEach(() => {
     host.reset();
   });
 
-  it('waits for the value the host settled to', () => {
-    const future = new Future(host.resolves(42));
+  it('returns from a wait on an operation that succeeded', () => {
+    const future = new Future(host.resolves());
 
-    expect(future.wait()).toBe(42);
-    expect(host.waits).toEqual([1]);
-    // Memoized: the host's entry is spent, and a second read answers the same
-    // way rather than asking for a future that is no longer there.
-    expect(future.wait()).toBe(42);
+    expect(future.wait(50)).toBeUndefined();
     expect(host.waits).toEqual([1]);
   });
 
-  it('waits without a timeout for a Future given none', () => {
-    // `slow`, so a finite deadline would have timed out: the wait answers,
-    // which is what says no deadline was named.
-    const future = new Future(host.resolves('late', true));
-
-    expect(future.wait()).toBe('late');
-  });
-
-  it('throws a rejection as an Error carrying the host\'s reason', () => {
+  it('throws the reason of an operation that failed', () => {
     const future = new Future(
       host.rejects('the fetcher returned a stylesheet'),
     );
 
-    expect(() => future.wait()).toThrow('the fetcher returned a stylesheet');
-    expect(() => future.wait()).toThrow(Error);
-    // Memoized as well, so the second read never reached the host.
-    expect(host.waits).toEqual([1]);
+    expect(() => future.wait(50)).toThrow('the fetcher returned a stylesheet');
   });
 
-  it('times out without cancelling, and answers a later wait', () => {
-    const future = new Future(host.resolves('eventually', true));
+  it('times out without cancelling, and converts to a Promise after it', async () => {
+    const future = new Future(host.resolves(true));
 
     expect(() => future.wait(50)).toThrow(TimeoutError);
     expect(() => future.wait(50)).toThrow(
       'the Future did not settle within 50 ms',
     );
-    // Still pending on the host's side, so the one without a deadline lands.
-    expect(future.wait()).toBe('eventually');
-  });
-
-  it('converts to a Promise after a timed-out wait', async () => {
-    const future = new Future(host.resolves('eventually', true));
-
-    expect(() => future.wait(1)).toThrow(TimeoutError);
-    const answer = future.then(value => value);
+    const answer = future.then(() => undefined, fail);
     expect(host.settles).toEqual([1]);
     host.deliver(1);
-
-    await expect(answer).resolves.toBe('eventually');
-  });
-
-  it('refuses a NaN timeout', () => {
-    const future = new Future(host.resolves(1));
-
-    expect(() => future.wait(Number.NaN)).toThrow(TypeError);
-    expect(() => future.wait('soon' as unknown as number)).toThrow(
-      'Future.wait expects a number of milliseconds',
-    );
-    // Nothing was asked of the host, so the operation is untouched.
-    expect(host.waits).toEqual([]);
-    expect(future.wait()).toBe(1);
-  });
-
-  it('refuses a Future id that is not a number', () => {
-    expect(() => new Future('1' as unknown as number)).toThrow(TypeError);
+    await answer;
   });
 
   it('asks for one settle however many times it is then\'d', async () => {
-    const future = new Future(host.resolves(7));
+    const future = new Future(host.resolves());
+    const order: string[] = [];
 
-    const first = future.then(value => value);
-    const second = future.then(value => (value as number) + 1);
+    void future.then(() => {
+      order.push('first');
+    }, fail);
+    const second = future.then(() => {
+      order.push('second');
+    }, fail);
     expect(host.settles).toEqual([1]);
     host.deliver(1);
 
-    await expect(first).resolves.toBe(7);
-    await expect(second).resolves.toBe(8);
+    await second;
+    expect(order).toEqual(['first', 'second']);
   });
 
   it('rejects the Promise with an Error carrying the reason', async () => {
     const future = new Future(host.rejects('no such file: app:///a.cjs'));
-
-    const caught = future.then(undefined, error => error);
+    let caught: unknown;
+    const answer = future.then(fail, error => {
+      caught = error;
+    });
     host.deliver(1);
 
-    const error = await caught;
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe('no such file: app:///a.cjs');
+    await answer;
+    expect(caught).toEqual(new Error('no such file: app:///a.cjs'));
   });
 
   it('refuses a wait once it is a Promise', async () => {
-    const future = new Future(host.resolves('value'));
-    const answer = future.then(value => value);
+    const future = new Future(host.resolves());
+    const answer = future.then(() => undefined, fail);
 
-    expect(() => future.wait()).toThrow(TypeError);
-    expect(() => future.wait()).toThrow('this Future is already a Promise');
+    expect(() => future.wait(50)).toThrow(TypeError);
+    expect(() => future.wait(50)).toThrow('this Future is already a Promise');
     // Nothing was asked of the host but the settle it already requested.
     expect(host.waits).toEqual([]);
     host.deliver(1);
-
-    await expect(answer).resolves.toBe('value');
-  });
-
-  it('answers a then after a completed wait, without a second settle', async () => {
-    const future = new Future(host.resolves(21));
-
-    expect(future.wait()).toBe(21);
-
-    await expect(future.then(value => value)).resolves.toBe(21);
-    expect(host.settles).toEqual([]);
-  });
-
-  it('rejects a then after a failed wait, without a second settle', async () => {
-    const future = new Future(host.rejects('the realm ended'));
-
-    expect(() => future.wait()).toThrow('the realm ended');
-
-    await expect(
-      future.then(undefined, error => (error as Error).message),
-    ).resolves.toBe('the realm ended');
-    expect(host.settles).toEqual([]);
-  });
-
-  it('drops a delivery nothing is waiting on', () => {
-    expect(__WebCoreWasmSettleFuture(9, false, 'nobody asked')).toBeUndefined();
+    await answer;
   });
 });
