@@ -12,6 +12,7 @@
 // The cards are Lynx XML with a main-thread script, because they are about what
 // the text of a script reads, throws and leaves running.
 
+import { encode as encodeBundle } from '@lynx-js/web-core/encode';
 import { afterEach, beforeEach, expect, rstest, test } from '@rstest/core';
 
 import {
@@ -166,6 +167,69 @@ globalThis.renderPage = () => { __CreatePage('0', 0) }`));
   await turn();
   expect([rejects.errors, beside.errors]).toEqual([[], []]);
   program.uncaught.length = 0;
+});
+
+test('a script reads the custom sections of its bundle', async () => {
+  const content = { name: '深色', sizes: [1, 2] };
+  const card = await program.show(encodeBundle({
+    styleInfo: {},
+    manifest: {},
+    cardType: 'react',
+    appType: 'card',
+    pageConfig: {},
+    lepusCode: {
+      root: `
+const read = globalThis.read = (key) => lynx.getCustomSectionSync(key)
+globalThis.atStart = [read('theme'), read('text'), read('other')]
+globalThis.renderPage = () => { __CreatePage('0', 0) }`,
+    },
+    customSections: { theme: { content }, text: { content: 'plain' } },
+    elementTemplates: {},
+  }));
+  expect(card.run('atStart')).toEqual([content, 'plain', undefined]);
+  expect(card.run(`read('theme') === atStart[0]`)).toBe(true);
+
+  const none = await program.show(PLAIN);
+  expect(none.run(`typeof lynx.getCustomSectionSync('theme')`))
+    .toBe('undefined');
+  expect(none.errors).toEqual([]);
+});
+
+test('a script walks the tree and makes a component', async () => {
+  const card = await program.show(scriptCard(`
+globalThis.renderPage = () => {
+  const page = __CreatePage('0', 0)
+  const component = __CreateComponent(__GetElementUniqueID(page), 'c1', 5, 'lazy', 'Name')
+  const parent = __GetElementUniqueID(component)
+  const [first, last] = [__CreateView(parent), __CreateText(parent)]
+  __AppendElement(last, __CreateRawText('text'))
+  __AppendElement(page, component)
+  __AppendElement(component, first)
+  __AppendElement(component, last)
+  __AddClass(first, 'a')
+  __AddClass(first, 'b')
+  globalThis.walked = [
+    __GetParent(page),
+    __GetParent(component) === page,
+    __FirstElement(component) === first,
+    __LastElement(component) === last,
+    __NextElement(first) === last,
+    __NextElement(last),
+    __GetAttributes(component),
+    __GetAttributes(first),
+  ]
+}`));
+  expect(card.run('walked')).toEqual([
+    null,
+    true,
+    true,
+    true,
+    true,
+    null,
+    { 'l-e-name': 'lazy', name: 'Name' },
+    { 'l-css-id': '5', class: 'a b' },
+  ]);
+  expect(card.errors).toEqual([]);
 });
 
 test('a page of markup is drawn and the script beside it has run', async () => {

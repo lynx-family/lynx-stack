@@ -20,7 +20,7 @@ Status values:
 
 | Implemented | Inert | All |
 | ----------- | ----- | --- |
-| 55          | 2     | 57  |
+| 56          | 2     | 58  |
 
 ## The members
 
@@ -73,6 +73,7 @@ Status values:
 | `setSourceMapRelease`                         | implemented: the `release` of every later `error` event of the main-thread script, as web-core's `_SetSourceMapRelease` sets it.                                                                                                                                                                                                                                                                                    |
 | `background`                                  | inert: functions that do nothing, since no background thread is connected yet. A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                                                         |
 | `initData`, `globalProps`, `initialProcessor` | implemented: the element's init data and global props as JSON text, and an empty processor name, each handed over once.                                                                                                                                                                                                                                                                                             |
+| `customSections`                              | implemented: the `CustomSections` section of the card's own bundle, which `start` brings as UTF-16 JSON text, decoded and parsed in `host.ts` at the first call.                                                                                                                                                                                                                                                    |
 
 ### Timing
 

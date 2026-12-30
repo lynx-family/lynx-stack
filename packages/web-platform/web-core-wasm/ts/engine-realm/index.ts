@@ -280,6 +280,7 @@ export const createCard: CreateCard = (scope, cardHost) => {
       globalProps: message.globalProps ?? {},
       initialProcessor: message.processorName ?? '',
     };
+    context.customSections = bundle.customSections;
     installI18n(message.i18nResources);
     const text = created.bootText(
       message.screen.pixelRatio,

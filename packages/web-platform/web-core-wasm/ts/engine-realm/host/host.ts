@@ -816,6 +816,18 @@ export function createHost(
     return takeOnce('globalProps');
   }
 
+  let parsedSections: ReturnType<WebCoreWasmNative['customSections']>;
+
+  function customSections(): typeof parsedSections {
+    if (context.customSections !== undefined) {
+      parsedSections = JSON.parse(
+        new TextDecoder('utf-16le').decode(context.customSections),
+      ) as typeof parsedSections;
+      context.customSections = undefined;
+    }
+    return parsedSections;
+  }
+
   function fetchResource(url: string): number | true {
     if (!URL.canParse(url, context.baseUrl)) {
       return futures.settled({
@@ -878,6 +890,7 @@ export function createHost(
     createPage,
     createPlaceholders,
     createRawText,
+    customSections,
     dispatchExposureRecords,
     dispatchRouted,
     dropElement,

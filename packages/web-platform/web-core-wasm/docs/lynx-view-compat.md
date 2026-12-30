@@ -457,13 +457,22 @@ edits of the call, is of one moment. The answers are the card's:
   - `__QueryComponent` reports a component that cannot be loaded with the
     element's `error` event; in web-core that is an unhandled rejection. Neither
     calls the callback.
-  - These members of web-core's Element PAPI are not there, so a bare call of one is
-    a `ReferenceError`: `__AddClass`, `__AddConfig`, `__CreateComponent`,
-    `__ElementIsEqual`, `__FirstElement`, `__GetAttributes`, `__GetClasses`,
-    `__GetComponentID`, `__GetConfig`, `__GetDataByKey`, `__GetElementConfig`,
-    `__GetParent`, `__GetTemplateParts`, `__LastElement`, `__MarkPartElement`,
-    `__MarkTemplateElement`, `__NextElement`, `__SetConfig`, `__UpdateComponentID`
-    and `__UpdateComponentInfo`.
+  - Three members of web-core's Element PAPI are not there, so a bare call of one is
+    a `ReferenceError`: `__GetTemplateParts`, `__MarkPartElement` and
+    `__MarkTemplateElement`.
+  - `__GetParent` and `__NextElement` answer `null` for an element that is not in
+    the page and whose parent the card has let go of, once the parent is collected.
+    In web-core an element keeps its parent.
+  - `lynx` has web-core's members but `markPipelineTiming`. What
+    `lynx.performance._markTiming` is given does not reach the background thread, and
+    the `profile*` members of `lynx.performance` do nothing, where web-core's write to
+    the browser's User Timing.
+  - `lynx.getCustomSectionSync` answers from the custom sections of a
+    `.web.bundle`. web-core keeps that section undecoded
+    (`TemplateManager.ts:416-418`) and answers `undefined`; it answers only from a
+    bundle in JSON.
+  - An error of a listener of `lynx.getEngine()` or `lynx.getNative()` is the
+    element's `error` event. web-core writes it to the console.
 - **`navigator`, `postMessage` and `window` in main-thread code** read as
   `undefined`, as in web-core, whose wrapper declares them the same way
   (`markupResource.ts`): an assignment to `window` stays in the body, and one to

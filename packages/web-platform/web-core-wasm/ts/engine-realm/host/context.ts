@@ -4,7 +4,8 @@
 //
 // The state the engine realm's host modules read: the card's `Engine`, the
 // card's URL and the page's base URL, the URLs of the containers installed
-// so far, the startup values the realm reads once, and the realm's own entry
+// so far, the startup values the realm reads once, the bytes of the bundle's
+// custom sections, and the realm's own entry
 // points the host calls (a timer's callback, a frame, a dispatch segment).
 //
 // The program (`../index.ts`) fills it before it makes the realm
@@ -40,6 +41,8 @@ export interface EngineContext {
   baseUrl: string;
   fetched: Set<string>;
   startup: Startup;
+  /** The bundle's `CustomSections` section: UTF-16 JSON text. */
+  customSections: Uint8Array | undefined;
   entries: RealmEntries | undefined;
   timeOrigin: number;
   commitScheduled: boolean;
@@ -79,6 +82,7 @@ export function createContext(
       globalProps: undefined,
       initialProcessor: undefined,
     },
+    customSections: undefined,
     entries: undefined,
     timeOrigin: performance.now(),
     commitScheduled: false,
