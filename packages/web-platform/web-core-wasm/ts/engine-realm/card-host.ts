@@ -5,11 +5,11 @@
 // What the engine's Worker gives the program of one card, and what the program
 // gives back. Types alone.
 //
-// The build wraps the program (`ts/engine-realm/index.ts`) in one function,
-// `createCard`, whose parameters are the names `globalThis` and `cardHost`
-// (`scripts/build-programs.ts`). A call evaluates the whole program anew, so
-// what its modules keep is one card's, and what they write on `globalThis` is
-// written on the card's scope (`ts/engine-worker/scope.ts`).
+// The cards of a page share the Worker, so the program (`createCard` of
+// `ts/engine-realm/index.ts`) keeps nothing of a card in a module: a call makes
+// all that is the card's own and hands each part what it needs of the others.
+// The names of the card are written on its `scope` and read from it
+// (`ts/engine-worker/scope.ts`), which stands for the card's global object.
 //
 // The program's own bare names, `performance` or `structuredClone`, are the
 // Worker's. What must end with the card comes from `cardHost` instead: the
@@ -147,6 +147,6 @@ export interface CardProgram {
 }
 
 export type CreateCard = (
-  globalThis: object,
+  scope: object,
   cardHost: CardHost,
 ) => CardProgram;

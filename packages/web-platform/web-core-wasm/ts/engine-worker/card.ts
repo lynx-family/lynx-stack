@@ -13,10 +13,9 @@
 //
 // What a script throws is any value (`ts/shared/describe.ts`).
 
-import { createCard } from 'web-core-wasm:card';
-
 import type { Engine } from '../engine/web_core_wasm.js';
 import type { CardProgram } from '../engine-realm/card-host.ts';
+import { createCard } from '../engine-realm/index.ts';
 import type {
   EngineToMain,
   MainToEngine,

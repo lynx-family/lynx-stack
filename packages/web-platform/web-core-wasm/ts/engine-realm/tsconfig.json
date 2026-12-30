@@ -3,16 +3,17 @@
   // The program of one card in the engine's Worker. The wasm-bindgen glue's
   // declarations are the checked-in `../engine/web_core_wasm.d.ts`, which
   // `scripts/build-wasm.ts` compares with the generated one, so type checking
-  // needs no wasm build. Its host modules are checked against
-  // `ts/builtins/native.d.ts` (`host/contract.ts`).
-  // `scripts/build-programs.ts` bundles the program with esbuild; this
-  // project only type-checks it.
+  // needs no wasm build. The built-ins are a project of their own, with
+  // another library, whose declarations this one reads.
+  // `scripts/build-programs.ts` bundles the program with esbuild as a part of
+  // the engine's Worker; this project only type-checks it.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2023", "webworker"],
     "composite": true,
     "declaration": true,
     "isolatedDeclarations": true,
+    "noEmit": false,
     "emitDeclarationOnly": true,
     "rootDir": "..",
     "outDir": "../../dist/types",
@@ -24,13 +25,9 @@
     "frame.ts",
     "compile.ts",
     "card-host.ts",
-    "globals.d.ts",
     "i18n.ts",
-    "builtins.d.ts",
     "host/context.ts",
     "host/host.ts",
-    "host/namespaces.ts",
-    "host/contract.ts",
     "../shared/diagnostics.ts",
     "../shared/realm-host.ts",
     "../shared/background-calls.ts",
@@ -40,6 +37,6 @@
     "../runtime/protocol.ts",
     "../runtime/main-thread-methods.ts",
     "../engine/web_core_wasm.d.ts",
-    "../builtins/native.d.ts",
   ],
+  "references": [{ "path": "../builtins" }],
 }

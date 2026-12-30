@@ -2,7 +2,7 @@
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
 //
-// `web-core-wasm:frame` of this runtime: a `<frame>` of a card.
+// `frame.ts` of this runtime: a `<frame>` of a card.
 //
 // The shared module renders the nested card inside the realm that holds the
 // frame, in a `ShadowRealm` over the page's own document. Here a `frame` is

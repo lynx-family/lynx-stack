@@ -1,8 +1,9 @@
 {
   "$schema": "https://www.schemastore.org/tsconfig",
-  // The engine's Worker, a module Worker. The program of one card is its
-  // import `web-core-wasm:card`, which `scripts/build-programs.ts` makes of
-  // `ts/engine-realm/` and bundles with it; this project only type-checks.
+  // The engine's Worker, a module Worker. The program of one card,
+  // `ts/engine-realm/`, is a project of its own, whose declarations this one
+  // reads; `scripts/build-programs.ts` bundles both. This project only
+  // type-checks.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["es2023", "webworker"],
@@ -16,7 +17,6 @@
   "files": [
     "index.ts",
     "card.ts",
-    "card.d.ts",
     "containers.ts",
     "entry-style.ts",
     "fonts.ts",
@@ -37,4 +37,5 @@
     "../shared/message-time.ts",
     "../engine/web_core_wasm.d.ts",
   ],
+  "references": [{ "path": "../engine-realm" }],
 }
