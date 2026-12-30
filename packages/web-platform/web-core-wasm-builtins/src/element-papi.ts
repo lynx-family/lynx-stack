@@ -1142,8 +1142,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
    *
    * Its registrations died with the handle. The host's listener table drops
    * the element's rows itself when it frees the element, so nothing about them
-   * crosses; what is pruned here is this realm's own global-bind registry. The held value is the node id
-   * alone, because the cleanup runs when the handle — and every map on it — is
+   * crosses; what is pruned here is this realm's own global-bind registry. The
+   * held value is the node id alone, because the cleanup runs when the handle — and every map on it — is
    * already unreachable, and a held value that reached its target would keep
    * it alive forever, which a `FinalizationRegistry` is specified to reject.
    * No handle is ever unregistered, so none is registered with a token.
@@ -1193,14 +1193,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
   /**
    * The live handle for a node id, or undefined once its handle is gone.
    *
-   * Undefined is an answer only where a node genuinely has nothing to say: a
-   * path node with no handle is skipped, since its listeners lived on the
-   * handle and went with it, and a parent with none is no parent
-   * ([`__GetParent`]). Where a handle is *required* — the target and
-   * `currentTarget` of a dispatch, or a child or a match a query member
-   * returns — undefined is not an answer. No second handle is ever minted for
-   * a node whose first has died, so those must throw: the alternative is the
-   * host holding a node no handle names.
+   * A node of an event's path with no handle is skipped: what it had filed was on
+   * the handle. A connected element has one, but for a list's placeholder
+   * ([`handleIn`]), and no second one is ever made for a node whose first is gone.
    */
   function handleOf(nodeId: number): Handle | undefined {
     return handlesByNodeId.get(nodeId)?.deref();
