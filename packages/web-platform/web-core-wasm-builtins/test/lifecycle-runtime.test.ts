@@ -10,7 +10,6 @@ import {
   it,
   rstest,
 } from '@rstest/core';
-import { createDiagnostics } from '../src/diagnostics.ts';
 import type { ElementPapi } from '../src/element-papi.ts';
 import {
   createMainThreadRuntime,
@@ -84,7 +83,6 @@ const native = {
 const parts = {
   host: native,
   papi,
-  diagnostics: createDiagnostics(native),
 };
 
 /** The names a runtime assigns on the scope. */
@@ -706,7 +704,7 @@ describe('runtime events and diagnostics', () => {
     mts._ReportError(error, { level: 'warning' });
     expect(reportedErrors.mock.lastCall?.[0]).toBe('warn');
     expect(reportedErrors.mock.lastCall?.[1]).toBe(error);
-    mts.lynx.reportError('still running');
+    mts.lynx.reportError('still running', { level: 'error' });
     expect(reportedErrors).toHaveBeenLastCalledWith('error', 'still running');
     expect(sent).toEqual([]);
   });
@@ -762,7 +760,9 @@ describe('the names a card reads', () => {
 
   it('are there before the entry runs', () => {
     expect(global['SystemInfo']).toBe(runtime.lynx.SystemInfo);
-    expect(global['SystemInfo']).toMatchObject({ pixelRatio: 3 });
+    expect(global['SystemInfo'])
+      .toEqual({ platform: 'web', lynxSdkVersion: '4.1.0', pixelRatio: 3 });
+    expect(Object.isFrozen(global['SystemInfo'])).toBe(true);
     expect(global['__globalProps']).toBe(runtime.lynx.__globalProps);
     expect(global['__Card__']).toBe(cardUrl);
   });

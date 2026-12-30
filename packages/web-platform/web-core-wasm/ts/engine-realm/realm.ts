@@ -28,7 +28,6 @@
 // engine already.
 
 import {
-  createDiagnostics,
   createElementPapi,
   createMainThreadRuntime,
   type MainThreadRuntime,
@@ -67,7 +66,6 @@ export function createRealm(
   host: RealmHost,
   startup: Startup,
 ): Realm {
-  const diagnostics = createDiagnostics(host);
   const papi = createElementPapi(scope, host, {
     __WebCoreWasmPublishEvent: (...event) => {
       runtime.__WebCoreWasmPublishEvent(...event);
@@ -81,7 +79,6 @@ export function createRealm(
     {
       host,
       papi,
-      diagnostics,
       startup,
     },
   );

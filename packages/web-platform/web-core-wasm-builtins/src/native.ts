@@ -492,7 +492,7 @@ export interface WebCoreWasmNative {
   adoptStyleSheet(url: string): void;
   /**
    * Reports one diagnostic to the page,
-   * named by this realm. `diagnostics.ts` passes `"warn"` or `"error"`
+   * named by this realm. `_ReportError` passes `"warn"` or `"error"`
    * as `level`. The host sends it itself and relays it through no
    * other realm; nothing is thrown and nothing ends.
    */
