@@ -40,7 +40,7 @@
 // Misuse is not checked: a value that is no handle has no node id, and the call
 // fails at the host.
 
-import { type AbortState, domError, signalOption } from './event-target.js';
+import { domError } from './event-target.js';
 import type { WebCoreWasmNative } from './native.js';
 import { splitRecord } from './record.js';
 
@@ -80,21 +80,13 @@ const BUBBLING_PHASE = 3;
  *
  * On the handle, not in a `Map` keyed by it: a listener often captures its own
  * element, and a `Map` would hold both for the life of the realm. So a
- * registration is not what keeps its element
- * alive: it dies with the handle, and nothing else reaches it. The exception
- * is a registration made with a `signal`: the removal it files on that
- * signal holds the handle, which stays reachable from the signal until the
- * listener is removed or the signal aborts ([`dropListener`] withdraws the
- * removal on every path).
+ * registration is not what keeps its element alive: it dies with the handle, and nothing else reaches it.
  */
 const listenersSymbol = Symbol('listeners');
 interface Registration {
   callback: Function;
   once: boolean;
   removed: boolean;
-  /** The signal it was registered with, and the removal filed there. */
-  signal?: AbortState;
-  abort?: () => void;
 }
 type ListenerLists = Map<string, [Registration[], Registration[]]>;
 
@@ -185,8 +177,7 @@ const KIND_GLOBAL = 4;
  * live on the handle because the list element is what a card names them for,
  * and they are retained rather than dropped because a callback dropped at
  * `__CreateList` time cannot be recovered later: the card hands each over
- * exactly once. `componentAtIndexes` is filed and never called, as in web-core,
- * and no cell is recycled.
+ * exactly once. No cell is recycled.
  *
  * **Read at service time, not at the call.** ReactLynx's
  * `ListUpdateInfoRecording.flush` writes the operations first and files the
@@ -198,7 +189,6 @@ const listCallbacksSymbol = Symbol('listCallbacks');
 interface ListCallbacks {
   componentAtIndex: unknown;
   enqueueComponent: unknown;
-  componentAtIndexes: unknown;
 }
 const datasetSymbol = Symbol('dataset');
 const datasetVersionSymbol = Symbol('datasetVersion');
@@ -233,18 +223,12 @@ function valuesOf(
 // Copy containers at assignment, retaining local functions as local values;
 // fields() filters function attributes and the BTS transport structure-clones
 // the remaining result. Assigning an attribute is not a cross-realm operation.
-function copyElementValue<T>(value: T, copies = new Map<object, unknown>()): T {
+function copyElementValue<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value;
-  if (copies.has(value)) return copies.get(value) as T;
-  const result = Array.isArray(value) ? new Array(value.length) : {};
-  copies.set(value, result);
-  for (const key of Object.keys(value)) {
-    Object.defineProperty(result, key, {
-      value: copyElementValue(Reflect.get(value, key), copies),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+  if (Array.isArray(value)) return value.map(copyElementValue) as T;
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    result[key] = copyElementValue(entry);
   }
   return result as T;
 }
@@ -343,27 +327,6 @@ function nodeIdOf(handle: unknown): number {
   return (handle as Handle)[nodeIdSymbol];
 }
 
-const EMPTY_ARRAY_BUFFER = new ArrayBuffer(0);
-
-function packElementIds(
-  functionName: string,
-  handles: unknown[],
-  argIndex: number,
-): ArrayBuffer {
-  if (handles.length === 0) return EMPTY_ARRAY_BUFFER;
-  const ids = new Float64Array(handles.length);
-  for (let i = 0; i < handles.length; i += 1) {
-    const id = nodeIdOf(handles[i]);
-    if (typeof id !== 'number') {
-      throw new TypeError(
-        `${functionName} expects a number for argument ${argIndex}`,
-      );
-    }
-    ids[i] = id;
-  }
-  return ids.buffer;
-}
-
 /**
  * The attribute a dataset key is reflected under: `data-<key>`, the key
  * spelled as it was given except that ASCII uppercase is lowered.
@@ -387,19 +350,11 @@ function datasetAttributeName(key: string): string {
  * web-core's `__AddDataset` rule (`createElementAPI.ts:481-492`), which is
  * the member a compiled `data-*` JSX attribute reaches: a falsy value — null,
  * undefined, `false`, `0`, `NaN`, `""` — has no attribute, an object is its
- * JSON text, and anything else is its string. A value JSON cannot carry (a
- * cycle, a BigInt inside it) is the empty string, so the attribute is still
- * present: the typed store accepts such a value, so reflecting it does not
- * throw either.
+ * JSON text, and anything else is its string.
  */
 function datasetAttributeText(value: unknown): string | null {
   if (!value) return null;
-  if (typeof value !== 'object') return String(value);
-  try {
-    return JSON.stringify(value) ?? '';
-  } catch {
-    return '';
-  }
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
 /**
@@ -504,13 +459,6 @@ const PLACEHOLDER_ATTRIBUTES = [
  */
 const PLACEHOLDER_BATCH = 16384;
 
-/** An `insertAction` entry's fields, or undefined for an entry with none. */
-function platformInfoOf(action: unknown): Record<string, unknown> | undefined {
-  return typeof action === 'object' && action !== null
-    ? action as Record<string, unknown>
-    : undefined;
-}
-
 /**
  * One `createPlaceholders` call's share of a batch's `insertAction`
  * entries, read out of them ([`readPlaceholders`]) as numbers and strings.
@@ -525,12 +473,7 @@ interface PlaceholderChunk {
 
 /**
  * Reads every field of a batch's `insertAction` entries that a placeholder
- * takes, converted to what the host is handed, before any placeholder is
- * created. An entry is the card's object: a read or a conversion can run
- * card code (a getter, a `Proxy`, a `toString`), and that code may read or
- * change the list. Run here, it finds the list and
- * [`handlelessPlaceholders`] agreeing, and a throw from it leaves both as
- * they were.
+ * takes, converted to what the host is handed.
  */
 function readPlaceholders(insertions: unknown[]): PlaceholderChunk[] {
   const count = insertions.length;
@@ -541,16 +484,10 @@ function readPlaceholders(insertions: unknown[]): PlaceholderChunk[] {
     const keys: (string | null)[] = new Array(end - start);
     const attributes: (number | string)[] = [];
     for (let at = start; at < end; at += 1) {
-      const action = insertions[at];
-      positions[at - start] = Number(
-        (action as { position?: unknown })?.position,
-      );
-      const info = platformInfoOf(action);
-      const key = info?.[ITEM_KEY_ATTRIBUTE];
+      const info = insertions[at] as Record<string, unknown>;
+      positions[at - start] = Number(info['position']);
+      const key = info[ITEM_KEY_ATTRIBUTE];
       keys[at - start] = key === undefined || key === null ? null : String(key);
-      if (info === undefined) {
-        continue;
-      }
       for (const name of PLACEHOLDER_ATTRIBUTES) {
         const value = info[name];
         if (value !== undefined && value !== null) {
@@ -724,116 +661,53 @@ type EffectTimingArguments = [
 ];
 
 /**
- * WebIDL's conversion of `Element.animate()`'s `options`, a duration or a
- * `KeyframeAnimationOptions` dictionary, to the six members the host reads.
+ * The six members the host reads of `Element.animate()`'s `options`, a
+ * `KeyframeAnimationOptions` dictionary, with the standard's defaults.
  * A `duration` string other than `"auto"` is NaN, which the host refuses as
  * web-animations-1 does; `id`, `endDelay`, `iterationStart`, `composite` and
  * anything else the dictionary carries are not read.
  */
-function effectTimingArguments(options: unknown): EffectTimingArguments {
-  if (options === undefined || options === null) {
-    return [0, 0, 1, 'normal', 'auto', 'linear'];
-  }
-  if (typeof options !== 'object' && typeof options !== 'function') {
-    return [Number(options), 0, 1, 'normal', 'auto', 'linear'];
-  }
-  const read = (name: string): unknown => Reflect.get(options, name);
-  const duration = read('duration');
-  const delay = read('delay');
-  const iterations = read('iterations');
-  const direction = read('direction');
-  const fill = read('fill');
-  const easing = read('easing');
+function effectTimingArguments(
+  options: Record<string, unknown> = {},
+): EffectTimingArguments {
+  const {
+    duration = 0,
+    delay = 0,
+    iterations = 1,
+    direction = 'normal',
+    fill = 'auto',
+    easing = 'linear',
+  } = options;
   return [
-    duration === undefined || duration === 'auto'
-      ? 0
-      : typeof duration === 'number'
-      ? duration
-      : NaN,
-    delay === undefined ? 0 : Number(delay),
-    iterations === undefined ? 1 : Number(iterations),
-    direction === undefined ? 'normal' : String(direction),
-    fill === undefined ? 'auto' : String(fill),
-    easing === undefined ? 'linear' : String(easing),
+    duration === 'auto' ? 0 : typeof duration === 'number' ? duration : NaN,
+    Number(delay),
+    Number(iterations),
+    String(direction),
+    String(fill),
+    String(easing),
   ];
 }
 
-/** A keyframe object's members other than its property values. */
-const KEYFRAME_MEMBERS = new Set(['offset', 'easing', 'composite']);
-
 /**
- * The keyframes argument as the host takes it: per keyframe its offset (a
- * number, or `null`), its easing (a string, or `null`), the count of its
- * property pairs and the pairs, each value `String`-converted. The array
- * form crosses as it is written. A property-indexed object (`{opacity: [0,
- * 1]}`) follows web-animations-1's "process a keyframes argument": each
- * property's values are spaced evenly over `[0, 1]` (a single value at 1)
- * only to order and merge them into one keyframe per distinct position, and
- * every keyframe crosses with a `null` offset; then the `offset` member (a
- * list, or one value) gives the keyframes their offsets position by
- * position, and the `easing` member (a list, or one string) gives them
- * their easings, repeated in order when it is shorter. Which property names
- * count, how `null` offsets are computed over the merged keyframes, and the
- * `TypeError` for offsets out of order or outside `[0, 1]` are the host's
- * (`Document::check_animation`). Easings past the last keyframe are not read,
- * where the standard parses them and throws for a malformed one.
+ * The keyframes as the host takes them: per keyframe its offset (a number, or
+ * `null`), its easing (a string, or `null`), the count of its property pairs
+ * and the pairs, each value `String`-converted. Which property names count,
+ * how `null` offsets are computed, and the `TypeError` for offsets out of
+ * order or outside `[0, 1]` are the host's (`Document::check_animation`).
  */
-function keyframeArguments(keyframes: unknown): (number | string | null)[] {
+function keyframeArguments(
+  keyframes: Record<string, unknown>[],
+): (number | string | null)[] {
   const flat: (number | string | null)[] = [];
-  if (keyframes === undefined || keyframes === null) return flat;
-  if (typeof keyframes !== 'object') {
-    throw new TypeError('keyframes must be an object');
-  }
-  const push = (offset: unknown, easing: unknown, pairs: string[]) => {
+  for (const { offset, easing, composite: _, ...properties } of keyframes) {
+    const pairs = Object.entries(properties);
     flat.push(
       offset === undefined || offset === null ? null : Number(offset),
       easing === undefined || easing === null ? null : String(easing),
-      pairs.length / 2,
-      ...pairs,
+      pairs.length,
     );
-  };
-  if (Symbol.iterator in keyframes) {
-    for (const keyframe of keyframes as Iterable<unknown>) {
-      if (keyframe === undefined || keyframe === null) {
-        push(null, null, []);
-        continue;
-      }
-      if (typeof keyframe !== 'object') {
-        throw new TypeError('a keyframe must be an object');
-      }
-      const record = keyframe as Record<string, unknown>;
-      const pairs: string[] = [];
-      for (const name of Object.keys(record)) {
-        if (!KEYFRAME_MEMBERS.has(name)) pairs.push(name, String(record[name]));
-      }
-      push(record['offset'], record['easing'], pairs);
-    }
-    return flat;
+    for (const [name, value] of pairs) flat.push(name, String(value));
   }
-  const record = keyframes as Record<string, unknown>;
-  const byPosition = new Map<number, string[]>();
-  for (const name of Object.keys(record)) {
-    if (KEYFRAME_MEMBERS.has(name)) continue;
-    const value = record[name];
-    const values: unknown[] = Array.isArray(value) ? value : [value];
-    values.forEach((entry, index) => {
-      const position = values.length === 1 ? 1 : index / (values.length - 1);
-      const pairs = byPosition.get(position) ?? [];
-      pairs.push(name, String(entry));
-      byPosition.set(position, pairs);
-    });
-  }
-  const list = (member: unknown): unknown[] =>
-    member === undefined ? [] : Array.isArray(member) ? member : [member];
-  const offsets = list(record['offset']);
-  const easings = list(record['easing']);
-  [...byPosition.keys()].sort((a, b) => a - b).forEach((position, index) => {
-    push(
-      index < offsets.length ? offsets[index] : null,
-      easings.length === 0 ? null : easings[index % easings.length],
-      byPosition.get(position)!,
-    );
-  });
   return flat;
 }
 
@@ -1029,12 +903,6 @@ interface DispatchedEvent {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
-  // `InputEvent`'s members, on `beforeinput` and `input` alone.
-  inputType?: string;
-  data?: string | null;
-  isComposing?: boolean;
-  // `FocusEvent.relatedTarget`, on the four focus events alone.
-  relatedTarget?: TargetInfo | null;
   // `ContentVisibilityAutoStateChangeEvent.skipped`, on
   // `contentvisibilityautostatechange` alone.
   skipped?: boolean;
@@ -1143,10 +1011,6 @@ function exposureDetail(
  *   and the `TOUCH_*` flags).
  * - `DETAIL_EMPTY`, `DETAIL_EXPOSURE`: nothing.
  * - `DETAIL_KEY`: `key`, `code`, `repeat` and the `MODIFIER_*` bits.
- * - `DETAIL_INPUT`: `inputType`, `data` (a string or null) and `isComposing`.
- *   `DETAIL_COMPOSITION`: `data`. `DETAIL_FOCUS`: the node id of the
- *   `relatedTarget`, or null. The host has no number for these three and sends
- *   such an event as `DETAIL_EMPTY`.
  * - `DETAIL_CLONED`: the `detail` as a structured clone.
  * - `DETAIL_CONTENT_VISIBILITY`: `skipped`.
  * - `DETAIL_ANIMATION`: the name of the keyframes or of the transitioned property.
@@ -1156,9 +1020,6 @@ const DETAIL_POSITION = 0;
 const DETAIL_EMPTY = 2;
 const DETAIL_EXPOSURE = 3;
 const DETAIL_KEY = 4;
-const DETAIL_INPUT = 5;
-const DETAIL_COMPOSITION = 6;
-const DETAIL_FOCUS = 7;
 const DETAIL_CLONED = 8;
 const DETAIL_CONTENT_VISIBILITY = 10;
 const DETAIL_ANIMATION = 11;
@@ -1865,25 +1726,23 @@ export function createElementPapi(
    * List construction files the recycling callbacks the same way
    * `__UpdateListCallbacks` does; [`updateListInfo`] is what reads them.
    *
-   * The rest parameter is what native declares as arguments 4 and 5: an
-   * unused options object and the `componentAtIndexes` callback, which
-   * ReactLynx passes here and not only through `__UpdateListCallbacks`. It
-   * stays a rest parameter so the reported arity remains web-core's three.
-   *
-   * @param rest `[info, componentAtIndexes]`
+   * Native's arguments 4 and 5, an unused options object and the
+   * `componentAtIndexes` callback, are not read, as in web-core.
    */
   function __CreateList(
     parentComponentUniqueID: unknown,
     componentAtIndex: unknown,
     enqueueComponent: unknown,
-    ...rest: unknown[]
+    info?: unknown,
+    componentAtIndexes?: unknown,
   ): object {
     void parentComponentUniqueID;
+    void info;
+    void componentAtIndexes;
     const handle = createHandle(createElement('list'));
     handle[listCallbacksSymbol] = {
       componentAtIndex,
       enqueueComponent,
-      componentAtIndexes: rest[1],
     };
     return handle;
   }
@@ -2161,9 +2020,6 @@ export function createElementPapi(
   }
 
   function __AddDataset(element: unknown, key: string, value: unknown) {
-    if (typeof key !== 'string') {
-      throw new TypeError('dataset key must be a string');
-    }
     const values = valuesOf(element, datasetSymbol);
     setDatasetValue(nodeIdOf(element), values, key, copyElementValue(value));
     const handle = element as Handle;
@@ -2224,9 +2080,6 @@ export function createElementPapi(
     key: unknown,
     value: unknown,
   ) {
-    if (typeof key === 'number') {
-      throw new TypeError('numeric Lynx CSS property IDs are not supported');
-    }
     setInlineStyleProperty(
       nodeIdOf(element),
       String(key),
@@ -2251,11 +2104,8 @@ export function createElementPapi(
    */
   function __GetComputedStyleByKey(
     element: unknown,
-    key: unknown,
+    key: string,
   ): string {
-    if (typeof key !== 'string') {
-      return '';
-    }
     // Name then value, so the value is the second field; an unknown name
     // answers an empty record and falls through to the empty string.
     return splitRecord(getComputedStyleMap(nodeIdOf(element), key, 1))[1] ?? '';
@@ -2280,9 +2130,7 @@ export function createElementPapi(
     entryName?: unknown,
   ): undefined {
     void entryName;
-    const list = Array.isArray(elements)
-      ? elements
-      : Array.from(elements as Iterable<unknown>);
+    const list = elements as unknown[];
     if (list.length === 0) {
       return undefined;
     }
@@ -2296,7 +2144,7 @@ export function createElementPapi(
       }
       return undefined;
     }
-    setCssIds(packElementIds('setCssIds', list, 0), id);
+    setCssIds(Float64Array.from(list, nodeIdOf).buffer, id);
     return undefined;
   }
 
@@ -3038,8 +2886,7 @@ export function createElementPapi(
    * the code and whose remaining fields are the method's own, which
    * `decodeMethodData` turns into its `data`.
    *
-   * `params` crosses as JSON text. A value JSON cannot carry — a cycle, a
-   * BigInt — crosses as `null`, which a method that requires params refuses.
+   * `params` crosses as JSON text.
    * `boundingClientRect` reads none and is the frequent call, so it sends the
    * empty string without serializing anything.
    *
@@ -3053,11 +2900,7 @@ export function createElementPapi(
   ): InvokeResult | Promise<InvokeResult> {
     let text = '';
     if (method !== 'boundingClientRect') {
-      try {
-        text = JSON.stringify(params ?? {}) ?? 'null';
-      } catch {
-        text = 'null';
-      }
+      text = JSON.stringify(params ?? {});
     }
     const answer = callElementMethod(nodeIdOf(handle), method, text);
     if (answer instanceof Promise) return answer;
@@ -3124,15 +2967,6 @@ export function createElementPapi(
    *   answers a bare code and no `data`.
    * - `getSelectedText`, a `text`'s: `{selectedText}`, one string field,
    *   `""` when nothing in the element is selected.
-   * - `getContent`, a `markdown`'s: `{content}`, one string field.
-   * - `getImages`, a `markdown`'s: `{images}`, the typings' shape (web-core
-   *   answers the bare array). The host writes the count and then each URL.
-   * - `getParseResult`, a `markdown`'s: `{id, result}`, the typings' and
-   *   native's shape (web-core answers the bare map), `result` an object from
-   *   each tag name asked to its `{start, end}` ranges. The host writes `id`,
-   *   the tag count, and per tag its name, its range count and two numbers
-   *   per range.
-   * - `getCharIndexByPoint`, a `markdown`'s: `{index}`.
    * - `getValue`, an `x-input`'s and an `x-textarea`'s: `{value,
    *   selectionStart, selectionEnd, isComposing}`, the typings' members, plus
    *   `selectionBegin`, web-core's name for the start (`XInput.ts`), so a
@@ -3214,33 +3048,6 @@ export function createElementPapi(
       }
       case 'getSelectedText':
         return { selectedText: fields[0] ?? '' };
-      case 'getContent':
-        return { content: fields[0] ?? '' };
-      case 'getImages': {
-        const count = Number(fields[0] ?? 0);
-        return { images: fields.slice(1, 1 + count) };
-      }
-      case 'getParseResult': {
-        const id = fields[0] ?? '';
-        const count = Number(fields[1] ?? 0);
-        const result: Record<string, { start: number; end: number }[]> = {};
-        let at = 2;
-        for (let tag = 0; tag < count; tag++) {
-          const name = fields[at] ?? '';
-          const ranges = Number(fields[at + 1] ?? 0);
-          const list = [];
-          for (let range = 0; range < ranges; range++) {
-            const start = Number(fields[at + 2 + range * 2]);
-            const end = Number(fields[at + 3 + range * 2]);
-            list.push({ start, end });
-          }
-          result[name] = list;
-          at += 2 + ranges * 2;
-        }
-        return { id, result };
-      }
-      case 'getCharIndexByPoint':
-        return { index: Number(fields[0]) };
       case 'startAnimate':
       case 'pauseAnimation':
       case 'resumeAnimation':
@@ -3318,8 +3125,8 @@ export function createElementPapi(
     element: unknown,
     operation: unknown,
     name: unknown,
-    keyframes: unknown,
-    options: unknown,
+    keyframes: Record<string, unknown>[],
+    options: Record<string, unknown> | undefined,
   ): undefined {
     const current = animations.get(name);
     switch (operation) {
@@ -3369,7 +3176,7 @@ export function createElementPapi(
       element,
       operation,
       name,
-      keyframes,
+      keyframes as Record<string, unknown>[],
       mapTimingOptions(options),
     );
   }
@@ -3485,10 +3292,6 @@ export function createElementPapi(
       // string handler is a background-thread name, supported by __AddEvent.
       return undefined;
     }
-    const signal = signalOption(options);
-    if (signal?.reason !== undefined) {
-      return undefined;
-    }
     const name = String(eventName).toLowerCase();
     const settings = (options ?? undefined) as
       | Record<string, unknown>
@@ -3504,12 +3307,6 @@ export function createElementPapi(
       removed: false,
     };
     list.push(registration);
-    if (signal !== undefined) {
-      registration.signal = signal;
-      registration.abort = () =>
-        dropListener(handle, name, phase, registration);
-      signal.algorithms.add(registration.abort);
-    }
     reconcile(handle, name);
     return undefined;
   }
@@ -3529,38 +3326,17 @@ export function createElementPapi(
       | Record<string, unknown>
       | undefined;
     const phase = settings?.['capture'] ? CAPTURE : BUBBLE;
-    const registration = listenersOf(handle)?.get(name)?.[phase].find(
-      (registration) => registration.callback === callback,
-    );
-    if (registration !== undefined) {
-      dropListener(handle, name, phase, registration);
-    }
-    return undefined;
-  }
-
-  /**
-   * Takes one registration out, by identity: what `removeEventListener` does
-   * once it has found it, and what its `signal` does when it aborts.
-   */
-  function dropListener(
-    handle: Handle,
-    name: string,
-    phase: typeof CAPTURE | typeof BUBBLE,
-    registration: Registration,
-  ): undefined {
     const list = listenersOf(handle)?.get(name)?.[phase];
-    const index = list === undefined ? -1 : list.indexOf(registration);
+    const index = list?.findIndex(
+      (registration) => registration.callback === callback,
+    ) ?? -1;
     if (list === undefined || index === -1) {
       return undefined;
     }
     // Marked as well as spliced, because a dispatch in progress iterates a
     // copy: the standard says a listener removed by an earlier one must not
     // run, and the copy alone cannot know that.
-    list.splice(index, 1);
-    registration.removed = true;
-    if (registration.abort !== undefined) {
-      registration.signal?.algorithms.delete(registration.abort);
-    }
+    list.splice(index, 1)[0]!.removed = true;
     reconcile(handle, name);
     return undefined;
   }
@@ -3582,9 +3358,7 @@ export function createElementPapi(
    * type included, which ReactLynx's per-slot updater relies on: it rewrites
    * the same binding on every render rather than removing and re-adding it.
    *
-   * A nullish handler clears both kinds. Anything else that is not nullish — a
-   * callable above all — is ignored outright, which is what web-core does
-   * with it.
+   * A nullish handler clears both kinds.
    *
    * `global-bindEvent` is filed in its own slot and listed in [`globalNodes`].
    * Its pass is not over the event path: every global registration for the
@@ -3607,18 +3381,11 @@ export function createElementPapi(
         maps[slot][STRING_HANDLER].delete(name);
         maps[slot][WORKLET_HANDLER].delete(name);
       }
-    } else if (typeof handler === 'string' || typeof handler === 'object') {
+    } else {
       const kind = typeof handler === 'string'
         ? STRING_HANDLER
         : WORKLET_HANDLER;
       handlersFor(handle)[slot][kind].set(name, { type, handler });
-    } else {
-      // Neither a handler name nor a worklet. web-core's `__AddEvent` matches
-      // none of its three branches on such a call and so does nothing at all
-      // — it does not file, and it does not clear what the name already held.
-      // A callable reaching here is native Lynx's Lepus handler; web-core has
-      // no main-thread place to run one and this runtime does not invent one.
-      return undefined;
     }
     reconcile(handle, name);
     return undefined;
@@ -3639,10 +3406,10 @@ export function createElementPapi(
     enqueueComponent: unknown,
     componentAtIndexes: unknown,
   ): undefined {
+    void componentAtIndexes;
     (list as Handle)[listCallbacksSymbol] = {
       componentAtIndex,
       enqueueComponent,
-      componentAtIndexes,
     };
     return undefined;
   }
@@ -3684,16 +3451,6 @@ export function createElementPapi(
     };
   }
 
-  function targetInfo(nodeId: number): TargetInfo {
-    const handle = handleOf(nodeId) ?? placeholderHandleOf(nodeId);
-    if (handle === undefined) {
-      throw new Error(
-        `no handle names element ${nodeId}: the element ownership graph and the tree disagree`,
-      );
-    }
-    return targetInfoForHandle(nodeId, handle);
-  }
-
   /**
    * One element's dataset as an event descriptor reports it: every `data-*`
    * attribute `__SetAttribute` wrote, under DOMStringMap's camelCased name,
@@ -3713,58 +3470,49 @@ export function createElementPapi(
    * component writes one on an element script created — and it keeps every
    * `data-*` value it writes ([`keepsAttributeString`]) in the order the
    * element acquired the attributes, so the kept values are the node's own:
-   * a primitive's string is the text it wrote, and only an object or a
-   * function — whose kept copy has lost whatever `toString` it had, or whose
-   * `toString` is script's to run — asks the host for that text.
+   * a primitive's string is the text it wrote, and only an object,
+   * whose kept copy has lost whatever `toString` it had, asks the host for that
+   * text.
    *
    * Returns `{}` immediately when the handle has had no `dataset` or `data-*`
    * attribute written (`datasetVersion === 0`), and otherwise builds fresh at
    * each use rather than caching, because web-core rebuilds the whole
    * descriptor per listener invocation and a listener that writes a `data-*`
    * attribute (or mutates `event.target.dataset`) must not leak into steps
-   * after it. A node whose handle is gone has no values left on this side;
-   * its attributes still answer from the host, the reflected ones among them,
-   * as strings.
+   * after it.
    */
   function datasetOf(
     nodeId: number,
-    handle: Handle | undefined = handleOf(nodeId),
+    handle: Handle,
   ): Record<string, unknown> {
-    if (handle !== undefined && (handle[datasetVersionSymbol] ?? 0) === 0) {
+    if ((handle[datasetVersionSymbol] ?? 0) === 0) {
       return {};
     }
-    const typed = handle?.[datasetSymbol];
+    const typed = handle[datasetSymbol];
     // Most elements have no typed dataset, and then nothing is reflected.
     let reflected: Set<string> | undefined;
     if (typed !== undefined && typed.size !== 0) {
       reflected = new Set(typed.keys().map(datasetAttributeName));
     }
     const attributeDataset: [string, unknown][] = [];
-    const names = handle === undefined
-      ? splitRecord(attributeNames(nodeId))
-      : handle[attributeValuesSymbol]?.keys() ?? [];
-    for (const name of names) {
+    for (const [name, kept] of handle[attributeValuesSymbol] ?? []) {
       if (
         !name.startsWith('data-') || /[A-Z]/.test(name)
         || reflected?.has(name) === true
       ) {
         continue;
       }
-      const kept = handle?.[attributeValuesSymbol]?.get(name);
       attributeDataset.push([
         name.slice(5).replace(
           /-([a-z])/g,
           (_, letter: string) => letter.toUpperCase(),
         ),
-        handle === undefined || typeof kept === 'object'
-          || typeof kept === 'function'
-          ? getAttribute(nodeId, name)
-          : String(kept),
+        typeof kept === 'object' ? getAttribute(nodeId, name) : String(kept),
       ]);
     }
     return {
       ...Object.fromEntries(attributeDataset),
-      ...(handle === undefined ? {} : __GetDataset(handle)),
+      ...__GetDataset(handle),
     };
   }
 
@@ -3835,11 +3583,8 @@ export function createElementPapi(
   }
 
   /**
-   * The members one `DETAIL_INPUT`, `DETAIL_COMPOSITION`, `DETAIL_FOCUS`,
-   * `DETAIL_CONTENT_VISIBILITY` or `DETAIL_ANIMATION` dispatch puts on its
-   * event: `InputEvent`'s
-   * `inputType`, `data` and `isComposing`; `CompositionEvent.data`;
-   * `FocusEvent.relatedTarget`, as the related element's descriptor or null;
+   * The members one `DETAIL_CONTENT_VISIBILITY` or `DETAIL_ANIMATION`
+   * dispatch puts on its event:
    * `ContentVisibilityAutoStateChangeEvent.skipped`; the `params` web-core
    * gives an animation or a transition event, whose `animation_type` is one
    * constant for both (native Lynx's tells a transition apart). Undefined for
@@ -3849,18 +3594,6 @@ export function createElementPapi(
     kind: number,
     values: unknown[],
   ): Partial<DispatchedEvent> | undefined {
-    if (kind === DETAIL_INPUT) {
-      return {
-        inputType: String(values[0]),
-        data: values[1] === null || values[1] === undefined
-          ? null
-          : String(values[1]),
-        isComposing: values[2] === true,
-      };
-    }
-    if (kind === DETAIL_COMPOSITION) {
-      return { data: String(values[0] ?? '') };
-    }
     if (kind === DETAIL_CONTENT_VISIBILITY) {
       return { skipped: values[0] === true };
     }
@@ -3873,15 +3606,6 @@ export function createElementPapi(
         },
       };
     }
-    if (kind === DETAIL_FOCUS) {
-      const related = values[0];
-      return {
-        relatedTarget:
-          typeof related === 'number' && handleOf(related) !== undefined
-            ? targetInfo(related)
-            : null,
-      };
-    }
     return undefined;
   }
 
@@ -3890,8 +3614,7 @@ export function createElementPapi(
    *
    * `DETAIL_EMPTY` spends none and is web-core's `error` detail exactly.
    * `DETAIL_KEY`'s values are the event's own members ([`keyMembers`]), and
-   * its `detail` is `{}` too; so are `DETAIL_INPUT`'s, `DETAIL_COMPOSITION`'s
-   * and `DETAIL_FOCUS`'s ([`editingMembers`]).
+   * its `detail` is `{}` too.
    * `DETAIL_EXPOSURE` spends none either: it is web-core's exposure detail,
    * read off `target` itself — the event's own target, which the host resolved
    * before it called, so its attributes answer — and is the only kind that
@@ -3908,8 +3631,7 @@ export function createElementPapi(
     target: number,
   ): EventDetail {
     if (
-      kind === DETAIL_EMPTY || kind === DETAIL_KEY || kind === DETAIL_INPUT
-      || kind === DETAIL_COMPOSITION || kind === DETAIL_FOCUS
+      kind === DETAIL_EMPTY || kind === DETAIL_KEY
       || kind === DETAIL_CONTENT_VISIBILITY
       || kind === DETAIL_ANIMATION
     ) {
@@ -3958,9 +3680,8 @@ export function createElementPapi(
    *
    * The two stop methods are destructured out rather than overwritten with
    * `undefined`, because the transport carries an `undefined`-valued key as one
-   * rather than dropping it — and the handles in `target`, `currentTarget` and
-   * a focus event's `relatedTarget` are replaced with the values that describe
-   * them. A touch event's three lists
+   * rather than dropping it — and the handles in `target` and `currentTarget`
+   * are replaced with the values that describe them. A touch event's three lists
    * are values already, so they cross with the rest. The copy itself is the
    * transport's, taken at send time: a new object here is only what keeps this
    * event's own later mutations, and the walk clearing `currentTarget`, out of
@@ -3972,15 +3693,11 @@ export function createElementPapi(
       stopImmediatePropagation: _stopImmediate,
       ...rest
     } = event;
-    const published: Record<string, unknown> = {
+    return {
       ...rest,
       target: backgroundTargetInfo(event.target),
       currentTarget: backgroundTargetInfo(event.currentTarget),
     };
-    if (event.relatedTarget !== undefined) {
-      published['relatedTarget'] = backgroundTargetInfo(event.relatedTarget);
-    }
-    return published;
   }
 
   /**
@@ -4148,16 +3865,9 @@ export function createElementPapi(
       );
       return undefined;
     }
-    if (typeof handler !== 'object' || handler === null) {
-      return undefined;
-    }
-    const worklet = handler as Record<string, unknown>;
-    if (worklet['type'] !== 'worklet') {
-      return undefined;
-    }
     const runWorklet = (scope as WorkletGlobal).runWorklet;
     if (typeof runWorklet === 'function') {
-      runWorklet(worklet['value'], [event]);
+      runWorklet((handler as { value: unknown }).value, [event]);
     }
     return undefined;
   }
@@ -4237,7 +3947,7 @@ export function createElementPapi(
         if (session.delivered) {
           event.target.dataset = datasetOf(
             session.targetNodeId,
-            session.targetHandle,
+            session.targetHandle!,
           );
         }
       } else {
@@ -4476,7 +4186,6 @@ export function createElementPapi(
     }
     const targetNodeId = firstTarget ?? NaN;
 
-    const stamp = Number(timestamp ?? 0);
     const detail = extras !== undefined
       ? layoutDetailOf(name, extras, targetNodeId)
       : kind === DETAIL_CLONED
@@ -4489,7 +4198,7 @@ export function createElementPapi(
         ? (null as unknown as DispatchedEvent['target'])
         : targetInfoForHandle(targetNodeId, firstTargetHandle),
       detail,
-      Number.isNaN(stamp) ? 0 : stamp,
+      Number(timestamp),
       state,
     );
     const lists = kind === DETAIL_POSITION
@@ -4656,10 +4365,10 @@ export function createElementPapi(
    * browser renders web-core's cells at its next frame.
    */
   function __FlushElementTree(
-    ...args: [element?: unknown, options?: unknown]
+    element?: unknown,
+    options?: unknown,
   ): undefined {
-    // Rest parameters keep the binding's arity at web-core's 0.
-    const [, options] = args;
+    void element;
     const flushOptions = options as
       | {
         pipelineOptions?: { pipelineID?: unknown };
