@@ -6,9 +6,11 @@ with the interface of `@lynx-js/web-core`'s `<lynx-view>`. The decode worker of
 compiled to WebAssembly (`src/`, over `web-core-engine`) reads the sections,
 computes style and layout, and sends UI ops. The page's code (`ts/`) applies them to plain HTML
 elements. The engine runs in one Worker of the page, with the main-thread script
-of every view. A card's background script is not run yet. Scrolling is decided on the page's
-thread, by TypeScript (`ts/scroll/machine/`), so that a drag does not wait for the
-Worker. The page itself loads no WebAssembly. The package is private and not published.
+of every view. What that script finds by name, the Element PAPI among it, is in the
+package `@lynx-js/web-core-wasm-builtins`. A card's background script is not run yet.
+Scrolling is decided on the page's thread, by TypeScript (`ts/scroll/machine/`), so that
+a drag does not wait for the Worker. The page itself loads no WebAssembly. The package
+is private and not published.
 
 A card's `tap` is the browser's `click`, as in web-core. Its `longpress`, which
 web-core does not have, is found on the page (`ts/runtime/long-press.ts`) and
@@ -69,6 +71,8 @@ cargo test -p web-core-wasm --all-features
 pnpm --filter @lynx-js/web-core-wasm test:type
 pnpm --filter @lynx-js/web-core-wasm test
 ```
+
+The built-ins have tests of their own in their package.
 
 The Rust tests read the cards of `@lynx-js/web-core-wasm-fixtures`, which the
 build compiles. `test` runs the Rstest tests in `tests/`, on Node. What needs a

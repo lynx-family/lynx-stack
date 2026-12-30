@@ -6,7 +6,7 @@
 //! relevant before and after the main thread reports an offset, the boxes of
 //! each `list-type`, what is sent of its cells, which of its unbuilt rows have
 //! a node, and where a list stands after a jump and in a fling. `settle` builds cells as the list
-//! protocol of `ts/builtins` does (`fillAround`).
+//! protocol of `web-core-wasm-builtins/src/element-papi.ts` does (`fillAround`).
 
 use web_core_engine::link::scroll::ScrollBehavior;
 use web_core_engine::link::{NodeId, Vector2D};

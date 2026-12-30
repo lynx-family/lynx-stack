@@ -772,7 +772,7 @@ edits of the call, is of one moment. The answers are the card's:
   where web-core's is the browser's; a call the engine accepts and the browser
   refuses is an `error` event. What a card sees differently from web-core:
   - `endDelay`, `iterationStart` and `composite` are not read
-    (`ts/builtins/element-papi.ts` does not send them); web-core's background thread hands
+    (`web-core-wasm-builtins/src/element-papi.ts` does not send them); web-core's background thread hands
     the card's options to the browser whole.
   - the animation belongs to the drawn element: on a node that is not drawn
     nothing runs, and a node that becomes `display: none` or leaves the page
@@ -1083,7 +1083,7 @@ edits of the call, is of one moment. The answers are the card's:
     rspack 2.3.7 and Vite 7.3.6, 2026-12-24). One that merged the glue into a
     chunk would give every instance the variables of the first.
   - A bundler that minifies must keep the names of functions and classes, as
-    `rsbuild.config.ts` does: `ts/builtins/abort.ts` defines `AbortController` and
+    `rsbuild.config.ts` does: `web-core-wasm-builtins/src/abort.ts` defines `AbortController` and
     `AbortSignal` of a card by the names of their classes.
   - The Worker's half of the inspector (`web-core-wasm-inspector.js` beside the
     Worker) is a dynamic import of the Worker's file, made for a page that uses the

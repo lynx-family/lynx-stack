@@ -6,7 +6,7 @@
 //! of `web-core-wasm-internal:host` need beyond the document the engine holds.
 //!
 //! The realm is the card's scope in the engine's Worker, running the built-ins of
-//! `ts/builtins`. Its host members are TypeScript functions over the wasm
+//! `web-core-wasm-builtins`. Its host members are TypeScript functions over the wasm
 //! `Engine`'s exports (`crate::binding`), each a thin wrapper over one `Document`
 //! call or one function of `web_core_engine::lynx::page::element`. What those
 //! exports need that is not the document lives here, in plain Rust
