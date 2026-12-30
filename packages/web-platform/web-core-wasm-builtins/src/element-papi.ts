@@ -2279,10 +2279,12 @@ export function createElementPapi(scope: object, host: ElementHost) {
   ): string | undefined {
     switch (name) {
       case 'markdown-style':
-      case 'markdownStyle':
-        return ['x-markdown', 'markdown'].includes(tagName(nodeId))
+      case 'markdownStyle': {
+        const tag = tagName(nodeId);
+        return tag === 'x-markdown' || tag === 'markdown'
           ? 'markdown-style'
           : undefined;
+      }
       case 'data':
       case 'global-props':
         return tagName(nodeId) === 'frame' ? name : undefined;
