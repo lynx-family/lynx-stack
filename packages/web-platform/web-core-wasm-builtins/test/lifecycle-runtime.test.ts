@@ -76,7 +76,6 @@ const native = {
     loadModuleSync(url, parameters),
   // Every container is held: nothing here is fetched or waited for.
   fetchResource: (url: string) => fetchResource(url),
-  markLoadTiming: rstest.fn(() => false),
 } as unknown as WebCoreWasmNative;
 
 /** What each runtime of this suite is made over. */

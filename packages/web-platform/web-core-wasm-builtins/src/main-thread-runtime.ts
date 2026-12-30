@@ -84,7 +84,6 @@ export function createMainThreadRuntime(
     reportScriptError,
     switchExposure,
     setSourceMapRelease,
-    markLoadTiming,
     background,
     cancelAnimationFrame,
     requestAnimationFrame,
@@ -282,8 +281,6 @@ export function createMainThreadRuntime(
   }
 
   function __WebCoreWasmRenderPage(data: unknown) {
-    // The load's `mtsRenderStart`: the realm's next flush ends its load.
-    markLoadTiming('mtsRenderStart');
     tellCard('__RenderPage', 'renderPage', [data]);
   }
 
