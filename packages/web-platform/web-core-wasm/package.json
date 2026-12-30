@@ -40,7 +40,6 @@
     "check:cdp": "node scripts/cdp-check.ts",
     "check:engine-worker": "node scripts/engine-worker-check.ts",
     "check:exported-animations": "node scripts/exported-animations-check.ts",
-    "check:gesture": "node scripts/gesture-check.ts",
     "check:lynx-view": "node scripts/lynx-view-check.ts",
     "check:picture": "node scripts/picture-check.ts",
     "check:pointer-state": "node scripts/pointer-state-check.ts",

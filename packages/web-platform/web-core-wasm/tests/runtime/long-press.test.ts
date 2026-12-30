@@ -5,7 +5,8 @@
 // The long presses of `ts/runtime/long-press.ts` with a fake timer, over event
 // targets that stand in for a view's shadow root and the document. A
 // `pointerdown` in the view is heard by the document first, as a browser's
-// capture phase has it. Real input is in `scripts/gesture-check.ts`.
+// capture phase has it. Real input is in `web-core-wasm/gesture.spec.ts` of
+// `web-core-e2e`.
 
 import { beforeEach, describe, expect, it, rstest } from '@rstest/core';
 
