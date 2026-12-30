@@ -89,6 +89,11 @@ interface Registration {
   removed: boolean;
 }
 type ListenerLists = Map<string, [Registration[], Registration[]]>;
+/** What `__AddEventListener` reads of its options. */
+type ListenerOptions =
+  | { capture?: unknown; once?: unknown }
+  | null
+  | undefined;
 
 /**
  * The `type` strings `__AddEvent` has to recognize, lowercased the way
@@ -196,7 +201,6 @@ interface ListCallbacks {
  * in web-core, an object is the card's own and not a copy of it.
  */
 const datasetSymbol = Symbol('dataset');
-const datasetVersionSymbol = Symbol('datasetVersion');
 const idSymbol = Symbol('id');
 /** The text of the attributes [`keepsAttribute`] names. */
 const attributeValuesSymbol = Symbol('attributeValues');
@@ -257,7 +261,6 @@ interface Handle {
   [kindsSymbol]?: Map<string, number>;
   [listCallbacksSymbol]?: ListCallbacks;
   [datasetSymbol]?: Map<string, unknown>;
-  [datasetVersionSymbol]?: number;
   [idSymbol]: string | null;
   [attributeValuesSymbol]?: Map<string, string>;
   [ownedChildrenSymbol]?: OwnedChildren;
@@ -267,14 +270,6 @@ interface Handle {
   [placeholderCountSymbol]?: number;
   [lazyCellsSymbol]?: true | undefined;
   [unansweredSymbol]?: true | undefined;
-}
-
-function listenersOf(handle: Handle): ListenerLists | undefined {
-  return handle[listenersSymbol];
-}
-
-function handlersOf(handle: Handle): HandlerMaps | undefined {
-  return handle[handlersSymbol];
 }
 
 /**
@@ -522,14 +517,6 @@ interface InvokeResult {
   data: unknown;
 }
 
-/** `callback` for a result that may be a promise: it runs, once, when that settles. */
-function whenSettled(callback: (result: InvokeResult) => void) {
-  return (result: InvokeResult | Promise<InvokeResult>): void => {
-    if (result instanceof Promise) void result.then(callback);
-    else callback(result);
-  };
-}
-
 /**
  * The `{boundingRect, boxes}` of `getTextBoundingRect` and
  * `setTextSelection` from their leading fields — the box count, then
@@ -538,12 +525,12 @@ function whenSettled(callback: (result: InvokeResult) => void) {
  * it (`LynxUIText.m:867-887`), so one box is its own union.
  */
 function textBoxes(fields: string[]) {
-  const count = Number(fields[0] ?? 0);
+  const count = Number(fields[0]);
   const boxes = [];
   for (let box = 0; box < count; box++) {
-    const [left = 0, top = 0, width = 0, height = 0] = fields
+    const [left, top, width, height] = fields
       .slice(1 + box * 4, 5 + box * 4)
-      .map(Number);
+      .map(Number) as [number, number, number, number];
     boxes.push({
       left,
       top,
@@ -570,7 +557,7 @@ function textBoxes(fields: string[]) {
     };
   }
   return {
-    boundingRect: { ...boundingRect },
+    boundingRect,
     boxes,
     rest: fields.slice(1 + count * 4),
   };
@@ -592,34 +579,6 @@ type EffectTimingArguments = [
   fill: string,
   easing: string,
 ];
-
-/**
- * The six members the host reads of `Element.animate()`'s `options`, a
- * `KeyframeAnimationOptions` dictionary, with the standard's defaults.
- * A `duration` string other than `"auto"` is NaN, which the host refuses as
- * web-animations-1 does; `id`, `endDelay`, `iterationStart`, `composite` and
- * anything else the dictionary carries are not read.
- */
-function effectTimingArguments(
-  options: Record<string, unknown> = {},
-): EffectTimingArguments {
-  const {
-    duration = 0,
-    delay = 0,
-    iterations = 1,
-    direction = 'normal',
-    fill = 'auto',
-    easing = 'linear',
-  } = options;
-  return [
-    duration === 'auto' ? 0 : typeof duration === 'number' ? duration : NaN,
-    Number(delay),
-    Number(iterations),
-    String(direction),
-    String(fill),
-    String(easing),
-  ];
-}
 
 /**
  * The keyframes of a property-indexed object (`{opacity: [0, 1]}`), as
@@ -679,29 +638,29 @@ function keyframeArguments(
 }
 
 /**
- * web-core's `mapTimingOptions`: the main-thread PAPI reads the CSS-shaped
- * names `iterationCount`, `fillMode` and `timingFunction`, and passes
- * `duration`, `delay` and `direction` through, before `Element.animate()`
- * sees them. Every other name, `iterations` and `easing` among them, is not
- * read, as web-core reads none.
+ * The timing the host reads, from the `options` of `__ElementAnimate`: the names
+ * web-core's `mapTimingOptions` reads, the CSS-shaped `iterationCount`, `fillMode`
+ * and `timingFunction` with `duration`, `delay` and `direction`, over the defaults
+ * of `Element.animate()`. Every other name, `iterations` and `easing` among them,
+ * is not read, as web-core reads none. A number that is none is NaN, which the
+ * host refuses as web-animations-1 does.
  */
-function mapTimingOptions(
-  options: unknown,
-): Record<string, unknown> | undefined {
-  if (!options) return undefined;
-  const source = options as Record<string, unknown>;
-  const result: Record<string, unknown> = {};
-  if ('duration' in source) result['duration'] = Number(source['duration']);
-  if ('delay' in source) result['delay'] = Number(source['delay']);
-  if ('direction' in source) result['direction'] = source['direction'];
-  if ('iterationCount' in source) {
-    result['iterations'] = source['iterationCount'] === 'infinite'
+function effectTimingArguments(options: unknown): EffectTimingArguments {
+  const source = (options || {}) as Record<string, unknown>;
+  const { direction = 'normal', fillMode = 'auto', timingFunction = 'linear' } =
+    source;
+  const numberOf = (name: string, absent: number) =>
+    name in source ? Number(source[name]) : absent;
+  return [
+    numberOf('duration', 0),
+    numberOf('delay', 0),
+    source['iterationCount'] === 'infinite'
       ? Infinity
-      : Number(source['iterationCount']);
-  }
-  if ('fillMode' in source) result['fill'] = source['fillMode'];
-  if ('timingFunction' in source) result['easing'] = source['timingFunction'];
-  return result;
+      : numberOf('iterationCount', 1),
+    String(direction),
+    String(fillMode),
+    String(timingFunction),
+  ];
 }
 
 /**
@@ -726,19 +685,6 @@ function isCatchType(type: string): boolean {
 }
 
 /**
- * One element's four handler maps — two kinds in each of two slots — created
- * on demand.
- */
-function handlersFor(handle: Handle): HandlerMaps {
-  let maps = handlersOf(handle);
-  if (maps === undefined) {
-    maps = [[new Map(), new Map()], [new Map(), new Map()]];
-    handle[handlersSymbol] = maps;
-  }
-  return maps;
-}
-
-/**
  * The kinds of everything registered on this handle for `name`, as the
  * host's listener table takes them: the closures of either pass, and the
  * handlers of both kinds in both `__AddEvent` slots, each by its form. `0`
@@ -746,12 +692,12 @@ function handlersFor(handle: Handle): HandlerMaps {
  */
 function kindsOf(handle: Handle, name: string): number {
   let kinds = 0;
-  const lists = listenersOf(handle)?.get(name);
+  const lists = handle[listenersSymbol]?.get(name);
   if (lists !== undefined) {
     if (lists[BUBBLE].length > 0) kinds |= KIND_BUBBLE;
     if (lists[CAPTURE].length > 0) kinds |= KIND_CAPTURE;
   }
-  const maps = handlersOf(handle);
+  const maps = handle[handlersSymbol];
   if (maps !== undefined) {
     for (const kind of maps[STATIC]) {
       const filed = kind.get(name);
@@ -784,26 +730,6 @@ interface OpenDispatch {
   targetNodeId: number;
   targetHandle: Handle;
   delivered: boolean;
-}
-
-/**
- * The listener lists for one element and event name, created on demand.
- */
-function listsFor(
-  handle: Handle,
-  name: string,
-): [Registration[], Registration[]] {
-  let byName = listenersOf(handle);
-  if (byName === undefined) {
-    byName = new Map();
-    handle[listenersSymbol] = byName;
-  }
-  let lists = byName.get(name);
-  if (lists === undefined) {
-    lists = [[], []];
-    byName.set(name, lists);
-  }
-  return lists;
 }
 
 /** How an event names one element ([`targetInfoForHandle`]). */
@@ -1572,10 +1498,6 @@ export function createElementPapi(
   /**
    * The live handle for a node id, or undefined once its handle is gone.
    *
-   * A swept-but-not-yet-finalized handle leaves a dead `WeakRef` behind, so
-   * the entry is dropped on the way past rather than waiting for the cleanup
-   * job that will release the element too.
-   *
    * Undefined is an answer only where a node genuinely has nothing to say: a
    * path node with no handle is skipped, since its listeners lived on the
    * handle and went with it. Where a handle is *required* — the target and
@@ -1586,15 +1508,7 @@ export function createElementPapi(
    * names.
    */
   function handleOf(nodeId: number): Handle | undefined {
-    const reference = handlesByNodeId.get(nodeId);
-    if (reference === undefined) {
-      return undefined;
-    }
-    const handle = reference.deref();
-    if (handle === undefined) {
-      handlesByNodeId.delete(nodeId);
-    }
-    return handle;
+    return handlesByNodeId.get(nodeId)?.deref();
   }
 
   /**
@@ -1606,12 +1520,9 @@ export function createElementPapi(
    * script and cannot be connected, so nothing this file files under it would
    * ever be read again.
    */
-  function ownerOf(handle: unknown): Handle | undefined {
-    const owner = (handle as Handle)[ownerSymbol];
-    if (owner === undefined) {
-      return undefined;
-    }
-    return handleOf(owner);
+  function ownerOf(handle: Handle): Handle | undefined {
+    const owner = handle[ownerSymbol];
+    return owner === undefined ? undefined : handleOf(owner);
   }
 
   /**
@@ -1619,17 +1530,9 @@ export function createElementPapi(
    */
   function disown(handle: unknown): undefined {
     const slots = handle as Handle;
-    const owner = slots[ownerSymbol];
-    if (owner === undefined) {
-      return undefined;
-    }
+    // An owner whose handle is gone took its child set with it.
+    ownerOf(slots)?.[ownedChildrenSymbol]?.delete(slots);
     slots[ownerSymbol] = undefined;
-    const parent = handleOf(owner);
-    if (parent === undefined) {
-      // Its handle is already gone, and its child set with it.
-      return undefined;
-    }
-    parent[ownedChildrenSymbol]?.delete(slots);
     return undefined;
   }
 
@@ -1641,12 +1544,7 @@ export function createElementPapi(
   function adopt(parent: unknown, child: unknown): undefined {
     disown(child);
     const slots = parent as Handle;
-    let owned = slots[ownedChildrenSymbol];
-    if (owned === undefined) {
-      owned = new Set();
-      slots[ownedChildrenSymbol] = owned;
-    }
-    owned.add(child as Handle);
+    (slots[ownedChildrenSymbol] ??= new Set()).add(child as Handle);
     (child as Handle)[ownerSymbol] = nodeIdOf(parent);
     return undefined;
   }
@@ -1669,12 +1567,7 @@ export function createElementPapi(
     return undefined;
   }
 
-  function __CreatePage(
-    componentID?: unknown,
-    componentCSSID?: unknown,
-  ): object {
-    void componentID;
-    void componentCSSID;
+  function __CreatePage(): object {
     // The document's permanent `page`, minted on the first call; every call
     // still marks it, as the host's `createPage` does. It is never registered
     // for collection, and so never dropped. It is still indexed, because an
@@ -1687,21 +1580,13 @@ export function createElementPapi(
     return pageHandle;
   }
 
-  function __CreateElement(
-    tag: unknown,
-    parentComponentUniqueID: unknown,
-  ): object {
-    void parentComponentUniqueID;
-    return createHandle(createElement(tag as string));
-  }
-
   /**
-   * `parentComponentUniqueID` is unused, here and in every other creator. web-core
+   * The unique id of the parent component, the last argument here and the first of
+   * every other creator, is not read. web-core
    * gives an element the css id of the component it names; ReactLynx creates the
    * page with css id 0 and marks scoped elements with `__SetCSSId`.
    */
-  function createTag(tag: string, parentComponentUniqueID: unknown): object {
-    void parentComponentUniqueID;
+  function __CreateElement(tag: string): object {
     return createHandle(createElement(tag));
   }
 
@@ -1709,32 +1594,32 @@ export function createElementPapi(
    * A `frame` element. The nested view that draws it renders the card its `src`
    * names.
    */
-  function __CreateFrame(parentComponentUniqueID: unknown): object {
-    return createTag('frame', parentComponentUniqueID);
+  function __CreateFrame(): object {
+    return createHandle(createElement('frame'));
   }
 
-  function __CreateWrapperElement(parentComponentUniqueID: unknown) {
-    return createTag('wrapper', parentComponentUniqueID);
+  function __CreateWrapperElement(): object {
+    return createHandle(createElement('wrapper'));
   }
 
-  function __CreateText(parentComponentUniqueID: unknown) {
-    return createTag('text', parentComponentUniqueID);
+  function __CreateText(): object {
+    return createHandle(createElement('text'));
   }
 
-  function __CreateImage(parentComponentUniqueID: unknown) {
-    return createTag('image', parentComponentUniqueID);
+  function __CreateImage(): object {
+    return createHandle(createElement('image'));
   }
 
-  function __CreateView(parentComponentUniqueID: unknown) {
-    return createTag('view', parentComponentUniqueID);
+  function __CreateView(): object {
+    return createHandle(createElement('view'));
   }
 
-  function __CreateScrollView(parentComponentUniqueID: unknown) {
-    return createTag('scroll-view', parentComponentUniqueID);
+  function __CreateScrollView(): object {
+    return createHandle(createElement('scroll-view'));
   }
 
-  function __CreateRawText(text: unknown): object {
-    return createHandle(createRawText(text as string));
+  function __CreateRawText(text: string): object {
+    return createHandle(createRawText(text));
   }
 
   /**
@@ -1745,15 +1630,10 @@ export function createElementPapi(
    * `componentAtIndexes` callback, are not read, as in web-core.
    */
   function __CreateList(
-    parentComponentUniqueID: unknown,
+    _parentComponentUniqueID: unknown,
     componentAtIndex: unknown,
     enqueueComponent: unknown,
-    info?: unknown,
-    componentAtIndexes?: unknown,
   ): object {
-    void parentComponentUniqueID;
-    void info;
-    void componentAtIndexes;
     const handle = createHandle(createElement('list'));
     handle[listCallbacksSymbol] = {
       componentAtIndex,
@@ -1787,8 +1667,7 @@ export function createElementPapi(
     return child as object;
   }
 
-  function __RemoveElement(parent: unknown, child: unknown): object {
-    void parent;
+  function __RemoveElement(_parent: unknown, child: unknown): object {
     removeElement(nodeIdOf(child));
     disown(child);
     return child as object;
@@ -1887,7 +1766,7 @@ export function createElementPapi(
     // different tree. A live owner is always the real parent — the only way an
     // element leaves one without a mutation saying so is that parent being
     // freed, which takes its handle with it.
-    const owner = ownerOf(oldElement);
+    const owner = ownerOf(oldElement as Handle);
     replaceElement(nodeIdOf(newElement), nodeIdOf(oldElement));
     if (owner !== undefined) {
       adopt(owner, newElement);
@@ -2052,8 +1931,9 @@ export function createElementPapi(
    * attribute, which is what a `[data-<key>]` selector matches — in a
    * `SelectorQuery`, in `__QuerySelector` and in a stylesheet.
    *
-   * No host call for a primitive with the text the store already has: ReactLynx's spread
-   * update hands `__SetDataset` the whole dataset on every update, and an
+   * No host call for a primitive with the text the store already has:
+   * ReactLynx's spread update hands `__SetDataset` the whole dataset on every
+   * update, and an
    * attribute write records a style invalidation whether or not the value
    * moved. An object is written again, since the card may have changed it. A
    * `data-*` attribute `__SetAttribute` wrote under the same name in between is
@@ -2090,18 +1970,10 @@ export function createElementPapi(
    * a key absent from `dataset` keeps its value and its attribute.
    */
   function __SetDataset(element: unknown, dataset: unknown) {
-    if (dataset !== null && typeof dataset === 'object') {
-      const values = (element as Handle)[datasetSymbol] ??= new Map();
-      const nodeId = nodeIdOf(element);
-      let changed = false;
-      for (const [key, value] of Object.entries(dataset)) {
-        setDatasetValue(nodeId, values, key, value);
-        changed = true;
-      }
-      if (changed) {
-        const handle = element as Handle;
-        handle[datasetVersionSymbol] = (handle[datasetVersionSymbol] ?? 0) + 1;
-      }
+    const handle = element as Handle;
+    const values = handle[datasetSymbol] ??= new Map();
+    for (const [key, value] of Object.entries(dataset ?? {})) {
+      setDatasetValue(nodeIdOf(handle), values, key, value);
     }
   }
 
@@ -2113,7 +1985,6 @@ export function createElementPapi(
     const handle = element as Handle;
     const values = handle[datasetSymbol] ??= new Map();
     setDatasetValue(nodeIdOf(handle), values, String(key), value);
-    handle[datasetVersionSymbol] = (handle[datasetVersionSymbol] ?? 0) + 1;
   }
 
   /**
@@ -2149,9 +2020,7 @@ export function createElementPapi(
     // — observable, and what web-core's complete-record setter does.
     const args: unknown[] = [nodeId];
     const record = value as Record<string, unknown>;
-    for (const key in record) {
-      if (!Object.hasOwn(record, key)) continue;
-      const declaration = record[key];
+    for (const [key, declaration] of Object.entries(record)) {
       if (declaration === null || declaration === undefined) {
         continue;
       }
@@ -2211,7 +2080,7 @@ export function createElementPapi(
    * (`web-core/src/main_thread/client/element_apis/style_apis.rs:16-52`); the
    * id is an `i32` there, so it goes through the same `ToInt32` here.
    *
-   * `entryName` is ignored. web-core writes it to `l-e-name`, which only its
+   * The third argument, an entry name, is not read. web-core writes it to `l-e-name`, which only its
    * entry-name guard reads; that guard separates a lazy bundle's own
    * `StyleInfo` from its host card's, and here a lazy bundle's `StyleInfo`
    * applies to the whole page, as in native Lynx.
@@ -2219,9 +2088,7 @@ export function createElementPapi(
   function __SetCSSId(
     elements: unknown,
     cssId: unknown,
-    entryName?: unknown,
   ): undefined {
-    void entryName;
     const list = elements as unknown[];
     if (list.length === 0) {
       return undefined;
@@ -2917,11 +2784,7 @@ export function createElementPapi(
     }
     if (key === 'id') {
       (element as Handle)[idSymbol] = written;
-    } else if (key.startsWith('data-') && !/[A-Z]/.test(key)) {
-      const handle = element as Handle;
-      handle[datasetVersionSymbol] = (handle[datasetVersionSymbol] ?? 0) + 1;
-    }
-    if (key === EXPOSURE_ID) {
+    } else if (key === EXPOSURE_ID) {
       syncExposureListener(element as Handle);
     }
     return undefined;
@@ -3055,7 +2918,12 @@ export function createElementPapi(
   ): unknown {
     switch (method) {
       case 'boundingClientRect': {
-        const [left = 0, top = 0, width = 0, height = 0] = fields.map(Number);
+        const [left, top, width, height] = fields.map(Number) as [
+          number,
+          number,
+          number,
+          number,
+        ];
         return {
           id: handle[idSymbol] ?? '',
           dataset: __GetDataset(handle),
@@ -3086,10 +2954,10 @@ export function createElementPapi(
         return { scrollTop, scrollLeft, scrollHeight, scrollWidth };
       }
       case 'getVisibleCells': {
-        const count = Number(fields[0] ?? 0);
+        const count = Number(fields[0]);
         const cells = [];
         for (let cell = 0; cell < count; cell++) {
-          const [id = '', itemKey = '', ...numbers] = fields.slice(
+          const [id, itemKey, ...numbers] = fields.slice(
             1 + cell * 7,
             8 + cell * 7,
           );
@@ -3105,7 +2973,7 @@ export function createElementPapi(
       case 'setTextSelection': {
         const { boundingRect, boxes, rest } = textBoxes(fields);
         const handles = [0, 1].map((handle) => {
-          const [x = 0, y = 0, radius = 0] = rest.slice(
+          const [x, y, radius] = rest.slice(
             handle * 3,
             handle * 3 + 3,
           ).map(Number);
@@ -3114,17 +2982,17 @@ export function createElementPapi(
         return { boundingRect, boxes, handles };
       }
       case 'getSelectedText':
-        return { selectedText: fields[0] ?? '' };
+        return { selectedText: fields[0] };
       case 'startAnimate':
       case 'pauseAnimation':
       case 'resumeAnimation':
       case 'stopAnimation':
-        return fields[0] ?? '';
+        return fields[0];
       case 'play':
       case 'pause':
         return { success: fields[0] === '1' };
       case 'getValue': {
-        const [value = '', start = '0', end = '0', composing = '0'] = fields;
+        const [value, start, end, composing] = fields;
         const selectionStart = Number(start);
         return {
           value,
@@ -3159,9 +3027,9 @@ export function createElementPapi(
     params: unknown,
     callback: (result: InvokeResult) => void,
   ): undefined {
-    whenSettled(callback)(
-      invokeUIMethod(element as Handle, String(method), params),
-    );
+    const result = invokeUIMethod(element as Handle, String(method), params);
+    if (result instanceof Promise) void result.then(callback);
+    else callback(result);
     return undefined;
   }
 
@@ -3173,8 +3041,9 @@ export function createElementPapi(
   const mainThreadAnimations = new Map<unknown, number>();
 
   /**
-   * The one main-thread element animation operation, which `__ElementAnimate`
-   * runs over its table: web-core's `__ElementAnimate` (`createElementAPI.ts`). START cancels the
+   * web-core's `__ElementAnimate` (`createElementAPI.ts`), as ReactLynx's worklet
+   * `Animation` calls it: `args` is `[operation, name, keyframes?, options?]`.
+   * START cancels the
    * animation the name already files and starts a new one,
    * `Element.animate(keyframes, options)` on the document timeline; PLAY,
    * PAUSE, CANCEL and FINISH act on the one the name files, and CANCEL and
@@ -3187,14 +3056,14 @@ export function createElementPapi(
    * finishing an animation that repeats forever. Nothing here waits or
    * flushes; the animation starts at the next style flush.
    */
-  function elementAnimate(
-    animations: Map<unknown, number>,
-    element: unknown,
-    operation: unknown,
-    name: unknown,
-    keyframes: Parameters<typeof keyframeArguments>[0] | null,
-    options: Record<string, unknown> | undefined,
-  ): undefined {
+  function __ElementAnimate(element: unknown, args: unknown): undefined {
+    const [operation, name, keyframes, options] = args as [
+      number,
+      unknown,
+      Parameters<typeof keyframeArguments>[0] | null,
+      unknown,
+    ];
+    const animations = mainThreadAnimations;
     const current = animations.get(name);
     switch (operation) {
       case ANIMATION_START: {
@@ -3232,36 +3101,14 @@ export function createElementPapi(
   }
 
   /**
-   * The main-thread element animation PAPI, as ReactLynx's worklet
-   * `Animation` calls it: `args` is `[operation, name, keyframes?, options?]`,
-   * `options` in web-core's main-thread vocabulary (`mapTimingOptions`).
-   */
-  function __ElementAnimate(element: unknown, args: unknown): undefined {
-    const [operation, name, keyframes, options] = args as unknown[];
-    return elementAnimate(
-      mainThreadAnimations,
-      element,
-      operation,
-      name,
-      keyframes as Record<string, unknown> | undefined,
-      mapTimingOptions(options),
-    );
-  }
-
-  /**
    * Takes one node out of a name's global-bind registry, dropping the name's
    * entry with its last member so the registry holds only names something is
    * registered for.
    */
   function forgetGlobalNode(name: string, nodeId: number): undefined {
     const nodes = globalNodes.get(name);
-    if (nodes === undefined) {
-      return undefined;
-    }
-    nodes.delete(nodeId);
-    if (nodes.size === 0) {
-      globalNodes.delete(name);
-    }
+    nodes?.delete(nodeId);
+    if (nodes?.size === 0) globalNodes.delete(name);
     return undefined;
   }
 
@@ -3343,7 +3190,7 @@ export function createElementPapi(
     handle: Handle,
     eventName: unknown,
     callback: unknown,
-    options: unknown,
+    options: ListenerOptions,
   ): undefined {
     if (typeof callback !== 'function') {
       // web-core ignores a non-callable under the default closure type; a
@@ -3351,20 +3198,18 @@ export function createElementPapi(
       return undefined;
     }
     const name = String(eventName).toLowerCase();
-    const settings = (options ?? undefined) as
-      | Record<string, unknown>
-      | undefined;
-    const phase = settings?.['capture'] ? CAPTURE : BUBBLE;
-    const list = listsFor(handle, name)[phase];
+    const phase = options?.capture ? CAPTURE : BUBBLE;
+    const byName = handle[listenersSymbol] ??= new Map();
+    let lists = byName.get(name);
+    if (lists === undefined) {
+      lists = [[], []];
+      byName.set(name, lists);
+    }
+    const list = lists[phase];
     if (list.some((registration) => registration.callback === callback)) {
       return undefined;
     }
-    const registration: Registration = {
-      callback,
-      once: Boolean(settings?.['once']),
-      removed: false,
-    };
-    list.push(registration);
+    list.push({ callback, once: Boolean(options?.once), removed: false });
     reconcile(handle, name);
     return undefined;
   }
@@ -3377,14 +3222,11 @@ export function createElementPapi(
     handle: Handle,
     eventName: unknown,
     callback: unknown,
-    options: unknown,
+    options: ListenerOptions,
   ): undefined {
     const name = String(eventName).toLowerCase();
-    const settings = (options ?? undefined) as
-      | Record<string, unknown>
-      | undefined;
-    const phase = settings?.['capture'] ? CAPTURE : BUBBLE;
-    const list = listenersOf(handle)?.get(name)?.[phase];
+    const phase = options?.capture ? CAPTURE : BUBBLE;
+    const list = handle[listenersSymbol]?.get(name)?.[phase];
     const index = list?.findIndex(
       (registration) => registration.callback === callback,
     ) ?? -1;
@@ -3435,16 +3277,18 @@ export function createElementPapi(
     const name = String(eventName).toLowerCase();
     const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
     if (handler === null || handler === undefined) {
-      const maps = handlersOf(handle);
-      if (maps !== undefined) {
-        maps[slot][STRING_HANDLER].delete(name);
-        maps[slot][WORKLET_HANDLER].delete(name);
+      for (const kind of handle[handlersSymbol]?.[slot] ?? []) {
+        kind.delete(name);
       }
     } else if (typeof handler === 'string' || typeof handler === 'object') {
       const kind = typeof handler === 'string'
         ? STRING_HANDLER
         : WORKLET_HANDLER;
-      handlersFor(handle)[slot][kind].set(name, { type, handler });
+      const maps = handle[handlersSymbol] ??= [
+        [new Map(), new Map()],
+        [new Map(), new Map()],
+      ];
+      maps[slot][kind].set(name, { type, handler });
     } else {
       return undefined;
     }
@@ -3465,9 +3309,8 @@ export function createElementPapi(
   ): unknown {
     const type = String(eventType).toLowerCase();
     const slot = type === GLOBAL_BIND ? GLOBAL : STATIC;
-    const filed = handlersOf(element as Handle)?.[slot][STRING_HANDLER].get(
-      String(eventName).toLowerCase(),
-    );
+    const filed = (element as Handle)[handlersSymbol]?.[slot][STRING_HANDLER]
+      .get(String(eventName).toLowerCase());
     return filed?.type === type ? filed.handler : undefined;
   }
 
@@ -3478,7 +3321,7 @@ export function createElementPapi(
   function __GetEvents(
     element: unknown,
   ): { type: string; name: string; function: unknown }[] {
-    return (handlersOf(element as Handle) ?? []).flatMap((slot) =>
+    return ((element as Handle)[handlersSymbol] ?? []).flatMap((slot) =>
       slot.flatMap((kind) =>
         Array.from(
           kind,
@@ -3512,9 +3355,7 @@ export function createElementPapi(
     list: unknown,
     componentAtIndex: unknown,
     enqueueComponent: unknown,
-    componentAtIndexes: unknown,
   ): undefined {
-    void componentAtIndexes;
     (list as Handle)[listCallbacksSymbol] = {
       componentAtIndex,
       enqueueComponent,
@@ -3579,28 +3420,23 @@ export function createElementPapi(
    * `data-*` value it writes ([`keepsAttribute`]) in the order the
    * element acquired the attributes.
    *
-   * Returns `{}` immediately when the handle has had no `dataset` or `data-*`
-   * attribute written (`datasetVersion === 0`), and otherwise builds fresh at
-   * each use rather than caching, because web-core rebuilds the whole
+   * Built at each use and not kept, because web-core rebuilds the whole
    * descriptor per listener invocation and a listener that writes a `data-*`
    * attribute (or mutates `event.target.dataset`) must not leak into steps
    * after it.
    */
   function datasetOf(handle: Handle): Record<string, unknown> {
-    if ((handle[datasetVersionSymbol] ?? 0) === 0) {
-      return {};
-    }
-    const typed = handle[datasetSymbol];
-    // Most elements have no typed dataset, and then nothing is reflected.
-    let reflected: Set<string> | undefined;
-    if (typed !== undefined && typed.size !== 0) {
-      reflected = new Set(typed.keys().map(datasetAttributeName));
-    }
+    const attributes = handle[attributeValuesSymbol];
+    // Most elements have no such attribute.
+    if (attributes === undefined) return __GetDataset(handle);
+    const reflected = new Set(
+      handle[datasetSymbol]?.keys().map(datasetAttributeName),
+    );
     const attributeDataset: [string, unknown][] = [];
-    for (const [name, kept] of handle[attributeValuesSymbol] ?? []) {
+    for (const [name, kept] of attributes) {
       if (
         !name.startsWith('data-') || /[A-Z]/.test(name)
-        || reflected?.has(name) === true
+        || reflected.has(name)
       ) {
         continue;
       }
@@ -4187,7 +4023,7 @@ export function createElementPapi(
     element: unknown,
     eventName: unknown,
     callback: unknown,
-    options?: unknown,
+    options?: ListenerOptions,
   ): undefined {
     return addListener(element as Handle, eventName, callback, options);
   }
@@ -4196,7 +4032,7 @@ export function createElementPapi(
     element: unknown,
     eventName: unknown,
     callback: unknown,
-    options?: unknown,
+    options?: ListenerOptions,
   ): undefined {
     return removeListener(element as Handle, eventName, callback, options);
   }
@@ -4258,16 +4094,13 @@ export function createElementPapi(
   /**
    * The first match of `selector` under `element`, or undefined.
    *
-   * `params` — web-core's `{ onlyCurrentComponent? }` — is accepted and
-   * ignored, as web-core ignores it: it scopes the query to the element's own
+   * A third argument, web-core's `{ onlyCurrentComponent? }`, is not read, as web-core ignores it: it scopes the query to the element's own
    * component, and no component PAPI creates a non-page component yet.
    */
   function __QuerySelector(
     element: unknown,
     selector: unknown,
-    params?: unknown,
   ): object | undefined {
-    void params;
     return queryHandles(element, selector, 1)[0];
   }
 
@@ -4275,9 +4108,7 @@ export function createElementPapi(
   function __QuerySelectorAll(
     element: unknown,
     selector: unknown,
-    params?: unknown,
   ): object[] {
-    void params;
     return queryHandles(element, selector, 0);
   }
 
@@ -4295,12 +4126,10 @@ export function createElementPapi(
    * browser renders web-core's cells at its next frame.
    */
   function __FlushElementTree(
-    element?: unknown,
-    options?: unknown,
+    _element?: unknown,
+    options?: { listID?: unknown } | null,
   ): undefined {
-    void element;
-    const { listID } = (options ?? {}) as { listID?: unknown };
-    if (listID === undefined) flushElementTree();
+    if (options?.listID === undefined) flushElementTree();
     return undefined;
   }
 
