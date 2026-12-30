@@ -4831,6 +4831,33 @@ function listFixture(cellCount: number) {
   return { list, cells, calls, componentAtIndex, enqueueComponent };
 }
 
+/**
+ * A PAPI whose handles the test collects itself, by `cleanup` with a node id, as
+ * no test can schedule a collection. The registry is replaced while the PAPI is
+ * made; `registered` is the node ids it was given.
+ */
+function collectablePapi() {
+  const registered: unknown[] = [];
+  let cleanup!: (held: never) => void;
+  const real = globalThis.FinalizationRegistry;
+  globalThis.FinalizationRegistry = class {
+    constructor(callback: (held: never) => void) {
+      cleanup = callback;
+    }
+    register(_target: object, held: unknown) {
+      registered.push(held);
+    }
+    unregister() {}
+  } as unknown as typeof FinalizationRegistry;
+  let papi: ElementPapi;
+  try {
+    papi = createPapi();
+  } finally {
+    globalThis.FinalizationRegistry = real;
+  }
+  return { papi, registered, cleanup };
+}
+
 /** The node ids of a list's element children, in tree order. */
 function childIds(list: object): number[] {
   return __GetChildren(list).map((child) => __GetElementUniqueID(child));
@@ -5757,26 +5784,7 @@ describe('update-list-info placeholders without handles', () => {
   it.each([true, false])(
     'hands the host the placeholders without a handle when the list\'s handle is collected (list first: %s)',
     async (listFirst) => {
-      // The registry is replaced before the PAPI is made, as the
-      // collection test above does: no test can schedule a collection.
-      const registered: unknown[] = [];
-      let cleanup!: (held: never) => void;
-      const real = globalThis.FinalizationRegistry;
-      globalThis.FinalizationRegistry = class {
-        constructor(callback: (held: never) => void) {
-          cleanup = callback;
-        }
-        register(_target: object, held: unknown) {
-          registered.push(held);
-        }
-        unregister() {}
-      } as unknown as typeof FinalizationRegistry;
-      let papi: ElementPapi;
-      try {
-        papi = createPapi();
-      } finally {
-        globalThis.FinalizationRegistry = real;
-      }
+      const { papi, registered, cleanup } = collectablePapi();
 
       const list = papi.__CreateList(0, null, null);
       const listId = papi.__GetElementUniqueID(list);
@@ -5804,6 +5812,60 @@ describe('update-list-info placeholders without handles', () => {
       if (!listFirst) drops.reverse();
       for (const [, id] of drops) cleanup(id as never);
       expect(mock.named('dropElement')).toEqual(drops);
+    },
+  );
+
+  it.each(['built', 'removed'])(
+    'drops a placeholder with a handle alone when it was %s before its handle is collected',
+    async (how) => {
+      const { papi, cleanup } = collectablePapi();
+      const list = papi.__CreateList(0, null, null);
+      const listId = papi.__GetElementUniqueID(list);
+      const batch = (insertAction: object[], removeAction: number[]) => {
+        papi.__SetAttribute(list, 'update-list-info', {
+          insertAction,
+          removeAction,
+        });
+        papi.__UpdateListCallbacks(
+          list,
+          () => {
+            const cell = papi.__CreateView(0);
+            papi.__AppendElement(list, cell);
+            return papi.__GetElementUniqueID(cell);
+          },
+          () => undefined,
+          null,
+        );
+        return drain();
+      };
+      await batch([{ position: 0 }, { position: 1 }, { position: 2 }], []);
+      const [first, second, third] = Array.from(
+        new Float64Array(mock.childElementIds(listId)),
+      );
+      mock.answerQuery = () => [second!];
+      papi.__QuerySelector(list, 'list-item', {});
+
+      if (how === 'removed') await batch([], [1]);
+      else {
+        papi.__WebCoreWasmDispatchEvent(
+          DISPATCH_FULL,
+          'contentvisibilityautostatechange',
+          true,
+          0,
+          ...segmentedPathArgs([second!, listId], [second!, second!], true),
+          ...extraArguments({ skipped: false }),
+          ...detailArguments({ skipped: false }),
+        );
+      }
+      expect(Array.from(new Float64Array(mock.childElementIds(listId))))
+        .not.toContain(second);
+
+      cleanup(second as never);
+      cleanup(listId as never);
+      expect(mock.named('dropElement')).toEqual([
+        ['dropElement', second],
+        ['dropElement', listId, [first, third]],
+      ]);
     },
   );
 });
