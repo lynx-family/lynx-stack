@@ -10,6 +10,16 @@ export default function() {
   );
 
   var preloads = {};
+  // Start all external startup requests before waiting for any of them.
+  // The startup module still installs their factories in dependency order.
+  if ($MAIN_THREAD$ && common.initial) {
+    for (var id of common.initial) {
+      preloads[id] = lynx.fetchBundle(
+        $RuntimeGlobals_publicPath$ + common.chunks[id][1],
+        {},
+      );
+    }
+  }
 
   function prepareCommonDependencies(ids) {
     for (var id of ids) {

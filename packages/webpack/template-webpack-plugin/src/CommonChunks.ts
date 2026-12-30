@@ -74,6 +74,7 @@ export function collectCommonChunks(
     string,
     [section: string, path?: string, defer?: boolean]
   > = {};
+  const initial: (number | string)[] = [];
   const dependencies: Record<string, (number | string)[]> = {};
   const sections: Record<string, CustomSectionEntry> = {};
   const assets = new Set<string>();
@@ -82,6 +83,7 @@ export function collectCommonChunks(
 
   for (const runtime of runtimes) {
     const referenced = [...runtime.getAllReferencedChunks()];
+    const startup = new Set(runtime.getAllInitialChunks());
     for (const chunk of referenced) {
       if (chunk.id == null || !isCommonChunk(runtime, chunk, graph)) continue;
       for (const file of chunk.files) {
@@ -112,6 +114,7 @@ export function collectCommonChunks(
           });
         } else {
           const path = file.slice(0, -3) + '.bundle';
+          if (mainThread && startup.has(chunk)) initial.push(chunk.id);
           // Preload async-only MTS dependencies without blocking the card.
           // Their consuming lazy page installs them when it is evaluated.
           const defer = mainThread && !chunk.canBeInitial()
@@ -140,7 +143,13 @@ export function collectCommonChunks(
     }
   }
   if (assets.size > 0) {
-    sections['__lynxCommonChunks'] = { content: { chunks, dependencies } };
+    sections['__lynxCommonChunks'] = {
+      content: {
+        chunks,
+        dependencies,
+        ...(initial.length > 1 ? { initial } : {}),
+      },
+    };
   }
   return { sections, assets, external };
 }

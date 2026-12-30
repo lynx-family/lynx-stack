@@ -9,7 +9,12 @@ import { expect, it, rstest } from '@rstest/core';
 
 import { JavaScriptRuntimeModule } from '../src/runtime/JavaScriptRuntimeModule.js';
 
-function createLoader(mainThread: boolean, inline = false, defer = false) {
+function createLoader(
+  mainThread: boolean,
+  inline = false,
+  defer = false,
+  initial?: number[],
+) {
   let code = 0;
   const response = () => ({ code, url: 'resolved.bundle' });
   const wait = rstest.fn(response);
@@ -54,8 +59,10 @@ function createLoader(mainThread: boolean, inline = false, defer = false) {
         getCustomSectionSync: () => ({
           chunks: {
             42: inline ? ['shared'] : ['shared', 'shared.bundle', defer],
+            43: ['vendor', 'vendor.bundle'],
           },
           dependencies: { page: [42] },
+          initial,
         }),
         fetchBundle,
         loadScript,
@@ -111,6 +118,21 @@ it('shares background requests, rejects failures and allows a retry', async () =
     bundleName: 'resolved.bundle',
   });
   expect(runtime.m['shared']!()).toBe('loaded');
+});
+
+it('starts external startup requests before the first main-thread wait', () => {
+  const { runtime, fetchBundle, wait } = createLoader(true, false, false, [
+    42,
+    43,
+  ]);
+  expect(fetchBundle.mock.calls).toEqual([
+    ['/assets/shared.bundle', {}],
+    ['/assets/vendor.bundle', {}],
+  ]);
+  expect(wait).not.toHaveBeenCalled();
+  void runtime.e(42);
+  expect(wait).toHaveBeenCalledTimes(1);
+  expect(fetchBundle).toHaveBeenCalledTimes(2);
 });
 
 it('stops main-thread startup on timeout before reading the section', () => {
