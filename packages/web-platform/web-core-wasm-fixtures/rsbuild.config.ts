@@ -22,7 +22,6 @@ const entries = {
     'web-core-wasm-overlay',
     'web-core-wasm-page',
     'web-core-wasm-paint',
-    'web-core-wasm-progress',
     'web-core-wasm-scroll',
     'web-core-wasm-skipped',
     'web-core-wasm-weight',

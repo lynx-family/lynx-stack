@@ -1,11 +1,11 @@
 // Copyright 2026 The Lynx Authors. All rights reserved.
 // Licensed under the Apache License Version 2.0 that can be found in the
 // LICENSE file in the root directory of this source tree.
-// Scroll-driven animations
-// (`packages/web-platform/web-core-wasm/scripts/progress-animations-check.ts`): a coverflow
-// swiper, a circular one, and a scroll-view with an item that snaps and
-// turns, a sticky one that turns, a sibling on the scroll-view's own `scroll()`
-// timeline, and one with an animation on the clock beside its timeline.
+//
+// Scroll-driven animations: a coverflow swiper, a circular one, and a scroll-view
+// with an item that snaps and turns, a sticky one that turns, a sibling on the
+// scroll-view's own `scroll()` timeline, and one with an animation on the clock
+// beside its timeline.
 import { root } from '@lynx-js/react';
 
 import './index.css';
@@ -39,7 +39,3 @@ function App() {
 }
 
 root.render(<App />);
-
-if (import.meta.webpackHot) {
-  import.meta.webpackHot.accept();
-}

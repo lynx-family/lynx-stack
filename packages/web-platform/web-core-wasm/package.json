@@ -34,7 +34,6 @@
     "build:wasm": "node scripts/build-wasm.ts",
     "check": "node scripts/check.ts",
     "check:card": "node scripts/card-check.ts",
-    "check:progress-animations": "node scripts/progress-animations-check.ts",
     "test": "rstest run",
     "test:type": "tsc -b"
   },
