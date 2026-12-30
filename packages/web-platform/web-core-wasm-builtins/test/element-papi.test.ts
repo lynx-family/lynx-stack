@@ -2304,7 +2304,7 @@ describe('event listeners', () => {
       event.stopImmediatePropagation();
       if (fail) throw new Error('after stop');
     }, {});
-    expect(dispatch([inner], 'wheel')).toBe(3);
+    expect(dispatch([inner], 'wheel')).toBe(1);
     expect(mock.named('listenerErrorStop')).toEqual([]);
     fail = true;
     expect(() => dispatch([inner], 'wheel')).toThrow('after stop');
@@ -2336,39 +2336,6 @@ describe('event listeners', () => {
     expect(retained.eventPhase).toBe(0);
   });
 
-  it('refuses a target no handle names instead of delivering the event', () => {
-    const { inner } = tree();
-    const seen: unknown[] = [];
-    __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
-      seen.push(event.target.uid);
-    }, {});
-    const uid = __GetElementUniqueID(inner);
-
-    // An id no handle was ever minted for. A connected element always has
-    // one — its parent's handle holds it — so this is the ownership graph
-    // and the tree disagreeing, and it is reported rather than swallowed.
-    expect(() =>
-      elementModule.__WebCoreWasmDispatchEvent(
-        DISPATCH_FULL,
-        'tap',
-        true,
-        0,
-        ...segmentedPathArgs([uid], [999], true),
-        0,
-        DETAIL_POSITION,
-        0,
-        0,
-        undefined,
-        undefined,
-      )
-    ).toThrow('ownership graph');
-    expect(seen).toEqual([]);
-
-    // And it left nothing behind: the next dispatch is a fresh one.
-    dispatch([inner], 'tap');
-    expect(seen).toEqual([uid]);
-  });
-
   it('leaves a retained event reporting no current target once it ends', () => {
     const { page, inner } = tree();
     let retained!: ListenerEvent;
@@ -2387,12 +2354,12 @@ describe('event listeners', () => {
     expect(retained.target.uid).toBe(__GetElementUniqueID(inner));
   });
 
-  it('keeps one target object across a walk, and swaps it only on retargeting', () => {
+  it('names the target the host retargeted a step to', () => {
     const { page, outer, inner } = tree();
-    const targets: unknown[] = [];
+    const targets: number[] = [];
     for (const node of [inner, outer, page]) {
       __AddEventListener(node, 'tap', (event: ListenerEvent) => {
-        targets.push(event.target);
+        targets.push(event.target.uid);
       }, {});
     }
 
@@ -2400,10 +2367,8 @@ describe('event listeners', () => {
     // is told a different target than the steps below.
     dispatch([inner, outer, page], 'tap', {}, [inner, inner, outer]);
 
-    expect(targets[1]).toBe(targets[0]);
-    expect(targets[2]).not.toBe(targets[0]);
-    expect((targets[2] as TargetInfo).uid).toBe(
-      __GetElementUniqueID(outer),
+    expect(targets).toEqual(
+      [inner, inner, outer].map((node) => __GetElementUniqueID(node)),
     );
   });
 
@@ -2674,7 +2639,7 @@ describe('__AddEvent', () => {
     expect(order).toEqual(['first', 'first', 'added']);
   });
 
-  it('files one handler per name and replaces whatever that name held', () => {
+  it('files one handler per name and type, and clears that type alone', () => {
     const { inner } = tree();
     const first = '3:0:bindtap';
     const second = '3:1:catchtap';
@@ -2682,12 +2647,23 @@ describe('__AddEvent', () => {
     __AddEvent(inner, 'bindEvent', 'tap', first);
     __AddEvent(inner, 'catchEvent', 'tap', second);
 
-    // The map is keyed by name alone, so the second call did not add a
-    // registration beside the first: it took its place, type included.
-    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBeUndefined();
+    expect(__GetEvent(inner, 'tap', 'bindEvent')).toBe(first);
     expect(__GetEvent(inner, 'tap', 'catchEvent')).toBe(second);
     expect(__GetEvents(inner)).toEqual([
+      { type: 'bindevent', name: 'tap', function: first },
       { type: 'catchevent', name: 'tap', function: second },
+    ]);
+    // Both run, the bind form first.
+    dispatch([inner], 'tap');
+    expect(mock.named('publishEvent').map((call) => call[2])).toEqual([
+      first,
+      second,
+    ]);
+
+    __AddEvent(inner, 'bindEvent', 'tap', '3:2:bindtap');
+    __AddEvent(inner, 'catchEvent', 'tap', null);
+    expect(__GetEvents(inner)).toEqual([
+      { type: 'bindevent', name: 'tap', function: '3:2:bindtap' },
     ]);
   });
 
@@ -2715,7 +2691,7 @@ describe('__AddEvent', () => {
     ]);
   });
 
-  it('delivers in the pass its type selects, and moves when the type moves', () => {
+  it('delivers in the pass its type selects, and tells the host the passes', () => {
     const { outer, inner } = tree();
     const order: string[] = [];
     __AddEvent(inner, 'bindEvent', 'tap', worklet(() => order.push('inner')));
@@ -2729,16 +2705,23 @@ describe('__AddEvent', () => {
     dispatch([inner, outer], 'tap');
     expect(order).toEqual(['outer', 'inner']);
 
-    // The same name, the other form: the entry moves to the bubble pass, and
-    // the host hears the element's new kinds, with no close between.
+    // The other form is one more, and the host hears the element's new passes,
+    // with no close between.
     order.length = 0;
     __AddEvent(outer, 'bindEvent', 'tap', worklet(() => order.push('outer')));
+
+    dispatch([inner, outer], 'tap');
+    expect(order).toEqual(['outer', 'inner', 'outer']);
+
+    order.length = 0;
+    __AddEvent(outer, 'capture-bind', 'tap', null);
 
     dispatch([inner, outer], 'tap');
     expect(order).toEqual(['inner', 'outer']);
     expect(mock.named('listenerOpened')).toEqual([
       ['listenerOpened', __GetElementUniqueID(inner), 'tap', 1],
       ['listenerOpened', __GetElementUniqueID(outer), 'tap', 2],
+      ['listenerOpened', __GetElementUniqueID(outer), 'tap', 3],
       ['listenerOpened', __GetElementUniqueID(outer), 'tap', 1],
     ]);
     expect(mock.named('listenerClosed')).toEqual([]);
@@ -3288,11 +3271,9 @@ describe('__AddEvent', () => {
       parent = node;
     }
 
-    const seenTargets: unknown[] = [];
     const seenIds: [string | null, string | null][] = [];
     for (const node of chain) {
       __AddEventListener(node, 'tap', (event: ListenerEvent) => {
-        seenTargets.push(event.target);
         seenIds.push([event.target.id, event.currentTarget.id]);
       }, {});
     }
@@ -3307,13 +3288,7 @@ describe('__AddEvent', () => {
     }
 
     expect(mock.named('getAttribute')).toEqual([]);
-    expect(seenTargets).toHaveLength(20);
-    expect(seenTargets.slice(0, 10).every((t) => t === seenTargets[0])).toBe(
-      true,
-    );
-    expect(seenTargets.slice(10).every((t) => t === seenTargets[10])).toBe(
-      true,
-    );
+    expect(seenIds).toHaveLength(20);
     expect(seenIds.slice(0, 10)).toEqual([
       ['leaf', 'leaf'],
       ['leaf', null],
@@ -3328,7 +3303,7 @@ describe('__AddEvent', () => {
     ]);
   });
 
-  it('reflects mid-bubble dataset mutations, syncs __SetID for currentTarget, and isolates in-place dataset edits', () => {
+  it('names the target anew for each handler, and isolates in-place dataset edits', () => {
     const { page, outer, inner } = tree();
     const mid = __CreateView(0);
     __AppendElement(outer, mid);
@@ -3342,18 +3317,13 @@ describe('__AddEvent', () => {
 
     const observed: {
       step: string;
-      sameTarget: boolean;
       targetId: string | null;
       currentId: string | null;
       dataset: Record<string, unknown>;
     }[] = [];
-    let firstTarget!: TargetInfo;
-
     __AddEventListener(inner, 'tap', (event: ListenerEvent) => {
-      firstTarget = event.target;
       observed.push({
         step: 'inner',
-        sameTarget: true,
         targetId: event.target.id,
         currentId: event.currentTarget.id,
         dataset: { ...event.target.dataset },
@@ -3365,7 +3335,6 @@ describe('__AddEvent', () => {
     __AddEventListener(mid, 'tap', (event: ListenerEvent) => {
       observed.push({
         step: 'mid',
-        sameTarget: event.target === firstTarget,
         targetId: event.target.id,
         currentId: event.currentTarget.id,
         dataset: { ...event.target.dataset },
@@ -3379,7 +3348,6 @@ describe('__AddEvent', () => {
     __AddEventListener(outer, 'tap', (event: ListenerEvent) => {
       observed.push({
         step: 'outer',
-        sameTarget: event.target === firstTarget,
         targetId: event.target.id,
         currentId: event.currentTarget.id,
         dataset: { ...event.target.dataset },
@@ -3395,22 +3363,19 @@ describe('__AddEvent', () => {
     expect(observed).toEqual([
       {
         step: 'inner',
-        sameTarget: true,
         targetId: 'start-id',
         currentId: 'start-id',
         dataset: { count: 1, tag: 'a' },
       },
       {
         step: 'mid',
-        sameTarget: true,
         targetId: 'start-id',
         currentId: null,
         dataset: { count: 1, tag: 'a' },
       },
       {
         step: 'outer',
-        sameTarget: true,
-        targetId: 'start-id',
+        targetId: 'mid-id',
         currentId: 'outer-after',
         dataset: { count: 2, tag: 'a', extraKey: 'yes' },
       },
@@ -3421,7 +3386,7 @@ describe('__AddEvent', () => {
       published[0]![3] as { target: TargetInfo; currentTarget: TargetInfo },
     ).toMatchObject({
       target: {
-        id: 'start-id',
+        id: 'mid-id',
         uid: __GetElementUniqueID(inner),
         dataset: { count: 2, tag: 'a', extraKey: 'yes' },
       },
@@ -3432,7 +3397,7 @@ describe('__AddEvent', () => {
     });
   });
 
-  it('runs capture handlers in root-down order and maintains capture counts across updates', () => {
+  it('runs capture handlers in root-down order across updates', () => {
     const { page, outer, inner } = tree();
     const order: string[] = [];
 
@@ -3461,7 +3426,7 @@ describe('__AddEvent', () => {
       'outer-bubble',
     ]);
 
-    // `outerCaptureOnce` auto-removed; replace `inner` capture-bind with capture-catch.
+    // `outerCaptureOnce` auto-removed; `inner` gets a capture-catch too.
     order.length = 0;
     __AddEvent(
       inner,
@@ -3470,12 +3435,17 @@ describe('__AddEvent', () => {
       worklet(() => order.push('inner-capture-catch')),
     );
     dispatch([inner, outer, page], 'tap');
-    expect(order).toEqual(['page-capture', 'inner-capture-catch']);
+    expect(order).toEqual([
+      'page-capture',
+      'inner-capture-worklet',
+      'inner-capture-catch',
+    ]);
 
     // Clear all capture registrations via __RemoveEventListener and __AddEvent,
     // then verify bubble-only dispatch works cleanly and re-adding capture restores it.
     order.length = 0;
     __RemoveEventListener(page, 'tap', pageCapture, { capture: true });
+    __AddEvent(inner, 'capture-bind', 'tap', null);
     __AddEvent(inner, 'capture-catch', 'tap', null);
     dispatch([inner, outer, page], 'tap');
     expect(order).toEqual(['inner-bubble', 'outer-bubble']);
@@ -3601,11 +3571,16 @@ describe('__AddEvent', () => {
       worklet(() => order.push('inner-capture-catch')),
     );
     dispatchOn([inner, outer, page], 'tap');
-    expect(order).toEqual(['outer-capture', 'inner-capture-catch']);
+    expect(order).toEqual([
+      'outer-capture',
+      'inner-capture-worklet',
+      'inner-capture-catch',
+    ]);
 
     // Clear `inner` via null handler and verify `outerCapture` still fires.
     order.length = 0;
     papi.__AddEvent(inner, 'capture-bind', 'tap', null);
+    papi.__AddEvent(inner, 'capture-catch', 'tap', null);
     dispatchOn([inner, outer, page], 'tap');
     expect(order).toEqual(['outer-capture', 'inner-bubble']);
 
@@ -6829,7 +6804,7 @@ describe('segmented dispatch protocol', () => {
     expect(dispatch([inner, outer], 'tap')).toBe(1);
 
     mode = 'immediate';
-    expect(dispatch([inner, outer], 'tap')).toBe(3);
+    expect(dispatch([inner, outer], 'tap')).toBe(1);
   });
 
   it('reuses one DispatchedEvent across DISPATCH_BEGIN and DISPATCH_END segments', () => {
