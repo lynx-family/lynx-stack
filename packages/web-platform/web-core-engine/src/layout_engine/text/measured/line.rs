@@ -20,9 +20,9 @@
 //! White space at a line's end hangs: it has a place, but the line's box does
 //! not grow for it and alignment leaves it out. At a soft wrap all of it
 //! hangs, and when there is none the hanging advance is exactly zero: a sum of
-//! parts is not subtracted from the whole there. Before a forced break and at the end of the text, preserved white
-//! space hangs only as far as it overflows (CSS Text 3 §4.1.2), so with no
-//! width it counts in full.
+//! parts is not subtracted from the whole there. Before a forced break and at
+//! the end of the text, preserved white space hangs only as far as it
+//! overflows (CSS Text 3 §4.1.2), so with no width it counts in full.
 //!
 //! In a left-to-right paragraph the indent is on the left and hanging white
 //! space on the right; in a right-to-left one, the reverse. Alignment moves a
