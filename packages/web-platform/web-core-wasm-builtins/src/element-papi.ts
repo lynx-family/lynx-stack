@@ -1182,6 +1182,9 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   let pageHandle: Handle | undefined;
+  // The page's node id, from the first `__CreatePage` on. No unique id equals NaN,
+  // so before it none is the page's.
+  let pageNodeId = NaN;
 
   function createHandle(nodeId: number): Handle {
     const handle: Handle = { [nodeIdSymbol]: nodeId, [idSymbol]: null };
@@ -1243,7 +1246,8 @@ export function createElementPapi(scope: object, host: ElementHost) {
     componentCSSID?: unknown,
   ): object {
     if (pageHandle === undefined) {
-      pageHandle = createHandle(createPage());
+      pageNodeId = createPage();
+      pageHandle = createHandle(pageNodeId);
       pageHandle[componentSymbol] = {
         id: componentIdOf(componentID),
         cssId: cssIdOf(componentCSSID),
@@ -1264,11 +1268,12 @@ export function createElementPapi(scope: object, host: ElementHost) {
     nodeId: number,
   ): Handle {
     const handle = createHandle(nodeId);
-    const component = handleOf(parentComponentUniqueID as number);
+    const inPage = parentComponentUniqueID === pageNodeId;
+    const component = inPage
+      ? pageHandle
+      : handleOf(parentComponentUniqueID as number);
     if (component === undefined) return handle;
-    if (component !== pageHandle) {
-      handle[parentComponentSymbol] = nodeIdOf(component);
-    }
+    if (!inPage) handle[parentComponentSymbol] = nodeIdOf(component);
     const cssId = component[componentSymbol]?.cssId;
     if (cssId) setAttribute(nodeId, 'l-css-id', String(cssId));
     return handle;
