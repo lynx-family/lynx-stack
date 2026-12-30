@@ -745,12 +745,12 @@ describe('installation', () => {
 });
 
 describe('__CreatePage', () => {
-  it('returns one permanent handle and marks the page each call', () => {
+  it('returns one permanent handle', () => {
     const first = __CreatePage('card', 0);
     const second = __CreatePage('other', 7);
     expect(first).toBeTypeOf('object');
     expect(second).toBe(first);
-    expect(mock.named('createPage')).toHaveLength(2);
+    expect(mock.named('createPage')).toHaveLength(1);
   });
 
   it('takes any arguments', () => {
