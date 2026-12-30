@@ -513,6 +513,53 @@ it('submits logical list changes once per flush and forwards item UIDs instead o
   });
 });
 
+it.each([false, true])(
+  'mounts list items in the requested batch order (asyncFlush=%s)',
+  asyncFlush => {
+    const { api } = setup();
+    const createList = vi.spyOn(api, '__CreateList');
+    const mount = vi.fn();
+    const recycle = vi.fn();
+    const a = api.__CreateTypedElementTemplate('list-item', null, null, -2);
+    const b = api.__CreateTypedElementTemplate('list-item', null, null, -3);
+    const list = api.__CreateTypedElementTemplate(
+      'list',
+      { 'component-at-index': mount, 'enqueue-component': recycle },
+      [[a, b]],
+      -1,
+    );
+    api.__FlushElementTree();
+    const root = api.__GetElementByAttrSlot(list, 0)!;
+    const aRoot = api.__GetElementByAttrSlot(a, 0)!;
+    const bRoot = api.__GetElementByAttrSlot(b, 0)!;
+    const aSign = api.__GetElementUniqueID(aRoot);
+    const bSign = api.__GetElementUniqueID(bRoot);
+    const [, , enqueue, , mountBatch] = createList.mock.calls[0]!;
+    const flush = vi.spyOn(api, '__FlushElementTree');
+
+    mountBatch(root, 23, [1, 0], [17, 18], false, asyncFlush);
+
+    expect(mount.mock.calls).toEqual([[-1, -3], [-1, -2]]);
+    expect(flush).toHaveBeenCalledTimes(asyncFlush ? 3 : 1);
+    if (asyncFlush) {
+      expect(flush.mock.calls[0]![0]).toBe(bRoot);
+      expect(flush.mock.calls[1]![0]).toBe(aRoot);
+      expect(flush.mock.calls.slice(0, 2).map(([, options]) => options))
+        .toEqual([{ asyncFlush: true }, { asyncFlush: true }]);
+    }
+    expect(flush).toHaveBeenLastCalledWith(root, {
+      triggerLayout: true,
+      operationIDs: [17, 18],
+      elementIDs: [bSign, aSign],
+      listID: 23,
+    });
+
+    enqueue(root, 23, aSign);
+    enqueue(root, 23, bSign);
+    expect(recycle.mock.calls).toEqual([[-1, -2], [-1, -3]]);
+  },
+);
+
 it('applies prepared main-thread event and gesture slots', () => {
   const { api } = setup();
   const event = { type: 'worklet', value: { _wkltId: 'handler' } };
