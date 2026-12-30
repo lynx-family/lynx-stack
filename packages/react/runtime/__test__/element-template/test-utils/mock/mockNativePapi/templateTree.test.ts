@@ -21,6 +21,18 @@ function registerView(attributesArray: unknown[], templateId = 'view'): void {
 }
 
 describe('Element Template polyfill over Element PAPI', () => {
+  it('removes data attributes on nullish worklet ref writes', () => {
+    registerView([{ kind: 'spread', attrSlotIndex: 0 }]);
+    const root = __CreateElementTemplate('view', null, [], [], 1);
+    const element = __GetElementByAttrSlot(root, 0)!;
+    for (const value of [null, undefined]) {
+      __SetAttribute(element, 'data-is-mounted', false);
+      expect(getRenderedElement(root).getAttribute('data-is-mounted')).toBe('false');
+      __SetAttribute(element, 'data-is-mounted', value);
+      expect(getRenderedElement(root).hasAttribute('data-is-mounted')).toBe(false);
+    }
+  });
+
   it('expands spread slots in descriptor order', () => {
     registerView([
       { kind: 'static', key: 'id', value: 'static-id' },

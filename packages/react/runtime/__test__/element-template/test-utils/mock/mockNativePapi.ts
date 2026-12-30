@@ -294,6 +294,10 @@ export function installMockNativePapi(
     vi.fn((element: LynxElement, name: string, value: unknown) => {
       nativeLog.push(['__SetAttribute', '<' + element.localName + ' />', name, value]);
       if (name.startsWith('data-')) {
+        if (value == null) {
+          element.removeAttribute(name);
+          return;
+        }
         tree.__AddDataset(
           element,
           name.slice(5).replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
