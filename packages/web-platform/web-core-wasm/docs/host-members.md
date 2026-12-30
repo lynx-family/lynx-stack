@@ -20,7 +20,7 @@ Status values:
 
 | Implemented | Inert | All |
 | ----------- | ----- | --- |
-| 52          | 2     | 54  |
+| 52          | 1     | 53  |
 
 ## The members
 
@@ -71,12 +71,6 @@ Status values:
 | `setSourceMapRelease`                                        | implemented: the `release` of every later `error` event of the main-thread script, as web-core's `_SetSourceMapRelease` sets it.                                                                                                                                                                                                                                                         |
 | `background`                                                 | inert: functions that do nothing, since no background thread is connected yet. A `Worker` a card constructs is unsupported.                                                                                                                                                                                                                                                              |
 | `customSections`                                             | implemented: the `CustomSections` section of the card's own bundle, which `start` brings as UTF-16 JSON text, decoded and parsed in `host.ts` at the first call.                                                                                                                                                                                                                         |
-
-### Timing
-
-| Member           | Status                                                     |
-| ---------------- | ---------------------------------------------------------- |
-| `markLoadTiming` | inert: answers `false`, as with no observer owed an entry. |
 
 ## Card features this excludes
 

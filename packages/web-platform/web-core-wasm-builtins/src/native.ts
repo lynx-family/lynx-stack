@@ -500,16 +500,6 @@ export interface WebCoreWasmNative {
   /** The `release` the page names with every later error of this thread. */
   setSourceMapRelease(release: string | undefined): void;
   /**
-   * One of the realm's load milestones. In a main-thread realm:
-   * `vmExecuteStart` (the load begins, of the bundle at `url`),
-   * `vmExecuteEnd` and `mtsRenderStart`; the load ends at the realm's next
-   * flush. Any other key does nothing and answers `false`.
-   */
-  markLoadTiming(
-    key: string,
-    url?: string,
-  ): boolean | undefined;
-  /**
    * The CSS hot update of the bundle `entry` names, the card's when there is
    * none: the page decodes `bundle`, a whole bundle in base64, and changes the
    * view after the call has returned.

@@ -21,7 +21,8 @@
 // Boot is a text the engine writes (`Engine.bootText`,
 // `web-core-engine/src/lynx/page/script.rs`). It runs as the body of an async
 // function with `require` and `exports`: `require` answers the two modules the
-// text names, the main-thread built-ins as one object and the host. The card's
+// text names, the main-thread built-ins as one object and the marks of a load's
+// times. The card's
 // entry is a function body the realm loads through `loadModuleSync`
 // (`__WebCoreWasmRunEntry`). The text waits for the entry to be answered before
 // it runs it, which has nothing to wait for here: the bundle's bytes are in the
@@ -92,24 +93,15 @@ export function createRealm(
     module: (name: string): unknown => cardHost.mainThreadModule(name),
   });
 
-  /** What the boot text requires, by the names it is written with. */
-  const modules = new Map<string, Module>([
-    [
-      'web-core-wasm:main-thread',
-      { ...papi, ...runtime, __WebCoreWasmEntryAnswered: () => undefined },
-    ],
-    ['web-core-wasm-internal:host', host as unknown as Module],
-  ]);
-
-  function requireModule(name: string): Module {
-    const module = modules.get(name);
-    if (module === undefined) {
-      throw new TypeError(
-        `\`${name}\` is not a module of the main-thread realm`,
-      );
-    }
-    return module;
-  }
+  /** What the boot text requires, by the two names it is written with. Nothing reads the times of a load. */
+  const modules: Record<string, Module> = {
+    'web-core-wasm:main-thread': {
+      ...papi,
+      ...runtime,
+      __WebCoreWasmEntryAnswered: () => undefined,
+    },
+    'web-core-wasm-internal:host': { markLoadTiming: () => undefined },
+  };
 
   return {
     async boot(text) {
@@ -117,7 +109,7 @@ export function createRealm(
         'require, exports',
         `${text}\n//# sourceURL=web-core-wasm:boot`,
       ) as AsyncBody;
-      await body(requireModule, {});
+      await body((name) => modules[name]!, {});
     },
     updateData: (data, processorName) =>
       host.enter(() =>

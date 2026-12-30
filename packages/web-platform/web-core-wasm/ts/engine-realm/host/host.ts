@@ -14,10 +14,6 @@
 // containers' function bodies and named style sheets). `docs/host-members.md`
 // lists every member with its status.
 //
-// A member this delivery does not build throws an `Error` naming it; one
-// whose answer is known without the feature behind it (a timing mark no
-// observer reads) is inert.
-//
 // A container is fetched by the page and installed here (`installContainer`),
 // whichever thread asked for it, once per name
 // (`ts/engine-worker/containers.ts`). A container that is installed answers
@@ -733,13 +729,6 @@ export function createHost(
     flushNow();
   }
 
-  function markLoadTiming(
-    _key: string,
-    _url?: string,
-  ): boolean | undefined {
-    return false;
-  }
-
   function background(): BackgroundCalls {
     return cardHost.background();
   }
@@ -886,7 +875,6 @@ export function createHost(
     listenerErrorStop,
     listenerOpened,
     loadModuleSync,
-    markLoadTiming,
     methodAnswered,
     parentNode,
     pauseAnimation,
