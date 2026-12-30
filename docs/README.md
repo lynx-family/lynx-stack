@@ -36,9 +36,15 @@ Documented workspace packages must be listed in this package's `devDependencies`
 
 The content comes from TSDoc only: a package introduction is its `@packageDocumentation`, ReactLynx guides such as the directives are `@document` pages under `packages/react/docs`, and a configuration option is tagged `@lynxDefaultChanged` when `pluginLynx` changes its Rsbuild default. When a page is wrong, change the TSDoc.
 
+## React API URLs
+
+React and testing-library use lowercase group directories in both languages. The page identifier and the sidebar label keep their original spelling. For example, `api/react/Documents/Built-in_macros` moves to `api/react/documents/Built-in_macros`, and `testing-library/Type_Aliases` becomes `testing-library/type_aliases` with the label `Type Aliases`.
+
+When upgrading from `0.0.13`, enumerate the published pages under `content/en/api/react` (including `testing-library`). For each page, lowercase only the directory segments and keep the filename. Both locales share this mapping. Use it to update existing redirects and links and to redirect old page URLs on each site version that adopts the new package.
+
 ## Chinese
 
-Both locales use TypeDoc's `lang: 'en'` so generated category paths, headings and sidebar labels stay consistent (for example, `Functions` and `Interfaces`). Chinese prose is translated through `i18n/zh.json`, which maps each English paragraph or table cell to its Chinese text. A build adds new English strings with an empty value. Existing nonempty translations are retained even when a build does not render them. Commit `i18n/zh.json`; CI fails while a value is empty or the file is out of date. Generation also fails if the sets of English and Chinese API page paths differ.
+Both locales use TypeDoc's `lang: 'en'` so generated category paths, headings and sidebar labels stay consistent. Chinese prose is translated through `i18n/zh.json`, which maps each English paragraph or table cell to its Chinese text. A build adds new English strings with an empty value. Existing nonempty translations are retained even when a build does not render them. Commit `i18n/zh.json`; CI fails while a value is empty or the file is out of date. Generation also fails if the sets of English and Chinese API page paths differ.
 
 ## Sync to lynxjs.org
 

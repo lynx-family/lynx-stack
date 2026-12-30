@@ -23,6 +23,7 @@ import ts from 'typescript';
 import { escapeEsmLines } from './mdx.ts';
 import { withPackageLinks } from './packages.ts';
 import { rewritePackageReferences } from './references.ts';
+import { configureReactGroupRouter } from './routes.ts';
 import type { Section } from './sections.ts';
 import type { Site } from './site.ts';
 import { hidePlatformTags } from './tags.ts';
@@ -62,6 +63,7 @@ export function pluginApiSection(
         readme: 'none',
       });
       if (section.name) app.options.setValue('name', section.name);
+      if (section.router === 'react-group') configureReactGroupRouter(app);
       app.options.setValue('router', section.router);
       app.options.setValue('fileExtension', '.mdx');
       app.options.setValue('sanitizeComments', true);

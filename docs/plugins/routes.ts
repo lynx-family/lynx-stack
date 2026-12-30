@@ -4,7 +4,55 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { LOCALES } from './workspace.ts';
+import { GroupRouter, RendererEvent } from 'typedoc';
+import type { Application } from 'typedoc';
+
+import { LOCALES, json, write } from './workspace.ts';
+
+/** Keep TypeDoc's group titles for navigation and use lowercase directories for links. */
+export function configureReactGroupRouter(app: Application): void {
+  const groups = new Map<string, string>();
+  class ReactGroupRouter extends GroupRouter {
+    override extension = app.options.getValue('fileExtension') as string;
+
+    protected override getFileName(baseName: string): string {
+      // The Markdown renderer merges the testing-library README and exports.
+      if (baseName === 'modules' && app.options.getValue('mergeReadme')) {
+        return `index${this.extension}`;
+      }
+      const slash = baseName.lastIndexOf('/');
+      if (slash === -1) return super.getFileName(baseName);
+
+      const group = baseName.slice(0, slash);
+      const dir = group.toLowerCase();
+      const previous = groups.get(dir);
+      if (previous && previous !== group) {
+        throw new Error(
+          `Conflicting React API groups: ${previous} and ${group}`,
+        );
+      }
+      groups.set(dir, group);
+      const path = dir + baseName.slice(slash);
+      // TypeDoc normally resolves collisions by appending a number to the API name.
+      const file = super.getFileName(path);
+      if (file !== path + this.extension) {
+        throw new Error(`Duplicate React API route: ${path}`);
+      }
+      return file;
+    }
+  }
+  app.renderer.defineRouter('react-group', ReactGroupRouter);
+  app.options.setValue('includeHierarchySummary', false);
+  // Supply the original spelling before Rspress infers labels from directory names.
+  app.renderer.on(RendererEvent.END, ({ outputDirectory }) => {
+    const items = [...groups.keys()].sort().map(name => ({
+      type: 'dir',
+      name,
+      label: groups.get(name),
+    }));
+    write(join(outputDirectory, '_meta.json'), json(items));
+  });
+}
 
 /** Fails generation if language switching would target a missing API page. */
 export function assertLocaleRoutes(content: string): void {
