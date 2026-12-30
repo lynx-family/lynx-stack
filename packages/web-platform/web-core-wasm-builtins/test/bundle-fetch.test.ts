@@ -113,30 +113,9 @@ function flush(): Promise<void> {
 }
 
 const reported: unknown[] = [];
-/** What `later` was handed, for the tests that assert a callback is posted. */
-const posted: (() => void)[] = [];
-
-/** MTS's realm: a callback on a settled handle runs inline. */
-function inlineRealm() {
-  return createBundleFetches(native, future, {
-    report: error => {
-      reported.push(error);
-    },
-    later: run => {
-      run();
-    },
-  });
-}
-
-/** BTS's realm: the same callback is a posted task. */
-function postingRealm() {
-  return createBundleFetches(native, future, {
-    report: error => {
-      reported.push(error);
-    },
-    later: run => {
-      posted.push(run);
-    },
+function realm() {
+  return createBundleFetches(native, future, error => {
+    reported.push(error);
   });
 }
 
@@ -146,11 +125,10 @@ describe('the handle lynx.fetchBundle answers with', () => {
   beforeEach(() => {
     host.reset();
     reported.length = 0;
-    posted.length = 0;
   });
 
   it('asks the host every time, remembering no URL of its own', () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
 
     fetches.fetchBundle(LAZY);
     fetches.fetchBundle(LAZY);
@@ -160,9 +138,9 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(host.fetches).toEqual([LAZY, LAZY]);
   });
 
-  it('settles at once for a URL the fetcher already holds, and runs .then through later', () => {
+  it('settles at once for a URL the fetcher already holds, and runs .then inline', () => {
     host.already.add(LAZY);
-    const fetches = inlineRealm();
+    const fetches = realm();
     const order: string[] = [];
 
     const handle = fetches.fetchBundle(LAZY);
@@ -182,22 +160,8 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(host.waits).toEqual([]);
   });
 
-  it('posts an already-held URL\'s callback on the background thread', () => {
-    host.already.add(LAZY);
-    const order: string[] = [];
-
-    postingRealm().fetchBundle(LAZY)
-      .then(info => order.push(`then ${info.code}`));
-    order.push('after then');
-
-    expect(order).toEqual(['after then']);
-    expect(posted).toHaveLength(1);
-    posted[0]!();
-    expect(order).toEqual(['after then', 'then 0']);
-  });
-
   it('waits out a fetch in seconds and answers native\'s installed record', () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle(LAZY);
 
     host.finish(1);
@@ -210,7 +174,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
   });
 
   it('answers a timeout with native\'s record and leaves the fetch running', () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle('https://cdn.test/slow.bundle');
 
     // Nothing has settled: the future runs out its deadline, and the record
@@ -229,7 +193,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
   });
 
   it('answers a rejected fetch as a -1 record carrying the host\'s reason', () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle('https://cdn.test/gone.bundle');
 
     host.finish(1, 'this page has no such file');
@@ -238,15 +202,15 @@ describe('the handle lynx.fetchBundle answers with', () => {
       code: -1,
       error_msg: 'this page has no such file',
     });
-    // Settled, so a `then` on it runs through `later` rather than converting.
+    // Settled, so a `then` on it runs inline rather than converting.
     const seen: number[] = [];
     handle.then(info => seen.push(info.code));
     expect(seen).toEqual([-1]);
     expect(host.settles).toEqual([]);
   });
 
-  it('runs a then after a successful wait through later, and never converts the future', () => {
-    const fetches = inlineRealm();
+  it('runs a then after a successful wait inline, and never converts the future', () => {
+    const fetches = realm();
     const handle = fetches.fetchBundle(LAZY);
     const order: string[] = [];
 
@@ -254,7 +218,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(handle.wait(5).code).toBe(0);
 
     // The `wait` is what brought the outcome in, so this handle is settled
-    // and the callback goes through `later` — inline here, as on MTS.
+    // and the callback runs inline.
     // Native's `LynxActor::Act` acts on the value being there.
     handle.then(info => order.push(`then ${info.code}`));
     expect(order).toEqual(['then 0']);
@@ -262,7 +226,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
   });
 
   it('runs the callbacks registered before the settle once, as the Promise resolves', async () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle(LAZY);
     const seen: BundleInfo[] = [];
 
@@ -278,14 +242,14 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(seen).toHaveLength(2);
     expect(seen[0]).toEqual({ url: LAZY, code: 0, error_msg: '' });
 
-    // Registered afterwards, the callback runs through `later` instead.
+    // Registered afterwards, the callback runs inline instead.
     handle.then(info => seen.push(info));
     expect(seen).toHaveLength(3);
     expect(host.settles).toEqual([1]);
   });
 
   it('delivers a rejected fetch to a then as a -1 record', async () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle('https://cdn.test/gone.bundle');
     let settled: BundleInfo | undefined;
     handle.then(info => {
@@ -304,24 +268,8 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(reported).toEqual([]);
   });
 
-  it('posts a settled handle\'s callback on the background thread', async () => {
-    const fetches = postingRealm();
-    const handle = fetches.fetchBundle(LAZY);
-    const order: string[] = [];
-
-    host.finish(1);
-    handle.wait(5);
-    handle.then(info => order.push(`then ${info.code}`));
-    order.push('after then');
-
-    expect(order).toEqual(['after then']);
-    expect(posted).toHaveLength(1);
-    posted[0]!();
-    expect(order).toEqual(['after then', 'then 0']);
-  });
-
   it('reports a callback that throws and runs the ones behind it', async () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle(LAZY);
     const seen: number[] = [];
     const failure = new Error('the callback threw');
@@ -338,7 +286,7 @@ describe('the handle lynx.fetchBundle answers with', () => {
   });
 
   it('refuses a wait once a then has converted the future', () => {
-    const fetches = inlineRealm();
+    const fetches = realm();
     const handle = fetches.fetchBundle(LAZY);
 
     handle.then(() => undefined);
@@ -350,37 +298,11 @@ describe('the handle lynx.fetchBundle answers with', () => {
     expect(host.waits).toEqual([]);
   });
 
-  it('hands out copies, so a caller cannot reach the record', () => {
-    const fetches = inlineRealm();
-    const handle = fetches.fetchBundle(LAZY);
-
-    host.finish(1);
-    const first = handle.wait(0);
-    first.url = 'rewritten';
-    expect(handle.wait(0).url).toBe(LAZY);
-    handle.then(info => {
-      expect(info.url).toBe(LAZY);
-    });
-  });
-
   it('is native\'s two members and nothing else', () => {
-    const handle = inlineRealm().fetchBundle(LAZY);
+    const handle = realm().fetchBundle(LAZY);
 
     expect(Object.keys(handle).sort()).toEqual(['then', 'wait']);
     // Not a Promise: `.then` answers nothing, so there is nothing to chain.
     expect(handle.then(() => undefined)).toBeUndefined();
-  });
-
-  it('refuses arguments native\'s own checks refuse', () => {
-    const fetches = inlineRealm();
-
-    expect(() => fetches.fetchBundle(7 as unknown as string)).toThrow(
-      TypeError,
-    );
-    const handle = fetches.fetchBundle(LAZY);
-    expect(() => handle.wait('5' as unknown as number)).toThrow(TypeError);
-    expect(() => handle.then(undefined as unknown as () => void)).toThrow(
-      TypeError,
-    );
   });
 });

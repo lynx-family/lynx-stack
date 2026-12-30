@@ -24,7 +24,7 @@
 
 import type { BackgroundCalls } from './background-calls.js';
 import type { AnimationFrames } from './animation-frame.js';
-import { type BundleHandle, createBundleFetches } from './bundle-fetch.js';
+import { createBundleFetches } from './bundle-fetch.js';
 import { createCrossThreadContext } from './cross-thread-context.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { ElementPapi, ExposureRecord } from './element-papi.js';
@@ -528,20 +528,13 @@ export function createMainThreadRuntime(
   /**
    * This realm's `lynx.fetchBundle`.
    *
-   * `later` is **inline**: on the main thread native runs a callback registered
+   * On the main thread native runs a callback registered
    * on a handle whose value is already there then and there
    * (`LynxActor::Act`), which is what ReactLynx's `rLynxPrepareLazyBundleMTS`
    * depends on — its `loadScript('main-thread')` and `__LoadStyleSheet('CSS')`
    * have to run before the `callLepusMethod` reply reaches BTS.
    */
-  const bundleFetches = createBundleFetches(host, futures, {
-    report: error => {
-      _ReportError(error);
-    },
-    later: run => {
-      run();
-    },
-  });
+  const bundleFetches = createBundleFetches(host, futures, _ReportError);
 
   /**
    * `lynx.loadScript(key, {bundleName})`: one named custom section of a
@@ -664,10 +657,7 @@ export function createMainThreadRuntime(
       };
     },
     reportError: _ReportError,
-    // `options` is accepted and ignored, as native ignores it.
-    fetchBundle(url: string, _options?: unknown): BundleHandle {
-      return bundleFetches.fetchBundle(url, _options);
-    },
+    fetchBundle: bundleFetches.fetchBundle,
     loadScript,
     /**
      * Stops the view's exposure detection, and with `sendEvent` (the default;

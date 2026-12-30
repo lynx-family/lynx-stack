@@ -2376,7 +2376,7 @@ export function createElementPapi(
    * cleared keeps its placeholders.
    *
    * The revealed placeholder has a handle, minted for the dispatch that
-   * targets it ([`firstHeldIndex`]); the ones [`fillAround`] builds need none.
+   * targets it; the ones [`fillAround`] builds need none.
    */
   function buildRevealedCell(event: DispatchedEvent): undefined {
     if (event.skipped !== false || event.currentTarget === null) {

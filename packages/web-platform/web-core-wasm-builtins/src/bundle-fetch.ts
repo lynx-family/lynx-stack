@@ -14,7 +14,7 @@
 // It is not a Promise. Native's `ResponsePromise` is a host object with
 // exactly `wait(seconds)` and `then(callback)`, `.then` answers `undefined`,
 // and there is no chaining, so this builds that object rather than wrapping
-// one. `options` is accepted and ignored, as native ignores it.
+// one.
 //
 // `.then` is the one conversion of the Future into its Promise, so a `wait`
 // after a `then` throws a `TypeError`, `future.ts`'s structural
@@ -53,39 +53,6 @@ export interface BundleHandle {
   then(callback: (info: BundleInfo) => void): void;
 }
 
-/**
- * One fetch this realm started, as the two members read it.
- *
- * `info` being set is the whole of "settled": whichever of a `wait` or the
- * Future's Promise got the outcome first writes it, and every later reader —
- * `wait` and `then` alike — answers out of it.
- */
-interface Fetch {
-  url: string;
-  /** The host operation this fetch is; absent for one already fetched. */
-  future?: Future<undefined>;
-  info?: BundleInfo;
-  /** Callbacks registered while this fetch was still outstanding. */
-  callbacks: ((info: BundleInfo) => void)[];
-  /** Whether that Future has already been converted into its one Promise. */
-  converted: boolean;
-}
-
-export interface BundleFetchOptions {
-  /** How this realm reports a callback that threw: `_ReportError`. */
-  report: (error: unknown) => void;
-  /**
-   * How this realm runs a callback registered on a handle that has already
-   * settled: inline.
-   */
-  later: (run: () => void) => void;
-}
-
-/** A copy, so a caller that mutates what it was handed cannot reach the record. */
-function copyOf(info: BundleInfo): BundleInfo {
-  return { url: info.url, code: info.code, error_msg: info.error_msg };
-}
-
 /** What a `wait` that ran out its deadline answers: native's record, word for word. */
 function timedOut(url: string, seconds: number): BundleInfo {
   return {
@@ -101,128 +68,94 @@ function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Makes the `fetchBundle` of one card. */
+/**
+ * Makes the `fetchBundle` of one card. `report` is how the realm reports a
+ * callback that threw, `_ReportError`.
+ */
 export function createBundleFetches(
   { fetchResource }: Pick<WebCoreWasmNative, 'fetchResource'>,
   { Future }: Pick<RealmFutures, 'Future'>,
-  options: BundleFetchOptions,
+  report: (error: unknown) => void,
 ) {
   function run(callback: (info: BundleInfo) => void, info: BundleInfo) {
     // In its own try/catch: one callback that throws neither stops the ones
     // behind it nor ends the realm, exactly as a listener does.
     try {
-      callback(copyOf(info));
+      callback(info);
     } catch (error) {
-      options.report(error);
+      report(error);
     }
   }
 
-  function handleOf(fetch: Fetch): BundleHandle {
-    /** What the fetch settled to, written once and read by both members. */
+  /**
+   * `lynx.fetchBundle(url)`: one fetch of that URL, or the record of one this
+   * view already fetched.
+   *
+   * Nothing is remembered here: `true` is the *fetcher* saying it already
+   * holds that URL, which makes the handle settled from the start, so a
+   * `.then` on it runs inline. A number is the id of the host future a fetch
+   * that had to be made settles through.
+   */
+  function fetchBundle(url: string): BundleHandle {
+    /**
+     * Set once the fetch has settled: whichever of a `wait` or the Future's
+     * Promise got the outcome first writes it, and every later reader answers
+     * out of it.
+     */
+    let info: BundleInfo | undefined;
     function settle(code: number, error_msg = ''): BundleInfo {
-      fetch.info ??= { url: fetch.url, code, error_msg };
-      return fetch.info;
+      info ??= { url, code, error_msg };
+      return info;
     }
 
-    /** Runs everything registered while this fetch was outstanding, once. */
-    function deliver(info: BundleInfo): void {
-      const callbacks = fetch.callbacks;
-      fetch.callbacks = [];
-      for (const registered of callbacks) run(registered, info);
+    const started = fetchResource(url);
+    if (started === true) {
+      const held = settle(0);
+      return {
+        wait: () => held,
+        then(callback) {
+          run(callback, held);
+        },
+      };
     }
+    const future: Future = new Future(started);
 
     return {
-      wait(seconds: number): BundleInfo {
-        // Native's JSI check: `wait` takes a number of *seconds*.
-        if (typeof seconds !== 'number') {
-          throw new TypeError(
-            'fetchBundle(...).wait requires a number of seconds',
-          );
-        }
-        if (fetch.info) return copyOf(fetch.info);
-        const future = fetch.future;
-        // A handle with no Future is one the fetcher settled at the
-        // `fetchBundle`, so `info` above already answered; this is the
-        // unreachable arm.
-        if (future === undefined) return copyOf(settle(0));
+      wait(seconds) {
+        if (info) return info;
         try {
-          // Seconds here, milliseconds there; `Infinity` stays `Infinity`,
-          // which is the Future's own "no deadline at all". Every other
-          // number is the Future's to read.
+          // Seconds here, milliseconds there.
           future.wait(seconds * 1000);
         } catch (error) {
           // The timeout cancelled nothing: the operation went back into the
           // host's table, so a later `wait` or `then` still sees the result.
-          if (error instanceof TimeoutError) {
-            return timedOut(fetch.url, seconds);
-          }
-          // The realm refusing the call — the `TypeError` a `wait` after a
-          // `then` gets above all — is not this fetch's outcome.
+          if (error instanceof TimeoutError) return timedOut(url, seconds);
+          // The realm refusing the call, the `TypeError` a `wait` after a
+          // `then` gets, is not this fetch's outcome.
           if (error instanceof TypeError) throw error;
           // A rejected fetch: native's `-1`, carrying the host's reason.
-          return copyOf(settle(-1, reasonOf(error)));
+          return settle(-1, reasonOf(error));
         }
-        return copyOf(settle(0));
+        return settle(0);
       },
-      then(callback: (info: BundleInfo) => void): void {
-        if (typeof callback !== 'function') {
-          throw new TypeError('fetchBundle(...).then requires a function');
-        }
-        const info = fetch.info;
+      then(callback) {
         if (info) {
-          options.later(() => run(callback, info));
+          run(callback, info);
           return;
         }
-        fetch.callbacks.push(callback);
-        const future = fetch.future;
-        if (future === undefined || fetch.converted) return;
-        // The first callback on an outstanding fetch is what converts the
-        // Future, once: the host moves the fetch onto the owner's epilogue,
-        // which awaits it on a task and enters this realm to resolve the
-        // Promise. Every callback then runs as a reaction of that Promise,
-        // each in its own try/catch, so none of them can become an unhandled
+        // Each callback is a reaction of the Future's one Promise and has a
+        // try/catch of its own, so none of them can become an unhandled
         // rejection.
-        fetch.converted = true;
         void future.then(
           () => {
-            deliver(settle(0));
+            run(callback, settle(0));
           },
           reason => {
-            deliver(settle(-1, reasonOf(reason)));
+            run(callback, settle(-1, reasonOf(reason)));
           },
         );
       },
     };
-  }
-
-  /**
-   * `lynx.fetchBundle(url, options?)`: one fetch of that URL, or the record
-   * of one this view already fetched.
-   *
-   * Nothing is remembered here: `true` is the *fetcher* saying it already
-   * holds that URL, which makes the handle settled from the start — so a
-   * `.then` on it runs through `later`, inline on MTS. A number is the id of
-   * the host future a fetch that had to be made settles through.
-   */
-  function fetchBundle(url: string, _options?: unknown): BundleHandle {
-    if (typeof url !== 'string') {
-      throw new TypeError('fetchBundle requires a URL string');
-    }
-    const started = fetchResource(url);
-    if (started === true) {
-      return handleOf({
-        url,
-        info: { url, code: 0, error_msg: '' },
-        callbacks: [],
-        converted: false,
-      });
-    }
-    return handleOf({
-      url,
-      future: new Future<undefined>(started),
-      callbacks: [],
-      converted: false,
-    });
   }
 
   return { fetchBundle };

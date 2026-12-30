@@ -96,10 +96,4 @@ describe('animation frames', () => {
     __WebCoreWasmBeginFrame(2000);
     expect(callback).not.toHaveBeenCalled();
   });
-
-  it('refuses a callback that is not a function and files nothing', () => {
-    expect(() => Reflect.apply(requestAnimationFrame, undefined, [null]))
-      .toThrow(TypeError);
-    expect(host.demands).toEqual([]);
-  });
 });

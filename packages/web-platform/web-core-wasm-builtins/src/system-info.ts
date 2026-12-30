@@ -12,8 +12,7 @@
 /**
  * A frozen `SystemInfo`: the two runtime constants, then the members of
  * `screen` — `pixelRatio`, `pixelWidth` and `pixelHeight` as a view's realm
- * passes them, or another realm's whole `SystemInfo`, whose constants are
- * these — over them. Without a screen it is the constants alone.
+ * passes them — over them. Without a screen it is the constants alone.
  */
 export function createSystemInfo(
   screen?: Record<string, unknown>,
