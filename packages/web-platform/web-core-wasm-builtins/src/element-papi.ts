@@ -197,6 +197,7 @@ interface ListCallbacks {
  * in web-core, an object is the card's own and not a copy of it.
  */
 const datasetSymbol = Symbol('dataset');
+/** The text of the `id` attribute, which each handler of an event is given. */
 const idSymbol = Symbol('id');
 
 /**
@@ -1772,16 +1773,7 @@ export function createElementPapi(scope: object, host: ElementHost) {
   }
 
   function __SetID(element: unknown, id: unknown): undefined {
-    const nodeId = nodeIdOf(element);
-    if (id) {
-      const value = String(id);
-      setAttribute(nodeId, 'id', value);
-      (element as Handle)[idSymbol] = value;
-    } else {
-      removeAttribute(nodeId, 'id');
-      (element as Handle)[idSymbol] = null;
-    }
-    return undefined;
+    return __SetAttribute(element, 'id', id || null);
   }
 
   function __GetID(element: unknown): string | null {
@@ -1797,20 +1789,12 @@ export function createElementPapi(scope: object, host: ElementHost) {
     return tagName(nodeIdOf(element));
   }
 
-  /**
-   * One attribute's value, or null when the element does not carry it.
-   *
-   * The id is read from the handle, where `__SetID` and `__SetAttribute` keep it.
-   */
+  /** One attribute's value, or null when the element does not carry it. */
   function __GetAttributeByName(
     element: unknown,
     name: unknown,
   ): string | null {
-    const key = String(name);
-    if (key === 'id') {
-      return (element as Handle)[idSymbol];
-    }
-    return getAttribute(nodeIdOf(element), key);
+    return getAttribute(nodeIdOf(element), String(name));
   }
 
   /**
@@ -2730,25 +2714,18 @@ export function createElementPapi(scope: object, host: ElementHost) {
     const nodeId = nodeIdOf(element);
     let key = String(name);
     // The text the attribute now holds, or `null` once it is removed.
-    let written: string | null = null;
+    let text: string | null = null;
     if (value === null || value === undefined) {
       removeAttribute(nodeId, key);
     } else {
-      let text: string | undefined;
-      if (
-        typeof value !== 'string' && typeof value !== 'number'
-        && typeof value !== 'boolean'
-      ) {
-        const attribute = structuredAttribute(tagName(nodeId), key);
-        if (attribute !== undefined) {
-          key = attribute;
-          text = String(JSON.stringify(value));
-        }
-      }
-      written = text ?? String(value);
-      setAttribute(nodeId, key, written);
+      const structured = ['string', 'number', 'boolean'].includes(typeof value)
+        ? undefined
+        : structuredAttribute(tagName(nodeId), key);
+      if (structured !== undefined) key = structured;
+      text = String(structured === undefined ? value : JSON.stringify(value));
+      setAttribute(nodeId, key, text);
     }
-    if (key === 'id') (element as Handle)[idSymbol] = written;
+    if (key === 'id') (element as Handle)[idSymbol] = text;
     return undefined;
   }
 
