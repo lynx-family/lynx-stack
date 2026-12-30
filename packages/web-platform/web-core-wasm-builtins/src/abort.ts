@@ -251,14 +251,15 @@ export function createAbort(
     }
   }
 
-  for (const value of [AbortController, AbortSignal]) {
-    Object.defineProperty(scope, value.name, {
-      configurable: true,
-      writable: true,
-      enumerable: false,
-      value,
-    });
-  }
+  // An assignment is enough: the scope a card is given already has both names,
+  // not enumerable, as the platform's global has them, and an assignment to an
+  // existing property keeps its attributes.
+  const globals = scope as {
+    AbortController: unknown;
+    AbortSignal: unknown;
+  };
+  globals.AbortController = AbortController;
+  globals.AbortSignal = AbortSignal;
 
   return {
     AbortController,
