@@ -20,4 +20,5 @@ Object.assign(globalThis, {
   customElements: window.customElements,
   HTMLElement: window.HTMLElement,
   HTMLInputElement: window.HTMLInputElement,
+  Image: window['Image'],
 });
