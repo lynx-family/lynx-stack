@@ -12,10 +12,10 @@
 // padding and the margin too. A `slot` has no `distributedNodes`, which the
 // engine does not answer.
 
-import type { SourceRange } from '../shared/inspector-calls.ts';
+import type { SourceRange } from '../shared/inspector-calls.js';
 
-export { CDPProtocolError } from '../shared/cdp-params.ts';
-export type { SourceRange } from '../shared/inspector-calls.ts';
+export { CDPProtocolError } from '../shared/cdp-params.js';
+export type { SourceRange } from '../shared/inspector-calls.js';
 
 /** The x and y of four corners, from the top left one clockwise, in CSS pixels from the content box of the `LynxViewElement`. */
 export type Quad = [

@@ -43,23 +43,23 @@
 // has: pictures, web views, sounds, the animations a card starts, exposure,
 // long presses, and where an element is on the screen.
 
-import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.ts';
-import { UiOpApplier, type UiOpFlushInfo } from '../applier.ts';
-import { lynxViewDocumentSheet } from '../client/document-style.ts';
-import type { LynxViewElement } from '../client/lynx-view.ts';
+import { ENGINE_ROOT_ATTRIBUTE, engineLayoutSheet } from '../engine-layout.js';
+import { UiOpApplier, type UiOpFlushInfo } from '../applier.js';
+import { lynxViewDocumentSheet } from '../client/document-style.js';
+import type { LynxViewElement } from '../client/lynx-view.js';
 import type {
   LynxViewInstance,
   LynxViewInstanceInit,
-} from '../client/instance.ts';
+} from '../client/instance.js';
 import type {
   BrowserConfig,
   Cloneable,
   I18nResourceTranslationOptions,
   InitI18nResources,
-} from '../client/types.ts';
-import { messageOf } from '../shared/describe.ts';
-import type { InspectedCard } from '../shared/inspected-card.ts';
-import { EngineCard } from './engine-worker.ts';
+} from '../client/types.js';
+import { messageOf } from '../shared/describe.js';
+import type { InspectedCard } from '../shared/inspected-card.js';
+import { EngineCard } from './engine-worker.js';
 import {
   ACTIVE_STATE,
   DOCUMENT_LEVEL_EVENTS,
@@ -70,29 +70,29 @@ import {
   RELEASE_EVENTS,
   SCROLL_INPUT,
   STATE_EVENTS,
-} from './events.ts';
-import { eventFacts, pressFacts } from './cross-thread-event.ts';
-import { ElementAnimations } from './element-animations.ts';
-import { elementRect } from './element-rect.ts';
+} from './events.js';
+import { eventFacts, pressFacts } from './cross-thread-event.js';
+import { ElementAnimations } from './element-animations.js';
+import { elementRect } from './element-rect.js';
 import {
   ExportedAnimations,
   onPageClock,
   progressTimelines,
-} from './exported-animations.ts';
-import { ExposureServices } from './exposure-services.ts';
-import { ownFrame, reportFrameHeight } from './frame-height.ts';
-import { LongPress, madeByPointer } from './long-press.ts';
-import { ScrollDriver } from '../scroll/driver.ts';
-import { lastPress, ScrollInput } from './scroll-input.ts';
-import { MediaElements } from './media-elements.ts';
-import { PictureLoader } from './picture-loader.ts';
-import { TextFields } from './text-fields.ts';
-import { SelectionSync } from './selection-sync.ts';
-import { borderSnapRatio } from './snap-ratio.ts';
-import { Kind } from '../ops.ts';
-import { pageFontsSettled } from './fonts.ts';
-import { buffersOf, pageRequests } from './page-requests.ts';
-import { loadBundle } from './resource-loader.ts';
+} from './exported-animations.js';
+import { ExposureServices } from './exposure-services.js';
+import { ownFrame, reportFrameHeight } from './frame-height.js';
+import { LongPress, madeByPointer } from './long-press.js';
+import { ScrollDriver } from '../scroll/driver.js';
+import { lastPress, ScrollInput } from './scroll-input.js';
+import { MediaElements } from './media-elements.js';
+import { PictureLoader } from './picture-loader.js';
+import { TextFields } from './text-fields.js';
+import { SelectionSync } from './selection-sync.js';
+import { borderSnapRatio } from './snap-ratio.js';
+import { Kind } from '../ops.js';
+import { pageFontsSettled } from './fonts.js';
+import { buffersOf, pageRequests } from './page-requests.js';
+import { loadBundle } from './resource-loader.js';
 import type {
   BundleSections,
   ElementRectMessage,
@@ -104,7 +104,7 @@ import type {
   ScreenMetrics,
   SendToBackgroundMessage,
   Viewport,
-} from './protocol.ts';
+} from './protocol.js';
 
 /** The screen `SystemInfo` reports, as web-core's instance measures it (`LynxViewInstance.ts:59-73`), with `browserConfig` over it. Layout reads the viewport, never this. */
 function screenMetrics(config: BrowserConfig | undefined): ScreenMetrics {

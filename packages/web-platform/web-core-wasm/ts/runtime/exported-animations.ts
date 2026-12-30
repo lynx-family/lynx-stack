@@ -45,7 +45,7 @@
 // (`element-animations.ts`) come after all of these in web-animations-1's
 // composite order, so `onReplaced` lets them be created again after a set.
 
-import { fromMessageTime } from '../shared/message-time.ts';
+import { fromMessageTime } from '../shared/message-time.js';
 
 export interface ExportedKeyframe {
   offset: number;

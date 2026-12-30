@@ -25,7 +25,7 @@
 // every card. A later `error` event is of code nothing could be tied to, and the
 // browser has logged it.
 
-import { addCardFace, onPageFont, removeCardFace } from './fonts.ts';
+import { addCardFace, onPageFont, removeCardFace } from './fonts.js';
 import type {
   CardMessage,
   CardRequests,
@@ -33,7 +33,7 @@ import type {
   EngineToPage,
   MainToEngine,
   PageToEngine,
-} from './protocol.ts';
+} from './protocol.js';
 
 interface EngineWorker {
   worker: Worker;

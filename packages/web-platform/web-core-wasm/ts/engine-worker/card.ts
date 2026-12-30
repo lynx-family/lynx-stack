@@ -14,26 +14,26 @@
 // What a script throws is any value (`ts/shared/describe.ts`).
 
 import type { Engine } from '../engine/web_core_wasm.js';
-import type { CardProgram } from '../engine-realm/card-host.ts';
-import { createCard } from '../engine-realm/index.ts';
+import type { CardProgram } from '../engine-realm/card-host.js';
+import { createCard } from '../engine-realm/index.js';
 import type {
   EngineToMain,
   MainToEngine,
   PageAnswerMessage,
   PageRequests,
   StartMessage,
-} from '../runtime/protocol.ts';
-import { describedError } from '../shared/describe.ts';
-import { Containers } from './containers.ts';
-import { EntryStyle } from './entry-style.ts';
-import { CardFonts, pageFontsSettled } from './fonts.ts';
-import type { FrameClock } from './frame-clock.ts';
-import type { Inspector } from './inspector.ts';
-import { type EngineInstance, engineInstance } from './instance.ts';
-import { MainThreadModules } from './main-thread-modules.ts';
-import { CardNatives } from './natives.ts';
-import { BackgroundThread } from './no-background-thread.ts';
-import { createScope } from './scope.ts';
+} from '../runtime/protocol.js';
+import { describedError } from '../shared/describe.js';
+import { Containers } from './containers.js';
+import { EntryStyle } from './entry-style.js';
+import { CardFonts, pageFontsSettled } from './fonts.js';
+import type { FrameClock } from './frame-clock.js';
+import type { Inspector } from './inspector.js';
+import { type EngineInstance, engineInstance } from './instance.js';
+import { MainThreadModules } from './main-thread-modules.js';
+import { CardNatives } from './natives.js';
+import { BackgroundThread } from './no-background-thread.js';
+import { createScope } from './scope.js';
 
 /** What the engine of a closed card answers a call with. */
 export const CLOSED: Error = new Error('the card is closed');
@@ -192,7 +192,7 @@ export class Card {
 
   /** Imports the inspector, which every request of the page is for. The requests that wait for it keep their order. */
   #loadInspector(): Promise<void> {
-    this.#inspectorLoads ??= import('./inspector.ts').then(
+    this.#inspectorLoads ??= import('./inspector.js').then(
       ({ Inspector }) => {
         this.#inspector = new Inspector();
       },

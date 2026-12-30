@@ -11,7 +11,7 @@
 // (`inspector-calls.ts`). An answer comes after the flushes posted before it are
 // applied, so what the page has then is what the answer is of.
 
-import type { InspectorAnswer, InspectorCalls } from './inspector-calls.ts';
+import type { InspectorAnswer, InspectorCalls } from './inspector-calls.js';
 
 export interface InspectedCard {
   /** Makes one call; no answer when the card is over before it. */

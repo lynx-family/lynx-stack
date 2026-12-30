@@ -8,10 +8,10 @@
 // (`LynxView.ts:23-27` upstream), so defining the element waits for none of
 // it.
 
-import { setLynxViewInstanceFactory } from '../client/instance.ts';
-import { EngineLynxViewInstance } from './instance.ts';
+import { setLynxViewInstanceFactory } from '../client/instance.js';
+import { EngineLynxViewInstance } from './instance.js';
 
-export { EngineLynxViewInstance } from './instance.ts';
-export { addEngineFont } from './fonts.ts';
+export { EngineLynxViewInstance } from './instance.js';
+export { addEngineFont } from './fonts.js';
 
 setLynxViewInstanceFactory((init) => new EngineLynxViewInstance(init));

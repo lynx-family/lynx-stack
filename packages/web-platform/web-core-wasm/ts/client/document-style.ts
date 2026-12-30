@@ -23,7 +23,7 @@
 // serve web-core's flex and linear emulation, which the engine's layout
 // replaces.
 
-import { lynxViewTag } from '../shared/lynx-view-tag.ts';
+import { lynxViewTag } from '../shared/lynx-view-tag.js';
 
 export const lynxViewDocumentCss: string = `
 :host,

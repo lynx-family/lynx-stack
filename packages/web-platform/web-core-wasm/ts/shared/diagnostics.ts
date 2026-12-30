@@ -12,8 +12,8 @@
 import {
   createDiagnostics,
   type Diagnostics,
-} from '../builtins/diagnostics.ts';
-import type { WebCoreWasmNative } from '../builtins/native.ts';
+} from '../builtins/diagnostics.js';
+import type { WebCoreWasmNative } from '../builtins/native.js';
 
 /** `console` is the Worker's, which the built-ins and every card body read at the call. */
 export function createWorkerDiagnostics(

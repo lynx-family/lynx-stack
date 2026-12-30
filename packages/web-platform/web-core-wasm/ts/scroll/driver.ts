@@ -28,10 +28,10 @@
 // once, also when they name no container: the document waits for the number of
 // the last command that was applied.
 
-import { isMoving } from './machine/data.ts';
-import { ScrollMachine } from './machine/scroll-machine.ts';
-import { encodeReports, readCommand, readContainer } from './machine/wire.ts';
-import { Scrollers } from './scrollers.ts';
+import { isMoving } from './machine/data.js';
+import { ScrollMachine } from './machine/scroll-machine.js';
+import { encodeReports, readCommand, readContainer } from './machine/wire.js';
+import { Scrollers } from './scrollers.js';
 
 export class ScrollDriver {
   readonly #scrollers: Scrollers;

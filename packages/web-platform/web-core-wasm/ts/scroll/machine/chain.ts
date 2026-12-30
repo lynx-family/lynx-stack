@@ -41,7 +41,7 @@ import {
   takesScroll,
   type Vector,
   ZERO,
-} from './area.ts';
+} from './area.js';
 
 /** A listed container that still is one: its place in the list and its box. */
 export interface Link {

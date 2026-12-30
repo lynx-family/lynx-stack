@@ -25,13 +25,13 @@
 //   above it, `x`, `y` or `xy`. `engine-layout.ts` leaves the others to the
 //   browser's own panning, which scrolls the page around the view.
 
-import { SCROLLS_ATTRIBUTE } from '../engine-layout.ts';
-import { CircularTrack, type CircularAxis } from './circular.ts';
+import { SCROLLS_ATTRIBUTE } from '../engine-layout.js';
+import { CircularTrack, type CircularAxis } from './circular.js';
 import {
   keepsFractions,
   type WrittenAxis,
   writtenOffset,
-} from './written-offset.ts';
+} from './written-offset.js';
 
 export interface Offset {
   left: number;

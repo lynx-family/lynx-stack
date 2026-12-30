@@ -23,8 +23,8 @@
 // scrollport by less than an item's length, the far side of the seam stays
 // empty for a while.
 
-import { SCROLL_EXTENT_ATTRIBUTE } from '../engine-layout.ts';
-import type { Offset } from './scrollers.ts';
+import { SCROLL_EXTENT_ATTRIBUTE } from '../engine-layout.js';
+import type { Offset } from './scrollers.js';
 
 export interface CircularAxis {
   horizontal: boolean;

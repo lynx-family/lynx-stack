@@ -18,8 +18,8 @@
 // A callback that throws is reported through `event-target.ts`'s
 // `reportException`, and the frame's other callbacks still run.
 
-import type { EventTargets } from './event-target.ts';
-import type { WebCoreWasmNative } from './native.ts';
+import type { EventTargets } from './event-target.js';
+import type { WebCoreWasmNative } from './native.js';
 
 export type AnimationFrames = ReturnType<typeof createAnimationFrames>;
 

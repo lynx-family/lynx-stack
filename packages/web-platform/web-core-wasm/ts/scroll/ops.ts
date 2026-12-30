@@ -11,7 +11,7 @@
 // their words are handed on as they are. Of a container the page reads its id
 // and the claimed axes, which stand before those words.
 
-import type { StickyBox, StickyRect } from './sticky.ts';
+import type { StickyBox, StickyRect } from './sticky.js';
 
 export const ScrollOpcode = {
   SetScrollContainer: 16,

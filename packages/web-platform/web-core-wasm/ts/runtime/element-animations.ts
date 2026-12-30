@@ -19,7 +19,7 @@
 // cancelled and dropped, as the engine's document drops the animations of a
 // node that is gone.
 
-import type { AnimateMessage, ControlAnimationMessage } from './protocol.ts';
+import type { AnimateMessage, ControlAnimationMessage } from './protocol.js';
 
 export class ElementAnimations {
   readonly #running = new Map<

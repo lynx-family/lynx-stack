@@ -19,8 +19,8 @@
 // a body is compiled over the parameter list the realm names (`compile`), named
 // by its URL through `sourceURL` so a stack frame shows it.
 
-import type { LoadedModuleSource } from '../builtins/native.ts';
-import type { Natives } from '../engine-realm/card-host.ts';
+import type { LoadedModuleSource } from '../builtins/native.js';
+import type { Natives } from '../engine-realm/card-host.js';
 
 export interface Timers {
   setTimer(delay: number, repeats: boolean): number;

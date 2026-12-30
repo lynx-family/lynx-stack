@@ -38,7 +38,7 @@
 import type {
   InspectorAnswer,
   InspectorCalls,
-} from '../shared/inspector-calls.ts';
+} from '../shared/inspector-calls.js';
 
 /**
  * One settled fact of a picture, `web_core_engine::link::ImageEvent`'s of the same

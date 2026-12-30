@@ -12,19 +12,19 @@
 // and of the next card by the view's `load`, which comes with the flush of its
 // first screen.
 
-import type { InspectorHook } from '../shared/inspected-card.ts';
-import { CssDomain } from './css.ts';
-import { DomDomain } from './dom.ts';
-import { OverlayDomain } from './overlay.ts';
-import { PageDomain } from './page.ts';
+import type { InspectorHook } from '../shared/inspected-card.js';
+import { CssDomain } from './css.js';
+import { DomDomain } from './dom.js';
+import { OverlayDomain } from './overlay.js';
+import { PageDomain } from './page.js';
 import {
   type CDPEventMap,
   type CDPMethodMap,
   type CDPParams,
   CDPProtocolError,
   type CDPResult,
-} from './types.ts';
-import type { InspectableView } from './view.ts';
+} from './types.js';
+import type { InspectableView } from './view.js';
 
 type Method = keyof CDPMethodMap;
 type Event = keyof CDPEventMap;

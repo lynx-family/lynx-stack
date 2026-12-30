@@ -39,8 +39,8 @@ import {
   type EventTarget,
   type EventTargets,
   installEventHandler,
-} from './event-target.ts';
-import type { RealmTimers } from './timers.ts';
+} from './event-target.js';
+import type { RealmTimers } from './timers.js';
 
 export interface AbortSignal extends EventTarget {
   readonly [abortState]: SignalState;

@@ -13,7 +13,7 @@
 // web-core's: the base options forbid only an implicit `any`, and a narrower
 // type would reject handlers written against web-core.
 
-import type { LynxViewElement } from './lynx-view.ts';
+import type { LynxViewElement } from './lynx-view.js';
 
 export type Cloneable<T = string | number | null | boolean | undefined> =
   | T

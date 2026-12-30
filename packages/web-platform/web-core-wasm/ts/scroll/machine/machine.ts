@@ -31,7 +31,7 @@
 // Times are seconds on one clock that never goes back, positions and offsets CSS
 // px.
 
-import { type Axis, same, type Vector, ZERO } from './area.ts';
+import { type Axis, same, type Vector, ZERO } from './area.js';
 import type {
   PointerAnswer,
   ScrollReport,
@@ -40,9 +40,9 @@ import type {
   ScrollUpdate,
   WheelAnswer,
   WheelUnit,
-} from './data.ts';
-import { Drag } from './drag.ts';
-import { Motion } from './motion.ts';
+} from './data.js';
+import { Drag } from './drag.js';
+import { Motion } from './motion.js';
 
 const AT_REST: ScrollState = {
   pressed: false,

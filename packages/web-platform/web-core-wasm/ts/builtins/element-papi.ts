@@ -40,9 +40,9 @@
 // Misuse is not checked: a value that is no handle has no node id, and the call
 // fails at the host.
 
-import { type AbortState, domError, signalOption } from './event-target.ts';
-import type { WebCoreWasmNative } from './native.ts';
-import { splitRecord } from './record.ts';
+import { type AbortState, domError, signalOption } from './event-target.js';
+import type { WebCoreWasmNative } from './native.js';
+import { splitRecord } from './record.js';
 
 /**
  * The card's scope, as far as `runWorklet` goes: installed there by

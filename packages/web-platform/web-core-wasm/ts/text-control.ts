@@ -44,9 +44,9 @@
 //   They are repeated at `beforeinput`, since a command does nothing in the
 //   `input` event of an undo.
 
-import { cutToLimit, fieldFilter } from './field-filter.ts';
-import type { Edited, FieldFilter } from './field-filter.ts';
-import type { FieldReport } from './runtime/protocol.ts';
+import { cutToLimit, fieldFilter } from './field-filter.js';
+import type { Edited, FieldFilter } from './field-filter.js';
+import type { FieldReport } from './runtime/protocol.js';
 
 /** What an answer was computed from. */
 export interface Basis {

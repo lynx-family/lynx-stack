@@ -14,18 +14,18 @@
 // one more question. The highlight ends when there is no box any more: the node
 // is gone or has none, or its id was dropped.
 
-import { checkObject, fail, NO_NODE } from '../shared/cdp-params.ts';
-import type { InspectedBox } from '../shared/inspector-calls.ts';
-import { ask } from './ask.ts';
-import { boxModelOf, contentBox } from './box-model.ts';
-import type { DomDomain } from './dom.ts';
+import { checkObject, fail, NO_NODE } from '../shared/cdp-params.js';
+import type { InspectedBox } from '../shared/inspector-calls.js';
+import { ask } from './ask.js';
+import { boxModelOf, contentBox } from './box-model.js';
+import type { DomDomain } from './dom.js';
 import {
   type CDPParams,
   CDP_OVERLAY_ATTRIBUTE,
   type EmptyResult,
   type Quad,
   type RGBA,
-} from './types.ts';
+} from './types.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const CONTENT = 'rgba(111, 168, 220, 0.66)';

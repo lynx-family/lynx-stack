@@ -6,9 +6,9 @@
 // makes the protocol's error of a refusal: an error that comes from the Worker
 // has neither its class nor its code.
 
-import { CDPProtocolError } from '../shared/cdp-params.ts';
-import type { InspectedCard } from '../shared/inspected-card.ts';
-import type { InspectorCalls } from '../shared/inspector-calls.ts';
+import { CDPProtocolError } from '../shared/cdp-params.js';
+import type { InspectedCard } from '../shared/inspected-card.js';
+import type { InspectorCalls } from '../shared/inspector-calls.js';
 
 /** Answers nothing when there is no card, or it is over before it answers. */
 export async function ask<Call extends keyof InspectorCalls>(

@@ -44,11 +44,11 @@
 //
 // `ts/engine-realm/realm.ts` makes the element PAPI and the runtime before this.
 
-import type { ElementPapi } from './element-papi.ts';
-import type { MainThreadRuntime } from './main-thread-runtime.ts';
-import type { WebCoreWasmNative } from './native.ts';
-import { splitRecord } from './record.ts';
-import { bundleStyleSheetURL, sectionURL } from './section-url.ts';
+import type { ElementPapi } from './element-papi.js';
+import type { MainThreadRuntime } from './main-thread-runtime.js';
+import type { WebCoreWasmNative } from './native.js';
+import { splitRecord } from './record.js';
+import { bundleStyleSheetURL, sectionURL } from './section-url.js';
 
 /** Makes the boot of one card that a `frame` element shows. */
 export function createFrameBoot(

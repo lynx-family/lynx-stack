@@ -15,9 +15,9 @@
 // and no further command was applied. Reports that name no container still have to
 // be sent: the document waits for the number.
 
-import { same, type Vector, ZERO } from './area.ts';
-import type { ScrollCommand, ScrollContainer, ScrollReports } from './data.ts';
-import { Machine } from './machine.ts';
+import { same, type Vector, ZERO } from './area.js';
+import type { ScrollCommand, ScrollContainer, ScrollReports } from './data.js';
+import { Machine } from './machine.js';
 
 export class ScrollMachine extends Machine {
   #removed: number[] = [];

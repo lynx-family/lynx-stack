@@ -33,8 +33,8 @@
 // - A `resume` the browser refuses is not an unhandled rejection.
 // - The object URL of a file no longer played is revoked.
 
-import type { MethodsOf } from './main-thread-methods.ts';
-import type { ReportEvent } from './web-view.ts';
+import type { MethodsOf } from './main-thread-methods.js';
+import type { ReportEvent } from './web-view.js';
 
 const SRC_ERROR = -1;
 const SRC_JSON_ERROR = -2;

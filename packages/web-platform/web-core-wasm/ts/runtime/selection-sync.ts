@@ -21,8 +21,8 @@ import {
   LOOSE_TEXT_ATTRIBUTE,
   TEXT_LAYER_ATTRIBUTE,
   TEXT_RUN_ATTRIBUTE,
-} from '../engine-layout.ts';
-import type { SelectionMessage, TextPosition } from './protocol.ts';
+} from '../engine-layout.js';
+import type { SelectionMessage, TextPosition } from './protocol.js';
 
 export type SelectionReport = (selected: SelectionMessage['selected']) => void;
 

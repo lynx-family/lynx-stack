@@ -23,7 +23,7 @@
 // A UI method: `methods` (`main-thread-methods.ts`), before the methods every
 // element has.
 
-import type { MethodsOf } from './main-thread-methods.ts';
+import type { MethodsOf } from './main-thread-methods.js';
 
 /** Reports a component event of the node the object belongs to. */
 export type ReportEvent = (

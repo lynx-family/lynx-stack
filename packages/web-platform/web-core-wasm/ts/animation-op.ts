@@ -11,7 +11,7 @@ import type {
   ExportedEffect,
   ExportedTimeline,
   ExportedTrack,
-} from './runtime/exported-animations.ts';
+} from './runtime/exported-animations.js';
 
 const RUNNING = 0;
 const HELD = 1;

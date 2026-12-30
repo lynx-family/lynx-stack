@@ -20,7 +20,7 @@
 // its first screen is laid out in them. A font registered later lays the open
 // cards out again when it has loaded.
 
-import type { CardFontFace, FontFaceData } from './protocol.ts';
+import type { CardFontFace, FontFaceData } from './protocol.js';
 
 const faces = new Map<string, Promise<FontFace>>();
 const cardFaces = new Map<number, FontFace>();

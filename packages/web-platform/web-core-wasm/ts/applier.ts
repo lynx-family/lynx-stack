@@ -61,7 +61,7 @@ import {
   TEXT_LINE_ATTRIBUTE,
   TEXT_RUN_ATTRIBUTE,
   TOP_LAYER_ATTRIBUTE,
-} from './engine-layout.ts';
+} from './engine-layout.js';
 import {
   FINISH_FIRST_SCREEN,
   Kind,
@@ -74,21 +74,21 @@ import {
   type TextCursor,
   UiOpFlush,
   type UiOpVisitor,
-} from './ops.ts';
+} from './ops.js';
 
-import { type ScrollOp, ScrollOpcode } from './scroll/ops.ts';
+import { type ScrollOp, ScrollOpcode } from './scroll/ops.js';
 import type {
   ExportedEffect,
   NodeAnimations,
-} from './runtime/exported-animations.ts';
-import { lynxViewTag } from './shared/lynx-view-tag.ts';
+} from './runtime/exported-animations.js';
+import { lynxViewTag } from './shared/lynx-view-tag.js';
 import {
   placeSticky,
   releaseSticky,
   stickyWrapperOf,
-} from './scroll/sticky.ts';
+} from './scroll/sticky.js';
 
-export { engineLayoutCss, engineLayoutSheet } from './engine-layout.ts';
+export { engineLayoutCss, engineLayoutSheet } from './engine-layout.js';
 
 /** An op that names a node the applier does not hold, or contradicts the tree. */
 export class UiOpProtocolError extends Error {

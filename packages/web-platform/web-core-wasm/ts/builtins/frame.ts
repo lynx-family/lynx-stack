@@ -45,14 +45,14 @@
 // state holds no handle, so the sets that list states for
 // `__WebCoreWasmCloseFrames` keep none alive.
 
-import type { Diagnostics } from './diagnostics.ts';
-import type { RealmFutures } from './future.ts';
-import type { MainThreadRuntime } from './main-thread-runtime.ts';
+import type { Diagnostics } from './diagnostics.js';
+import type { RealmFutures } from './future.js';
+import type { MainThreadRuntime } from './main-thread-runtime.js';
 import type {
   ShadowRealm,
   ShadowRealmGlobal,
   WebCoreWasmNative,
-} from './native.ts';
+} from './native.js';
 
 /**
  * `frame-boot.ts`'s `boot`, as the child's wrapped function: `done`,

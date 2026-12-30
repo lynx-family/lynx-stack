@@ -6,10 +6,10 @@
 // (`ts/text-control.ts`), what the applier hands them, and their reports with
 // the node's number, for the engine.
 
-import { Kind } from '../ops.ts';
-import type { FieldSink } from '../applier.ts';
-import { TextControl } from '../text-control.ts';
-import type { FieldReport } from './protocol.ts';
+import { Kind } from '../ops.js';
+import type { FieldSink } from '../applier.js';
+import { TextControl } from '../text-control.js';
+import type { FieldReport } from './protocol.js';
 
 export class TextFields implements FieldSink {
   readonly #report: (id: number, report: FieldReport) => void;

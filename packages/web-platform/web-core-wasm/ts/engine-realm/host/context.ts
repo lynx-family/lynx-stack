@@ -17,8 +17,8 @@
 // conversion, and the start times the engine writes in a flush are on it.
 
 import type { Engine } from '../../engine/web_core_wasm.js';
-import { toMessageTime } from '../../shared/message-time.ts';
-import type { CardHost } from '../card-host.ts';
+import { toMessageTime } from '../../shared/message-time.js';
+import type { CardHost } from '../card-host.js';
 
 /** The realm's exports the host calls into, by name. */
 export interface RealmEntries {

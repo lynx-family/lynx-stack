@@ -41,7 +41,7 @@ import type {
   SectionMessage,
   TransferableResponse,
 } from '@lynx-js/web-core/decode-worker/client';
-import type { BundleSections, LoadedBundle } from './protocol.ts';
+import type { BundleSections, LoadedBundle } from './protocol.js';
 
 const RAW_SECTIONS = [
   TemplateSectionLabel.StyleInfo,

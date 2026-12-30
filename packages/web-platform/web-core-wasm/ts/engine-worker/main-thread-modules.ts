@@ -16,7 +16,7 @@
 // what it did. An import that fails leaves its name without a module. What an
 // import that was overtaken by a later map ends with is dropped.
 
-import type { ModuleFailedMessage, ModuleUrls } from '../runtime/protocol.ts';
+import type { ModuleFailedMessage, ModuleUrls } from '../runtime/protocol.js';
 
 export class MainThreadModules {
   readonly #failed: (message: ModuleFailedMessage) => void;

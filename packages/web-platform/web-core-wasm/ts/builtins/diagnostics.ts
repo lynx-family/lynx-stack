@@ -9,7 +9,7 @@
 // This is the MVP console surface: no formatting directives, no grouping, no
 // inspection and no native `alog`.
 
-import type { WebCoreWasmNative } from './native.ts';
+import type { WebCoreWasmNative } from './native.js';
 
 /**
  * One value as the text a diagnostic carries: an `Error`'s stack, starting

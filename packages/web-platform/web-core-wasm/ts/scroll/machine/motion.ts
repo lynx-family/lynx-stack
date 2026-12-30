@@ -54,8 +54,8 @@ import {
   wrap,
   wrapPeriod,
   ZERO,
-} from './area.ts';
-import { driveChain, type Link } from './chain.ts';
+} from './area.js';
+import { driveChain, type Link } from './chain.js';
 import {
   flingDistance,
   flingTravel,
@@ -65,15 +65,15 @@ import {
   glideSpeed,
   glideVelocity,
   restThreshold,
-} from './curves.ts';
+} from './curves.js';
 import {
   type ScrollAction,
   type ScrollContainer,
   type ScrollData,
   type ScrollState,
   settled,
-} from './data.ts';
-import { settle } from './snap.ts';
+} from './data.js';
+import { settle } from './snap.js';
 
 const WHEEL_REST_SECONDS = 0.1;
 

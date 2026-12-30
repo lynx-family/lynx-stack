@@ -12,11 +12,11 @@
 // answered here with web-core's codes. A node the applier does not hold, a web
 // view with no box, answers `NO_UI_FOR_NODE`.
 
-import { Kind } from '../ops.ts';
-import { AudioPlayer } from './audio-player.ts';
-import type { ElementMethod } from './main-thread-methods.ts';
-import type { MethodAnswer } from './protocol.ts';
-import { type ReportEvent, WebView } from './web-view.ts';
+import { Kind } from '../ops.js';
+import { AudioPlayer } from './audio-player.js';
+import type { ElementMethod } from './main-thread-methods.js';
+import type { MethodAnswer } from './protocol.js';
+import { type ReportEvent, WebView } from './web-view.js';
 
 /** web-core's `ErrorCode` (`ts/constants.ts`). */
 const SUCCESS = 0;

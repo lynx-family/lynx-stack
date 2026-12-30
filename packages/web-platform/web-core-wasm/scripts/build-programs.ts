@@ -102,7 +102,7 @@ const programs: Program[] = [
     entry: 'ts/engine-worker/index.ts',
     as: 'module',
     outfile: 'dist/engine-worker/index.js',
-    imports: { './inspector.ts': './inspector.js' },
+    imports: { './inspector.js': './inspector.js' },
   },
   {
     entry: 'ts/engine-worker/inspector.ts',

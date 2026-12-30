@@ -19,16 +19,16 @@
 // factory. The engine's Worker is started here and not there, so that it loads
 // beside the runtime (`ts/runtime/engine-worker.ts`).
 
-import './lynx-view.ts';
-import { startEngineWorker } from '../runtime/engine-worker.ts';
-import { installLynxViewDocumentStyle } from './document-style.ts';
+import './lynx-view.js';
+import { startEngineWorker } from '../runtime/engine-worker.js';
+import { installLynxViewDocumentStyle } from './document-style.js';
 
 installLynxViewDocumentStyle();
 startEngineWorker();
-void import('../runtime/index.ts');
+void import('../runtime/index.js');
 
-export { addEngineFont } from '../runtime/fonts.ts';
-export type { LynxViewElement } from './lynx-view.ts';
+export { addEngineFont } from '../runtime/fonts.js';
+export type { LynxViewElement } from './lynx-view.js';
 export type {
   LynxFetchEvent,
   LynxFetchEventInit,
@@ -41,4 +41,4 @@ export type {
   NativeModuleInitData,
   NativeModulesInitData,
   NativeModulesMap,
-} from './types.ts';
+} from './types.js';

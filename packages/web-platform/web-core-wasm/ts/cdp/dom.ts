@@ -20,20 +20,20 @@ import {
   invalid,
   NO_NODE,
   NOT_AN_ELEMENT,
-} from '../shared/cdp-params.ts';
-import type { InspectedCard } from '../shared/inspected-card.ts';
-import type { InspectedNode } from '../shared/inspector-calls.ts';
-import { ask } from './ask.ts';
-import { boxModelOf, contentBox } from './box-model.ts';
-import { NodeIds } from './node-ids.ts';
+} from '../shared/cdp-params.js';
+import type { InspectedCard } from '../shared/inspected-card.js';
+import type { InspectedNode } from '../shared/inspector-calls.js';
+import { ask } from './ask.js';
+import { boxModelOf, contentBox } from './box-model.js';
+import { NodeIds } from './node-ids.js';
 import type {
   CDPNode,
   CDPParams,
   CDPResult,
   EmptyResult,
   NodeReference,
-} from './types.ts';
-import type { InspectableView } from './view.ts';
+} from './types.js';
+import type { InspectableView } from './view.js';
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;

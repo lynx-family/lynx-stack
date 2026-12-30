@@ -8,16 +8,16 @@
 // A handler's own failure is the caller's to hear. An answer that cannot be
 // cloned is a failure as well.
 
-import type { LynxViewElement } from '../client/lynx-view.ts';
-import { describedError } from '../shared/describe.ts';
+import type { LynxViewElement } from '../client/lynx-view.js';
+import { describedError } from '../shared/describe.js';
 import type {
   BundleSections,
   LoadedBundle,
   PageAnswerMessage,
   PageRequestMessage,
   PageRequests,
-} from './protocol.ts';
-import { decodeBundle, loadBundle } from './resource-loader.ts';
+} from './protocol.js';
+import { decodeBundle, loadBundle } from './resource-loader.js';
 
 export interface PageRequestHost {
   readonly element: LynxViewElement;

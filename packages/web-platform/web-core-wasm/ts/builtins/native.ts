@@ -631,7 +631,7 @@ export interface WebCoreWasmNative {
     entry: string | undefined,
   ): void;
   /** The card's background thread, as functions of the host (`ts/shared/background-calls.ts`). */
-  background(): import('../shared/background-calls.ts').BackgroundCalls;
+  background(): import('../shared/background-calls.js').BackgroundCalls;
   /**
    * The `NodeId` of the nested page (`page[part=page]`) the `frame` element
    * `frame` holds in its shadow root now, which belongs to the card rendered

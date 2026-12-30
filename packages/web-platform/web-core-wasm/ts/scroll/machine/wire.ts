@@ -33,15 +33,15 @@
 // 32 it runs to a requested place, 64 an auto-scroll waits, 128 an auto-scroll
 // runs.
 
-import type { ScrollAxes, ScrollCapture, Size, Vector } from './area.ts';
+import type { ScrollAxes, ScrollCapture, Size, Vector } from './area.js';
 import type {
   ScrollAction,
   ScrollCommand,
   ScrollContainer,
   ScrollReport,
   ScrollReports,
-} from './data.ts';
-import type { SnapTable } from './snap.ts';
+} from './data.js';
+import type { SnapTable } from './snap.js';
 
 const COMMAND_WORDS = 6;
 

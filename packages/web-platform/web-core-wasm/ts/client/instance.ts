@@ -25,8 +25,8 @@
 // render waits for it, as web-core's render waits for its dynamic import of
 // the instance module.
 
-import type { InspectedCard } from '../shared/inspected-card.ts';
-import type { LynxViewElement } from './lynx-view.ts';
+import type { InspectedCard } from '../shared/inspected-card.js';
+import type { LynxViewElement } from './lynx-view.js';
 import type {
   BrowserConfig,
   Cloneable,
@@ -36,7 +36,7 @@ import type {
   NapiModulesMap,
   NativeModulesInitData,
   NativeModulesMap,
-} from './types.ts';
+} from './types.js';
 
 /** What a view hands its runtime when it renders a card. */
 export interface LynxViewInstanceInit {

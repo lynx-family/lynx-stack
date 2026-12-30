@@ -52,9 +52,9 @@ import {
   TEXT_LAYER_ATTRIBUTE,
   TEXT_LINE_ATTRIBUTE,
   TEXT_RUN_ATTRIBUTE,
-} from '../engine-layout.ts';
-import type { ScrollDriver } from '../scroll/driver.ts';
-import type { PointerAnswer } from '../scroll/machine/data.ts';
+} from '../engine-layout.js';
+import type { ScrollDriver } from '../scroll/driver.js';
+import type { PointerAnswer } from '../scroll/machine/data.js';
 
 /** `WheelEvent.deltaMode`, by its number. */
 const WHEEL_UNITS = ['pixel', 'line', 'page'] as const;

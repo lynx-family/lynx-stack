@@ -41,7 +41,7 @@ import {
   type ModuleSources,
   loadModuleSync as loadFrom,
   resolveUrl as resolveAgainst,
-} from '../../shared/realm-host.ts';
+} from '../../shared/realm-host.js';
 import type {
   AnimationKeyframe,
   BundleSections,
@@ -53,17 +53,17 @@ import type {
   ExposureRecord,
   MethodAnswer,
   MethodAnsweredMessage,
-} from '../../runtime/protocol.ts';
-import type { BackgroundCalls } from '../../shared/background-calls.ts';
-import { messageOf } from '../../shared/describe.ts';
-import { isMainThreadMethod } from '../../runtime/main-thread-methods.ts';
+} from '../../runtime/protocol.js';
+import type { BackgroundCalls } from '../../shared/background-calls.js';
+import { messageOf } from '../../shared/describe.js';
+import { isMainThreadMethod } from '../../runtime/main-thread-methods.js';
 import type {
   LoadedModuleSource,
   WebCoreWasmNative,
-} from '../../builtins/native.ts';
-import type { CardHost } from '../card-host.ts';
-import { createCompileFunction } from '../compile.ts';
-import { engineTime, type RealmContext } from './context.ts';
+} from '../../builtins/native.js';
+import type { CardHost } from '../card-host.js';
+import { createCompileFunction } from '../compile.js';
+import { engineTime, type RealmContext } from './context.js';
 
 /** The event `element-papi.ts` hears an element's exposure record by (`element-papi.ts`). */
 const EXPOSURE_RECORD_EVENT = 'web-core-wasm:exposure';

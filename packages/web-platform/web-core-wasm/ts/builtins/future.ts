@@ -36,7 +36,7 @@
 // it. `wait()` with no argument names no deadline at all and so never times
 // out.
 
-import type { WebCoreWasmNative } from './native.ts';
+import type { WebCoreWasmNative } from './native.js';
 
 /** What `Future.wait` throws when its deadline passed. */
 export class TimeoutError extends Error {

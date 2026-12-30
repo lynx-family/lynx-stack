@@ -17,7 +17,7 @@
 // viewport position the caller reads (`lynxViewClientLeft`/`Top` in
 // web-core).
 
-import type { EventFacts, PressFacts } from './protocol.ts';
+import type { EventFacts, PressFacts } from './protocol.js';
 
 /** The `LynxViewElement`'s border-box origin in viewport CSS pixels. */
 export interface ViewOrigin {

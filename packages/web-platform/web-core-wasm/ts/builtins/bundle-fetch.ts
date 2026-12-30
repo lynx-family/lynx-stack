@@ -31,8 +31,8 @@
 // Only the main-thread realm has this handle: the background thread's
 // `lynx.fetchBundle` is web-core's, a promise.
 
-import { type Future, type RealmFutures, TimeoutError } from './future.ts';
-import type { WebCoreWasmNative } from './native.ts';
+import { type Future, type RealmFutures, TimeoutError } from './future.js';
+import type { WebCoreWasmNative } from './native.js';
 
 /** One settled fetch, as native spells it. */
 export interface BundleInfo {

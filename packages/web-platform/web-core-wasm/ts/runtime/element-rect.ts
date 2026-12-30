@@ -12,7 +12,7 @@
 // (`invokeElementMethod`); a web view and a sound have methods of their own
 // (`media-elements.ts`).
 
-import type { ElementRect } from './protocol.ts';
+import type { ElementRect } from './protocol.js';
 
 /**
  * The rectangle of `element`. A node with no box has no element: web-core's

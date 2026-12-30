@@ -23,9 +23,9 @@
 // operand count, and a known op ignores operand words beyond those it reads,
 // as the format's forward-compatibility rule says.
 
-import { readAnimations } from './animation-op.ts';
-import type { ExportedEffect } from './runtime/exported-animations.ts';
-import { readScrollOp, SCROLL_OPERANDS, type ScrollOp } from './scroll/ops.ts';
+import { readAnimations } from './animation-op.js';
+import type { ExportedEffect } from './runtime/exported-animations.js';
+import { readScrollOp, SCROLL_OPERANDS, type ScrollOp } from './scroll/ops.js';
 
 export const MAGIC = 0x504f554c;
 export const VERSION = 5;

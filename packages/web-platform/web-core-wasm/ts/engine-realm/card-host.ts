@@ -25,8 +25,8 @@ import type {
   MainToEngine,
   MainThreadModulesMessage,
   PageAnswerMessage,
-} from '../runtime/protocol.ts';
-import type { BackgroundCalls } from '../shared/background-calls.ts';
+} from '../runtime/protocol.js';
+import type { BackgroundCalls } from '../shared/background-calls.js';
 
 /** The functions of the Worker a card's program schedules with; none of what they were given runs once the card is closed. */
 export interface Natives {

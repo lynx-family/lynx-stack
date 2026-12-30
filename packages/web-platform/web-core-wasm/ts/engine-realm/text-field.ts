@@ -6,7 +6,7 @@
 // component judges it; the flush is the answer.
 
 import type { Engine } from '../engine/web_core_wasm.js';
-import type { FieldMessage } from '../runtime/protocol.ts';
+import type { FieldMessage } from '../runtime/protocol.js';
 
 export function reportToField(
   engine: Engine,

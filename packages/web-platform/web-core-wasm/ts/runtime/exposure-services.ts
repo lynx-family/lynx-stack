@@ -34,7 +34,7 @@
 // is clamped or read as 0: upstream's throw reaches the card from
 // `__FlushElementTree`, and here it would end the view.
 
-import type { ExposureRecord } from './protocol.ts';
+import type { ExposureRecord } from './protocol.js';
 
 const EXPOSURE_ID = 'exposure-id';
 const EXPOSURE_SCENE = 'exposure-scene';

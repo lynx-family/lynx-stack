@@ -25,7 +25,7 @@
 // choice moves the query into one period and searches it and its two neighbours,
 // so its work does not depend on how far the offset is.
 
-import { clamp } from './area.ts';
+import { clamp } from './area.js';
 
 const PROXIMITY_RATIO = 1 / 3;
 

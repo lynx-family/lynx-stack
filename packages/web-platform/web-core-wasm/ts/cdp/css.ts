@@ -23,27 +23,27 @@
 // The engine's sheet numbers are of one card. After a reset the card is
 // another, so the sheets are forgotten and not removed.
 
-import { splitRecord } from '../builtins/record.ts';
+import { splitRecord } from '../builtins/record.js';
 import {
   checkObject,
   checkString,
   fail,
   invalid,
   NO_NODE,
-} from '../shared/cdp-params.ts';
+} from '../shared/cdp-params.js';
 import type {
   EditedStyle,
   InspectedStyles,
   StyleEdit,
-} from '../shared/inspector-calls.ts';
+} from '../shared/inspector-calls.js';
 import {
   type MatchedRule,
   readDeclarations,
   readMatchedStyles,
   type StyleDeclaration,
-} from '../shared/matched-styles.ts';
-import { ask } from './ask.ts';
-import { type DomDomain, NO_CARD } from './dom.ts';
+} from '../shared/matched-styles.js';
+import { ask } from './ask.js';
+import { type DomDomain, NO_CARD } from './dom.js';
 import type {
   CDPParams,
   CDPResult,
@@ -52,7 +52,7 @@ import type {
   EmptyResult,
   RuleMatch,
   StyleSheetOrigin,
-} from './types.ts';
+} from './types.js';
 
 function propertyOf(
   { name, value, important }: StyleDeclaration,

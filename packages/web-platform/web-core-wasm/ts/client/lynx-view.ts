@@ -20,9 +20,9 @@
 // differences that follow from an engine that lays the page out itself are
 // listed in `docs/lynx-view-compat.md`.
 
-import type { InspectedCard, InspectorHook } from '../shared/inspected-card.ts';
-import { lynxViewTag } from '../shared/lynx-view-tag.ts';
-import { lynxViewInstanceFactory, type LynxViewInstance } from './instance.ts';
+import type { InspectedCard, InspectorHook } from '../shared/inspected-card.js';
+import { lynxViewTag } from '../shared/lynx-view-tag.js';
+import { lynxViewInstanceFactory, type LynxViewInstance } from './instance.js';
 import type {
   BrowserConfig,
   Cloneable,
@@ -34,7 +34,7 @@ import type {
   NativeModulesCall,
   NativeModulesInitData,
   NativeModulesMap,
-} from './types.ts';
+} from './types.js';
 
 export type { BrowserConfig, NapiModulesCall };
 

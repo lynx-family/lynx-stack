@@ -13,8 +13,8 @@
 // matches nothing answers `undefined` and asks the element for the resource
 // with an `i18nResourceMissed` event.
 
-import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.ts';
-import type { CardHost } from './card-host.ts';
+import type { I18nResource, I18nResourceOptions } from '../runtime/protocol.js';
+import type { CardHost } from './card-host.js';
 
 function keyOf(options: I18nResourceOptions): string {
   return `${options.locale}_${options.channel}_${String(options.fallback_url)}`;

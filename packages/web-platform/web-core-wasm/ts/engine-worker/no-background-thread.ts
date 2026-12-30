@@ -6,7 +6,7 @@
 // scripts yet: every call does nothing. The main-thread side calls it where it
 // will tell the background script something.
 
-import type { BackgroundThreadCalls } from '../engine-realm/card-host.ts';
+import type { BackgroundThreadCalls } from '../engine-realm/card-host.js';
 
 export class BackgroundThread implements BackgroundThreadCalls {
   start(): void {}

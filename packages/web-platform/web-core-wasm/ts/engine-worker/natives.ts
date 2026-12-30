@@ -14,8 +14,8 @@
 // timer to 4 ms once its nesting level passes 5, which every entry inside a
 // card's `setInterval` reaches, and a task posted on a port has no clamp.
 
-import type { Natives } from '../engine-realm/card-host.ts';
-import type { FrameClock } from './frame-clock.ts';
+import type { Natives } from '../engine-realm/card-host.js';
+import type { FrameClock } from './frame-clock.js';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 

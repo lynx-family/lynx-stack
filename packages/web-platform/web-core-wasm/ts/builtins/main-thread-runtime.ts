@@ -29,22 +29,22 @@
 // `EventTarget` is given rather than defined here, because other built-ins
 // (`abort.ts`, `cross-thread-context.ts`) need the same class.
 
-import type { BackgroundCalls } from '../shared/background-calls.ts';
-import type { AnimationFrames } from './animation-frame.ts';
-import { type BundleHandle, createBundleFetches } from './bundle-fetch.ts';
-import type { CrossThreadContexts } from './cross-thread-context.ts';
-import type { Diagnostics } from './diagnostics.ts';
-import type { ElementPapi, ExposureRecord } from './element-papi.ts';
-import { type EventTargets, hasEventListener } from './event-target.ts';
-import type { RealmFutures } from './future.ts';
-import type { WebCoreWasmNative } from './native.ts';
-import { createPipelineHooks } from './performance.ts';
+import type { BackgroundCalls } from '../shared/background-calls.js';
+import type { AnimationFrames } from './animation-frame.js';
+import { type BundleHandle, createBundleFetches } from './bundle-fetch.js';
+import type { CrossThreadContexts } from './cross-thread-context.js';
+import type { Diagnostics } from './diagnostics.js';
+import type { ElementPapi, ExposureRecord } from './element-papi.js';
+import { type EventTargets, hasEventListener } from './event-target.js';
+import type { RealmFutures } from './future.js';
+import type { WebCoreWasmNative } from './native.js';
+import { createPipelineHooks } from './performance.js';
 import {
   sectionURL,
   styleSheetURL as sectionStyleSheetURL,
-} from './section-url.ts';
-import { createSystemInfo } from './system-info.ts';
-import type { TimerGlobals } from './timers.ts';
+} from './section-url.js';
+import { createSystemInfo } from './system-info.js';
+import type { TimerGlobals } from './timers.js';
 
 /** A function body of a container, as the host compiled it. */
 type Body = (...values: unknown[]) => unknown;

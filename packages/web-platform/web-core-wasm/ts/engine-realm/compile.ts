@@ -17,7 +17,7 @@
 // The boot text takes everything it reads from `require` and is compiled
 // without the scope.
 
-import type { CompileBody } from '../shared/realm-host.ts';
+import type { CompileBody } from '../shared/realm-host.js';
 
 /** Compiles over the `scope` of one card. */
 export function createCompileFunction(scope: object): CompileBody {

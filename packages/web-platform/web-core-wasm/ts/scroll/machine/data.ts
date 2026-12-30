@@ -16,8 +16,8 @@ import {
   type ScrollArea,
   type Vector,
   withAxis,
-} from './area.ts';
-import { settle, settleDirected, type SnapTable } from './snap.ts';
+} from './area.js';
+import { settle, settleDirected, type SnapTable } from './snap.js';
 
 /** `x` and `y`: the snap positions of an axis that snaps. */
 export interface ScrollData {

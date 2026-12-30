@@ -22,9 +22,9 @@
 // script hears of it from here, outside that order, since what waits for its
 // turn may wait for the container.
 
-import type { CardProgram } from '../engine-realm/card-host.ts';
-import type { LoadedBundle } from '../runtime/protocol.ts';
-import type { BackgroundThread } from './no-background-thread.ts';
+import type { CardProgram } from '../engine-realm/card-host.js';
+import type { LoadedBundle } from '../runtime/protocol.js';
+import type { BackgroundThread } from './no-background-thread.js';
 
 export interface ContainerHost {
   /** What the names of the containers resolve against. */

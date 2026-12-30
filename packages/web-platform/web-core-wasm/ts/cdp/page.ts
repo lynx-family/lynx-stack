@@ -19,15 +19,15 @@ import {
   checkObject,
   fail,
   invalid,
-} from '../shared/cdp-params.ts';
-import { contentBox } from './box-model.ts';
+} from '../shared/cdp-params.js';
+import { contentBox } from './box-model.js';
 import {
   type CaptureScreenshotParams,
   type CaptureScreenshotResult,
   CDP_OVERLAY_ATTRIBUTE,
   CDPProtocolError,
   type EmptyResult,
-} from './types.ts';
+} from './types.js';
 
 type CropTarget = object;
 

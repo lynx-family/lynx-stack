@@ -11,10 +11,10 @@
 // It is a program of its own, which the client does not import: a page that
 // inspects nothing does not load it.
 
-import { LynxCDPSession } from './session.ts';
+import { LynxCDPSession } from './session.js';
 
-export { LynxCDPSession } from './session.ts';
-export * from './types.ts';
+export { LynxCDPSession } from './session.js';
+export * from './types.js';
 
 const sessions = new WeakMap<HTMLElement, LynxCDPSession>();
 

@@ -51,20 +51,20 @@ import type {
   StartMessage,
   UpdateDataMessage,
   Viewport,
-} from '../runtime/protocol.ts';
-import { describe } from '../shared/describe.ts';
-import { toMessageTime } from '../shared/message-time.ts';
+} from '../runtime/protocol.js';
+import { describe } from '../shared/describe.js';
+import { toMessageTime } from '../shared/message-time.js';
 import type {
   CardCalls,
   CardProgram,
   CreateCard,
   ProgramMessage,
-} from './card-host.ts';
-import { reportToField } from './text-field.ts';
-import { createContext, engineTime } from './host/context.ts';
-import { createI18n } from './i18n.ts';
-import { createHost } from './host/host.ts';
-import { createRealm, type Realm } from './realm.ts';
+} from './card-host.js';
+import { reportToField } from './text-field.js';
+import { createContext, engineTime } from './host/context.js';
+import { createI18n } from './i18n.js';
+import { createHost } from './host/host.js';
+import { createRealm, type Realm } from './realm.js';
 
 /** The longest wait `setTimeout` takes; a longer one would fire at once. */
 const LONGEST_TIMER = 2 ** 31 - 1;

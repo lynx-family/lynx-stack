@@ -18,8 +18,8 @@
 // are kept here, where the ranges of an edit are applied. The texts of an edit
 // that is refused are not kept.
 
-import { splitRecord } from '../builtins/record.ts';
-import type { InspectorHost } from '../engine-realm/card-host.ts';
+import { splitRecord } from '../builtins/record.js';
+import type { InspectorHost } from '../engine-realm/card-host.js';
 import {
   CDPProtocolError,
   checkObject,
@@ -27,7 +27,7 @@ import {
   invalid,
   NO_NODE,
   NOT_AN_ELEMENT,
-} from '../shared/cdp-params.ts';
+} from '../shared/cdp-params.js';
 import type {
   EditedStyle,
   InspectedBox,
@@ -37,7 +37,7 @@ import type {
   InspectorCalls,
   SourceRange,
   StyleEdit,
-} from '../shared/inspector-calls.ts';
+} from '../shared/inspector-calls.js';
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;

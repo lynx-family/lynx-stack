@@ -24,8 +24,8 @@
 // The engine keeps no handle of a lazy bundle's sheet (`containers.ts`), so an
 // update that names one is refused.
 
-import type { CardProgram } from '../engine-realm/card-host.ts';
-import type { BundleSections, StartMessage } from '../runtime/protocol.ts';
+import type { CardProgram } from '../engine-realm/card-host.js';
+import type { BundleSections, StartMessage } from '../runtime/protocol.js';
 
 function isLazy({ config }: BundleSections): boolean {
   return (JSON.parse(config ?? '{}') as { isLazy?: string }).isLazy === 'true';

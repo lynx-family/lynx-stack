@@ -55,10 +55,10 @@ import {
   times,
   type Vector,
   ZERO,
-} from './area.ts';
-import { chainStart, chainTaker, claimedAxes } from './chain.ts';
-import type { PointerAnswer, WheelAnswer, WheelUnit } from './data.ts';
-import type { Motion } from './motion.ts';
+} from './area.js';
+import { chainStart, chainTaker, claimedAxes } from './chain.js';
+import type { PointerAnswer, WheelAnswer, WheelUnit } from './data.js';
+import type { Motion } from './motion.js';
 
 const DRAG_SLOP = 8;
 

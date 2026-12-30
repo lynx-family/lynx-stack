@@ -29,7 +29,7 @@
 // host and leaves the realm usable, which is what the standard's
 // "report the exception" step amounts to here.
 
-import type { WebCoreWasmNative } from './native.ts';
+import type { WebCoreWasmNative } from './native.js';
 
 export interface TimerGlobals {
   setTimeout(handler: unknown, delay?: unknown, ...args: unknown[]): number;

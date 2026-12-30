@@ -26,7 +26,7 @@
 //
 // The descriptors are read once, as the Worker starts, before any card runs.
 
-import type { Natives } from '../engine-realm/card-host.ts';
+import type { Natives } from '../engine-realm/card-host.js';
 
 /** ECMAScript's globals whose names have no capital. */
 const LOWERCASE = [

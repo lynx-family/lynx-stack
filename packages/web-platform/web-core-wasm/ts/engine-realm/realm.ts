@@ -30,24 +30,24 @@
 // the entry is answered as soon as boot asks, and `__WebCoreWasmInitEntry`
 // names the card right after boot starts.
 
-import { createAbort } from '../builtins/abort.ts';
-import { createAnimationFrames } from '../builtins/animation-frame.ts';
-import { createCrossThreadContexts } from '../builtins/cross-thread-context.ts';
-import { createElementPapi } from '../builtins/element-papi.ts';
-import { createEventTargets } from '../builtins/event-target.ts';
-import { createFrameBoot } from '../builtins/frame-boot.ts';
-import { createRealmFutures } from '../builtins/future.ts';
+import { createAbort } from '../builtins/abort.js';
+import { createAnimationFrames } from '../builtins/animation-frame.js';
+import { createCrossThreadContexts } from '../builtins/cross-thread-context.js';
+import { createElementPapi } from '../builtins/element-papi.js';
+import { createEventTargets } from '../builtins/event-target.js';
+import { createFrameBoot } from '../builtins/frame-boot.js';
+import { createRealmFutures } from '../builtins/future.js';
 import {
   createMainThreadRuntime,
   type MainThreadRuntime,
-} from '../builtins/main-thread-runtime.ts';
-import { createRealmTimers } from '../builtins/timers.ts';
-import { createWorkerDiagnostics } from '../shared/diagnostics.ts';
-import type { CardCalls, CardHost } from './card-host.ts';
-import { compileAsyncFunction } from './compile.ts';
-import * as frames from './frame.ts';
-import type { RealmContext, RealmEntries } from './host/context.ts';
-import type { RealmHost } from './host/host.ts';
+} from '../builtins/main-thread-runtime.js';
+import { createRealmTimers } from '../builtins/timers.js';
+import { createWorkerDiagnostics } from '../shared/diagnostics.js';
+import type { CardCalls, CardHost } from './card-host.js';
+import { compileAsyncFunction } from './compile.js';
+import * as frames from './frame.js';
+import type { RealmContext, RealmEntries } from './host/context.js';
+import type { RealmHost } from './host/host.js';
 
 type Module = Readonly<Record<string, unknown>>;
 

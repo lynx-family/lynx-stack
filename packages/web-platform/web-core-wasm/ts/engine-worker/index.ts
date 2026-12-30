@@ -27,11 +27,11 @@
 // console, as it does without a listener. What a closed card's code gets for
 // calling its engine is dropped.
 
-import type { EngineToPage, PageToEngine } from '../runtime/protocol.ts';
-import { Card, CLOSED } from './card.ts';
-import { addPageFont } from './fonts.ts';
-import { FrameClock } from './frame-clock.ts';
-import { engineInstance } from './instance.ts';
+import type { EngineToPage, PageToEngine } from '../runtime/protocol.js';
+import { Card, CLOSED } from './card.js';
+import { addPageFont } from './fonts.js';
+import { FrameClock } from './frame-clock.js';
+import { engineInstance } from './instance.js';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const send: (message: EngineToPage, transfer: Transferable[]) => void = scope

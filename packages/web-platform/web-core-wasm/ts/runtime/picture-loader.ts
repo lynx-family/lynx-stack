@@ -35,8 +35,8 @@
 // request, also for a response marked `no-store`, and the swap is made
 // without an empty frame.
 
-import type { PictureRequest } from '../ops.ts';
-import type { PictureEvent } from './protocol.ts';
+import type { PictureRequest } from '../ops.js';
+import type { PictureEvent } from './protocol.js';
 
 interface Picture {
   url: string;

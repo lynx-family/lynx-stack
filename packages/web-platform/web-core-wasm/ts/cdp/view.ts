@@ -5,7 +5,7 @@
 // The `LynxViewElement` as the entry sees it. The element's class is the client
 // program's, so its members are named here and not imported.
 
-import type { InspectedCard, InspectorHook } from '../shared/inspected-card.ts';
+import type { InspectedCard, InspectorHook } from '../shared/inspected-card.js';
 
 export interface InspectableView extends HTMLElement {
   readonly inspectedCard?: InspectedCard | undefined;

@@ -12,7 +12,7 @@
 // widths of the engine's. A node that is not drawn has the engine's answer
 // alone.
 
-import type { BoxModel, Quad } from './types.ts';
+import type { BoxModel, Quad } from './types.js';
 
 export interface Edges {
   left: number;

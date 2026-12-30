@@ -41,7 +41,7 @@
 // get both faces, of which the browser takes the later one, as in one document.
 
 import type { FontHost } from '../engine/web_core_wasm.js';
-import type { EngineToPage, FontFaceData } from '../runtime/protocol.ts';
+import type { EngineToPage, FontFaceData } from '../runtime/protocol.js';
 
 interface CardFace {
   number: number;
