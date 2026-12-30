@@ -9,7 +9,8 @@
 // document-level rules, as importing `@lynx-js/web-core/client` does. The
 // exported names are those of web-core's `ts/client/index.ts`, but for
 // those of `@lynx-js/web-elements`, which that one re-exports: a view here is
-// drawn with plain elements and defines no element but its own.
+// drawn with plain elements and defines no element but its own. `addEngineFont`
+// is exported here alone.
 // What differs is recorded in `docs/lynx-view-compat.md`.
 //
 // The runtime (`ts/runtime/`) is imported dynamically after the element is
@@ -26,6 +27,7 @@ installLynxViewDocumentStyle();
 startEngineWorker();
 void import('../runtime/index.ts');
 
+export { addEngineFont } from '../runtime/fonts.ts';
 export type { LynxViewElement } from './lynx-view.ts';
 export type {
   LynxFetchEvent,
